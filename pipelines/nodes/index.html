@@ -88,7 +88,7 @@ The person the node <a href="#who-an-agent-node-runs-as">runs as</a> must be sig
 before the agent reads it, and Anorak adds a line asking the agent to return its outputs when it’s done.</p>
 </li>
 <li>
-<p><code dir="auto">outputs</code> lists what the agent must return, 1 to 20 of them, one <code dir="auto">name: type</code> per line:</p>
+<p><code dir="auto">outputs</code> lists what the agent must return, up to 20; none gives you a summary. One <code dir="auto">name: type</code> per line:</p>
 <ul>
 <li><code dir="auto">text</code>: any text</li>
 <li><code dir="auto">number</code>: a number, such as <code dir="auto">82.5</code></li>
@@ -97,6 +97,8 @@ before the agent reads it, and Anorak adds a line asking the agent to return its
 </ul>
 <p>The agent returns them all at once, at most 64 KiB together. The node fails when it returns something else, more,
 or less. Later jobs read them as <code dir="auto">needs.&lt;job&gt;.outputs.&lt;name&gt;</code>: a text as it is, the others as JSON.</p>
+<p>With no <code dir="auto">outputs</code>, the agent returns <code dir="auto">summary</code>, a <code dir="auto">text</code> of a few sentences on what it did, and the <strong>Returns</strong> card
+shows it greyed out. Listing your own values replaces it.</p>
 </li>
 <li>
 <p><code dir="auto">fail-if</code> fails the node on what it returned, such as <code dir="auto">outputs.verdict == 'fail'</code> or <code dir="auto">outputs.coverage &lt; 80</code>; there

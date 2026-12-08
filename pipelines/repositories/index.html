@@ -68,26 +68,37 @@ its own name and settings, and each is its own line under <strong>Shared</strong
 pipelines say what starts them in their file. The form asks:</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="the-pipeline-it-runs">The pipeline it runs</h3><a class="sl-anchor-link" href="#the-pipeline-it-runs"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The pipeline it runs”</span></a></div>
 <ul>
-<li><strong>Name</strong> names the status it posts, such as <code dir="auto">anorak/build</code>.</li>
-<li><strong>Pipeline repository</strong> picks the pipeline repository, with the linked ones first. When the code repository links exactly one, it’s
-already picked.</li>
-<li><strong>Ref type</strong> and <strong>Default</strong> pick which version of the pipeline repository runs:
+<li>
+<p><strong>Name</strong> names the status it posts, such as <code dir="auto">anorak/build</code>.</p>
+</li>
+<li>
+<p><strong>Pipeline repository</strong> picks the pipeline repository, with the linked ones first. When the code repository links exactly one, it’s
+already picked.</p>
+</li>
+<li>
+<p><strong>Version</strong> picks which version of the pipeline repository runs:</p>
 <ul>
-<li><strong>Branch</strong>: a branch, picked from a list. <strong>Default branch (main)</strong> follows the pipeline repository’s default branch,
-even after it’s renamed.</li>
-<li><strong>Tag</strong>: a tag, picked from a list.</li>
+<li><strong>Production</strong>: whatever the pipeline repository promotes, so every promote runs here next. To stay on one
+version, or to be asked before new ones run, pick that on <a href="#a-shared-pipelines-page">its page</a> once it’s saved.</li>
+<li><strong>Tag</strong>: a tag, picked from a list, newest release first.</li>
 <li><strong>Newest tag</strong>: a pattern such as <code dir="auto">v*</code>. Each run takes the highest version among the matching tags, leaving out
 pre-releases, so a new release is picked up without changing anything here.</li>
 </ul>
+<p>A pipeline repository’s other branches are people’s drafts, so a use can’t follow one. Uses that followed another
+branch before were moved to production.</p>
 </li>
-<li><strong>Pipeline file</strong> picks one of the pipeline repository’s pipeline files, grouped by folder, by its path (past 200 files, you type
+<li>
+<p><strong>Pipeline file</strong> picks one of the pipeline repository’s pipeline files, grouped by folder, by its path (past 200 files, you type
 the path). A file that declares <code dir="auto">on: workflow_call</code>, and not <code dir="auto">workflow_dispatch</code>, runs as one Actions run: Actions runs its jobs by their <code dir="auto">needs</code>, and its
 <code dir="auto">workflow_call</code> inputs are its params. Each job sees the event that started it and its payload, in
 <code dir="auto">github.event</code>, while <code dir="auto">github.event_name</code> reads <code dir="auto">workflow_call</code>, as in any called workflow. Any other file runs
 directly, with its <code dir="auto">workflow_dispatch</code> inputs as params. Each use runs one file: to run several, call them from
-it with workflow nodes. Files in <code dir="auto">.gitea/workflows/</code> and <code dir="auto">nodes/</code> can’t be picked.</li>
-<li>A use saved with several files, in an older stage line, doesn’t run: its runs and <strong>Run</strong> say so. <strong>Change pipeline</strong>
-opens with no file picked and asks you to pick one; until you do, saving keeps the old line.</li>
+it with workflow nodes. Files in <code dir="auto">.gitea/workflows/</code> and <code dir="auto">nodes/</code> can’t be picked.</p>
+</li>
+<li>
+<p>A use saved with several files, in an older stage line, doesn’t run: its runs and <strong>Run</strong> say so. <strong>Change pipeline</strong>
+opens with no file picked and asks you to pick one; until you do, saving keeps the old line.</p>
+</li>
 </ul>
 <div class="sl-heading-wrapper level-h3"><h3 id="what-starts-it-here">What starts it here</h3><a class="sl-anchor-link" href="#what-starts-it-here"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What starts it here”</span></a></div>
 <p><strong>Events</strong> say what starts a run in this repository: the same events and filters as a pipeline’s <strong>Starts on</strong> page,
@@ -103,7 +114,7 @@ pull request, whatever activity started either: a pull request opened with a lab
 and the labeled run cancels the opened one. Issue activity runs, and comment runs on issues, never cancel or get
 cancelled: each is about its own issue.</li>
 </ul>
-<p><img alt="The Use a shared pipeline form, with the pipeline repository, its default branch, the picked pipeline file and its settings" loading="lazy" decoding="async" width="1280" height="1495" src="/_astro/pipelines-use-shared.CUcU0qH9_ZYCX1A.webp"></p>
+<p><img alt="The Use a shared pipeline form, with the pipeline repository, its default branch, the picked pipeline file and its settings" loading="lazy" decoding="async" width="1280" height="1391" src="/_astro/pipelines-use-shared.BISRbBPV_Z1w2q29.webp"></p>
 <p><strong>Save</strong> checks that the file exists and parses at the pipeline repository’s current commit. If someone changed it since
 you opened it, saving says so instead of overwriting their change. The same form opens from a shared pipeline’s page with
 <strong>⋯ → Change pipeline</strong>.</p>
@@ -118,19 +129,40 @@ the page without the graph.</p>
 <p>The card <strong>In this repo it starts on</strong> belongs to the code repository, so what you change there saves at once, with no
 draft or promote:</p>
 <ul>
-<li>its events, as chips: click one to change its filters (the same cards as a pipeline’s
+<li>
+<p>its events, as chips: click one to change its filters (the same cards as a pipeline’s
 <a href="/pipelines/starts/">Starts on</a> page), <strong>×</strong> removes it, <strong>+ Add an event</strong> adds one. Each change saves
-as you make it.</li>
-<li><strong>Version</strong>: the pipeline repository’s default branch, a branch, a tag, or the newest release matching a pattern
-such as <code dir="auto">v*</code>.</li>
-<li><strong>Settings it takes</strong>: the pipeline’s settings, with this repository’s values.</li>
-<li>the status it posts, <code dir="auto">anorak/&lt;name&gt;</code>, and what happens when a newer run starts.</li>
+as you make it.</p>
+</li>
+<li>
+<p><strong>Updates</strong>: how new versions of the pipeline reach this repository, one of three, saved as you pick:</p>
+<ul>
+<li><strong>Automatically</strong>: whatever the pipeline repository promotes runs here next.</li>
+<li><strong>Ask me</strong>: stays on the version it runs now, and asks this repository’s admins when a newer one comes out.</li>
+<li><strong>Stay on this version</strong>: stays on the version it runs now, and doesn’t ask.</li>
 </ul>
-<p><strong>Save</strong> saves the version, settings and name together, as a new version can take other settings. Repository admins
+<p>When newer versions change the pipeline, the Pipelines list tags it <em>update</em> and its page shows a box above the
+card: how many updates there are since its version, each one’s note, who promoted it and when, with <strong>Update to
+version N</strong> and <strong>See what changed</strong>. Both open the update dialog: what changes in the pipeline’s files, the
+settings the new version takes (new ones marked, with their defaults), and <strong>Update</strong>, which moves this repository to
+that version and keeps Ask me or Stay.</p>
+<p>Under them the card says which version runs (its number and note from the pipeline repository’s
+<a href="/pipelines/build/#history-and-roll-back">History</a>, who promoted it and when), with <strong>Version history</strong>. A use
+set to a tag says so; pick one of the three to follow versions instead, or change the tag with <strong>Change pipeline</strong>.</p>
+</li>
+<li>
+<p><strong>Settings it takes</strong>: the pipeline’s settings, with this repository’s values.</p>
+</li>
+<li>
+<p>the status it posts, <code dir="auto">anorak/&lt;name&gt;</code>, and what happens when a newer run starts.</p>
+</li>
+</ul>
+<p><strong>Save</strong> saves the settings and name together. When going back to Automatically means a version that needs other
+settings, the card shows them and <strong>Save</strong> finishes the change. Repository admins
 change the card, turn it on or off and stop using it; everyone else who can read the code sees it read-only, without its settings. <strong>⋯ →
 Change pipeline</strong> opens the whole form, to pick another pipeline repository or file. <strong>Stop using</strong> asks first, then
 removes it; its runs stay on <strong>Runs</strong>.</p>
-<p><img alt="A shared pipeline’s page in a code repository: tagged from its pipeline repository, its graph read-only, and the In this repo it starts on card" loading="lazy" decoding="async" width="1280" height="1100" src="/_astro/pipelines-shared._NDkAuTr_Z1jraDG.webp"></p>
+<p><img alt="A shared pipeline’s page in a code repository: tagged from its pipeline repository, its graph read-only, and the In this repo it starts on card" loading="lazy" decoding="async" width="1280" height="1190" src="/_astro/pipelines-shared.CbhYDyZT_ZDqoHd.webp"></p>
 <div class="sl-heading-wrapper level-h2"><h2 id="make-a-pipeline-repository">Make a pipeline repository</h2><a class="sl-anchor-link" href="#make-a-pipeline-repository"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Make a pipeline repository”</span></a></div>
 <p>A pipeline repository:</p>
 <ul>
