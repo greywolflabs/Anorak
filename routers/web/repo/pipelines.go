@@ -910,6 +910,11 @@ func PipelineTriggerDisable(ctx *context.Context) {
 
 func setPipelineTriggerEnabled(ctx *context.Context, enabled bool) {
 	err := anorak_service.SetTriggerEnabled(ctx, ctx.Repo.Repository, anorak_service.TriggerChangeBy{Doer: ctx.Doer}, ctx.PathParamInt64("id"), enabled)
+	if off, ok := errors.AsType[*anorak_service.UseOffError](err); ok {
+		ctx.Flash.Error(useOnRefused(ctx, off))
+		ctx.JSONRedirect(sharedUseLink(ctx.Repo.Repository, ctx.PathParamInt64("id")))
+		return
+	}
 	if errors.Is(err, util.ErrNotExist) {
 		ctx.NotFound(nil)
 		return
@@ -936,4 +941,12 @@ func PipelineTriggerDelete(ctx *context.Context) {
 	}
 	ctx.Flash.Success(ctx.Tr("repo.settings.pipelines_trigger_deleted"))
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/pipelines")
+}
+
+// useOnRefused says why a member use can't be turned on.
+func useOnRefused(ctx *context.Context, off *anorak_service.UseOffError) string {
+	if off.Reason == anorak_model.UseOffNoTeamRead {
+		return ctx.Locale.TrString("repo.pipelines_shared_on_no_team_read", ctx.Repo.Repository.OwnerName)
+	}
+	return ctx.Locale.TrString("repo.pipelines_shared_on_not_shared")
 }

@@ -82,7 +82,7 @@ type evaluation struct {
 	users       map[int64]anorak_model.AgentHostUser
 	validUsers  bool
 	repos       map[int64]*repo_model.Repository // nil for a repo that is gone
-	hostIDs     map[int64]int64
+	hostIDs     map[[2]int64]int64
 	instance    *anorak_model.AgentInstance // for the default host and the built-in host's owner
 	people      map[int64]*user_model.User  // nil for a deleted account
 	writes      map[[2]int64]bool
@@ -111,8 +111,8 @@ func newEvaluation(ctx context.Context, runner *anorak_model.AgentRunner, rules 
 	}
 	var rows []anorak_model.AgentHostUser
 	cond := builder.Eq{"host_id": runner.ID}
-	if host.Builtin { // it maps the owner only, whatever it reports
-		cond["user_id"] = instance.OwnerUserID
+	if only, ok := hostOnlyMaps(host, instance); ok { // it maps that one person only, whatever it reports
+		cond["user_id"] = only
 	}
 	if err := db.GetEngine(ctx).Where(cond).Find(&rows); err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func newEvaluation(ctx context.Context, runner *anorak_model.AgentRunner, rules 
 		runner: runner, rules: rules, protocol: runner.Protocol, retiring: !host.Active(), users: map[int64]anorak_model.AgentHostUser{},
 		// a host that couldn't read its config says nothing about who it maps now, however fresh the last report
 		validUsers: !usersUnknown && host.UsersFormat == agent.ReportFormat3 && host.UsersUnix > 0 && time.Since(host.UsersUnix.AsTime()) < hostUsersFresh,
-		repos:      map[int64]*repo_model.Repository{}, hostIDs: map[int64]int64{}, people: map[int64]*user_model.User{}, instance: instance,
+		repos:      map[int64]*repo_model.Repository{}, hostIDs: map[[2]int64]int64{}, people: map[int64]*user_model.User{}, instance: instance,
 		writes: map[[2]int64]bool{}, stillServes: map[access]bool{},
 	}
 	for _, r := range rows {
@@ -236,7 +236,8 @@ func (e *evaluation) startSave(ctx context.Context, entry agent.InventoryEntry, 
 
 // permanentChange is the first change, in a fixed order, that means the host keeps the person's work in the repo for
 // nothing: the host is retiring, so everything it holds is saved, mapped or not; the repo was transferred where the
-// host can't serve it, or moved to another host (or none); the host maps
+// host can't serve it, or the person's tasks there moved to another host (or none), such as the repo switching
+// between its host and each person's own; the host maps
 // the person to another OS user or UID, or not at all; the account was deleted; or the person can't write Code there
 // anymore. What can come back is not one: an archived repo, a disabled Code unit, Agents off, a disabled account, an OS
 // account that can't be resolved. The mapping counts only from a valid snapshot, so it defers otherwise.
@@ -244,12 +245,12 @@ func (e *evaluation) permanentChange(ctx context.Context, repo *repo_model.Repos
 	if e.retiring {
 		return agent.SaveRetired, nil
 	}
-	hostID, err := e.hostID(ctx, repo.ID)
+	hostID, err := e.hostID(ctx, repo.ID, r.Person)
 	if err != nil {
 		return "", err
 	}
 	switch {
-	case hostID == e.runner.ID && !hostLevelFits(e.runner, repo):
+	case hostID == e.runner.ID && !IsPersonHost(e.runner) && !hostLevelFits(e.runner, repo): // a person's host fits by the repo's choice
 		return agent.SaveTransferred, nil
 	case hostID != e.runner.ID:
 		return agent.SaveMoved, nil
@@ -316,7 +317,7 @@ func (e *evaluation) taskDone(ctx context.Context, repo *repo_model.Repository, 
 }
 
 func (e *evaluation) serves(ctx context.Context, repo *repo_model.Repository, r agent.WorkspaceReport) (bool, error) {
-	if host, err := RepoAgentHost(ctx, repo); err != nil || host == nil || host.ID != e.runner.ID {
+	if host, err := hostFor(ctx, repo, r.Person); err != nil || host == nil || host.ID != e.runner.ID {
 		return false, err
 	}
 	if u, mapped := e.users[r.Person]; !mapped || u.OSUser != r.OSUser {
@@ -348,18 +349,22 @@ func (e *evaluation) repo(ctx context.Context, id int64) (*repo_model.Repository
 	return repo, nil
 }
 
-// hostID is the host the repo's settings give it, the instance's default for a repo that never picked one, even one
-// the repo can't use anymore.
-func (e *evaluation) hostID(ctx context.Context, repoID int64) (int64, error) {
-	if id, known := e.hostIDs[repoID]; known {
+// hostID is the host the repo's settings give the person's tasks, even one they can't use anymore, as hostIDFor.
+func (e *evaluation) hostID(ctx context.Context, repoID, personID int64) (int64, error) {
+	key := [2]int64{repoID, personID}
+	if id, known := e.hostIDs[key]; known {
 		return id, nil
 	}
 	s, err := anorak_model.GetAgentRepoSetting(ctx, repoID)
 	if err != nil {
 		return 0, err
 	}
-	e.hostIDs[repoID] = s.EffectiveHostID(e.instance)
-	return e.hostIDs[repoID], nil
+	id, err := hostIDFor(ctx, s, e.instance, personID)
+	if err != nil {
+		return 0, err
+	}
+	e.hostIDs[key] = id
+	return id, nil
 }
 
 func (e *evaluation) person(ctx context.Context, id int64) (*user_model.User, error) {

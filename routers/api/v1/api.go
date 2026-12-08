@@ -1927,6 +1927,7 @@ func Routes() *web.Router {
 						m.Get("/epic", repo.GetIssueEpic)
 						m.Post("/epic/single", reqToken(), repo.MakeIssueEpicSingle)
 						m.Post("/epic/board", reqToken(), repo.MoveIssueEpicBoard)
+						m.Put("/epic/autopilot", reqToken(), bind(api.AgentEpicAutopilotOption{}), repo.SetIssueEpicAutopilot)
 						m.Group("/lock", func() {
 							m.Combo("").
 								Put(bind(api.LockIssueOption{}), repo.LockIssue).

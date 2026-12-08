@@ -13,23 +13,23 @@ Last merged upstream tag: `v28.4.0`. Update this line in every upstream merge PR
 
 ## One-time setup (per clone)
 
-A fresh clone has only `origin`. Check, then add `upstream` with pushing disabled:
+A fresh clone has only `origin`. Check, then add Gitea as the remote `gitea` with pushing disabled. Never name it `upstream`: T3 Code and `gh` take a remote named `upstream` as the project's own repository, so `#123` links and lookups would go to Gitea's issues and pull requests.
 
 ```sh
 git remote -v
-git remote add upstream https://github.com/go-gitea/gitea.git
-git config remote.upstream.tagOpt --no-tags
-git config remote.upstream.pushurl DISABLE
+git remote add gitea https://github.com/go-gitea/gitea.git
+git config remote.gitea.tagOpt --no-tags
+git config remote.gitea.pushurl DISABLE
 ```
 
-If `git remote add` says `upstream` already exists, only run the two `git config` lines.
+If `git remote add` says `gitea` already exists, only run the two `git config` lines. A clone that still has a remote named `upstream`: `git remote rename upstream gitea`.
 
 Check the safeguard:
 
 ```sh
-git remote -v                          # upstream ... DISABLE (push)
-git config --get-regexp '^remote\.upstream\.'   # tagOpt --no-tags, pushurl DISABLE
-git push --dry-run upstream HEAD:refs/heads/x   # must fail: 'DISABLE' is not a repository
+git remote -v                          # gitea ... DISABLE (push), no remote named upstream
+git config --get-regexp '^remote\.gitea\.'   # tagOpt --no-tags, pushurl DISABLE
+git push --dry-run gitea HEAD:refs/heads/x   # must fail: 'DISABLE' is not a repository
 git tag -l                             # must list no upstream tags
 git ls-remote --tags origin            # must list no upstream tags
 ```
@@ -42,10 +42,10 @@ Upstream tags are fetched into `refs/upstream/`, not `refs/tags/`, so a stray `g
 
 ## Merge a release
 
-Replace `vX.Y.Z` with the next upstream release (see `git ls-remote --tags upstream 'v*'`).
+Replace `vX.Y.Z` with the next upstream release (see `git ls-remote --tags gitea 'v*'`).
 
 ```sh
-git fetch upstream --no-tags "refs/tags/vX.Y.Z:refs/upstream/vX.Y.Z"
+git fetch gitea --no-tags "refs/tags/vX.Y.Z:refs/upstream/vX.Y.Z"
 git switch develop && git pull --ff-only origin develop
 git switch -c upstream-merge/vX.Y.Z
 git merge --no-ff -m "chore: merge upstream Gitea vX.Y.Z" refs/upstream/vX.Y.Z
@@ -58,7 +58,7 @@ Then, in this order:
 1. Update "Last merged upstream tag" above and re-derive the file tables below.
 2. Run the checks in [After each merge](#after-each-merge).
 3. Push only the branch: `git push -u origin upstream-merge/vX.Y.Z`.
-4. Open a PR to `develop`. CI runs `build`, `lint-go`, `lint-go-windows` and `test` on it. Merge it with a merge commit.
+4. Open a PR to `develop`. CI runs `build`, `lint-go`, `lint-go-windows`, `lint-go-darwin` and `test` on it. Merge it with a merge commit.
 
 ## Conflict policy
 
@@ -80,8 +80,14 @@ Derived with `git diff` against `v28.1.0` on the branch for #15: 10 files, 96 in
 | `assets/logo.svg`, `assets/favicon.svg`, `public/assets/img/{logo,favicon}.{svg,png}`, `public/assets/img/{avatar_default,apple-touch-icon,loading}.png` | Anorak artwork. Keep ours. `web_src/js/modules/favicon-status.test.ts` checks the favicon's own viewBox and markup rather than Gitea's. |
 | `README.md` | Anorak's own README. Keep ours. |
 | `SECURITY.md` | Anorak's own security policy and contact. Keep ours. |
-| `CONTRIBUTING.md` | Anorak's own contributing guide, pointing to `AGENTS.md`. Keep ours. |
-| `.github/pull_request_template.md` | Points contributors at `develop` and Anorak's guides. Keep ours. |
+| `CONTRIBUTING.md` | Anorak's own contributing guide: how the public repository's pull requests are carried over, the CLA, `AGENTS.md`. Keep ours. |
+| `.github/pull_request_template.md` | Anorak's own PR form with the CLA box. Keep ours. |
+| `LICENSE` | The first line names GreyWolf Labs, before the Gitea and Gogs lines. |
+| `CODE_OF_CONDUCT.md` | The Contributor Covenant with Anorak's contact. Keep ours. |
+| `.github/ISSUE_TEMPLATE/config.yml`, `bug-report.yaml`, `feature-request.yaml` | Anorak's links, version and labels. Keep ours. |
+| `.github/ISSUE_TEMPLATE/release.yaml`, `.github/FUNDING.yml`, `MAINTAINERS`, `DCO`, `docs/community-governance.md`, `docs/release-management.md`, `README.zh-cn.md`, `README.zh-tw.md` | Removed: Gitea's own release checklist, funding, maintainers, sign-off, governance and READMEs. On a conflict, keep them removed. |
+| `tools/lint-go-all.go` | The header check accepts `GreyWolf Labs` for Anorak files instead of `The Anorak Authors`. |
+| `docs/build-setup.md`, `docs/build-source.md`, `docs/development.md`, `docs/testing.md` | Clone and fork Anorak's public repository, its `main` and tags, CI in the development repository, help through issues; no local run of Gitea's `pull-db-tests.yml`. |
 | `modules/setting/server.go`, `custom/conf/app.example.ini`, `docker/rootless/usr/local/bin/docker-setup.sh`, `docker/root/etc/s6/gitea/setup` | `APP_NAME` defaults to `Anorak`. |
 | `modules/setting/ui.go`, `custom/conf/app.example.ini` | `[ui.meta]` author, description and keywords defaults. `DEFAULT_THEME` defaults to `gitea-dark`. |
 | `tests/integration/markup_external_test.go` | The external render page's stylesheet is the default theme's, not `theme-gitea-auto.css`. |
@@ -148,7 +154,7 @@ Derived with `git diff` against `v28.1.0` on the branch for #15: 10 files, 96 in
 | `routers/private/hook_pre_receive.go` | Import of `modules/anorak/agent`, and a first case in `HookPreReceive` that refuses every push to `refs/anorak/*`. The call to `preReceiveAgentPush` before the ref loop, for a push made with an agent push token. |
 | `routers/web/repo/githttp.go` | Import of `modules/anorak/agent`. In `httpBase`, a `<name>.agents` that no repo has naming the repo's agents store (`isAgents`), before the redirect lookup; a 404 for a store while agents are off to a visitor the sign-in rules let through; the archived and mirror push refusals skipped for a store, which refuses pushes itself after the agents-off 404; no anonymous pull of a store for a signed-in request, so its token's scope is checked; the `agentsStoreGitAccess` and `agentGitAccess` calls after upstream's `IsBeingCreated` refusal, before the `!repoExist` block; and `agent.PushAttemptEnv` added to a push's environment. `serviceHandler.isAgents` and its case in `getStorageRepo`. `serviceRPC` and `GetInfoRefs` run git through `serviceHandler.runGit` (in `agents_git.go`), `GetInfoRefs` collecting the refs in a buffer. |
 | `modules/private/hook.go` | `AnorakAttempt` at the end of `HookOptions`. |
-| `services/user/user.go` | Imports of `models/anorak` and `modules/globallock`. `RenameUser` holds `anorak_model.AgentOwnerLockKey` from before its transaction until it returns, so git starting in an agents store by path never sees another owner's directory there. `deleteUserUnlinkedAttachments` skips a file `repo_model.AttachmentHeld` says an agent task holds. |
+| `services/user/user.go` | Imports of `models/anorak` and `modules/globallock`. `RenameUser` holds `anorak_model.AgentOwnerLockKey` from before its transaction until it returns, so git starting in an agents store by path never sees another owner's directory there. `deleteUserUnlinkedAttachments` skips a file `repo_model.AttachmentHeld` says an agent task holds. `DeleteUser` holds the person's `HostScopeLockKey` (level `person`) from before its transaction, so no host on the server is made for them meanwhile. |
 | `models/repo/attachment.go`, `models/repo/release.go`, `models/issues/issue_update.go`, `routers/web/repo/attachment.go` | `AttachmentHeld`, a hook `models/anorak` sets to whether an agent task's message sent an attachment, before `GetUnlinkedAttachmentsByUserID`; `AddReleaseAttachments` (right after upstream's linked check) and `validateAttachmentForIssue` refuse such a file, and `DeletePendingAttachment` answers 403 for it after upstream's `canDelete`, 500 when the lookup fails. |
 | `cmd/hook.go` | Import of `modules/anorak/agent`, and `AnorakAttempt` read from `agent.PushAttemptEnv` in `runHookPreReceive`'s options. |
 | `modules/git/repo.go` | `CloneRepoOptions.NoLocal` (`--no-local`), and `PushOptions.Prune`, `Refspecs` and `Config` in `Push`. |
@@ -167,7 +173,7 @@ Derived with `git diff` against `v28.1.0` on the branch for #15: 10 files, 96 in
 | `modules/session/virtual.go` | `VirtualSession` is registered with `RegisterFn`, which records the newest provider, and `Exists` asks it whether a session ID still exists, for the agents live socket. |
 | `services/pubsub/broker.go`, `services/pubsub/memory.go`, `services/pubsub/redis.go`, their tests | `SubscribeStrict` on `Broker` and both backends: a strict subscriber is closed instead of dropping a message, through `removeLocked`; the Redis `subscribe` serves both, after upstream's SUBSCRIBE acknowledgement wait, and returns its error, which `SubscribeStrict` passes on. The memory backend keeps subscribers as `memorySub` with a close guard. |
 | `templates/swagger/v1-swagger.generated.json`, `templates/swagger/v1-openapi3.generated.json` | Generated from the agents API's annotations; regenerate with `make generate-swagger` after a merge. |
-| `services/user/delete.go` | Import of `models/anorak`. `anorak_model.FenceAgentUser` and `DeleteAgentHosts` for the user's retired personal hosts before `DeleteBeans`, and the user's `AgentConnection`, `AgentRunnerToken`, `AgentHostUser` and `AgentProfile` rows in its list. |
+| `services/user/delete.go` | Import of `models/anorak`. `anorak_model.FenceAgentUser`, `DeleteAgentHosts` for the user's retired personal hosts and `RetireAgentHostsInTx` for their host on the server before `DeleteBeans`, and the user's `AgentConnection`, `AgentRunnerToken`, `AgentHostUser` and `AgentProfile` rows in its list. |
 | `services/org/org.go` | Imports of `models/anorak` and `xorm.io/builder`. In `deleteOrganization`, the org's `AgentRunnerToken` rows in `DeleteBeans`, then `DeleteAgentHosts` for its hosts. |
 | `modules/setting/setting.go`, `modules/storage/storage.go` | The docs and artifacts store: `loadAnorakDocsFrom` after `loadAnorakAgentsFrom`; the `AnorakDocs` storage, and `initAnorakDocs` last in `Init`. |
 | `services/repository/delete.go`, `services/repository/delete_test.go`, `services/repository/transfer.go` | `DeleteDocRowsByRepo` after `DeletePipelineRowsByRepo` in `DeleteRepositoryDirectly`, and `RemoveDocBlobsByRepo` after the agent memory note, before the archives. `MoveDocRowsToOwner` after `MovePipelineRowsToOwner` in `transferOwnership`. The delete test's doc rows and blobs. |
@@ -282,13 +288,14 @@ Since #14, `modelmigration/migrations.go` and `modelmigration/v29/` have no Anor
 
 ## After each merge
 
-Run from the merge branch. CI runs the same checks on the PR (`build`, `lint-go`, `lint-go-windows`, `test` in `.github/workflows/ci.yml`).
+Run from the merge branch. CI runs the same checks on the PR (`build`, `lint-go`, `lint-go-windows`, `lint-go-darwin`, `test` in `.github/workflows/ci.yml`).
 
 ```sh
 make deps-frontend
 TAGS="bindata" make build                      # CI job: build
 make deps-backend
 CI=1 TAGS="bindata" make generate-go lint-go   # CI jobs: lint-go, lint-go-windows
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 golangci-lint run --build-tags=darwin,bindata   # CI job: lint-go-darwin
 go test -tags 'sqlite sqlite_unlock_notify' ./services/anorak/... ./models/anorak/... ./modules/anorak/...   # CI job: test
 ```
 

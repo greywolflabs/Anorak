@@ -11,13 +11,13 @@ import (
 	"gitea.dev/services/context"
 )
 
-// The Memory pages of docs/anorak/agents.md ("Memory"): the instance owner's, and nobody else's, to see, edit, undo
-// and restore changes of their notes: USER.md and MEMORY.md on Settings → Memory, a repo's under its AI tab.
+// The Memory pages of docs/anorak/agents.md ("Memory"): each person's own, to see, edit, undo and restore changes of
+// their notes: USER.md and MEMORY.md on Settings → Memory, a repo's under its AI tab.
 
 func memoryOwner(ctx *context.Context) bool {
-	ok, err := anorak_service.MemoryOwner(ctx, ctx.Doer)
+	ok, err := anorak_service.HasMemory(ctx, ctx.Doer)
 	if err != nil {
-		ctx.ServerError("MemoryOwner", err)
+		ctx.ServerError("HasMemory", err)
 		return false
 	}
 	if !ok {
@@ -26,7 +26,7 @@ func memoryOwner(ctx *context.Context) bool {
 	return ok
 }
 
-// MemoryPage puts a Memory page's notes in ctx.Data, or answers 404 to anyone but the instance owner.
+// MemoryPage puts a Memory page's notes in ctx.Data, or answers 404 to anyone without memory.
 func MemoryPage(ctx *context.Context, repoID int64, notes ...memory.Note) bool {
 	return memoryPage(ctx, repoID, notes...) != nil
 }

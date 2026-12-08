@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 // Package runnerfleet reads the instance fleet's runner templates, the files in a CI repo's runners/ folder

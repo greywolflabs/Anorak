@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -209,7 +209,7 @@ func titleStillWanted(task *anorak_model.AgentTask, job *anorak_model.AgentTitle
 }
 
 func titleHostMayRun(ctx context.Context, runner *anorak_model.AgentRunner, repo *repo_model.Repository, task *anorak_model.AgentTask) (bool, error) {
-	if ok, err := hostServes(ctx, runner, repo, task.DriverID); err != nil || !ok {
+	if ok, err := hostServes(ctx, runner, repo, task.DriverID, task.DriverID); err != nil || !ok {
 		return false, err
 	}
 	signedIn, err := db.Exist[anorak_model.AgentConnection](ctx, builder.Eq{

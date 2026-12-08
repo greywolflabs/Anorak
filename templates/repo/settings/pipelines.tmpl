@@ -22,6 +22,22 @@
 				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
 			</form>
 		</div>
+		{{if .CanShareWithMembers}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.pipelines_members"}}</h4>
+			<div class="ui attached segment" data-pipeline-members>
+				<form class="ui form form-fetch-action" action="{{.Link}}/members" method="post">
+					<div class="inline field">
+						<div class="ui checkbox">
+							<input id="members_own_repos" name="members_own_repos" type="checkbox" {{if .MembersOwnRepos}}checked{{end}}>
+							<label for="members_own_repos">{{ctx.Locale.Tr "repo.settings.pipelines_members_toggle"}}</label>
+						</div>
+						<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_members_helper" .Repository.Owner.Name}}</div>
+						<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_members_seen"}}</div>
+					</div>
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+				</form>
+			</div>
+		{{end}}
 	{{else}}
 		<h4 class="ui top attached header flex-text-block">
 			<span class="tw-flex-1">{{ctx.Locale.Tr "repo.settings.pipelines_store"}}</span>

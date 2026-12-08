@@ -52,7 +52,7 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		task.WorkspaceMode = d.WorkspaceMode.OrDefault()
 		task.Permissions = d.Permissions.Resolve(d.AllowAll)
 		setTaskAgent(task, d.Agent, agent.AIModel{Engine: d.Engine, Model: d.Model, Effort: d.Effort})
-		task.Reviewers, task.Reviews, task.AutoTitle = legacyCopies(d.Reviewers), d.Reviews, d.AutoTitle
+		task.Reviewers, task.Reviews, task.AutoTitle, task.Autopilot = legacyCopies(d.Reviewers), d.Reviews, d.AutoTitle, d.Autopilot
 		if d.Origin != nil {
 			task.NodeRunID, task.Unlisted = d.Origin.RunID, d.Origin.Unlisted
 		}
@@ -77,6 +77,14 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		}
 		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || d.IssueID <= 0 || !agent.ValidMadeIssueKind(d.Kind) {
 			return fmt.Errorf("%w: %s from the system names an issue and the kind Anorak made it as", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindAutopilotStopped:
+		var d agent.AutopilotStopped
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || d.Reason == "" || d.Epic <= 0 {
+			return fmt.Errorf("%w: %s from the system names a reason and an epic", agent.ErrDamaged, e.Kind)
 		}
 	case agent.KindEpicCreated:
 		var d agent.EpicCreated
@@ -426,6 +434,7 @@ func metaOf(task *anorak_model.AgentTask) journal.Meta {
 // parent, so the projection only moves forward along the journal. A commit someone else projected is left alone.
 // A refs-only rebuild passes restoreLeases false: leases are operational state and never come back from the journal.
 func projectCommit(ctx context.Context, repo *repo_model.Repository, parent string, c *journal.Commit, restoreLeases bool) error {
+	var epics, pilots []int64 // whose cards the commit moves, and whose auto pilot it concerns
 	err := db.WithTx(ctx, func(ctx context.Context) error {
 		task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, c.Meta.Index)
 		if err != nil {
@@ -447,8 +456,18 @@ func projectCommit(ctx context.Context, repo *repo_model.Repository, parent stri
 			return err
 		}
 		charges := map[string]int{}
+		wasWorking, linksMoved, unlinked := stepWorking(task.Status), false, []int64(nil)
+		before := pilotFacts(task)
 		for i := range c.Events {
 			e := &c.Events[i]
+			switch e.Kind {
+			case agent.KindTaskCreated, agent.KindIssueLinked, agent.KindIssueCreated:
+				linksMoved = true
+			case agent.KindIssueUnlinked:
+				var d agent.IssueUnlinked
+				_ = json.Unmarshal(e.Data, &d)
+				linksMoved, unlinked = true, append(unlinked, d.IssueID)
+			}
 			wasAuto := task.AutoTitle
 			if err := applyEventState(task, e); err != nil {
 				return err
@@ -462,6 +481,19 @@ func projectCommit(ctx context.Context, repo *repo_model.Repository, parent stri
 		}
 		for turnID, n := range charges { // after the batch, since a turn's starting event can come before its turn.started
 			if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTurn)).Where("turn_id = ?", turnID).Incr("content_bytes", n).Update(map[string]any{}); err != nil {
+				return err
+			}
+		}
+		if restoreLeases && (linksMoved || stepWorking(task.Status) != wasWorking) {
+			if epics, err = anorak_model.TaskStepEpics(ctx, task.ID, unlinked...); err != nil {
+				return err
+			}
+			if err := anorak_model.BumpEpicCards(ctx, epics, false); err != nil {
+				return err
+			}
+		}
+		if restoreLeases && (linksMoved || pilotFacts(task) != before) {
+			if pilots, err = notePilotTask(ctx, task, c.Events); err != nil {
 				return err
 			}
 		}
@@ -480,6 +512,10 @@ func projectCommit(ctx context.Context, repo *repo_model.Repository, parent stri
 	if errors.Is(err, errProjectedElsewhere) {
 		return nil
 	}
+	if err == nil {
+		pushEpicCards(epics...)
+		pushEpicPilot(pilots...)
+	}
 	return err
 }
 
@@ -487,7 +523,7 @@ var projectedTaskCols = append([]string{
 	"title", "base_branch", "branch", "branch_sha", "phase", "status", "creator_id", "driver_id", "engine", "model", "effort", "agent", "workspace_mode",
 	"latest_revision", "approved_revision", "head_seq", "head_commit", "generation", "turn_id", "pending_approval", "pending_options",
 	"last_checkpoint", "pr_index", "archived", "reviewers", "reviews", "review_head", "reviewed_head", "review_stalled", "mcp_allowed",
-	"auto_title", "title_locked", "node_run_id", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits",
+	"auto_title", "title_locked", "node_run_id", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits", "autopilot",
 }, inboxCols...)
 
 // projectEventRows writes the rows an event adds besides the task's own: the event index, plan revisions, turns,

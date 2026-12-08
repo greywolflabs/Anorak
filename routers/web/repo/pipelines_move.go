@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package repo
@@ -74,7 +74,7 @@ func setMoveCard(ctx *context.Context) bool {
 	switch card.Start = state.Code; card.Start {
 	case anorak_service.StartNoHost:
 		card.Link = repo.Link() + "/settings/agents"
-	case anorak_service.StartNotConnected:
+	case anorak_service.StartNoOwnHost, anorak_service.StartNotConnected:
 		card.Link = setting.AppSubURL + "/user/settings/agents"
 	}
 	return true

@@ -16,7 +16,7 @@
 		{{else if eq $c.Start "no_host"}}
 			<span class="pb-welcome-dim">{{ctx.Locale.Tr "repo.pipelines_move_no_host" $c.Link}}</span>
 		{{else if $c.Start}}
-			<span class="pb-welcome-dim">{{if eq $c.Start "not_connected"}}{{ctx.Locale.Tr "repo.pipelines_move_connect" $c.Link}}{{else}}{{ctx.Locale.Tr "repo.pipelines_move_no_engines"}}{{end}}</span>
+			<span class="pb-welcome-dim">{{if eq $c.Start "not_connected" "no_own_host"}}{{ctx.Locale.Tr "repo.pipelines_move_connect" $c.Link}}{{else}}{{ctx.Locale.Tr "repo.pipelines_move_no_engines"}}{{end}}</span>
 		{{else}}
 			<button type="submit" class="pb-btn">{{ctx.Locale.TrN $c.Count "repo.pipelines_welcome_move_button_1" "repo.pipelines_welcome_move_button_n"}}</button>
 		{{end}}
@@ -60,7 +60,7 @@
 		{{else if $c.Start}}
 			<div class="pipelines-move-row">
 				<button type="button" class="pb-btn pb-bp" disabled>{{svg "octicon-sparkle-fill" 12}} {{ctx.Locale.Tr "repo.pipelines_move_button"}}</button>
-				<span class="pipelines-move-dim">{{if eq $c.Start "not_connected"}}{{ctx.Locale.Tr "repo.pipelines_move_connect" $c.Link}}{{else}}{{ctx.Locale.Tr "repo.pipelines_move_no_engines"}}{{end}}</span>
+				<span class="pipelines-move-dim">{{if eq $c.Start "not_connected" "no_own_host"}}{{ctx.Locale.Tr "repo.pipelines_move_connect" $c.Link}}{{else}}{{ctx.Locale.Tr "repo.pipelines_move_no_engines"}}{{end}}</span>
 				{{$dismiss}}
 			</div>
 		{{else}}

@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -26,7 +26,7 @@ import (
 func TaskFormTexts(ctx *context.Context) map[string]string {
 	texts := map[string]string{}
 	for key, name := range map[string]string{
-		"not_connected": "error_not_connected", "connect": "error_connect", "no_host": "no_host", "not_mapped": "error_not_mapped",
+		"not_connected": "error_not_connected", "connect": "error_connect", "no_host": "no_host", "no_own_host": "no_own_host", "not_mapped": "error_not_mapped",
 		"invalid": "error_invalid", "no_base": "error_no_base",
 		"too_large": "error_too_large", "forbidden": "error_forbidden", "failed": "error_failed",
 	} {
@@ -124,13 +124,14 @@ type StartAttach struct {
 	MaxFiles int    `json:"max_files"`
 }
 
-// StartAttachOf is the repo's StartAttach, nil when the instance has no attachments or the host can't take them.
-func StartAttachOf(ctx gocontext.Context, repo *repo_model.Repository) (*StartAttach, error) {
+// StartAttachOf is the repo's StartAttach for the doer, nil when the instance has no attachments or the host of their
+// tasks there can't take them.
+func StartAttachOf(ctx gocontext.Context, repo *repo_model.Repository, doer *user_model.User) (*StartAttach, error) {
 	var attach *StartAttach
 	if !setting.Attachment.Enabled {
 		return attach, nil
 	}
-	host, err := anorak_service.RepoAgentHost(ctx, repo)
+	host, err := anorak_service.RepoAgentHostFor(ctx, repo, doer.ID)
 	if err == nil && host != nil && slices.Contains(host.Capabilities.Extensions, agent.ExtensionFirstTurnAttachments) {
 		attach = &StartAttach{Accept: setting.Attachment.AllowedTypes, MaxFiles: setting.Attachment.MaxFiles}
 	}
@@ -193,7 +194,7 @@ func StartAnswerOf(ctx gocontext.Context, repo *repo_model.Repository, doer *use
 	if err != nil {
 		return nil, err
 	}
-	attach, err := StartAttachOf(ctx, repo)
+	attach, err := StartAttachOf(ctx, repo, doer)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +207,7 @@ func StartAnswerOf(ctx gocontext.Context, repo *repo_model.Repository, doer *use
 		if admin {
 			start.Link = repo.Link() + "/settings/agents"
 		}
-	case anorak_service.StartNotConnected:
+	case anorak_service.StartNoOwnHost, anorak_service.StartNotConnected:
 		start.Link = setting.AppSubURL + "/user/settings/agents"
 	}
 	return start, nil

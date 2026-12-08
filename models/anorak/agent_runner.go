@@ -28,6 +28,9 @@ const (
 	HostLevelRepo     HostLevel = "repo"     // that repo
 	// HostLevelPersonal marks a host or token from before hosts were shared, which is refused.
 	HostLevelPersonal HostLevel = "personal"
+	// HostLevelPerson is a person's own host in a container on a multi-user server, which only the server makes and
+	// which serves its owner only (OwnerID).
+	HostLevelPerson HostLevel = "person"
 )
 
 // HostState is where a host stands in its life.
@@ -91,7 +94,7 @@ const StopHostRetired = "host_retired"
 // HostScope is the level a host or registration token belongs to.
 type HostScope struct {
 	Level   HostLevel
-	OwnerID int64 // the organization, at HostLevelOrg
+	OwnerID int64 // the organization, at HostLevelOrg; the person, at HostLevelPerson
 	RepoID  int64 // the repo, at HostLevelRepo
 }
 
@@ -165,6 +168,9 @@ func SetAgentHostUsers(ctx context.Context, host *AgentRunner, users []agent.Hos
 		}
 		rows := make([]*AgentHostUser, 0, len(users))
 		for _, u := range users {
+			if host.Level == HostLevelPerson && u.ID != host.OwnerID {
+				continue // a person's host maps its owner only, whatever it reports
+			}
 			uid := OSUIDUnknown
 			if format == agent.ReportFormat3 {
 				uid = u.UID
@@ -181,13 +187,22 @@ func SetAgentHostUsers(ctx context.Context, host *AgentRunner, users []agent.Hos
 // ErrAgentHostGone is a host deleted while a request of its was under way.
 var ErrAgentHostGone = errors.New("the agent host no longer exists")
 
+// Where a repo's agents run.
+const (
+	RunsInHost     = "host"     // on the repo's host
+	RunsInPersonal = "personal" // each task in its driver's own host on the server, on a multi-user install only
+)
+
 // AgentRepoSetting is a repo's agent settings: the host its agents run on, and where they write code.
 type AgentRepoSetting struct {
 	ID     int64 `xorm:"pk autoincr"`
 	RepoID int64 `xorm:"UNIQUE NOT NULL"`
 	HostID int64 `xorm:"INDEX NOT NULL DEFAULT 0"`
 	// HostSet is a repo whose admin chose its host, none included; a repo that never did uses the instance's default.
-	HostSet       bool                `xorm:"NOT NULL DEFAULT false"`
+	HostSet bool `xorm:"NOT NULL DEFAULT false"`
+	// RunsIn is RunsInPersonal for a repo whose admin chose each person's own host, which outranks its host; empty
+	// otherwise.
+	RunsIn        string              `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
 	WorkspaceMode agent.WorkspaceMode `xorm:"VARCHAR(16) NOT NULL DEFAULT 'worktree'"`
 	AutoIssuesOff bool                `xorm:"NOT NULL DEFAULT false"` // Create issues for tasks turned off; on without a row
 	UpdatedUnix   timeutil.TimeStamp  `xorm:"updated"`
@@ -220,24 +235,80 @@ func (s *AgentRepoSetting) EffectiveHostID(instance *AgentInstance) int64 {
 	return instance.DefaultHostID
 }
 
-// InheritedHostRepos selects the repos that never picked a host, which use the instance's default.
-func InheritedHostRepos() builder.Cond {
-	chosen := builder.Select("repo_id").From("anorak_agent_repo").Where(builder.Or(builder.Neq{"host_id": 0}, builder.Eq{"host_set": true}))
-	return builder.NotIn("repo_id", chosen)
+// RunsPersonal reports whether the repo's agents run in each person's own host: only on a multi-user install, where its
+// admin chose that, or it never chose and the instance's default is that.
+func (s *AgentRepoSetting) RunsPersonal(instance *AgentInstance) bool {
+	if !instance.Multi() {
+		return false
+	}
+	return s.RunsIn == RunsInPersonal || !s.HostChosen() && instance.RunsIn == RunsInPersonal
 }
 
-// SetAgentRepoHost assigns the repo's host, 0 for none, as its admin's choice.
+// PersonalRepos selects the repos RunsPersonal reports, by the same rule.
+func PersonalRepos(instance *AgentInstance) builder.Cond {
+	if !instance.Multi() {
+		return builder.Expr("1 = 0")
+	}
+	chosen := builder.In("repo_id", builder.Select("repo_id").From("anorak_agent_repo").Where(builder.Eq{"runs_in": RunsInPersonal}))
+	if instance.RunsIn != RunsInPersonal {
+		return chosen
+	}
+	return builder.Or(chosen, builder.NotIn("repo_id", builder.Select("repo_id").From("anorak_agent_repo").Where(choseRow())))
+}
+
+// HostRepos selects the repos whose agents run on the host, by the rule of EffectiveHostID and RunsPersonal: those
+// whose admin picked it, and for the instance's default host those that never picked one, none running personal.
+func HostRepos(instance *AgentInstance, hostID int64) builder.Cond {
+	var picked, inherited builder.Cond = builder.Eq{"host_id": hostID}, pickedHostRow()
+	if instance.Multi() {
+		picked, inherited = builder.And(picked, builder.Neq{"runs_in": RunsInPersonal}), builder.Or(inherited, builder.Eq{"runs_in": RunsInPersonal})
+	}
+	repos := builder.In("repo_id", builder.Select("repo_id").From("anorak_agent_repo").Where(picked))
+	if hostID != 0 && instance.DefaultHostID == hostID && !(instance.Multi() && instance.RunsIn == RunsInPersonal) {
+		repos = builder.Or(repos, builder.NotIn("repo_id", builder.Select("repo_id").From("anorak_agent_repo").Where(inherited)))
+	}
+	return repos
+}
+
+// pickedHostRow selects the settings rows of repos whose admin picked a host, none included.
+func pickedHostRow() builder.Cond {
+	return builder.Or(builder.Neq{"host_id": 0}, builder.Eq{"host_set": true})
+}
+
+// choseRow selects the settings rows of repos whose admin picked a host, none included, or each person's own host.
+func choseRow() builder.Cond {
+	return builder.Or(pickedHostRow(), builder.Eq{"runs_in": RunsInPersonal})
+}
+
+// SetAgentRepoHost assigns the repo's host, 0 for none, as its admin's choice, which ends running in each person's own.
 func SetAgentRepoHost(ctx context.Context, repoID, hostID int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		s, err := GetAgentRepoSetting(ctx, repoID)
 		if err != nil {
 			return err
 		}
-		s.HostID, s.HostSet = hostID, true
+		s.HostID, s.HostSet, s.RunsIn = hostID, true, ""
 		if s.ID == 0 {
 			return db.Insert(ctx, s)
 		}
-		_, err = db.GetEngine(ctx).ID(s.ID).Cols("host_id", "host_set").Update(s)
+		_, err = db.GetEngine(ctx).ID(s.ID).Cols("host_id", "host_set", "runs_in").Update(s)
+		return err
+	})
+}
+
+// SetAgentRepoRunsPersonal has the repo's agents run in each person's own host, as its admin's choice. Its host stays
+// recorded, unused, until a host is picked again.
+func SetAgentRepoRunsPersonal(ctx context.Context, repoID int64) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		s, err := GetAgentRepoSetting(ctx, repoID)
+		if err != nil {
+			return err
+		}
+		s.RunsIn = RunsInPersonal
+		if s.ID == 0 {
+			return db.Insert(ctx, s)
+		}
+		_, err = db.GetEngine(ctx).ID(s.ID).Cols("runs_in").Update(s)
 		return err
 	})
 }

@@ -44,6 +44,14 @@ const (
 	CIRefVersion   CIRefType = "version"    // CIRef is a commit of the CI repo's default branch, following first parents
 )
 
+// UseOffReason is why Anorak turned a use of a member pipeline repo off.
+type UseOffReason string
+
+const (
+	UseOffNotShared  UseOffReason = "not_shared"   // the pipeline repo no longer shares with members' own repos
+	UseOffNoTeamRead UseOffReason = "no_team_read" // the code repo's owner no longer reads it through a team
+)
+
 // Trigger runs CI files from a ref of a CI repo for a code repo's events.
 type Trigger struct {
 	ID               int64              `xorm:"pk autoincr"`
@@ -58,6 +66,7 @@ type Trigger struct {
 	Params           map[string]any     `xorm:"JSON TEXT"`
 	Events           []*EventConfig     `xorm:"JSON TEXT"`
 	Enabled          bool               `xorm:"NOT NULL DEFAULT true"`
+	OffReason        UseOffReason       `xorm:"VARCHAR(32) NOT NULL DEFAULT ''"`  // why Anorak turned it off, '' when it didn't
 	CancelOlder      bool               `xorm:"NOT NULL DEFAULT false"`           // a new automatic run cancels its older running ones of the same ref
 	File             string             `xorm:"VARCHAR(512) NOT NULL DEFAULT ''"` // the pipeline file of the repo's own store whose start rule this is, '' for a trigger set by hand
 	Version          int64              `xorm:"NOT NULL DEFAULT 0"`               // moves at every edit of its fields but enabled, so a write built from an older read is refused
@@ -89,6 +98,15 @@ func GetTrigger(ctx context.Context, repoID, id int64) (*Trigger, error) {
 		return nil, util.ErrNotExist
 	}
 	return t, nil
+}
+
+// GetTriggersByIDs loads triggers by ID; missing ones are left out.
+func GetTriggersByIDs(ctx context.Context, ids []int64) (map[int64]*Trigger, error) {
+	out := make(map[int64]*Trigger, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	return out, db.GetEngine(ctx).In("id", ids).Find(&out)
 }
 
 // IsFileOwned reports whether the trigger is a pipeline file's start rule, which only its file changes.
@@ -155,7 +173,7 @@ func LockTriggerVersion(ctx context.Context, repoID, id int64) (int64, error) {
 // version and enabled the other way, and reports whether it was.
 func UpdateTriggerEnabledIfVersion(ctx context.Context, t *Trigger, version int64) (bool, error) {
 	// so that a match always changes the row, since MySQL counts only changed rows as affected
-	n, err := db.GetEngine(ctx).ID(t.ID).Where("repo_id = ? AND version = ? AND enabled = ?", t.RepoID, version, !t.Enabled).Cols("enabled", "schedule_next_unix").Update(t)
+	n, err := db.GetEngine(ctx).ID(t.ID).Where("repo_id = ? AND version = ? AND enabled = ?", t.RepoID, version, !t.Enabled).Cols("enabled", "schedule_next_unix", "off_reason").Update(t)
 	return n > 0, err
 }
 

@@ -34,7 +34,9 @@
 					{{if and $use.UsedBy (not $use.Extra)}}<span>{{ctx.Locale.TrN $use.UsedBy "repo.pipelines_shared_used_by_1" "repo.pipelines_shared_used_by_n" $use.UsedBy}}</span>{{end}}
 					<span><a href="{{.RepoLink}}/triggers/{{$use.Trigger.ID}}/history">{{ctx.Locale.Tr "repo.pipelines_shared_activity"}}</a></span>
 				</div>
-				{{if not $use.CI}}
+				{{if .SharedUseOff}}
+					<div class="pb-warn pb-shared-note" data-testid="shared-use-off">{{.SharedUseOff}}</div>
+				{{else if not $use.CI}}
 					<div class="pb-note pb-shared-note">{{ctx.Locale.Tr "repo.pipelines_shared_hidden"}}</div>
 				{{else if not $use.ReadCI}}
 					<div class="pb-note pb-shared-note">{{ctx.Locale.Tr "repo.pipelines_shared_unreadable" $use.CI.FullName}}</div>

@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 // Package imageref reads container image references as Docker does and looks up the digest a tag points at, with no

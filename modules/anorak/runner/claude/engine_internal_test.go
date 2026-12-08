@@ -135,7 +135,7 @@ func TestReviewArgs(t *testing.T) {
 	assert.Contains(t, args, "--mcp-config")
 	i := slices.Index(args, "--append-system-prompt")
 	require.GreaterOrEqual(t, i, 0)
-	assert.Contains(t, args[i+1], "owner's memory")
+	assert.Contains(t, args[i+1], "to keep the memory of the person it ran for")
 }
 
 // TestPlanArgs: a planning turn's CLI starts none of the account's or the repo's MCP servers, only Anorak's own, and asks

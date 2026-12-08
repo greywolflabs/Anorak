@@ -87,6 +87,7 @@ type AgentCommand struct {
 	Closes         bool                   `json:"closes,omitzero"`           // link: the pull request closes the issue on merge
 	Issues         []agent.IssueLink      `json:"issues,omitzero"`           // create: the issues the task starts linked to
 	TitleFromIssue bool                   `json:"title_from_issue,omitzero"` // create: the one issue linked names the task when every task reader reads it
+	Autopilot      bool                   `json:"autopilot,omitzero"`        // create: an epic's auto pilot starts it, never a person's request
 	PublicOnly     bool                   `json:"-"`                         // a public-only token's request, which reaches no private issue
 }
 
@@ -634,7 +635,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		created := agent.TaskCreated{
 			Title: title, BaseBranch: cmd.BaseBranch, Engine: coding.Engine, Model: coding.Model, DriverID: doer.ID, Text: cmd.Text,
 			WorkspaceMode: mode, AllowAll: perms[agent.GroupCommands] == agent.PermissionDo, Permissions: perms, Effort: coding.Effort, Agent: &coding, Reviewers: reviewers, Reviews: len(reviewers) > 0,
-			Attachments: attachments, AutoTitle: autoTitle, Issues: cmd.Issues,
+			Attachments: attachments, AutoTitle: autoTitle, Issues: cmd.Issues, Autopilot: cmd.Autopilot,
 		}
 		if first == agent.PhaseBuild {
 			sanitizer, err := newTaskSanitizer(ctx, nil)
@@ -1069,10 +1070,10 @@ func startsTurn(start, turnStarted agent.Envelope) []agent.Envelope {
 	return []agent.Envelope{start, turnStarted}
 }
 
-// eligibleLogins lists the logins a user has engine connected with on the repo's host, where it supports them: the
-// placement rule, which dispatch applies too.
+// eligibleLogins lists the logins a user has engine connected with on the host of their tasks in the repo, where it
+// supports them: the placement rule, which dispatch applies too.
 func eligibleLogins(ctx context.Context, repo *repo_model.Repository, userID int64, engine string) ([]agent.Login, error) {
-	host, err := RepoAgentHost(ctx, repo)
+	host, err := hostFor(ctx, repo, userID)
 	if err != nil || host == nil {
 		return nil, err
 	}
@@ -1100,6 +1101,10 @@ func checkRepoAgent(ctx context.Context, repo *repo_model.Repository, userID int
 	switch code {
 	case StartNoHost:
 		return agentErr(http.StatusConflict, StartNoHost, "this repository has no agent host; a repository admin picks one in its Agents settings")
+	case StartNoOwnHost:
+		e := agentErr(http.StatusConflict, StartNoOwnHost, "this repository runs agents in each person's own container, and yours isn't set up yet: sign in to Claude or Codex in Settings → Agents")
+		e.ConnectURL = setting.AppURL + "user/settings/agents"
+		return e
 	case StartNotMapped:
 		return agentErr(http.StatusConflict, StartNotMapped, "the agent host's admin needs to add you")
 	}
@@ -1128,11 +1133,14 @@ func checkSettings(ctx context.Context, repo *repo_model.Repository, userID int6
 	if effort == "" {
 		return nil
 	}
-	host, err := RepoAgentHost(ctx, repo)
+	host, err := hostFor(ctx, repo, userID)
 	if err != nil {
 		return err
 	} else if host == nil {
-		return agentErr(http.StatusConflict, "no_host", "this repository has no agent host; a repository admin picks one in its Agents settings")
+		if err := checkRepoAgent(ctx, repo, userID, engine); err != nil { // says why there is none
+			return err
+		}
+		return agentErr(http.StatusConflict, StartNoHost, "this repository has no agent host; a repository admin picks one in its Agents settings")
 	}
 	for _, e := range host.Capabilities.Engines {
 		if e.Name != engine {

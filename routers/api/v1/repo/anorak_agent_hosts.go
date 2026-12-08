@@ -8,6 +8,7 @@ import (
 
 	anorak_model "gitea.dev/models/anorak"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/v1/shared"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
@@ -206,8 +207,9 @@ func SetAgentRepoHost(ctx *context.APIContext) {
 	// swagger:operation PUT /repos/{owner}/{repo}/agents/host repository repoSetAgentHost
 	// ---
 	// summary: Pick the agent host a repository's agents run on
-	// description: Only a host of the instance, of the repository's organization or of the repository itself. Turns
-	//   running on the previous host are stopped and get new attempts on the new one.
+	// description: Only a host of the instance, of the repository's organization or of the repository itself, or, with
+	//   runs_in personal on a multi-user install, each person's own container. Turns running on the previous host are
+	//   stopped and get new attempts on the new one.
 	// consumes:
 	// - application/json
 	// produces:
@@ -234,13 +236,24 @@ func SetAgentRepoHost(ctx *context.APIContext) {
 	//     "$ref": "#/responses/forbidden"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
 	//   "422":
 	//     "$ref": "#/responses/AgentError"
 	opt, ok := decodeAgentBody[api.SetAgentRepoHostOption](ctx)
 	if !ok {
 		return
 	}
-	if err := anorak_service.SetRepoAgentHost(ctx, ctx.Repo.Repository, opt.HostID); err != nil {
+	var err error
+	switch string(opt.RunsIn) {
+	case anorak_model.RunsInPersonal:
+		err = anorak_service.SetRepoRunsPersonal(ctx, ctx.Repo.Repository)
+	case "", anorak_model.RunsInHost:
+		err = anorak_service.SetRepoAgentHost(ctx, ctx.Repo.Repository, opt.HostID)
+	default:
+		err = anorak_service.ErrBadRunsIn
+	}
+	if err != nil {
 		shared.WriteAgentError(ctx, err)
 		return
 	}
@@ -258,7 +271,12 @@ func writeAgentRepoHost(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	out := &api.AgentRepoHost{Usable: make([]*api.AgentRunner, 0, len(usable))}
+	personal, err := anorak_service.RepoRunsPersonal(ctx, ctx.Repo.Repository)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	out := &api.AgentRepoHost{RunsIn: util.Iif(personal, api.AgentRunsInPersonal, api.AgentRunsInHost), Usable: make([]*api.AgentRunner, 0, len(usable))}
 	if host != nil {
 		out.Host = shared.ToAgentHost(host)
 	}

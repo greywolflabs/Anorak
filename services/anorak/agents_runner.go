@@ -175,7 +175,7 @@ func hostStillServes(ctx context.Context, task *anorak_model.AgentTask, host *an
 	if err != nil || !has {
 		return cmp.Or[error](err, errFenced)
 	}
-	if serves, err := hostServes(ctx, host, repo, turn.Identity.CredentialOwnerID); err != nil || !serves {
+	if serves, err := hostServes(ctx, host, repo, task.DriverID, turn.Identity.CredentialOwnerID); err != nil || !serves {
 		return cmp.Or[error](err, errFenced)
 	}
 	return nil

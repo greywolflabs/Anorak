@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package runner
@@ -98,7 +98,7 @@ func pipelineActionTools(lease *agent.Lease, c pipelineActionCalls) []Tool {
 	}, {
 		Name:        "link_pipeline_repo",
 		Asks:        true,
-		Description: "Links this repository to a pipeline repository of the same owner, or with unlink true removes a link (shared pipelines it uses keep running; the repository's own pipeline store stays linked). Anorak also links a pipeline repository while this repository uses a shared pipeline from it and unlinks it when the last use goes. Linked pipeline repositories are offered first by Use a shared pipeline, and agents in this repository may push their own branch there. Give repo, its full name; a repository it can't link answers the ones it can. It needs a repository admin. When their settings ask, the task's driver approves each change on a card.",
+		Description: "Links this repository to a pipeline repository it may use (one of its owner's, or for a user's own repository an organization's that shares with members' own repositories and a team of the user can read), or with unlink true removes a link (shared pipelines it uses keep running; the repository's own pipeline store stays linked). Anorak also links a pipeline repository while this repository uses a shared pipeline from it and unlinks it when the last use goes. Linked pipeline repositories are offered first by Use a shared pipeline, and agents in this repository may push their own branch there. Give repo, its full name; a repository it can't link answers the ones it can. It needs a repository admin. When their settings ask, the task's driver approves each change on a card.",
 		InputSchema: json.Value(`{"type":"object","properties":{"repo":{"type":"string","description":"the pipeline repository's full name, owner/name"},"unlink":{"type":"boolean"}},"required":["repo"],"additionalProperties":false}`),
 		Card:        c.card("link_pipeline_repo", nil),
 		Call: sendCard[agent.PipelineLinks](c.cardCalls, func(links any, err error) (string, error) {

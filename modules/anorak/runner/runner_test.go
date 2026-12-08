@@ -1539,7 +1539,7 @@ func TestRunnerTerminalClosures(t *testing.T) {
 	assert.Equal(t, []agent.TerminalWindowReport{project, task}, reported.Load())
 }
 
-// TestRunnerMemory: a turn of the instance owner starts with their notes and the memory tool, whose call reaches the
+// TestRunnerMemory: a turn of a person with memory starts with their notes and the memory tool, whose call reaches the
 // server under one key, tried once more after a failure; any other turn gets neither.
 func TestRunnerMemory(t *testing.T) {
 	memoryTool := func(s *runnertest.Session) *runner.Tool {

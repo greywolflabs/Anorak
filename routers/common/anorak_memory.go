@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package common
@@ -13,14 +13,14 @@ import (
 	"gitea.dev/services/context"
 )
 
-// The memory routes of the API (docs/anorak/agents.md, "Memory"): the instance owner's notes, as their Memory pages
-// show and change them, for the owner alone.
+// The memory routes of the API (docs/anorak/agents.md, "Memory"): the doer's own notes, as their Memory pages show and
+// change them.
 
-// AgentMemoryOwner answers 404 unless the doer is the instance owner, whose memory it is; the caller answers an error.
-func AgentMemoryOwner(ctx *context.Base, doer *user_model.User) (bool, error) {
-	ok, err := anorak_service.MemoryOwner(ctx, doer)
+// AgentMemoryHolder answers 404 unless the doer has memory; the caller answers an error.
+func AgentMemoryHolder(ctx *context.Base, doer *user_model.User) (bool, error) {
+	ok, err := anorak_service.HasMemory(ctx, doer)
 	if err == nil && !ok {
-		ctx.JSON(http.StatusNotFound, api.AgentError{Error: "not_found", Message: "memory is the instance owner's"})
+		ctx.JSON(http.StatusNotFound, api.AgentError{Error: "not_found", Message: "you have no agent memory on this instance"})
 	}
 	return ok, err
 }

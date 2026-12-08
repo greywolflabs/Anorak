@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package integration
@@ -12,9 +12,13 @@ import (
 	"time"
 
 	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
+	perm_model "gitea.dev/models/perm"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	anorak_service "gitea.dev/services/anorak"
+	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -68,5 +72,110 @@ func TestAnorakSharedUseUpdate(t *testing.T) {
 		owner.MakeRequest(t, NewRequestWithJSON(t, "POST", link, map[string]any{"version": current().Version, "name": "scan", "ref_type": "version", "ref": head, "ask_updates": true}), http.StatusOK)
 		assert.Equal(t, head, current().CIRef)
 		unittest.AssertNotExistsBean(t, &anorak_model.PipelineUpdate{TriggerID: use.ID})
+	})
+}
+
+// TestAnorakNeedsYouUpdate: an Ask me offer is a Needs you line on Home and in the sidebar for the code repo's admin,
+// not for a writer; "not now" hides it until a newer version is offered.
+func TestAnorakNeedsYouUpdate(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		const scan = "on:\n  workflow_dispatch:\njobs:\n  scan:\n    runs-on: x\n    steps: [{run: scan}]\n"
+		code, ci, first := newAnorakRepos(t, user2, "needs-update", map[string]string{"scan.yaml": scan})
+		enableAnorakAgents(t, code.ID)
+		connectAnorakEngine(t, code.ID, user2.ID)
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, code, user4, perm_model.AccessModeWrite))
+		use, err := anorak_service.CreateTrigger(ctx, code, anorak_service.TriggerChangeBy{Doer: user2}, anorak_service.TriggerOptions{
+			Name: "scan", CIRepoID: ci.ID, CIRefType: anorak_model.CIRefVersion, CIRef: first, AskUpdates: true, Pipelines: "scan.yaml", Enabled: true,
+			Events: []*anorak_model.EventConfig{{Type: "workflow_dispatch"}},
+		})
+		require.NoError(t, err)
+		promote := func(run string) string {
+			require.NoError(t, createOrReplaceFileInBranch(user2, ci, "scan.yaml", "main", strings.Replace(scan, "run: scan", run, 1)))
+			head, err := anorak_service.ResolveCIRef(ctx, ci, anorak_model.CIRefBranch, "")
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				offer, err := anorak_model.GetPipelineUpdate(ctx, use.ID)
+				return err == nil && offer != nil && offer.ToCommit == head
+			}, 10*time.Second, 50*time.Millisecond)
+			return head
+		}
+		promote("run: scan --lockfiles")
+
+		owner := loginUser(t, user2.Name)
+		row := fmt.Sprintf(`id="agents-inbox-update-%d"`, use.ID)
+		home := func() string {
+			return owner.MakeRequest(t, NewRequest(t, "GET", "/user/agents/home"), http.StatusOK).Body.String()
+		}
+		assert.Contains(t, home(), row)
+		assert.Contains(t, home(), "this repository runs version 2")
+		sidebar := owner.MakeRequest(t, NewRequest(t, "GET", "/user/agents/sidebar"), http.StatusOK).Body.String()
+		assert.Contains(t, sidebar, "agent-sidebar-update", "the sidebar's Needs you holds it too")
+		offers, err := anorak_model.VisiblePipelineUpdates(ctx, user4, 0)
+		require.NoError(t, err)
+		assert.Empty(t, offers, "a writer isn't asked")
+
+		link := fmt.Sprintf("/%s/pipelines/shared/%d", code.FullName(), use.ID)
+		owner.MakeRequest(t, NewRequest(t, "POST", link+"/update/dismiss"), http.StatusOK)
+		assert.NotContains(t, home(), row, "not now")
+		promote("run: scan --lockfiles --sbom")
+		assert.Contains(t, home(), row, "a newer version asks again")
+	})
+}
+
+// TestAnorakUpdateTry: Try it first runs the offered version once as a debug run with no status, leaves the use's
+// version alone, and a second try replaces the first.
+func TestAnorakUpdateTry(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		const scan = "on:\n  workflow_dispatch:\njobs:\n  scan:\n    runs-on: x\n    steps: [{run: scan}]\n"
+		code, ci, first := newAnorakRepos(t, user2, "update-try", map[string]string{"scan.yaml": scan})
+		use, err := anorak_service.CreateTrigger(ctx, code, anorak_service.TriggerChangeBy{Doer: user2}, anorak_service.TriggerOptions{
+			Name: "scan", CIRepoID: ci.ID, CIRefType: anorak_model.CIRefVersion, CIRef: first, Pipelines: "scan.yaml", Enabled: true,
+			Events: []*anorak_model.EventConfig{{Type: "workflow_dispatch"}},
+		})
+		require.NoError(t, err)
+		require.NoError(t, createOrReplaceFileInBranch(user2, ci, "scan.yaml", "main", strings.Replace(scan, "run: scan", "run: scan --lockfiles", 1)))
+		head, err := anorak_service.ResolveCIRef(ctx, ci, anorak_model.CIRefBranch, "")
+		require.NoError(t, err)
+
+		owner := loginUser(t, user2.Name)
+		link := fmt.Sprintf("/%s/pipelines/shared/%d/update", code.FullName(), use.ID)
+		try := func() int64 {
+			var answer struct {
+				Try struct {
+					RunID int64 `json:"run_id"`
+				} `json:"try"`
+			}
+			DecodeJSON(t, owner.MakeRequest(t, NewRequestWithJSON(t, "POST", link+"/try", map[string]any{"ref": "refs/heads/main", "to": head}), http.StatusOK), &answer)
+			return answer.Try.RunID
+		}
+		owner.MakeRequest(t, NewRequestWithJSON(t, "POST", link+"/try", map[string]any{"ref": "refs/heads/main", "to": first}), http.StatusConflict) // not the offered version
+		firstTry := try()
+		run := unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{ID: firstTry})
+		assert.Equal(t, []any{use.ID, head, true, true, true}, []any{run.TriggerID, run.CICommitSHA, run.UpdateTry, run.Debug, run.NoStatus})
+		assert.Equal(t, first, unittest.AssertExistsAndLoadBean(t, &anorak_model.Trigger{ID: use.ID}).CIRef, "the use stays on its version")
+
+		var dialog struct {
+			Try struct {
+				RunID int64 `json:"run_id"`
+			} `json:"try"`
+		}
+		DecodeJSON(t, owner.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK), &dialog)
+		assert.Equal(t, firstTry, dialog.Try.RunID, "the dialog shows the latest try")
+
+		try()
+		cancelled := unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{ID: firstTry})
+		assert.Equal(t, anorak_model.RunCancelled, cancelled.Status, "a new try replaces the older")
+
+		rerun, err := anorak_service.RerunRun(ctx, user2, cancelled)
+		require.NoError(t, err)
+		assert.Equal(t, []any{head, true, true}, []any{rerun.CICommitSHA, rerun.UpdateTry, rerun.NoStatus}, "a re-run keeps the offered version and posts no status")
+		statuses, err := git_model.GetLatestCommitStatus(ctx, code.ID, rerun.CommitSHA, db.ListOptionsAll)
+		require.NoError(t, err)
+		assert.Empty(t, statuses, "no try, nor its re-run, posts a status")
 	})
 }

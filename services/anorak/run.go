@@ -56,7 +56,7 @@ func insertRun(ctx context.Context, req *RunRequest) (*anorak_model.Run, error) 
 		CICommitSHA: req.CICommitSHA, Status: anorak_model.RunRunning,
 		Stages: req.Stages, Params: req.Params, Title: payload.Title, Ref: req.Ref.String(),
 		Event: string(payload.HookEvent), TriggerEvent: payload.TriggerEvent, EventPayload: payload.JSON, Manual: req.Manual, Debug: req.Debug,
-		IsForkPullRequest: req.ForkPullRequest, NeedApproval: req.NeedApproval, NoStatus: req.NoStatus, Draft: req.Draft, DraftBranch: req.DraftBranch,
+		IsForkPullRequest: req.ForkPullRequest, NeedApproval: req.NeedApproval, NoStatus: req.NoStatus, Draft: req.Draft, DraftBranch: req.DraftBranch, UpdateTry: req.UpdateTry,
 	}
 	if req.CIRepo != nil {
 		run.CIRepoID = req.CIRepo.ID
@@ -248,8 +248,8 @@ func insertActionRun(ctx context.Context, run *anorak_model.Run, path string) er
 			}
 		}
 	}
-	if run.Draft { // its run file isn't in yet while Actions evaluates the groups of the jobs it starts at once
-		ctx = context.WithValue(ctx, draftConcurrencyKey{}, draftConcurrencyPrefix(run))
+	if prefix := draftConcurrencyPrefix(run); prefix != "" { // its run file isn't in yet while Actions evaluates the groups of the jobs it starts at once
+		ctx = context.WithValue(ctx, draftConcurrencyKey{}, prefix)
 	}
 	if err := actions_service.PrepareRunAndInsert(ctx, workflow, actionRun, inputs); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -259,12 +259,19 @@ func insertActionRun(ctx context.Context, run *anorak_model.Run, path string) er
 
 type draftConcurrencyKey struct{}
 
+// draftConcurrencyPrefix is the prefix of a draft run's or an update try's Actions concurrency groups, "" for a real run.
 func draftConcurrencyPrefix(run *anorak_model.Run) string {
-	return fmt.Sprintf("anorak-draft-%d-", run.TriggerUserID)
+	switch {
+	case run.Draft:
+		return fmt.Sprintf("anorak-draft-%d-", run.TriggerUserID)
+	case run.UpdateTry:
+		return fmt.Sprintf("anorak-try-%d-", run.TriggerUserID)
+	}
+	return ""
 }
 
-// concurrencyPrefix keeps a draft run's Actions concurrency groups, its file's and those of the files it calls, apart
-// from real runs', so it never cancels one or is cancelled by one.
+// concurrencyPrefix keeps a draft run's or an update try's Actions concurrency groups, its file's and those of the
+// files it calls, apart from real runs', so it never cancels one or is cancelled by one.
 func concurrencyPrefix(ctx context.Context, actionRun *actions_model.ActionRun) (string, error) {
 	if prefix, ok := ctx.Value(draftConcurrencyKey{}).(string); ok {
 		return prefix, nil
@@ -273,7 +280,7 @@ func concurrencyPrefix(ctx context.Context, actionRun *actions_model.ActionRun) 
 		return "", nil
 	}
 	run, ok, err := RunOfActionRun(ctx, actionRun)
-	if err != nil || !ok || !run.Draft {
+	if err != nil || !ok {
 		return "", err
 	}
 	return draftConcurrencyPrefix(run), nil

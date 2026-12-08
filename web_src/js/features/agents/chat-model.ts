@@ -180,6 +180,7 @@ export class ChatModel {
           break;
         case 'epic.created':
         case 'epic.unmade':
+        case 'autopilot.stopped':
           if (!d.epic) break;
           items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
           break;

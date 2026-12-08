@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -153,6 +153,16 @@ func GetHistoryParts(ctx context.Context, searchID int64, parts ...int) ([]*Hist
 	}
 	list := make([]*HistoryPart, 0, 8)
 	return list, sess.Asc("part").Find(&list)
+}
+
+// GetHistoryPartFirstOfSeq returns the first part an item's event put in its text, nil when it has none.
+func GetHistoryPartFirstOfSeq(ctx context.Context, searchID, seq int64) (*HistoryPart, error) {
+	p := new(HistoryPart)
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"search_id": searchID, "seq": seq}).Asc("part").Get(p)
+	if err != nil || !has {
+		return nil, err
+	}
+	return p, nil
 }
 
 // ListHistoryParts returns up to limit of an item's parts in order from part from on, only those on pages pageFrom to

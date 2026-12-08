@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -212,6 +212,8 @@ func CheckNodeActor(ctx context.Context, u *user_model.User, codeRepo *repo_mode
 	switch code {
 	case StartNoHost:
 		return runAsErr("Connect your agents: %s has no agent host", codeRepo.FullName())
+	case StartNoOwnHost:
+		return runAsErr("Connect your agents: %s runs agents in each person's own container, and %s has none yet", codeRepo.FullName(), u.Name)
 	case StartNotMapped:
 		return runAsErr("Connect your agents: %s's agent host has no account for %s", codeRepo.FullName(), u.Name)
 	}

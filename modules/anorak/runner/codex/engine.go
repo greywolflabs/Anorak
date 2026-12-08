@@ -178,7 +178,7 @@ func (e *Engine) Start(ctx context.Context, turn *runner.Turn) (runner.Session, 
 		return e.open(ctx, turn, &conversation.History{}, "", []UserInput{{Type: "text", Text: conversation.ReviewPrompt(turn.Conversation, turn.Memory)}})
 	}
 	h := conversation.Read(turn.Conversation)
-	prompt := conversation.Memory(turn.Memory) + conversation.OtherTasks(turn.Tasks) + conversation.LinkedIssues(turn.Lease) + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
+	prompt := conversation.Memory(turn.Memory) + conversation.OtherTasks(turn.Tasks) + conversation.LinkedIssues(turn.Lease) + conversation.Epic(turn.Lease) + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
 	input := []UserInput{{Type: "text", Text: prompt}}
 	for _, img := range runner.Images(turn.Attachments) {
 		input = append(input, UserInput{Type: "image", URL: "data:" + img.MediaType + ";base64," + base64.StdEncoding.EncodeToString(img.Data)})

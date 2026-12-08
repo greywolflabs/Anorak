@@ -31,7 +31,11 @@ mirrors left out), grouped by what each needs from you:
 - **Running**: what each running agent is doing right now. It comes first, right under the prompt box, so a task you
   start shows up there.
 - **Needs you**: the agent asked you something, wants a plan approved or a tool allowed, its review loop stopped for
-  you, or its turn failed in the last three days.
+  you, or its turn failed in the last three days. A [shared pipeline](/pipelines/repositories/#a-shared-pipelines-page)
+  set to **Ask me** shows here too when a newer version is out, for the repository's admins who can read its pipeline
+  repository: tagged *update*, with the new version's note and the one the repository runs. Click it to open its
+  update box (the changes, then **Update**); hover or select it for **Try it first** (the box, ready to try the new version), **Update** and **×** for "not now", which hides it
+  until an even newer version comes out.
 - **Ready to review**: the agent finished and its pull request is open, with whether CI passed and how many lines it
   adds and removes.
 - **Quiet**: everything else, folded.
@@ -67,7 +71,7 @@ agent is asking or what it did, as the agent sums it up at the end of its turn, 
 runs; a review row shows its pull request instead, and Quiet rows show just the title. The engine shows next to the
 title only when it isn't your default agent's for that repository, or else your first coding agent's. Click a row to open its chat, where you answer
 the agent or approve a plan; the task list stays as it was, as wide and with the same repositories open. Hover a row, or select it, for **Done**, **Archive**, **Stop** while it runs, and **Ask agent to fix**
-when its pull request's CI failed. Press `j` and `k` to move, `Enter` to open a task, `e` to complete it and `/` to type in the prompt
+when its pull request's CI failed. Press `j` and `k` to move, `Enter` to open a task, `e` to complete it (on an update: "not now") and `/` to type in the prompt
 box. Repositories past those 100 are on the **Git dashboard**.
 
 Beside the inbox, **Waiting for your approval** lists up to ten [approval nodes](/pipelines/nodes/#approval-nodes) you can

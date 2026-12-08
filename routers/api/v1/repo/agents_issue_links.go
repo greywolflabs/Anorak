@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package repo
@@ -11,6 +11,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/web"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
 )
@@ -308,6 +309,16 @@ func epicJSON(ctx *context.APIContext, issue *issues_model.Issue, v *anorak_serv
 	for _, s := range v.Steps {
 		out.Steps = append(out.Steps, &api.AgentEpicStep{Number: s.Number, Index: s.Issue.Index, Title: s.Issue.Title, HTMLURL: s.Issue.HTMLURL(ctx), State: s.State})
 	}
+	if v.Pilot != nil {
+		since := v.Epic.PilotSince.AsTime()
+		out.Autopilot = api.AgentEpicAutopilot{On: true, Pilot: v.Pilot.Name, Since: &since}
+		if anorak_service.CanReadAgents(ctx, ctx.Repo.Permission) {
+			out.Autopilot.TaskIndex = v.PilotTaskIndex
+		}
+	}
+	if v.Epic.StoppedReason != "" {
+		out.Autopilot.Stopped = &api.AgentEpicPilotStop{Reason: v.Epic.StoppedReason, Step: v.Epic.StoppedStep, At: v.Epic.StoppedUnix.AsTime()}
+	}
 	if v.Project != nil {
 		out.Project = &api.AgentEpicProject{ID: v.Project.ID, Title: v.Project.Title, HTMLURL: setting.AppURL + strings.TrimPrefix(v.Project.Link(ctx), setting.AppSubURL+"/")}
 	}
@@ -423,6 +434,68 @@ func MoveIssueEpicBoard(ctx *context.APIContext) {
 		return
 	}
 	if err := anorak_service.MoveEpicBoard(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, issue); err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	v, err := anorak_service.IssueEpic(ctx, ctx.Doer, issue)
+	if err != nil || v == nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, epicJSON(ctx, issue, v))
+}
+
+// SetIssueEpicAutopilot switches an epic's auto pilot on, as the doer, or off.
+func SetIssueEpicAutopilot(ctx *context.APIContext) {
+	// swagger:operation PUT /repos/{owner}/{repo}/issues/{index}/epic/autopilot issue issueSetEpicAutopilot
+	// ---
+	// summary: Switch an epic's auto pilot on, with you as its pilot, or off
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the epic's issue
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: Idempotency-Key
+	//   in: header
+	//   description: makes a retry return the first result
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/AgentEpicAutopilotOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentEpic"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+
+	issue := epicIssue(ctx)
+	if issue == nil {
+		return
+	}
+	form := web.GetForm[*api.AgentEpicAutopilotOption](ctx)
+	if err := anorak_service.SetEpicAutopilot(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, issue, form.On, ctx.Req.Header.Get("Idempotency-Key")); err != nil {
 		writeAgentError(ctx, err)
 		return
 	}

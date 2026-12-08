@@ -5,7 +5,7 @@
 			<div class="pipelines-rr-main">
 				<div class="pipelines-rr-line">
 				<a class="pipelines-rr-title gt-ellipsis" href="{{.Link}}">{{if .Why}}{{ctx.Locale.Tr "repo.pipelines_runs_didnt_start"}}{{else if .Title}}{{.Title}}{{else if .Workflow}}{{ctx.Locale.Tr "actions.runs.empty_commit_message"}}{{else}}{{.File}}{{end}}</a>
-				{{if .Draft}}<span class="pipelines-tag pipelines-tag-draft">{{ctx.Locale.Tr "repo.pipelines_draft_run_tag"}}</span>{{else if .Debug}}<span class="pipelines-tag">{{ctx.Locale.Tr "repo.pipelines_debug_run"}}</span>{{end}}
+				{{if .Draft}}<span class="pipelines-tag pipelines-tag-draft">{{ctx.Locale.Tr "repo.pipelines_draft_run_tag"}}</span>{{else if .UpdateTry}}<span class="pipelines-tag pipelines-tag-draft">{{ctx.Locale.Tr "repo.pipelines_update_try_tag"}}</span>{{else if .Debug}}<span class="pipelines-tag">{{ctx.Locale.Tr "repo.pipelines_debug_run"}}</span>{{end}}
 				{{with .WaitReason}}<span data-tooltip-content="{{.}}">{{svg "octicon-alert" 12 "tw-text-red"}}</span>{{end}}
 				</div>
 				<small class="gt-ellipsis">#{{.Number}}{{if and .Event .RefLabel}} · {{ctx.Locale.Tr "repo.pipelines_runs_event_to" .Event .RefLabel}}{{else if or .Event .RefLabel}} · {{or .Event .RefLabel}}{{end}}{{with .StartedBy}} · {{.GetDisplayName}}{{end}}</small>

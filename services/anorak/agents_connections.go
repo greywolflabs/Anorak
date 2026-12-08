@@ -131,10 +131,10 @@ type RepoEngine struct {
 	Connected bool
 }
 
-// RepoAgentEngines lists the engines of the repo's agent host with the doer's sign-in to each; a repo without a host
-// gives none.
+// RepoAgentEngines lists the engines of the agent host of the doer's tasks in the repo with their sign-in to each; none
+// without a host.
 func RepoAgentEngines(ctx context.Context, repo *repo_model.Repository, doer *user_model.User) ([]RepoEngine, error) {
-	host, err := RepoAgentHost(ctx, repo)
+	host, err := hostFor(ctx, repo, doer.ID)
 	if err != nil || host == nil {
 		return nil, err
 	}

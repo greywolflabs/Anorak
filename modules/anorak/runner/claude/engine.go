@@ -228,7 +228,7 @@ func (e *Engine) Start(ctx context.Context, turn *runner.Turn) (runner.Session, 
 		return e.open(ctx, turn, &conversation.History{}, id, conversation.ReviewPrompt(turn.Conversation, turn.Memory), nil, "--session-id", id)
 	}
 	h := conversation.Read(turn.Conversation)
-	prompt := conversation.Memory(turn.Memory) + conversation.OtherTasks(turn.Tasks) + conversation.LinkedIssues(turn.Lease) + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
+	prompt := conversation.Memory(turn.Memory) + conversation.OtherTasks(turn.Tasks) + conversation.LinkedIssues(turn.Lease) + conversation.Epic(turn.Lease) + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
 	return e.open(ctx, turn, h, id, prompt, runner.Images(turn.Attachments), "--session-id", id)
 }
 

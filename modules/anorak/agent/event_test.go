@@ -167,6 +167,7 @@ func TestKindCatalogue(t *testing.T) {
 		KindIssueCreated:      {"", false, false},
 		KindEpicCreated:       {"", false, false},
 		KindEpicUnmade:        {"", false, false},
+		KindAutopilotStopped:  {"", false, false},
 		KindArtifactPublished: {"", false, false},
 		KindArtifactDeleted:   {"", false, false},
 		KindHistorySummarized: {"", false, true},

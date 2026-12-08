@@ -23,7 +23,7 @@ func renderAgentMemory(ctx *context.Context) {
 	}
 }
 
-// AgentMemory is the repo's memory page: the instance owner's note of this repo, which their agents keep.
+// AgentMemory is the repo's memory page: the doer's own note of this repo, which their agents keep.
 func AgentMemory(ctx *context.Context) {
 	if shared_anorak.MemoryPage(ctx, ctx.Repo.Repository.ID, memory.NoteRepo) {
 		renderAgentMemory(ctx)

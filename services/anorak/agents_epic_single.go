@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -371,7 +371,7 @@ func MoveEpicBoard(ctx context.Context, doer *user_model.User, perm access_model
 	if !has || !epicShown(epic) || epic.RepoID != repo.ID {
 		return errAgentsNotFound
 	}
-	return globallock.LockAndDo(ctx, madeIssuesLockKey(repo.ID, epic.MakerIndex), func(ctx context.Context) error {
+	err = globallock.LockAndDo(ctx, madeIssuesLockKey(repo.ID, epic.MakerIndex), func(ctx context.Context) error {
 		epic, has, err := anorak_model.GetAgentEpic(ctx, epic.ID)
 		if err != nil || !has {
 			return cmpErr(err, errAgentsNotFound)
@@ -410,6 +410,10 @@ func MoveEpicBoard(ctx context.Context, doer *user_model.User, perm access_model
 		}
 		return nil
 	})
+	if err == nil {
+		publishEpicHints(ctx, epic)
+	}
+	return err
 }
 
 // epicCard is an issue of an epic and the column it goes in: 0 To do, 1 In progress, 2 Done.
@@ -488,7 +492,11 @@ func syncEpicBoards(ctx context.Context) {
 func forgetDeletedBoard(ctx context.Context, e *anorak_model.AgentEpic) error {
 	if _, err := project_model.GetProjectByID(ctx, e.ProjectID); project_model.IsErrProjectNotExist(err) {
 		e.ProjectID, e.ColTodo, e.ColDoing, e.ColDone, e.ProjectNote = 0, 0, 0, 0, anorak_model.EpicBoardDeleted
-		return anorak_model.UpdateAgentEpicCols(ctx, e, "project_id", "col_todo", "col_doing", "col_done", "project_note")
+		if err := anorak_model.UpdateAgentEpicCols(ctx, e, "project_id", "col_todo", "col_doing", "col_done", "project_note"); err != nil {
+			return err
+		}
+		publishEpicHints(ctx, e)
+		return nil
 	} else if err != nil {
 		return err
 	}
@@ -527,8 +535,5 @@ func forgetDeletedEpicIssue(ctx context.Context, issueID int64) error {
 	if _, err := db.GetEngine(ctx).ID(step.ID).Delete(new(anorak_model.AgentEpicStep)); err != nil {
 		return err
 	}
-	if _, err := db.Exec(ctx, "UPDATE `anorak_agent_epic` SET steps_seq = steps_seq + 1 WHERE id = ?", step.EpicID); err != nil {
-		return err
-	}
-	return syncEpicChecklist(ctx, step.EpicID)
+	return bumpEpicCards(ctx, []int64{step.EpicID}, true) // the worker writes the checklist, and closes the epic if it was the last open step
 }

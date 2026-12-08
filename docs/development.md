@@ -25,9 +25,8 @@ and `backend`. The `bindata` tag embeds the frontend assets into the binary and 
 only needed when packaging a self-contained build, so leave it out during
 development.
 
-See `make help` for all available targets, and the workflows in
-[`.github/workflows`](https://github.com/go-gitea/gitea/tree/main/.github/workflows)
-to see how continuous integration builds and checks Gitea.
+See `make help` for all available targets. Continuous integration runs in Anorak's
+development repository; the public repository holds no workflows.
 
 ## Building continuously
 
@@ -50,8 +49,9 @@ startup file to make it permanent.
 
 ## Formatting, linting and checks
 
-Continuous integration rejects pull requests that fail formatting, linting, or
-consistency checks. Format your code first:
+The project's CI rejects changes that fail formatting, linting, or consistency
+checks, and the public repository runs none on pull requests, so run them yourself.
+Format your code first:
 
 ```bash
 make fmt
@@ -137,5 +137,5 @@ resources (such as templates) in development.
 ## Submitting your changes
 
 Push your branch and open a pull request. See [CONTRIBUTING.md](../CONTRIBUTING.md)
-for the review process and PR requirements. For help, join the `#Develop` channel on
-[Discord](https://discord.gg/gitea).
+for how pull requests are carried over, the Contributor License Agreement and the PR
+requirements. For help, open an issue.

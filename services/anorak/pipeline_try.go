@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -124,6 +124,11 @@ func TryRepos(ctx context.Context, doer *user_model.User, ciRepo *repo_model.Rep
 	}
 	repos := candidates[:0]
 	for _, r := range candidates {
+		if ok, _, err := CanUsePipelineRepo(ctx, r, ciRepo); err != nil {
+			return nil, err
+		} else if !ok { // as a member's own repo that lost access
+			continue
+		}
 		if err := tryAccess(ctx, doer, r); err == nil {
 			repos = append(repos, r)
 		} else if !errors.Is(err, util.ErrNotExist) && !errors.As(err, new(*TryError)) {
@@ -360,31 +365,8 @@ func StartDraftRun(ctx context.Context, doer *user_model.User, ciRepo *repo_mode
 		TriggerName: StartRuleOf(opts.File, content).Name, Repo: repo, Doer: doer, CIRepo: ciRepo, CICommitSHA: d.Head,
 		Stages: [][]string{{opts.File}}, Params: params, Debug: true, NoStatus: true, Draft: true, DraftBranch: d.Branch,
 	}
-	switch {
-	case opts.Ref.IsBranch() || opts.Ref.IsTag():
-		commit, err := codeCommit(ctx, repo, opts.Ref)
-		if errors.Is(err, util.ErrNotExist) {
-			return nil, pipeline.FieldErrors{{Field: "ref", Message: opts.Ref.ShortName() + " isn't in " + repo.FullName()}}
-		} else if err != nil {
-			return nil, err
-		}
-		commits := repository.NewPushCommits()
-		commits.HeadCommit = repository.CommitToPushCommit(commit)
-		commits.Commits, commits.Len = []*repository.PushCommit{commits.HeadCommit}, 1
-		pushOpts := &repository.PushUpdateOptions{RefFullName: opts.Ref, NewCommitID: commit.ID.String()}
-		req.Ref, req.CommitSHA, req.Manual = opts.Ref, commit.ID.String(), true // dispatched when the file declares workflow_dispatch, as a run by hand
-		req.Payload = pushPayloadFunc(ctx, doer, repo, pushOpts, commits)
-	default:
-		pr, err := tryPull(ctx, repo, opts.Ref)
-		if err != nil {
-			return nil, err
-		}
-		head, err := pullHeadSHA(ctx, pr)
-		if err != nil {
-			return nil, err
-		}
-		req.Ref, req.CommitSHA, req.PullRequest = git.RefName(pr.GetGitHeadRefName()), head, pr
-		req.Payload = pullRequestPayloadFunc(ctx, doer, pr, &pullActivity{name: "synchronize", head: head})
+	if err := setTryRef(ctx, doer, repo, opts.Ref, req); err != nil {
+		return nil, err
 	}
 	// one try at a time per person, draft and pipeline, so the newest always finds and replaces the others
 	release, err := globallock.Lock(ctx, fmt.Sprintf("anorak_try:%d:%d:%s:%s", ciRepo.ID, doer.ID, d.Branch, opts.File))
@@ -400,6 +382,38 @@ func StartDraftRun(ctx context.Context, doer *user_model.User, ciRepo *repo_mode
 	release()
 	beginRun(ctx, req, run)
 	return run, nil
+}
+
+// setTryRef sets what a try runs on: a branch or tag as a run by hand (dispatched when the file declares
+// workflow_dispatch), or an open pull request as its synchronize, with its payload. Errors are pipeline.FieldErrors on
+// ref.
+func setTryRef(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, ref git.RefName, req *RunRequest) error {
+	if ref.IsBranch() || ref.IsTag() {
+		commit, err := codeCommit(ctx, repo, ref)
+		if errors.Is(err, util.ErrNotExist) {
+			return pipeline.FieldErrors{{Field: "ref", Message: ref.ShortName() + " isn't in " + repo.FullName()}}
+		} else if err != nil {
+			return err
+		}
+		commits := repository.NewPushCommits()
+		commits.HeadCommit = repository.CommitToPushCommit(commit)
+		commits.Commits, commits.Len = []*repository.PushCommit{commits.HeadCommit}, 1
+		pushOpts := &repository.PushUpdateOptions{RefFullName: ref, NewCommitID: commit.ID.String()}
+		req.Ref, req.CommitSHA, req.Manual = ref, commit.ID.String(), true
+		req.Payload = pushPayloadFunc(ctx, doer, repo, pushOpts, commits)
+		return nil
+	}
+	pr, err := tryPull(ctx, repo, ref)
+	if err != nil {
+		return err
+	}
+	head, err := pullHeadSHA(ctx, pr)
+	if err != nil {
+		return err
+	}
+	req.Ref, req.CommitSHA, req.PullRequest = git.RefName(pr.GetGitHeadRefName()), head, pr
+	req.Payload = pullRequestPayloadFunc(ctx, doer, pr, &pullActivity{name: "synchronize", head: head})
+	return nil
 }
 
 // cancelOlderDraftRuns cancels the person's running draft runs of run's pipeline started before it, so racing tries

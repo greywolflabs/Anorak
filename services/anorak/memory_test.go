@@ -21,22 +21,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMemory: the instance owner's agents and pages change the owner's notes through SaveMemory, which scans every
-// entry, answers a retry as the first time, and catches an owner's edit made on notes that changed since.
+// TestMemory: a person's agents and pages change that person's notes through SaveMemory, which scans every entry,
+// answers a retry as the first time, and catches an edit made on notes that changed since. Every person the policy lets
+// use agents has notes of their own.
 func TestMemory(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	other := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-	require.NoError(t, os.RemoveAll(gitrepo.RepoLocalPath(memory.StoreOf(owner.ID))))
+	for _, u := range []*user_model.User{owner, other} {
+		require.NoError(t, os.RemoveAll(gitrepo.RepoLocalPath(memory.StoreOf(u.ID))))
+	}
 	require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.MemoryOp), new(anorak_model.AgentInstance)))
 	defer func() { require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.AgentInstance))) }() // before t.Context ends
 
-	_, err := SaveMemory(ctx, owner, MemorySave{Note: memory.NoteUser, Action: memory.ActionAdd, Content: "x"})
-	assertAgentErr(t, err, "forbidden") // no owner yet
-	require.NoError(t, anorak_model.SetAgentInstance(ctx, 0, owner.ID, anorak_model.AgentPolicyWriters))
-	_, err = SaveMemory(ctx, other, MemorySave{Note: memory.NoteUser, Action: memory.ActionAdd, Content: "x"})
-	assertAgentErr(t, err, "forbidden")
+	require.NoError(t, anorak_model.SetAgentInstance(ctx, 0, owner.ID, anorak_model.AgentPolicyOwner))
+	_, err := SaveMemory(ctx, other, MemorySave{Note: memory.NoteUser, Action: memory.ActionAdd, Content: "x"})
+	assertAgentErr(t, err, "forbidden") // the policy lets only the owner use agents
+	require.NoError(t, anorak_model.SetAgentInstance(ctx, owner.ID, owner.ID, anorak_model.AgentPolicyWriters))
+	for _, id := range []int64{3, 9} { // an org, an inactive account
+		_, err = SaveMemory(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: id}), MemorySave{Note: memory.NoteUser, Action: memory.ActionAdd, Content: "x"})
+		assertAgentErr(t, err, "forbidden")
+	}
+	_, err = SaveMemory(ctx, other, MemorySave{Note: memory.NoteUser, Action: memory.ActionAdd, Content: "Works nights."})
+	require.NoError(t, err)
+	_, notes, err := ReadMemory(ctx, other)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Works nights."}, notes[0].Entries, "their own notes")
 
 	save := func(s MemorySave) *MemoryResult {
 		t.Helper()
@@ -62,6 +73,7 @@ func TestMemory(t *testing.T) {
 	assert.Empty(t, notes[1].Entries)
 	assert.Equal(t, MemoryNote{Note: memory.NoteRepo, RepoID: 1, Entries: []string{"Uses pnpm 12."}, Gauge: "REPO MEMORY 0% — 13/5,000"}, notes[2])
 	assert.Empty(t, notes[3].Entries)
+	assert.NotContains(t, notes[0].Entries, "Works nights.", "nobody else's")
 
 	_, err = SaveMemory(ctx, owner, MemorySave{Note: memory.NoteMemory, Action: memory.ActionAdd, Content: "late", Base: "0123"})
 	assertAgentErr(t, err, "stale") // an owner's edit on notes that changed since
@@ -96,10 +108,13 @@ func TestMemory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, notes[2].Entries, "a deleted repo's note goes")
 	assert.Equal(t, []string{"on time", "still on time"}, notes[1].Entries)
+	owners, err := memory.StoreOwners()
+	require.NoError(t, err)
+	assert.Subset(t, owners, []int64{owner.ID, other.ID})
 }
 
-// TestAgentLeaseMemory: a turn that runs as the instance owner reads their notes as it starts and changes them through
-// its lease, its repo's note only, with keys that are its attempt's; any other turn gets no memory.
+// TestAgentLeaseMemory: a turn reads its credential owner's notes as it starts and changes them through its lease, its
+// repo's note only, with keys that are its attempt's (HasMemory's refusals are TestMemory's).
 func TestAgentLeaseMemory(t *testing.T) {
 	f := newAgentsFixture(t)
 	ctx := f.ctx
@@ -110,9 +125,7 @@ func TestAgentLeaseMemory(t *testing.T) {
 	index := f.create()
 	attempt, gen := f.lease(index)
 
-	_, err := AgentLeaseMemory(ctx, runner, attempt, gen)
-	assertAgentErr(t, err, "forbidden") // the turn's credential owner isn't the instance owner
-	require.NoError(t, anorak_model.SetAgentInstance(ctx, 0, f.user.ID, anorak_model.AgentPolicyWriters))
+	require.NoError(t, anorak_model.SetAgentInstance(ctx, 0, 4, anorak_model.AgentPolicyWriters)) // the turn's credential owner isn't the instance owner
 	snapshot, err := AgentLeaseMemory(ctx, runner, attempt, gen)
 	require.NoError(t, err)
 	require.Len(t, snapshot.Notes, 3)

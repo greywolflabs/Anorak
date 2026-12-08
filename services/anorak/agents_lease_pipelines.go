@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -126,7 +126,7 @@ func newPipelineView(ctx context.Context, repo *repo_model.Repository) (*pipelin
 
 func (v *pipelineView) summary(t *anorak_model.Trigger, settings bool) agent.PipelineSummary {
 	s := agent.PipelineSummary{
-		ID: t.ID, Name: t.Name, Enabled: t.Enabled, StartRuleFile: t.File, Kind: util.Iif(t.File != "", "own", "shared"),
+		ID: t.ID, Name: t.Name, Enabled: t.Enabled, OffReason: string(t.OffReason), StartRuleFile: t.File, Kind: util.Iif(t.File != "", "own", "shared"),
 		Source:   agent.PipelineSource{RefType: string(t.CIRefType), Ref: t.CIRef, AskUpdates: t.AskUpdates, Pipelines: pipeline.FormatStages(t.Stages), File: t.PipelineFile()},
 		Triggers: make([]agent.PipelineTrigger, 0, len(t.Events)),
 	}
@@ -265,6 +265,9 @@ func (d *pipelineDriver) change(ctx context.Context, id int64, change func(by Tr
 	}
 	if inFile, ok := errors.AsType[*StartRuleInFileError](err); ok {
 		return nil, inFileErr(d, inFile)
+	}
+	if off, ok := errors.AsType[*UseOffError](err); ok {
+		return nil, agentErr(http.StatusUnprocessableEntity, "use_off", "it can't be turned on: %s", off.Error())
 	}
 	if err != nil {
 		return nil, err

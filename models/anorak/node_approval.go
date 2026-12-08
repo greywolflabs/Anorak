@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -120,6 +120,13 @@ func ReserveNodeApproval(ctx context.Context, a *NodeApproval, approvers []*Node
 func NodeApproversOf(ctx context.Context, approvalID int64) ([]*NodeApprover, error) {
 	var out []*NodeApprover
 	return out, db.GetEngine(ctx).Where("approval_id = ?", approvalID).OrderBy("id").Find(&out)
+}
+
+// MarkNodeApproverNotified records that the person was mailed about the approval, on each entry that named them.
+func MarkNodeApproverNotified(ctx context.Context, approvalID, userID int64, now timeutil.TimeStamp) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"approval_id": approvalID, "user_id": userID, "notified_unix": 0}).
+		Cols("notified_unix").Update(&NodeApprover{NotifiedUnix: now})
+	return err
 }
 
 // DecideNodeApproval records a person's decision while the approval waits, its deadline hasn't passed and its Actions

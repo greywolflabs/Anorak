@@ -77,19 +77,20 @@ func DispatchAgentTurn(ctx context.Context, runner *anorak_model.AgentRunner) (*
 	}
 }
 
-// hostWork selects the tasks a host runs, by their columns: those of the repos that use it, of the people it maps.
+// hostWork selects the tasks a host runs, by their columns, as hostFor places them: those of the repos that use it,
+// or for a person's host, of the repos whose agents run in each person's own, of the people it maps.
 func hostWork(ctx context.Context, runner *anorak_model.AgentRunner) (builder.Cond, error) {
 	instance, err := anorak_model.GetAgentInstance(ctx)
 	if err != nil {
 		return nil, err
 	}
-	repos := builder.In("repo_id", builder.Select("repo_id").From("anorak_agent_repo").Where(builder.Eq{"host_id": runner.ID}))
-	if instance.DefaultHostID == runner.ID { // and the repos that never picked one
-		repos = builder.Or(repos, anorak_model.InheritedHostRepos())
+	repos := anorak_model.HostRepos(instance, runner.ID)
+	if IsPersonHost(runner) {
+		repos = anorak_model.PersonalRepos(instance)
 	}
 	people := builder.In("driver_id", builder.Select("user_id").From("anorak_agent_host_user").Where(builder.Eq{"host_id": runner.ID}))
-	if runner.Builtin {
-		people = builder.And(people, builder.Eq{"driver_id": instance.OwnerUserID})
+	if only, ok := hostOnlyMaps(runner, instance); ok {
+		people = builder.And(people, builder.Eq{"driver_id": only})
 	}
 	return builder.And(repos, people), nil
 }
@@ -120,15 +121,15 @@ func dispatchEligible(ctx context.Context, runner *anorak_model.AgentRunner, rep
 	return conn, err
 }
 
-// placement is the connection the repo's host would run the task's turn on, or the reason it can't (a Paused*
-// code); a turn that changed hands, or a host that isn't the repo's, is errNotForRunner. Capacity is left to dispatch:
-// a host that is only busy doesn't pause a task.
+// placement is the connection the driver's host in the repo would run the task's turn on, or the reason it can't (a
+// Paused* code); a turn that changed hands, or a host that isn't the driver's there, is errNotForRunner. Capacity is
+// left to dispatch: a host that is only busy doesn't pause a task.
 func placement(ctx context.Context, runner *anorak_model.AgentRunner, repo *repo_model.Repository, task *anorak_model.AgentTask, turn *anorak_model.AgentTurn) (*anorak_model.AgentConnection, string, error) {
 	id := turn.Identity
 	if id.DriverID != task.DriverID {
 		return nil, "", errNotForRunner
 	}
-	host, err := RepoAgentHost(ctx, repo) // read fresh, as the checks after it want
+	host, err := hostFor(ctx, repo, task.DriverID) // read fresh, as the checks after it want
 	if err != nil || host == nil || host.ID != runner.ID {
 		return nil, "", cmp.Or(err, errNotForRunner)
 	}
@@ -149,6 +150,9 @@ func placement(ctx context.Context, runner *anorak_model.AgentRunner, repo *repo
 		return nil, PausedNotMapped, err
 	}
 	if id.CredentialOwnerID != task.DriverID {
+		if IsPersonHost(host) { // its owner's turns only, on their own sign-ins
+			return nil, PausedOwnerNotMapped, nil
+		}
 		if listed, err := hostLists(ctx, host, id.CredentialOwnerID); err != nil || !listed {
 			return nil, PausedOwnerNotMapped, err
 		}
@@ -371,9 +375,9 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 		return nil, err
 	}
 	readToken, tasks, gitToken := anorak_model.AgentReadToken(attemptID), attempt.Tasks, anorak_model.AgentPushToken(attemptID)
-	issues, pullLines := attempt.Issues, attempt.PullLines
+	issues, pullLines, epic := attempt.Issues, attempt.PullLines, attempt.Epic
 	if turn.Mode == agent.PhaseNode { // it reads the run's repository alone, and no other task
-		readToken, tasks, issues, pullLines = "", nil, nil, ""
+		readToken, tasks, issues, pullLines, epic = "", nil, nil, "", nil
 		if turn.Node != nil && turn.Node.NoWorkspace { // nothing to clone, and nothing to call
 			gitToken, pipelines, leaseRepo.CILinks, leaseRepo.CIStore = "", false, nil, ""
 		}
@@ -386,7 +390,7 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 		BaseBranch:      task.BaseBranch, Branch: task.Branch, BaseSHA: attempt.BaseSHA, GitToken: gitToken, ReadToken: readToken, Author: author, Head: attempt.Seq, Decisions: agent.ApprovalOptions(),
 		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: leaseRepo.CIStore != "", DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: setting.AnorakDocs.MaxFileSize, RunnerTemplates: runnerTemplates, RunnerChanges: runnerChanges, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, SetSteps: setSteps, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true,
 		WorkspaceMode: task.WorkspaceMode.OrDefault(), Review: turn.Review, Fix: turn.Fix, Node: turn.Node, NodeTools: nodeToolSpecs(turn.Node), Tasks: tasks,
-		Issues: issues, PullLines: pullLines,
+		Issues: issues, PullLines: pullLines, Epic: epic,
 	}, nil
 }
 
@@ -494,26 +498,25 @@ func AgentLeaseConversation(ctx context.Context, runner *anorak_model.AgentRunne
 		}
 	}
 	if public {
-		return page, MemoryHider{hide: true}.Events(ctx, page.Events)
+		return page, MemoryHider{legacy: true}.Events(ctx, page.Events)
 	}
 	hider, err := turnMemoryHider(ctx, repo.ID, attempt.TurnID)
 	if err != nil {
 		return nil, err
 	}
-	return page, hider.Events(ctx, page.Events) // a turn of anyone but the owner never reads the owner's memory from the conversation
+	return page, hider.Events(ctx, page.Events) // a turn never reads another person's memory from the conversation
 }
 
-// turnMemoryHider hides memory from a turn's engine unless the turn runs as the instance owner, and what the split kept
-// for a person (their own Drive's calls, their account's context) unless the turn runs on their account and they drive
-// it: a turn whose account isn't its driver's gets everything private hidden, as its driver reads what the engine says.
+// turnMemoryHider hides what the split kept for a person (their memory, their own Drive's calls, their account's
+// context) from a turn's engine unless the turn runs on their account and they drive it: a turn whose account isn't its driver's gets everything private hidden, as its driver reads what the engine says.
 func turnMemoryHider(ctx context.Context, repoID int64, turnID string) (MemoryHider, error) {
 	turn, has, err := anorak_model.GetAgentTurn(ctx, turnID)
 	if err != nil || !has || turn.Identity.CredentialOwnerID != turn.Identity.DriverID {
-		return MemoryHider{hide: true}, err
+		return MemoryHider{legacy: true}, err
 	}
 	owner, err := user_model.GetUserByID(ctx, turn.Identity.CredentialOwnerID)
 	if user_model.IsErrUserNotExist(err) {
-		return MemoryHider{hide: true}, nil
+		return MemoryHider{legacy: true}, nil
 	} else if err != nil {
 		return MemoryHider{}, err
 	}

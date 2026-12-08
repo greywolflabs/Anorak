@@ -1,0 +1,22 @@
+{{if .More}}
+{{template "repo/agents/sidebar_hits" .}}
+{{else}}
+<div class="agent-sidebar-history">
+	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.in_conversations"}}{{if .Total}} <span class="agent-sidebar-head-count">{{.Total}}</span>{{end}}</div>
+	{{if .NotReady}}
+	<p class="agent-sidebar-empty agent-sidebar-history-wait">{{ctx.Locale.Tr "agents.sidebar.history_not_ready"}}</p>
+	{{else if .Hits}}
+	{{template "repo/agents/sidebar_hits" .}}
+	{{else}}
+	<div class="agent-sidebar-history-none">
+		<p>{{ctx.Locale.Tr "agents.sidebar.history_none" .Query}}</p>
+		<p class="agent-sidebar-history-note">{{if .Only}}{{ctx.Locale.Tr "agents.sidebar.history_searched_here" .Only}}{{else}}{{ctx.Locale.Tr "agents.sidebar.history_searched_all"}}{{end}}</p>
+	</div>
+	{{end}}
+	{{if .Only}}
+	<p class="agent-sidebar-history-scope">{{ctx.Locale.Tr "agents.sidebar.history_only" .Only}} <button type="button" class="agent-sidebar-history-all">{{ctx.Locale.Tr "agents.sidebar.history_everywhere"}}</button></p>
+	{{else if .Repos}}
+	<p class="agent-sidebar-history-scope">{{ctx.Locale.Tr "agents.sidebar.history_capped" .Repos}}</p>
+	{{end}}
+</div>
+{{end}}

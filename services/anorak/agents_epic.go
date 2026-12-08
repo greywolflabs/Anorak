@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -606,10 +606,6 @@ func syncEpicChecklist(ctx context.Context, epicID int64) error {
 // writeEpicChecklist rewrites the block in the epic's body as its editor, who must still be able to edit it, re-reading
 // the body before each try so a person's text outside the markers is kept, and leaving a body that wouldn't change.
 func writeEpicChecklist(ctx context.Context, epic *anorak_model.AgentEpic) error {
-	editor, err := user_model.GetUserByID(ctx, epic.EditorID)
-	if err != nil {
-		return err
-	}
 	issue, err := issues_model.GetIssueByID(ctx, epic.IssueID)
 	if err != nil {
 		return err
@@ -617,15 +613,9 @@ func writeEpicChecklist(ctx context.Context, epic *anorak_model.AgentEpic) error
 	if err := issue.LoadRepo(ctx); err != nil {
 		return err
 	}
-	if issue.Repo.IsArchived {
-		return fmt.Errorf("%s is archived", issue.Repo.FullName())
-	}
-	perm, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, editor)
+	editor, err := epicEditor(ctx, epic, issue)
 	if err != nil {
 		return err
-	}
-	if !editor.IsActive || editor.ProhibitLogin || issue.PosterID != editor.ID && !perm.CanWriteIssuesOrPulls(false) {
-		return fmt.Errorf("%s can't edit epic %s#%d", editor.Name, issue.Repo.FullName(), issue.Index)
 	}
 	steps, err := anorak_model.EpicSteps(ctx, epic.ID)
 	if err != nil {

@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -33,21 +33,24 @@ func init() {
 	db.RegisterModel(new(CILink))
 }
 
-// linkedCond is the repos on the other side of repoID's links that still count: the CI repo is still marked and has
-// the code repo's owner, so a row left stale by a transfer or an unmark is ignored. toCI picks the CI side.
+// linkedCond is the repos on the other side of repoID's links that still count: the CI repo is still marked and the
+// code repo may use it, having its owner or as a member's own repo, so a row left stale by a transfer, an unmark or lost
+// access is ignored. toCI picks the CI side.
 func linkedCond(repoID int64, toCI bool) builder.Cond {
 	self, other := "repo_id", "ci_repo_id"
 	if !toCI {
 		self, other = other, self
 	}
 	ciMarked := builder.In("repository.id", builder.Select("repo_id").From("branci_pipeline_repo"))
+	member := memberPipelineCond(ownerOfExpr(repoID), "repository.id")
 	if !toCI {
 		ciMarked = builder.Expr("EXISTS (SELECT 1 FROM branci_pipeline_repo WHERE repo_id = ?)", repoID)
+		member = memberPipelineCond("repository.owner_id", idExpr(repoID))
 	}
 	return builder.And(
 		builder.In("repository.id", builder.Select(other).From("anorak_ci_link").Where(builder.Eq{self: repoID})),
 		ciMarked,
-		builder.Expr("repository.owner_id = (SELECT owner_id FROM repository WHERE id = ?)", repoID),
+		builder.Or(builder.Expr("repository.owner_id = (SELECT owner_id FROM repository WHERE id = ?)", repoID), member),
 	)
 }
 

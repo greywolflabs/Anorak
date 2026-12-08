@@ -673,6 +673,12 @@ func IsUserAllowedToMerge(ctx context.Context, pr *issues_model.PullRequest, p a
 	return isUserAllowedToMergeInRepoBranch(ctx, pr.BaseRepoID, pr.BaseBranch, p, user)
 }
 
+// IsUserAllowedToMergeInRepoBranch checks if user may merge into a branch of the repo as its protection says, before
+// any pull request exists
+func IsUserAllowedToMergeInRepoBranch(ctx context.Context, repoID int64, branch string, p access_model.Permission, user *user_model.User) (bool, error) {
+	return isUserAllowedToMergeInRepoBranch(ctx, repoID, branch, p, user)
+}
+
 func isUserAllowedToMergeInRepoBranch(ctx context.Context, repoID int64, branch string, p access_model.Permission, user *user_model.User) (bool, error) {
 	if user == nil || p.OnlyOwnDrafts() { // a store's draft saver never promotes, whatever the branch rules say
 		return false, nil

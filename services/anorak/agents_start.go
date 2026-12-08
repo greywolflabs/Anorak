@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
 )
@@ -18,17 +19,22 @@ import (
 // The codes for why a repo's agent host can't start a task for the person, as the create refuses one.
 const (
 	StartNoHost       = "no_host"
+	StartNoOwnHost    = "no_own_host" // the repo runs agents in each person's own host, and the person has none yet
 	StartNotMapped    = "not_mapped"
 	StartNoEngines    = "no_engines"
 	StartNotConnected = "not_connected"
 )
 
-// repoStartCode is why the repo's agent host can't run a task for the person whatever the engine, "" when it may: it
-// has no host, or the host's latest report doesn't list them.
+// repoStartCode is why the agent host of the person's tasks in the repo can't run one whatever the engine, "" when it
+// may: there is none, or its latest report doesn't list them.
 func repoStartCode(ctx context.Context, repo *repo_model.Repository, userID int64) (string, error) {
-	host, err := RepoAgentHost(ctx, repo)
-	if err != nil || host == nil {
-		return StartNoHost, err
+	host, err := hostFor(ctx, repo, userID)
+	if err != nil {
+		return "", err
+	}
+	if host == nil {
+		personal, err := RepoRunsPersonal(ctx, repo)
+		return util.Iif(personal, StartNoOwnHost, StartNoHost), err
 	}
 	listed, err := hostLists(ctx, host, userID)
 	if err != nil || !listed {

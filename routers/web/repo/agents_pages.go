@@ -38,13 +38,13 @@ const (
 
 const agentTasksPage = 30
 
-// agentsNav fills the AI pages' sub-menu, which every page under the AI tab renders: Memory only for the instance owner,
+// agentsNav fills the AI pages' sub-menu, which every page under the AI tab renders: Memory for whoever has memory,
 // and the menu only with two entries or more.
 func agentsNav(ctx *context.Context) bool {
 	if anorak_service.CanReadAgents(ctx, ctx.Repo.Permission) {
-		owner, err := anorak_service.MemoryOwner(ctx, ctx.Doer)
+		owner, err := anorak_service.HasMemory(ctx, ctx.Doer)
 		if err != nil {
-			ctx.ServerError("MemoryOwner", err)
+			ctx.ServerError("HasMemory", err)
 			return false
 		}
 		ctx.Data["ShowAgentMemoryTab"] = owner
@@ -171,21 +171,16 @@ func AgentSidebarOpen(ctx *context.Context) {
 	ctx.Status(http.StatusNoContent)
 }
 
-// AgentSidebarSearch is the doer's tasks whose title holds q, of every repo or, narrowed, of this one.
+// AgentSidebarSearch is the doer's tasks whose title holds q and the past tasks whose conversation matched, of every
+// repo or, narrowed, of this one.
 func AgentSidebarSearch(ctx *context.Context) {
 	if !showAgentWorkspace(ctx) {
 		ctx.NotFound(nil)
 		return
 	}
-	rows := []shared_anorak.SidebarRow{}
-	if q := ctx.FormTrim("q"); q != "" {
-		var err error
-		if rows, err = shared_anorak.LoadSidebarMatches(ctx, q, ctx.FormBool("only")); err != nil {
-			ctx.ServerError("LoadSidebarMatches", err)
-			return
-		}
+	if !shared_anorak.SidebarSearch(ctx, ctx.FormBool("only")) {
+		return
 	}
-	ctx.Data["AgentSidebarMatches"] = rows
 	ctx.HTML(http.StatusOK, tplAgentSidebarMatches)
 }
 
@@ -263,6 +258,14 @@ func AgentHome(ctx *context.Context) {
 	ctx.Data["PageIsAgentTasks"] = true
 	ctx.Data["PageIsAgentHome"] = true
 	ctx.Data["AgentNoHost"] = engines == nil
+	if engines == nil {
+		personal, err := anorak_service.RepoRunsPersonal(ctx, repo)
+		if err != nil {
+			ctx.ServerError("RepoRunsPersonal", err)
+			return
+		}
+		ctx.Data["AgentNoOwnHost"] = personal
+	}
 	texts := agentTaskForm(ctx, engines)
 	if texts == nil {
 		return
@@ -277,7 +280,7 @@ func AgentHome(ctx *context.Context) {
 	ctx.Data["AgentBranch"] = branch
 	if len(engines) > 0 { // else the page says why no task can start
 		ctx.Data["AgentSuggestions"] = agentSuggestions(ctx)
-		attach, err := shared_anorak.StartAttachOf(ctx, repo)
+		attach, err := shared_anorak.StartAttachOf(ctx, repo, ctx.Doer)
 		if err != nil {
 			ctx.ServerError("StartAttachOf", err)
 			return
@@ -430,6 +433,9 @@ func AgentTaskPage(ctx *context.Context) {
 		texts[name] = ctx.Locale.TrString("agents.task." + name)
 	}
 	texts["saved_work"] = ctx.Locale.TrString("agents.saved.title")
+	for _, name := range agentEpicTexts {
+		texts["epic_"+name] = ctx.Locale.TrString("agents.epic." + name)
+	}
 	for _, name := range []string{"delete", "delete_header", "delete_body", "delete_active", "delete_held", "delete_pull_open", "delete_branch_kept", "delete_branch"} {
 		texts[name] = ctx.Locale.TrString("agents.tasks." + name)
 	}
@@ -461,6 +467,16 @@ func AgentTaskPage(ctx *context.Context) {
 	}
 }
 
+// agentEpicTexts are the texts of the task page's epic card, each under agents.epic.<name>.
+var agentEpicTexts = []string{
+	"title", "step_done", "step_doing", "step_todo", "board_repo", "board_none", "board_deleted", "single", "single_hint",
+	"pilot", "pilot_on", "pilot_off_label", "pilot_turn_on", "pilot_turn_off", "pilot_take_over", "pilot_hint",
+	"pilot_reason_checks_failed", "pilot_reason_merge_blocked", "pilot_reason_step_failed", "pilot_reason_needs_you",
+	"pilot_reason_plan_ready", "pilot_reason_question", "pilot_reason_access_lost", "pilot_reason_task_deleted",
+	"pilot_reason_transferred", "pilot_reason_done", "pilot_reason_off",
+	"card_step", "card_steps", "card_done", "card_missing", "card_stopped", "card_stopped_nostep", "card_err_not_offered", "card_err_steps_started",
+}
+
 // agentChatTexts are the texts the chat shows, each under agents.chat.<name>.
 var agentChatTexts = []string{
 	"driving", "damaged", "pending_saves", "connection_gone", "connection_signed_out", "connection_reconnecting",
@@ -478,7 +494,7 @@ var agentChatTexts = []string{
 	"artifact_type_markdown", "artifact_type_html", "artifact_type_text", "artifact_type_pdf", "artifact_type_png", "artifact_type_jpeg", "artifact_type_gif", "artifact_type_webp", "artifact_type_svg",
 	"issues_title", "issues_none", "issues_no_issue_cant_sign_in", "issues_no_issue_cant_read", "issues_no_issue_blocked", "issues_link", "issues_search", "issues_no_results", "issues_closes", "issues_closes_read", "issues_unlink",
 	"issues_agent_hidden", "issues_not_in_pr_private", "issues_cant_close", "issues_cant_reference", "issues_lines_stale", "issues_full", "issues_state_open", "issues_state_closed", "issue_linked_line", "issue_closes_on_line",
-	"issue_closes_off_line", "issue_unlinked_line", "issue_unlinked_transferred_line", "issue_created_line", "issue_created_refs_line", "issue_made_line", "epic_made_line", "epic_made_incomplete_line", "epic_unmade_line", "err_issue_too_many", "err_issue_invalid",
+	"issue_closes_off_line", "issue_unlinked_line", "issue_unlinked_transferred_line", "issue_created_line", "issue_created_refs_line", "issue_made_line", "epic_made_line", "epic_made_incomplete_line", "epic_unmade_line", "autopilot_stopped_line", "autopilot_reason_checks_failed", "autopilot_reason_merge_blocked", "autopilot_reason_step_failed", "autopilot_reason_needs_you", "autopilot_reason_plan_ready", "autopilot_reason_question", "autopilot_reason_access_lost", "autopilot_reason_task_deleted", "autopilot_reason_transferred", "autopilot_reason_done", "autopilot_reason_off", "err_issue_too_many", "err_issue_invalid",
 	"git_title", "git_loading", "git_failed", "git_stale", "git_branch", "git_no_branch", "git_branch_merged",
 	"git_branch_closed", "git_branch_deleted", "git_branch_missing", "git_ahead_behind", "git_ahead_behind_upstream", "git_changes", "git_changes_vs",
 	"git_expand", "git_restore", "git_full_screen", "git_close_full_screen", "side_resize", "git_full_diff", "git_wrap", "git_view", "git_files", "git_files_one", "git_open_all", "git_fold_all", "git_unified", "git_split", "git_split_narrow", "git_hide_whitespace", "git_folders", "git_copy_path", "git_status_added", "git_status_modified", "git_status_deleted", "git_status_renamed", "git_hidden_lines", "git_hidden_line", "git_show_above", "git_show_below", "git_show_hidden", "git_deleted_file", "git_show_deleted", "git_only_whitespace", "git_file_failed", "git_changes_more", "git_changes_more_one", "git_changes_failed", "git_no_changes", "git_binary", "git_patch_truncated", "git_open_pull", "git_compare", "git_commits",
@@ -499,13 +515,13 @@ var agentChatTexts = []string{
 	"upstream_confirm_header", "upstream_confirm_body", "upstream_sent", "upstream_open", "err_upstream", "err_upstream_push", "task_stopped", "task_resumed", "task_takeover", "task_closed", "task_reopened", "task_renamed", "task_merged", "task_closed_agent", "task_archived", "pr_opened", "ci_pull_merged", "git_ci_repo", "git_ci_pull_none", "git_ci_open_draft", "draft_card_tag_newdraft", "draft_card_tag_draft", "draft_card_tag_live", "draft_card_open_live", "draft_card_node", "draft_card_nodes", "draft_card_file", "draft_card_files", "draft_card_more", "draft_card_starts_on", "draft_card_runs_as", "draft_card_starter", "draft_card_starter_or", "draft_card_open", "draft_card_try", "draft_card_promote", "draft_card_promoting", "draft_card_failed", "draft_card_waiting", "draft_card_waiting_for", "draft_card_promoted", "draft_card_promoted_version", "draft_card_none", "draft_card_older",
 	"extension", "queued", "working", "connection_error",
 	"stopped_driver", "stopped_admin", "stopped_archived", "stopped_transferred", "stopped_recovered",
-	"stopped_driver_deleted", "stopped_access_revoked", "stopped_host_retired", "stopped_pipeline", "conversation", "earlier_turns",
+	"stopped_driver_deleted", "stopped_access_revoked", "stopped_host_retired", "stopped_pipeline", "conversation", "earlier_turns", "find_label", "find_count", "find_none", "find_prev", "find_next", "find_close",
 	"voided_lease_lost", "voided_failed", "voided_stopped", "voided_takeover", "voided_closed",
 	"take_over", "stop", "resume", "close", "archive", "reopen", "close_header", "close_body", "close_merged", "close_merged_dismiss", "suggested_replies", "takeover_header", "takeover_body",
 	"approve", "edit", "save", "cancel", "answer_allow_once", "answer_allow_task", "answer_allow_all", "answer_allow_all_title", "answer_deny",
 	"message_placeholder", "comment_placeholder", "comment_hint", "comment", "send", "mode",
 	"composer_done", "composer_archived", "composer_answer_or_send", "composer_stops_turn", "err_stale", "err_signed_out", "err_forbidden",
-	"err_not_connected", "err_too_large", "err_takeover_running", "err_failed", "err_no_base", "err_attachment", "err_not_eligible", "err_no_host",
+	"err_not_connected", "err_too_large", "err_takeover_running", "err_failed", "err_no_base", "err_attachment", "err_not_eligible", "err_no_host", "err_no_own_host",
 	"err_not_mapped", "err_effort_unsupported", "plan_outdated", "plan_epic", "plan_epic_hint", "plan_step_title", "plan_step_text", "plan_step_add", "plan_step_remove", "plan_single", "plan_single_title", "plan_split", "plan_split_title", "dismiss", "send_hint", "attach",
 	"attach_remove", "attach_failed", "attach_too_many", "attach_uploading", "attachments",
 	"work", "work_for", "thought_for", "work_read", "work_read_n", "work_edit", "work_edit_n", "work_command", "work_command_n",

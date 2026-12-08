@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package integration
@@ -51,10 +51,9 @@ func TestAPIAnorakAgentSettings(t *testing.T) {
 		return nil
 	}
 
-	// memory: the instance owner's alone; stale only when the same note changed
+	// memory: each person's own; stale only when the same note changed
 	var m api.AgentMemory
 	DecodeJSON(t, call(token2, "GET", "/user/agents/memory", nil, http.StatusOK), &m)
-	call(token4, "GET", "/user/agents/memory", nil, http.StatusNotFound)
 	DecodeJSON(t, call(token2, "PUT", "/user/agents/memory/memory", api.AgentMemoryNoteOption{Text: "Deploys on Fridays.", Base: m.Head}, http.StatusOK), &m)
 	h1 := m.Head
 	DecodeJSON(t, call(token2, "PUT", "/user/agents/memory/user", api.AgentMemoryNoteOption{Text: "Uses pnpm.", Base: h1}, http.StatusOK), &m)
@@ -71,7 +70,11 @@ func TestAPIAnorakAgentSettings(t *testing.T) {
 	DecodeJSON(t, call(token2, "GET", "/repos/user2/repo1/agents/memory", nil, http.StatusOK), &m)
 	DecodeJSON(t, call(token2, "PUT", "/repos/user2/repo1/agents/memory", api.AgentMemoryNoteOption{Text: "Run make test first.", Base: m.Head}, http.StatusOK), &m)
 	assert.Equal(t, "Run make test first.\n", note(&m, "repo").Text)
-	call(token4, "GET", "/repos/user2/repo1/agents/memory", nil, http.StatusNotFound)
+	var theirs api.AgentMemory
+	DecodeJSON(t, call(token4, "GET", "/repos/user2/repo1/agents/memory", nil, http.StatusOK), &theirs)
+	assert.Empty(t, note(&theirs, "repo").Text, "user4's own note of the repo")
+	DecodeJSON(t, call(token4, "GET", "/user/agents/memory", nil, http.StatusOK), &theirs)
+	assert.Empty(t, note(&theirs, "user").Text, "user4's own notes")
 
 	var review api.AgentMemoryReview
 	DecodeJSON(t, call(token2, "GET", "/user/agents/memory/review", nil, http.StatusOK), &review)
@@ -82,7 +85,8 @@ func TestAPIAnorakAgentSettings(t *testing.T) {
 	assert.Equal(t, "claude-haiku-5-5", review.Models["claude"].Model)
 	assert.Equal(t, codex, *review.Models["codex"], "an engine left out keeps its model")
 	call(token2, "PUT", "/user/agents/memory/review", api.AgentMemoryReview{Models: map[string]*api.AgentMemoryReviewModel{"gemini": {Model: "x"}}}, http.StatusUnprocessableEntity)
-	call(token4, "GET", "/user/agents/memory/review", nil, http.StatusNotFound)
+	DecodeJSON(t, call(token4, "GET", "/user/agents/memory/review", nil, http.StatusOK), &review)
+	assert.True(t, review.On, "user4's own setting")
 
 	// per-repo defaults: what the body leaves out stays, and a row with nothing of its own goes
 	var profiles []*api.AgentProfile

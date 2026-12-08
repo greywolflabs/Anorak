@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -215,7 +215,7 @@ func (e nodeExecutor) Run(stop context.Context, job *builtin.Job) (builtin.Resul
 			err = CheckNodeActor(ctx, actor, run.Repo, n.model.Engine)
 		}
 		if err == nil {
-			err = checkNodeHost(ctx, run.Repo, &n.turn)
+			err = checkNodeHost(ctx, run.Repo, actor.ID, &n.turn)
 		}
 		if err != nil {
 			return runAsFailure(job, err)
@@ -327,10 +327,10 @@ func createdNodeTask(ctx context.Context, repo *repo_model.Repository, res *anor
 	return receipt.TaskIndex, nil
 }
 
-// checkNodeHost fails a node whose code repo's agent host doesn't run node turns, or for a prompt node, turns with no
-// workspace, or doesn't offer the node's MCP tools.
-func checkNodeHost(ctx context.Context, repo *repo_model.Repository, turn *agent.NodeTurn) error {
-	host, err := RepoAgentHost(ctx, repo)
+// checkNodeHost fails a node whose actor's agent host in the code repo doesn't run node turns, or for a prompt node,
+// turns with no workspace, or doesn't offer the node's MCP tools.
+func checkNodeHost(ctx context.Context, repo *repo_model.Repository, actorID int64, turn *agent.NodeTurn) error {
+	host, err := hostFor(ctx, repo, actorID)
 	if err != nil || host == nil {
 		return err // CheckNodeActor has told a repo without one
 	}

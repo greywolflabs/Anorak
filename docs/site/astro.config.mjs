@@ -2,7 +2,7 @@ import {defineConfig} from 'astro/config';
 import starlight from '@astrojs/starlight';
 import starlightLinksValidator from 'starlight-links-validator';
 
-// DOCS_SITE and DOCS_BASE build the development repo's preview, served under a base (ci.yml)
+// DOCS_SITE and DOCS_BASE build the development repo's preview, served under a base (ci.yml) and kept out of search engines
 const base = process.env.DOCS_BASE;
 
 export default defineConfig({
@@ -14,7 +14,7 @@ export default defineConfig({
       description: 'User docs for Anorak, the self-hosted forge with AI agents and CI pipelines, built on Gitea.',
       logo: {src: './src/assets/logo.svg'},
       customCss: ['./src/styles/theme.css'],
-      head: [{tag: 'meta', attrs: {name: 'robots', content: 'noindex'}}], // out of search engines until launch
+      head: base ? [{tag: 'meta', attrs: {name: 'robots', content: 'noindex'}}] : [],
       social: [{icon: 'github', label: 'GitHub', href: 'https://github.com/greywolflabs/Anorak'}],
       editLink: {baseUrl: 'https://github.com/greywolflabs/Anorak/edit/main/docs/site/'},
       sidebar: [
@@ -24,7 +24,7 @@ export default defineConfig({
           items: [
             {
               label: 'AI workspace',
-              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/sharing'}],
+              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/sharing'}],
             },
             {slug: 'agent-permissions'},
             {slug: 'agent-hosts'},

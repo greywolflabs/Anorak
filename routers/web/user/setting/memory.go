@@ -46,7 +46,7 @@ func renderMemory(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplSettingsMemory)
 }
 
-// Memory is Settings → Memory: the instance owner's USER.md and MEMORY.md, which their agents keep.
+// Memory is Settings → Memory: the doer's USER.md and MEMORY.md, which their agents keep.
 func Memory(ctx *context.Context) {
 	if shared_anorak.MemoryPage(ctx, 0, globalNotes...) {
 		renderMemory(ctx)
@@ -55,8 +55,8 @@ func Memory(ctx *context.Context) {
 
 // MemoryReviewPost saves whether the owner's turns get a background memory review, and on which models.
 func MemoryReviewPost(ctx *context.Context) {
-	if ok, err := anorak_service.MemoryOwner(ctx, ctx.Doer); err != nil {
-		ctx.ServerError("MemoryOwner", err)
+	if ok, err := anorak_service.HasMemory(ctx, ctx.Doer); err != nil {
+		ctx.ServerError("HasMemory", err)
 		return
 	} else if !ok {
 		ctx.NotFound(nil)

@@ -71,7 +71,74 @@ func dropRunsHereRows(ctx context.Context, repo *repo_model.Repository) error {
 	return nil
 }
 
-// ListVisiblePipelineRepos returns the pipeline repos that repo may use: in v0, those with the same owner.
+// ListVisiblePipelineRepos returns the pipeline repos that repo may use: those with its owner, by name, then for a
+// user's own repo its org pipeline repos shared with members' own repos that a team of the user can read.
 func ListVisiblePipelineRepos(ctx context.Context, repo *repo_model.Repository) ([]*repo_model.Repository, error) {
-	return anorak_model.ListPipelineReposByOwner(ctx, repo.OwnerID)
+	own, err := anorak_model.ListPipelineReposByOwner(ctx, repo.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	if user, err := isUserOwned(ctx, repo); err != nil || !user {
+		return own, err
+	}
+	shared, err := anorak_model.ListMemberPipelineRepos(ctx, repo.OwnerID)
+	return append(own, shared...), err
+}
+
+// CanUsePipelineRepo reports whether repo may use the pipeline repo ci, and when it's one of an org that repo used as a
+// member's own repo, why it may not any more.
+func CanUsePipelineRepo(ctx context.Context, repo, ci *repo_model.Repository) (bool, anorak_model.UseOffReason, error) {
+	if repo.ID == ci.ID {
+		return false, "", nil
+	}
+	if repo.OwnerID == ci.OwnerID {
+		ok, err := anorak_model.IsPipelineRepo(ctx, ci.ID)
+		return ok, "", err
+	}
+	if user, err := isUserOwned(ctx, repo); err != nil || !user {
+		return false, "", err
+	}
+	if ok, err := anorak_model.IsMemberPipelineRepo(ctx, repo.OwnerID, ci.ID); err != nil || ok {
+		return ok, "", err
+	}
+	shared, err := anorak_model.SharesWithMembers(ctx, ci.ID)
+	if err != nil {
+		return false, "", err
+	}
+	return false, util.Iif(shared, anorak_model.UseOffNoTeamRead, anorak_model.UseOffNotShared), nil
+}
+
+func isUserOwned(ctx context.Context, repo *repo_model.Repository) (bool, error) {
+	if err := repo.LoadOwner(ctx); err != nil {
+		return false, err
+	}
+	return repo.Owner.IsIndividual(), nil
+}
+
+// SetMembersOwnRepos turns on or off whether members' own repos may use repo, an org's pipeline repo, through team
+// read. Turning it off turns their uses off at once.
+func SetMembersOwnRepos(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, on bool) error {
+	if err := repo.LoadOwner(ctx); err != nil {
+		return err
+	}
+	is, err := anorak_model.IsPipelineRepo(ctx, repo.ID)
+	if err != nil {
+		return err
+	}
+	store, err := anorak_model.CreatedFor(ctx, repo.ID)
+	if err != nil {
+		return err
+	}
+	if !is || store != 0 || !repo.Owner.IsOrganization() { // a store's access follows its code repo, not teams
+		return util.NewInvalidArgumentErrorf("only an organization's pipeline repository can share with members' own repositories")
+	}
+	changed, err := anorak_model.SetMembersOwnRepos(ctx, repo.OwnerID, repo.ID, on)
+	if err != nil || !changed {
+		return err
+	}
+	audit.RecordAs(ctx, doer, util.Iif(on, audit_model.RepositoryAnorakPipelineMembersOn, audit_model.RepositoryAnorakPipelineMembersOff), repo)
+	if on {
+		return nil
+	}
+	return CheckMemberUses(ctx, repo.ID)
 }

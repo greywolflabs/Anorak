@@ -12,7 +12,7 @@ import (
 	"xorm.io/builder"
 )
 
-// AgentPrivateEvent is what a task event held that only one user may read, such as the instance owner's memory: its
+// AgentPrivateEvent is what a task event held that only one user may read, such as a person's memory: its
 // journal keeps the event without it, since anyone who can read the code can fetch the journal.
 type AgentPrivateEvent struct {
 	ID          int64              `xorm:"pk autoincr"`

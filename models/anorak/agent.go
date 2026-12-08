@@ -77,6 +77,7 @@ type AgentTask struct {
 	IssueDue         bool                `xorm:"INDEX NOT NULL DEFAULT false"`            // the task's own issue waits to be made; the projection never clears it
 	IssueRetitle     bool                `xorm:"INDEX NOT NULL DEFAULT false"`            // its automatic title changed, so the task's issue may follow it
 	NoIssue          string              `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`         // why its driver couldn't post the task's issue
+	Autopilot        bool                `xorm:"NOT NULL DEFAULT false"`                  // an epic's auto pilot started it, as task.created says
 	// what Home shows of the task, folded from its events as the task page reads them
 	FoldVersion     int                `xorm:"NOT NULL DEFAULT 0"` // the inbox fold the row was built with; older rows are backfilled
 	FoldSeq         int64              `xorm:"NOT NULL DEFAULT 0"` // the last event this fold saw; behind head_seq when an older process projected after it
@@ -201,6 +202,7 @@ type AgentAttempt struct {
 	Tasks        *agent.TaskSnapshot `xorm:"JSON TEXT"`     // the repo's other tasks as it was granted, which its engine gets
 	Issues       []agent.LinkedIssue `xorm:"JSON LONGTEXT"` // the task's linked issues as it was granted, likewise
 	PullLines    string              `xorm:"TEXT"`          // the pull request block as it was granted
+	Epic         *agent.LeaseEpic    `xorm:"JSON TEXT"`     // a step task's epic as it was granted
 	CreatedUnix  timeutil.TimeStamp  `xorm:"created"`
 }
 
@@ -357,6 +359,14 @@ var agentPersonRepoTables = []any{new(AgentRepoDefault), new(AgentTaskPin), new(
 
 func GetAgentTask(ctx context.Context, repoID, index int64) (*AgentTask, bool, error) {
 	return db.Get[AgentTask](ctx, builder.Eq{"repo_id": repoID, "`index`": index})
+}
+
+// GetAgentTaskByID finds a task by its ID, in any repo.
+func GetAgentTaskByID(ctx context.Context, id int64) (*AgentTask, bool, error) {
+	if id <= 0 {
+		return nil, false, nil
+	}
+	return db.Get[AgentTask](ctx, builder.Eq{"id": id})
 }
 
 // GetAgentTasksByIDs maps the repo's tasks by ID, leaving out IDs it has none with.

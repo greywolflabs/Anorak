@@ -51,12 +51,12 @@ func terminalMayHost(ctx gocontext.Context, doer *user_model.User, repo *repo_mo
 	if !ok {
 		return closeAgentsNotFound, "not found", nil
 	}
-	host, err := anorak_service.RepoAgentHost(ctx, repo)
+	host, err := anorak_service.RepoAgentHostFor(ctx, repo, doer.ID)
 	switch {
 	case err != nil:
 		return closeAgentsResync, "resync", nil
 	case host == nil:
-		return closeTerminalNeedsChange, "no_host", nil
+		return closeTerminalNeedsChange, noHostReason(ctx, repo), nil
 	case !slices.Contains(host.Capabilities.Extensions, agent.ExtensionTerminals):
 		return closeTerminalNeedsChange, "unsupported", nil
 	case !anorak_service.AgentHostOnline(host):
@@ -68,6 +68,15 @@ func terminalMayHost(ctx gocontext.Context, doer *user_model.User, repo *repo_mo
 		return closeTerminalNeedsChange, agent.TerminalFailureUnmapped, nil
 	}
 	return 0, "", host
+}
+
+// noHostReason is why a person has no host for the repo's terminals: the repo has none, or runs its agents in each
+// person's own host and they have none yet.
+func noHostReason(ctx gocontext.Context, repo *repo_model.Repository) string {
+	if personal, err := anorak_service.RepoRunsPersonal(ctx, repo); err == nil && personal {
+		return anorak_service.StartNoOwnHost
+	}
+	return anorak_service.StartNoHost
 }
 
 // terminalCloseFor is the close code and reason of a terminal socket whose attachment ended with why.
@@ -198,9 +207,9 @@ func AgentsTerminal(ctx *context.Context) {
 			req.Kind, req.Task = agent.WorkspaceBuild, taskIndex
 		}
 	}
-	host, err := anorak_service.RepoAgentHost(ctx, repo)
+	host, err := anorak_service.RepoAgentHostFor(ctx, repo, ctx.Doer.ID)
 	if err != nil || host == nil {
-		s.close(closeTerminalNeedsChange, "no_host")
+		s.close(closeTerminalNeedsChange, noHostReason(ctx, repo))
 		return
 	}
 	req.Host = host.ID

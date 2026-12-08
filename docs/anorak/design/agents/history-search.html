@@ -1,0 +1,430 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"><title>Anorak history search mockup: search past tasks' conversations from the task list</title>
+<style>
+.wrap { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--foreground, inherit); }
+body { margin: 0; }
+.cap { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.cap small { font-weight: 400; color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin-left: 6px; }
+.scaler { width: 100%; overflow-x: auto; }
+.legend { list-style: none; margin: 10px 0 26px; padding: 0; font-size: 13px; line-height: 1.5; display: grid; gap: 5px; }
+.legend li { display: flex; gap: 8px; align-items: baseline; }
+.legend b { font-weight: 600; }
+.n { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: #ff5fa2; color: #14151b; font: 700 10px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); position: relative; top: -1px; }
+.pair { display: flex; gap: 22px; align-items: flex-start; }
+.pair .legend { margin-top: 0; flex: 1; }
+
+.app {
+  --bg: #14151b; --box: #1b1c24; --nav: #101117; --line: #2a2c3a; --line2: #353748; --rowline: #262733;
+  --text: #e6e6ef; --t1: #c6c7d4; --t2: #9a9bb0; --t3: #888aa0; --deco: #6d6e84;
+  --purple: #925beb; --purple2: #bd96fa; --psurf: rgba(146, 91, 235, .14); --pline: rgba(146, 91, 235, .45);
+  --amber: #e3b45d; --amberbg: #493b24; --ambertx: #edc77c; --green: #2f9e47; --blue: #3b82f6; --red: #e0453c; --chipbg: #25242e; --btn: #252630;
+  --mark: rgba(227, 180, 93, .28); --hover: #23242f;
+  width: 900px; background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: var(--radius, 10px);
+  overflow: hidden; font-size: 12.5px; line-height: 1.35;
+}
+.app.solo { width: 262px; flex: none; }
+.app * { box-sizing: border-box; }
+.app svg.i { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.top { display: flex; align-items: center; gap: 18px; height: 38px; padding: 0 14px; background: var(--nav); border-bottom: 1px solid var(--rowline); }
+.logo { font: 800 19px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--purple); letter-spacing: -1px; }
+.top a { color: var(--text); font-weight: 500; }
+.top .sp { flex: 1; }
+.okpill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid var(--line2); border-radius: 99px; color: var(--t1); font-size: 11.5px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--amber); }
+.dot.g { background: var(--green); } .dot.q { background: var(--deco); } .dot.b { background: var(--blue); } .dot.r { background: var(--red); }
+.ava { width: 20px; height: 20px; border-radius: 4px; flex: none; background: #2c2e3d url("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAoACgDASIAAhEBAxEB/8QAGwAAAgMAAwAAAAAAAAAAAAAAAAYEBQcCAwj/xAAvEAACAQIGAgAEBAcAAAAAAAABAgMEEQAFBhITMSFBIjJRcRRhgZEVFzNCUnKh/8QAFgEBAQEAAAAAAAAAAAAAAAAAAQIA/8QAGREBAQEAAwAAAAAAAAAAAAAAAAERAhIh/9oADAMBAAIRAxEAPwDyph60bpKj1Bp6qZqgQZiVqZIJJJAkYMEaSGM37Lqz26txj1fCNjTdAZWJcrhmFPW18MNYGmjjlkjipWtZHuGUcjWI78AA9CxYKUzpDNxKVNLJxiPm5dp2cdr7r/b136tfxi11rpSk09k1Hx1CTV6cJqXSQOjtLFybFt4HGNoPdy9+rYfxNlv8wpKVcvqzTCDdwCQ8v4r/AA3bvn3+N/ewXthS17lyx5ZNIYqyhRq1uOKSSSSKpew3yBtzAv8AL7NwSQTcALM2wYMGJLnDG80qRQozyOQqqouWJ6AGNe0DqLOdB1lRQKaaqozUxtJRy3VZXZGVtr2+FvAX0T/qSCl5DSU2XZZFmNZFHLNUMwjBbzCgsOS31vceehYjE3LY6munmhmlZqZqeYsD5JEaM4W/sbo17/LFzj4m31t7am07GWzJMiV9MCgFVFOXa71uwMIut3JyXB89eb28YzTXmo8719WpQTGnpYI5pTDSwrvWNggAXefmNyVv3fu4VQtQ+aUo0f8AgyZ/4jyBf6a7zCBe3J3tv42Xt/de1kxCzZanL54I4pnWmWmgKgeCA8auVv6G6RuvzPvDI1pIljeGV45UZJEJVlYWKkdgjBhpz+lp8wy2XMaSKOKanZVlCt5lU3G+31vYeO+zgxFmGXVZW5rHUUlPCqMvDGEXqw8eQB9D/wBxPyDPo6GNjPeS8U0e0Hz8cbKD+ha+DBh7VsRFr04miaX4fv3jv1FniZi0TQAxqkEEVr+bpGqE/upP64MGK7UYiUWbpT08sMkQkjlRlYfcWH7evpgwYMReWnH/2Q==") center / cover; }
+.body { display: grid; min-height: 430px; }
+.body.home { grid-template-columns: 240px 1fr 150px; }
+.body.ai { grid-template-columns: 252px 1fr; }
+.body.task { grid-template-columns: 240px 1fr 176px; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
+
+/* sidebar */
+.side { padding: 10px 10px 14px; border-right: 1px solid var(--rowline); min-width: 0; }
+.solo .side { border-right: 0; }
+.newrow { display: flex; gap: 8px; align-items: center; }
+.new { flex: 1; display: flex; align-items: center; gap: 7px; padding: 6px 9px; background: var(--btn); border-radius: 7px; font-weight: 600; }
+.new kbd, .keys kbd, .send kbd, .fb kbd { font: 500 9.5px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); padding: 2px 4px; border-radius: 3px; background: rgba(255, 255, 255, .1); color: var(--t2); }
+.new kbd { margin-left: auto; }
+.find { display: flex; align-items: center; gap: 7px; padding: 8px 9px 4px; color: var(--t2); }
+.find.on { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--pline); border-radius: 7px; background: var(--box); color: var(--text); }
+.find.on .x { margin-left: auto; color: var(--t3); font-size: 11px; }
+.find.on .caret { display: inline-block; width: 1px; height: 13px; background: var(--text); margin-left: -6px; }
+.h { display: flex; align-items: center; gap: 6px; margin: 12px 0 5px 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); }
+.h .sub { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 10.5px; color: var(--deco); }
+.cnt { padding: 0 6px; border-radius: 99px; background: var(--amberbg); color: var(--ambertx); font-size: 10px; letter-spacing: 0; }
+.cnt.plain { background: none; color: var(--deco); padding: 0; }
+.t { display: flex; gap: 8px; align-items: center; padding: 4px 4px; min-width: 0; }
+.t .tx { min-width: 0; flex: 1; }
+.t .ti { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .me { font-size: 10px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .age { font-size: 10.5px; color: var(--t3); flex: none; }
+.repo { display: flex; align-items: center; gap: 5px; padding: 4px 4px; color: var(--t2); font-size: 11.5px; white-space: nowrap; }
+.repo b { color: var(--text); font-weight: 500; }
+.repo .car { font-size: 8px; color: var(--deco); }
+
+/* a conversation hit in the sidebar */
+.hit { position: relative; display: flex; gap: 8px; align-items: flex-start; padding: 5px 5px 6px; border-radius: 6px; min-width: 0; }
+.hit .dot { margin-top: 5px; }
+.hit.active { background: var(--hover); box-shadow: inset 2px 0 0 var(--purple); }
+.hit .tx { min-width: 0; flex: 1; }
+.hit .tr { display: flex; align-items: baseline; gap: 6px; }
+.hit .ti { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit .age { font-size: 10.5px; color: var(--t3); flex: none; }
+.hit .me { font-size: 10px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.hit .me .y { color: var(--amber); } .hit .me .bl { color: #7aa7f7; } .hit .me .rd { color: #ef7d76; }
+.hit .sn { margin-top: 3px; font-size: 11px; line-height: 1.4; color: var(--t1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hit .sn .who { color: var(--t3); font-weight: 600; margin-right: 3px; }
+.hit > .n { position: absolute; right: -6px; top: -6px; }
+.more { display: block; margin: 4px 4px 0 19px; font-size: 11px; color: var(--purple2); }
+.scope { margin: 10px 4px 0; padding-top: 8px; border-top: 1px solid var(--rowline); font-size: 10.5px; color: var(--t3); line-height: 1.5; }
+.scope a { color: var(--purple2); }
+.empty { margin: 14px 6px 0; }
+.empty p { margin: 0 0 6px; }
+.empty .dim { font-size: 11px; color: var(--t3); line-height: 1.5; }
+
+/* repo box, top of the AI sidebar */
+.rbox { position: relative; margin-top: 7px; padding: 7px 8px 8px; border: 1px solid var(--pline); border-radius: 8px; background: var(--psurf); }
+.rbox .rh { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.rbox .rh span.o { color: var(--t2); font-weight: 400; }
+.rbox .all { margin-left: auto; font-size: 10px; font-weight: 400; color: var(--purple2); white-space: nowrap; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.tab { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid var(--line2); border-radius: 5px; background: var(--bg); color: var(--t1); font-size: 11px; }
+.tab svg.i { width: 11px; height: 11px; }
+
+/* Home main */
+.main { padding: 12px 14px 18px; min-width: 0; }
+.ttl { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.ttl h1 { margin: 0; font-size: 18px; font-weight: 700; }
+.ttl .a { color: var(--amber); font-weight: 500; } .ttl .d { color: var(--t2); }
+.comp { position: relative; padding: 10px 11px 9px; background: var(--box); border: 1px solid var(--line2); border-radius: 11px; }
+.comp .ph { color: var(--t2); padding: 2px 2px 16px; font-size: 13px; }
+.crow { display: flex; align-items: center; gap: 5px; }
+.crow > * { flex: none; }
+.ic { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: var(--t2); }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border: 1px solid var(--line2); border-radius: 6px; background: var(--chipbg); color: var(--t1); font-size: 11.5px; white-space: nowrap; }
+.chip .car { font-size: 8px; color: var(--t3); }
+.eng { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border-radius: 3px; background: #d97757; color: #fff; font: 700 8.5px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); }
+.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; font-size: 11.5px; }
+.seg span { padding: 3px 9px; color: var(--t2); }
+.seg span.on { background: var(--btn); color: var(--text); font-weight: 600; }
+.send { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; background: var(--purple); color: #fff; font-weight: 600; font-size: 12px; white-space: nowrap; }
+.send kbd { background: rgba(255, 255, 255, .18); color: #fff; }
+.ih { display: flex; align-items: baseline; margin: 16px 0 6px; padding-bottom: 7px; border-bottom: 1px solid var(--rowline); }
+.ih h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.keys { margin-left: auto; color: var(--t3); font-size: 10.5px; }
+.g { display: flex; align-items: center; gap: 7px; margin: 10px 0 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--amber); }
+.g.dim { color: var(--t3); }
+.r { display: grid; grid-template-columns: 10px 160px 1fr 70px 24px; gap: 8px; align-items: center; padding: 5px 0; }
+.r .ti { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .q { color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .rp { color: var(--t3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .ag { color: var(--t3); font-size: 11px; text-align: right; }
+.pr { color: var(--purple2); } .del { color: #d0605a; }
+.rail { padding: 12px 12px 14px 4px; min-width: 0; }
+.rail .h { margin-left: 0; font-size: 9.5px; letter-spacing: .05em; white-space: nowrap; }
+.f { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; font-size: 11px; color: var(--t1); }
+.f .x { color: var(--red); font-weight: 700; flex: none; }
+.f svg.pri { color: var(--green); width: 12px; height: 12px; align-self: center; }
+.f .ag { margin-left: auto; color: var(--t3); font-size: 10.5px; flex: none; }
+
+/* AI page centre */
+.center { display: flex; flex-direction: column; align-items: center; padding: 46px 30px 30px; }
+.center .logo { font-size: 24px; }
+.center h1 { margin: 6px 0 2px; font-size: 21px; font-weight: 700; }
+.where { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--pline); border-radius: 6px; font-weight: 600; font-size: 12px; margin: 4px 0 14px; }
+.center .comp { width: 100%; max-width: 520px; }
+.vis { display: flex; align-items: center; gap: 6px; width: 100%; max-width: 520px; margin: 8px 0 14px; padding-left: 4px; color: var(--t2); font-size: 11.5px; }
+
+/* task page */
+.tp { padding: 12px 14px 16px; min-width: 0; }
+.th { display: flex; align-items: center; gap: 9px; }
+.th h1 { margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge { padding: 1px 7px; border: 1px solid rgba(47, 158, 71, .6); border-radius: 5px; color: #5cc274; font-size: 11px; flex: none; }
+.th .sp { flex: 1; }
+.btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--line2); border-radius: 6px; color: var(--t1); font-size: 11.5px; flex: none; }
+.sub2 { display: flex; align-items: center; gap: 7px; margin: 7px 0 10px; font-size: 11px; color: var(--t2); white-space: nowrap; overflow: hidden; }
+.sub2 .rp { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border: 1px solid var(--pline); border-radius: 5px; color: var(--text); font-weight: 600; }
+.sub2 code { font: 10.5px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--t1); }
+.fb { position: relative; display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 5px 9px; border: 1px solid var(--pline); border-radius: 8px; background: var(--box); font-size: 11.5px; }
+.fb .q { color: var(--text); font-weight: 600; }
+.fb .of { color: var(--t2); }
+.fb .sp { flex: 1; }
+.fb .ar { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 1px solid var(--line2); border-radius: 5px; color: var(--t1); font-size: 11px; }
+.fb .cl { color: var(--t3); }
+.fb > .n { position: absolute; top: -8px; right: -8px; }
+.earlier { margin: 0 0 8px 30px; font-size: 11px; color: var(--purple2); }
+.msg { display: flex; gap: 9px; margin: 0 0 10px; }
+.msg .av { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #1f2b44; color: #6ea2ff; font-size: 11px; }
+.msg .who { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-weight: 600; }
+.msg .who .tg { font-weight: 400; font-size: 10px; padding: 0 4px; border: 1px solid var(--line2); border-radius: 3px; color: var(--t1); }
+.msg .who .tm { font-weight: 400; color: var(--t3); font-size: 10.5px; }
+.msg .bd { color: var(--t1); line-height: 1.45; }
+.msg.hl { position: relative; margin-left: -8px; padding: 7px 8px 8px; border-radius: 8px; background: var(--psurf); box-shadow: inset 0 0 0 1px var(--pline); }
+.msg.hl > .n { position: absolute; top: -8px; right: -8px; }
+.me2 { display: flex; flex-direction: column; align-items: flex-end; margin: 0 0 10px; }
+.me2 .who { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 3px; }
+.me2 .who .tg { font-weight: 400; font-size: 10px; padding: 0 4px; border: 1px solid var(--line2); border-radius: 3px; color: var(--t1); }
+.me2 .who .tm { font-weight: 400; color: var(--t3); font-size: 10.5px; }
+.me2 .bub { max-width: 80%; padding: 6px 11px; border-radius: 14px; background: #262733; color: var(--text); }
+.me2.hl .bub { box-shadow: 0 0 0 1px var(--pline); }
+.card { margin: 0 0 8px; padding: 8px 9px; border: 1px solid var(--line2); border-radius: 7px; background: var(--box); font-size: 11px; color: var(--t1); }
+.card .ch { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; font-size: 9.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--t2); }
+.card code { font: 10px ui-monospace, SFMono-Regular, Consolas, monospace; color: #7aa7f7; word-break: break-all; }
+.card .mg { color: #b48cf2; }
+.tright { padding: 12px 12px 14px 0; min-width: 0; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-repo" viewBox="0 0 16 16"><path d="M4 2.5h8.5v11H4a1.5 1.5 0 0 1 0-3h8.5M4 2.5A1.5 1.5 0 0 0 2.5 4v8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-issue" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5" r="1.5"/><path d="M4.5 5v6M11.5 6.5c0 3-7 2-7 4.5"/></symbol>
+  <symbol id="i-pull" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="12.5" r="1.5"/><path d="M4 5v6M12 11V7a2 2 0 0 0-2-2H8.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.5L2.5 8l3 3.5M10.5 4.5l3 3.5-3 3.5"/></symbol>
+  <symbol id="i-pipe" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="4" rx="1"/><rect x="9" y="9.5" width="5" height="4" rx="1"/><path d="M4.5 6.5v3a2 2 0 0 0 2 2H9"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><path d="M2.5 3.5h4A1.5 1.5 0 0 1 8 5v8a1.5 1.5 0 0 0-1.5-1.5h-4zM13.5 3.5h-4A1.5 1.5 0 0 0 8 5v8a1.5 1.5 0 0 1 1.5-1.5h4z"/></symbol>
+  <symbol id="i-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.5 13.8a1.6 1.6 0 0 0 3 0"/></symbol>
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="3" rx=".8"/><path d="M3 6v6.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 8.5h3"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 2l1.4 4.6L14 8l-4.6 1.4L8 14l-1.4-4.6L2 8l4.6-1.4z" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="wrap">
+
+<section id="home">
+<p class="cap">Home <small>typing in Search tasks</small></p>
+<div class="scaler"><div class="app">
+  <div class="top">
+    <span class="logo">A</span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="sp"></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body home">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task<kbd>⌘K</kbd></div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+      <div class="find on"><svg class="i"><use href="#i-search"/></svg>flaky upload<span class="caret"></span><span class="x">✕</span></div>
+      <div class="h">Recent</div>
+      <div class="t"><span class="dot g"></span><div class="tx"><div class="ti">Retry the <mark>flaky</mark> <mark>upload</mark> step</div><div class="me">pipeline-repo · 2d</div></div></div>
+      <div class="h">In conversations <span class="cnt plain">7</span><span class="n" style="margin-left:2px">1</span></div>
+      <div class="hit"><span class="dot g"></span><div class="tx">
+        <div class="tr"><div class="ti">Speed up image uploads</div><span class="age">6d</span></div>
+        <div class="me">example-go-app · Completed</div>
+        <div class="sn"><span class="who">Anorak</span>The <mark>flaky</mark> <mark>upload</mark> test raced the cleanup goroutine; it now waits for the temp file to close before…</div>
+      </div><span class="n">2</span></div>
+      <div class="hit"><span class="dot q"></span><div class="tx">
+        <div class="tr"><div class="ti">Runner disk cleanup</div><span class="age">21d</span></div>
+        <div class="me">deploy-sentinel · alex · Archived</div>
+        <div class="sn"><span class="who">alex</span>Is the <mark>flaky</mark> <mark>upload</mark> from last week back, or is it the full disk again?</div>
+      </div></div>
+      <div class="hit"><span class="dot b"></span><div class="tx">
+        <div class="tr"><div class="ti">Release 0.2 checklist</div><span class="age">2h</span></div>
+        <div class="me">pipeline-repo · <span class="bl">Running</span></div>
+        <div class="sn"><span class="who">Plan</span>4. Turn the <mark>upload</mark> test back on once the <mark>flaky</mark> runs stop.</div>
+      </div></div>
+      <div class="hit"><span class="dot"></span><div class="tx">
+        <div class="tr"><div class="ti">Go app pipeline and trigger</div><span class="age">3d</span></div>
+        <div class="me">example-go-app · <span class="y">Your turn</span></div>
+        <div class="sn"><span class="who">You</span>Make the artifact <mark>upload</mark> retry twice, it's <mark>flaky</mark> on the slow runner.</div>
+      </div></div>
+      <a class="more">Show 3 more <span class="n" style="margin-left:4px">3</span></a>
+    </div>
+
+    <div class="main">
+      <div class="ttl"><h1>Home</h1><span class="a">3 need you</span><span class="d">· 1 to review</span></div>
+      <div class="comp">
+        <div class="ph">Ask an agent to do something…</div>
+        <div class="crow">
+          <span class="ic"><svg class="i"><use href="#i-plus"/></svg></span>
+          <span class="ic"><svg class="i"><use href="#i-issue"/></svg></span>
+          <span class="chip"><svg class="i"><use href="#i-repo"/></svg>pipeline-repo <span class="car">▼</span></span>
+          <span class="chip"><span class="eng">C</span>Claude <span class="car">▼</span></span>
+          <span style="flex:1"></span>
+          <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+          <span class="send">Start task <kbd>⏎</kbd></span>
+        </div>
+      </div>
+      <div class="ih"><h2>Agent inbox</h2><span class="keys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>⏎</kbd> open</span></div>
+      <div class="g">Needs you <span class="cnt">3</span></div>
+      <div class="r"><span class="dot"></span><div class="ti">Go build and deploy template</div><div class="q">PR #17 ready for you to merge; then close the task?</div><div class="rp">pipeline-repo</div><div class="ag">1d</div></div>
+      <div class="r"><span class="dot"></span><div class="ti">Go app pipeline and trigger</div><div class="q">Asks: retry the upload twice or make it non-fatal?</div><div class="rp">example-go-app</div><div class="ag">3d</div></div>
+      <div class="r"><span class="dot"></span><div class="ti">Pipeline triggers for example builds</div><div class="q">I see docker-build now (pipeline #2). Its first run…</div><div class="rp">deploy-sentinel</div><div class="ag">8d</div></div>
+      <div class="g dim">Ready to review <span class="cnt plain">1</span></div>
+      <div class="r"><span class="dot q"></span><div class="ti">Move workflows to pipelines</div><div class="q"><span class="pr">PR #8</span> · +0 <span class="del">−154</span></div><div class="rp">deploy-sentinel</div><div class="ag">23h</div></div>
+    </div>
+
+    <div class="rail">
+      <div class="h">Agent pull requests</div>
+      <div class="f"><svg class="i pri"><use href="#i-pull"/></svg><span>Move workflows to pipelines</span><span class="ag">#8</span></div>
+      <div class="h" style="margin-top:16px">Failing pipelines</div>
+      <div class="f"><span class="x">✕</span><span>example-go-app · build-test on main</span><span class="ag">2d</span></div>
+    </div>
+  </div>
+</div></div>
+
+<ul class="legend">
+  <li><span class="n">1</span><span><b>Same search box, it just finds more.</b> Your task titles still filter at once, as today. Under them, "In conversations" lists tasks where those words were said: yours, and other people's tasks in repositories you may read tasks in. Best matches first.</span></li>
+  <li><span class="n">2</span><span><b>Each result says what you need to pick it:</b> the title, the repository, whose task it is (only when it isn't yours), its status, how long ago, and two lines from the matching turn with the words marked and who said them (You, Anorak, a person's name, Plan or Review).</span></li>
+  <li><span class="n">3</span><span><b>Four results first,</b> "Show 3 more" adds the rest right there, no new page.</span></li>
+</ul>
+</section>
+
+<section id="ai">
+<p class="cap">Repository AI tab <small>the list narrowed to one repository</small></p>
+<div class="scaler"><div class="app">
+  <div class="top">
+    <span class="logo">A</span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="sp"></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body ai">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task<kbd>⌘K</kbd></div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+      <div class="find on"><svg class="i"><use href="#i-search"/></svg>rollback<span class="caret"></span><span class="x">✕</span></div>
+      <div class="rbox">
+        <div class="rh"><svg class="i"><use href="#i-repo"/></svg><span><span class="o">admin1/</span>deploy-sentinel</span><span class="all">Show all ✕</span></div>
+        <div class="tabs">
+          <span class="tab"><svg class="i"><use href="#i-code"/></svg>Code</span>
+          <span class="tab"><svg class="i"><use href="#i-issue"/></svg>Issues</span>
+          <span class="tab"><svg class="i"><use href="#i-pull"/></svg>Pulls</span>
+          <span class="tab"><svg class="i"><use href="#i-pipe"/></svg>Pipelines</span>
+          <span class="tab"><svg class="i"><use href="#i-folder"/></svg>Drive</span>
+          <span class="tab"><svg class="i"><use href="#i-book"/></svg>Memory</span>
+          <span class="tab"><svg class="i"><use href="#i-term"/></svg>Terminal</span>
+        </div>
+      </div>
+      <div class="h">In conversations <span class="cnt plain">2</span></div>
+      <div class="hit"><span class="dot r"></span><div class="tx">
+        <div class="tr"><div class="ti">Deploy to staging on tag</div><span class="age">4d</span></div>
+        <div class="me">sam · <span class="rd">Failed</span></div>
+        <div class="sn"><span class="who">Review</span>No <mark>rollback</mark> step: if the health check fails the old release stays stopped.</div>
+      </div></div>
+      <div class="hit"><span class="dot g"></span><div class="tx">
+        <div class="tr"><div class="ti">Pipeline triggers for example builds</div><span class="age">8d</span></div>
+        <div class="me">Completed</div>
+        <div class="sn"><span class="who">You</span>Add a manual <mark>rollback</mark> trigger that redeploys the previous tag.</div>
+      </div></div>
+      <div class="scope">Only deploy-sentinel. <a>Search every repository</a> <span class="n" style="margin-left:2px">4</span></div>
+    </div>
+
+    <div class="main center">
+      <span class="logo">A</span>
+      <h1>What should we work on?</h1>
+      <div class="where"><svg class="i"><use href="#i-repo"/></svg>admin1/deploy-sentinel</div>
+      <div class="comp">
+        <div class="ph">Describe a task or ask a question…</div>
+        <div class="crow">
+          <span class="ic"><svg class="i"><use href="#i-plus"/></svg></span>
+          <span class="ic"><svg class="i"><use href="#i-issue"/></svg></span>
+          <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+          <span class="chip"><span class="eng">C</span>Claude <span class="car">▼</span></span>
+          <span style="flex:1"></span>
+          <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+          <span class="send">Start task <kbd>⏎</kbd></span>
+        </div>
+      </div>
+      <div class="vis"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see this repo's code can see this task</div>
+    </div>
+  </div>
+</div></div>
+
+<ul class="legend">
+  <li><span class="n">4</span><span><b>The AI tab searches its own repository,</b> like the narrowed list does today, so the repository name drops from each result. "Search every repository" runs the same search over all of them (the same as Show all).</span></li>
+</ul>
+</section>
+
+<section id="empty">
+<p class="cap">Nothing found</p>
+<div class="pair">
+<div class="app solo">
+  <div class="side">
+    <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task<kbd>⌘K</kbd></div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+    <div class="find on"><svg class="i"><use href="#i-search"/></svg>kubernetes<span class="caret"></span><span class="x">✕</span></div>
+    <div class="empty">
+      <p>No tasks match “kubernetes”. <span class="n" style="margin-left:2px">5</span></p>
+      <div class="dim">Searched the titles and conversations of tasks in every repository you can read tasks in. Pipeline tasks aren't searched.</div>
+    </div>
+    <div style="height:24px"></div>
+  </div>
+</div>
+<ul class="legend">
+  <li><span class="n">5</span><span><b>An empty search says what it looked through,</b> so you know whether to look somewhere else. On the AI tab it says "in deploy-sentinel" and offers "Search every repository".</span></li>
+</ul>
+</div>
+</section>
+
+<section id="open">
+<p class="cap" style="margin-top:22px">Opening a result <small>clicked "Speed up image uploads" in the first picture</small></p>
+<div class="scaler"><div class="app">
+  <div class="top">
+    <span class="logo">A</span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="sp"></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body task">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task<kbd>⌘K</kbd></div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+      <div class="find on"><svg class="i"><use href="#i-search"/></svg>flaky upload<span class="x">✕</span></div>
+      <div class="h">Recent</div>
+      <div class="t"><span class="dot g"></span><div class="tx"><div class="ti">Retry the <mark>flaky</mark> <mark>upload</mark> step</div><div class="me">pipeline-repo · 2d</div></div></div>
+      <div class="h">In conversations <span class="cnt plain">7</span></div>
+      <div class="hit active"><span class="dot g"></span><div class="tx">
+        <div class="tr"><div class="ti">Speed up image uploads</div><span class="age">6d</span></div>
+        <div class="me">example-go-app · Completed</div>
+        <div class="sn"><span class="who">Anorak</span>The <mark>flaky</mark> <mark>upload</mark> test raced the cleanup goroutine; it now waits for the temp file to close before…</div>
+      </div><span class="n">6</span></div>
+      <div class="hit"><span class="dot q"></span><div class="tx">
+        <div class="tr"><div class="ti">Runner disk cleanup</div><span class="age">21d</span></div>
+        <div class="me">deploy-sentinel · alex · Archived</div>
+        <div class="sn"><span class="who">alex</span>Is the <mark>flaky</mark> <mark>upload</mark> from last week back, or is it the full disk again?</div>
+      </div></div>
+      <div class="hit"><span class="dot b"></span><div class="tx">
+        <div class="tr"><div class="ti">Release 0.2 checklist</div><span class="age">2h</span></div>
+        <div class="me">pipeline-repo · <span class="bl">Running</span></div>
+        <div class="sn"><span class="who">Plan</span>4. Turn the <mark>upload</mark> test back on once the <mark>flaky</mark> runs stop.</div>
+      </div></div>
+      <a class="more">Show 4 more</a>
+    </div>
+
+    <div class="tp">
+      <div class="th"><h1>Speed up image uploads</h1><span class="badge">Completed</span><span class="sp"></span><span class="btn"><svg class="i"><use href="#i-archive"/></svg>Archive</span></div>
+      <div class="sub2"><span class="rp"><svg class="i"><use href="#i-repo"/></svg>admin1/example-go-app</span><code>task/12-speed-up-uploads ← main</code> · you drove</div>
+      <div class="fb"><svg class="i" style="color:var(--t2)"><use href="#i-search"/></svg><span class="q">flaky upload</span><span class="of">match 1 of 3 in this task</span><span class="sp"></span><span class="ar">↑</span><span class="ar">↓</span><kbd>Esc</kbd><span class="cl">✕</span><span class="n">7</span></div>
+      <div class="earlier">Load earlier turns</div>
+      <div class="me2"><div class="who">You <span class="tg">Work</span><span class="tm">6d</span><span class="ava"></span></div><div class="bub">Uploads over 20 MB time out. Can you stream them instead of buffering?</div></div>
+      <div class="msg"><span class="av"><svg class="i" style="width:11px;height:11px"><use href="#i-spark"/></svg></span><div><div class="who">Anorak <span class="tg">Claude</span></div><div class="bd">Streaming is in: the handler now copies the body straight to the store. One test failed twice out of five runs.</div></div></div>
+      <div class="msg hl"><span class="av"><svg class="i" style="width:11px;height:11px"><use href="#i-spark"/></svg></span><div><div class="who">Anorak <span class="tg">Claude</span><span class="tm">turn 3</span></div><div class="bd">The <mark>flaky</mark> <mark>upload</mark> test raced the cleanup goroutine; it now waits for the temp file to close before it checks the size. Twenty runs in a row pass.</div></div><span class="n">8</span></div>
+      <div class="me2"><div class="who">You <span class="tg">Work</span><span class="tm">6d</span><span class="ava"></span></div><div class="bub">Great, open the PR.</div></div>
+      <div class="msg"><span class="av"><svg class="i" style="width:11px;height:11px"><use href="#i-spark"/></svg></span><div><div class="who">Anorak <span class="tg">Claude</span></div><div class="bd">PR #14 is open with the streaming change and the test fix.</div></div></div>
+    </div>
+
+    <div class="tright">
+      <div class="card"><div class="ch"><svg class="i"><use href="#i-branch"/></svg>Branch</div><code>task/12-speed-up-uploads</code> ← <code>main</code></div>
+      <div class="card"><div class="ch"><svg class="i"><use href="#i-pull"/></svg>Pull request</div><span class="mg">Merged</span> · #14 Stream large uploads</div>
+    </div>
+  </div>
+</div></div>
+
+<ul class="legend">
+  <li><span class="n">6</span><span><b>Your search and results stay in the list</b> while you look, so if this isn't the one you click the next result. ✕ in the search box clears it.</span></li>
+  <li><span class="n">7</span><span><b>The task opens with a find bar</b> for the same words: ↑ ↓ (or Enter) jump between the matches in this task, Esc or ✕ closes the bar and leaves the chat as it always is.</span></li>
+  <li><span class="n">8</span><span><b>It opens at the matching turn,</b> not the end. Earlier turns load until that turn is on screen, it's outlined and the words are marked. Long tasks keep their folded earlier turns until then.</span></li>
+</ul>
+</section>
+
+</div>
+<script>
+function fit() {
+  for (const s of document.querySelectorAll('.scaler')) {
+    s.firstElementChild.style.zoom = Math.max(0.6, s.clientWidth / 902);
+  }
+}
+fit();
+addEventListener('resize', fit);
+</script>
+</body>
+</html>

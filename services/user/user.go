@@ -241,6 +241,12 @@ func DeleteUser(ctx context.Context, u *user_model.User, purge bool) error {
 		return err
 	}
 	defer releaseDrive()
+	// before the transaction, so no agent host is made for the person meanwhile
+	releaseHost, err := globallock.Lock(ctx, anorak_model.HostScopeLockKey(anorak_model.HostScope{Level: anorak_model.HostLevelPerson, OwnerID: u.ID}))
+	if err != nil {
+		return err
+	}
+	defer releaseHost()
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		// Note: A user owns any repository or belongs to any organization
 		//	cannot perform delete operation. This causes a race with the purge above

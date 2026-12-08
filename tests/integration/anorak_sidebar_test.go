@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package integration
@@ -60,6 +60,9 @@ func TestAnorakSidebarAcrossRepos(t *testing.T) {
 	assert.Contains(t, search("q=older"), `href="/user2/repo2/agents/2"`, "search reaches every repo")
 	assert.NotContains(t, search("q=older&only=1"), "Older private task")
 	assert.NotContains(t, search("q=mine"), "Not mine to run")
+	assert.Contains(t, search("q=older"), `<div class="agent-sidebar-history">`, "and the tasks found by what was said")
+	assert.NotContains(t, search("q=o"), "agent-sidebar-history", "from two characters on")
+	assert.Contains(t, search("q=zz&only=1"), `<p class="agent-sidebar-history-scope">Only repo1.`, "narrowed, it says so")
 
 	assert.NotContains(t, get(user2, "/user2/repo1/agents/all"), `<div class="agent-sidebar-only">`, "every repo until the AI tab narrows it")
 	assert.Contains(t, get(user2, "/user2/repo1/agents"), `<div class="agent-sidebar-only">`, "the AI tab narrows its own page")

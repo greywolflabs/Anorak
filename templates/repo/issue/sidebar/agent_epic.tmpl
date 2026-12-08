@@ -19,6 +19,44 @@
 		{{else if eq $epic.ProjectNote "none"}}<div class="tw-text-text-light">{{ctx.Locale.Tr "agents.epic.board_none"}}</div>
 		{{else if eq $epic.ProjectNote "deleted"}}<div class="tw-text-text-light">{{ctx.Locale.Tr "agents.epic.board_deleted"}}</div>{{end}}
 		{{if $epic.ChecklistStale}}<div class="tw-text-text-light">{{svg "octicon-alert" 14}} {{ctx.Locale.Tr "agents.epic.checklist_stale"}}</div>{{end}}
+		<div class="issue-agent-epic-pilot tw-mt-2">
+			<div class="flex-text-block">
+				{{svg "octicon-rocket" 14}} <strong>{{ctx.Locale.Tr "agents.epic.pilot"}}</strong>
+				{{if $epic.Pilot}}
+					<span>{{ctx.Locale.Tr "agents.epic.pilot_on"}}</span>
+					<a class="muted flex-text-inline" href="{{$epic.Pilot.HomeLink}}">{{ctx.AvatarUtils.Avatar $epic.Pilot 16}} {{$epic.Pilot.GetDisplayName}}</a>
+				{{else}}
+					<span class="tw-text-text-light">{{ctx.Locale.Tr "agents.epic.pilot_off_label"}}</span>
+				{{end}}
+			</div>
+			{{if and (not $epic.Pilot) $epic.Epic.StoppedReason}}
+				{{$reason := ctx.Locale.Tr (printf "agents.epic.pilot_reason_%s" $epic.Epic.StoppedReason)}}
+				<div class="tw-text-text-light">
+					{{if $epic.Epic.StoppedStep}}{{ctx.Locale.Tr "agents.epic.pilot_stopped" $epic.Epic.StoppedStep (DateUtils.TimeSince $epic.Epic.StoppedUnix) $reason}}
+					{{else}}{{ctx.Locale.Tr "agents.epic.pilot_stopped_nostep" (DateUtils.TimeSince $epic.Epic.StoppedUnix) $reason}}{{end}}
+				</div>
+			{{end}}
+			{{if or .EpicMayPilotOn .EpicMayPilotOff}}
+				<div class="flex-text-block tw-mt-1">
+					{{if .EpicMayPilotOn}}
+						<form method="post" action="{{.EpicLink}}/autopilot">
+							{{.CsrfTokenHtml}}
+							<input type="hidden" name="idempotency_key" value="{{.EpicKey}}">
+							<input type="hidden" name="on" value="true">
+							<button type="submit" class="ui tiny basic button" data-tooltip-content="{{ctx.Locale.Tr "agents.epic.pilot_hint"}}">{{if $epic.Pilot}}{{ctx.Locale.Tr "agents.epic.pilot_take_over"}}{{else}}{{ctx.Locale.Tr "agents.epic.pilot_turn_on"}}{{end}}</button>
+						</form>
+					{{end}}
+					{{if .EpicMayPilotOff}}
+						<form method="post" action="{{.EpicLink}}/autopilot">
+							{{.CsrfTokenHtml}}
+							<input type="hidden" name="idempotency_key" value="{{.EpicKey}}">
+							<input type="hidden" name="on" value="false">
+							<button type="submit" class="ui tiny basic button">{{ctx.Locale.Tr "agents.epic.pilot_turn_off"}}</button>
+						</form>
+					{{end}}
+				</div>
+			{{end}}
+		</div>
 		{{if .EpicMayMoveBoard}}
 			<form method="post" action="{{.EpicLink}}/board" class="tw-mt-2">
 				{{.CsrfTokenHtml}}

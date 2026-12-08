@@ -6,6 +6,7 @@ package repository_test
 import (
 	"context"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 
@@ -18,6 +19,8 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/docs"
+	"gitea.dev/modules/anorak/memory"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/storage"
 	repo_service "gitea.dev/services/repository"
 
@@ -110,6 +113,13 @@ func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
 		require.NoError(t, db.Insert(t.Context(), &anorak_model.DocRevision{OwnerID: 2, RepoID: repoID, DocID: doc.ID, Number: 1, DoerID: 2, Size: 1, SHA256: "x", MediaType: "text/markdown", StoragePath: blob}))
 		docBlobs = append(docBlobs, blob)
 	}
+	for _, person := range []int64{2, 4} { // each person's note of the repo
+		store := memory.StoreOf(person)
+		require.NoError(t, os.RemoveAll(gitrepo.RepoLocalPath(store)))
+		require.NoError(t, memory.CreateStore(t.Context(), store, person))
+		_, err := memory.Write(t.Context(), store, "", map[string]memory.Change{memory.File(memory.NoteRepo, 1): {Content: "a"}, memory.File(memory.NoteRepo, 2): {Content: "b"}}, "notes\n", user_model.NewGunterUser().NewGitSig())
+		require.NoError(t, err)
+	}
 	stray := anorak_model.NewDocBlobPath(anorak_model.RepoDocScope(1)) // as an upload that never committed leaves
 	_, err := storage.AnorakDocs.Save(stray, strings.NewReader("b"), 1)
 	require.NoError(t, err)
@@ -142,4 +152,13 @@ func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
 	}
 	_, err = storage.AnorakDocs.Stat(docBlobs[1])
 	assert.NoError(t, err)
+	for _, person := range []int64{2, 4} {
+		store := memory.StoreOf(person)
+		head, err := memory.Head(t.Context(), store)
+		require.NoError(t, err)
+		notes, err := memory.Read(t.Context(), store, head, memory.File(memory.NoteRepo, 1), memory.File(memory.NoteRepo, 2))
+		require.NoError(t, err)
+		assert.Empty(t, notes[memory.File(memory.NoteRepo, 1)], "the deleted repo's note leaves every person's memory")
+		assert.Equal(t, "b", notes[memory.File(memory.NoteRepo, 2)])
+	}
 }

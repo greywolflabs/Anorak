@@ -23,8 +23,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestAnorakMemoryPages: the instance owner, and nobody else, sees and edits their notes on Settings → Memory and a
-// repo's AI tab, undoes a change, and is told when a note changed since they opened the page.
+// TestAnorakMemoryPages: each person sees and edits their own notes on Settings → Memory and a repo's AI tab, undoes
+// a change, and is told when a note changed since they opened the page; nobody reaches another person's.
 func TestAnorakMemoryPages(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	enableAnorakAgents(t, 1)
@@ -53,7 +53,11 @@ func TestAnorakMemoryPages(t *testing.T) {
 	body, base := page("/user/settings/memory")
 	assert.Contains(t, body, "About you (USER.md)")
 	assert.Contains(t, body, `href="/user/settings/memory"`, "in the settings menu")
-	user4.MakeRequest(t, NewRequest(t, "GET", "/user/settings/memory"), http.StatusNotFound)
+	theirs := func(path string) string {
+		t.Helper()
+		return user4.MakeRequest(t, NewRequest(t, "GET", path), http.StatusOK).Body.String()
+	}
+	assert.Contains(t, theirs("/user/settings/memory"), "About you (USER.md)", "user4 has notes of their own")
 
 	body = post("/user/settings/memory", map[string]string{"note": "user", "text": "Prefers short PRs.\r\n§\r\nUses pnpm.", "base": base})
 	assert.Contains(t, body, "The note was saved.")
@@ -88,7 +92,8 @@ func TestAnorakMemoryPages(t *testing.T) {
 	assert.Contains(t, body, "so it wasn&#39;t restored", "the note changed since the page was loaded")
 	body = post("/user/settings/memory", map[string]string{"note": "memory", "restore": commit, "base": baseOf.FindStringSubmatch(body)[1]})
 	assert.Contains(t, body, "no such change of this note", "another note's change")
-	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/memory", map[string]string{"note": "user", "restore": commit}), http.StatusNotFound)
+	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/memory", map[string]string{"note": "user", "restore": commit}), http.StatusSeeOther)
+	assert.NotContains(t, theirs("/user/settings/memory"), "Prefers short PRs.", "another person's change restores nothing of theirs")
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	goSaved, err := anorak_service.SaveMemory(t.Context(), owner, anorak_service.MemorySave{Note: memory.NoteMemory, Action: memory.ActionAdd, Content: "Uses Go.", Actor: "task user2/repo1#5"})
 	require.NoError(t, err)
@@ -117,7 +122,8 @@ func TestAnorakMemoryPages(t *testing.T) {
 	assert.NotContains(t, body, `aria-describedby="memory-review-help" checked`)
 	body = review(map[string]string{"on": "on", "claude_model": "claude-sonnet-5-5", "claude_effort": "High", "codex_model": "gpt-6-luna"})
 	assert.Contains(t, body, "The background review settings weren&#39;t saved", "an effort is a lowercase word")
-	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/memory/review", map[string]string{"on": "on", "claude_model": "x", "codex_model": "y"}), http.StatusNotFound)
+	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/memory/review", map[string]string{"claude_model": "claude-sonnet-5-5", "codex_model": "gpt-6-luna"}), http.StatusSeeOther)
+	assert.NotContains(t, theirs("/user/settings/memory"), `aria-describedby="memory-review-help" checked`, "user4's own setting")
 
 	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body.String(), `href="/user2/repo1/agents/memory"`)
 	body, base = page("/user2/repo1/agents/memory")
@@ -125,8 +131,11 @@ func TestAnorakMemoryPages(t *testing.T) {
 	body = post("/user2/repo1/agents/memory", map[string]string{"note": "repo", "text": "Deploys on Fridays.", "base": base})
 	assert.Contains(t, body, "Deploys on Fridays.")
 	user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/agents/memory", map[string]string{"note": "user", "text": "x"}), http.StatusNotFound)
-	user4.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/memory"), http.StatusNotFound)
-	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/agents/memory", map[string]string{"note": "repo", "restore": commit}), http.StatusNotFound)
+	assert.NotContains(t, theirs("/user2/repo1/agents/memory"), "Deploys on Fridays.", "user4's own note of the repo")
+	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/agents/memory", map[string]string{"note": "repo", "restore": commit}), http.StatusSeeOther)
+	require.NoError(t, anorak_model.SetAgentInstance(t.Context(), 2, 2, anorak_model.AgentPolicyOwner))
+	user4.MakeRequest(t, NewRequest(t, "GET", "/user/settings/memory"), http.StatusNotFound) // the policy lets only the owner use agents
+	require.NoError(t, anorak_model.SetAgentInstance(t.Context(), 2, 2, anorak_model.AgentPolicyWriters))
 
 	// a chat's link opens its change, also one past the list, and only on the page of its note
 	for i := range 20 {
@@ -147,5 +156,6 @@ func TestAnorakMemoryPages(t *testing.T) {
 	created := user2.MakeRequest(t, NewRequestWithJSON(t, "POST", "/user2/repo1/agents", api.CreateAgentTaskOption{Title: "Memory links", BaseBranch: "master", Engine: "claude", Text: "x"}).SetHeader("Idempotency-Key", "memory-links"), http.StatusCreated)
 	task := fmt.Sprintf("/user2/repo1/agents/%v", DecodeJSON(t, created, map[string]any{})["index"])
 	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", task), http.StatusOK).Body.String(), `data-memory-url="/user/settings/memory" data-repo-memory-url="/user2/repo1/agents/memory"`)
-	assert.NotContains(t, user4.MakeRequest(t, NewRequest(t, "GET", task), http.StatusOK).Body.String(), "data-memory-url", "the owner's alone")
+	assert.Contains(t, user4.MakeRequest(t, NewRequest(t, "GET", task), http.StatusOK).Body.String(), `data-memory-url="/user/settings/memory"`, "user4's own pages")
+	assert.NotContains(t, emptyTestSession(t).MakeRequest(t, NewRequest(t, "GET", task), http.StatusOK).Body.String(), "data-memory-url", "nobody's without an account")
 }

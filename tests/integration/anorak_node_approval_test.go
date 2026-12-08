@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package integration
@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,6 +30,8 @@ import (
 	actions_service "gitea.dev/services/actions"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/anorak/builtin"
+	"gitea.dev/services/mailer"
+	sender_service "gitea.dev/services/mailer/sender"
 	repo_service "gitea.dev/services/repository"
 
 	"github.com/google/uuid"
@@ -52,6 +55,30 @@ func TestAnorakNodeApproval(t *testing.T) {
 		defer test.MockVariableValue(&builtin.ReconcileInterval, 200*time.Millisecond)()
 		defer test.MockVariableValue(&anorak_service.NodePollInterval, 100*time.Millisecond)()
 		defer test.MockVariableValue(&anorak_model.AgentsINI, optional.Some(true))() // Home, where approvers are told
+		var mailMu sync.Mutex
+		var mails []*sender_service.Message
+		defer test.MockVariableValue(&mailer.SendQueued, func(msg *sender_service.Message) error {
+			mailMu.Lock()
+			defer mailMu.Unlock()
+			mails = append(mails, msg)
+			return nil
+		})()
+		// mailedAbout is the approval's mails, once its node has mailed them
+		mailedAbout := func(a *anorak_model.NodeApproval, n int) []*sender_service.Message {
+			var got []*sender_service.Message
+			require.Eventually(t, func() bool {
+				mailMu.Lock()
+				defer mailMu.Unlock()
+				got = nil
+				for _, m := range mails {
+					if strings.Contains(m.Headers["Message-ID"][0], fmt.Sprintf("/approval/%d@", a.ID)) {
+						got = append(got, m)
+					}
+				}
+				return len(got) >= n
+			}, 20*time.Second, 50*time.Millisecond, "the approvers are mailed")
+			return got
+		}
 
 		files := map[string]string{
 			"pipelines/deploy.yaml":  approvalPipeline("          approvers: user2\n          timeout: 24h\n"),
@@ -115,6 +142,10 @@ func TestAnorakNodeApproval(t *testing.T) {
 			a := approvalOf(run)
 			assert.Equal(t, anorak_model.ApprovalWaiting, a.Status)
 			assert.Equal(t, "Deploy "+rig.codeSHA+" to production?", a.Message)
+			mail := mailedAbout(a, 1)
+			require.Len(t, mail, 1)
+			assert.Equal(t, user2.Email, mail[0].To)
+			assert.Contains(t, mail[0].Body, fmt.Sprintf("%s/actions/runs/%d/jobs/%d", rig.codeRepo.HTMLURL(ctx), run.ID, a.JobID))
 
 			nodes, err := anorak_service.RunNodeStatuses(ctx, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID}))
 			require.NoError(t, err)
@@ -363,6 +394,7 @@ func TestAnorakNodeApproval(t *testing.T) {
 		t.Run("RestartResumesTheWait", func(t *testing.T) {
 			run := lost(false)
 			a := approvalOf(run)
+			assert.Len(t, mailedAbout(a, 1), 1, "reserved while down, mailed once the node resumes")
 			decide("user2", a, "approve", "", http.StatusOK)
 			finish(2)
 			waitRun(t, run, actions_model.StatusSuccess) // a node the reconcile failed as lost would fail the run

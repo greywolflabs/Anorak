@@ -7,7 +7,7 @@
 		<div class="agents-home-head">
 			<h1>{{ctx.Locale.Tr "agents.home.title"}}</h1>
 			<span class="agents-home-sum">
-				{{- if $needs.Rows}}<b>{{ctx.Locale.TrN (len $needs.Rows) "agents.home.needs_you_1" "agents.home.needs_you_n" (len $needs.Rows)}}</b>{{end -}}
+				{{- if $needs.Count}}<b>{{ctx.Locale.TrN $needs.Count "agents.home.needs_you_1" "agents.home.needs_you_n" $needs.Count}}</b>{{end -}}
 				{{- if $review.Rows}}<span>{{ctx.Locale.TrN (len $review.Rows) "agents.home.review_1" "agents.home.review_n" (len $review.Rows)}}</span>{{end -}}
 				{{- if $running.Rows}}<span>{{ctx.Locale.TrN (len $running.Rows) "agents.home.running_1" "agents.home.running_n" (len $running.Rows)}}</span>{{end -}}
 			</span>
@@ -21,13 +21,14 @@
 				<span><kbd>e</kbd> {{ctx.Locale.Tr "agents.home.key_done"}}</span>
 			</div>
 		</div>
-		{{range .HomeGroups}}{{if .Rows}}
+		{{range .HomeGroups}}{{if .Count}}
 		<section class="agents-inbox-group" id="agents-inbox-{{.Key}}">
 			{{if eq .Key "needs_you"}}
-			<h3 class="agents-inbox-sh agents-inbox-sh-need">{{ctx.Locale.Tr "agents.home.group.needs_you"}} <span class="agents-inbox-cnt">{{len .Rows}}</span></h3>
+			<h3 class="agents-inbox-sh agents-inbox-sh-need">{{ctx.Locale.Tr "agents.home.group.needs_you"}} <span class="agents-inbox-cnt">{{.Count}}</span></h3>
 			{{else}}
-			<h3 class="agents-inbox-sh">{{ctx.Locale.Tr (print "agents.home.group." .Key)}} <span class="agents-inbox-plain">{{len .Rows}}</span></h3>
+			<h3 class="agents-inbox-sh">{{ctx.Locale.Tr (print "agents.home.group." .Key)}} <span class="agents-inbox-plain">{{.Count}}</span></h3>
 			{{end}}
+			{{range .Updates}}{{template "user/agents_home_update_row" .}}{{end}}
 			{{range .Rows}}{{template "user/agents_home_row" .}}{{end}}
 		</section>
 		{{end}}{{end}}
@@ -40,7 +41,7 @@
 			{{if .HomeQuietMore}}<div class="agents-inbox-qprev">{{ctx.Locale.Tr "agents.home.quiet_more"}}</div>{{end}}
 		</details>
 		{{end}}
-		{{if not (or $needs.Rows $review.Rows $running.Rows .HomeQuiet.Rows)}}
+		{{if not (or $needs.Count $review.Rows $running.Rows .HomeQuiet.Rows)}}
 		<p class="agents-inbox-empty">{{if .HomeRepos}}{{ctx.Locale.Tr "agents.home.empty"}}{{else}}{{ctx.Locale.Tr "agents.home.no_repos_desc"}}{{end}}</p>
 		{{end}}
 	</div>

@@ -3,6 +3,7 @@ import type {AgentEvent} from './chat-model.ts';
 import type {EngineChoices} from './model-choices.ts';
 import type {ActionsStatus} from '../../modules/gitea-actions.ts';
 import type {TaskIssue} from './task-issues.ts';
+import type {TaskEpic} from './task-epic.ts';
 import type {TaskArtifact} from './artifacts.ts';
 
 // A task's feed: events and their rendered markdown from the chat routes (routers/web/repo/agents_tasks.go), and for a
@@ -17,7 +18,7 @@ export type TaskAgent = AIModel & {id: number, name: string, deleted?: boolean};
 export type RepoMCP = {servers: string[] | null, digest: string, invalid: boolean}; // the repo's .mcp.json where the task's next turn starts
 export type PipelineRun = {id: number, pipeline: string, status: ActionsStatus, status_label: string, ref_label: string, created: string, url: string};
 export type PipelineRuns = {runs: PipelineRun[], all_url?: string}; // the task's branch's, pull request's and its own, newest first
-export type TaskState = {task: Record<string, any>, may: Record<string, boolean>, waiting?: number, users: Record<string, AgentUser>, engines?: AgentEngine[], coding_agents?: TaskAgent[], reviewer_agents?: TaskAgent[], repo_mcp?: RepoMCP, pipeline_runs?: PipelineRuns, artifacts?: TaskArtifact[], issues?: TaskIssue[], issue_lines_stale?: boolean, node?: {ended: boolean}};
+export type TaskState = {task: Record<string, any>, may: Record<string, boolean>, waiting?: number, users: Record<string, AgentUser>, engines?: AgentEngine[], coding_agents?: TaskAgent[], reviewer_agents?: TaskAgent[], repo_mcp?: RepoMCP, pipeline_runs?: PipelineRuns, artifacts?: TaskArtifact[], issues?: TaskIssue[], issue_lines_stale?: boolean, epic?: TaskEpic, node?: {ended: boolean}};
 export type FeedConnection = 'connecting' | 'live' | 'reconnecting' | 'polling' | 'error' | 'gone' | 'signed_out';
 
 export type TaskFeedOptions = {

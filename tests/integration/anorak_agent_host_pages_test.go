@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	anorak_model "gitea.dev/models/anorak"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 // TestAnorakAgentHostPages registers hosts from the admin, org and repo settings pages, and picks the repo's host.
@@ -59,9 +61,46 @@ func TestAnorakAgentHostPages(t *testing.T) {
 	outsider.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusNotFound)
 	assert.Contains(t, admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String(), "host-"+instancePage)
 
+	t.Run("PersonHost", func(t *testing.T) { // site admins see people's hosts; no other page lists or offers them
+		require.NoError(t, anorak_model.SetAgentMode(t.Context(), anorak_model.AgentModeMulti))
+		person, _, err := anorak_service.EnsurePersonHost(t.Context(), 2)
+		require.NoError(t, err)
+		defer func() {
+			require.NoError(t, anorak_model.DeleteAgentHosts(t.Context(), builder.Eq{"id": person.ID}))
+			require.NoError(t, anorak_model.SetAgentMode(t.Context(), anorak_model.AgentModeSingle))
+		}()
+		assert.Contains(t, admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String(), fmt.Sprintf("/-/admin/agents/hosts/%d", person.ID))
+		for _, page := range []string{orgPage, repoPage} {
+			assert.NotRegexp(t, fmt.Sprintf(`hosts/%d"|data-value="%d"`, person.ID, person.ID), owner.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String(), page)
+		}
+
+		// a repo admin picks each person's own container instead of a host
+		assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), `data-value="personal"`)
+		owner.MakeRequest(t, NewRequestWithValues(t, "POST", repoPage+"/host", map[string]string{"host_id": "personal"}), http.StatusOK)
+		assert.Equal(t, anorak_model.RunsInPersonal, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRepoSetting{RepoID: 1}).RunsIn)
+		page := owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String()
+		assert.Contains(t, page, `name="host_id" value="personal"`)
+		assert.NotContains(t, page, "Agents aren't set up")
+		_, err = db.GetEngine(t.Context()).Where("repo_id = 1").Delete(new(anorak_model.AgentRepoSetting))
+		require.NoError(t, err)
+
+		// only site admins remove one, on their page or through the API, which retires it
+		owner.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("%s/hosts/%d/delete", orgPage, person.ID)), http.StatusOK)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: person.ID}).Active())
+		admin.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("%s/hosts/%d/delete", instancePage, person.ID)), http.StatusOK)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: person.ID}).Active())
+		other, _, err := anorak_service.EnsurePersonHost(t.Context(), 4)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, anorak_model.DeleteAgentHosts(t.Context(), builder.Eq{"id": other.ID})) }()
+		token := getUserToken(t, "user1", auth_model.AccessTokenScopeWriteAdmin)
+		MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/admin/agents/hosts/%d", other.ID)).AddTokenAuth(token), http.StatusAccepted)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: other.ID}).Active())
+	})
+
 	// the picker offers the instance's host and the repo's own, not org3's, and refuses org3's
 	page := owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String()
 	assert.Contains(t, page, "Agents aren't set up")
+	assert.NotContains(t, page, `data-value="personal"`, "a single-user install has no people's containers")
 	for id, offered := range map[int64]bool{instance: true, own: true, org: false} {
 		assert.Equal(t, offered, regexp.MustCompile(fmt.Sprintf(`data-value="%d"`, id)).MatchString(page), "host %d", id)
 	}
@@ -155,7 +194,7 @@ func TestAnorakRetiringHostPages(t *testing.T) {
 	_, err = db.GetEngine(ctx).Table(new(anorak_model.AgentRunner)).ID(reg.ID).Update(map[string]any{"repo_id": 99999})
 	require.NoError(t, err)
 	page = admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String()
-	assert.Contains(t, page, "whose organization or repository is gone")
+	assert.Contains(t, page, "Retiring agent hosts no other page lists")
 	assert.Contains(t, page, "old-laptop")
 	adminHost := fmt.Sprintf("%s/hosts/%d", instancePage, reg.ID)
 	admin.MakeRequest(t, NewRequest(t, "GET", adminHost), http.StatusOK)
@@ -165,5 +204,5 @@ func TestAnorakRetiringHostPages(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &anorak_model.AgentRunner{ID: reg.ID})
 	page = admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String()
 	assert.Contains(t, page, "Forgot agent host old-laptop.")
-	assert.NotContains(t, page, "whose organization or repository is gone")
+	assert.NotContains(t, page, "Retiring agent hosts no other page lists")
 }

@@ -151,7 +151,7 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 			}
 		}
 		if ctx.Data["ShowAgentsTab"] == true {
-			n, err := anorak_model.CountAgentTasksNeedingDriver(ctx, ctx.Repo.Repository.ID, ctx.Doer.ID)
+			n, err := anorak_model.CountNeedsYou(ctx, ctx.Repo.Repository.ID, ctx.Doer)
 			if err != nil {
 				return nil, err
 			}
@@ -184,6 +184,11 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 	state["issues"] = issues
 	if task.PullLinesFailed { // says nothing of the links the viewer doesn't see
 		state["issue_lines_stale"] = true
+	}
+	if epic, err := agentTaskEpicCard(ctx, task); err != nil {
+		return nil, err
+	} else if epic != nil {
+		state["epic"] = epic
 	}
 	runs, err := agentTaskPipelineRuns(ctx, task)
 	if err != nil {
@@ -700,8 +705,8 @@ func agentEventIssues(ctx *context.Context, events []agent.Envelope) (map[int64]
 					ids = append(ids, l.IssueID)
 				}
 			}
-		case agent.KindEpicCreated, agent.KindEpicUnmade:
-			var d agent.EpicUnmade // both name the epic as epic
+		case agent.KindEpicCreated, agent.KindEpicUnmade, agent.KindAutopilotStopped:
+			var d agent.EpicUnmade // each names the epic as epic
 			if json.Unmarshal(e.Data, &d) == nil {
 				ids = append(ids, d.Epic)
 			}
@@ -735,7 +740,7 @@ func agentEventIssues(ctx *context.Context, events []agent.Envelope) (map[int64]
 				continue
 			}
 			out[issue.ID] = agentEventIssue{Ref: issueRef(ctx.Repo.Repository.ID, issue), Title: issue.Title, URL: issue.Link()}
-		case agent.KindEpicCreated, agent.KindEpicUnmade:
+		case agent.KindEpicCreated, agent.KindEpicUnmade, agent.KindAutopilotStopped:
 			var d agent.EpicUnmade
 			_ = json.Unmarshal(e.Data, &d)
 			issue, ok := readable[d.Epic]
@@ -1095,7 +1100,7 @@ func runAgentWebCommandCounting(ctx *context.Context, cmd anorak_service.AgentCo
 		agentWebFailed(ctx, err)
 		return
 	}
-	waiting, err := anorak_model.CountAgentTasksNeedingDriver(ctx, ctx.Repo.Repository.ID, ctx.Doer.ID)
+	waiting, err := anorak_model.CountNeedsYou(ctx, ctx.Repo.Repository.ID, ctx.Doer)
 	if err != nil {
 		agentInternalError(ctx, err)
 		return
@@ -1116,7 +1121,7 @@ func AgentTaskDelete(ctx *context.Context) {
 		agentWebFailed(ctx, err)
 		return
 	}
-	waiting, err := anorak_model.CountAgentTasksNeedingDriver(ctx, ctx.Repo.Repository.ID, ctx.Doer.ID)
+	waiting, err := anorak_model.CountNeedsYou(ctx, ctx.Repo.Repository.ID, ctx.Doer)
 	if err != nil {
 		agentInternalError(ctx, err)
 		return

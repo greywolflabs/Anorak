@@ -3928,6 +3928,21 @@ textarea.pb-in.pb-prompt-file {
   cursor: pointer;
 }
 
+.pb-shared-try {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  border: 1px solid var(--pb-line);
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+.pb-shared-try a {
+  color: var(--pb-purple2);
+}
+
 .pb-shared-stack {
   display: flex;
   flex-direction: column;

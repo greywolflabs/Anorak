@@ -1374,6 +1374,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get("", repo_setting.Pipelines)
 			m.Post("/repo", repo_setting.PipelinesRepoPost)
 			m.Post("/promote", repo_setting.PipelinesPromotePost)
+			m.Post("/members", repo_setting.PipelinesMembersPost)
 		})
 		m.Group("/agents", func() {
 			addAgentHostRoutes()
@@ -1453,6 +1454,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get("/agent-tasks/linkable", reqSignIn, repo.IssueLinkableAgentTasks)
 			m.Post("/epic/single", reqSignIn, repo.IssueEpicSingle)
 			m.Post("/epic/board", reqSignIn, repo.IssueEpicBoard)
+			m.Post("/epic/autopilot", reqSignIn, repo.IssueEpicAutopilot)
 			m.Get("/attachments", repo.GetIssueAttachments)
 			m.Get("/attachments/{uuid}", repo.GetAttachment)
 			m.Group("/content-history", func() {
@@ -1556,6 +1558,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/settings", repo.AgentTaskSettings)
 				m.Post("/issues", repo.AgentTaskLinkIssue)
 				m.Post("/issues/{issue_id}/unlink", repo.AgentTaskUnlinkIssue)
+				m.Post("/epic/autopilot", repo.AgentTaskEpicAutopilot)
+				m.Post("/epic/single", repo.AgentTaskEpicSingle)
 				m.Post("/title", repo.AgentTaskRename)
 				m.Post("/pull", repo.AgentTaskOpenPull)
 				m.Post("/close", repo.AgentTaskClose)
@@ -1619,6 +1623,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Group("", func() {
 				m.Post("", repo.PipelineSharedUsePost)
 				m.Post("/on", repo.PipelineSharedUseOnPost)
+				m.Post("/update/dismiss", repo.PipelineSharedUseUpdateDismiss)
+				m.Post("/update/try", repo.PipelineSharedUseUpdateTry)
 				m.Combo("/edit").Get(repo.PipelineSharedUseEdit).Post(repo.PipelineTriggerEditPost)
 			}, reqSignIn, reqRepoAdmin, context.RepoMustNotBeArchived())
 		}, repo.MustNotBePipelineRepo)

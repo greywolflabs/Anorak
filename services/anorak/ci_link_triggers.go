@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -69,16 +69,17 @@ func BackfillCILinks(ctx context.Context) error {
 	return system_model.SaveAppStateContent(ctx, ciLinksBackfillKey, "done")
 }
 
-// canLinkByTrigger reports whether a trigger's CI repo still counts for a link: still a CI repo, with the code repo's owner.
+// canLinkByTrigger reports whether a trigger's CI repo still counts for a link: one the code repo may use.
 func canLinkByTrigger(ctx context.Context, repoID, ciRepoID int64) (bool, error) {
 	if repoID == ciRepoID {
 		return false, nil
 	}
 	repos, err := repo_model.GetRepositoriesMapByIDs(ctx, []int64{repoID, ciRepoID})
-	if err != nil || repos[repoID] == nil || repos[ciRepoID] == nil || repos[repoID].OwnerID != repos[ciRepoID].OwnerID {
+	if err != nil || repos[repoID] == nil || repos[ciRepoID] == nil {
 		return false, err
 	}
-	return anorak_model.IsPipelineRepo(ctx, ciRepoID)
+	ok, _, err := CanUsePipelineRepo(ctx, repos[repoID], repos[ciRepoID])
+	return ok, err
 }
 
 // linkTriggerCIRepo links repo to the CI repo a trigger was just saved with, after the trigger's transaction, which a

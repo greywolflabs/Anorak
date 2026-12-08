@@ -18,8 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMemoryHider: anyone but the owner sees a memory call's note and action, its answer's usage and a review's change
-// without the entries; other tools' calls and results, and the owner, see everything.
+// TestMemoryHider: memory an old journal still holds shows to the instance owner, whose it was then; anyone else sees a
+// memory call's note and action, its answer's usage and a review's change without the entries, other tools' calls and
+// results as they are.
 func TestMemoryHider(t *testing.T) {
 	ev := func(kind agent.Kind, data any) agent.Envelope {
 		b, _ := json.Marshal(data)
@@ -39,10 +40,10 @@ func TestMemoryHider(t *testing.T) {
 	ctx := t.Context()
 	owner := events()
 	require.NoError(t, MemoryHider{}.Events(ctx, owner))
-	assert.Equal(t, events(), owner, "the owner sees it all")
+	assert.Equal(t, events(), owner, "the instance owner sees it all")
 
 	hidden := events()
-	require.NoError(t, MemoryHider{hide: true}.Events(ctx, hidden))
+	require.NoError(t, MemoryHider{legacy: true}.Events(ctx, hidden))
 	data := func(i int) string { return string(hidden[i].Data) }
 	assert.NotContains(t, data(0), "Example Corp")
 	assert.Contains(t, data(0), `"input":{"action":"add","note":"user"}`)
@@ -54,33 +55,34 @@ func TestMemoryHider(t *testing.T) {
 	assert.Equal(t, events()[4:], hidden[4:], "other tools as they are")
 
 	wrapped := []agent.Envelope{ev(agent.KindToolResult, agent.ToolResult{CallID: "m", Status: agent.ToolOK, Output: "result:\n" + answer})}
-	require.NoError(t, MemoryHider{hide: true}.Events(ctx, wrapped))
+	require.NoError(t, MemoryHider{legacy: true}.Events(ctx, wrapped))
 	assert.NotContains(t, string(wrapped[0].Data), "Example Corp", "an answer an engine wrapped is blanked")
 	escaped, _ := json.Marshal(map[string]string{"text": answer})
 	ascii := `{"changed":true,"entries":["TJ works at Example Corp."],"gauge":"USER 2% \u2014 26/1,375"}`
 	for _, out := range []string{string(escaped), ascii} {
 		e := []agent.Envelope{ev(agent.KindToolResult, agent.ToolResult{CallID: "m", Status: agent.ToolOK, Output: out})}
-		require.NoError(t, MemoryHider{hide: true}.Events(ctx, e))
+		require.NoError(t, MemoryHider{legacy: true}.Events(ctx, e))
 		assert.NotContains(t, string(e[0].Data), "Example Corp", out)
 	}
 	refused := []agent.Envelope{ev(agent.KindToolResult, agent.ToolResult{CallID: "m", Status: agent.ToolError, Output: "the entry holds what looks like a secret"})}
-	require.NoError(t, MemoryHider{hide: true}.Events(ctx, refused))
+	require.NoError(t, MemoryHider{legacy: true}.Events(ctx, refused))
 	assert.Contains(t, string(refused[0].Data), "looks like a secret", "a refusal holds no entry")
 
 	for _, e := range events()[1:4] {
 		live, _ := json.Marshal(e)
-		hiddenLive := string(MemoryHider{hide: true}.Payload(ctx, live))
+		hiddenLive := string(MemoryHider{legacy: true}.Payload(ctx, live))
 		assert.NotContains(t, hiddenLive, "Example Corp")
 		assert.NotContains(t, hiddenLive, "secret plan")
 		assert.NotContains(t, hiddenLive, `"entry"`)
 	}
 	live, _ := json.Marshal(events()[0])
-	assert.NotContains(t, string(MemoryHider{hide: true}.Payload(ctx, live)), "Example Corp")
+	assert.NotContains(t, string(MemoryHider{legacy: true}.Payload(ctx, live)), "Example Corp")
 	assert.Equal(t, live, MemoryHider{}.Payload(ctx, live))
-	assert.JSONEq(t, `{"type":"head","seq":3}`, string(MemoryHider{hide: true}.Payload(ctx, []byte(`{"type":"head","seq":3}`))), "other messages as they came")
+	assert.JSONEq(t, `{"type":"head","seq":3}`, string(MemoryHider{legacy: true}.Payload(ctx, []byte(`{"type":"head","seq":3}`))), "other messages as they came")
 }
 
-// TestTurnMemoryHider: a turn's engine reads the conversation with memory hidden unless the turn runs as the owner.
+// TestTurnMemoryHider: a turn's engine reads its own person's private events back, and memory an old journal holds only
+// when that person owns the instance; a turn on an account that isn't its driver's reads nothing private back.
 func TestTurnMemoryHider(t *testing.T) {
 	f := newAgentsFixture(t)
 	require.NoError(t, db.TruncateBeans(f.ctx, new(anorak_model.AgentInstance)))
@@ -88,15 +90,15 @@ func TestTurnMemoryHider(t *testing.T) {
 	turn := f.task(f.create()).TurnID
 	h, err := turnMemoryHider(f.ctx, f.repo.ID, turn)
 	require.NoError(t, err)
-	assert.True(t, h.hide, "no owner yet")
+	assert.Equal(t, MemoryHider{legacy: true, repoID: f.repo.ID, userID: f.user.ID}, h, "no owner yet")
 	require.NoError(t, anorak_model.SetAgentInstance(f.ctx, 0, f.user.ID, anorak_model.AgentPolicyWriters))
 	h, err = turnMemoryHider(f.ctx, f.repo.ID, turn)
 	require.NoError(t, err)
-	assert.False(t, h.hide, "the owner's turn")
+	assert.Equal(t, MemoryHider{repoID: f.repo.ID, userID: f.user.ID}, h, "the owner's turn")
 	require.NoError(t, anorak_model.SetAgentInstance(f.ctx, f.user.ID, 4, anorak_model.AgentPolicyWriters))
 	h, err = turnMemoryHider(f.ctx, f.repo.ID, turn)
 	require.NoError(t, err)
-	assert.True(t, h.hide, "someone else owns the instance")
+	assert.Equal(t, MemoryHider{legacy: true, repoID: f.repo.ID, userID: f.user.ID}, h, "someone else owns the instance")
 	tr, has, err := anorak_model.GetAgentTurn(f.ctx, turn)
 	require.NoError(t, err)
 	require.True(t, has)
@@ -105,21 +107,20 @@ func TestTurnMemoryHider(t *testing.T) {
 	require.NoError(t, err)
 	h, err = turnMemoryHider(f.ctx, f.repo.ID, turn)
 	require.NoError(t, err)
-	assert.True(t, h.hide, "a turn on an account that isn't its driver's")
-	assert.Zero(t, h.userID, "nothing kept for that account comes back to its driver")
+	assert.Equal(t, MemoryHider{legacy: true}, h, "a turn on an account that isn't its driver's")
 	h, err = turnMemoryHider(f.ctx, f.repo.ID, "0190a9c2-0000-7000-8000-000000000000")
 	require.NoError(t, err)
-	assert.True(t, h.hide, "no such turn")
+	assert.Equal(t, MemoryHider{legacy: true}, h, "no such turn")
 }
 
 // TestMemoryKeptOutOfJournal: the journal, which every code reader can fetch, holds a memory call and its answer hidden,
-// also when they come in separate batches; the owner reads them whole, anyone else hidden, and they go with the task
-// and with their user.
+// also when they come in separate batches; the turn's person reads them whole, anyone else hidden, the instance owner
+// too, and they go with the task and with their user.
 func TestMemoryKeptOutOfJournal(t *testing.T) {
 	f := newAgentsFixture(t)
 	require.NoError(t, db.TruncateBeans(f.ctx, new(anorak_model.AgentInstance)))
 	defer func() { require.NoError(t, db.TruncateBeans(f.ctx, new(anorak_model.AgentInstance))) }() // before t.Context ends
-	require.NoError(t, anorak_model.SetAgentInstance(f.ctx, 0, f.user.ID, anorak_model.AgentPolicyWriters))
+	require.NoError(t, anorak_model.SetAgentInstance(f.ctx, 0, 4, anorak_model.AgentPolicyWriters)) // the turn's person isn't the instance owner
 	index := f.create()
 	attempt, gen := f.lease(index)
 	task := f.task(index)
@@ -167,7 +168,17 @@ func TestMemoryKeptOutOfJournal(t *testing.T) {
 	assert.NotContains(t, read(MemoryHider{repoID: f.repo.ID, userID: 4}), "sentinel", "rows are their user's alone")
 	other, err := NewMemoryHider(f.ctx, f.repo.ID, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}))
 	require.NoError(t, err)
-	assert.NotContains(t, read(other), "sentinel")
+	assert.False(t, other.legacy)
+	assert.NotContains(t, read(other), "sentinel", "nor the instance owner's")
+	tr, has, err := anorak_model.GetAgentTurn(f.ctx, task.TurnID)
+	require.NoError(t, err)
+	require.True(t, has)
+	tr.Identity.DriverID, tr.Identity.CredentialOwnerID = 4, 4 // as a later turn after user 4 took the task over
+	_, err = db.GetEngine(f.ctx).ID(tr.ID).Cols("identity").Update(tr)
+	require.NoError(t, err)
+	next, err := turnMemoryHider(f.ctx, f.repo.ID, task.TurnID)
+	require.NoError(t, err)
+	assert.NotContains(t, read(next), "sentinel", "the new driver's turns read the earlier driver's memory hidden")
 	live, _ := json.Marshal(agent.Envelope{ID: call.ID, Task: index, Kind: agent.KindToolCall, Data: json.Value(`{"call_id":"m","tool":"mcp__anorak__memory","title":"mcp__anorak__memory","input":{"action":"add","note":"repo"}}`)})
 	assert.Contains(t, string(owner.Payload(f.ctx, live)), "sentinel-entry", "live too")
 
@@ -247,7 +258,7 @@ func TestAccountContextKeptOutOfJournal(t *testing.T) {
 
 	driver, err := NewMemoryHider(f.ctx, f.repo.ID, f.user)
 	require.NoError(t, err)
-	require.True(t, driver.hide, "the driver doesn't own the instance")
+	require.True(t, driver.legacy, "the driver doesn't own the instance")
 	whole := read(driver)
 	assert.Equal(t, items(agent.Envelope{Data: loaded.Data}), items(whole[0]))
 	other, err := NewMemoryHider(f.ctx, f.repo.ID, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}))

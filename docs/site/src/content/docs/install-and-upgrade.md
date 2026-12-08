@@ -30,25 +30,36 @@ only reads, and a planning turn can't run commands at all.
 
 ## Install
 
-Each release carries its own `install.sh`, which installs that release. This page describes 0.2.0-beta.1, a
-pre-release. The latest stable release is still v0.1.0: its script has no containers question or suggested username,
-and its server has no invite links, no container runners and no phone app.
-
-While Anorak's repository is private, the downloads need a GitHub account that can read it. `gh`, installed and signed
-in (or with `GH_TOKEN` set), downloads the script, and the script reads a token that can read the repository from a
-file, such as `~/github-token` holding only the token. Download each release into a folder of its own, as `gh` won't
-overwrite files:
+Run this on the machine, as the account Anorak will run as:
 
 ```bash
-version=v0.2.0-beta.1   # the release to install
-mkdir -p ~/anorak-"$version" && cd ~/anorak-"$version"
-gh release download "$version" --repo greywolflabs/Anorak --pattern install.sh --pattern SHA256SUMS
-grep '  install.sh$' SHA256SUMS | sha256sum -c -
-sudo bash install.sh --token-file ~/github-token
+wget -qO- https://anorak.sh/install | sudo bash
 ```
 
-The `sha256sum` line checks the script against the release's checksums. The script then downloads the release's binary
-for your machine and checks it the same way.
+`curl -fsSL https://anorak.sh/install | sudo bash` does the same. The script there is the `install.sh` of Anorak's
+latest release, which installs that release: the newest stable one, or the newest pre-release while there's no stable
+one yet. To give it [options](#options), put them after `sudo bash -s --`:
+
+```bash
+wget -qO- https://anorak.sh/install | sudo bash -s -- --domain git.example.com --accept-acme-tos
+```
+
+The script downloads the release's binary for your machine from
+[GitHub](https://github.com/greywolflabs/Anorak/releases) and checks it against the release's checksums before
+installing it.
+
+### Check the script first
+
+To read the script before running it, or to install another release, download it from the release with its checksums
+and check it. Each release carries its own `install.sh`, which installs only that release:
+
+```bash
+version=v0.2.0-beta.4   # the release to install
+mkdir -p ~/anorak-"$version" && cd ~/anorak-"$version"
+wget -q https://github.com/greywolflabs/Anorak/releases/download/"$version"/{install.sh,SHA256SUMS}
+grep '  install.sh$' SHA256SUMS | sha256sum -c -
+sudo bash install.sh
+```
 
 On a first install, the script asks for:
 
@@ -81,7 +92,7 @@ The install also:
 
 ### Options
 
-Run `bash install.sh --help` for all of them. The ones you're most likely to need:
+`wget -qO- https://anorak.sh/install | bash -s -- --help` lists all of them. The ones you're most likely to need:
 
 | Option | What it does |
 |---|---|
@@ -161,7 +172,8 @@ the owner's agents. A multi-user mode, with agents for each person, is planned
 
 ## Upgrade
 
-Run the newer release's `install.sh` the same way. The script:
+Run the one-line install again, which installs the latest release, or a newer release's `install.sh` as in
+[Check the script first](#check-the-script-first). The script:
 
 1. asks before restarting Anorak (`--allow-restart` skips the question)
 2. stops Anorak, letting Git pushes over SSH finish first

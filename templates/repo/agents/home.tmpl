@@ -8,7 +8,7 @@
 			<p class="agent-start-repo">{{template "repo/agents/where" .}}</p>
 			{{if not .AgentEngines}}
 			<div class="agent-composer agent-composer-empty">
-				<p>{{if .AgentNoHost}}{{ctx.Locale.Tr "agents.new.no_host"}}{{else}}{{ctx.Locale.Tr "agents.new.no_engines"}}{{end}}</p>
+				<p>{{if .AgentNoOwnHost}}{{ctx.Locale.Tr "agents.new.no_own_host"}}{{else if .AgentNoHost}}{{ctx.Locale.Tr "agents.new.no_host"}}{{else}}{{ctx.Locale.Tr "agents.new.no_engines"}}{{end}}</p>
 			</div>
 			{{else}}
 			<form class="agent-start-form agent-task-form" id="agent-start" data-action="{{.RepoLink}}/agents" data-task-url="{{.RepoLink}}/agents/" data-repo-id="{{.Repository.ID}}" data-repo="{{.Repository.FullName}}"

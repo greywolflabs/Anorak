@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package agent
@@ -97,4 +97,43 @@ func TrimLinkedIssues(issues []LinkedIssue) []LinkedIssue {
 		}
 	}
 	return issues
+}
+
+// LeaseEpic is the epic a step task's step belongs to, as its lease carries it (docs/anorak/agents.md, "Starting the
+// next step"). A private one, which some reader of the task can't read, holds only its ID.
+type LeaseEpic struct {
+	Issue   int64      `json:"issue"` // the epic issue's ID
+	Private bool       `json:"private,omitzero"`
+	Repo    string     `json:"repo,omitzero"` // owner/name, of the steps too
+	Number  int64      `json:"number,omitzero"`
+	Title   string     `json:"title,omitzero"`
+	Body    string     `json:"body,omitzero"` // without the checklist block
+	Step    int        `json:"step,omitzero"` // the task's
+	Steps   []EpicStep `json:"steps,omitzero"`
+}
+
+// EpicStep is one step of a LeaseEpic.
+type EpicStep struct {
+	Number int    `json:"number"`
+	Issue  int64  `json:"issue"` // its issue's number in the epic's repo
+	Title  string `json:"title"`
+	State  string `json:"state"` // todo, doing or done
+}
+
+// TrimLeaseEpic cuts the epic's text to the linked issues' limits.
+func TrimLeaseEpic(e *LeaseEpic) {
+	clean := func(s string, n int) string { return CutText(strings.ToValidUTF8(s, "�"), n) }
+	e.Repo, e.Title, e.Body = strings.ToValidUTF8(e.Repo, "�"), clean(e.Title, MaxIssueTitle), clean(e.Body, MaxIssueBody)
+	for i := range e.Steps {
+		e.Steps[i].Title = clean(e.Steps[i].Title, MaxIssueTitle)
+	}
+}
+
+// LeaseEpicJSON is the epic as the engine gets it: JSON with < escaped, so no text can close the block.
+func LeaseEpicJSON(e *LeaseEpic) ([]byte, error) {
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.ReplaceAll(raw, []byte("<"), []byte(`\u003c`)), nil
 }

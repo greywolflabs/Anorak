@@ -22,6 +22,12 @@ func Init(ctx context.Context) error {
 	if err := initAgents(); err != nil {
 		return err
 	}
+	if err := initEpicCards(ctx); err != nil {
+		return err
+	}
+	if err := initEpicPilot(ctx); err != nil {
+		return err
+	}
 	dropWikiFromDefaultUnits()
 	if err := addAgentsUnitToEveryRepo(ctx); err != nil {
 		return err
@@ -51,6 +57,9 @@ func Init(ctx context.Context) error {
 		return err
 	}
 	if err := registerEndForgottenTurnsTask(); err != nil { // as do a forgotten host's turns
+		return err
+	}
+	if err := registerCheckMemberUsesTask(); err != nil {
 		return err
 	}
 	if err := anorak_model.DropPublishedPipelines(ctx); err != nil {

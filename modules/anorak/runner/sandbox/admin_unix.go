@@ -49,8 +49,11 @@ func freeBytes(dir string) (int64, error) {
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, err
 	}
-	return int64(st.Bavail) * int64(st.Bsize), nil //nolint:gosec,unconvert // block counts fit an int64; the field types differ per platform
+	return asInt64(st.Bavail) * asInt64(st.Bsize), nil
 }
+
+// asInt64 takes a Statfs_t field, whose integer type differs per platform; block counts and sizes fit an int64.
+func asInt64[T ~int32 | ~uint32 | ~int64 | ~uint64](v T) int64 { return int64(v) }
 
 // sameFilesystem reports whether a and b are on one filesystem, so space taken on one is taken on the other.
 func sameFilesystem(a, b string) (bool, error) {

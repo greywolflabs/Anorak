@@ -1,0 +1,17 @@
+<article class="agents-inbox-row agents-inbox-update" id="agents-inbox-update-{{.Trigger.ID}}" data-url="{{.Link}}" data-dismiss-url="{{.Dismiss}}">
+	<span class="agents-inbox-dot agents-inbox-dot-needs_you"><span class="tw-sr-only">{{ctx.Locale.Tr "agents.home.group.needs_you"}}</span></span>
+	<span class="agents-inbox-t">
+		<span class="agents-inbox-tag-update">{{ctx.Locale.Tr "agents.home.update_tag"}}</span>
+		<a class="agents-inbox-title tw-font-mono" href="{{.Link}}">{{.Trigger.Name}}</a>
+	</span>
+	<span class="agents-inbox-msg" title="{{.To.Note}}">{{ctx.Locale.Tr "agents.home.update_out" .To.Number}} · {{.To.Note}}{{if .From}} <span class="agents-inbox-faint">· {{ctx.Locale.Tr "agents.home.update_runs" .From.Number}}</span>{{end}}</span>
+	<span class="agents-inbox-repo" title="{{.Repo.FullName}}">{{.RepoName}}</span>
+	<span class="agents-inbox-end">
+		<span class="agents-inbox-acts">
+			<a class="agents-inbox-ib" href="{{.Link}}&try=1" aria-label="{{ctx.Locale.Tr "agents.home.update_try"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.update_try"}}">{{svg "octicon-play" 14}}</a>
+			<a class="agents-inbox-ib" href="{{.Link}}" aria-label="{{ctx.Locale.Tr "agents.home.update_go"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.update_see"}}">{{svg "octicon-arrow-up" 14}}</a>
+			<button type="button" class="agents-inbox-ib agent-update-dismiss" aria-label="{{ctx.Locale.Tr "agents.home.update_not_now"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.update_not_now"}} (e)">{{svg "octicon-x" 14}}</button>
+		</span>
+		<span class="agents-inbox-age">{{template "user/agents_home_age" .When}}</span>
+	</span>
+</article>

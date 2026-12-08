@@ -90,16 +90,20 @@ func TestAnorakRepoHeader(t *testing.T) {
 	doc = header("/user2/repo1/agents")
 	assert.Equal(t, 1, doc.Find(`#agent-sidebar .agent-sidebar-links > a[href="/user2/repo1/agents/shell"]`).Length())
 	assert.Zero(t, doc.Find(`nav.ui.secondary.menu`).Length(), "the sidebar instead of the sub-menu")
-	assert.Zero(t, doc.Find(memory).Length(), "no instance owner")
+	assert.Equal(t, 1, doc.Find(memory).Length(), "user2 has memory, though nobody owns the instance yet")
 	require.NoError(t, db.TruncateBeans(t.Context(), new(anorak_model.AgentInstance)))
 	t.Cleanup(func() { require.NoError(t, db.TruncateBeans(context.Background(), new(anorak_model.AgentInstance))) })
 	require.NoError(t, anorak_model.SetAgentInstance(t.Context(), 0, 2, anorak_model.AgentPolicyWriters))
 	assert.Equal(t, 1, header("/user2/repo1/agents").Find(memory).Length(), "the owner's")
 
-	for _, session := range []*TestSession{loginUser(t, "user4"), emptyTestSession(t)} {
+	for i, session := range []*TestSession{loginUser(t, "user4"), emptyTestSession(t)} {
 		doc = NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body)
 		assert.Equal(t, 1, doc.Find(`.overflow-menu-items > a.active.item[href="/user2/repo1/agents"]`).Length(), "readers keep the header, on Tasks")
 		assert.Zero(t, doc.Find(`.agent-where`).Length())
-		assert.Zero(t, doc.Find(`nav.ui.secondary.menu`).Length(), "no sub-menu for one entry")
+		if i == 0 {
+			assert.Equal(t, 1, doc.Find(`nav.ui.secondary.menu a[href="/user2/repo1/agents/memory"]`).Length(), "a reader's sub-menu: Tasks and their own Memory")
+		} else {
+			assert.Zero(t, doc.Find(`nav.ui.secondary.menu`).Length(), "no sub-menu for one entry")
+		}
 	}
 }

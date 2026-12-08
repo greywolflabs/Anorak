@@ -27,24 +27,38 @@ import (
 	"gitea.dev/modules/json"
 )
 
-// The memory of docs/anorak/agents.md ("Memory"): the instance owner's notes, in a hidden store of theirs, which their
-// agents read at turn start and change through the server, and which they see and edit on their Memory pages.
+// The memory of docs/anorak/agents.md ("Memory"): each person's notes, in a hidden store of theirs, which their agents
+// read at turn start and change through the server, and which they see and edit on their Memory pages.
 
 var (
-	errMemoryOff    = agentErr(http.StatusForbidden, "forbidden", "memory is the instance owner's, and only their agents use it")
+	errMemoryOff    = agentErr(http.StatusForbidden, "forbidden", "this person has no agent memory on this instance")
 	errMemorySecret = agentErr(http.StatusUnprocessableEntity, "refused", "the entry holds what looks like a secret")
 )
 
-// MemoryOwner reports whether the doer is whom memory belongs to: the instance owner.
-func MemoryOwner(ctx context.Context, doer *user_model.User) (bool, error) {
-	if doer == nil {
+// HasMemory reports whether the person has memory: a person the instance's policy lets use agents. Not whether agents
+// are on, so the notes stay theirs to read while agents are off.
+func HasMemory(ctx context.Context, u *user_model.User) (bool, error) {
+	if u == nil || !u.IsIndividual() || !u.IsActive || u.ProhibitLogin {
 		return false, nil
 	}
 	instance, err := anorak_model.GetAgentInstance(ctx)
 	if err != nil {
 		return false, err
 	}
-	return instance.OwnerUserID != 0 && instance.OwnerUserID == doer.ID, nil
+	return instance.Allows(u.ID), nil
+}
+
+// instanceOwner reports whether the person owns the instance, whose memory alone journals held before it was kept out
+// of them.
+func instanceOwner(ctx context.Context, u *user_model.User) (bool, error) {
+	if u == nil {
+		return false, nil
+	}
+	instance, err := anorak_model.GetAgentInstance(ctx)
+	if err != nil {
+		return false, err
+	}
+	return instance.OwnerUserID != 0 && instance.OwnerUserID == u.ID, nil
 }
 
 // MemorySave is a change to one of the owner's notes.
@@ -88,7 +102,7 @@ func memoryGaugeName(n memory.Note) string {
 // SaveMemory applies a save under the owner's memory lock once its entry passed the scans. An owner's edit names the
 // head it was made on, and is refused when its note changed since.
 func SaveMemory(ctx context.Context, owner *user_model.User, s MemorySave) (*MemoryResult, error) {
-	if ok, err := MemoryOwner(ctx, owner); err != nil {
+	if ok, err := HasMemory(ctx, owner); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, errMemoryOff
@@ -198,7 +212,7 @@ func checkMemoryRepo(ctx context.Context, owner *user_model.User, repoID int64) 
 
 // ReadMemory is the owner's notes at their store's head: USER.md, MEMORY.md and each repo's, a missing one empty.
 func ReadMemory(ctx context.Context, owner *user_model.User, repoIDs ...int64) (string, []MemoryNote, error) {
-	if ok, err := MemoryOwner(ctx, owner); err != nil {
+	if ok, err := HasMemory(ctx, owner); err != nil {
 		return "", nil, err
 	} else if !ok {
 		return "", nil, errMemoryOff
@@ -455,7 +469,7 @@ func scanMemoryEntry(entry string) error {
 
 // editMemoryNote writes what edit makes of a note, under the owner's memory lock, as one commit by the owner.
 func editMemoryNote(ctx context.Context, owner *user_model.User, n memory.Note, repoID int64, edit func(ctx context.Context, store git.RepositoryFacade, head, current string) (string, error), actor string) error {
-	if ok, err := MemoryOwner(ctx, owner); err != nil {
+	if ok, err := HasMemory(ctx, owner); err != nil {
 		return err
 	} else if !ok {
 		return errMemoryOff

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onMounted, reactive, ref} from 'vue';
+import {computed, nextTick, onMounted, reactive, ref} from 'vue';
 import {GET, POST} from '../modules/fetch.ts';
 import {format, lineDiff, type DiffRow} from './PipelineNodeEditor.utils.ts';
 import PipelineOnEvents, {type EventSpec, type OnOp, type OnView} from './PipelineOnEvents.vue';
@@ -8,11 +8,13 @@ type Param = {name: string; type: string; description?: string; required?: boole
 type Version = {commit: string; number: number; note: string; by?: string; when_unix: number};
 type Update = {from: Version; to: Version; newer: Version[]};
 type UpdateFile = {path: string; from?: string; op: string; before: string; after: string; too_large?: boolean};
+type UpdateTry = {run_id: number; status: string; ref: string; link: string};
+type TryRefs = {branches: string[]; tags: string[]; pulls: {index: number; title: string; ref: string}[]};
 type Mode = 'auto' | 'ask' | 'stay';
 type Card = {
   version: number; on_link: string; save_link: string; can_edit: boolean; events_editable: boolean; view: OnView; events: EventSpec[];
   name: string; cancel_older: boolean; ref_type: string; ref: string; ask_updates: boolean; ci_name: string; production?: Version; pinned?: Version;
-  history_link?: string; update?: Update; update_link: string; open_update?: boolean; params: Param[]; params_known: boolean; params_hidden: boolean; on: boolean; switch_link: string; texts: Record<string, string>;
+  history_link?: string; update?: Update; update_link: string; open_update?: boolean; open_try?: boolean; params: Param[]; params_known: boolean; params_hidden: boolean; on: boolean; switch_link: string; texts: Record<string, string>;
 };
 
 // the card In this repo it starts on of a shared pipeline's page: its events and Updates save as each changes, its
@@ -175,7 +177,10 @@ async function save() {
 // the update dialog: what production changes in the pipeline since the pinned version, and the settings it takes;
 // Update pins production's newest and keeps Ask me or Stay
 const updateDialog = ref<HTMLDialogElement>();
-const pending = ref<{files: (UpdateFile & {rows: DiffRow[] | null})[]; more: boolean; params: Param[]; added: string[]; error: string; sending: boolean}>();
+const pending = ref<{
+  files: (UpdateFile & {rows: DiffRow[] | null})[]; more: boolean; params: Param[]; added: string[]; error: string; sending: boolean;
+  tryLink?: string; tryRefs?: TryRefs; tryRefused?: string; tryRef: string; tryRun?: UpdateTry; trying: boolean;
+}>();
 async function openUpdate() {
   if (!update.value || !editable) return;
   try {
@@ -186,16 +191,57 @@ async function openUpdate() {
       return;
     }
     update.value = json.update;
+    const refs: TryRefs | undefined = json.try_refs;
     pending.value = {
       files: json.files.map((f: UpdateFile) => ({...f, rows: f.too_large ? null : lineDiff(f.before, f.after)})),
       more: json.more, params: json.params, added: json.new_params, error: '', sending: false,
+      tryLink: json.try_link, tryRefs: refs, tryRefused: json.try_refused, tryRun: json.try, trying: false,
+      tryRef: refs?.branches.length ? `refs/heads/${refs.branches[0]}` : '',
     };
     updateDialog.value!.showModal();
+    watchTry();
   } catch (err) {
     error.value = String(err);
   }
 }
+// Try it first: the offered version once on a branch, tag or pull request, as you, posting no check; its line follows
+// the run until it ends
+let tryTimer: ReturnType<typeof setTimeout> | undefined;
+function watchTry() {
+  clearTimeout(tryTimer);
+  if (pending.value?.tryRun?.status !== 'running') return;
+  tryTimer = setTimeout(async () => {
+    try {
+      const resp = await GET(props.data.update_link);
+      if (resp.ok && pending.value) pending.value.tryRun = (await resp.json()).try;
+    } finally {
+      watchTry();
+    }
+  }, 3000);
+}
+async function startTry() {
+  const p = pending.value!;
+  p.trying = true;
+  p.error = '';
+  try {
+    const resp = await POST(p.tryLink!, {data: {ref: p.tryRef, to: update.value!.to.commit, params: Object.fromEntries(p.params.map((x) => [x.name, x.value]))}});
+    const json = await resp.json();
+    if (!resp.ok) {
+      p.error = json.fields ? Object.values(json.fields).join(' ') : (json.errorMessage ?? resp.statusText);
+      return;
+    }
+    p.tryRun = json.try;
+    watchTry();
+  } catch (err) {
+    p.error = String(err);
+  } finally {
+    p.trying = false;
+  }
+}
+const tryDot = (status: string) => ({success: 'd-ok', failure: 'd-fail', cancelled: 'd-fail', running: 'd-run'})[status] ?? 'd-none';
+const tryText = (r: UpdateTry) => format(r.status === 'running' ? t.update_trying : t.update_tried, r.ref, t[`update_try_${r.status}`] ?? r.status);
 function closeUpdate() {
+  clearTimeout(tryTimer);
   if (!pending.value?.sending) updateDialog.value?.close();
 }
 async function sendUpdate() {
@@ -228,8 +274,13 @@ async function sendUpdate() {
 }
 const opLabel = (f: UpdateFile) => ({create: t.update_new_file, delete: t.update_deleted, rename: format(t.update_renamed_from, f.from ?? '')})[f.op] ?? '';
 const diffPrefix = (row: DiffRow) => ({c: '  ', a: '+ ', r: '- ', gap: '', nonl: ''})[row.kind];
-onMounted(() => {
-  if (props.data.open_update) openUpdate();
+onMounted(async () => {
+  if (!props.data.open_update) return;
+  await openUpdate();
+  if (props.data.open_try) {
+    await nextTick();
+    document.querySelector<HTMLSelectElement>('#pb-update-try-ref')?.focus();
+  }
 });
 
 // the On switch works at once, outside the card's Save, as a pipeline's does
@@ -257,6 +308,7 @@ async function flip() {
     </div>
     <div v-if="editable" class="pb-row">
       <button type="button" class="pb-btn pb-btn-primary" :disabled="busy || checking" data-testid="shared-update-go" @click="openUpdate">{{ format(t.update_to, update.to.number) }}</button>
+      <button type="button" class="pb-btn" @click="openUpdate">{{ t.update_try }}</button>
       <button type="button" class="pb-lk" @click="openUpdate">{{ t.update_see }}</button>
     </div>
   </div>
@@ -287,11 +339,37 @@ async function flip() {
           </select>
           <input v-else :id="`pb-update-${p.name}`" v-model="p.value" class="pb-in tw-font-mono" :type="p.type === 'number' ? 'number' : 'text'" :title="p.description">
         </div>
+        <div v-if="pending.tryLink">
+          <label class="pb-lbl" for="pb-update-try-ref">{{ t.update_try_on }}</label>
+          <select id="pb-update-try-ref" v-model="pending.tryRef" class="pb-in">
+            <optgroup :label="t.update_try_branches">
+              <option v-for="b in pending.tryRefs!.branches" :key="b" :value="`refs/heads/${b}`">{{ b }}</option>
+            </optgroup>
+            <optgroup v-if="pending.tryRefs!.pulls.length" :label="t.update_try_pulls">
+              <option v-for="pr in pending.tryRefs!.pulls" :key="pr.ref" :value="pr.ref">#{{ pr.index }} · {{ pr.title }}</option>
+            </optgroup>
+            <optgroup v-if="pending.tryRefs!.tags.length" :label="t.update_try_tags">
+              <option v-for="tg in pending.tryRefs!.tags" :key="tg" :value="`refs/tags/${tg}`">{{ tg }}</option>
+            </optgroup>
+          </select>
+          <div v-if="pending.tryRun" class="pb-shared-try" data-testid="update-try">
+            <span :class="['pb-dot', tryDot(pending.tryRun.status)]"/>
+            <span class="tw-flex-1">{{ tryText(pending.tryRun) }}</span>
+            <a :href="pending.tryRun.link">{{ t.update_open_run }}</a>
+          </div>
+        </div>
+        <div v-else-if="pending.tryRefused" class="pb-note">{{ pending.tryRefused }}</div>
         <div class="pb-okb">{{ format(t.update_live, update.to.number) }}</div>
         <div v-if="pending.error" class="pb-err" role="alert">{{ pending.error }}</div>
         <div class="pb-row">
           <span class="tw-flex-1"/>
           <button type="button" class="pb-btn" :disabled="pending.sending" @click="closeUpdate">{{ t.cancel }}</button>
+          <button
+            v-if="pending.tryLink" type="button" class="pb-btn" :disabled="pending.trying || !pending.tryRef || pending.tryRun?.status === 'running'"
+            data-testid="update-try-go" @click="startTry"
+          >
+            ▶ {{ pending.tryRun ? t.update_try_again : t.update_try }}
+          </button>
           <button type="button" class="pb-btn go" :disabled="pending.sending" data-testid="update-go" @click="sendUpdate">{{ t.update_go }}</button>
         </div>
       </div>

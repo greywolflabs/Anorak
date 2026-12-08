@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -63,6 +63,8 @@ type EpicView struct {
 	Project        *project_model.Project // nil without one, or when the viewer can't see it
 	ProjectNote    string                 // anorak_model.EpicBoard*
 	ChecklistStale bool                   // its last checklist edit failed
+	Pilot          *user_model.User       // auto pilot's pilot while it is on
+	PilotTaskIndex int64                  // the task auto pilot follows, 0 when none
 }
 
 // epicShown reports whether an epic is one to show: made, not being made or made single.
@@ -112,6 +114,16 @@ func IssueEpic(ctx context.Context, viewer *user_model.User, issue *issues_model
 			v.Done++
 		}
 		v.Steps = append(v.Steps, EpicStepView{Number: s.Number, Issue: step, State: state})
+	}
+	if epic.PilotID > 0 {
+		if v.Pilot, err = pilotUser(ctx, epic.PilotID); err != nil {
+			return nil, err
+		}
+		if task, has, err := anorak_model.GetAgentTaskByID(ctx, epic.PilotTask); err != nil {
+			return nil, err
+		} else if has && task.RepoID == issue.RepoID { // a step task elsewhere is for that repo's readers
+			v.PilotTaskIndex = task.Index
+		}
 	}
 	if epic.ProjectID > 0 {
 		p, err := project_model.GetProjectByID(ctx, epic.ProjectID)

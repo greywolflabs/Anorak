@@ -109,7 +109,8 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
    production's `gh-pages` branch as a new commit, never forced, with a `CNAME` file holding `docs.anorak.sh` and a
    `.nojekyll` file; promoting an older or maintenance release leaves the docs as they are. The homepage in `website/`
    (plain files, no build) goes to https://anorak.sh the same way, on the `gh-pages` branch of
-   [greywolflabs/anorak-website](https://github.com/greywolflabs/anorak-website), with a `CNAME` holding `anorak.sh`.
+   [greywolflabs/anorak-website](https://github.com/greywolflabs/anorak-website), with a `CNAME` holding `anorak.sh` and the release's `install.sh` as `install`, so
+   `wget -qO- https://anorak.sh/install | sudo bash` installs the latest release.
 
 A failed run is started again with the same tag: what an earlier try already put in production is checked and kept, a
 tag already in production must hold the same files, and production's `main` moving during a run fails it rather than

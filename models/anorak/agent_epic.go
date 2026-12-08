@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -21,6 +21,21 @@ const (
 	EpicIncomplete = "incomplete"
 	EpicUnmaking   = "unmaking" // being made a single issue again
 	EpicSingle     = "single"   // made a single issue again: the row stays so a retried request answers the same
+)
+
+// Why auto pilot stopped, as the epic's comment and autopilot.stopped say.
+const (
+	PilotChecksFailed = "checks_failed"
+	PilotMergeBlocked = "merge_blocked"
+	PilotStepFailed   = "step_failed"
+	PilotNeedsYou     = "needs_you"
+	PilotPlanReady    = "plan_ready"
+	PilotQuestion     = "question"
+	PilotAccessLost   = "access_lost"
+	PilotTaskDeleted  = "task_deleted"
+	PilotTransferred  = "transferred"
+	PilotDone         = "done"
+	PilotOff          = "off"
 )
 
 // Where an epic's board is when it isn't the owner's, as the Epic section says.
@@ -58,10 +73,23 @@ type AgentEpic struct {
 	StepsSeq    int64 `xorm:"NOT NULL DEFAULT 0"`
 	StepsDone   int64 `xorm:"NOT NULL DEFAULT 0"`
 	StepsFailed bool  `xorm:"NOT NULL DEFAULT false"`
+	// CardsSeq and CardsDone do the same for its cards: a notice bumps the seq, the worker records what it caught up to
+	CardsSeq    int64 `xorm:"NOT NULL DEFAULT 0"`
+	CardsDone   int64 `xorm:"NOT NULL DEFAULT 0"`
+	StepsClosed bool  `xorm:"NOT NULL DEFAULT false"` // the last pass saw every step closed: the epic closes only as this turns on
 	// UnmadeDeleted, UnmadeClosed and UnmadeProject record Make it single as it goes, for its epic.unmade
-	UnmadeDeleted []int64            `xorm:"JSON TEXT"`
-	UnmadeClosed  []int64            `xorm:"JSON TEXT"`
-	UnmadeProject bool               `xorm:"NOT NULL DEFAULT false"` // the project was deleted
+	UnmadeDeleted []int64 `xorm:"JSON TEXT"`
+	UnmadeClosed  []int64 `xorm:"JSON TEXT"`
+	UnmadeProject bool    `xorm:"NOT NULL DEFAULT false"` // the project was deleted
+	// Auto pilot (docs/anorak/agents.md, "Auto pilot"): the pilot while on, else 0, and the last stop
+	PilotID       int64              `xorm:"INDEX NOT NULL DEFAULT 0"`
+	PilotSince    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
+	PilotTask     int64              `xorm:"NOT NULL DEFAULT 0"`              // the task it follows
+	PilotPull     int64              `xorm:"NOT NULL DEFAULT 0"`              // the pull request it scheduled to merge, which every stop unschedules
+	PilotStop     string             `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"` // a stop decided in another transaction, until carried out
+	StoppedReason string             `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
+	StoppedStep   int                `xorm:"NOT NULL DEFAULT 0"`
+	StoppedUnix   timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	CreatedUnix   timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix   timeutil.TimeStamp `xorm:"updated"`
 }
@@ -74,6 +102,8 @@ type AgentEpicStep struct {
 	EpicID  int64 `xorm:"UNIQUE(epic_number) NOT NULL"`
 	Number  int   `xorm:"UNIQUE(epic_number) NOT NULL"`
 	IssueID int64 `xorm:"INDEX NOT NULL DEFAULT 0"`
+	// CardState is the state its card was last placed for: a card a person moved stays until the step's state differs
+	CardState string `xorm:"VARCHAR(8) NOT NULL DEFAULT ''"`
 }
 
 func (*AgentEpicStep) TableName() string { return "anorak_agent_epic_step" }
@@ -150,6 +180,37 @@ func EpicsWithProject(ctx context.Context) ([]*AgentEpic, error) {
 	return epics, db.GetEngine(ctx).Where(builder.Gt{"project_id": 0}.And(liveEpic)).OrderBy("id").Find(&epics)
 }
 
+// PilotEpics are the live epics with auto pilot on, for reconciliation.
+func PilotEpics(ctx context.Context) ([]*AgentEpic, error) {
+	var epics []*AgentEpic
+	return epics, db.GetEngine(ctx).Where(builder.Gt{"pilot_id": 0}.And(liveEpic)).OrderBy("id").Find(&epics)
+}
+
+// TaskPilotEpics are the epics with auto pilot on that follow the task or have a step it links with closes on.
+func TaskPilotEpics(ctx context.Context, taskID int64) ([]*AgentEpic, error) {
+	var epics []*AgentEpic
+	steps := builder.Select("epic_id").From("anorak_agent_epic_step").Where(builder.Gt{"issue_id": 0}.And(builder.In("issue_id",
+		builder.Select("issue_id").From("anorak_agent_issue_link").Where(builder.Eq{"task_id": taskID, "closes": true, "pending_unlink": false}))))
+	return epics, db.GetEngine(ctx).Where(builder.Gt{"pilot_id": 0}.And(liveEpic).And(builder.Eq{"pilot_task": taskID}.Or(builder.In("id", steps)))).
+		OrderBy("id").Find(&epics)
+}
+
+// StopPilotsOfDeletedTask marks auto pilot to stop (task_deleted) on the epics that follow the task on a step it links with
+// closes on that is still open, in the deletion's transaction, which can't comment or unschedule; their IDs are returned
+// for a pass, which carries the stop out.
+func StopPilotsOfDeletedTask(ctx context.Context, taskID int64) ([]int64, error) {
+	openSteps := builder.Select("epic_id").From("anorak_agent_epic_step").Where(builder.In("issue_id",
+		builder.Select("issue_id").From("anorak_agent_issue_link").Where(builder.Eq{"task_id": taskID, "closes": true, "pending_unlink": false})).
+		And(builder.In("issue_id", builder.Select("id").From("issue").Where(builder.Eq{"is_closed": false}))))
+	cond := builder.Gt{"pilot_id": 0}.And(builder.Eq{"pilot_task": taskID, "pilot_stop": ""}).And(builder.In("id", openSteps))
+	var ids []int64
+	if err := db.GetEngine(ctx).Table(new(AgentEpic)).Where(cond).Cols("id").Find(&ids); err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	_, err := db.GetEngine(ctx).Table(new(AgentEpic)).In("id", ids).NoAutoTime().Update(map[string]any{"pilot_stop": PilotTaskDeleted})
+	return ids, err
+}
+
 // MakingEpics are the epics still being made, oldest first.
 func MakingEpics(ctx context.Context) ([]*AgentEpic, error) {
 	var epics []*AgentEpic
@@ -161,6 +222,40 @@ func EpicsWithChecklistDue(ctx context.Context) ([]*AgentEpic, error) {
 	var epics []*AgentEpic
 	return epics, db.GetEngine(ctx).Where(builder.In("state", EpicReady, EpicIncomplete).And(builder.Expr("steps_seq > steps_done").Or(builder.Eq{"steps_failed": true}))).
 		OrderBy("id").Find(&epics)
+}
+
+// EpicsWithCardsDue are the made epics whose cards may be behind: a notice not yet caught up to, an open epic, or a step
+// that is open or whose card was last placed for anything but done, so a missed notice is mended.
+func EpicsWithCardsDue(ctx context.Context) ([]*AgentEpic, error) {
+	var epics []*AgentEpic
+	return epics, db.GetEngine(ctx).Where(builder.In("state", EpicReady, EpicIncomplete).And(builder.Expr("cards_seq > cards_done").
+		Or(builder.In("issue_id", builder.Select("id").From("issue").Where(builder.Eq{"is_closed": false}))).
+		Or(builder.In("id", builder.Select("epic_id").From("anorak_agent_epic_step").Where(builder.Gt{"issue_id": 0}.And(builder.Neq{"card_state": "done"}.
+			Or(builder.In("issue_id", builder.Select("id").From("issue").Where(builder.Eq{"is_closed": false}))))))))).
+		OrderBy("id").Find(&epics)
+}
+
+// TaskStepEpics are the epics with a step among the task's links or the issues given (links just removed).
+func TaskStepEpics(ctx context.Context, taskID int64, issueIDs ...int64) ([]int64, error) {
+	cond := builder.In("issue_id", builder.Select("issue_id").From("anorak_agent_issue_link").Where(builder.Eq{"task_id": taskID}))
+	if len(issueIDs) > 0 {
+		cond = cond.Or(builder.In("issue_id", issueIDs))
+	}
+	var ids []int64
+	return ids, db.GetEngine(ctx).Table(new(AgentEpicStep)).Where(builder.Gt{"issue_id": 0}.And(cond)).Distinct("epic_id").Find(&ids)
+}
+
+// BumpEpicCards records that the epics' cards, and with checklist their checklists, are due.
+func BumpEpicCards(ctx context.Context, epicIDs []int64, checklist bool) error {
+	if len(epicIDs) == 0 {
+		return nil
+	}
+	sess := db.GetEngine(ctx).Table(new(AgentEpic)).In("id", epicIDs).Incr("cards_seq")
+	if checklist {
+		sess = sess.Incr("steps_seq")
+	}
+	_, err := sess.NoAutoTime().Update(map[string]any{})
+	return err
 }
 
 // UpdateAgentEpicCols writes the named columns of an epic's row.
@@ -198,6 +293,10 @@ func moveAgentEpicsToOwner(ctx context.Context, repoID, ownerID int64) error {
 	for _, e := range epics {
 		e.OwnerID = ownerID
 		cols := []string{"owner_id"}
+		if e.PilotID > 0 && e.PilotStop == "" { // carried out by the next pass, which can comment and unschedule
+			e.PilotStop = PilotTransferred
+			cols = append(cols, "pilot_stop")
+		}
 		if e.ProjectID > 0 {
 			ownerLevel, err := db.GetEngine(ctx).Table("project").Where(builder.Eq{"id": e.ProjectID, "repo_id": 0}).Exist()
 			if err != nil {

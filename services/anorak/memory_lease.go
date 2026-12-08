@@ -19,8 +19,8 @@ import (
 	"gitea.dev/modules/anorak/memory"
 )
 
-// The memory calls an attempt makes through its lease (docs/anorak/agents.md, "Memory"), for a turn that runs as the
-// instance owner: any other turn gets errMemoryOff, and so no snapshot and no tool.
+// The memory calls an attempt makes through its lease (docs/anorak/agents.md, "Memory"), on the notes of the turn's
+// credential owner: a turn of someone without memory gets errMemoryOff, and so no snapshot and no tool.
 
 // leaseMemory is an attempt's repo, task and owner, once the lease is live and the turn runs as the owner (its
 // credential owner), and whether the owner can read the repo's code, which its note needs.
@@ -36,7 +36,7 @@ func leaseMemoryOwner(ctx context.Context, runner *anorak_model.AgentRunner, att
 	if err != nil {
 		return nil, err
 	}
-	if ok, err := MemoryOwner(ctx, owner); err != nil {
+	if ok, err := HasMemory(ctx, owner); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, errMemoryOff

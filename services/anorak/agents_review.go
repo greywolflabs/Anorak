@@ -38,7 +38,7 @@ type turnOutcome struct {
 // a fix turn, its re-check unless it disputed a finding or changed nothing. The branch's tip is the head, not its last
 // checkpoint, which misses a push the host couldn't record.
 func eventsAfterTurn(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, turn *anorak_model.AgentTurn, out turnOutcome) ([]agent.Envelope, error) {
-	host, err := RepoAgentHost(ctx, repo)
+	host, err := hostFor(ctx, repo, task.DriverID) // the loop's turns run where the driver's do
 	if err != nil {
 		return nil, err
 	}

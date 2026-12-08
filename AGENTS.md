@@ -8,9 +8,10 @@
 - Add an `Assisted-by: AGENT_NAME:MODEL_VERSION` trailer to commit messages, never `Co-Authored-By` or `Signed-off-by`
 - Attribute agent authorship on one trailing line in issue and PR comments, never as a PR description section
 - Never rewrite git history unless asked, update PRs with new commits and normal push
-- CI runs only on the self-hosted runners: every job is `runs-on: pmox-runner`, never a GitHub-hosted runner, also in release workflows. The runners have no sudo; a job that needs a tool gets it from the runners' provisioning, not from the job. `tools/check-runners.sh` fails CI otherwise
+- CI runs only in the development repository, on its self-hosted runners (the public repository runs no workflows): every job is `runs-on: pmox-runner`, never a GitHub-hosted runner, also in release workflows. The runners have no sudo; a job that needs a tool gets it from the runners' provisioning, not from the job. `tools/check-runners.sh` fails CI otherwise
 - Comments: write almost none, short and preferably same-line, explaining why for a future reader. Never narrate code, the change or the prompt. Preserve existing ones that still apply. If you need to write a paragraph-long comment, rethink your implementation, it is likely too complicated
-- New `.go` files start with `// Copyright <current year> The Anorak Authors. All rights reserved.`; files that came from Gitea keep its copyright line, also when changed
+- New `.go` files start with `// Copyright <current year> GreyWolf Labs. All rights reserved.` and `// SPDX-License-Identifier: MIT`; files that came from Gitea keep its copyright line, also when changed
+- An outside pull request from the public repository is carried over only when every commit author has accepted [CLA.md](CLA.md), following CONTRIBUTING.md's carry-over steps
 - In `options/locale`, only edit `locale_en-US.json`, other locales are synced automatically
 - In TS, use `!` instead of `?.`/`??` when a value always exists
 - In Go, prefer to use modern language features wherever possible

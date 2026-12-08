@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -562,7 +562,8 @@ func DocText(ctx context.Context, rev *anorak_model.DocRevision) (*anorak_model.
 
 // DriveSnippet is a piece of a file's text around matches: SnippetParts mark the matched words.
 type DriveSnippet struct {
-	Page  int // 0 when the file has no pages
+	Page  int   // 0 when the file has no pages
+	Seq   int64 // a past task's: the event in its journal
 	Parts []docs_indexer.SnippetPart
 }
 
@@ -578,6 +579,7 @@ type DriveSearchFile struct {
 	Page      *anorak_model.DocSourcePage
 	Live      *DriveLivePage
 	History   *anorak_model.HistorySearch
+	Score     float64 // a past task's relevance, set by searchPastTasks
 	Issue     *issues_model.Issue
 	Repo      *repo_model.Repository // another repo's past task's (SearchPastTasks), nil for the Drive's own repo
 	NameMatch bool
@@ -811,7 +813,7 @@ func searchSnippets(matches []docs_indexer.Match, read func(picked []int) ([]sni
 	snippets := make([]DriveSnippet, 0, len(parts))
 	for _, p := range parts {
 		if s := docs_indexer.Snippet(p.Text, byPart[p.Part], docsSnippetWidth); len(s) > 0 {
-			snippets = append(snippets, DriveSnippet{Page: p.Page, Parts: s})
+			snippets = append(snippets, DriveSnippet{Page: p.Page, Seq: p.Seq, Parts: s})
 		}
 	}
 	return snippets, more, nil

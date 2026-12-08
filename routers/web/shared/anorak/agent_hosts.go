@@ -93,6 +93,8 @@ func levelName(ctx *context.Context, level anorak_model.HostLevel) string {
 		return ctx.Locale.TrString("agents.level.instance")
 	case anorak_model.HostLevelOrg:
 		return ctx.Locale.TrString("agents.level.org")
+	case anorak_model.HostLevelPerson:
+		return ctx.Locale.TrString("agents.level.person")
 	}
 	return ctx.Locale.TrString("agents.level.repo")
 }
@@ -118,6 +120,27 @@ func hostRows(ctx *context.Context, hosts []*anorak_model.AgentRunner, people ma
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// renderPersonHosts lists every person's own host on the server, for Site Administration.
+func renderPersonHosts(ctx *context.Context, link string) error {
+	hosts, err := anorak_service.PersonAgentHosts(ctx)
+	if err != nil || len(hosts) == 0 {
+		return err
+	}
+	people, err := anorak_service.AgentHostPeople(ctx, hosts)
+	if err != nil {
+		return err
+	}
+	ownerIDs := make([]int64, 0, len(hosts))
+	for _, h := range hosts {
+		ownerIDs = append(ownerIDs, h.OwnerID)
+	}
+	if ctx.Data["PersonHostOwners"], err = user_model.GetUsersMapByIDs(ctx, ownerIDs); err != nil {
+		return err
+	}
+	ctx.Data["PersonAgentHosts"], err = hostRows(ctx, hosts, people, link)
+	return err
 }
 
 func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
@@ -172,6 +195,10 @@ func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
 			ctx.ServerError("hostRows", err)
 			return
 		}
+		if err := renderPersonHosts(ctx, page.link); err != nil {
+			ctx.ServerError("renderPersonHosts", err)
+			return
+		}
 	}
 	if page.scope.Level == anorak_model.HostLevelRepo {
 		ctx.Data["Title"] = ctx.Tr("repo.agents")
@@ -222,7 +249,9 @@ func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
 			ctx.ServerError("GetAgentInstance", err)
 			return
 		}
-		if hostID := setting.EffectiveHostID(instance); hostID != 0 { // the repo still has a retiring host, which it no longer uses
+		ctx.Data["AgentsMulti"] = instance.Multi()
+		ctx.Data["RepoRunsPersonal"] = setting.RunsPersonal(instance)
+		if hostID := setting.EffectiveHostID(instance); hostID != 0 && !setting.RunsPersonal(instance) { // the repo still has a retiring host, which it no longer uses
 			if host, err := anorak_service.GetAgentRunner(ctx, hostID); err == nil && !host.Active() {
 				ctx.Data["RepoRetiringHost"] = host
 			} else if err != nil && !isAgentErr(err) {
@@ -383,7 +412,7 @@ func AgentHostDeletePost(ctx *context.Context) {
 		ctx.ServerError("getHostsPage", err)
 		return
 	}
-	host, err := anorak_service.GetScopedAgentRunner(ctx, page.scope, ctx.PathParamInt64("host_id"))
+	host, err := anorak_service.GetRemovableAgentRunner(ctx, page.scope, ctx.PathParamInt64("host_id"))
 	if err == nil {
 		_, err = anorak_service.RetireAgentHost(ctx, host)
 	}
@@ -400,10 +429,15 @@ func AgentHostDeletePost(ctx *context.Context) {
 	ctx.JSONRedirect(fmt.Sprintf("%s/hosts/%d", page.link, host.ID))
 }
 
-// RepoAgentHostPost picks the repo's host from the ones it may use, or none.
+// RepoAgentHostPost picks the repo's host from the ones it may use, none, or each person's own.
 func RepoAgentHostPost(ctx *context.Context) {
 	link := ctx.Repo.RepoLink + "/settings/agents"
-	err := anorak_service.SetRepoAgentHost(ctx, ctx.Repo.Repository, ctx.FormInt64("host_id"))
+	var err error
+	if ctx.FormString("host_id") == anorak_model.RunsInPersonal {
+		err = anorak_service.SetRepoRunsPersonal(ctx, ctx.Repo.Repository)
+	} else {
+		err = anorak_service.SetRepoAgentHost(ctx, ctx.Repo.Repository, ctx.FormInt64("host_id"))
+	}
 	if agentErr, ok := errors.AsType[*anorak_service.AgentError](err); ok {
 		ctx.Flash.Error(agentErr.Msg)
 		ctx.JSONRedirect(link)

@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -391,7 +391,9 @@ func matchDriveChanges(ctx context.Context, repoID int64, changes []*anorak_mode
 			e.cause = func() (int64, error) { return cause, nil }
 		}
 		req := &RunRequest{Doer: doer, Ref: ref, CommitSHA: sha, Payload: drivePayloadFunc(ctx, repo, doer, matched), NeedApproval: e.needApproval}
-		fillRequest(ctx, req, repo, t, driveEvent, ciRepos)
+		if fillRequest(ctx, req, repo, t, driveEvent, ciRepos) {
+			continue
+		}
 		guardLoops(ctx, repo, e, []*RunRequest{req})
 		req.NoStatus, req.History = true, eventHistory(req, e)
 		executeRun(ctx, req)

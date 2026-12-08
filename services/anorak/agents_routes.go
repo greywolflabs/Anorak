@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -361,6 +361,7 @@ var everydayWords = func() []routeWords {
 		ws("DELETE", "/repos/{o}/{r}/issues/{index}/labels/{id}", "Remove label {id} from {index} in {repo}", agent.UndoYes),
 		ws("POST", "/repos/{o}/{r}/issues/{index}/epic/single", "Make epic {index} in {repo} a single issue again: delete its untouched step issues, close the others and drop its board", agent.UndoNo),
 		ws("POST", "/repos/{o}/{r}/issues/{index}/epic/board", "Move the board of epic {index} in {repo} to the repository's owner", agent.UndoNo),
+		ws("PUT", "/repos/{o}/{r}/issues/{index}/epic/autopilot", "Switch auto pilot of epic {index} in {repo} on ({body.on}): with it on, each step's pull request merges as you once its checks are green", agent.UndoYes),
 		ws("PUT", "/repos/{o}/{r}/issues/{index}/lock", "Lock the conversation of {index} in {repo}", agent.UndoYes),
 		ws("DELETE", "/repos/{o}/{r}/issues/{index}/lock", "Unlock the conversation of {index} in {repo}", agent.UndoYes),
 		ws("POST", "/repos/{o}/{r}/issues/{index}/pin", "Pin {index} in {repo}", agent.UndoYes),

@@ -3614,6 +3614,9 @@
       "AgentEpic": {
         "description": "AgentEpic is an epic: an issue with a checklist of step issues and a project board, made by an agent task",
         "properties": {
+          "autopilot": {
+            "$ref": "#/components/schemas/AgentEpicAutopilot"
+          },
           "checklist_stale": {
             "description": "the epic's checklist couldn't be written last time",
             "type": "boolean",
@@ -3662,6 +3665,70 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "TaskIndex"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentEpicAutopilot": {
+        "description": "AgentEpicAutopilot is an epic's auto pilot: whether it is on, as whom, and why it last stopped",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "x-go-name": "On"
+          },
+          "pilot": {
+            "description": "the pilot's login while it is on",
+            "type": "string",
+            "x-go-name": "Pilot"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Since"
+          },
+          "stopped": {
+            "$ref": "#/components/schemas/AgentEpicPilotStop"
+          },
+          "task_index": {
+            "description": "the task it follows, 0 when none or when you can't read the repository's tasks",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "TaskIndex"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentEpicAutopilotOption": {
+        "description": "AgentEpicAutopilotOption switches an epic's auto pilot",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "x-go-name": "On"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentEpicPilotStop": {
+        "description": "AgentEpicPilotStop is why auto pilot last stopped",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "At"
+          },
+          "reason": {
+            "description": "checks_failed, merge_blocked, step_failed, needs_you, plan_ready, question, access_lost, task_deleted, transferred, done or off",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "step": {
+            "description": "the step it stopped at, 0 when none was left",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Step"
           }
         },
         "type": "object",
@@ -4317,7 +4384,7 @@
         "x-go-package": "gitea.dev/modules/structs"
       },
       "AgentMemory": {
-        "description": "AgentMemory is the instance owner's memory notes, at the store's head",
+        "description": "AgentMemory is your memory notes, at the store's head",
         "properties": {
           "head": {
             "description": "Head is the store's head, which an edit or restore sends back as base",
@@ -4732,6 +4799,14 @@
           "host": {
             "$ref": "#/components/schemas/AgentRunner"
           },
+          "runs_in": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgentRunsIn"
+              }
+            ],
+            "description": "personal when each person's tasks run in their own agent host on the server, which only a multi-user install has"
+          },
           "usable": {
             "items": {
               "$ref": "#/components/schemas/AgentRunner"
@@ -4909,7 +4984,7 @@
             "x-go-name": "Version"
           }
         },
-        "title": "AgentRunner is a registered agent host. Level is instance, org or repo.",
+        "title": "AgentRunner is an agent host. Level is instance, org or repo, or person for a person's own host on the server.",
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -5076,6 +5151,13 @@
         },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentRunsIn": {
+        "enum": [
+          "host",
+          "personal"
+        ],
+        "type": "string"
       },
       "AgentSavedRef": {
         "description": "AgentSavedRef is a ref saved in a bundle",
@@ -13751,6 +13833,11 @@
             "type": "string",
             "x-go-name": "Name"
           },
+          "off_reason": {
+            "description": "OffReason says why Anorak turned off a use of an org's pipeline repository in a member's own repository:\nnot_shared (it stopped sharing with members' own repositories) or no_team_read (the owner lost team read)",
+            "type": "string",
+            "x-go-name": "OffReason"
+          },
           "params": {
             "additionalProperties": {},
             "type": "object",
@@ -14309,6 +14396,11 @@
           "name": {
             "type": "string",
             "x-go-name": "Name"
+          },
+          "off_reason": {
+            "description": "OffReason says why Anorak turned off a use of an org's pipeline repository in a member's own repository:\nnot_shared (it stopped sharing with members' own repositories) or no_team_read (the owner lost team read)",
+            "type": "string",
+            "x-go-name": "OffReason"
           },
           "source": {
             "$ref": "#/components/schemas/PipelineSource"
@@ -16048,13 +16140,21 @@
         "x-go-package": "gitea.dev/modules/structs"
       },
       "SetAgentRepoHostOption": {
-        "description": "SetAgentRepoHostOption picks a repository's agent host",
+        "description": "SetAgentRepoHostOption picks a repository's agent host, or has its agents run in each person's own container",
         "properties": {
           "host_id": {
-            "description": "one of the hosts the repository may use, or 0 for none",
+            "description": "one of the hosts the repository may use, or 0 for none; ignored when runs_in is personal",
             "format": "int64",
             "type": "integer",
             "x-go-name": "HostID"
+          },
+          "runs_in": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgentRunsIn"
+              }
+            ],
+            "description": "personal runs the repository's agents in each person's own container, on a multi-user install only; host, or\nleaving it out, picks host_id"
           }
         },
         "type": "object",
@@ -27235,7 +27335,7 @@
         ]
       },
       "put": {
-        "description": "Only a host of the instance, of the repository's organization or of the repository itself. Turns running on the previous host are stopped and get new attempts on the new one.",
+        "description": "Only a host of the instance, of the repository's organization or of the repository itself, or, with runs_in personal on a multi-user install, each person's own container. Turns running on the previous host are stopped and get new attempts on the new one.",
         "operationId": "repoSetAgentHost",
         "parameters": [
           {
@@ -27276,6 +27376,9 @@
           },
           "404": {
             "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
           },
           "422": {
             "$ref": "#/components/responses/AgentError"
@@ -27696,7 +27799,7 @@
     },
     "/repos/{owner}/{repo}/agents/memory": {
       "get": {
-        "description": "The instance owner's alone, in a repository whose code they read; anyone else gets 404, and an agent's token 403.",
+        "description": "Your own note of a repository whose code you read; an account without agent memory gets 404, and an agent's token 403.",
         "operationId": "repoGetAgentMemory",
         "parameters": [
           {
@@ -37402,6 +37505,78 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/issues/{index}/epic/autopilot": {
+      "put": {
+        "operationId": "issueSetEpicAutopilot",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the epic's issue",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "makes a retry return the first result",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentEpicAutopilotOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentEpic"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Switch an epic's auto pilot on, with you as its pilot, or off",
+        "tags": [
+          "issue"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/issues/{index}/epic/board": {
       "post": {
         "operationId": "issueMoveEpicBoard",
@@ -40673,7 +40848,7 @@
             "$ref": "#/components/responses/AgentError"
           }
         },
-        "summary": "Link the repository to a pipeline repository of the same owner, as Settings → Pipelines does",
+        "summary": "Link the repository to a pipeline repository it may use, as Settings → Pipelines does",
         "tags": [
           "repository"
         ]
@@ -49535,7 +49710,7 @@
     },
     "/user/agents/memory": {
       "get": {
-        "description": "The instance owner's alone; anyone else gets 404, and an agent's token 403.",
+        "description": "Your own notes; an account without agent memory gets 404, and an agent's token 403.",
         "operationId": "userGetAgentMemory",
         "parameters": [
           {

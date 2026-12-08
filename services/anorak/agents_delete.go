@@ -230,7 +230,18 @@ func deleteAgentTaskLocked(ctx context.Context, doer *user_model.User, perm acce
 	}
 	var artifacts []string // a copy promoted to the Drive is a doc of its own, and stays
 	var artifactDocs []*anorak_model.Doc
+	var epics, pilots []int64 // its steps go back to To do; auto pilot following it stops
 	paths, err := db.WithTx2(ctx, func(ctx context.Context) ([]string, error) {
+		var err error
+		if epics, err = anorak_model.TaskStepEpics(ctx, task.ID); err != nil {
+			return nil, err
+		}
+		if pilots, err = anorak_model.StopPilotsOfDeletedTask(ctx, task.ID); err != nil {
+			return nil, err
+		}
+		if err := anorak_model.BumpEpicCards(ctx, epics, false); err != nil {
+			return nil, err
+		}
 		paths, err := anorak_model.DeleteAgentTaskRows(ctx, task)
 		if err != nil {
 			return nil, err
@@ -246,6 +257,8 @@ func deleteAgentTaskLocked(ctx context.Context, doer *user_model.User, perm acce
 	}
 	removeDocBlobsWithNotice(ctx, artifacts)
 	pushDocSearch(artifactDocs...)
+	pushEpicCards(epics...)
+	pushEpicPilot(pilots...)
 	audit.Record(ctx, audit_model.RepositoryAnorakAgentTaskDelete, repo, "task", "#"+strconv.FormatInt(index, 10)+" "+task.Title)
 	websocket_service.PublishAgentTasks(task.DriverID, task.CreatorID, repo.OwnerID)
 	return util.Iif(withBranch, task.Branch, ""), task, nil

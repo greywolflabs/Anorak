@@ -20,7 +20,9 @@ pipelines say what starts them in their file. The form asks:
 
 - **Name** names the status it posts, such as `anorak/build`.
 - **Pipeline repository** picks the pipeline repository, with the linked ones first. When the code repository links exactly one, it's
-  already picked.
+  already picked. A repository of your own also lists the organization pipeline repositories
+  [shared with members' own repositories](#share-with-members-own-repositories) that one of your teams can read, after
+  your own.
 - **Version** picks which version of the pipeline repository runs:
   - **Production**: whatever the pipeline repository promotes, so every promote runs here next. To stay on one
     version, or to be asked before new ones run, pick that on [its page](#a-shared-pipelines-page) once it's saved.
@@ -86,7 +88,10 @@ draft or promote:
   card: how many updates there are since its version, each one's note, who promoted it and when, with **Update to
   version N** and **See what changed**. Both open the update dialog: what changes in the pipeline's files, the
   settings the new version takes (new ones marked, with their defaults), and **Update**, which moves this repository to
-  that version and keeps Ask me or Stay.
+  that version and keeps Ask me or Stay. **Try it first** runs the new version once on a branch, tag or open pull
+  request you pick, as you, like [Try draft](/pipelines/build/#try-a-draft): it posts no check, nothing here changes,
+  and its result shows in the box (running, passed or failed, with **Open run**). It needs write access to the code and
+  its Actions. **Runs** tags the run *update try*.
 
   Under them the card says which version runs (its number and note from the pipeline repository's
   [History](/pipelines/build/#history-and-roll-back), who promoted it and when), with **Version history**. A use
@@ -111,7 +116,8 @@ A pipeline repository:
   workflow folders (`.gitea/workflows/` and `.github/workflows/`) hold workflows for the pipeline repository itself,
   `nodes/` holds [your own nodes](/pipelines/nodes/#your-own-nodes), `runners/` is kept for [runner templates](/runner-templates/),
   and `mcp/` lists the [MCP servers](/pipelines/mcp-tools/) tool nodes call.
-- can be used by every repository with the same owner
+- can be used by every repository with the same owner, and an organization's also by its members' own repositories
+  when it [shares with them](#share-with-members-own-repositories)
 - has [Used by](#used-by), listing the repositories that use its files
 - is built and changed like any repository's pipelines: [drafts](/pipelines/build/#your-draft),
   [Promote](/pipelines/build/#promote-to-production) and [History](/pipelines/build/#history-and-roll-back),
@@ -183,6 +189,31 @@ anorak:
 Agents working in a pipeline repository are told about `runs-here`, and their pipeline tools there (list, read, run and
 runs, and turning one on or off) work on the pipelines that run there.
 
+### Share with members' own repositories
+
+An organization's pipeline repository can also be used from its members' own repositories, such as `tj/app` using
+`org/ci`. A repository admin turns on **Members' own repos may use it** under its **Settings → Pipelines** (off by
+default). A member's repository may then use it while one of the member's teams in the organization can read it: to
+share with the backend team, give that team read access to the pipeline repository under the organization's
+**Teams**. Being a collaborator on the pipeline repository, or the repository being public, doesn't count; teams do.
+
+- Shared pipeline repositories show in **+ Use a shared pipeline** and **⋯ → Change pipeline** of the member's
+  repositories after their own, in `GET .../pipelines/links` among those it may link, and to agents working there. Its
+  [Used by](#used-by) lists these uses for people who can read the member's repository.
+- A run belongs to the member's repository: it runs on that repository's runners, the member's own or the instance's,
+  never the organization's, and gets that repository's and the member's Actions secrets, never the organization's.
+- People who can read the member's repository see the pipeline repository's name and their runs' logs, but only people
+  who can read the pipeline repository see a pipeline's graph.
+- A pipeline repository owned by a person is never shared with other people, a repository's own
+  [pipeline store](#a-repositorys-own-pipeline-store) isn't shared (who may use it follows its code repository), and an
+  organization's repositories use only their own organization's pipeline repositories.
+
+When the member may no longer use it, because the setting was turned off, the member left the team or the organization,
+or the team lost its read access, no new run of it starts (a run already queued finishes), and Anorak turns the member's uses off and says why on
+their pages, with *Off* in the Pipelines list. Turning the setting off does it at once; a change of teams shows within
+a few minutes. The uses, their settings and their activity stay: turn a use back on once access is back, or change its
+pipeline or stop using it. Turning it on is refused while the member still can't use the pipeline repository.
+
 ### Used by
 
 A pipeline repository's pipelines are started by the code repositories that use them. Its **Pipelines → Used by**
@@ -199,7 +230,8 @@ repository [uses](#use-a-shared-pipeline) a pipeline from it: using the first on
 last one unlinks it. Settings has no list of links.
 
 Links decide what's offered first: **Use a shared pipeline** lists linked pipeline repositories first, and agents working
-in the code repository are told about them. A repository can still use any pipeline repository of the same owner.
+in the code repository are told about them. A repository can still use any pipeline repository it may use: those of
+the same owner, and for a repository of your own those [shared with members' own repositories](#share-with-members-own-repositories).
 
 Over the REST API, `GET /api/v1/repos/<owner>/<repo>/pipelines/links` lists the linked pipeline repositories you can
 read and those you may link, and `PUT` or `DELETE .../pipelines/links/<owner>/<name>` links or unlinks one, as a

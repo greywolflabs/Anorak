@@ -125,6 +125,8 @@ func ReconcileAgents(ctx context.Context) error {
 	syncMakingEpics(ctx)
 	syncDueEpicChecklists(ctx)
 	syncEpicBoards(ctx)
+	syncDueEpicCards(ctx)
+	syncPilotEpics(ctx)
 	if err := syncDuePullLines(ctx); err != nil {
 		return err
 	}

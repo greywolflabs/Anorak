@@ -29,7 +29,7 @@ and promote, with agent, approval and tool steps. This page lists what's differe
   one from the task's branch, and a merged pull request offers to complete the task.
 - **[Send work upstream](/ai-workspace/changes/#send-work-upstream).** A repository imported from GitHub can push a
   task's work back there and open a pull request on GitHub, then follow its state, checks and reviews.
-- **[Memory](/ai-workspace/sharing/#memory).** Short notes the owner's agents keep across tasks: about you, about your
+- **[Memory](/ai-workspace/sharing/#memory).** Short notes each person's agents keep across tasks: about you, about your
   work in general, and one for each repository, which you read, edit and undo under **Settings → AI → Memory** and in
   the AI tab. A background review can save what a long turn learned.
 - **Tasks are saved with the repository**, in a hidden Git repository beside the code that a normal clone never

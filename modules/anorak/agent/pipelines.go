@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package agent
@@ -16,12 +16,15 @@ type PipelineList struct {
 
 // PipelineSummary is one pipeline of a PipelineList.
 type PipelineSummary struct {
-	ID       int64             `json:"id"`
-	Name     string            `json:"name"` // names its commit status anorak/<name>
-	Enabled  bool              `json:"enabled"`
-	Source   PipelineSource    `json:"source"`
-	Triggers []PipelineTrigger `json:"triggers"`
-	LastRun  *PipelineRunRef   `json:"last_run"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"` // names its commit status anorak/<name>
+	Enabled bool   `json:"enabled"`
+	// OffReason says why Anorak turned off a use of an org's pipeline repository in a member's own repository:
+	// not_shared (it stopped sharing with members' own repositories) or no_team_read (the owner lost team read)
+	OffReason string            `json:"off_reason,omitempty"`
+	Source    PipelineSource    `json:"source"`
+	Triggers  []PipelineTrigger `json:"triggers"`
+	LastRun   *PipelineRunRef   `json:"last_run"`
 	// StartRuleFile is set when the pipeline is a pipeline file's start rule in the repository's own pipeline store: its
 	// triggers, name, source and cancel_older change only in that file's on: and anorak: block; enabled changes here
 	StartRuleFile string `json:"start_rule_file,omitempty"`

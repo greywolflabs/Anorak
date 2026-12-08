@@ -12,7 +12,7 @@ import (
 // terminalTexts are the states and controls of the terminal component, web_src/js/components/AgentTerminal.vue.
 var terminalTexts = []string{
 	"connecting", "preparing", "connected", "reconnecting", "interrupted", "ended", "reset", "overflow", "failed",
-	"signed_out", "denied", "no_host", "unsupported", "unmapped", "no_workspace", "offline", "busy", "timeout", "broken",
+	"signed_out", "denied", "no_host", "no_own_host", "unsupported", "unmapped", "no_workspace", "offline", "busy", "timeout", "broken",
 	"wrong_address", "reconnect", "sign_in", "input", "leave_hint", "code", "copy_code", "copy_code_label", "open_link", "open_root_url",
 }
 

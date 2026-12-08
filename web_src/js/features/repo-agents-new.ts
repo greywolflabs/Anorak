@@ -12,7 +12,7 @@ import {createIssues} from './agents/composer-issues.ts';
 
 // the codes routers/web/repo/agents_tasks.go answers a refused create with, as the API does, by the text they show
 const errorTexts: Record<string, string> = {
-  not_connected: 'not_connected', no_host: 'no_host', not_mapped: 'not_mapped', invalid: 'invalid', too_large: 'too_large',
+  not_connected: 'not_connected', no_host: 'no_host', no_own_host: 'no_own_host', not_mapped: 'not_mapped', invalid: 'invalid', too_large: 'too_large',
   forbidden: 'forbidden', not_eligible: 'forbidden', no_base: 'no_base', invalid_attachment: 'invalid_attachment',
   host_too_old: 'host_too_old', invalid_issue: 'issues_invalid',
 };

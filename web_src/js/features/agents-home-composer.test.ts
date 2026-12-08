@@ -10,7 +10,7 @@ vi.mock('../modules/worker.ts', () => ({onUserEvent: vi.fn()}));
 
 initGiteaFomantic();
 
-const texts = {home_no_host: 'No host.', home_no_host_ask: 'Ask an admin.', home_no_host_link: 'Set one up', home_not_connected: 'Not signed in.',
+const texts = {home_no_host: 'No host.', home_no_host_ask: 'Ask an admin.', home_no_host_link: 'Set one up', home_no_own_host: 'No own host.', home_no_own_host_link: 'Set it up', home_not_connected: 'Not signed in.',
   home_connect: 'Connect one', home_check_failed: 'Check failed.', home_retry: 'Try again', not_mapped: 'Not added.', no_engines: 'No engines.',
   attach_failed: '%[1]s failed', attach_remove: 'Remove %[1]s', attach_not_here: 'No files here.', signed_in: 'signed in', not_signed_in: 'not signed in', failed: 'Failed', agent: 'Agent', no_agent: 'No agent.', sign_in_to: 'Sign in to %[1]s', default_model: 'default model', default_for: 'Default for %[1]s', default_failed: 'Not saved.'};
 const engines = [{name: 'claude', connected: true, models: [], efforts: []}, {name: 'codex', connected: false, models: [], efforts: []}];
@@ -146,6 +146,7 @@ test('the blocked texts link where the doer can fix them', () => {
   expect(blockedText(ok, texts)).toBeNull();
   expect(blockedText({...ok, error: 'no_host', link: '/u/a/settings/agents'}, texts)).toEqual({text: 'No host.', link: '/u/a/settings/agents', linkText: 'Set one up'});
   expect(blockedText({...ok, error: 'not_connected', link: '/user/settings/agents'}, texts)!.linkText).toBe('Connect one');
+  expect(blockedText({...ok, error: 'no_own_host', link: '/user/settings/agents'}, texts)).toEqual({text: 'No own host.', link: '/user/settings/agents', linkText: 'Set it up'});
   expect(blockedText({...ok, error: 'not_mapped'}, texts)).toEqual({text: 'Not added.'});
 });
 

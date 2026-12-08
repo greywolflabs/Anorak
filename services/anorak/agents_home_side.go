@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -133,7 +133,7 @@ func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*rep
 	for _, turn := range turns {
 		byTurn[turn.TurnID] = turn
 	}
-	hosts := map[int64]*anorak_model.AgentRunner{}
+	hosts := map[[2]int64]*anorak_model.AgentRunner{}
 	placed := map[string]string{} // a reason by repo and turn identity, each placed once
 	paused := map[int64]string{}
 	alerts := map[string]*HomeAlert{}
@@ -144,14 +144,15 @@ func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*rep
 			continue
 		}
 		repo := repos[task.RepoID]
-		host, seen := hosts[repo.ID]
+		hostKey := [2]int64{repo.ID, task.DriverID}
+		host, seen := hosts[hostKey]
 		if !seen {
 			var err error
-			if host, err = RepoAgentHost(ctx, repo); err != nil {
+			if host, err = hostFor(ctx, repo, task.DriverID); err != nil {
 				log.Error("%s agents home: host of repo %d: %v", logPrefix, repo.ID, err)
 				continue
 			}
-			hosts[repo.ID] = host
+			hosts[hostKey] = host
 		}
 		reason := PausedNoHost
 		if host != nil {

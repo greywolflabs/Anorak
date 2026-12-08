@@ -13,13 +13,14 @@ export function blockedText(answer: StartAnswer, texts: Record<string, string>):
   switch (answer.error) {
     case '': return null;
     case 'no_host': return answer.link ? {text: texts.home_no_host, link: answer.link, linkText: texts.home_no_host_link} : {text: `${texts.home_no_host} ${texts.home_no_host_ask}`};
+    case 'no_own_host': return {text: texts.home_no_own_host, link: answer.link, linkText: texts.home_no_own_host_link};
     case 'not_connected': return {text: texts.home_not_connected, link: answer.link, linkText: texts.home_connect};
     default: return {text: texts[answer.error] ?? texts.failed};
   }
 }
 
 // a create refused for these says the repo's state changed since it was read
-const staleCodes = new Set(['no_host', 'not_mapped', 'not_connected', 'no_engines']);
+const staleCodes = new Set(['no_host', 'no_own_host', 'not_mapped', 'not_connected', 'no_engines']);
 
 // The prompt box of Home (templates/user/agents_home_composer.tmpl): it starts a task through the AI tab's form code
 // (repo-agents-new.ts) in the picked repo, and blocks sending while that repo's state is read or says no task can

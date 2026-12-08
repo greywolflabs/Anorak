@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -73,15 +73,18 @@ func mcpJobSubject(j *anorak_model.MCPJob) string {
 	return j.Tool
 }
 
-// mcpProgramHost is the code repo's agent host that starts the server file's program for actor, or why none could
+// mcpProgramHost is the code repo's agent host for actor that starts the server file's program, or why none could
 // ever: list asks for one that also lists tools and runs them in node turns.
 func mcpProgramHost(ctx context.Context, repo *repo_model.Repository, actor *user_model.User, file string, list bool) (*anorak_model.AgentRunner, string, error) {
-	host, err := RepoAgentHost(ctx, repo)
+	host, err := hostFor(ctx, repo, actor.ID)
 	if err != nil {
 		return nil, "", err
 	}
 	switch {
 	case host == nil:
+		if personal, err := RepoRunsPersonal(ctx, repo); err != nil || personal {
+			return nil, fmt.Sprintf("%s starts a program on an agent host, and %s runs agents on each person's own, which %s doesn't have yet", file, repo.FullName(), actor.Name), err
+		}
 		return nil, fmt.Sprintf("%s starts a program on an agent host, and %s has none: connect one in its agent settings", file, repo.FullName()), nil
 	case !slices.Contains(host.Capabilities.Extensions, agent.ExtensionMCPPrograms) || list && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeMCPPrograms):
 		return nil, fmt.Sprintf("%s starts a program on the agent host, and %s's agent host %s can't: update the agent host", file, repo.FullName(), host.Name), nil
@@ -469,7 +472,7 @@ func mcpJobStart(ctx context.Context, runner *anorak_model.AgentRunner, j *anora
 	if err != nil {
 		return nil, "", err
 	}
-	if ok, err := hostServes(ctx, runner, repo, actor.ID); err != nil {
+	if ok, err := hostServes(ctx, runner, repo, actor.ID, actor.ID); err != nil {
 		return nil, "", err
 	} else if !ok {
 		return nil, fmt.Sprintf("Agent host %s no longer runs %s's agents for %s", runner.Name, repo.FullName(), actor.Name), nil
@@ -765,7 +768,7 @@ func mcpEditorJobStart(ctx context.Context, runner *anorak_model.AgentRunner, j 
 	if allowed, err := anorak_model.MCPProgramAllowed(ctx, actor.ID, j.CIRepoID, j.Server, j.Digest); err != nil || !allowed {
 		return fmt.Sprintf("%s no longer allows %s on the agent host", actor.Name, pipeline.MCPServerPath(j.Server)), err
 	}
-	if ok, err := hostServes(ctx, runner, repo, actor.ID); err != nil || !ok {
+	if ok, err := hostServes(ctx, runner, repo, actor.ID, actor.ID); err != nil || !ok {
 		return fmt.Sprintf("Agent host %s no longer runs %s's agents for %s", runner.Name, repo.FullName(), actor.Name), err
 	}
 	return "", nil

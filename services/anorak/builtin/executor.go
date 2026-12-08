@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 // Package builtin is Anorak's own runner: it runs the `runs-on: anorak` jobs of CI repo pipeline files in process.

@@ -278,6 +278,104 @@ body:has(.agent-workspace) #navbar {
   color: var(--color-yellow);
 }
 
+.agent-sidebar-head-count {
+  font-weight: var(--font-weight-normal);
+  letter-spacing: 0;
+}
+
+.agent-sidebar-hit-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.agent-sidebar-hit-top .agent-sidebar-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-sidebar-hit-status-yellow {
+  color: var(--color-yellow);
+}
+
+.agent-sidebar-hit-status-red {
+  color: var(--color-red);
+}
+
+.agent-sidebar-hit-status-blue {
+  color: var(--color-blue);
+}
+
+.agent-sidebar-snippet {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-light);
+  overflow-wrap: anywhere;
+}
+
+.agent-sidebar-said {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-light-2);
+}
+
+.agent-sidebar-snippet mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-yellow) 30%, transparent);
+  color: inherit;
+}
+
+.agent-sidebar-hit.active {
+  box-shadow: inset 2px 0 0 var(--color-purple);
+}
+
+.agent-sidebar-item.agent-sidebar-folded { /* over .agent-sidebar-item's flex, which comes later */
+  display: none;
+}
+
+.agent-sidebar-more-hits,
+.agent-sidebar-history-all {
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: var(--color-purple-light);
+  cursor: pointer;
+}
+
+.agent-sidebar-history-all {
+  padding: 0;
+}
+
+.agent-sidebar-more-hits {
+  display: block;
+}
+
+.agent-sidebar-history-none {
+  padding: 7px 10px;
+}
+
+.agent-sidebar-history-none p {
+  margin: 0 0 6px;
+}
+
+.agent-sidebar-history-note,
+.agent-sidebar-history-scope {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-light-3);
+}
+
+.agent-sidebar-history-scope {
+  margin: 10px 10px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-secondary);
+}
+
 .agent-sidebar-pin {
   flex-shrink: 0;
   color: var(--color-text-light-2);
@@ -1629,6 +1727,17 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   display: none;
   gap: 4px;
 }
+/* a shared pipeline update in Needs you, mockup shared-versions-b-plus.html scene 2: its actions always show */
+.agents-inbox-tag-update {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 16px;
+  background: color-mix(in srgb, var(--color-blue) 16%, transparent);
+  color: var(--color-blue);
+}
 .agents-inbox-row:is(:hover, .selected, :focus-within) .agents-inbox-acts {
   display: flex;
 }
@@ -1925,4 +2034,8 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   .agents-pill {
     padding: 4px;
   }
+}
+
+::highlight(agent-find) { /* the find bar's words in a task's chat (AgentTask.vue) */
+  background: color-mix(in srgb, var(--color-yellow) 30%, transparent);
 }

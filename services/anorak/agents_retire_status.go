@@ -121,11 +121,13 @@ func GetAgentRunner(ctx context.Context, id int64) (*anorak_model.AgentRunner, e
 	return host, nil
 }
 
-// OrphanedAgentHosts lists the retiring hosts whose organization or repo is gone, which only site admins still see.
+// OrphanedAgentHosts lists the retiring hosts whose organization or repo is gone, and every retiring person's host, which
+// only site admins see, so they can forget one whose retirement can't finish.
 func OrphanedAgentHosts(ctx context.Context) ([]*anorak_model.AgentRunner, error) {
 	var hosts []*anorak_model.AgentRunner
 	return hosts, db.GetEngine(ctx).Where(builder.Eq{"state": anorak_model.HostRetiring}.And(builder.Or(
 		builder.Eq{"level": anorak_model.HostLevelOrg}.And(builder.NotIn("owner_id", builder.Select("id").From("`user`"))),
 		builder.Eq{"level": anorak_model.HostLevelRepo}.And(builder.NotIn("repo_id", builder.Select("id").From("repository"))),
+		builder.Eq{"level": anorak_model.HostLevelPerson},
 	))).OrderBy("id").Find(&hosts)
 }

@@ -16,7 +16,7 @@ import (
 
 // An agent sees the repo's other tasks as reference: a snapshot
 // as its attempt is granted, which the attempt keeps, and lookups while its lease holds. Nothing in them is an
-// instruction to it, and another task's conversation never shows the owner's memory to a turn of anyone else.
+// instruction to it, and another task's conversation never shows a person's memory to a turn of anyone else.
 
 // What a snapshot holds at most: tasks, finished ones among them, its JSON, and a title's and a plan's text.
 const (
@@ -105,9 +105,9 @@ func catchUpRepoTasks(ctx context.Context, repo *repo_model.Repository) error {
 	return j.stably(ctx, func() error { return catchUpChangedTasksIn(ctx, repo, j) })
 }
 
-// keepAttemptContext stores the repo's other tasks, the linked issues and the pull request block of a granted attempt's
-// task with it, so its lease, a resumed attempt and its engine get the same; a failure only leaves the attempt without
-// that part, which its lease then doesn't carry.
+// keepAttemptContext stores the repo's other tasks, the linked issues, the pull request block and the epic of a granted
+// attempt's task with it, so its lease, a resumed attempt and its engine get the same; a failure only leaves the attempt
+// without that part, which its lease then doesn't carry.
 func keepAttemptContext(ctx context.Context, repo *repo_model.Repository, attemptID string) {
 	attempt, has, err := anorak_model.GetAgentAttempt(ctx, attemptID)
 	if err != nil || !has {
@@ -117,16 +117,17 @@ func keepAttemptContext(ctx context.Context, repo *repo_model.Repository, attemp
 	if err != nil || !has {
 		return
 	}
-	var err1, err2, err3 error
+	var err1, err2, err3, err4 error
 	attempt.Tasks, err1 = buildTaskSnapshot(ctx, repo, task)
 	attempt.Issues, err2 = buildLinkedIssues(ctx, repo, task)
 	attempt.PullLines, err3 = buildPullLines(ctx, repo, task)
-	for _, err := range []error{err1, err2, err3} {
+	attempt.Epic, err4 = buildLeaseEpic(ctx, repo, task)
+	for _, err := range []error{err1, err2, err3, err4} {
 		if err != nil {
 			logAgentError("attempt context", repo, task.Index, err)
 		}
 	}
-	if _, err := db.GetEngine(ctx).ID(attempt.ID).Cols("tasks", "issues", "pull_lines").Update(attempt); err != nil {
+	if _, err := db.GetEngine(ctx).ID(attempt.ID).Cols("tasks", "issues", "pull_lines", "epic").Update(attempt); err != nil {
 		logAgentError("attempt context", repo, task.Index, err)
 	}
 }

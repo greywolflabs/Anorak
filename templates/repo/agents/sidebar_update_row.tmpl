@@ -1,0 +1,9 @@
+<a class="agent-sidebar-item agent-sidebar-update{{if .Where}} agent-sidebar-two{{end}}" href="{{.Link}}">
+	<span class="agent-dot agent-dot-yellow" aria-hidden="true"></span>
+	{{if .Where}}
+	<span class="agent-sidebar-title"><span class="agent-sidebar-name gt-ellipsis tw-font-mono">{{.Title}}</span><span class="agent-sidebar-where gt-ellipsis">{{.Where}}</span></span>
+	{{else}}
+	<span class="agent-sidebar-title agent-sidebar-name gt-ellipsis tw-font-mono">{{.Title}}</span>
+	{{end}}
+	<span class="agent-sidebar-tag">{{ctx.Locale.Tr "agents.home.update_tag"}}</span>
+</a>

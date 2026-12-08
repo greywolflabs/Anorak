@@ -4,6 +4,7 @@ import {initHomeComposer} from './agents-home-composer.ts';
 import {initTaskActions, renameTexts} from './agents/task-rename.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {showErrorToast} from '../modules/toast.ts';
+import {POST} from '../modules/fetch.ts';
 
 export type InboxKey = 'next' | 'prev' | 'open' | 'done' | 'compose' | null;
 
@@ -72,6 +73,13 @@ export function initAgentsHome() {
       refresh();
     }
   };
+  // "not now" on a shared pipeline update: it goes until a newer version is offered
+  const dismiss = async (row: HTMLElement) => {
+    const resp = await POST(row.getAttribute('data-dismiss-url')!);
+    if (!resp.ok) showErrorToast(el.getAttribute('data-command-failed')!);
+    else row.remove();
+    refresh();
+  };
   const complete = async (row: HTMLElement, button: HTMLElement) => {
     if (!await confirmModal({header: el.getAttribute('data-complete-header')!, content: el.getAttribute('data-complete-body')!})) return;
     await act(row, 'close', button.getAttribute('data-url')!.split('/').pop()!, {});
@@ -86,6 +94,7 @@ export function initAgentsHome() {
     else if (button?.classList.contains('agents-inbox-stop')) await act(row, 'stop', 'stop', {});
     else if (button?.classList.contains('agent-task-complete')) await complete(row, button);
     else if (button?.classList.contains('agent-task-archive')) await act(row, 'archive', 'archive', {});
+    else if (button?.classList.contains('agent-update-dismiss')) await dismiss(row);
     else if (!button && !target.closest('a') && !window.getSelection()?.toString()) window.location.assign(row.getAttribute('data-url')!); // the whole row opens the chat
   });
 
@@ -112,7 +121,9 @@ export function initAgentsHome() {
       window.location.assign(row.getAttribute('data-url')!);
       return;
     }
-    if (key === 'done') {
+    if (key === 'done' && row.hasAttribute('data-dismiss-url')) {
+      await dismiss(row);
+    } else if (key === 'done') {
       const button = row.querySelector<HTMLButtonElement>('.agent-task-complete');
       if (button) await complete(row, button);
     }

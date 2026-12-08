@@ -250,6 +250,26 @@ func StoreOf(ownerID int64) git.RepositoryFacade {
 	return gitrepo.RepositoryManaged("anorak-memory-"+id, filepath.Join(".anorak-memory", id+".git"))
 }
 
+// StoreOwners are the IDs of the people who have a store, read from its directory's names: a store being made, under
+// a temporary name, isn't one yet.
+func StoreOwners() ([]int64, error) {
+	dir := filepath.Dir(gitrepo.RepoLocalPath(StoreOf(0)))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), ".git")
+		if id, err := strconv.ParseInt(name, 10, 64); ok && err == nil && id > 0 && e.IsDir() && strconv.FormatInt(id, 10) == name {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
 // LockKey is the lock over the owner's store, which every change holds.
 func LockKey(ownerID int64) string {
 	return "anorak_memory_" + strconv.FormatInt(ownerID, 10)

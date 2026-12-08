@@ -410,16 +410,15 @@ func deleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 		}
 	}
 
-	// Remove the repo's note from the instance owner's agent memory.
-	if instance, err := anorak_model.GetAgentInstance(ctx); err != nil || instance.OwnerUserID != 0 {
-		if err == nil {
-			err = memory.RemoveFile(ctx, instance.OwnerUserID, memory.File(memory.NoteRepo, repo.ID), fmt.Sprintf("remove the note of %s, deleted\n", repo.FullName()), user_model.NewGunterUser().NewGitSig())
-		}
-		if err != nil {
-			desc := fmt.Sprintf("Delete the agent memory of repository %s: %v", repo.FullName(), err)
-			if err := system_model.CreateNotice(graceful.GetManager().ShutdownContext(), system_model.NoticeRepository, desc); err != nil {
-				log.Error("CreateRepositoryNotice: %v", err)
-			}
+	// Remove the repo's note from every person's agent memory.
+	owners, memoryErr := memory.StoreOwners()
+	for _, id := range owners {
+		memoryErr = errors.Join(memoryErr, memory.RemoveFile(ctx, id, memory.File(memory.NoteRepo, repo.ID), fmt.Sprintf("remove the note of %s, deleted\n", repo.FullName()), user_model.NewGunterUser().NewGitSig()))
+	}
+	if memoryErr != nil {
+		desc := fmt.Sprintf("Delete the agent memory of repository %s: %v", repo.FullName(), memoryErr)
+		if err := system_model.CreateNotice(graceful.GetManager().ShutdownContext(), system_model.NoticeRepository, desc); err != nil {
+			log.Error("CreateRepositoryNotice: %v", err)
 		}
 	}
 

@@ -1,10 +1,11 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package repo
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/anorak/pipeline"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/templates"
@@ -115,6 +117,7 @@ type sharedUseCard struct {
 	Update         *sharedUpdate     `json:"update,omitempty"` // newer versions a pinned use doesn't run, to readers of the pipeline repo
 	UpdateLink     string            `json:"update_link"`
 	OpenUpdate     bool              `json:"open_update,omitempty"` // ?update=1, as Home's line links it
+	OpenTry        bool              `json:"open_try,omitempty"`    // ?try=1 too: Home's Try it first, which lands on the try
 	Params         []sharedParam     `json:"params"`
 	ParamsKnown    bool              `json:"params_known"`  // the version resolved, so Params are the file's
 	ParamsHidden   bool              `json:"params_hidden"` // only admins see a use's settings, as the Triggers page showed them
@@ -130,6 +133,8 @@ var sharedTexts = []string{
 	"updates_tag", "updates_pattern", "updates_now", "updates_on", "updates_promoted", "updates_promoted_by", "updates_gone", "version_history",
 	"update_one", "update_many", "update_since", "update_to", "update_see", "update_heading", "update_new_file", "update_deleted",
 	"update_renamed_from", "update_no_newline", "update_too_large", "update_more", "update_new_setting", "update_live", "update_go", "cancel",
+	"update_try", "update_try_again", "update_try_on", "update_try_branches", "update_try_pulls", "update_try_tags", "update_trying",
+	"update_tried", "update_try_success", "update_try_failure", "update_try_cancelled", "update_try_running", "update_open_run",
 }
 
 // PipelineSharedUse is a use's page in the code repo (scene 7 of the draft-promote mockup): the pipeline's graph,
@@ -151,7 +156,7 @@ func PipelineSharedUse(ctx *context.Context) {
 	if !ok {
 		return
 	}
-	ctx.Data["SharedUse"], ctx.Data["ListUse"] = use, t.ID
+	ctx.Data["SharedUse"], ctx.Data["ListUse"], ctx.Data["SharedUseOff"] = use, t.ID, useOffText(ctx, t.OffReason)
 	ctx.Data["SharedUseLink"] = sharedUseLink(code, t.ID)
 
 	var params []pipeline.Param
@@ -232,6 +237,7 @@ func sharedUseOf(ctx *context.Context, t *anorak_model.Trigger) (*sharedUse, acc
 		return nil, perm, false
 	}
 	use.Extra = store != nil && store.ID == t.CIRepoID
+	use.CanRun = use.CanRun && (use.CI != nil || use.Extra) // a run of a pipeline repo it may no longer use would only fail
 	switch {
 	case use.CI == nil || !use.ReadCI:
 	case use.Extra:
@@ -308,7 +314,7 @@ func sharedCardOf(ctx *context.Context, t *anorak_model.Trigger, use *sharedUse,
 		Name:           t.Name, CancelOlder: t.CancelOlder,
 		RefType: string(t.CIRefType), Ref: t.CIRef, AskUpdates: t.AskUpdates, ParamsKnown: paramsKnown,
 		On: t.Enabled, SwitchLink: ctx.Repo.RepoLink + "/triggers/" + strconv.FormatInt(t.ID, 10) + "/",
-		Params: sharedParams(params, t.Params), UpdateLink: link + "/update", OpenUpdate: ctx.FormBool("update"),
+		Params: sharedParams(params, t.Params), UpdateLink: link + "/update", OpenUpdate: ctx.FormBool("update"), OpenTry: ctx.FormBool("try"),
 		Texts: map[string]string{},
 	}
 	if !use.CanEdit { // the values are the admins' to see; the names come from a file only its readers see
@@ -566,8 +572,9 @@ type sharedRow struct {
 	Events string
 	Dot    string
 	Link   string
-	Pinned int  // the version it stays on, 0 for none or one no longer in the history
-	Update bool // newer versions change its pipeline
+	Pinned int    // the version it stays on, 0 for none or one no longer in the history
+	Update bool   // newer versions change its pipeline
+	Off    string // why Anorak turned it off, "" when it didn't
 }
 
 // setSharedRows fills the list's Shared section of a code repo: the pipelines it uses from pipeline repos, and the
@@ -600,7 +607,7 @@ func setSharedRows(ctx *context.Context) bool {
 		if t.IsFileOwned() {
 			continue
 		}
-		row := sharedRow{ID: t.ID, Name: t.Name, Events: eventsSummary(ctx, t.Events), Link: sharedUseLink(code, t.ID)}
+		row := sharedRow{ID: t.ID, Name: t.Name, Events: eventsSummary(ctx, t.Events), Link: sharedUseLink(code, t.ID), Off: useOffText(ctx, t.OffReason)}
 		if store != nil && t.CIRepoID == store.ID {
 			row.Extra = fileStemOf(t.PipelineFile())
 		} else if i := slices.IndexFunc(visible, func(r *repo_model.Repository) bool { return r.ID == t.CIRepoID }); i >= 0 {
@@ -691,8 +698,115 @@ func PipelineSharedUseUpdate(ctx *context.Context) {
 			added = append(added, p.Name)
 		}
 	}
-	ctx.JSON(http.StatusOK, map[string]any{
+	answer := map[string]any{
 		"update": sharedUpdateOf(u), "files": files, "more": more,
 		"params": sharedParams(after, t.Params), "params_known": after != nil, "new_params": added,
-	})
+	}
+	if ok := setUpdateTry(ctx, t, u.To.Commit, answer); !ok {
+		return
+	}
+	ctx.JSON(http.StatusOK, answer)
+}
+
+// setUpdateTry adds Try it first to the update dialog's answer: what it can run on and the doer's latest try of the
+// offered version, or why the doer can't try it.
+func setUpdateTry(ctx *context.Context, t *anorak_model.Trigger, to string, answer map[string]any) bool {
+	code := ctx.Repo.Repository
+	if err := anorak_service.TryAccessOf(ctx, ctx.Doer, code); err != nil {
+		if refused, ok := errors.AsType[*anorak_service.TryError](err); ok {
+			answer["try_refused"] = refused.Message
+			return true
+		}
+		ctx.ServerError("TryAccessOf", err)
+		return false
+	}
+	branches, tags, pulls, err := anorak_service.UpdateTryRefs(ctx, code)
+	if err != nil {
+		ctx.ServerError("UpdateTryRefs", err)
+		return false
+	}
+	answer["try_link"] = sharedUseLink(code, t.ID) + "/update/try"
+	answer["try_refs"] = map[string]any{"branches": branches, "tags": tags, "pulls": pulls}
+	last, err := anorak_model.LatestUpdateTry(ctx, t.ID, ctx.Doer.ID, to)
+	if err != nil {
+		ctx.ServerError("LatestUpdateTry", err)
+		return false
+	}
+	if last != nil {
+		answer["try"] = updateTryOf(code, last)
+	}
+	return true
+}
+
+// updateTry is a try's line in the update dialog.
+type updateTry struct {
+	RunID  int64  `json:"run_id"`
+	Status string `json:"status"`
+	Ref    string `json:"ref"`
+	Link   string `json:"link"`
+}
+
+func updateTryOf(code *repo_model.Repository, r *anorak_model.Run) updateTry {
+	return updateTry{RunID: r.ID, Status: string(r.Status), Ref: git.RefName(r.Ref).ShortName(), Link: fmt.Sprintf("%s/triggers/runs/%d", code.Link(), r.ID)}
+}
+
+// updateTryRequest is Try it first: the code ref, settings for this run, and the offered commit the dialog showed.
+type updateTryRequest struct {
+	Ref    string            `json:"ref"`
+	Params map[string]string `json:"params"`
+	To     string            `json:"to"`
+}
+
+// PipelineSharedUseUpdateTry runs a pinned use's offered version once on a ref, as the doer, posting no status.
+func PipelineSharedUseUpdateTry(ctx *context.Context) {
+	t := getPipelineUse(ctx)
+	if t == nil {
+		return
+	}
+	var req updateTryRequest
+	if err := json.NewDecoder(ctx.Req.Body).Decode(&req); err != nil {
+		ctx.JSONError(err.Error())
+		return
+	}
+	params := map[string]any{}
+	for k, v := range req.Params {
+		if v != "" {
+			params[k] = v
+		}
+	}
+	run, err := anorak_service.StartUpdateTry(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, t, anorak_service.UpdateTryOptions{Ref: git.RefName(req.Ref), Params: params, To: req.To})
+	if err != nil {
+		answerTry(ctx, nil, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, map[string]any{"try": updateTryOf(ctx.Repo.Repository, run)})
+}
+
+// PipelineSharedUseUpdateDismiss puts the use's offer off for the doer until a newer version is offered: "not now" on
+// its Needs you line.
+func PipelineSharedUseUpdateDismiss(ctx *context.Context) {
+	t := getPipelineUse(ctx)
+	if t == nil {
+		return
+	}
+	if err := anorak_service.DismissUseUpdate(ctx, ctx.Doer, ctx.Repo.Repository, t.ID); errors.Is(err, util.ErrNotExist) {
+		ctx.JSONErrorNotFound()
+		return
+	} else if err != nil {
+		ctx.ServerError("DismissUseUpdate", err)
+		return
+	}
+	ctx.JSONOK()
+}
+
+// useOffText says why Anorak turned a member use off, "" when it didn't.
+func useOffText(ctx *context.Context, reason anorak_model.UseOffReason) string {
+	switch reason {
+	case "":
+		return ""
+	case anorak_model.UseOffNoTeamRead:
+		return ctx.Locale.TrString("repo.pipelines_shared_off_no_team_read", ctx.Repo.Repository.OwnerName)
+	default:
+		return ctx.Locale.TrString("repo.pipelines_shared_off_not_shared")
+	}
 }

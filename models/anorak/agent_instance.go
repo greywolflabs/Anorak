@@ -11,9 +11,12 @@ import (
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/timeutil"
+
+	"xorm.io/builder"
 )
 
 // The instance's agent settings are one row: whether agents
@@ -23,6 +26,10 @@ import (
 const (
 	AgentPolicyOwner   = "owner"   // only the owner
 	AgentPolicyWriters = "writers" // whoever can write to the repo
+	// AgentModeSingle is an install for one person, whose agents run on the built-in host as the install's account.
+	AgentModeSingle = "single"
+	// AgentModeMulti is an install for several people, each with their own agent host in a container on the server.
+	AgentModeMulti = "multi"
 	// StopAccessRevoked stops the active task of a driver the policy no longer lets use agents.
 	StopAccessRevoked = "access_revoked"
 )
@@ -34,10 +41,14 @@ type AgentInstance struct {
 	ID      int64 `xorm:"pk"`
 	Enabled bool  `xorm:"NOT NULL DEFAULT false"`
 	// DefaultHostID is the host of every repo that never chose one: the built-in host, once the install set it up.
-	DefaultHostID int64              `xorm:"NOT NULL DEFAULT 0"`
-	OwnerUserID   int64              `xorm:"NOT NULL DEFAULT 0"`
-	Policy        string             `xorm:"VARCHAR(16) NOT NULL DEFAULT 'writers'"`
-	UpdatedUnix   timeutil.TimeStamp `xorm:"updated"`
+	DefaultHostID int64  `xorm:"NOT NULL DEFAULT 0"`
+	OwnerUserID   int64  `xorm:"NOT NULL DEFAULT 0"`
+	Policy        string `xorm:"VARCHAR(16) NOT NULL DEFAULT 'writers'"`
+	Mode          string `xorm:"VARCHAR(16) NOT NULL DEFAULT 'single'"`
+	// RunsIn is where the agents of repos that never chose run on a multi-user install: RunsInPersonal, or anything
+	// else for the default host.
+	RunsIn      string             `xorm:"VARCHAR(16) NOT NULL DEFAULT 'host'"`
+	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
 }
 
 func (*AgentInstance) TableName() string { return "anorak_agent_instance" }
@@ -54,9 +65,76 @@ func GetAgentInstance(ctx context.Context) (*AgentInstance, error) {
 		return nil, err
 	}
 	if !has {
-		return &AgentInstance{ID: agentInstanceID, Policy: AgentPolicyWriters}, nil
+		return &AgentInstance{ID: agentInstanceID, Policy: AgentPolicyWriters, Mode: AgentModeSingle, RunsIn: RunsInHost}, nil
 	}
 	return row, nil
+}
+
+// Multi reports whether the instance is installed for several people.
+func (i *AgentInstance) Multi() bool { return i.Mode == AgentModeMulti }
+
+// ErrPersonHostsLeft is a switch to single-user while people still have agent hosts on the server.
+var ErrPersonHostsLeft = errors.New("people still have agent hosts on this server: remove them first")
+
+// AgentModeLockKey serializes switching the mode with making a person's host, which takes it after the person's lock.
+const AgentModeLockKey = "anorak_agents_mode"
+
+// SetAgentMode saves whether the instance is installed for one person or several. Back to one is refused while any
+// person's host is left, active or retiring, as nothing would serve or clean it up then.
+func SetAgentMode(ctx context.Context, mode string) error {
+	if mode != AgentModeSingle && mode != AgentModeMulti {
+		return fmt.Errorf("unknown agent mode %q", mode)
+	}
+	return globallock.LockAndDo(ctx, AgentModeLockKey, func(ctx context.Context) error { return setAgentMode(ctx, mode) })
+}
+
+func setAgentMode(ctx context.Context, mode string) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if mode == AgentModeSingle {
+			if left, err := db.Exist[AgentRunner](ctx, builder.Eq{"level": HostLevelPerson}); err != nil || left {
+				return cmp.Or(err, ErrPersonHostsLeft)
+			}
+		}
+		has, err := db.GetEngine(ctx).ID(agentInstanceID).Exist(new(AgentInstance))
+		if err != nil {
+			return err
+		}
+		if !has {
+			insertErr := db.Insert(ctx, &AgentInstance{ID: agentInstanceID, Policy: AgentPolicyWriters, Mode: mode})
+			if insertErr == nil {
+				return nil
+			}
+			// another save may have inserted the row first
+			if has, err = db.GetEngine(ctx).ID(agentInstanceID).Exist(new(AgentInstance)); err != nil || !has {
+				return cmp.Or(err, insertErr)
+			}
+		}
+		_, err = db.GetEngine(ctx).ID(agentInstanceID).Cols("mode").Update(&AgentInstance{Mode: mode})
+		return err
+	})
+}
+
+// SetAgentRunsIn saves where the agents of repos that never chose run on a multi-user install.
+func SetAgentRunsIn(ctx context.Context, runsIn string) error {
+	if runsIn != RunsInHost && runsIn != RunsInPersonal {
+		return fmt.Errorf("unknown place for agents %q", runsIn)
+	}
+	has, err := db.GetEngine(ctx).ID(agentInstanceID).Exist(new(AgentInstance))
+	if err != nil {
+		return err
+	}
+	if !has {
+		insertErr := db.Insert(ctx, &AgentInstance{ID: agentInstanceID, Policy: AgentPolicyWriters, Mode: AgentModeSingle, RunsIn: runsIn})
+		if insertErr == nil {
+			return nil
+		}
+		// another save may have inserted the row first
+		if has, err = db.GetEngine(ctx).ID(agentInstanceID).Exist(new(AgentInstance)); err != nil || !has {
+			return cmp.Or(err, insertErr)
+		}
+	}
+	_, err = db.GetEngine(ctx).ID(agentInstanceID).Cols("runs_in").Update(&AgentInstance{RunsIn: runsIn})
+	return err
 }
 
 // AgentsINI is [anorak.agents] ENABLED when app.ini sets it, which then decides whatever the saved switch says.

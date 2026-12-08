@@ -44,19 +44,18 @@ run agents, then your repositories.
 
 - On top are **Pinned** (the ones you [pinned](#pin-a-task), also other people's), **Needs you** with how many (the
   same tasks as Home's **Needs you**: the agent asked you something, wants a plan approved or a tool allowed, its
-  review loop stopped for you, or its turn failed in the last three days; the count includes pinned ones, so it
-  matches Home), **Ready to review** (your tasks with an open pull request to look at, as on Home) and **Running**. Each task says
+  review loop stopped for you, or its turn failed in the last three days, and the shared pipeline updates Home asks you
+  about; the count includes pinned ones, so it matches Home), **Ready to review** (your tasks with an open pull request to look at, as on Home) and **Running**. Each task says
   under its title which repository it's in and how long ago it changed, in short: **now**, **5m**, **3h**, **2d**,
   **1y**, as on Home; hover over it to see what it waits for.
 - **Repositories** lists the ones Home lists, the ones with tasks that need you first, each with how many need you.
-  Click one to open it: links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (for the
-  owner), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open, its latest tasks and
+  Click one to open it: links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (yours), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open, its latest tasks and
   **All tasks in <repository> →**. The repository of the page you're on is open already (on Home, none is). Anorak remembers which ones
   you opened or closed until you sign out. Under the list are **New repository**, **Import** and **Git dashboard**.
 - A task that needs you shows both on top and under its repository, so your next job is always first and a
   repository's own list stays complete. A task that asks you nothing, like a finished chat or a failure older than
   three days, shows only under its repository (and in **Recent**). The count on a repository and on its **AI** tab
-  counts the same tasks as **Needs you**.
+  counts the same tasks and updates as **Needs you**.
 - Opening a repository's **AI** tab narrows the list to that repository. Under the search box, a purple box names the
   repository with **Show all** beside it and the links you can open below (Code, Issues, Pulls, Pipelines, Drive, Memory,
   Terminal, the page you're on marked), so they're always in view. Then come its pinned, waiting, review and running
@@ -67,6 +66,16 @@ run agents, then your repositories.
 - Typing in the search box filters the listed tasks by title at once, and after a moment also lists **More matches**:
   your other tasks with that word, of every repository, or of the narrowed one. In a narrowed list, Enter opens **All
   tasks** with the search.
+- From two letters on, **In conversations** under them lists the tasks where those words were said: what people wrote,
+  the agent's replies, plans and review summaries, never tool calls or anything kept private. It finds other people's
+  tasks too, in the repositories you can read tasks in (the ones Home lists, your 50 most active when there are more),
+  and never a pipeline's tasks. Each one shows its repository, whose task it is when it isn't yours, its status, how
+  long ago it changed and two lines of the matching message with your words marked and who said them. Yours come first
+  among equally good matches; the first four show, **Show N more** adds the rest. In a narrowed list it searches that
+  repository only, and **Search every repository** under the results widens it, as **Show all** does.
+- Clicking one opens the task at that message: earlier turns load until it's on screen, outlined. A find bar over the
+  chat says which match it is of how many in that task, **↑** and **↓** (or Enter and Shift+Enter) go to the others, and
+  Esc or **✕** closes it. The list keeps your search and its results, so you can try the next one.
 - The list updates by itself as tasks change, in any repository.
 
 ## Start a task
@@ -118,6 +127,9 @@ need a plan to start working.
 **Plan.** The agent reads the code and answers. When it proposes a plan, the plan shows as a card with **Work on this
 plan** and **Edit**, and the task shows **Plan ready**. Reply to change the plan, edit it yourself, or approve it with
 **Work on this plan**, which starts a Work turn on it. Planning never edits files.
+
+A plan with more than one step or pull request lists its steps, and approving it makes an epic: an issue per step
+and a project board (see [Epics](/ai-workspace/issues-and-epics/#epics)).
 
 ![A plan the agent proposed, with Work on this plan and Edit](../../../assets/plan-ready.png)
 

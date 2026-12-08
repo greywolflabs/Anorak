@@ -1,0 +1,8 @@
+Subject: "[acme/app] Approval needed: approve"
+Repo: acme/app
+Workflow: deploy.yaml
+Node: approve
+Message: "Deploy 4dfc0b1e8f to production?\nThe staging checks passed."
+Deadline: 2026-12-09 14:00 UTC
+ThenSkip: false
+Link: http://localhost/acme/app/actions/runs/12/jobs/34

@@ -64,6 +64,7 @@ type runsRow struct {
 	GraphLink  string // Show on graph, for a single-file trigger run whose file the viewer can open
 	Debug      bool
 	Draft      bool                     // Try draft's run, tagged so instead of Debug
+	UpdateTry  bool                     // Try it first's run, tagged so instead of Debug
 	ActionRun  *actions_model.ActionRun // the row's Actions run, for its ⋯ menu; a trigger run's deciding one
 	CanCancel  bool
 	CanDelete  bool
@@ -212,7 +213,7 @@ func setRunsRows(ctx *context.Context, p *runsPage, page []*anorak_service.RunsP
 		} else {
 			run := pr.Run
 			row.Key, row.Title, row.Number, row.Event, row.Debug = "tr-"+strconv.FormatInt(run.ID, 10), run.Title, run.ID, runEventName(ctx, run.TriggerEvent), run.Debug
-			row.Draft = run.Draft
+			row.Draft, row.UpdateTry = run.Draft, run.UpdateTry
 			a := runActions[run.ID]
 			row.RefLabel, row.Created, row.Link, row.ActionRun = pipelineRefLabel(git.RefName(run.Ref)), run.CreatedUnix, a.Link, a.ActionRun
 			row.CanCancel, row.CanDelete = a.CanCancel, a.CanDelete

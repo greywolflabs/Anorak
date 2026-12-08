@@ -51,9 +51,10 @@ type TriggerOptions struct {
 // TriggerChangeBy is who changes a trigger or starts one of its runs by hand, and the agent task they do it through.
 type TriggerChangeBy struct {
 	Doer      *user_model.User
-	AgentTask int64 // 0 for the UI
-	fromFile  bool  // the start rule sync, the only one that changes a pipeline file's start rule
-	nobody    bool  // no person brought the change: what depends on who is checked as an anonymous visitor
+	AgentTask int64                     // 0 for the UI
+	fromFile  bool                      // the start rule sync, the only one that changes a pipeline file's start rule
+	nobody    bool                      // no person brought the change: what depends on who is checked as an anonymous visitor
+	offReason anorak_model.UseOffReason // Anorak turns a member use off, saying why
 }
 
 // saver is whose access validation checks, nil for nobody.
@@ -135,7 +136,7 @@ func UpdateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 }
 
 // triggerFields are the columns of the fields a repo admin sets, and the next scheduled run they decide.
-var triggerFields = []string{"name", "ci_repo_id", "ci_ref_type", "ci_ref", "ask_updates", "stages", "params", "events", "enabled", "cancel_older", "file", "schedule_next_unix"}
+var triggerFields = []string{"name", "ci_repo_id", "ci_ref_type", "ci_ref", "ask_updates", "stages", "params", "events", "enabled", "off_reason", "cancel_older", "file", "schedule_next_unix"}
 
 // updateTrigger is UpdateTrigger, which leaves enabled as the trigger has it then when keepEnabled is set.
 func updateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerChangeBy, id int64, opts TriggerOptions, keepEnabled bool) (*anorak_model.Trigger, error) {
@@ -278,6 +279,9 @@ func setTriggerFields(t *anorak_model.Trigger, opts TriggerOptions, stages [][]s
 	t.Name, t.CIRepoID, t.CIRefType, t.CIRef = opts.Name, opts.CIRepoID, opts.CIRefType, opts.CIRef
 	t.AskUpdates = opts.AskUpdates && opts.CIRefType == anorak_model.CIRefVersion
 	t.Stages, t.Params, t.Events, t.Enabled, t.CancelOlder, t.File = stages, paramsOrEmpty(opts.Params), events, opts.Enabled, opts.CancelOlder, opts.File
+	if t.Enabled {
+		t.OffReason = ""
+	}
 	setScheduleNext(t)
 }
 
@@ -318,10 +322,15 @@ func setTriggerEnabled(ctx context.Context, repo *repo_model.Repository, by Trig
 		if t.Enabled == enabled {
 			return nil
 		}
-		t.Enabled = enabled
+		if enabled && !t.IsFileOwned() {
+			if err := checkMemberUseAllowed(ctx, repo, t); err != nil {
+				return err
+			}
+		}
+		t.Enabled, t.OffReason = enabled, util.Iif(enabled, "", by.offReason)
 		setScheduleNext(t)
 		if version == nil {
-			if err := anorak_model.UpdateTrigger(ctx, t, "enabled", "schedule_next_unix"); err != nil {
+			if err := anorak_model.UpdateTrigger(ctx, t, "enabled", "off_reason", "schedule_next_unix"); err != nil {
 				return err
 			}
 		} else if ok, err := anorak_model.UpdateTriggerEnabledIfVersion(ctx, t, *version); err != nil || !ok {
@@ -329,7 +338,11 @@ func setTriggerEnabled(ctx context.Context, repo *repo_model.Repository, by Trig
 		}
 		change = anorak_model.TriggerFieldChange{Field: "enabled", Before: strconv.FormatBool(!enabled), After: strconv.FormatBool(enabled)}
 		action := util.Iif(enabled, anorak_model.TriggerHistoryEnable, anorak_model.TriggerHistoryDisable)
-		return anorak_model.InsertTriggerHistory(ctx, by.history(t, action, []anorak_model.TriggerFieldChange{change}))
+		changes := []anorak_model.TriggerFieldChange{change}
+		if t.OffReason != "" {
+			changes = append(changes, anorak_model.TriggerFieldChange{Field: "off_reason", After: string(t.OffReason)})
+		}
+		return anorak_model.InsertTriggerHistory(ctx, by.history(t, action, changes))
 	}); err != nil {
 		return nil, err
 	}
@@ -340,7 +353,11 @@ func setTriggerEnabled(ctx context.Context, repo *repo_model.Repository, by Trig
 		recordTriggerUpdate(ctx, by, repo, t, []anorak_model.TriggerFieldChange{change})
 	} else {
 		action := util.Iif(enabled, audit_model.RepositoryAnorakTriggerEnable, audit_model.RepositoryAnorakTriggerDisable)
-		audit.RecordAs(ctx, by.Doer, action, repo, "trigger", t.Name, "trigger_id", t.ID)
+		meta := []any{"trigger", t.Name, "trigger_id", t.ID}
+		if t.OffReason != "" {
+			meta = append(meta, "off_reason", string(t.OffReason))
+		}
+		audit.RecordAs(ctx, by.Doer, action, repo, meta...)
 	}
 	if !t.IsFileOwned() {
 		refreshUseOffer(ctx, t) // a use that's off asks nothing

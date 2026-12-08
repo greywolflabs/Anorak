@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package repo
@@ -23,7 +23,7 @@ import (
 // "Agent hosts", "Upstream" and "Memory").
 
 func repoMemoryOwner(ctx *context.APIContext) bool {
-	ok, err := common.AgentMemoryOwner(ctx.Base, ctx.Doer)
+	ok, err := common.AgentMemoryHolder(ctx.Base, ctx.Doer)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 	}
@@ -35,8 +35,8 @@ func GetAgentRepoMemory(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/agents/memory repository repoGetAgentMemory
 	// ---
 	// summary: Get the repository's memory note with its latest changes
-	// description: The instance owner's alone, in a repository whose code they read; anyone else gets 404, and an
-	//   agent's token 403.
+	// description: Your own note of a repository whose code you read; an account without agent memory gets 404, and
+	//   an agent's token 403.
 	// produces:
 	// - application/json
 	// parameters:

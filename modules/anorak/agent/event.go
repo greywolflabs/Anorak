@@ -68,6 +68,7 @@ const (
 	KindIssueCreated      Kind = "issue.created"
 	KindEpicCreated       Kind = "epic.created"
 	KindEpicUnmade        Kind = "epic.unmade"
+	KindAutopilotStopped  Kind = "autopilot.stopped"
 	KindArtifactPublished Kind = "artifact.published"
 	KindArtifactDeleted   Kind = "artifact.deleted"
 	KindHistorySummarized Kind = "history.summarized"
@@ -128,6 +129,7 @@ var kinds = map[Kind]kindInfo{
 	KindIssueCreated:      {},
 	KindEpicCreated:       {},
 	KindEpicUnmade:        {},
+	KindAutopilotStopped:  {},
 	KindArtifactPublished: {},
 	KindArtifactDeleted:   {},
 	KindHistorySummarized: {runner: true},
@@ -351,6 +353,7 @@ type TaskCreated struct {
 	Origin        *NodeOrigin     `json:"origin,omitzero"`         // a node task's pipeline run and job
 	Issues        []IssueLink     `json:"issues,omitempty"`        // the issues the task starts linked to
 	Permissions   Permissions     `json:"permissions,omitempty"`   // the driver's answers for what agents may do, every group
+	Autopilot     bool            `json:"autopilot,omitzero"`      // an epic's auto pilot started it for its step
 }
 
 // AIModel is an engine with a model and a reasoning effort, empty for the engine's defaults.
@@ -812,6 +815,13 @@ type EpicColumns struct {
 type EpicStepRef struct {
 	Number int   `json:"number"`
 	Issue  int64 `json:"issue"`
+}
+
+// AutopilotStopped is an epic's auto pilot switching off while it followed this task, and why.
+type AutopilotStopped struct {
+	Reason string `json:"reason"`
+	Epic   int64  `json:"epic"` // the epic issue's ID
+	Step   int    `json:"step,omitzero"`
 }
 
 // EpicCreated records the epic a task made (docs/anorak/agents.md, "Epics"), by IDs alone, as links are: written by the

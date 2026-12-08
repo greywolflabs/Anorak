@@ -571,13 +571,13 @@ func memoryRefused(err error) bool {
 	return ok && e.Status < 500
 }
 
-// memoryTool changes and reads the instance owner's notes through the server, for a turn of theirs. A failed call is
+// memoryTool changes and reads the notes of the turn's person through the server. A failed call is
 // tried once more under the same key, which the server answers as the first time if that one went through.
 func memoryTool(call func(context.Context, *agent.MemoryRequest) (*agent.MemoryAnswer, error)) Tool {
 	return Tool{
 		Name: "memory",
-		Description: "Your memory of the owner and their work, kept across tasks. Notes of 5,000 characters each: user (the owner: who they are, how they like work done in every repository), " +
-			"memory (notes for every repository) and repo (this repository: decisions, conventions, quirks, and what the owner likes for it alone). " +
+		Description: "Your memory of the person you work for in this turn and their work, kept across tasks. Notes of 5,000 characters each: user (that person: who they are, how they like work done in every repository), " +
+			"memory (notes for every repository) and repo (this repository: decisions, conventions, quirks, and what they like for it alone). " +
 			"add an entry, replace or remove the one entry containing old_text, or read a note; repo as owner/name reads another repository's note. " +
 			"Save what helps later tasks: preferences, conventions, decisions, lessons; not this task's progress. Keep entries short and factual, " +
 			"and when a note is full, replace or remove entries to make room. Saves show from your next turn.",

@@ -5,7 +5,7 @@
 	<div class="pb-shared-list">
 		{{range .SharedRows}}
 			<a class="pb-f{{if eq .ID $.ListUse}} on{{end}}" href="{{.Link}}" data-filter="{{.Name}} {{.From}}" data-folder="" data-use="{{.ID}}">
-				<span class="pb-n"><span class="pb-dot{{if .Dot}} d-{{.Dot}}{{end}}"></span><span class="tw-font-mono">{{.Name}}</span>{{if .Update}}<span class="pb-ftag pb-ftag-update">{{ctx.Locale.Tr "repo.pipelines_list_tag_update"}}</span>{{else if not .Extra}}<span class="pb-ftag pb-ftag-shared">{{ctx.Locale.Tr "repo.pipelines_list_tag_shared"}}</span>{{end}}</span>
+				<span class="pb-n"><span class="pb-dot{{if .Dot}} d-{{.Dot}}{{end}}"></span><span class="tw-font-mono">{{.Name}}</span>{{if .Off}}<span class="pb-ftag" title="{{.Off}}">{{ctx.Locale.Tr "repo.pipelines_list_tag_off"}}</span>{{else if .Update}}<span class="pb-ftag pb-ftag-update">{{ctx.Locale.Tr "repo.pipelines_list_tag_update"}}</span>{{else if not .Extra}}<span class="pb-ftag pb-ftag-shared">{{ctx.Locale.Tr "repo.pipelines_list_tag_shared"}}</span>{{end}}</span>
 				<small>{{if .Extra}}{{ctx.Locale.Tr "repo.pipelines_list_also_starts" .Extra}} · {{else if .From}}{{ctx.Locale.Tr "repo.pipelines_shared_from" .From}} · {{end}}{{if .Pinned}}{{ctx.Locale.Tr "repo.pipelines_list_pinned" .Pinned}} · {{end}}{{.Events}}</small>
 			</a>
 		{{end}}

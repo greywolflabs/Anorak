@@ -1,11 +1,11 @@
 name: Feature Request
-description: Suggest an idea for Gitea.
-labels: ["type/proposal"]
+description: Suggest an idea for Anorak.
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Search [existing issues](https://github.com/go-gitea/gitea/issues?q=is%3Aissue) first.
+        Search [existing issues](https://github.com/greywolflabs/Anorak/issues?q=is%3Aissue) first.
   - type: textarea
     id: problem
     attributes:

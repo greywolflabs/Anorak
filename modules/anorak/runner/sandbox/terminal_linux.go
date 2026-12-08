@@ -6,7 +6,6 @@
 package sandbox
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -151,8 +150,8 @@ func (l layout) terminalServer(ctx context.Context, c *AdminConfig, osUser strin
 		return errors.New("terminal-server needs the runner's process ID")
 	}
 	dir, sock := l.terminalDir(), l.terminalSocket()
-	if len(sock) >= len(unix.RawSockaddrUnix{}.Path) {
-		return fmt.Errorf("the terminal socket %s is too long a path", sock)
+	if limit := len(unix.RawSockaddrUnix{}.Path); len(sock) >= limit { // 108 bytes on Linux, 104 on macOS, with the NUL
+		return fmt.Errorf("the terminal socket %s is %d bytes, and this system takes under %d: give the account a shorter home or the sandbox a shorter root", sock, len(sock), limit)
 	}
 	if err := l.private(dir); err != nil {
 		return err
@@ -442,33 +441,3 @@ func (l layout) waitTerminalExec(execID string) (string, error) {
 
 // shellOf is replaced in tests, which pick the shell whose profile they write.
 var shellOf = loginShell
-
-// loginShell is the shell the person's OS user logs in with, as /etc/passwd has it, when /etc/shells lists it and it
-// isn't one that refuses logins, or else /bin/sh.
-func loginShell(osUser string) string {
-	shell := ""
-	if f, err := os.Open("/etc/passwd"); err == nil {
-		defer f.Close()
-		for s := bufio.NewScanner(f); s.Scan(); {
-			if fields := strings.Split(s.Text(), ":"); len(fields) == 7 && fields[0] == osUser {
-				shell = fields[6]
-				break
-			}
-		}
-	}
-	if shell == "" || strings.HasSuffix(shell, "/nologin") || strings.HasSuffix(shell, "/false") {
-		return "/bin/sh"
-	}
-	listed, err := os.ReadFile("/etc/shells")
-	if err != nil {
-		return "/bin/sh"
-	}
-	for line := range strings.SplitSeq(string(listed), "\n") {
-		if strings.TrimSpace(line) == shell {
-			if fi, err := os.Stat(shell); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
-				return shell
-			}
-		}
-	}
-	return "/bin/sh"
-}

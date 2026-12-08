@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -164,6 +164,7 @@ func TestAgentEpicCleanup(t *testing.T) {
 	step3 := issueByID(t, steps[2].IssueID)
 	require.NoError(t, issue_service.DeleteIssue(f.ctx, f.user, step3))
 	(&Notifier{}).DeleteIssue(f.ctx, f.user, step3)
+	require.NoError(t, syncEpicCards(f.ctx, epic.ID))
 	_, left := taskEpic(t, f, index)
 	assert.Len(t, left, 2)
 	assert.NotContains(t, issueByID(t, epic.IssueID).Content, fmt.Sprintf("#%d\n", step3.Index))

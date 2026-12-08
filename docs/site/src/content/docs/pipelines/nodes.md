@@ -308,8 +308,14 @@ While it waits, the trace shows the node amber, **waiting for approval**. The ap
 page in the code repository), and the node's page under **Pipelines** (under **Last run**), show the card: the
 message, who can approve, when it gives up, a comment box, and **Approve** and **Reject**. Each approver who can decide
 now also finds it on **Agents home**, under **Waiting for your approval**: the repository, the node, the message and the
-time left, linking to the card. An open Home shows a new or decided approval the next time it refreshes. There's no
-email yet, and someone who can't use agents lands on the dashboard instead of Home, so they open the run themselves.
+time left, linking to the card. An open Home shows a new or decided approval the next time it refreshes. Someone who
+can't use agents lands on the dashboard instead of Home, so the email below or the run itself is how they find it.
+
+When mail is set up on your Anorak, each approver who can decide also gets one email when the node starts waiting:
+the node, the message, when it gives up, and a link to the card. Approvers get it even if their Actions email is set to
+failed runs only, since someone has to act. To stop these mails, set **Settings › Notifications › Actions** to
+**Disabled**, which also stops the run emails. If Anorak restarts before everyone was mailed, it mails the rest when
+the node picks up again, so now and then someone may get the same mail twice.
 
 Who can approve is worked out when the node starts waiting: each person named, and each member of a named team then,
 who can write the code repository's code and Actions. Someone added to the team later can't approve this run.

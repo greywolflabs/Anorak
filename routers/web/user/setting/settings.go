@@ -25,9 +25,9 @@ func SettingsCtxData(ctx *context.Context) {
 		log.Error("CanConnectAgents: %v", err)
 	}
 	ctx.Data["EnableAgentConnections"] = connectAgents
-	memoryOwner, err := anorak_service.MemoryOwner(ctx, ctx.Doer)
+	memoryOwner, err := anorak_service.HasMemory(ctx, ctx.Doer)
 	if err != nil {
-		log.Error("MemoryOwner: %v", err)
+		log.Error("HasMemory: %v", err)
 	}
 	ctx.Data["ShowMemorySettings"] = memoryOwner
 	ctx.Data["ShowPersonalDrive"] = anorak_service.PersonalDriveOn(ctx.Doer)

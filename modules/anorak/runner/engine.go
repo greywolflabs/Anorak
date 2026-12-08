@@ -53,7 +53,7 @@ type Turn struct {
 	Tasks *agent.TaskSnapshot
 	// Tools are the runner's lookups the engine offers the model, on start and on resume.
 	Tools []Tool
-	// Memory is the instance owner's notes as the attempt started, for a new session's first message; nil without memory.
+	// Memory is the notes of the turn's person as the attempt started, for a new session's first message; nil without memory.
 	Memory *agent.MemorySnapshot
 	// PersonalMCP is the driver's connected services as the attempt started, whose tools are in Tools; nil without any.
 	PersonalMCP *agent.PersonalMCPListing

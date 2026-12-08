@@ -7,6 +7,9 @@ A task can be linked to the issues it works on, at most 10, from any repository 
 [start the task](/ai-workspace/#start-a-task), from [an issue's page](/ai-workspace/#from-an-issue), or on the task page. The task's pull request
 names them, and the agent reads them each turn.
 
+A task can also make its issues itself, and split a bigger job into an epic with an issue per step: see
+[Issues and epics](/ai-workspace/issues-and-epics/).
+
 ## The Linked issues card
 
 The **Linked issues** card heads the column beside the chat. Each row shows:

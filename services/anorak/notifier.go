@@ -13,6 +13,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	packages_model "gitea.dev/models/packages"
@@ -25,6 +26,8 @@ import (
 	anorak_runners "gitea.dev/services/anorak/runners"
 	issue_service "gitea.dev/services/issue"
 	notify_service "gitea.dev/services/notify"
+
+	"xorm.io/builder"
 )
 
 const logPrefix = "[anorak]"
@@ -47,6 +50,7 @@ func NewNotifier() notify_service.Notifier {
 func (n *Notifier) TransferRepository(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, _ string) {
 	stopPendingAgentTasks(ctx, repo)
 	unlinkTransferredIssues(ctx, repo.ID)
+	pushRepoPilots(ctx, repo)
 	if err := storeFollowsTransfer(ctx, doer, repo); err != nil {
 		log.Error("%s TransferRepository: the pipeline store of %s: %v", logPrefix, repo.FullName(), err)
 	}
@@ -220,6 +224,25 @@ func (n *Notifier) MergePullRequest(ctx context.Context, doer *user_model.User, 
 	dropMergedDraft(ctx, doer, pr)
 }
 
+// CreateCommitStatus brings an auto pilot pass for the repo's epics, which watch their step's pull request: a status
+// ending red stops one, a green one checks the merge.
+func (n *Notifier) CreateCommitStatus(ctx context.Context, repo *repo_model.Repository, _ *repository.PushCommit, _ *user_model.User, status *git_model.CommitStatus) {
+	if status.State.IsPending() {
+		return
+	}
+	pushRepoPilots(ctx, repo)
+}
+
+// pushRepoPilots brings a pass for every epic of the repo with auto pilot on.
+func pushRepoPilots(ctx context.Context, repo *repo_model.Repository) {
+	var ids []int64
+	if err := db.GetEngine(ctx).Table(new(anorak_model.AgentEpic)).Where(builder.Eq{"repo_id": repo.ID}.And(builder.Gt{"pilot_id": 0})).Cols("id").Find(&ids); err != nil {
+		log.Error("%s auto pilot epics of %s: %v", logPrefix, repo.FullName(), err)
+		return
+	}
+	pushEpicPilot(ids...)
+}
+
 // WorkflowJobStatusUpdate replaces a per-job fleet runner as soon as its job ends, and tells an agent node's task page
 // its result is saved
 func (n *Notifier) WorkflowJobStatusUpdate(ctx context.Context, _ *repo_model.Repository, _ *user_model.User, job *actions_model.ActionRunJob, task *actions_model.ActionTask) {
@@ -252,6 +275,9 @@ func (n *Notifier) NewIssue(ctx context.Context, issue *issues_model.Issue, _ []
 
 func (n *Notifier) IssueChangeStatus(ctx context.Context, doer *user_model.User, commitID string, issue *issues_model.Issue, _ *issues_model.Comment, isClosed bool) {
 	if !issue.IsPull {
+		if err := noteStepStatus(ctx, issue); err != nil { // a merge's Closes come here too, through CloseIssue
+			log.Error("%s IssueChangeStatus: step of issue %d: %v", logPrefix, issue.ID, err)
+		}
 		matchIssue(ctx, doer, issue, &issueActivity{name: util.Iif(isClosed, "closed", "reopened"), commitID: commitID})
 		return
 	}

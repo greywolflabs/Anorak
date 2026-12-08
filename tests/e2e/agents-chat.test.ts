@@ -57,6 +57,14 @@ test('a task started from the AI tab plans, builds and takes replies, live', asy
     await expect(chat.locator('.agent-plan')).toContainText('Remember the choice');
     const head = page.locator('.agent-task-head');
     await expect(head.getByText('Plan ready')).toBeVisible();
+    const taskUrl = page.url(); // a conversation search hit opens its task with a find bar for its words
+    await page.goto(`${taskUrl}?find=${encodeURIComponent('remember the choice')}`);
+    const find = page.getByRole('search', {name: 'Find in this task'});
+    await expect(find).toContainText(/match 1 of [1-9]/);
+    await expect(chat.locator('.agent-found')).toBeVisible();
+    await find.getByRole('button', {name: 'Next match'}).press('Escape');
+    await expect(find).toBeHidden();
+    await expect(page).toHaveURL(taskUrl);
     await expect(page.locator('.repo-header')).toHaveCount(0); // the task fills the page under the top bar
     await expect(head.locator('.agent-where')).toHaveText(`${host!.username}/${host!.repo}`); // the repo, linking to its Code
     const sidebar = page.locator('#agent-sidebar'); // the sidebar moved the task from Running to Needs you without a reload

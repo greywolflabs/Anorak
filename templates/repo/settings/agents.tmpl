@@ -13,20 +13,21 @@
 			{{if not .RepoAgentHost.Online}}
 			<div class="ui warning message">{{ctx.Locale.Tr "agents.repo_host_offline" .RepoAgentHost.Name}}</div>
 			{{end}}
-		{{else if not .RepoRetiringHost}}
+		{{else if not (or .RepoRetiringHost .RepoRunsPersonal)}}
 		<div class="ui message">{{ctx.Locale.Tr "agents.repo_not_set_up"}}</div>
 		{{end}}
 		<p>{{ctx.Locale.Tr "agents.repo_host_desc"}}</p>
-		{{if .UsableAgentHosts}}
+		{{if or .UsableAgentHosts .AgentsMulti}}
 		<form class="ui form form-fetch-action" method="post" action="{{.AgentHostsLink}}/host">
 			<div class="field">
 				<label id="agent-host-label">{{ctx.Locale.Tr "agents.repo_host"}}</label>
 				<div class="ui selection dropdown" aria-labelledby="agent-host-label">
-					<input type="hidden" name="host_id" value="{{if .RepoAgentHost}}{{.RepoAgentHost.ID}}{{else}}0{{end}}">
+					<input type="hidden" name="host_id" value="{{if .RepoRunsPersonal}}personal{{else if .RepoAgentHost}}{{.RepoAgentHost.ID}}{{else}}0{{end}}">
 					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 					<div class="default text">{{ctx.Locale.Tr "agents.repo_host_none"}}</div>
 					<div class="menu">
 						<div class="item" data-value="0">{{ctx.Locale.Tr "agents.repo_host_none"}}</div>
+						{{if .AgentsMulti}}<div class="item" data-value="personal">{{ctx.Locale.Tr "agents.repo_host_personal"}}</div>{{end}}
 						{{range .UsableAgentHosts}}
 						<div class="item" data-value="{{.ID}}">
 							<span class="flex-text-inline tw-gap-3">{{.Name}}
@@ -37,6 +38,7 @@
 						{{end}}
 					</div>
 				</div>
+				{{if .AgentsMulti}}<p class="help">{{ctx.Locale.Tr "agents.repo_host_personal_desc"}}</p>{{end}}
 			</div>
 			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
 		</form>

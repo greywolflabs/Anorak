@@ -8,6 +8,7 @@ import giteaFavicon from '../../public/assets/img/favicon.svg';
 import giteaRunning from '../../public/assets/img/svg/gitea-running.svg';
 import octiconAlert from '../../public/assets/img/svg/octicon-alert.svg';
 import octiconArchive from '../../public/assets/img/svg/octicon-archive.svg';
+import octiconArrowDown from '../../public/assets/img/svg/octicon-arrow-down.svg';
 import octiconArrowLeft from '../../public/assets/img/svg/octicon-arrow-left.svg';
 import octiconArrowSwitch from '../../public/assets/img/svg/octicon-arrow-switch.svg';
 import octiconArrowUp from '../../public/assets/img/svg/octicon-arrow-up.svg';
@@ -86,10 +87,12 @@ import octiconPlay from '../../public/assets/img/svg/octicon-play.svg';
 import octiconPlug from '../../public/assets/img/svg/octicon-plug.svg';
 import octiconPlus from '../../public/assets/img/svg/octicon-plus.svg';
 import octiconProject from '../../public/assets/img/svg/octicon-project.svg';
+import octiconProjectRoadmap from '../../public/assets/img/svg/octicon-project-roadmap.svg';
 import octiconQuote from '../../public/assets/img/svg/octicon-quote.svg';
 import octiconRepo from '../../public/assets/img/svg/octicon-repo.svg';
 import octiconRepoForked from '../../public/assets/img/svg/octicon-repo-forked.svg';
 import octiconRepoTemplate from '../../public/assets/img/svg/octicon-repo-template.svg';
+import octiconRocket from '../../public/assets/img/svg/octicon-rocket.svg';
 import octiconRows from '../../public/assets/img/svg/octicon-rows.svg';
 import octiconRss from '../../public/assets/img/svg/octicon-rss.svg';
 import octiconScreenFull from '../../public/assets/img/svg/octicon-screen-full.svg';
@@ -128,6 +131,7 @@ const svgs = {
   'gitea-running': giteaRunning,
   'octicon-alert': octiconAlert,
   'octicon-archive': octiconArchive,
+  'octicon-arrow-down': octiconArrowDown,
   'octicon-arrow-left': octiconArrowLeft,
   'octicon-arrow-switch': octiconArrowSwitch,
   'octicon-arrow-up': octiconArrowUp,
@@ -206,10 +210,12 @@ const svgs = {
   'octicon-plug': octiconPlug,
   'octicon-plus': octiconPlus,
   'octicon-project': octiconProject,
+  'octicon-project-roadmap': octiconProjectRoadmap,
   'octicon-quote': octiconQuote,
   'octicon-repo': octiconRepo,
   'octicon-repo-forked': octiconRepoForked,
   'octicon-repo-template': octiconRepoTemplate,
+  'octicon-rocket': octiconRocket,
   'octicon-rows': octiconRows,
   'octicon-rss': octiconRss,
   'octicon-screen-full': octiconScreenFull,

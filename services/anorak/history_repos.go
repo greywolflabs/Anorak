@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -107,7 +107,7 @@ func searchPastTasks(ctx context.Context, repos []*repo_model.Repository, keywor
 			result.About = true
 			continue
 		}
-		file.Hit, file.Repo = skip+i, byID[h.Scope.ID]
+		file.Hit, file.Repo, file.Score = skip+i, byID[h.Scope.ID], h.Score
 		if file.Snippets, file.More, err = historySnippets(ctx, file.History, h.Matches); err != nil {
 			return nil, err
 		}

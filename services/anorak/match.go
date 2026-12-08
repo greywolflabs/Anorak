@@ -54,6 +54,7 @@ type RunRequest struct {
 	NoStatus        bool                         // its event has no commit of its own: no commit status, a History row instead
 	Draft           bool                         // Try draft: also Debug and NoStatus, with no trigger and no History row
 	DraftBranch     string                       // the draft a Try draft runs
+	UpdateTry       bool                         // Try it first: also Debug and NoStatus, on a use's offered version
 }
 
 var executeRun func(ctx context.Context, req *RunRequest)
@@ -123,7 +124,9 @@ func matchTriggers(ctx context.Context, repo *repo_model.Repository, e *matchEve
 			continue
 		}
 		req := newRequest()
-		fillRequest(ctx, req, repo, t, e.typ, ciRepos)
+		if fillRequest(ctx, req, repo, t, e.typ, ciRepos) {
+			continue
+		}
 		requests = append(requests, req)
 	}
 	return requests, filtered, nil
@@ -178,11 +181,14 @@ func draftPull(ctx context.Context, pr *issues_model.PullRequest) bool {
 }
 
 // fillRequest sets what a run of t takes from it, and why it can't start when its CI repo or ref is gone.
-func fillRequest(ctx context.Context, req *RunRequest, repo *repo_model.Repository, t *anorak_model.Trigger, event string, ciRepos []*repo_model.Repository) {
+func fillRequest(ctx context.Context, req *RunRequest, repo *repo_model.Repository, t *anorak_model.Trigger, event string, ciRepos []*repo_model.Repository) (off bool) {
 	req.TriggerID, req.TriggerName, req.Repo, req.Event, req.Stages, req.Params = t.ID, t.Name, repo, event, t.Stages, t.Params
 	req.CancelOlder = t.CancelOlder
 	if i := slices.IndexFunc(ciRepos, func(r *repo_model.Repository) bool { return r.ID == t.CIRepoID }); i < 0 {
 		req.Err = errors.New("the pipeline repo is gone")
+		if reason := turnOffLostMemberUseOf(ctx, repo, t); reason != "" {
+			req.Err, off = &UseOffError{Reason: reason}, true
+		}
 	} else {
 		req.CIRepo = ciRepos[i]
 		if sha, err := ResolveCIRef(ctx, req.CIRepo, t.CIRefType, t.CIRef); err != nil {
@@ -191,6 +197,7 @@ func fillRequest(ctx context.Context, req *RunRequest, repo *repo_model.Reposito
 			req.CICommitSHA = sha
 		}
 	}
+	return off
 }
 
 // matchEventType reports whether ev is for e's event, activity type, labels, review state, command and finished run,

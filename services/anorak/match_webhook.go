@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -205,7 +205,9 @@ func StartWebhookRun(ctx context.Context, target *WebhookTarget, body []byte, ac
 		return nil, err
 	}
 	req := &RunRequest{Ref: ref, CommitSHA: commit.ID.String(), NoStatus: true}
-	fillRequest(ctx, req, repo, t, webhookEvent, ciRepos)
+	if fillRequest(ctx, req, repo, t, webhookEvent, ciRepos) {
+		return &WebhookResult{Reason: "turned off: " + req.Err.Error()}, nil
+	}
 	req.Params, req.CancelOlder = params, false // each call carries its own data, so none is an older run of another
 	req.Payload = repositoryDispatchPayloadFunc(ctx, repo, ref, b, b.inputs)
 	e := &matchEvent{typ: webhookEvent, ref: ref, sha: req.CommitSHA, noStatus: true, cause: webhookCause(ctx, actionsToken)}

@@ -198,7 +198,7 @@ func ListAgentHosts(ctx *context.APIContext, scope anorak_model.HostScope) {
 // DeleteAgentHost removes one host of a level, which retires it: it saves or removes what it holds, then goes. It answers
 // the host with its retirement.
 func DeleteAgentHost(ctx *context.APIContext, scope anorak_model.HostScope) {
-	host, err := anorak_service.GetScopedAgentRunner(ctx, scope, ctx.PathParamInt64("host_id"))
+	host, err := anorak_service.GetRemovableAgentRunner(ctx, scope, ctx.PathParamInt64("host_id"))
 	if err == nil {
 		_, err = anorak_service.RetireAgentHost(ctx, host)
 	}

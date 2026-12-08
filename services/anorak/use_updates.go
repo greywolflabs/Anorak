@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -128,16 +128,38 @@ func offerUseUpdates(ctx context.Context, ciRepo *repo_model.Repository) {
 
 // refreshUseOffer brings one use's offer in line with what it is now, after it was saved.
 func refreshUseOffer(ctx context.Context, t *anorak_model.Trigger) {
-	err := anorak_model.DeletePipelineUpdate(ctx, t.ID)
-	if err == nil && asksUpdates(t) {
+	var err error
+	if asksUpdates(t) {
 		var ciRepo *repo_model.Repository
 		if ciRepo, err = repo_model.GetRepositoryByID(ctx, t.CIRepoID); err == nil {
 			err = offerUpdates(ctx, ciRepo, []*anorak_model.Trigger{t})
 		}
+	} else {
+		err = setOffer(ctx, t, "")
 	}
 	if err != nil && !repo_model.IsErrRepoNotExist(err) {
 		log.Error("%s refresh the update offer of trigger %d: %v", logPrefix, t.ID, err)
 	}
+}
+
+// setOffer offers toCommit to a use, or withdraws its offer for "", telling its admins when that changes anything.
+func setOffer(ctx context.Context, t *anorak_model.Trigger, toCommit string) error {
+	old, err := anorak_model.GetPipelineUpdate(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case old == nil && toCommit == "", old != nil && old.ToCommit == toCommit:
+		return nil
+	case toCommit == "":
+		err = anorak_model.DeletePipelineUpdate(ctx, t.ID)
+	default:
+		err = anorak_model.SetPipelineUpdate(ctx, &anorak_model.PipelineUpdate{TriggerID: t.ID, RepoID: t.RepoID, CIRepoID: t.CIRepoID, ToCommit: toCommit})
+	}
+	if err == nil {
+		publishUpdateOffer(ctx, t)
+	}
+	return err
 }
 
 // offerUpdates offers production to each of a pipeline repo's Ask me uses while newer versions change its pipeline,
@@ -164,12 +186,12 @@ func offerUpdates(ctx context.Context, ciRepo *repo_model.Repository, uses []*an
 	var errs []error
 	for _, t := range uses {
 		u, err := pendingUseUpdate(ctx, ciRepo, gitRepo, commits, t, reaches)
-		switch {
-		case err != nil:
-		case !u.Pending():
-			err = anorak_model.DeletePipelineUpdate(ctx, t.ID)
-		default:
-			err = anorak_model.SetPipelineUpdate(ctx, &anorak_model.PipelineUpdate{TriggerID: t.ID, RepoID: t.RepoID, CIRepoID: t.CIRepoID, ToCommit: u.To.Commit})
+		if err == nil {
+			to := ""
+			if u.Pending() {
+				to = u.To.Commit
+			}
+			err = setOffer(ctx, t, to)
 		}
 		errs = append(errs, err)
 	}

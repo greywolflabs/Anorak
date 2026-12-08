@@ -69,12 +69,13 @@ func messageAttachments(ctx context.Context, repo *repo_model.Repository, doer *
 	return refs, nil
 }
 
-// createAttachments are a create's attachments, as a message's, when the repo's host gives them to the first turn.
+// createAttachments are a create's attachments, as a message's, when the host of the doer's tasks in the repo gives them
+// to the first turn.
 func createAttachments(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, uuids []string) ([]agent.AttachmentRef, error) {
 	if len(uuids) == 0 {
 		return nil, nil
 	}
-	host, err := RepoAgentHost(ctx, repo)
+	host, err := hostFor(ctx, repo, doer.ID)
 	if err != nil {
 		return nil, err
 	}

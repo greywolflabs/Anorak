@@ -2,9 +2,9 @@
 # Installs Anorak on a Debian or Ubuntu machine, or upgrades it in place (docs/anorak/install.md). Everything Anorak
 # runs, the server, the built-in agent host and the agents, runs as the account that installs it: no system accounts.
 #
-#   sudo bash install.sh --token-file ~/github-token  # a release's install.sh, which installs that release
-#   sudo bash install.sh --version v1.2.3 --token-file ~/github-token
-#   curl ... | sudo bash -s -- --version v1.2.3 --token-file ~/github-token
+#   wget -qO- https://anorak.sh/install | sudo bash  # the latest release's install.sh, which installs that release
+#   sudo bash install.sh                             # a release's install.sh, downloaded
+#   sudo bash install.sh --version v1.2.3 --token-file ~/github-token  # from a private repo
 #   sudo bash install.sh --local-binary anorak-1.2.3-linux-amd64 --release-json release.json --checksums SHA256SUMS
 #   sudo bash install.sh --restore-last
 if [ -z "${BASH_VERSION:-}" ]; then
@@ -916,7 +916,11 @@ rotate() {
 
 recovery_hint() {
   echo "anorak install: Anorak is stopped. Put back the state from before this upgrade with:" >&2
-  echo "  sudo bash $0 --restore $1" >&2
+  if [[ -f "$0" ]]; then
+    echo "  sudo bash $0 --restore $1" >&2
+  else # piped, so there's no script to run again
+    echo "  wget -qO- https://anorak.sh/install | sudo bash -s -- --restore $1" >&2
+  fi
 }
 
 fresh_install() {
@@ -1043,28 +1047,34 @@ restore_backup() {
   say "restored Anorak $was from $file; what was there is in $failed"
 }
 
-preflight
-install -d -m 0755 "$(dirname "$lock")"
-exec 9>>"$lock"
-flock -w 1800 9 || fail "another install or the nightly dump holds $lock"
-if [[ -n "$restore" ]]; then
-  restore_backup
-  exit 0
-fi
-if legacy; then
-  [[ "$reset_legacy" == true ]] || fail "this install is from before, its server running as the git account: run the script again with --reset-legacy, which moves it aside to $backups and installs afresh as your account"
-fi
-resolve_user
-chown "$user:$gid" "$lock"
-stage
-verify
-first=false
-if legacy || [[ ! -f "$state" || "$(state_get phase)" == installing ]]; then first=true; fi
-if [[ "$first" == true ]]; then fresh_inputs; fi
-containers_inputs "$first"
-if [[ "$containers" == yes ]]; then setup_containers; fi
-# a first install saves them with its first state, as a state without an account reads as an install from before
-if [[ "$first" == false ]]; then state_set "mode=$mode" "containers=$containers" "engine=$engine" "engine_socket=$engine_socket"; fi
-if legacy; then reset_legacy_install; fi
-if [[ "$first" == true ]]; then fresh_install; else upgrade; fi
-write_containers_conf
+# main runs only once the whole script is read, so a piped script can't lose its rest to a command reading
+# stdin, and a cut-off download runs nothing
+main() {
+  preflight
+  install -d -m 0755 "$(dirname "$lock")"
+  exec 9>>"$lock"
+  flock -w 1800 9 || fail "another install or the nightly dump holds $lock"
+  if [[ -n "$restore" ]]; then
+    restore_backup
+    exit 0
+  fi
+  if legacy; then
+    [[ "$reset_legacy" == true ]] || fail "this install is from before, its server running as the git account: run the script again with --reset-legacy, which moves it aside to $backups and installs afresh as your account"
+  fi
+  resolve_user
+  chown "$user:$gid" "$lock"
+  stage
+  verify
+  first=false
+  if legacy || [[ ! -f "$state" || "$(state_get phase)" == installing ]]; then first=true; fi
+  if [[ "$first" == true ]]; then fresh_inputs; fi
+  containers_inputs "$first"
+  if [[ "$containers" == yes ]]; then setup_containers; fi
+  # a first install saves them with its first state, as a state without an account reads as an install from before
+  if [[ "$first" == false ]]; then state_set "mode=$mode" "containers=$containers" "engine=$engine" "engine_socket=$engine_socket"; fi
+  if legacy; then reset_legacy_install; fi
+  if [[ "$first" == true ]]; then fresh_install; else upgrade; fi
+  write_containers_conf
+}
+
+main

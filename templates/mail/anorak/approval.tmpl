@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" .Subject}}
+</head>
+<body>
+	<p>{{.locale.Tr "mail.anorak.approval.text" (DotEscape .Node) (DotEscape .Workflow) (DotEscape .Repo)}}</p>
+	{{if .Message}}<p style="white-space: pre-wrap; border-left: 3px solid #d0d7de; padding-left: 8px;">{{.Message}}</p>{{end}}
+	<p>{{if .ThenSkip}}{{.locale.Tr "mail.anorak.approval.deadline_skip" .Deadline}}{{else}}{{.locale.Tr "mail.anorak.approval.deadline_fail" .Deadline}}{{end}}</p>
+	<p><a href="{{.Link}}"><strong>{{.locale.Tr "mail.anorak.approval.open"}}</strong></a></p>
+	<p style="word-break: break-all;">{{.locale.Tr "mail.link_not_working_do_paste"}} {{.Link}}</p>
+
+	{{template "mail/base/footer"}}
+</body>
+</html>

@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package repo
@@ -176,7 +176,7 @@ func ListPipelineLinks(ctx *context.APIContext) {
 func LinkPipelineRepo(ctx *context.APIContext) {
 	// swagger:operation PUT /repos/{owner}/{repo}/pipelines/links/{ci_owner}/{ci_repo} repository repoLinkPipelineRepo
 	// ---
-	// summary: Link the repository to a pipeline repository of the same owner, as Settings → Pipelines does
+	// summary: Link the repository to a pipeline repository it may use, as Settings → Pipelines does
 	// produces:
 	// - application/json
 	// parameters:

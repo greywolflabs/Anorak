@@ -31,6 +31,41 @@
 			</form>
 		</div>
 		{{template "shared/anorak/agent_hosts" .}}
+		{{if .PersonAgentHosts}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.hosts.person"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "agents.hosts.person_desc"}}</p>
+		</div>
+		<div class="ui attached table segment">
+			<table class="ui very basic table unstackable">
+				<thead>
+					<tr>
+						<th>{{ctx.Locale.Tr "agents.hosts.name"}}</th>
+						<th>{{ctx.Locale.Tr "agents.hosts.owner"}}</th>
+						<th>{{ctx.Locale.Tr "agents.hosts.status"}}</th>
+						<th>{{ctx.Locale.Tr "agents.hosts.last_online"}}</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					{{range .PersonAgentHosts}}
+					<tr>
+						<td><a href="{{.Link}}">{{.Name}}</a></td>
+						<td>{{with index $.PersonHostOwners .OwnerID}}<a href="{{.HomeLink}}">{{.Name}}</a>{{else}}{{ctx.Locale.Tr "agents.hosts.owner_gone"}}{{end}}</td>
+						<td>{{template "shared/anorak/agent_host_status" .}}</td>
+						<td>{{if .LastOnlineUnix}}{{DateUtils.TimeSince .LastOnlineUnix}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</td>
+						<td class="tw-text-right">
+							{{if and $.AgentsEnabled (not .Retirement)}}
+							<button type="button" class="ui tiny red basic button link-action" data-url="{{$.AgentHostsLink}}/hosts/{{.ID}}/delete"
+								data-modal-confirm="{{ctx.Locale.Tr "agents.hosts.remove_confirm" .Name}}">{{ctx.Locale.Tr "remove"}}</button>
+							{{end}}
+						</td>
+					</tr>
+					{{end}}
+				</tbody>
+			</table>
+		</div>
+		{{end}}
 		{{if .OrphanedAgentHosts}}
 		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.hosts.orphaned"}}</h4>
 		<div class="ui attached segment">

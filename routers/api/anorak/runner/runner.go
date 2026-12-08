@@ -1196,7 +1196,7 @@ func leaseAttachment(w http.ResponseWriter, req *http.Request) {
 	_, _ = io.Copy(w, f)
 }
 
-// memorySnapshot is the instance owner's notes as an attempt of theirs starts, see agent.MemorySnapshot.
+// memorySnapshot is the notes of the turn's person as the attempt starts, see agent.MemorySnapshot.
 func memorySnapshot(w http.ResponseWriter, req *http.Request) {
 	gen, ok := queryInt(req.URL.Query(), "gen", true)
 	if !ok {

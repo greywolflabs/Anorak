@@ -1,13 +1,10 @@
 # Prepare build environment
 
-Complete the steps in [build-setup.md](build-setup.md) to prepare your environment for building Gitea from source.
+Complete the steps in [build-setup.md](build-setup.md) to prepare your environment for building Anorak from source.
 
 ## Choose a branch
 
-By default, the cloned repository is on main branch (the current development branch for next major release, aka: main nightly).
-
-You can switch to a versioned branch (the branch for the next minor stable release, aka: stable nightly )
-or a versioned tag (matches the official releases with version numbers)
+In the public repository, `main` holds the latest release, and each release has its `vX.Y.Z` tag.
 
 To test a Pull Request, you can fetch its code by its Pull Request number (take `PR #123456` as example):
 
@@ -17,7 +14,7 @@ git fetch origin pull/123456/head:pr-123456
 
 # Build
 
-Various [make tasks](https://github.com/go-gitea/gitea/blob/main/Makefile)
+Various [make tasks](../Makefile)
 are provided to keep the build process as simple as possible.
 
 Depending on requirements, the following build tags can be included.

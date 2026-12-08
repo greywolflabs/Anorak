@@ -120,6 +120,11 @@ the job's `runs-on`. When the install set up containers with rootless Podman, a 
 runners** under **Site Administration → Actions → Runners** (see [Add runners](/runner-templates/#add-runners)).
 Otherwise, set up a runner as Gitea's [runner docs](https://docs.gitea.com/28/usage/actions/runner/) describe.
 
+A run belongs to the code repository it runs for, also when its pipeline comes from another owner's pipeline
+repository, such as an organization's [shared with members' own repositories](/pipelines/repositories/#share-with-members-own-repositories):
+it runs on the runners of that code repository, its owner and the instance, never the pipeline repository owner's,
+and gets the code repository's and its owner's Actions secrets and variables, never the organization's.
+
 When the instance has a [runner fleet](/runner-templates/), a job's card on the **Pipelines** tab names the
 template whose runners take its labels in the applied fleet, in its corner: hover it for the label, and whether the
 template takes only the jobs of the repositories it lists. The node page shows it under **Runs on**, linking to the

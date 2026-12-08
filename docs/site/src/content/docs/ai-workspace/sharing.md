@@ -1,6 +1,6 @@
 ---
 title: Sharing and memory
-description: Who else can read and drive a task, the owner's memory notes, the REST API, and agents working on pipelines and runner templates.
+description: Who else can read and drive a task, your memory notes, the REST API, and agents working on pipelines and runner templates.
 ---
 
 Who else sees and works on a task, what the owner's agents remember across tasks, and what agents do beyond the
@@ -29,7 +29,7 @@ from then on. The answers the old driver gave to tool requests don't carry over.
 
 ## Memory
 
-The owner's agents keep short notes across tasks: **About you (USER.md)**, how you like work done; **Notes
+Your agents keep short notes across tasks: **About you (USER.md)**, how you like work done; **Notes
 (MEMORY.md)**, your setup, conventions and lessons for every repository; and one note per repository. Each turn gets
 the notes as they were when it started, and agents change them with their memory tool. What holds for one repository
 only, such as how you like its commit messages, goes in that repository's note, even when you say it as your own liking;
@@ -53,8 +53,10 @@ yours that made at least five tool calls besides memory ones but saved nothing t
 same agent host and sign-in saves what's worth keeping, when the host runs such reviews. It never holds up the task. You pick its model for Claude Code (Claude Sonnet 5.5
 at medium effort by default) and for Codex (`gpt-6-luna` at low).
 
-Memory is the owner's alone: nobody else, and no other person's agents, read or change it. Where a task shows a memory
-change, other people see only which note changed.
+Everyone the instance lets use agents has memory of their own, wherever their agents run. Your memory is yours alone:
+nobody else, the instance's owner included, and no other person's agents read or change it. A task's turn uses the
+memory of the person whose agent account runs it, so after someone takes over a task, their turns use their memory.
+Where a task shows a memory change, other people see only which note changed.
 
 Your own scripts can read and edit the notes, undo or restore a change and set the background review through the REST
 API: `/api/v1/user/agents/memory` for USER.md and MEMORY.md, `/api/v1/repos/<owner>/<repo>/agents/memory` for a

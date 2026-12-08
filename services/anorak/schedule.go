@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -173,7 +173,9 @@ func startScheduledRun(ctx context.Context, t *anorak_model.Trigger, slot time.T
 		return err
 	}
 	req := &RunRequest{Ref: ref, CommitSHA: commit.ID.String(), Payload: schedulePayloadFunc(ctx, repo, ref, commit, scheduleEntry(t.Events, slot))}
-	fillRequest(ctx, req, repo, t, "schedule", ciRepos)
+	if fillRequest(ctx, req, repo, t, "schedule", ciRepos) {
+		return nil
+	}
 	return startScheduled(ctx, req)
 }
 

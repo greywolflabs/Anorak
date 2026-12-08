@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -61,6 +61,11 @@ type SidebarRow struct {
 	Branch   string
 }
 
+// SidebarUpdate is a shared pipeline update in Needs you: an Ask me offer the doer is asked about.
+type SidebarUpdate struct {
+	Title, Where, Link string
+}
+
 // SidebarLink is one of a repo's parts its sidebar row opens.
 type SidebarLink struct {
 	Key    string // the page it opens, as Sidebar.At names it
@@ -88,8 +93,9 @@ type Sidebar struct {
 	Only                            *repo_model.Repository // the repo the list is narrowed to
 	At                              string                 // the repo page the sidebar sits on: memory, saved or shell
 	Pinned, NeedsYou, Review        []SidebarRow
-	NeedsYouCount                   int          // NeedsYou with the pins that wait for the doer, as Home counts them
-	Running, Recent                 []SidebarRow // Recent only narrowed
+	Updates                         []SidebarUpdate // above NeedsYou's tasks
+	NeedsYouCount                   int             // NeedsYou with the pins that wait for the doer and the updates, as Home counts them
+	Running, Recent                 []SidebarRow    // Recent only narrowed
 	MoreRecent                      bool
 	Links                           []SidebarLink  // the narrowed repo's parts, at the top
 	Repos                           []*SidebarRepo // every repo's, under the tasks
@@ -376,6 +382,20 @@ func LoadSidebar(ctx *context.Context, sel int64, narrowed bool, at string) (*Si
 	b := sidebarBuilder{locale: ctx.Locale, now: now, doerID: ctx.Doer.ID, page: pageID, sel: sel, repos: repos, where: !narrowed}
 	s.Pinned = b.rows(pinned)
 	s.NeedsYou = b.rows(waiting)
+	updates, err := anorak_service.HomeUpdates(ctx, ctx.Doer, only)
+	if err != nil {
+		return nil, err
+	}
+	updateCounts := map[int64]int{}
+	for _, u := range updates {
+		row := SidebarUpdate{Title: u.Trigger.Name, Link: u.Link}
+		if !narrowed {
+			row.Where = u.Repo.FullName() + " · " + ctx.Locale.TrString("agents.home.update_out", u.To.Number)
+		}
+		s.Updates = append(s.Updates, row)
+		updateCounts[u.Repo.ID]++
+	}
+	s.NeedsYouCount += len(updates)
 	for id, n := range needCounts {
 		if repos.byID[id] != nil && repos.runs[id] { // the rows' own rule: the doer's tasks where they may run agents
 			s.NeedsYouCount += n
@@ -431,6 +451,9 @@ func LoadSidebar(ctx *context.Context, sel int64, narrowed bool, at string) (*Si
 		counts, err := anorak_model.CountAgentTasksNeedingDriverByRepo(ctx, ctx.Doer.ID, ids) // the AI tab's, uncapped and with pins
 		if err != nil {
 			return nil, err
+		}
+		for id, n := range updateCounts {
+			counts[id] += n
 		}
 		s.Repos, cut = sidebarRepoList(listed, page, ctx.Repo.Permission, counts, slices.Concat(waiting, review, running))
 		s.MoreRepos = s.MoreRepos || cut
@@ -587,7 +610,7 @@ func sidebarLinks(ctx *context.Context, repo *repo_model.Repository, perm access
 		add("drive", "repo.docs", "octicon-file-directory", "/drive")
 	}
 	if anorak_service.CanReadAgents(ctx, perm) {
-		owner, err := anorak_service.MemoryOwner(ctx, ctx.Doer)
+		owner, err := anorak_service.HasMemory(ctx, ctx.Doer)
 		if err != nil {
 			return nil, err
 		}

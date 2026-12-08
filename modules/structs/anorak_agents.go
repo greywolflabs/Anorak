@@ -376,7 +376,36 @@ type AgentEpic struct {
 	// why the board isn't the owner's: repo (in the repository), none (projects off) or deleted
 	ProjectNote string `json:"project_note,omitempty"`
 	// the epic's checklist couldn't be written last time
-	ChecklistStale bool `json:"checklist_stale"`
+	ChecklistStale bool               `json:"checklist_stale"`
+	Autopilot      AgentEpicAutopilot `json:"autopilot"`
+}
+
+// AgentEpicAutopilot is an epic's auto pilot: whether it is on, as whom, and why it last stopped
+type AgentEpicAutopilot struct {
+	On bool `json:"on"`
+	// the pilot's login while it is on
+	Pilot string `json:"pilot,omitempty"`
+	// swagger:strfmt date-time
+	Since *time.Time `json:"since,omitempty"`
+	// the task it follows, 0 when none or when you can't read the repository's tasks
+	TaskIndex int64 `json:"task_index,omitempty"`
+	// the last stop, null when it never stopped
+	Stopped *AgentEpicPilotStop `json:"stopped"`
+}
+
+// AgentEpicPilotStop is why auto pilot last stopped
+type AgentEpicPilotStop struct {
+	// checks_failed, merge_blocked, step_failed, needs_you, plan_ready, question, access_lost, task_deleted, transferred, done or off
+	Reason string `json:"reason"`
+	// the step it stopped at, 0 when none was left
+	Step int `json:"step"`
+	// swagger:strfmt date-time
+	At time.Time `json:"at"`
+}
+
+// AgentEpicAutopilotOption switches an epic's auto pilot
+type AgentEpicAutopilotOption struct {
+	On bool `json:"on"`
 }
 
 // AgentEpicStep is one step of an epic
@@ -486,7 +515,7 @@ type AgentError struct {
 	ConnectURL string `json:"connect_url,omitempty"`
 }
 
-// AgentRunner is a registered agent host. Level is instance, org or repo.
+// AgentRunner is an agent host. Level is instance, org or repo, or person for a person's own host on the server.
 type AgentRunner struct {
 	ID          int64                `json:"id"`
 	Name        string               `json:"name"`
@@ -575,16 +604,34 @@ type AgentRunnerRegistrationToken struct {
 
 // AgentRepoHost is the agent host a repository's agents run on, and the hosts it may pick from
 type AgentRepoHost struct {
-	// null when the repository has none, or can no longer use the one it picked
-	Host   *AgentRunner   `json:"host"`
+	// null when the repository has none, can no longer use the one it picked, or runs its agents in each person's own
+	// container
+	Host *AgentRunner `json:"host"`
+	// personal when each person's tasks run in their own agent host on the server, which only a multi-user install has
+	RunsIn AgentRunsIn    `json:"runs_in"`
 	Usable []*AgentRunner `json:"usable"`
 }
 
-// SetAgentRepoHostOption picks a repository's agent host
+// SetAgentRepoHostOption picks a repository's agent host, or has its agents run in each person's own container
 type SetAgentRepoHostOption struct {
-	// one of the hosts the repository may use, or 0 for none
+	// one of the hosts the repository may use, or 0 for none; ignored when runs_in is personal
 	HostID int64 `json:"host_id"`
+	// personal runs the repository's agents in each person's own container, on a multi-user install only; host, or
+	// leaving it out, picks host_id
+	RunsIn AgentRunsIn `json:"runs_in"`
 }
+
+// AgentRunsIn is where a repository's agents run.
+//   - "host": on the repository's agent host
+//   - "personal": each person's tasks in their own agent host on the server
+//
+// swagger:enum AgentRunsIn
+type AgentRunsIn string
+
+const (
+	AgentRunsInHost     AgentRunsIn = "host"
+	AgentRunsInPersonal AgentRunsIn = "personal"
+)
 
 // AgentSavedWork is agent work saved on the server, read-only, when its person lost access to a host or the host
 // retired

@@ -180,6 +180,10 @@ func TestValidateReport(t *testing.T) {
 	require.NoError(t, ValidateHostUsers(users, ReportFormat3))
 	require.Error(t, ValidateHostUsers(users, ReportFormat2), "format 2 names no UIDs")
 	require.Error(t, ValidateHostUsers([]HostUser{{ID: 2, OSUser: "anorak-u2", UID: -2}}, ReportFormat3))
+	assert.True(t, ValidOSUser("first.last"), "macOS and directory accounts")
+	for _, name := range []string{".hidden", "..", "a/b", "First", strings.Repeat("a", 33)} {
+		assert.False(t, ValidOSUser(name), name)
+	}
 }
 
 // TestValidateInventory takes a host's workspaces, mirrors and quarantined folders with where each stands, each named

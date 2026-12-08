@@ -44,10 +44,10 @@ to Gitea.
 Each release carries an `install.sh`, which installs that release and upgrades to it in place on Debian 13 or Ubuntu
 24.04 or 26.04, `amd64` or `arm64`, with systemd. It downloads the release's binary, checks it against the release's
 checksums, and runs the server, the built-in agent host and the agents as the installing account, without making any
-system account:
+system account. The latest release's is at https://anorak.sh/install:
 
 ```bash
-sudo bash install.sh --token-file ~/github-token
+wget -qO- https://anorak.sh/install | sudo bash
 ```
 
 See [docs/anorak/install.md](docs/anorak/install.md) for the options, upgrades, backups and restores, and
@@ -65,8 +65,10 @@ source. `make help` lists the targets.
 
 ## Contributing
 
-Issues and pull requests go to this repository, against `develop`. [AGENTS.md](AGENTS.md) holds the project's rules,
-including Conventional Commits, and [CONTRIBUTING.md](CONTRIBUTING.md) explains how to contribute.
+Issues and pull requests go to [greywolflabs/Anorak](https://github.com/greywolflabs/Anorak). Each release is
+published there from a private development repository, so a maintainer carries an accepted pull request over by hand,
+once its authors have accepted the [Contributor License Agreement](CLA.md). [CONTRIBUTING.md](CONTRIBUTING.md)
+explains how to contribute, and [AGENTS.md](AGENTS.md) holds the project's rules, including Conventional Commits.
 
 Anorak code lives in `services/anorak`, `models/anorak` and `modules/anorak`. Changes to files that come from Gitea
 are kept to wiring and listed in [UPSTREAM.md](UPSTREAM.md), so newer Gitea releases keep merging cleanly.
@@ -84,4 +86,5 @@ authors and contributors, and to the Gogs authors before them, for the foundatio
 
 ## License
 
-Anorak is licensed under the MIT License. See [LICENSE](LICENSE) for the full text.
+Anorak is licensed under the MIT License. See [LICENSE](LICENSE) for the full text. Anorak's own code is copyright
+GreyWolf Labs; the parts that come from Gitea and Gogs keep their authors' copyright.

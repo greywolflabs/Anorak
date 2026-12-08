@@ -680,8 +680,8 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 	if anorak_model.AgentsOn(ctx) && ctx.Repo.Permission.CanRead(unit_model.TypeCode) && repo.UnitEnabled(ctx, unit_model.TypeAgents) {
 		ctx.Data["ShowAgentsTab"] = true
 		if doerID != 0 {
-			if ctx.Data["AgentTasksWaiting"], err = anorak_model.CountAgentTasksNeedingDriver(ctx, repo.ID, doerID); err != nil {
-				ctx.ServerError("CountAgentTasksNeedingDriver", err)
+			if ctx.Data["AgentTasksWaiting"], err = anorak_model.CountNeedsYou(ctx, repo.ID, ctx.Doer); err != nil {
+				ctx.ServerError("CountNeedsYou", err)
 				return
 			}
 		}

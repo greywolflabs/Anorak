@@ -26,18 +26,19 @@ it warns when the check itself fails, and when `bwrap` is missing from that `PAT
 Each release carries its own `install.sh`, which installs that release and refuses another `--version`, as the steps
 change from one release to the next. The repo's `tools/install.sh` takes any `--version`, but a first install stops
 before anything is installed when the release's binary can't check the owner account (`check-new-user`, which v0.1.0
-lacks). While the repo is private, everything downloads with a GitHub token that can read it: get the release's
-`install.sh` and `SHA256SUMS` with `gh` (signed in, or with `GH_TOKEN` set), check the script, and run it with the
-token kept in a file:
+lacks). Production (https://github.com/greywolflabs/Anorak) is public, and promote puts its latest release's
+`install.sh` on the homepage as https://anorak.sh/install (docs/anorak/releases.md), so the usual install is
 
 ```bash
-gh release download v0.2.0-beta.1 --repo greywolflabs/Anorak --pattern install.sh --pattern SHA256SUMS
-grep '  install.sh$' SHA256SUMS | sha256sum -c -
-sudo bash install.sh --token-file ~/github-token
+wget -qO- https://anorak.sh/install | sudo bash
 ```
 
-The checksum comes from the same release as the script, so it catches a broken download, not a compromised one.
-`curl … | sudo bash -s -- --token-file …` works too, once the script is reachable; it never runs under plain `sh`.
+or a release's `install.sh` and `SHA256SUMS` downloaded, the script checked with
+`grep '  install.sh$' SHA256SUMS | sha256sum -c -` and run with `sudo bash install.sh`. That checksum comes from the
+same release as the script, so it catches a broken download, not a compromised one. The script's steps all run from
+one function called on its last line, so a piped script is read whole before anything runs, and a cut-off download
+runs nothing; it never runs under plain `sh`. A private repository's releases, such as this repository's, download
+with `--token-file FILE`, a file holding a token that can read it.
 The script downloads the release's binary for this machine, its `release.json` and `SHA256SUMS`, and accepts the
 binary only when `SHA256SUMS` lists it and `release.json` exactly once each with matching digests and `release.json`
 describes it for that version (docs/anorak/releases.md). `--local-binary FILE --release-json FILE --checksums FILE`
@@ -201,6 +202,57 @@ upgrade backups, taken while Anorak is stopped, are. Both hold secrets, so only 
 Running as the account means the server, like its agents, can read and change everything the account can, and the
 account everything of Anorak's: it is the person's own system, trusted as their own programs are.
 
+## Where Anorak keeps things on Linux and macOS
+
+Anorak keeps the same paths on every system it installs on
+, so the docs, support and agents learn one layout. Linux is
+what ships today; the macOS column is what the macOS steps of issue 592
+build, single-user only. On macOS, `/etc` and `/var` are links into `/private` on the writable data volume, outside
+the paths System Integrity Protection guards, and `/usr/local` is left to other software; `/run` can't be made there,
+so only the install's lock moves, to `/var/run/anorak`, the same folder as `/run/anorak` on Linux.
+
+| What | Linux | macOS | Owner |
+| --- | --- | --- | --- |
+| the binary | `/usr/local/bin/anorak`, a link to `/usr/local/lib/anorak/anorak-<version>-<digest>` | the same | root, 0755 |
+| settings | `/etc/anorak`: `app.ini`, `install.state`, `agent-runner-sandbox.json`, `containers.json` | `/etc/anorak` without `containers.json` (runner containers are off) | root, 0755; `app.ini` the account's, 0600; `install.state` root's, 0600; the sandbox's config root's, 0644 |
+| data | `/var/lib/anorak`: `data`, `repos`, `log`, `home`, `agent-host` | the same | the account, 0700 |
+| the agents' folders | `~/.anorak` | `~/.anorak`, in `/Users/<account>` | the account, 0700 |
+| the terminal socket | `~/.anorak/run/terminal/tmux.sock` | the same | the account, in a 0700 folder |
+| backups | `/var/backups/anorak`: `upgrades`, `failed`, `nightly` | the same | root, 0711; `upgrades` and `failed` root's, `nightly` the account's, 0700 |
+| the install's lock | `/run/anorak/install.lock` | `/var/run/anorak/install.lock` | root |
+| services | systemd units in `/etc/systemd/system` | launchd jobs in `/Library/LaunchDaemons` | root |
+
+Root's files are group `root` on Linux and `wheel` on macOS, which has no `root` group; the sandbox checks only that
+root owns its config. An account's own group is `staff` on macOS, shared by every account there, so the 0700 folders
+keep Anorak's files private, as on Linux. macOS keeps a launchd job out of `~/Desktop`, `~/Documents` and
+`~/Downloads` unless it is given Full Disk Access, which Anorak doesn't need. Go signs its darwin/arm64 binaries
+ad hoc when it links them, and installing must leave that signature as it is.
+
+**Sockets.** A Unix socket's path takes at most 107 bytes on Linux and 103 on macOS. The only one Anorak makes is a
+person's tmux socket, `run/terminal/tmux.sock` in their sandbox, which for the account is `~/.anorak`: 31 bytes after
+the home, so a home of up to 72 bytes fits on macOS, and every `/Users/<account>` does, as account names have at most
+32 characters. The host refuses a longer one and says what to shorten; macOS terminals
+ keep that check. Anything that makes a socket checks it the
+same way, against `unix.RawSockaddrUnix`, whose size is the system's. A socket an admin chooses, as
+`HTTP_ADDR` with `PROTOCOL=http+unix`, must fit too.
+
+**Accounts.** Everything about an account, its UID, groups and home, comes from Go's `os/user`, which reads
+`/etc/passwd` and `/etc/group` on Linux in release builds (no cgo) and asks the system's library, so Directory
+Services, on macOS, also without cgo; builds never use the `osusergo` tag, which would make macOS read `/etc/passwd`,
+where only its system accounts are. The login shell a terminal runs, which `os/user` doesn't give, comes from
+`/etc/passwd` on Linux and, for the terminals macOS gets in issue 598,
+from `dscl /Search -read /Users/<account> UserShell`; either way the terminal
+runs it only when `/etc/shells` lists it, and `/bin/sh` otherwise. An account name the sandbox maps is lowercase
+letters, digits, `_`, `-` and `.`, not first, at most 32 characters, so `first.last` accounts work. `install.sh`
+looks accounts up with `getent`, which macOS lacks: the macOS installer uses `dscl` or `id`.
+
+**Backups across systems.** An upgrade backup is a rollback point for the machine that took it, holding the binary
+that ran there, so it is put back only on the same system: the macOS installer records the system in the install
+state, and both refuse another system's backup before they stop anything (a state that records none is Linux's). The
+nightly dump is the copy that moves between machines: since the paths are the same, a Linux dump is meant to be put
+back on macOS, and the other way, as the dump docs describe, with `RUN_USER` set to the new machine's account. The
+macOS installer's checks try that on the macOS test machine before the user docs say so.
+
 ## The test node
 
 CI deploys the builds of `develop` and of this repo's pull requests to the test node, `anorak-ci-test`, never a fork's,
@@ -210,7 +262,7 @@ over SSH as `deploy`, whose address is the `ANORAK_TEST_HOST` secret, so it is i
 copies the build's amd64 binary, `release.json`, `SHA256SUMS` and `install.sh`, as a release carries them, and
 `tools/deploy-node.sh` there. `tools/deploy-node.sh` then runs as a systemd unit of the node's own, one deploy at a
 time, while the runner only waits (`tools/deploy-test.sh`), so a cancelled CI job never leaves a deploy halfway. It
-installs or upgrades with `--full-backup` and `--containers` as the node's `deploy` account, so each deploy also checks
+pipes `install.sh` to bash, as the one-line install does, and installs or upgrades with `--full-backup` and `--containers` as the node's `deploy` account, so each deploy also checks
 its rootless containers, keeping users and repos from one deploy to the next (the node is never reset, but an install
 from before the account was moved aside once, with `--reset-legacy`, and the sentinel started anew with it), creates the
 admin from the `PREVIEW_ADMIN_USER` and `PREVIEW_ADMIN_PASSWORD` secrets only when missing, checks the admin signs in,
@@ -268,7 +320,7 @@ server with an OAuth MCP server the check starts on
 page, a tool node and an agent node (Claude Code) run by hand call it, and the server must see the admin's own token on
 each call; once disconnected, the tool node must fail with *hasn't connected* and the admin's Home list it under
 **Needs your connection** (dismissed after). It makes and deletes a linked pipeline repo, and runs on Linux only, as
-the node does. It spends real turns of the node account's logins, a memory review may change the owner's notes there,
+the node does. It spends real turns of the node account's logins, a memory review may change the admin's notes there,
 and it reports what each path did, the host's log lines of the probed turns included, failing only on its own errors.
 
 ## Connecting to the test node

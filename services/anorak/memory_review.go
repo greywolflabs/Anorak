@@ -26,7 +26,7 @@ import (
 	"gitea.dev/modules/log"
 )
 
-// The background memory review of docs/anorak/agents.md ("Memory"): after a turn of the owner's that did real work and
+// The background memory review of docs/anorak/agents.md ("Memory"): after a turn of a person with memory that did real work and
 // saved nothing, the server grants its attempt a review with the turn.completed ack, and the host runs a short session
 // with only the memory tool through the review calls below, which take the grant in place of the ended lease.
 
@@ -123,7 +123,7 @@ func toAgentMemoryReview(r *anorak_model.MemoryReview) *agent.MemoryReview {
 }
 
 // grantMemoryReview is the review an attempt gets once its turn completed, or errNoReview: for a host that runs reviews, a
-// turn of the instance owner's, who has reviews on, that made at least agent.MemoryReviewMinTools tool calls besides
+// turn of a person with memory, who has reviews on, that made at least agent.MemoryReviewMinTools tool calls besides
 // the memory tool and saved nothing to memory. A retried ack gets the grant it got before.
 func grantMemoryReview(ctx context.Context, runner *anorak_model.AgentRunner, attemptID string) (*agent.MemoryReview, error) {
 	if !slices.Contains(runner.Capabilities.Extensions, agent.ExtensionMemoryReview) {
@@ -154,7 +154,7 @@ func grantMemoryReview(ctx context.Context, runner *anorak_model.AgentRunner, at
 	} else if err != nil {
 		return nil, err
 	}
-	if ok, err := MemoryOwner(ctx, owner); err != nil {
+	if ok, err := HasMemory(ctx, owner); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, errNoReview
@@ -238,7 +238,7 @@ func turnWorthReview(ctx context.Context, repo *repo_model.Repository, index int
 }
 
 // leaseReviewMemory is the attempt's repo, task and owner while its review is live: granted to this host, not ended,
-// not expired, the owner still the instance owner with reviews on.
+// not expired, the owner still with memory and reviews on.
 func leaseReviewMemory(ctx context.Context, runner *anorak_model.AgentRunner, attemptID string) (*leaseMemory, error) {
 	r, has, err := anorak_model.GetMemoryReview(ctx, attemptID)
 	if err != nil {
@@ -257,7 +257,7 @@ func leaseReviewMemory(ctx context.Context, runner *anorak_model.AgentRunner, at
 	} else if err != nil {
 		return nil, err
 	}
-	if ok, err := MemoryOwner(ctx, owner); err != nil {
+	if ok, err := HasMemory(ctx, owner); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, errMemoryOff
@@ -369,7 +369,10 @@ func AgentReviewConversation(ctx context.Context, runner *anorak_model.AgentRunn
 			page.Events = append(page.Events, e)
 		}
 	}
-	hider := MemoryHider{repoID: repo.ID, userID: l.owner.ID} // the review runs as the owner, whose memory it is
+	hider, err := NewMemoryHider(ctx, repo.ID, l.owner) // the review runs as the turn's person, whose memory it is
+	if err != nil {
+		return nil, err
+	}
 	return page, hider.Events(ctx, page.Events)
 }
 

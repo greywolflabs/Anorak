@@ -37,6 +37,18 @@ func Pipelines(ctx *context.Context) {
 		if !setReviewData(ctx, repo) {
 			return
 		}
+		if err := repo.LoadOwner(ctx); err != nil {
+			ctx.ServerError("LoadOwner", err)
+			return
+		}
+		if isStore, _ := ctx.Data["AnorakIsStore"].(bool); repo.Owner.IsOrganization() && !isStore { // never a user's, nor a store, whose access follows its code repo
+			setting, err := anorak_model.GetPipelineSetting(ctx, repo.ID)
+			if err != nil {
+				ctx.ServerError("GetPipelineSetting", err)
+				return
+			}
+			ctx.Data["CanShareWithMembers"], ctx.Data["MembersOwnRepos"] = true, setting.MembersOwnRepos
+		}
 	} else {
 		store, err := anorak_model.OwnStoreOf(ctx, repo.ID)
 		if err != nil {
@@ -118,6 +130,20 @@ func PipelinesRepoPost(ctx *context.Context) {
 	}
 	if err := anorak_service.SetPipelineRepo(ctx, ctx.Repo.Repository, ctx.FormBool("pipeline_repo")); err != nil {
 		ctx.ServerError("SetPipelineRepo", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings/pipelines")
+}
+
+// PipelinesMembersPost saves whether members' own repos may use this org pipeline repo through team read.
+func PipelinesMembersPost(ctx *context.Context) {
+	err := anorak_service.SetMembersOwnRepos(ctx, ctx.Doer, ctx.Repo.Repository, ctx.FormBool("members_own_repos"))
+	if errors.Is(err, util.ErrInvalidArgument) {
+		ctx.JSONError(ctx.Tr("repo.settings.pipelines_members_not_org"))
+		return
+	} else if err != nil {
+		ctx.ServerError("SetMembersOwnRepos", err)
 		return
 	}
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))

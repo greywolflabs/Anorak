@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -19,29 +19,23 @@ import (
 	"gitea.dev/services/audit"
 )
 
-// ReadableCIReposOf is the CI repos of ownerID whose code doer can read: those a new repo of that owner may link.
-func ReadableCIReposOf(ctx context.Context, doer *user_model.User, ownerID int64) ([]*repo_model.Repository, error) {
-	repos, err := anorak_model.ListPipelineReposByOwner(ctx, ownerID)
+// LinkableCIRepos is the CI repos doer may link repo to: those repo may use whose code doer can read.
+func LinkableCIRepos(ctx context.Context, doer *user_model.User, repo *repo_model.Repository) ([]*repo_model.Repository, error) {
+	visible, err := ListVisiblePipelineRepos(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	readable := repos[:0]
-	for _, ci := range repos {
+	readable := visible[:0]
+	for _, ci := range visible {
 		perm, err := access_model.GetDoerRepoPermission(ctx, ci, doer)
 		if err != nil {
 			return nil, err
 		}
-		if perm.CanRead(unit_model.TypeCode) {
+		if ci.ID != repo.ID && perm.CanRead(unit_model.TypeCode) {
 			readable = append(readable, ci)
 		}
 	}
 	return readable, nil
-}
-
-// LinkableCIRepos is the CI repos doer may link repo to: those repo may use whose code doer can read.
-func LinkableCIRepos(ctx context.Context, doer *user_model.User, repo *repo_model.Repository) ([]*repo_model.Repository, error) {
-	readable, err := ReadableCIReposOf(ctx, doer, repo.OwnerID)
-	return slices.DeleteFunc(readable, func(r *repo_model.Repository) bool { return r.ID == repo.ID }), err
 }
 
 // LinkCIRepo links repo to the CI repo ci, one doer may link. Linking what is linked already changes nothing.

@@ -20,9 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestAgentMemoryReview: a turn of the owner's that did real work and saved nothing gets a review with its
-// turn.completed ack, once, whose calls change the owner's memory and note it in the chat until the host ends it; other
-// turns get none.
+// TestAgentMemoryReview: a turn that did real work and saved nothing gets a review with its turn.completed ack, once,
+// whose calls change its person's memory and note it in the chat until the host ends it; other turns get none.
 func TestAgentMemoryReview(t *testing.T) {
 	f := newAgentsFixture(t)
 	ctx := f.ctx
@@ -146,8 +145,12 @@ func TestAgentMemoryReview(t *testing.T) {
 	assertAgentErr(t, err, "fenced") // expired
 	assert.Nil(t, AgentMemoryReview(ctx, runner, attempt, &agent.EventBatch{Events: []agent.RunnerEvent{{Kind: agent.KindTurnCompleted}}}))
 	require.NoError(t, anorak_model.SetAgentInstance(ctx, f.user.ID, 4, anorak_model.AgentPolicyWriters))
-	_, _, review = turn(5, "", "")
-	assert.Nil(t, review, "a turn of someone other than the instance owner")
+	_, attempt, review = turn(5, "", "")
+	require.NotNil(t, review, "a turn of someone other than the instance owner, on their own settings")
+	grant, has, err := anorak_model.GetMemoryReview(ctx, attempt)
+	require.NoError(t, err)
+	require.True(t, has)
+	assert.Equal(t, f.user.ID, grant.UserID)
 	require.NoError(t, anorak_model.SetAgentInstance(ctx, 4, f.user.ID, anorak_model.AgentPolicyWriters))
 	runner.Capabilities.Extensions = nil
 	_, _, review = turn(5, "", "")

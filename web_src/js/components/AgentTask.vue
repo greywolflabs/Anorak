@@ -4,6 +4,7 @@ import SvgIcon from './SvgIcon.vue';
 import type {SvgName} from '../svg.ts';
 import AgentTaskGit from './AgentTaskGit.vue';
 import AgentTaskIssues from './AgentTaskIssues.vue';
+import AgentTaskEpic from './AgentTaskEpic.vue';
 import AgentTaskContext from './AgentTaskContext.vue';
 import AgentTaskPipelineRuns from './AgentTaskPipelineRuns.vue';
 import AgentTaskArtifacts from './AgentTaskArtifacts.vue';
@@ -19,6 +20,7 @@ import {showErrorToast} from '../modules/toast.ts';
 import {GET} from '../modules/fetch.ts';
 import {formatBytes} from '../utils.ts';
 import {ChatModel, agentName, askedMode, chatRows, firstShownRow, inReviewLoop, turnsShown, reviewFindings, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, type ChatItem, type PermissionCard, type PlanStep, type TurnAgent, type WorkRun, type WorkStep} from '../features/agents/chat-model.ts';
+import {findRows, findWords, highlightRanges} from '../features/agents/chat-find.ts';
 import {TaskFeed, type AgentEngine, type AgentUser, type EventsPage, type FeedConnection, type TaskState, type TaskAgent} from '../features/agents/task-feed.ts';
 import {TaskGitFeed, checkStateIcon, gitKinds, type TaskGit, type UpstreamPreview} from '../features/agents/task-git.ts';
 import {contextTurns, type ContextTurn} from '../features/agents/context-model.ts';
@@ -42,7 +44,7 @@ const props = defineProps<{
   savedUrl: string,
   pullsUrl: string,
   artifactsUrl: string, // the Drive's artifacts of the repo; the task's are under /<index>
-  memoryUrl: string, // the owner's Memory pages, empty for anyone else
+  memoryUrl: string, // the viewer's own Memory pages, empty without memory
   repoMemoryUrl: string,
   state: TaskState,
   texts: Record<string, string>,
@@ -197,6 +199,9 @@ const unlinkIssue = (id: number) => act('issues', `/issues/${id}/unlink`, {}, ()
 const setIssueCloses = (id: number, closes: boolean) => act('issues', '/issues', {issue_id: id, closes}, () => {
   setIssues(taskIssues.value.map((l) => (l.issue_id === id ? {...l, closes} : l)));
 });
+// the epic card's buttons, on the epic's issue
+const setEpicPilot = (on: boolean) => act('epic', '/epic/autopilot', {on});
+const makeEpicSingle = () => act('epic', '/epic/single', {});
 const issueName = (id: number) => {
   const i = eventIssues[id];
   return i ? `${i.ref} ${i.title}` : `#${id}`;
@@ -337,6 +342,8 @@ function systemText(item: Extract<ChatItem, {type: 'system'}>): string {
       return format(props.texts.epic_unmade_line, userName(item.userId), issueName(d.epic));
     case 'epic.created':
       return format(props.texts[d.incomplete ? 'epic_made_incomplete_line' : 'epic_made_line'], issueName(d.epic), d.steps?.length ?? 0);
+    case 'autopilot.stopped':
+      return format(props.texts.autopilot_stopped_line, issueName(d.epic), props.texts[`autopilot_reason_${d.reason}`] ?? d.reason ?? '');
     case 'issue.unlinked':
       if (d.reason === 'transferred') return format(props.texts.issue_unlinked_transferred_line, issueName(d.issue_id));
       return format(props.texts.issue_unlinked_line, userName(item.userId), issueName(d.issue_id));
@@ -425,12 +432,71 @@ async function showEvent(seq: number) {
   follow = false;
   while (firstRow.value > i) shownTurns.value += turnBatch;
   await nextTick();
-  const row = document.querySelector<HTMLDetailsElement>(`#agent-e${seq}`);
+  const row = document.querySelector<HTMLElement>(`#agent-e${seq}`);
   if (!row) return;
-  row.open = true;
+  if (row instanceof HTMLDetailsElement) row.open = true;
   row.scrollIntoView({block: 'center'});
   row.querySelector('summary')?.focus({preventScroll: true});
 }
+// a search hit opens the task at its event (#agent-e<seq>), outlined, once the history holds it, with a find bar for
+// its words (?find=) that steps through the other events holding them
+const foundSeq = Number(/^#agent-e(\d+)$/.exec(window.location.hash)?.[1] ?? 0);
+const foundKey = shallowRef(foundSeq ? `e${foundSeq}` : '');
+const findQuery = new URLSearchParams(window.location.search).get('find')?.trim() ?? '';
+const findAsked = findWords(findQuery).length > 0;
+const findOpen = shallowRef(findAsked);
+const findKeys = computed(() => (findOpen.value && historyIn.value ? findRows(rows.value, findWords(findQuery)) : []));
+const findAt = computed(() => findKeys.value.indexOf(foundKey.value));
+function findStep(by: number) {
+  const keys = findKeys.value, at = findAt.value;
+  if (!keys.length) return;
+  const key = keys[at === -1 ? (by > 0 ? 0 : keys.length - 1) : (at + by + keys.length) % keys.length]; // from outside the matches: the first, or the last
+  foundKey.value = key;
+  showEvent(Number(key.slice(1)));
+}
+function closeFind() {
+  findOpen.value = false;
+  foundKey.value = '';
+  CSS.highlights?.delete('agent-find');
+  const url = new URL(window.location.href);
+  url.searchParams.delete('find');
+  url.hash = '';
+  window.history.replaceState(window.history.state, '', url);
+}
+function findKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeFind();
+  else if (e.key === 'Enter' && !e.isComposing) findStep(e.shiftKey ? -1 : 1);
+  else return;
+  e.preventDefault();
+}
+if (foundSeq || findAsked) {
+  const stop = watch([historyIn, rows], () => {
+    if (!historyIn.value) return;
+    stop();
+    if (rows.value.some((r) => r.key === foundKey.value)) showEvent(foundSeq);
+    else if (findKeys.value.length) findStep(1);
+  });
+}
+function escapeFind(e: KeyboardEvent) { // Esc anywhere but where it means something else
+  const target = e.target as HTMLElement;
+  if (e.key !== 'Escape' || e.defaultPrevented || !findOpen.value || target.closest('.agent-find, a, button, summary, input, textarea, select, dialog, .ui.modal') || target.isContentEditable) return;
+  closeFind();
+}
+document.addEventListener('keydown', escapeFind);
+onBeforeUnmount(() => document.removeEventListener('keydown', escapeFind));
+let marking = 0;
+watch([findKeys, shownRows], async () => { // marks the words in the shown rows holding them; browsers without custom highlights mark nothing
+  const run = ++marking, keys = findKeys.value;
+  if (!findOpen.value || !CSS.highlights) return;
+  await nextTick();
+  if (run !== marking) return; // a later change marks them
+  const words = findWords(findQuery);
+  const ranges = keys.flatMap((key) => {
+    const row = document.querySelector(`#agent-${key}`);
+    return row ? highlightRanges(row, words) : [];
+  });
+  CSS.highlights.set('agent-find', new Highlight(...ranges));
+});
 const openRuns = reactive(new Set<string>());
 const runOpen = (run: WorkRun) => openRuns.has(run.key) || run.steps.some((s) => openRuns.has(s.key));
 function toggleRun(run: WorkRun, e: Event) {
@@ -550,13 +616,14 @@ watch([draft, editing], () => { notice.value = '' });
 const errorTexts: Record<string, string> = {
   stale: 'err_stale', invalid_transition: 'err_stale', signed_out: 'err_signed_out', forbidden: 'err_forbidden',
   not_eligible: 'err_not_eligible', not_connected: 'err_not_connected', too_large: 'err_too_large', takeover_running: 'err_takeover_running',
-  already_approved: 'err_stale', no_base: 'err_no_base', no_host: 'err_no_host', not_mapped: 'err_not_mapped', damaged: 'damaged',
+  already_approved: 'err_stale', no_base: 'err_no_base', no_host: 'err_no_host', no_own_host: 'err_no_own_host', not_mapped: 'err_not_mapped', damaged: 'damaged',
   too_many: 'err_issue_too_many', invalid: 'err_issue_invalid', invalid_attachment: 'err_attachment', effort_unsupported: 'err_effort_unsupported',
   push_failed: 'err_upstream_push', upstream_refused: 'err_upstream', token_refused: 'err_upstream', upstream_failed: 'err_upstream',
   upstream_unreachable: 'err_upstream', closed: 'git_upstream_blocker_closed', no_sign_in: 'git_upstream_blocker_no_sign_in',
   no_branch: 'git_upstream_blocker_no_branch', no_upstream_base: 'git_upstream_blocker_no_upstream_base',
   nothing_to_send: 'git_upstream_blocker_nothing_to_send', not_ready: 'git_blocker_no_checkpoint', nothing_ahead: 'git_blocker_nothing_ahead',
   unknown: 'git_blocker_unknown', upstream: 'git_blocker_upstream', pull_exists: 'git_blocker_pull_exists',
+  not_offered: 'epic_card_err_not_offered', steps_started: 'epic_card_err_steps_started',
 };
 
 async function act(name: string, path: string, body: Record<string, any>, done?: () => void) {
@@ -967,6 +1034,7 @@ onBeforeUnmount(() => {
     <div ref="taskBody" class="agent-task-body" :class="{'tw-select-none': resizing}" :style="sideStyle">
       <div id="agent-task-side" class="agent-task-side">
         <AgentTaskArtifacts v-if="state.artifacts?.length" :artifacts="state.artifacts" :all-url="`${artifactsUrl}?task=${task.index}`" :texts="texts"/>
+        <AgentTaskEpic v-if="state.epic" :epic="state.epic" :busy="busy === 'epic'" :texts="texts" @pilot="setEpicPilot" @single="makeEpicSingle"/>
         <AgentTaskIssues
           :issues="taskIssues" :lines-stale="Boolean(state.issue_lines_stale)" :can-link="may.link_issues" :busy="busy === 'issues'" :repo-id="repoId"
           :driver-name="userName(task.driver_id)" :no-issue="task.no_issue ?? ''" :texts="texts"
@@ -997,6 +1065,15 @@ onBeforeUnmount(() => {
           {{ texts[`connection_${connection}`] }}
         </div>
 
+        <div v-if="findOpen" class="agent-find" role="search" :aria-label="texts.find_label" @keydown="findKey">
+          <SvgIcon name="octicon-search" :size="14"/>
+          <strong class="agent-find-query">{{ findQuery }}</strong>
+          <span class="agent-find-count" aria-live="polite">{{ !historyIn ? '' : findKeys.length ? format(texts.find_count, Math.max(findAt, 0) + 1, findKeys.length) : texts.find_none }}</span>
+          <button class="agent-find-step" type="button" :disabled="!findKeys.length" :aria-label="texts.find_prev" :title="texts.find_prev" @click="findStep(-1)"><SvgIcon name="octicon-arrow-up" :size="14"/></button>
+          <button class="agent-find-step" type="button" :disabled="!findKeys.length" :aria-label="texts.find_next" :title="texts.find_next" @click="findStep(1)"><SvgIcon name="octicon-arrow-down" :size="14"/></button>
+          <kbd>Esc</kbd>
+          <button class="agent-find-close" type="button" :aria-label="texts.find_close" :title="texts.find_close" @click="closeFind"><SvgIcon name="octicon-x" :size="14"/></button>
+        </div>
         <button v-if="historyIn && firstRow" ref="earlierButton" class="agent-earlier" type="button" aria-controls="agent-chat" @click="showEarlierTurns">{{ texts.earlier_turns }}</button>
         <div id="agent-chat" ref="chatLog" class="agent-chat" :class="{'is-loading': !historyIn}" role="log" tabindex="-1" :aria-label="texts.conversation" :aria-busy="!historyIn || prepending">
           <template v-for="item in shownRows" :key="item.key">
@@ -1038,7 +1115,7 @@ onBeforeUnmount(() => {
               </div>
             </details>
 
-            <div v-else-if="item.type === 'user' || item.type === 'comment'" class="agent-msg agent-msg-human" :class="{'agent-msg-comment': item.type === 'comment'}">
+            <div v-else-if="item.type === 'user' || item.type === 'comment'" :id="`agent-${item.key}`" class="agent-msg agent-msg-human" :class="{'agent-msg-comment': item.type === 'comment', 'agent-found': item.key === foundKey}">
               <img v-if="users[item.userId]" class="ui avatar agent-msg-avatar" :src="users[item.userId].avatar" alt="" width="28" height="28">
               <div class="agent-msg-body">
                 <div class="agent-msg-who">
@@ -1057,7 +1134,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-else-if="item.type === 'agent' || item.type === 'streaming' && item.kind === 'message'" class="agent-msg" :aria-live="item.type === 'streaming' ? 'off' : undefined">
+            <div v-else-if="item.type === 'agent' || item.type === 'streaming' && item.kind === 'message'" :id="`agent-${item.key}`" class="agent-msg" :class="{'agent-found': item.key === foundKey}" :aria-live="item.type === 'streaming' ? 'off' : undefined">
               <span class="agent-msg-avatar agent-anorak" aria-hidden="true"><SvgIcon name="octicon-sparkle-fill" :size="16"/></span>
               <div class="agent-msg-body">
                 <div class="agent-msg-who">
@@ -1070,7 +1147,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-else-if="item.type === 'plan'" class="agent-plan" :class="{'agent-plan-old': !item.latest}">
+            <div v-else-if="item.type === 'plan'" :id="`agent-${item.key}`" class="agent-plan" :class="{'agent-plan-old': !item.latest, 'agent-found': item.key === foundKey}">
               <div class="agent-msg-who"><strong>{{ texts.plan }}</strong> <span class="tw-text-text-light">{{ format(texts.plan_revision, item.number) }}</span></div>
               <div v-if="editing === item.revisionId" class="ui form">
                 <textarea v-model="planDraft" rows="8" :aria-label="texts.plan"/>
@@ -1147,7 +1224,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-else-if="item.type === 'review'" class="agent-review" :class="item.verdict === 'sign_off' ? 'agent-review-ok' : 'agent-review-changes'">
+            <div v-else-if="item.type === 'review'" :id="`agent-${item.key}`" class="agent-review" :class="[item.verdict === 'sign_off' ? 'agent-review-ok' : 'agent-review-changes', {'agent-found': item.key === foundKey}]">
               <div class="flex-text-block">
                 <strong>{{ format(texts.review_title, reviewerName(item.reviewer)) }}</strong>
                 <span class="ui mini label" :class="item.verdict === 'sign_off' ? 'green' : 'orange'">{{ texts[`review_${item.verdict}`] ?? item.verdict }}</span>
@@ -1366,6 +1443,49 @@ onBeforeUnmount(() => {
   outline: none; /* focused only to keep the reader's place once every turn shows */
 }
 
+.agent-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--color-purple) 45%, transparent);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-box-body);
+  color: var(--color-text-light);
+}
+
+.agent-find-query {
+  color: var(--color-text);
+}
+
+.agent-find-count {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-find-step,
+.agent-find-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
+  background: none;
+  color: var(--color-text-light);
+  cursor: pointer;
+}
+
+.agent-find-close {
+  border-color: transparent;
+}
+
+.agent-find-step:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .agent-earlier { /* as T3 Code's: a quiet line across the chat */
   display: flex;
   align-items: center;
@@ -1395,6 +1515,12 @@ onBeforeUnmount(() => {
 .agent-msg {
   display: flex;
   gap: 10px;
+}
+
+.agent-found { /* the event a search hit opened the task at */
+  border-radius: var(--border-radius-medium);
+  background: color-mix(in srgb, var(--color-purple) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-purple) 45%, transparent), 0 0 0 7px color-mix(in srgb, var(--color-purple) 12%, transparent);
 }
 
 .agent-msg-avatar {

@@ -8,7 +8,7 @@ import {
 
 export type TerminalState =
   'connecting' | 'preparing' | 'connected' | 'reconnecting' | 'interrupted' | 'ended' | 'reset' | 'overflow' | 'failed' |
-  'signed_out' | 'denied' | 'no_host' | 'unsupported' | 'unmapped' | 'no_workspace' | 'offline' | 'busy' | 'timeout' | 'broken' |
+  'signed_out' | 'denied' | 'no_host' | 'no_own_host' | 'unsupported' | 'unmapped' | 'no_workspace' | 'offline' | 'busy' | 'timeout' | 'broken' |
   'wrong_address';
 
 // now: at once the first time, then backing off; backoff: after a wait; never: only on Reconnect
@@ -16,7 +16,7 @@ export type TerminalRetry = 'now' | 'backoff' | 'never';
 
 export type TerminalCloseOutcome = {state: TerminalState, retry: TerminalRetry, clear?: boolean};
 
-const needsChange: Record<string, TerminalState> = {no_host: 'no_host', unsupported: 'unsupported', unmapped: 'unmapped', no_workspace: 'no_workspace'};
+const needsChange: Record<string, TerminalState> = {no_host: 'no_host', no_own_host: 'no_own_host', unsupported: 'unsupported', unmapped: 'unmapped', no_workspace: 'no_workspace'};
 const unavailable: Record<string, TerminalState> = {offline: 'offline', busy: 'busy', timeout: 'timeout', error: 'failed'};
 
 // terminalCloseOutcome is what a socket's close means, given the reason of the closed frame before it, 0 for none:

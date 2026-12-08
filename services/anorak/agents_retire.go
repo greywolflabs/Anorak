@@ -31,6 +31,17 @@ func runnerLockKey(hostID int64) string { return fmt.Sprintf("anorak_agents_runn
 // tasks up, so a grant either lands before the mark and is stopped or sees the host retiring. Starting it again keeps
 // the first retirement. It answers the retirement's ID.
 func RetireAgentHost(ctx context.Context, host *anorak_model.AgentRunner) (retirementID string, err error) {
+	if host.Level == anorak_model.HostLevelPerson { // under the lock making one takes, so it never hands out a host retiring meanwhile
+		err = globallock.LockAndDo(ctx, anorak_model.HostScopeLockKey(host.Scope()), func(ctx context.Context) error {
+			retirementID, err = retireAgentHost(ctx, host)
+			return err
+		})
+		return retirementID, err
+	}
+	return retireAgentHost(ctx, host)
+}
+
+func retireAgentHost(ctx context.Context, host *anorak_model.AgentRunner) (retirementID string, err error) {
 	var stopping []*anorak_model.AgentTask
 	err = globallock.LockAndDo(ctx, runnerLockKey(host.ID), func(ctx context.Context) error {
 		release, err := lockHostRepos(ctx, host.ID)
@@ -162,7 +173,11 @@ func recordAgentHostForget(ctx context.Context, host *anorak_model.AgentRunner, 
 			owner = org
 		}
 	}
-	audit.RecordScoped(ctx, owner, repo, agentHostForget, "agent_host", host.Name, "agent_host_id", host.ID, "retirement", retirementID)
+	meta := []any{"agent_host", host.Name, "agent_host_id", host.ID, "retirement", retirementID}
+	if host.Level == anorak_model.HostLevelPerson {
+		meta = append(meta, "person_id", host.OwnerID)
+	}
+	audit.RecordScoped(ctx, owner, repo, agentHostForget, meta...)
 }
 
 // endLeases ends the leases of hosts that are gone, writing the stop a turn is due first, such as a transfer's, so a

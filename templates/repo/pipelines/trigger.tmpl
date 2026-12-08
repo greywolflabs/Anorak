@@ -30,13 +30,13 @@
 							<option value="">{{ctx.Locale.Tr "repo.settings.pipelines_select_ci_repo"}}</option>
 							{{if .CILinkedIDs}}
 								<optgroup label="{{ctx.Locale.Tr "repo.settings.pipelines_ci_repos_linked"}}">
-									{{range .CIRepos}}{{if SliceUtils.Contains $.CILinkedIDs .ID}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+									{{range .CIRepos}}{{if SliceUtils.Contains $.CILinkedIDs .ID}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{if eq .OwnerID $.Repository.OwnerID}}{{.Name}}{{else}}{{.FullName}}{{end}}</option>{{end}}{{end}}
 								</optgroup>
 								<optgroup label="{{ctx.Locale.Tr "repo.settings.pipelines_ci_repos_other"}}">
-									{{range .CIRepos}}{{if not (SliceUtils.Contains $.CILinkedIDs .ID)}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+									{{range .CIRepos}}{{if not (SliceUtils.Contains $.CILinkedIDs .ID)}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{if eq .OwnerID $.Repository.OwnerID}}{{.Name}}{{else}}{{.FullName}}{{end}}</option>{{end}}{{end}}
 								</optgroup>
 							{{else}}
-								{{range .CIRepos}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{.Name}}</option>{{end}}
+								{{range .CIRepos}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{if eq .OwnerID $.Repository.OwnerID}}{{.Name}}{{else}}{{.FullName}}{{end}}</option>{{end}}
 							{{end}}
 						</select>
 					{{else}}

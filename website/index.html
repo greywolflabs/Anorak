@@ -5,196 +5,648 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Anorak by GreyWolf Labs</title>
 <meta name="description" content="Anorak is a self-hosted forge for your code, reviews, issues, pipelines and AI agents that plan and write code with your team.">
-<meta name="robots" content="noindex">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
   :root {
-    --bg: #14151B; --bg-2: #1A1B23; --card: #1E1F29; --line: #2A2B38;
-    --text: #ECEBF3; --muted: #A3A1B5; --purple: #925BEB; --purple-hi: #BD96FA; --purple-lo: #7440C8;
+    --bg: #14151B; --bg-2: #1A1B23; --card: #1E1F29; --deep: #0E0F14; --line: #2A2B38; --line-2: #34354A;
+    --text: #ECEBF3; --muted: #A3A1B5; --accent: #BD96FA; --button: #8450E0; --chip: #2A2340;
+    --sans: Inter, system-ui, sans-serif; --head: 'Space Grotesk', Inter, sans-serif; --mono: 'JetBrains Mono', ui-monospace, monospace;
   }
+  /* the latin files Google Fonts serves, kept here so the page makes no third-party request */
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(fonts/inter.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 500 700; font-display: swap; src: url(fonts/space-grotesk.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(fonts/jetbrains-mono.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); }
-  body { font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
-  a { color: inherit; text-decoration: none; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+  .page { overflow-x: clip; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { color: var(--text); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  img { max-width: 100%; }
+  .skip { position: absolute; left: 16px; top: -100px; z-index: 60; padding: 10px 16px; border-radius: 10px; background: var(--button); color: #FFFFFF; font-weight: 600; }
+  .skip:focus { top: 10px; color: #FFFFFF; }
+  section[id] { scroll-margin-top: 64px; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+  .mono { font-family: var(--mono); }
 
-  header { position: sticky; top: 0; z-index: 10; background: rgba(20,21,27,.85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-  .nav { display: flex; align-items: center; justify-content: space-between; height: 64px; }
-  .nav img { height: 24px; display: block; }
-  .nav nav { display: flex; gap: 28px; align-items: center; font-size: 15px; color: var(--muted); }
-  .nav nav a:hover { color: var(--text); }
+  .site-header { position: sticky; top: 0; z-index: 50; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .site-header .bar { max-width: 1160px; margin: 0 auto; padding: 10px 24px; min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .logo { display: flex; align-items: center; min-height: 44px; }
+  .logo img { height: 24px; display: block; }
+  .site-nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 15px; }
+  .site-nav a { padding: 10px 12px; color: var(--muted); }
+  .site-nav a:hover { color: var(--text); }
+  .site-nav .nav-install { margin-left: 8px; padding: 10px 16px; min-height: 44px; display: inline-flex; align-items: center; border-radius: 10px; background: var(--button); color: #FFFFFF; font-weight: 600; font-size: 14px; }
+  .site-nav .nav-install:hover { color: #FFFFFF; }
+  .site-header .menu-btn { display: none; }
+  .menu-btn[aria-expanded="true"] .i-menu, .menu-btn[aria-expanded="false"] .i-close { display: none; }
 
-  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; font-weight: 600; font-size: 15px; transition: transform .15s, background .15s; }
-  .btn:hover { transform: translateY(-1px); }
-  .btn-primary { background: var(--purple); color: #fff; box-shadow: 0 8px 30px -8px rgba(146,91,235,.6); }
-  .btn-primary:hover { background: #A06DF0; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px; border-radius: 10px; font-weight: 600; font-size: 15px; }
+  .btn-primary { background: var(--button); color: #FFFFFF; }
+  .btn-primary:hover { color: #FFFFFF; }
   .btn-ghost { border: 1px solid var(--line); color: var(--text); }
-  .btn-ghost:hover { border-color: var(--purple); }
-  .nav .btn { padding: 8px 14px; font-size: 14px; }
+  .btn-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .small-btn { appearance: none; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px; min-height: 44px; padding: 0 14px; font-family: var(--sans); font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+  .cmd { display: flex; align-items: center; gap: 12px; max-width: 100%; background: var(--deep); border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 16px; font-family: var(--mono); font-size: 15px; text-align: left; }
+  .cmd > span { color: var(--muted); }
+  .cmd code { font-family: inherit; overflow-wrap: anywhere; }
 
-  .hero { position: relative; padding: 96px 0 56px; text-align: center; overflow: hidden; }
-  .hero::before { content: ""; position: absolute; inset: -200px 0 auto; height: 700px; background: radial-gradient(600px 340px at 50% 30%, rgba(146,91,235,.28), transparent 70%); pointer-events: none; }
-  .badge { display: inline-block; font-size: 13px; color: var(--purple-hi); border: 1px solid rgba(146,91,235,.4); background: rgba(146,91,235,.08); padding: 4px 12px; border-radius: 999px; margin-bottom: 28px; }
-  .hero img.mark { width: min(420px, 80%); height: auto; display: block; margin: 0 auto 28px; position: relative; }
-  .hero h1 { font-size: clamp(30px, 5vw, 52px); line-height: 1.12; letter-spacing: -.02em; margin: 0 auto 20px; max-width: 820px; position: relative; }
-  .hero h1 span { background: linear-gradient(90deg, var(--purple-hi), var(--purple)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .hero p.lead { font-size: 19px; color: var(--muted); max-width: 680px; margin: 0 auto 36px; position: relative; }
-  .ctas { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; position: relative; }
+  .hero { position: relative; padding: 72px 0 88px; text-align: center; }
+  .hero .dots { position: absolute; inset: 0; background-image: radial-gradient(#3A3B52 1px, transparent 1px); background-size: 24px 24px; -webkit-mask-image: radial-gradient(ellipse 70% 55% at 50% 28%, #000 25%, transparent 75%); mask-image: radial-gradient(ellipse 70% 55% at 50% 28%, #000 25%, transparent 75%); pointer-events: none; }
+  .hero .wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+  .badge { font-family: var(--mono); font-size: 13px; color: var(--accent); border: 1px solid rgba(146,91,235,.45); background: #1B1727; padding: 4px 12px; border-radius: 999px; }
+  .hero h1 { margin: 0; font-family: var(--head); font-weight: 700; font-size: clamp(36px, 5.2vw, 68px); line-height: 1.05; letter-spacing: -0.03em; max-width: 920px; }
+  .hero h1 span, .accent { color: var(--accent); }
+  .lead { margin: 0; font-size: 20px; line-height: 1.55; color: var(--muted); max-width: 700px; }
+  .get { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 100%; }
+  .systems { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  .demo { width: 100%; max-width: 1080px; margin-top: 32px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg-2); box-shadow: 0 40px 120px -30px rgba(146,91,235,.45); }
+  .demo .chrome { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .demo .chrome i { width: 11px; height: 11px; border-radius: 50%; background: var(--line-2); }
+  .demo .stage { position: relative; aspect-ratio: 16 / 10; background: var(--bg); }
+  .demo .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transition: opacity .5s; }
+  .demo .stage img.on { opacity: 1; }
+  .demo .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+  .demo .steps button { appearance: none; background: transparent; border: 0; border-top: 2px solid transparent; color: var(--muted); min-height: 56px; padding: 12px 8px; font-family: var(--sans); font-size: 14px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .demo .steps button[aria-pressed="true"] { border-top-color: var(--accent); color: var(--text); }
+  .demo .steps .mono { font-size: 12px; font-weight: 500; }
 
-  .shot { margin: 64px auto 0; max-width: 1040px; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; background: var(--bg-2); box-shadow: 0 40px 120px -30px rgba(146,91,235,.45), 0 0 0 1px rgba(255,255,255,.02); position: relative; }
-  .shot .bar { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  .shot .bar i { width: 11px; height: 11px; border-radius: 50%; background: #34354A; }
-  .shot img { display: block; width: 100%; height: auto; }
+  .section { padding: 96px 0; }
+  .alt { background: var(--bg-2); }
+  .ruled { border-top: 1px solid var(--line); }
+  .eyebrow { font-family: var(--mono); font-size: 13px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 12px; }
+  h2 { margin: 0 0 16px; font-family: var(--head); font-weight: 700; font-size: clamp(28px, 3.4vw, 42px); line-height: 1.15; letter-spacing: -0.02em; }
+  .sub { margin: 0; font-size: 18px; color: var(--muted); }
+  h3 { margin: 0; font-size: 17px; font-weight: 600; }
+  .muted { color: var(--muted); }
+  .chip { border-radius: 10px; background: var(--chip); color: var(--accent); display: grid; place-items: center; }
 
-  section { padding: 96px 0; }
-  .eyebrow { color: var(--purple-hi); font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 12px; }
-  h2 { font-size: clamp(26px, 3.6vw, 38px); letter-spacing: -.015em; line-height: 1.2; margin: 0 0 16px; }
-  .sub { color: var(--muted); font-size: 18px; max-width: 640px; margin: 0; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; margin-top: 48px; }
+  .flow .step { flex: 1 1 180px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .flow .step > div { display: flex; align-items: center; justify-content: space-between; }
+  .flow .chip { width: 36px; height: 36px; }
+  .flow .step .mono { font-size: 12px; color: var(--muted); }
+  .flow p { margin: 0; font-size: 15px; color: var(--muted); }
+  .flow > svg { flex: 0 0 auto; align-self: center; }
 
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 48px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 26px; transition: border-color .2s; }
-  .card:hover { border-color: rgba(146,91,235,.55); }
-  .card .ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: rgba(146,91,235,.14); color: var(--purple-hi); margin-bottom: 16px; }
-  .card h3 { margin: 0 0 8px; font-size: 17px; }
-  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .stack { background: var(--bg-2); }
+  .panel { position: relative; padding: 96px 0; border-top: 1px solid var(--line-2); border-radius: 28px 28px 0 0; box-shadow: 0 -28px 60px -24px rgba(0,0,0,.75); }
+  .panel.stacked { position: sticky; }
+  .split { display: flex; flex-wrap: wrap; align-items: center; gap: 56px; }
+  .split .text { flex: 1 1 380px; min-width: 0; }
+  .split figure { flex: 1.3 1 420px; min-width: 0; margin: 0; }
+  figcaption { margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .shot { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 30px 80px -30px rgba(0,0,0,.8); }
+  .checks { list-style: none; padding: 0; margin: 24px 0 0; display: flex; flex-direction: column; gap: 10px; color: var(--text); }
+  .checks li { display: flex; gap: 12px; align-items: flex-start; }
+  .checks svg { flex: 0 0 auto; margin-top: 4px; }
 
-  .split { display: grid; grid-template-columns: 1fr 1.25fr; gap: 56px; align-items: center; }
-  .split.rev { grid-template-columns: 1.25fr 1fr; }
-  .split.rev .txt { order: 2; }
-  .split img { width: 100%; border-radius: 12px; border: 1px solid var(--line); display: block; }
-  .split ul { list-style: none; padding: 0; margin: 24px 0 0; color: var(--muted); }
-  .split li { padding-left: 26px; position: relative; margin: 10px 0; }
-  .split li::before { content: ""; position: absolute; left: 0; top: 9px; width: 10px; height: 10px; border-radius: 3px; background: var(--purple); }
+  .loop { display: flex; flex-direction: column; gap: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 20px; box-shadow: 0 30px 80px -30px rgba(0,0,0,.8); }
+  .review { border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; }
+  .review .head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .review .verdict { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 5px; }
+  .review .when { font-size: 14px; color: var(--muted); }
+  .review.changes { background: #1F1A14; border: 1px solid #7A4A1E; }
+  .review.changes .verdict { background: #F2A65C; color: #2A1503; }
+  .review.signed { background: #141F18; border: 1px solid #2F5E40; }
+  .review.signed .verdict { background: #5FD38A; color: #0E1F14; }
+  .finding { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+  .finding .sev { font-family: var(--mono); font-size: 12px; color: #F2A65C; border: 1px solid #7A4A1E; border-radius: 5px; padding: 1px 7px; }
+  .finding .file { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  .finding > span:last-child { flex: 1 1 260px; }
+  .fix { display: flex; gap: 12px; align-items: flex-start; padding: 6px 4px; font-size: 15px; }
+  .fix .avatar { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; background: #1D2A45; color: #7FB0FF; display: grid; place-items: center; }
+  .fix > div { min-width: 0; }
+  .fix .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 5px; padding: 1px 7px; }
+  .fix .head + div { margin-top: 2px; }
+  .loop .note { padding: 0 4px; font-size: 13px; color: var(--muted); }
 
-  .band { background: var(--bg-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .graph { margin-top: 48px; background-color: var(--deep); background-image: radial-gradient(#2E2F42 1px, transparent 1px); background-size: 20px 20px; border: 1px solid var(--line); border-radius: 14px; padding: 32px 24px; overflow-x: auto; }
+  .canvas { position: relative; width: 1048px; height: 352px; margin: 0 auto; }
+  .canvas > svg { position: absolute; inset: 0; overflow: visible; }
+  .node { position: absolute; top: 24px; width: 176px; height: 76px; padding: 12px; display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; font-size: 12px; line-height: 18px; color: var(--muted); }
+  .node svg { flex: 0 0 auto; }
+  .node b { font-family: var(--mono); font-size: 14px; color: var(--text); }
+  .node.trigger { background: var(--bg-2); border: 1px dashed #4A4B62; }
+  .node.trigger b { font-family: var(--sans); }
+  .node.agent { background: #221C35; border-color: #925BEB; box-shadow: 0 0 0 4px rgba(146,91,235,.18), 0 12px 40px -8px rgba(146,91,235,.55); color: #D9C6FF; }
+  .node.agent b { color: #FFFFFF; }
+  .agent-card { position: absolute; left: 284px; top: 140px; width: 480px; height: 188px; padding: 20px 24px; background: #1B1727; border: 1px solid #5B3FA0; border-radius: 12px; font-size: 14px; line-height: 24px; color: var(--muted); }
+  .agent-card b { color: #D9C6FF; }
+  .agent-card b:first-child { color: var(--text); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 32px; }
+  .facts h3 { margin: 0 0 6px; }
+  .facts p { margin: 0; font-size: 15px; color: var(--muted); }
+
+  .phone-wrap { flex: 1 1 320px; min-width: 0; display: flex; justify-content: center; }
+  .phone { width: 280px; padding: 10px; border-radius: 36px; border: 1px solid var(--line-2); background: var(--card); box-shadow: 0 30px 80px -30px rgba(146,91,235,.5); }
+  .phone .screen { aspect-ratio: 9 / 19; border-radius: 26px; background: var(--bg); overflow: hidden; display: flex; flex-direction: column; font-size: 13px; line-height: 1.45; text-align: left; }
+  .screen .top { display: flex; align-items: center; gap: 8px; padding: 22px 16px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .screen .top b { color: var(--text); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .screen .chat { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; padding: 14px 12px 18px; }
+  .screen .you { align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 14px; background: var(--line); }
+  .screen .who { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-weight: 600; }
+  .screen .who .avatar { width: 18px; height: 18px; border-radius: 50%; background: #1D2A45; color: #7FB0FF; display: grid; place-items: center; }
+  .screen .tag { font-size: 10px; padding: 0 5px; font-weight: 500; }
+  .screen .ask { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid #9B5BD6; border-radius: 10px; background: #211A2C; }
+  .screen .ask .eyebrow { font-size: 10px; margin: 0; color: #C58AF0; }
+  .screen .ask b { font-size: 13px; }
+  .nowrap { white-space: nowrap; }
+  .screen .ask .muted { font-size: 12px; }
+  .screen .ask .acts { display: flex; gap: 8px; margin-top: 6px; }
+  .screen .ask .acts span { flex: 1; padding: 7px 0; border-radius: 6px; color: #FFFFFF; font-weight: 600; text-align: center; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px; margin-top: 48px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 26px; }
+  .cards .chip { width: 38px; height: 38px; margin-bottom: 16px; }
+  .card h3 { margin: 0 0 8px; }
+  .card p { margin: 0; font-size: 15px; color: var(--muted); }
+  .yours .facts { margin-top: 48px; }
+  .yours .facts > div { border-top: 1px solid var(--line-2); padding-top: 20px; }
+  .yours .facts h3 { margin: 12px 0 6px; }
+
   .install { text-align: center; }
-  .install .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 44px 0 36px; text-align: left; }
-  .install .n { font-size: 13px; font-weight: 700; color: var(--purple-hi); }
-  .install .steps p { color: var(--muted); margin: 6px 0 0; font-size: 15px; }
+  .install .wrap { display: flex; flex-direction: column; align-items: center; }
+  .install .cmd { margin-top: 32px; font-size: 16px; }
+  .install .cards { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); margin: 44px 0 36px; text-align: left; }
+  .install .card .mono { font-size: 13px; font-weight: 700; color: var(--accent); }
+  .install .card h3 { margin: 6px 0; }
 
-  footer { padding: 48px 0; color: var(--muted); font-size: 14px; }
-  footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; align-items: center; }
-  footer nav { display: flex; gap: 22px; flex-wrap: wrap; }
-  footer a:hover { color: var(--text); }
+  footer { background: var(--deep); border-top: 1px solid var(--line); padding: 56px 0 40px; font-size: 14px; color: var(--muted); }
+  footer .cols { display: flex; flex-wrap: wrap; gap: 40px 64px; justify-content: space-between; }
+  footer .brand { flex: 1 1 260px; max-width: 360px; }
+  footer .brand img { height: 22px; display: block; margin-bottom: 14px; }
+  footer .brand p { margin: 0; }
+  footer nav { display: flex; flex-direction: column; gap: 4px; }
+  footer nav div { color: var(--text); font-weight: 600; margin-bottom: 6px; }
+  footer nav a { color: var(--muted); padding: 6px 0; }
+  footer nav a:hover { color: var(--text); }
+  footer .legal { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); }
 
-  @media (max-width: 860px) {
-    .grid, .install .steps { grid-template-columns: 1fr; }
-    .split, .split.rev { grid-template-columns: 1fr; gap: 28px; }
-    .split.rev .txt { order: 0; }
-    .nav nav a.hide-sm { display: none; }
-    .hero { padding-top: 64px; }
-    section { padding: 64px 0; }
+  @media (max-width: 767.98px) {
+    .js .site-header .menu-btn { display: inline-flex; }
+    .js .site-nav { display: none; }
+    .js .menu-open .site-nav { display: flex; flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 0; padding: 4px 0 12px; }
+    .js .menu-open .site-nav a { padding: 12px 4px; }
+    .js .menu-open .site-nav .nav-install { margin: 8px 0 0; justify-content: center; }
+  }
+  html:not(.js) .copy, html:not(.js) .demo .steps { display: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .demo .stage img { transition: none; }
   }
 </style>
+<script>document.documentElement.classList.add('js')</script>
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#14151B">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Anorak">
+<meta property="og:url" content="https://anorak.sh/">
+<meta property="og:title" content="Anorak: ask for a change, review the pull request">
+<meta property="og:description" content="A self-hosted forge for your code, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.">
+<meta property="og:image" content="https://anorak.sh/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Anorak. Ask for a change. Review the pull request.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Anorak: ask for a change, review the pull request">
+<meta name="twitter:description" content="A self-hosted forge for your code, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.">
+<meta name="twitter:image" content="https://anorak.sh/og.png">
+<meta name="twitter:image:alt" content="Anorak. Ask for a change. Review the pull request.">
 </head>
 <body>
+<div class="page">
+<a class="skip" href="#main">Skip to content</a>
 
-<header>
-  <div class="wrap nav">
-    <a href="/"><img src="wordmark.svg" alt="Anorak"></a>
-    <nav>
-      <a class="hide-sm" href="#features">Features</a>
-      <a class="hide-sm" href="https://docs.anorak.sh">Docs</a>
-      <a class="hide-sm" href="https://github.com/greywolflabs/Anorak">GitHub</a>
-      <a class="btn btn-primary" href="https://docs.anorak.sh/install-and-upgrade/">Install</a>
+<header class="site-header">
+  <div class="bar">
+    <a class="logo" href="#top"><img src="wordmark.svg" alt="Anorak" width="129" height="24"></a>
+    <button type="button" class="small-btn menu-btn" aria-expanded="false" aria-controls="site-nav">
+      <svg class="i-menu" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+      <svg class="i-close" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+      Menu
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#pipelines">Pipelines</a>
+      <a href="https://docs.anorak.sh">Docs</a>
+      <a href="https://github.com/greywolflabs/Anorak">GitHub</a>
+      <a class="nav-install" href="#install">Install</a>
     </nav>
   </div>
 </header>
 
-<main>
-  <div class="hero">
-    <div class="wrap">
-      <div class="badge">0.2 beta · self-hosted · open source</div>
-      <img class="mark" src="wordmark.svg" alt="Anorak">
-      <h1>The one place that knows <span>everything</span> about your development.</h1>
-      <p class="lead">A self-hosted forge for your code, reviews, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.</p>
-      <div class="ctas">
-        <a class="btn btn-primary" href="https://docs.anorak.sh/getting-started/">Get started →</a>
+<main id="main">
+<section id="top" class="hero">
+  <div class="dots" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="badge">v0.2 beta · self-hosted · MIT licensed</div>
+    <h1>Ask for a change.<br><span>Review the pull request.</span></h1>
+    <p class="lead">Anorak is a self-hosted forge for your code, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.</p>
+    <div class="get">
+      <div class="cmd">
+        <span aria-hidden="true">$</span>
+        <code>wget -qO- https://anorak.sh/install | sudo bash</code>
+        <button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button>
+      </div>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="https://docs.anorak.sh/getting-started/">Get started<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a>
         <a class="btn btn-ghost" href="https://github.com/greywolflabs/Anorak">View on GitHub</a>
       </div>
-      <div class="shot">
-        <div class="bar"><i></i><i></i><i></i></div>
-        <img src="home.png" alt="Anorak's Home: tasks that need you, ready to review and running, with the agent inbox">
+      <div class="systems">Debian 13 · Ubuntu 24.04 or 26.04 · amd64 or arm64</div>
+    </div>
+
+    <div class="demo" role="group" aria-label="Anorak at work, step by step">
+      <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="stage">
+        <img class="on" src="home.png" width="1280" height="1100" alt="Home: the box where you ask an agent to do something, above the agent inbox">
+        <img aria-hidden="true" src="plan-ready.png" width="1280" height="860" alt="A task where the agent has a two-step plan ready, with a Work on this plan button">
+        <img aria-hidden="true" src="work-turn.png" width="1280" height="1320" alt="The same task after the work: the change, two reviewer agents signed off, and an Open pull request button">
+        <img aria-hidden="true" src="pull-request.png" width="1280" height="1000" alt="An open pull request that can be merged">
+      </div>
+      <div class="steps">
+        <button type="button" aria-pressed="true"><span class="mono">01</span><span>Ask</span></button>
+        <button type="button" aria-pressed="false"><span class="mono">02</span><span>Plan</span></button>
+        <button type="button" aria-pressed="false"><span class="mono">03</span><span>Work and review</span></button>
+        <button type="button" aria-pressed="false"><span class="mono">04</span><span>Pull request</span></button>
       </div>
     </div>
   </div>
+</section>
 
-  <section id="features">
-    <div class="wrap">
-      <div class="eyebrow">One server, one database, one place to look</div>
-      <h2>Everything your team ships, in one forge.</h2>
-      <p class="sub">Built on Gitea, so the parts you know just work. Anorak adds the agents, the pipelines and the place to keep it all together.</p>
-      <div class="grid">
-        <div class="card"><div class="ico">✦</div><h3>AI tasks</h3><p>Ask an agent to plan or build. It works on its own branch, and its work becomes a pull request you review.</p></div>
-        <div class="card"><div class="ico">◎</div><h3>Your own Claude or Codex</h3><p>Agents run on your own Claude or Codex subscription or API key, signed in as you.</p></div>
-        <div class="card"><div class="ico">✓</div><h3>Reviewer agents</h3><p>Other agents read each change before you do, and you decide what agents may do without asking.</p></div>
-        <div class="card"><div class="ico">⇄</div><h3>Pipelines</h3><p>Draw a pipeline with agent, approval and tool steps. Save drafts, try them, then promote.</p></div>
-        <div class="card"><div class="ico">▤</div><h3>The Drive</h3><p>Docs, files and outside sources your agents can read, in place of the wiki.</p></div>
-        <div class="card"><div class="ico">⌂</div><h3>Agent hosts you choose</h3><p>Agents run on your machines, with a terminal in the browser and a phone app for when you're away.</p></div>
+<section id="how" class="section alt ruled">
+  <div class="wrap">
+    <div class="eyebrow">How it works</div>
+    <h2>From a sentence to a merged pull request.</h2>
+    <p class="sub" style="max-width: 640px">Every step happens in one place, and you stay in charge of each one.</p>
+    <div class="flow">
+      <div class="step">
+        <div><span class="chip"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></span><span class="mono">01</span></div>
+        <h3>Ask</h3>
+        <p>Start from an issue, or type what you want in a sentence.</p>
+      </div>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A5B74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <div class="step">
+        <div><span class="chip"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></span><span class="mono">02</span></div>
+        <h3>Plan</h3>
+        <p>The agent plans first if you want. You answer its questions and approve the plan.</p>
+      </div>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A5B74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <div class="step">
+        <div><span class="chip"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path><path d="M19 16v4M17 18h4"></path></svg></span><span class="mono">03</span></div>
+        <h3>Work</h3>
+        <p>It writes the code on its own branch, on an agent host you chose.</p>
+      </div>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A5B74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <div class="step">
+        <div><span class="chip"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"></path><circle cx="12" cy="12" r="3"></circle></svg></span><span class="mono">04</span></div>
+        <h3>Review</h3>
+        <p>Reviewer agents read the change and send back what needs fixing.</p>
+      </div>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A5B74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <div class="step">
+        <div><span class="chip"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg></span><span class="mono">05</span></div>
+        <h3>Merge</h3>
+        <p>The work becomes a pull request. You read it and decide.</p>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section class="band">
-    <div class="wrap split">
-      <div class="txt">
-        <div class="eyebrow">Tasks</div>
-        <h2>Hand off the work. Keep the say.</h2>
-        <p class="sub">Start a task in a sentence. Watch it plan, answer its questions, and review what it changed before it becomes a pull request.</p>
-        <ul>
-          <li>Plan first, or go straight to work</li>
-          <li>Approve tools as the agent asks</li>
-          <li>Link tasks to issues and pull requests</li>
-        </ul>
-      </div>
-      <img src="long-task.png" alt="A task's conversation with the agent">
+<div class="stack">
+<section id="tasks" class="panel" data-stack style="z-index: 1; background: var(--bg)">
+  <div class="wrap split">
+    <div class="text">
+      <div class="eyebrow">Tasks</div>
+      <h2>Hand off the work. Keep the say.</h2>
+      <p class="sub">Start a task in a sentence. Watch it plan, answer its questions, and review what it changed before it becomes a pull request.</p>
+      <ul class="checks">
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>Plan first, or go straight to work</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>Approve tools as the agent asks</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>Link tasks to the issues they work on</span></li>
+      </ul>
     </div>
-  </section>
+    <figure>
+      <img class="shot" src="ask-permission.png" width="640" height="400" loading="lazy" alt="The agent asks before deleting a repository, with Allow once and Deny buttons">
+      <figcaption>By default, the agent asks before risky work, like deleting a repository.</figcaption>
+    </figure>
+  </div>
+</section>
 
-  <section>
-    <div class="wrap split rev">
-      <div class="txt">
-        <div class="eyebrow">Pipelines</div>
-        <h2>CI that thinks a step ahead.</h2>
-        <p class="sub">Pipelines live next to your code, not inside it. Build them on a canvas with agent, approval and tool nodes.</p>
-        <ul>
-          <li>Drafts you can try before they go live</li>
-          <li>History and one-click restore</li>
-          <li>Shared pipelines across repositories</li>
-        </ul>
+<section id="reviewers" class="panel" data-stack style="z-index: 2; background: var(--bg-2)">
+  <div class="wrap split">
+    <figure>
+      <div class="loop">
+        <div class="review changes">
+          <div class="head"><b>Review by Security reviewer</b><span class="verdict">Changes needed</span><span class="when">now</span></div>
+          <div class="finding"><span class="sev">Medium</span><span class="file">src/theme.ts</span><span>The saved theme is written into the page without escaping.</span></div>
+        </div>
+        <div class="note">Sent the review's findings back to the coding model (round 1 of 2).</div>
+        <div class="fix">
+          <span class="avatar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"></path></svg></span>
+          <div><div class="head"><b>Anorak</b><span class="tag">Claude</span></div><div>Escaped the saved theme before it reaches the page. The tests pass.</div></div>
+        </div>
+        <div class="review signed">
+          <div class="head"><b>Review by Security reviewer</b><span class="verdict">Signed off</span><span class="when">now</span></div>
+          <div>The theme is escaped before it reaches the page, so nothing is left to fix.</div>
+        </div>
       </div>
-      <img src="pipelines-draft.png" alt="A pipeline draft on the canvas">
+      <figcaption>A reviewer asks for changes, the agent fixes them, and the reviewer checks again.</figcaption>
+    </figure>
+    <div class="text">
+      <div class="eyebrow">Reviewer agents</div>
+      <h2>Sent back and fixed before you look.</h2>
+      <p class="sub">Reviewer agents read each change before you do. When one wants changes, its findings go back to the coding agent as a fix, and the reviewers check the fix.</p>
+      <ul class="checks">
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>Signed off, or Changes needed with findings marked High, Medium or Low</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>The fix loop runs at most twice, then it's left to you</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>Each reviewer has its own instructions, so two can look for different things</span></li>
+      </ul>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section class="band install">
-    <div class="wrap">
-      <div class="eyebrow">Install</div>
-      <h2>One script. One Linux machine.</h2>
-      <p class="sub" style="margin: 0 auto;">Debian 13, Ubuntu 24.04 or 26.04, on amd64 or arm64. Everything runs as your own account.</p>
-      <div class="steps">
-        <div class="card"><div class="n">01</div><h3>Download</h3><p>Grab the release's install script from GitHub.</p></div>
-        <div class="card"><div class="n">02</div><h3>Run it</h3><p>It sets up Anorak, its agent host and its services.</p></div>
-        <div class="card"><div class="n">03</div><h3>Sign in</h3><p>Connect Claude or Codex and start your first task.</p></div>
-      </div>
-      <div class="ctas">
-        <a class="btn btn-primary" href="https://docs.anorak.sh/install-and-upgrade/">Install guide →</a>
-        <a class="btn btn-ghost" href="https://github.com/greywolflabs/Anorak/releases">Releases</a>
+<section id="pipelines" class="panel" style="z-index: 3; background: var(--bg)">
+  <div class="wrap">
+    <div class="eyebrow">Pipelines</div>
+    <h2>Put an agent in your pipeline.</h2>
+    <p class="sub" style="max-width: 720px">Draw a pipeline on a canvas. Next to your build and test jobs, add an agent that reads the change, a person who approves, and a tool that merges.</p>
+
+    <div class="graph">
+      <div class="canvas">
+        <svg aria-hidden="true" width="1048" height="352" viewBox="0 0 1048 352" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <defs><marker id="arrow" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#8C8AA3"></path></marker></defs>
+          <g stroke="#8C8AA3" stroke-width="2" marker-end="url(#arrow)"><path d="M176 62H213"></path><path d="M394 62H431"></path><path d="M612 62H649"></path><path d="M830 62H867"></path></g>
+          <path d="M524 100V140" stroke="#925BEB" stroke-width="2" stroke-dasharray="4 5"></path>
+        </svg>
+        <div class="node trigger" style="left: 0"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2A2B38"></rect><path d="M17 7 9 18h6l-1 7 8-11h-6l1-7z" fill="none" stroke="#ECEBF3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>Starts on</b><br>Pull request</span></div>
+        <div class="node" style="left: 218px"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1D2A45"></rect><path d="M9 10h14v12H9zM12.5 14l2.5 2-2.5 2M16.5 18h3" fill="none" stroke="#7FB0FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>build</b><br>Job</span></div>
+        <div class="node agent" style="left: 436px"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#3A2A63"></rect><path d="M15 8l1.7 4.6L21.3 14.3l-4.6 1.7L15 20.6l-1.7-4.6L8.7 14.3l4.6-1.7L15 8zM22 19v4M20 21h4" fill="none" stroke="#D9C6FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>review</b><br>Agent · Claude</span></div>
+        <div class="node" style="left: 654px"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#3B2E14"></rect><circle cx="14" cy="13" r="3" fill="none" stroke="#F2BE5C" stroke-width="1.8"></circle><path d="M8.5 23a5.5 5.5 0 0 1 11 0M19.5 15.5l1.8 1.8 3.2-3.4" fill="none" stroke="#F2BE5C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>approve</b><br>Approval</span></div>
+        <div class="node" style="left: 872px"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#153322"></rect><circle cx="21" cy="21" r="2.4" fill="none" stroke="#5FD38A" stroke-width="1.8"></circle><circle cx="11" cy="11" r="2.4" fill="none" stroke="#5FD38A" stroke-width="1.8"></circle><path d="M11 23.5v-10a7.5 7.5 0 0 0 7.5 7.5" fill="none" stroke="#5FD38A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>merge</b><br>Tool</span></div>
+        <div class="agent-card"><b>The agent node</b><br><b>Engine</b> Claude<br><b>Prompt</b> Review this change for security problems.<br><b>Tools it may use</b> read the diff, comment<br><b>Returns</b> verdict, summary<br><b>Fail the node if</b> verdict is block</div>
       </div>
     </div>
-  </section>
+
+    <div class="legend">
+      <span><i style="background: #7FB0FF"></i>Job</span>
+      <span><i style="background: #925BEB"></i>Agent</span>
+      <span><i style="background: #3CC4B0"></i>Prompt</span>
+      <span><i style="background: #F2BE5C"></i>Approval</span>
+      <span><i style="background: #5FD38A"></i>Tool</span>
+    </div>
+
+    <div class="facts" style="margin-top: 56px">
+      <div><h3>Agents are a step</h3><p>An agent node runs Claude or Codex with a prompt and the tools you list, and later jobs read what it returns.</p></div>
+      <div><h3>People are a step</h3><p>An approval node waits for a named person or team to approve or reject.</p></div>
+      <div><h3>Try it before it's live</h3><p>Save a draft, try it, then promote it. Any earlier version can be restored from History.</p></div>
+      <div><h3>Write it once</h3><p>Pipelines live next to your code, not inside it, and can be shared across repositories.</p></div>
+    </div>
+  </div>
+</section>
+</div>
+
+<section id="phone" class="section alt ruled">
+  <div class="wrap split">
+    <div class="text">
+      <div class="eyebrow">Away from your desk</div>
+      <h2>Answer your agent from your phone.</h2>
+      <p class="sub">Anorak installs as an app from the browser, on Android and iPhone, with no separate app to download.</p>
+      <ul class="checks">
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>One install covers Android and iPhone</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>An unread count on the app's icon, where the phone supports it</span></li>
+      </ul>
+    </div>
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="screen" role="img" aria-label="Anorak on a phone: the agent asks before deleting a repository, with Allow once and Deny buttons">
+          <div class="top"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg><b>Remove the old copy of the site</b></div>
+          <div class="chat">
+            <div class="you">Remove the old copy of the site</div>
+            <div>
+              <div class="who"><span class="avatar"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"></path></svg></span>Anorak<span class="tag">Claude</span></div>
+              <div>The old site has moved to alex/website, so I'll delete alex/old-site as you asked.</div>
+            </div>
+            <div class="ask">
+              <div class="eyebrow">Your agent asks</div>
+              <b>Delete repository <span class="nowrap">alex/old-site</span></b>
+              <span class="muted">Delete and move · it can't be undone</span>
+              <div class="acts"><span style="background: #3E7FD1">Allow once</span><span style="background: #CF4A4A">Deny</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="section ruled">
+  <div class="wrap">
+    <div class="eyebrow">One server, one database, one place to look</div>
+    <h2 style="max-width: 820px">The one place that knows everything about your development.</h2>
+    <p class="sub" style="max-width: 680px">Built on Gitea, so the parts you know just work. Anorak adds the agents, the pipelines and the place to keep it all together.</p>
+    <div class="cards">
+      <div class="card">
+        <span class="chip"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"></path></svg></span>
+        <h3>The Drive</h3>
+        <p>Docs, files and outside sources your agents can read, in place of the wiki.</p>
+      </div>
+      <div class="card">
+        <span class="chip"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"></path></svg></span>
+        <h3>Issues and pull requests</h3>
+        <p>Tasks link to the issues they work on, and their pull request closes them on merge.</p>
+      </div>
+      <div class="card">
+        <span class="chip"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m7 10 3 2-3 2M13 14h4"></path></svg></span>
+        <h3>Terminal in the browser</h3>
+        <p>A shell on your agent host, right in the browser.</p>
+      </div>
+      <div class="card">
+        <span class="chip"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="8" rx="2"></rect><rect x="2" y="13" width="20" height="8" rx="2"></rect><path d="M6 7h.01M6 17h.01"></path></svg></span>
+        <h3>Agent hosts you choose</h3>
+        <p>Agents run on machines you add as agent hosts, not inside the server.</p>
+      </div>
+      <div class="card">
+        <span class="chip"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"></path></svg></span>
+        <h3>Shared pipelines</h3>
+        <p>Write a pipeline once and use it across repositories.</p>
+      </div>
+      <div class="card">
+        <span class="chip"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg></span>
+        <h3>Built on Gitea</h3>
+        <p>Code, reviews, issues and packages work the way you know.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="yours" class="section alt ruled yours" style="border-bottom: 1px solid var(--line)">
+  <div class="wrap">
+    <div class="eyebrow">Yours</div>
+    <h2 style="margin: 0">Your server. Your subscription. Your rules.</h2>
+    <div class="facts">
+      <div>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="8" rx="2"></rect><rect x="2" y="13" width="20" height="8" rx="2"></rect><path d="M6 7h.01M6 17h.01"></path></svg>
+        <h3>Self-hosted</h3>
+        <p>One Linux machine you control. Everything runs as your own account.</p>
+      </div>
+      <div>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"></circle><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"></path></svg>
+        <h3>Your own Claude or Codex</h3>
+        <p>Agents use your own Claude or ChatGPT subscription, or an API key, signed in as you.</p>
+      </div>
+      <div>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+        <h3>Agents ask first</h3>
+        <p>You decide what agents may do without asking.</p>
+      </div>
+      <div>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"></path></svg>
+        <h3>Open source</h3>
+        <p>MIT licensed, with the code on GitHub.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="section install">
+  <div class="wrap">
+    <div class="eyebrow">Install</div>
+    <h2>One script. One Linux machine.</h2>
+    <p class="sub" style="max-width: 640px">Debian 13, Ubuntu 24.04 or 26.04, on amd64 or arm64.</p>
+    <div class="cmd">
+      <span aria-hidden="true">$</span>
+      <code>wget -qO- https://anorak.sh/install | sudo bash</code>
+      <button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="mono">01</div><h3>Run it</h3><p>The script sets up Anorak, its agent host and its services.</p></div>
+      <div class="card"><div class="mono">02</div><h3>Sign in</h3><p>Connect your Claude or Codex.</p></div>
+      <div class="card"><div class="mono">03</div><h3>Start your first task</h3><p>Ask for a change, then review the pull request.</p></div>
+    </div>
+    <div class="btn-row">
+      <a class="btn btn-primary" href="https://docs.anorak.sh/install-and-upgrade/">Install guide<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a>
+      <a class="btn btn-ghost" href="https://github.com/greywolflabs/Anorak/releases">Releases</a>
+    </div>
+  </div>
+</section>
 </main>
 
 <footer>
-  <div class="wrap row">
-    <div>Anorak by GreyWolf Labs · MIT licensed · built on Gitea</div>
-    <nav>
-      <a href="https://docs.anorak.sh">Docs</a>
-      <a href="https://github.com/greywolflabs/Anorak">GitHub</a>
-      <a href="mailto:security@greywolflabs.dev">Security</a>
-    </nav>
+  <div class="wrap">
+    <div class="cols">
+      <div class="brand">
+        <img src="wordmark.svg" alt="Anorak" width="118" height="22">
+        <p>A self-hosted forge for your code, reviews, issues, pipelines and AI agents.</p>
+      </div>
+      <nav aria-label="Product">
+        <div>Product</div>
+        <a href="#how">How it works</a>
+        <a href="#pipelines">Pipelines</a>
+        <a href="#features">Features</a>
+        <a href="https://github.com/greywolflabs/Anorak/releases">Releases</a>
+      </nav>
+      <nav aria-label="Docs">
+        <div>Docs</div>
+        <a href="https://docs.anorak.sh/getting-started/">Getting started</a>
+        <a href="https://docs.anorak.sh/install-and-upgrade/">Install and upgrade</a>
+        <a href="https://docs.anorak.sh/pipelines/">Pipelines</a>
+        <a href="https://docs.anorak.sh/phone-app/">Phone app</a>
+      </nav>
+      <nav aria-label="Project">
+        <div>Project</div>
+        <a href="https://github.com/greywolflabs/Anorak">GitHub</a>
+        <a href="https://github.com/greywolflabs/Anorak/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="mailto:security@greywolflabs.dev">Security</a>
+      </nav>
+    </div>
+    <div class="legal">Anorak by GreyWolf Labs · MIT licensed · built on Gitea</div>
   </div>
 </footer>
+</div>
 
+<script>
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const wide = matchMedia('(min-width: 768px)');
+  const header = document.querySelector('.site-header');
+
+  // the hero demo moves on by itself until someone picks a step, and never for people who ask for less motion
+  const demo = document.querySelector('.demo');
+  const shots = demo.querySelectorAll('.stage img');
+  const steps = demo.querySelectorAll('.steps button');
+  let current = 0, timer = 0, picked = false;
+  const show = (i) => {
+    current = i;
+    shots.forEach((s, n) => {
+      s.classList.toggle('on', n === i);
+      if (n === i) s.removeAttribute('aria-hidden'); else s.setAttribute('aria-hidden', 'true');
+    });
+    steps.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
+  };
+  const pause = () => clearInterval(timer);
+  const play = () => {
+    pause();
+    if (!picked && !reduce.matches) timer = setInterval(() => show((current + 1) % shots.length), 3400);
+  };
+  steps.forEach((b, i) => b.addEventListener('click', () => { picked = true; pause(); show(i); }));
+  demo.addEventListener('mouseenter', pause);
+  demo.addEventListener('mouseleave', play);
+  demo.addEventListener('focusin', pause);
+  demo.addEventListener('focusout', play);
+  reduce.addEventListener('change', play);
+  play();
+
+  document.querySelectorAll('.copy').forEach((button) => {
+    const code = button.parentElement.querySelector('code');
+    const label = button.querySelector('span');
+    let reset = 0;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        label.textContent = 'Copied';
+      } catch {
+        getSelection().selectAllChildren(code); // no clipboard access, so the command is selected for copying by hand
+        label.textContent = 'Selected';
+      }
+      clearTimeout(reset);
+      reset = setTimeout(() => { label.textContent = 'Copy'; }, 1600);
+    });
+  });
+
+  // a panel pins below the header, or at its own bottom when it's taller than the window, and the next slides over it
+  const panels = document.querySelectorAll('[data-stack]');
+  const stack = () => {
+    const on = wide.matches && !reduce.matches;
+    panels.forEach((p) => {
+      p.classList.toggle('stacked', on);
+      p.style.top = on ? Math.round(Math.min(header.offsetHeight, innerHeight - p.offsetHeight)) + 'px' : '';
+    });
+  };
+  addEventListener('resize', stack);
+  addEventListener('load', stack);
+  wide.addEventListener('change', stack);
+  reduce.addEventListener('change', stack);
+  new ResizeObserver(stack).observe(document.querySelector('.stack'));
+  stack();
+
+  const menu = header.querySelector('.menu-btn');
+  const setMenu = (open) => {
+    menu.setAttribute('aria-expanded', String(open));
+    header.classList.toggle('menu-open', open);
+  };
+  menu.addEventListener('click', () => setMenu(menu.getAttribute('aria-expanded') !== 'true'));
+  header.querySelector('.site-nav').addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && header.classList.contains('menu-open')) { setMenu(false); menu.focus(); }
+  });
+  wide.addEventListener('change', () => setMenu(false));
+})();
+</script>
 </body>
 </html>

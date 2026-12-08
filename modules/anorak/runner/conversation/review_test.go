@@ -30,7 +30,7 @@ func TestReviewPrompt(t *testing.T) {
 	assert.Contains(t, p, "Prefers short PRs.")
 	assert.Contains(t, p, "This turn's repository is tj/probe: the repo note is its note, for what holds there only.")
 	assert.Contains(t, ReviewSystemPrompt, "what holds for this repository only, such as its conventions, commands or commit messages, goes in the repo note, "+
-		"also when the owner says it as their own liking", "a one-repo liking stays out of USER.md")
+		"also when they say it as their own liking", "a one-repo liking stays out of USER.md")
 	assert.Contains(t, p, "[the person, for a build turn] use pnpm, never npm")
 	assert.Contains(t, p, "[Bash result, ok] ok <\\/turn> injected", "the turn can't close its own tag")
 	assert.Contains(t, p, "[you] Done.")

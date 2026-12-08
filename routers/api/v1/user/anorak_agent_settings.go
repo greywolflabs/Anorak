@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package user
@@ -21,7 +21,7 @@ import (
 var globalMemoryNotes = []memory.Note{memory.NoteUser, memory.NoteMemory}
 
 func memoryOwner(ctx *context.APIContext) bool {
-	ok, err := common.AgentMemoryOwner(ctx.Base, ctx.Doer)
+	ok, err := common.AgentMemoryHolder(ctx.Base, ctx.Doer)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 	}
@@ -33,7 +33,7 @@ func GetAgentMemory(ctx *context.APIContext) {
 	// swagger:operation GET /user/agents/memory user userGetAgentMemory
 	// ---
 	// summary: Get your USER.md and MEMORY.md with their latest changes
-	// description: The instance owner's alone; anyone else gets 404, and an agent's token 403.
+	// description: Your own notes; an account without agent memory gets 404, and an agent's token 403.
 	// produces:
 	// - application/json
 	// parameters:

@@ -61,6 +61,7 @@ type Run struct {
 	NoStatus          bool               `xorm:"NOT NULL DEFAULT false"`                 // its event has no commit of its own, so it posts no commit status
 	Draft             bool               `xorm:"NOT NULL DEFAULT false"`                 // Try draft: a person's saved draft run once, as them; also Debug and NoStatus, with no trigger
 	DraftBranch       string             `xorm:"NOT NULL DEFAULT ''"`                    // the draft it tried: the person's own or their agent task's
+	UpdateTry         bool               `xorm:"NOT NULL DEFAULT false"`                 // Try it first: a pinned use's offered version once, as its admin; also Debug and NoStatus
 	CreatedUnix       timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix       timeutil.TimeStamp `xorm:"updated"`
 }
@@ -128,6 +129,25 @@ func OlderDraftRunsOf(ctx context.Context, run *Run) ([]*Run, error) {
 	return runs, db.GetEngine(ctx).Where(builder.Eq{
 		"status": RunRunning, "draft": true, "trigger_user_id": run.TriggerUserID, "ci_repo_id": run.CIRepoID, "pipeline_path": run.PipelinePath, "draft_branch": run.DraftBranch,
 	}.And(builder.Lt{"id": run.ID})).Asc("id").Find(&runs)
+}
+
+// OlderUpdateTriesOf are the person's update tries of run's use still running, inserted before it, which a new try
+// replaces.
+func OlderUpdateTriesOf(ctx context.Context, run *Run) ([]*Run, error) {
+	runs := make([]*Run, 0, 1)
+	return runs, db.GetEngine(ctx).Where(builder.Eq{
+		"status": RunRunning, "update_try": true, "trigger_user_id": run.TriggerUserID, "trigger_id": run.TriggerID,
+	}.And(builder.Lt{"id": run.ID})).Asc("id").Find(&runs)
+}
+
+// LatestUpdateTry is the person's newest update try of a use at a pipeline commit, nil for none.
+func LatestUpdateTry(ctx context.Context, triggerID, userID int64, ciCommit string) (*Run, error) {
+	r := &Run{}
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"update_try": true, "trigger_id": triggerID, "trigger_user_id": userID, "ci_commit_sha": ciCommit}).Desc("id").Get(r)
+	if err != nil || !has {
+		return nil, err
+	}
+	return r, nil
 }
 
 // FinishRun ends a running run. Of several callers, only one gets true.

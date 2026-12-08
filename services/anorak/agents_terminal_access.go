@@ -28,7 +28,7 @@ var (
 )
 
 // CheckTerminalGitAccess checks, at each use of a terminal read token, that its grant still holds: agents are on, the
-// person may still use the repo's agents, the repo still runs them on the token's host, which maps the person, and
+// person may still use the repo's agents, the repo still runs theirs on the token's host, which maps the person, and
 // the host's control claim the token was made under is live.
 func CheckTerminalGitAccess(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, grant anorak_model.AgentTerminalGrant) error {
 	if doer == nil || doer.ID != grant.Person || repo == nil || repo.ID != grant.Repo || !AgentsOn(ctx) {
@@ -41,7 +41,7 @@ func CheckTerminalGitAccess(ctx context.Context, repo *repo_model.Repository, do
 	if ok, err := CanRunAgents(ctx, doer, perm, repo); err != nil || !ok {
 		return orRefused(err)
 	}
-	host, err := RepoAgentHost(ctx, repo)
+	host, err := hostFor(ctx, repo, doer.ID)
 	if err != nil || host == nil || host.ID != grant.Host {
 		return orRefused(err)
 	}
@@ -92,7 +92,7 @@ func terminalFirstUse(ctx context.Context, req TerminalRequest, gen int64) (*age
 }
 
 // terminalClosures are the reported terminal windows the host must close, those of a person who may no longer use the
-// repo's agents on it: agents are off, the host retires, the repo is gone or runs its agents elsewhere, or the host
+// repo's agents on it: agents are off, the host retires, the repo is gone or runs their agents elsewhere, or the host
 // no longer maps the person, or they can no longer run the repo's agents.
 func terminalClosures(ctx context.Context, host *anorak_model.AgentRunner, windows []agent.TerminalWindowReport) ([]agent.TerminalWindowReport, error) {
 	allowed := map[[2]int64]bool{}
@@ -125,7 +125,7 @@ func terminalAllowed(ctx context.Context, host *anorak_model.AgentRunner, person
 	if err != nil {
 		return false, err
 	}
-	if current, err := RepoAgentHost(ctx, repo); err != nil || current == nil || current.ID != host.ID {
+	if current, err := hostFor(ctx, repo, person); err != nil || current == nil || current.ID != host.ID {
 		return false, err
 	}
 	if ok, err := hostMaps(ctx, host, person); err != nil || !ok {

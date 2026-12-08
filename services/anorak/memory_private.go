@@ -16,10 +16,11 @@ import (
 	"gitea.dev/modules/log"
 )
 
-// Memory is the instance owner's alone (docs/anorak/agents.md, "Memory"), also where a task's chat shows a memory
-// call, its answer or a background review's change: anyone else reading the task sees which note was touched and how,
-// never what it holds. The journal, which every code reader can fetch, keeps such events hidden the same way; what they
-// held is kept apart for the owner (anorak_agent_private_event) and put back only for them.
+// Memory is each person's alone (docs/anorak/agents.md, "Memory"), also where a task's chat shows a memory call, its
+// answer or a background review's change: anyone else reading the task sees which note was touched and how, never what
+// it holds. The journal, which every code reader can fetch, keeps such events hidden the same way; what they held is
+// kept apart for the memory's person, the turn's credential owner (anorak_agent_private_event), and put back only for
+// them.
 
 // memoryGauge starts a memory answer's usage, which tells a memory tool's result from any other tool's.
 var (
@@ -27,22 +28,21 @@ var (
 	memoryLike  = regexp.MustCompile(`(USER|MEMORY|REPO MEMORY) [0-9]+% (—|\\u2014)`) // also escaped, as in JSON in a string
 )
 
-// MemoryHider shows a task's events as the reader may see them: memory hidden from anyone but the instance owner, and
-// for the owner what the journal left out of their memory events put back, as for the account a turn ran as the names
-// of what its engine loaded from the account.
+// MemoryHider shows a task's events as the reader may see them: what the journal left out of the reader's own memory
+// events, and of what their account loaded or their own Drive read, put back, everyone else's left hidden.
 type MemoryHider struct {
-	hide   bool
+	legacy bool // hide memory a journal written before #307 still holds, which was the instance owner's
 	repoID int64
 	userID int64
 }
 
 // NewMemoryHider is the hider for the doer reading the repo's tasks.
 func NewMemoryHider(ctx context.Context, repoID int64, doer *user_model.User) (MemoryHider, error) {
-	owner, err := MemoryOwner(ctx, doer)
+	owner, err := instanceOwner(ctx, doer)
 	if err != nil {
-		return MemoryHider{hide: true}, err
+		return MemoryHider{legacy: true}, err
 	}
-	h := MemoryHider{hide: !owner, repoID: repoID}
+	h := MemoryHider{legacy: !owner, repoID: repoID}
 	if doer != nil {
 		h.userID = doer.ID
 	}
@@ -51,9 +51,9 @@ func NewMemoryHider(ctx context.Context, repoID int64, doer *user_model.User) (M
 
 // Events are the events as the reader may see them, changed in place.
 func (h MemoryHider) Events(ctx context.Context, events []agent.Envelope) error {
-	if h.hide {
+	if h.legacy {
 		for i := range events {
-			hideMemory(&events[i]) // journals written before memory was kept out of them
+			hideMemory(&events[i])
 		}
 	}
 	if h.userID == 0 {
@@ -61,7 +61,7 @@ func (h MemoryHider) Events(ctx context.Context, events []agent.Envelope) error 
 	}
 	ids := map[int64][]string{} // by task index
 	for i := range events {
-		if events[i].Kind == agent.KindContextLoaded && accountContextLeftOut(&events[i]) || !h.hide && memoryLeftOut(&events[i]) || driveMineLeftOut(&events[i]) {
+		if events[i].Kind == agent.KindContextLoaded && accountContextLeftOut(&events[i]) || memoryLeftOut(&events[i]) || driveMineLeftOut(&events[i]) {
 			ids[events[i].Task] = append(ids[events[i].Task], events[i].ID)
 		}
 	}
@@ -198,16 +198,15 @@ func remarshal(e *agent.Envelope, data any) {
 	e.Data = b
 }
 
-// memorySplit takes the owner's memory out of an attempt's events before they reach the journal: a call of the memory
-// tool and its result, told by the call's ID, which the journal keeps hidden as hideMemory hides them, while their data
-// is kept apart for the instance owner. A docs tool's call with scope mine and its result, which read the own Drive of
+// memorySplit takes memory out of an attempt's events before they reach the journal: a call of the memory tool and its
+// result, told by the call's ID, which the journal keeps hidden as hideMemory hides them, while their data is kept
+// apart for the turn's credential owner, whose memory it is. A docs tool's call with scope mine and its result, which read the own Drive of
 // the turn's credential owner, are kept apart the same way, for
 // that person.
 type memorySplit struct {
 	taskID    int64
 	attemptID string
-	userID    int64           // the instance owner, once a memory event needed it
-	account   int64           // the turn's credential owner, whose engine loaded what the account holds and whose Drive it read
+	account   int64           // the turn's credential owner, whose memory it used, whose engine loaded what the account holds and whose Drive it read
 	calls     map[string]bool // the attempt's private calls of earlier batches, once a result needed them
 	rows      []*anorak_model.AgentPrivateEvent
 }
@@ -217,7 +216,6 @@ type memorySplit struct {
 func (s *memorySplit) event(ctx context.Context, id string, kind agent.Kind, data json.Value) (json.Value, error) {
 	e := agent.Envelope{Kind: kind, Data: data}
 	var callID string
-	drive := false // the row is the credential owner's
 	switch kind {
 	case agent.KindContextLoaded:
 		journal, private, err := accountContext(data)
@@ -238,13 +236,10 @@ func (s *memorySplit) event(ctx context.Context, id string, kind agent.Kind, dat
 			hideMemory(&e)
 		case historyReposCall(c):
 			hideReposCall(&e)
-			drive = true
 		case driveMineCall(c):
 			hideDriveCall(&e)
-			drive = true
 		case isPersonalMCPTool(c.Tool):
 			hidePersonalMCPCall(&e)
-			drive = true
 		default:
 			return data, nil
 		}
@@ -262,13 +257,10 @@ func (s *memorySplit) event(ctx context.Context, id string, kind agent.Kind, dat
 		switch {
 		case private && historyReposCall(call), strings.Contains(r.Output, historyReposMark): // by its form too, as below
 			remarshal(&e, hiddenReposResult(r))
-			drive = true
 		case private && isDriveTool(tool), strings.Contains(r.Output, driveMineMark): // by its form too, so a result whose call went unseen stays hidden
 			remarshal(&e, hiddenDriveResult(r))
-			drive = true
 		case private && isPersonalMCPTool(tool), strings.Contains(r.Output, personalMCPMark):
 			remarshal(&e, hiddenPersonalMCPResult(r))
-			drive = true
 		case private, memoryAnswer(r.Output), memoryLike.MatchString(r.Output): // an unrecorded call's result is memory by its form, also wrapped, as hideMemory reads it
 			remarshal(&e, hiddenMemoryResult(r))
 		default:
@@ -278,19 +270,8 @@ func (s *memorySplit) event(ctx context.Context, id string, kind agent.Kind, dat
 	default:
 		return data, nil
 	}
-	user := s.account
-	if !drive {
-		if s.userID == 0 {
-			instance, err := anorak_model.GetAgentInstance(ctx)
-			if err != nil {
-				return nil, err
-			}
-			s.userID = instance.OwnerUserID
-		}
-		user = s.userID
-	}
-	if user != 0 {
-		s.rows = append(s.rows, &anorak_model.AgentPrivateEvent{EventID: id, AttemptID: s.attemptID, CallID: callID, UserID: user, Data: string(data)})
+	if s.account != 0 {
+		s.rows = append(s.rows, &anorak_model.AgentPrivateEvent{EventID: id, AttemptID: s.attemptID, CallID: callID, UserID: s.account, Data: string(data)})
 	}
 	return e.Data, nil
 }

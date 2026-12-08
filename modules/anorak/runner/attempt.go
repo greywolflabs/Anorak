@@ -268,7 +268,7 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			memory, err = a.r.client.Memory(a.ctx, a.lease.Attempt, a.lease.Gen) // once more, so a resumed session keeps its tool
 		}
 		if err != nil && !errors.Is(err, ErrNoMemory) {
-			a.log.Warn("read the owner's memory; the turn goes without it", "err", err)
+			a.log.Warn("read the memory of the turn's person; the turn goes without it", "err", err)
 		}
 		lookups := taskLookups{
 			list: func(ctx context.Context, after int64, limit int) (*agent.TaskPage, error) {

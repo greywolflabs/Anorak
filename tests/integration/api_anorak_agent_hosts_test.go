@@ -145,6 +145,20 @@ func TestAPIAnorakAgentHosts(t *testing.T) {
 	got = DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "PUT", repoHost, api.SetAgentRepoHostOption{HostID: instance.ID}).AddTokenAuth(repoAdmin), http.StatusOK), &api.AgentRepoHost{})
 	require.NotNil(t, got.Host)
 	assert.Equal(t, instance.ID, got.Host.ID)
+	assert.Equal(t, api.AgentRunsInHost, got.RunsIn)
+
+	// each person's own container, on a multi-user install only; picking a host ends it
+	personalOpt := api.SetAgentRepoHostOption{RunsIn: api.AgentRunsInPersonal}
+	notMulti := MakeRequest(t, NewRequestWithJSON(t, "PUT", repoHost, personalOpt).AddTokenAuth(repoAdmin), http.StatusConflict)
+	assert.Equal(t, "not_multi", DecodeJSON(t, notMulti, &api.AgentError{}).Error)
+	require.NoError(t, anorak_model.SetAgentMode(t.Context(), anorak_model.AgentModeMulti))
+	got = DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "PUT", repoHost, personalOpt).AddTokenAuth(repoAdmin), http.StatusOK), &api.AgentRepoHost{})
+	assert.Equal(t, api.AgentRunsInPersonal, got.RunsIn)
+	assert.Nil(t, got.Host)
+	got = DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "PUT", repoHost, api.SetAgentRepoHostOption{HostID: instance.ID}).AddTokenAuth(repoAdmin), http.StatusOK), &api.AgentRepoHost{})
+	assert.Equal(t, api.AgentRunsInHost, got.RunsIn)
+	require.NotNil(t, got.Host)
+	require.NoError(t, anorak_model.SetAgentMode(t.Context(), anorak_model.AgentModeSingle))
 
 	// a personal host from before is told it is retired
 	personal := &anorak_model.AgentRunner{Level: anorak_model.HostLevelPersonal, OwnerID: 2, UUID: uuid.Must(uuid.NewV7()).String(), TokenSalt: "salt"}

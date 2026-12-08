@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -60,7 +60,7 @@ func AgentLeaseNodeMCPEnv(ctx context.Context, runner *anorak_model.AgentRunner,
 	} else if failure != "" {
 		return refused("%s", failure)
 	}
-	if ok, err := hostServes(ctx, runner, c.repo, c.actor.ID); err != nil {
+	if ok, err := hostServes(ctx, runner, c.repo, c.actor.ID, c.actor.ID); err != nil {
 		return nil, err
 	} else if !ok {
 		return refused("Agent host %s no longer runs %s's agents for %s", runner.Name, c.repo.FullName(), c.actor.Name)

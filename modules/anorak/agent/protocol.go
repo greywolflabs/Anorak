@@ -329,7 +329,7 @@ type HostUser struct {
 	UID    int    `json:"uid,omitzero"`
 }
 
-var osUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+var osUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`) // dots for macOS's and directories' first.last names
 
 // ValidOSUser reports whether name is an OS user name a sandbox may map.
 func ValidOSUser(name string) bool { return osUserRe.MatchString(name) }
@@ -711,6 +711,9 @@ type Lease struct {
 	// PullLines is the block of the task's linked issues for a pull request the agent opens, as the server would write
 	// it; empty without one.
 	PullLines string `json:"pull_lines,omitzero"`
+	// Epic is the epic of a step task's step as the attempt was granted, as reference for its engine; none for other
+	// tasks, and an older server sends none.
+	Epic *LeaseEpic `json:"epic,omitzero"`
 	// Title is a title job for a host whose poll reported TitleRoom 1, usually the leased task's own.
 	Title *TitleJob `json:"title_job,omitzero"`
 	// MCPJob is an MCP job for a host whose poll reported MCPRoom 1. A lease with no Attempt carries only it.

@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package repo
@@ -196,6 +196,17 @@ func prepareIssueViewSidebarEpic(ctx *context.Context, issue *issues_model.Issue
 			ctx.ServerError("MayMoveEpicBoard", err)
 			return
 		}
+		pilotOn, err := anorak_service.MayPilotOn(ctx, ctx.Doer, ctx.Repo.Repository, epic)
+		if err != nil {
+			ctx.ServerError("MayPilotOn", err)
+			return
+		}
+		pilotOff, err := anorak_service.MayPilotOff(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, epic.Epic)
+		if err != nil {
+			ctx.ServerError("MayPilotOff", err)
+			return
+		}
+		ctx.Data["EpicMayPilotOn"], ctx.Data["EpicMayPilotOff"] = pilotOn, pilotOff
 		ctx.Data["EpicMayMakeSingle"], ctx.Data["EpicMayMoveBoard"], ctx.Data["EpicKey"] = single, board, uuid.NewString()
 		ctx.Data["EpicLink"] = ctx.Repo.RepoLink + "/issues/" + strconv.FormatInt(issue.Index, 10) + "/epic"
 		return
@@ -239,6 +250,13 @@ func IssueEpicSingle(ctx *context.Context) {
 func IssueEpicBoard(ctx *context.Context) {
 	epicAction(ctx, func(issue *issues_model.Issue) error {
 		return anorak_service.MoveEpicBoard(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, issue)
+	})
+}
+
+// IssueEpicAutopilot is the Epic section's auto pilot switch.
+func IssueEpicAutopilot(ctx *context.Context) {
+	epicAction(ctx, func(issue *issues_model.Issue) error {
+		return anorak_service.SetEpicAutopilot(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, issue, ctx.FormBool("on"), ctx.FormString("idempotency_key"))
 	})
 }
 

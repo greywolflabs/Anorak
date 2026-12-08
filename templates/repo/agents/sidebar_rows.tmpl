@@ -16,6 +16,7 @@
 {{if .NeedsYouCount}}
 <div class="agent-sidebar-group">
 	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.needs_you"}} <span class="agent-sidebar-count-pill">{{.NeedsYouCount}}</span></div>
+	{{range .Updates}}{{template "repo/agents/sidebar_update_row" .}}{{end}}
 	{{range .NeedsYou}}{{template "repo/agents/sidebar_row" .}}{{end}}
 </div>
 {{end}}
@@ -38,7 +39,7 @@
 </div>
 {{end}}
 {{if .Only}}
-{{if not (or .Pinned .NeedsYou .Review .Running .Recent)}}<p class="agent-sidebar-empty">{{ctx.Locale.Tr "agents.sidebar.empty"}}</p>{{end}}
+{{if not (or .Pinned .Updates .NeedsYou .Review .Running .Recent)}}<p class="agent-sidebar-empty">{{ctx.Locale.Tr "agents.sidebar.empty"}}</p>{{end}}
 <a class="agent-sidebar-more agent-sidebar-all" href="{{.Only.Link}}/agents/all?driver=me">{{ctx.Locale.Tr "agents.sidebar.all_in" .Only.Name}}</a>
 {{else}}
 <div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.repos"}}</div>

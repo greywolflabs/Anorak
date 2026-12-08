@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package structs
@@ -35,7 +35,7 @@ type AgentRepoUpstreamOption struct {
 	Fork string `json:"fork,omitempty"`
 }
 
-// AgentMemory is the instance owner's memory notes, at the store's head
+// AgentMemory is your memory notes, at the store's head
 type AgentMemory struct {
 	// Head is the store's head, which an edit or restore sends back as base
 	Head  string             `json:"head"`

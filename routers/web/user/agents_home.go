@@ -64,8 +64,16 @@ func engineName(name string) string {
 
 // homeGroup is one section of the inbox.
 type homeGroup struct {
-	Key  string // the locale key's last part and the section's id
-	Rows []homeRow
+	Key     string // the locale key's last part and the section's id
+	Rows    []homeRow
+	Updates []homeUpdate // Needs you's shared pipeline updates, above its tasks
+	Count   int
+}
+
+// homeUpdate is an Ask me offer's line in Needs you.
+type homeUpdate struct {
+	*anorak_service.HomeUpdate
+	RepoName string
 }
 
 // ShowsAgentsHome reports whether signing in lands the doer on the agents home: agents are on and the instance's
@@ -118,7 +126,8 @@ func AgentsSidebar(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplAgentsSidebarRows)
 }
 
-// AgentsSidebarSearch is the doer's tasks of every repo whose title holds q, for Home's sidebar search.
+// AgentsSidebarSearch is the doer's tasks of every repo whose title holds q and the past tasks whose conversation
+// matched, for Home's sidebar search.
 func AgentsSidebarSearch(ctx *context.Context) {
 	if !ShowsAgentsHome(ctx) {
 		if !ctx.Written() {
@@ -126,15 +135,9 @@ func AgentsSidebarSearch(ctx *context.Context) {
 		}
 		return
 	}
-	rows := []shared_anorak.SidebarRow{}
-	if q := ctx.FormTrim("q"); q != "" {
-		var err error
-		if rows, err = shared_anorak.LoadSidebarMatches(ctx, q, false); err != nil {
-			ctx.ServerError("LoadSidebarMatches", err)
-			return
-		}
+	if !shared_anorak.SidebarSearch(ctx, false) {
+		return
 	}
-	ctx.Data["AgentSidebarMatches"] = rows
 	ctx.HTML(http.StatusOK, tplAgentsSidebarMatches)
 }
 
@@ -206,6 +209,24 @@ func prepareAgentsHome(ctx *context.Context, full bool) bool {
 			taskRows = taskRows[1:]
 		}
 	}
+	updates, err := anorak_service.HomeUpdates(ctx, ctx.Doer, 0)
+	if err != nil {
+		ctx.ServerError("HomeUpdates", err)
+		return false
+	}
+	for _, u := range updates {
+		row := homeUpdate{HomeUpdate: u, RepoName: u.Repo.FullName()}
+		if u.Repo.OwnerID == ctx.Doer.ID {
+			row.RepoName = u.Repo.Name
+		}
+		groups[anorak_service.InboxNeedsYou].Updates = append(groups[anorak_service.InboxNeedsYou].Updates, row)
+		if r := slices.IndexFunc(home.Repos, func(r *anorak_service.HomeRepo) bool { return r.Repo.ID == u.Repo.ID }); r >= 0 {
+			home.Repos[r].NeedsYou++
+		}
+	}
+	for i := range groups {
+		groups[i].Count = len(groups[i].Rows) + len(groups[i].Updates)
+	}
 	connected := false
 	for _, h := range home.Hosts {
 		for _, e := range h.Engines {
@@ -265,7 +286,7 @@ func homeStartRepos(ctx *context.Context, home *anorak_service.AgentHome) ([]hom
 // task, else the first.
 func prepareHomeStart(ctx *context.Context, repos []homeStartRepo, byID map[int64]*anorak_service.HomeRepo) bool {
 	texts := shared_anorak.TaskFormTexts(ctx)
-	for _, name := range []string{"no_host", "no_host_link", "no_host_ask", "not_connected", "connect", "check_failed", "retry"} {
+	for _, name := range []string{"no_host", "no_host_link", "no_host_ask", "no_own_host", "no_own_host_link", "not_connected", "connect", "check_failed", "retry"} {
 		texts["home_"+name] = ctx.Locale.TrString("agents.home.start_" + name)
 	}
 	texts["not_mapped"] = ctx.Locale.TrString("agents.new.error_not_mapped")

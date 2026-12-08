@@ -15,6 +15,12 @@ instance's owner.
 Every repository uses the built-in host unless a repository admin picks another host, or none, under the
 repository's **Settings → Agents**.
 
+On an install for several people, the same list also offers **Each person's own container**: each person's tasks and
+terminals then run in their own agent host on the server, signed in with their own Claude or Codex account. Someone
+who has none yet is told to set it up in **Settings → AI → Agents**. Taking over a task moves its next turns into the
+new driver's container, starting from the task's branch; anything the previous driver hadn't pushed stays in theirs.
+Picking a host again ends it.
+
 ## Connect Claude or Codex
 
 Each person signs in with their own account, on each host that runs their agents:
@@ -196,6 +202,8 @@ A repository admin sets these under the repository's **Settings → Agents**:
 
   A change applies to new tasks. Planning always reads the code in a copy of its own. Admins can read and set it
   through the REST API too, `/api/v1/repos/<owner>/<repo>/agents/workspace`.
+- **Issues**: **Create issues for tasks**, whether tasks open an issue for their work and split bigger jobs into
+  epics (see [Issues and epics](/ai-workspace/issues-and-epics/#create-issues-for-tasks)).
 
 ![Where agents work, in a repository's Agents settings](../../assets/repo-settings-workspace.png)
 

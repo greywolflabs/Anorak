@@ -273,10 +273,10 @@ func (c *Client) Conversation(ctx context.Context, attempt string, gen, after in
 	return &page, err
 }
 
-// ErrNoMemory is a turn that gets no memory: one not the instance owner's, or a server without memory.
+// ErrNoMemory is a turn that gets no memory: one of a person without memory, or a server without memory.
 var ErrNoMemory = errors.New("the turn has no memory")
 
-// Memory is the instance owner's notes as the attempt's turn starts, or ErrNoMemory.
+// Memory is the notes of the turn's person as the attempt's turn starts, or ErrNoMemory.
 func (c *Client) Memory(ctx context.Context, attempt string, gen int64) (*agent.MemorySnapshot, error) {
 	var s agent.MemorySnapshot
 	q := url.Values{"gen": {strconv.FormatInt(gen, 10)}}

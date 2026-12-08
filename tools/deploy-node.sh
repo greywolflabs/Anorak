@@ -29,8 +29,8 @@ find /var/tmp -maxdepth 1 -name 'anorak-deploy.*' -type d ! -path "$dir" -mtime 
 asset=$(find "$dir" -maxdepth 1 -type f -name 'anorak-*-linux-*' | head -n 1)
 began=$(date +%s)
 # Anorak runs as the node's deploy account, as it would as the person who installs it; a node installed before, with
-# a git account, is moved aside once and installed afresh
-bash "$dir/install.sh" --local-binary "$asset" --release-json "$dir/release.json" --checksums "$dir/SHA256SUMS" \
+# a git account, is moved aside once and installed afresh; piped, as `wget -qO- https://anorak.sh/install | sudo bash` runs it
+cat "$dir/install.sh" | bash -s -- --local-binary "$asset" --release-json "$dir/release.json" --checksums "$dir/SHA256SUMS" \
   --non-interactive --allow-restart --full-backup --install-user deploy --reset-legacy --containers --root-url "$root_url" --admin-user "$admin_user" \
   --admin-email "$admin_user@anorak.invalid" --admin-password-file "$dir/admin-password" --result-file "$dir/result"
 installed=$?

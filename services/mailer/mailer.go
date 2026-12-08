@@ -6,6 +6,7 @@ package mailer
 
 import (
 	"context"
+	"errors"
 
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
@@ -77,4 +78,14 @@ func sendAsync(msgs ...*sender_service.Message) {
 			_ = mailQueue.Push(msg)
 		}
 	}()
+}
+
+// SendQueued puts an email on the mail queue before returning, so the caller can record it as sent (mockable)
+var SendQueued = sendQueued
+
+func sendQueued(msg *sender_service.Message) error {
+	if mailQueue == nil {
+		return errors.New("the mail queue isn't running")
+	}
+	return mailQueue.Push(msg)
 }

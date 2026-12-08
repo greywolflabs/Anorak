@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -425,7 +425,7 @@ func readHistoryTask(ctx context.Context, taskID int64) (*anorak_model.HistorySe
 		} else if len(events) == 0 {
 			break
 		}
-		if err := (MemoryHider{hide: true}).Events(ctx, events); err != nil { // journals written before memory was kept out of them
+		if err := (MemoryHider{legacy: true}).Events(ctx, events); err != nil { // journals written before memory was kept out of them
 			return nil, err
 		}
 		if err := text.add(ctx, events); err != nil {
@@ -763,7 +763,7 @@ func historySnippets(ctx context.Context, s *anorak_model.HistorySearch, matches
 		parts, err := anorak_model.GetHistoryParts(ctx, s.ID, picked...)
 		texts := make([]snippetText, len(parts))
 		for i, p := range parts {
-			texts[i] = snippetText{Part: p.Part, Page: p.Page, Text: p.Text}
+			texts[i] = snippetText{Part: p.Part, Page: p.Page, Seq: p.Seq, Text: p.Text}
 		}
 		return texts, err
 	})

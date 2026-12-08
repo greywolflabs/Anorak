@@ -1,4 +1,4 @@
-// Copyright 2026 The Anorak Authors. All rights reserved.
+// Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package anorak
@@ -230,6 +230,7 @@ func waitApproval(stop context.Context, job *builtin.Job, a *anorak_model.NodeAp
 	defer poll.Stop()
 	timeout := time.NewTimer(time.Until(a.DeadlineUnix.AsTime()))
 	defer timeout.Stop()
+	mailed, mailTried := false, time.Time{}
 	for {
 		cur, err := anorak_model.GetNodeApprovalByID(ctx, a.ID)
 		if err != nil {
@@ -243,6 +244,9 @@ func waitApproval(stop context.Context, job *builtin.Job, a *anorak_model.NodeAp
 				return builtin.Result{}, err
 			}
 			continue // read what won: the timeout or a decision just before it
+		}
+		if !mailed && time.Since(mailTried) >= mailRetryInterval {
+			mailed, mailTried = mailApprovers(ctx, job, cur), time.Now()
 		}
 		select {
 		case <-stop.Done():

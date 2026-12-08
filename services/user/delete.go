@@ -81,6 +81,10 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 	if err = anorak_model.DeleteDocRowsByOwner(ctx, u.ID); err != nil {
 		return fmt.Errorf("delete their own Drive: %w", err)
 	}
+	// their host on the server retires, under the lock DeleteUser took, so its container is cleaned up, not cut off
+	if err = anorak_model.RetireAgentHostsInTx(ctx, builder.Eq{"level": anorak_model.HostLevelPerson, "owner_id": u.ID, "state": anorak_model.HostActive}); err != nil {
+		return fmt.Errorf("retire agent hosts: %w", err)
+	}
 
 	if err = db.DeleteBeans(ctx,
 		&auth_model.AccessToken{UID: u.ID},

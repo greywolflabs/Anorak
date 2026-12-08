@@ -257,6 +257,8 @@ type swaggerAnorakAgentBodies struct {
 	// in:body
 	AgentLinkIssueOption api.AgentLinkIssueOption
 	// in:body
+	AgentEpicAutopilotOption api.AgentEpicAutopilotOption
+	// in:body
 	AgentMessageOption api.AgentMessageOption
 	// in:body
 	AgentCommentOption api.AgentCommentOption

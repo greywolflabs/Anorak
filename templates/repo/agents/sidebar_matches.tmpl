@@ -4,3 +4,4 @@
 	{{range .AgentSidebarMatches}}{{template "repo/agents/sidebar_row" .}}{{end}}
 </div>
 {{end}}
+{{with .AgentSidebarHistory}}{{template "repo/agents/sidebar_history" .}}{{end}}

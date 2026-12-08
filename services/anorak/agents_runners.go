@@ -49,7 +49,7 @@ var (
 // token is returned only here. The scope's lock keeps racing requests within the limit.
 func CreateRunnerRegistrationToken(ctx context.Context, scope anorak_model.HostScope) (row *anorak_model.AgentRunnerToken, token string, err error) {
 	err = globallock.LockAndDo(ctx, anorak_model.HostScopeLockKey(scope), func(ctx context.Context) error {
-		if err := checkHostScope(ctx, scope); err != nil { // under the lock its deletion takes, so never for a scope being deleted
+		if err := checkRegistrationScope(ctx, scope); err != nil { // under the lock its deletion takes, so never for a scope being deleted
 			return err
 		}
 		n, err := db.GetEngine(ctx).Where(scope.Cond()).And("expires_unix > ?", timeutil.TimeStampNow()).Count(new(anorak_model.AgentRunnerToken))
@@ -125,7 +125,7 @@ func RegisterRunner(ctx context.Context, req *agent.RegisterRequest) (*agent.Reg
 	if !has || row.ExpiresUnix <= timeutil.TimeStampNow() {
 		return nil, errRegistrationRefused
 	}
-	if row.Level == anorak_model.HostLevelPersonal {
+	if row.Level == anorak_model.HostLevelPersonal || row.Level == anorak_model.HostLevelPerson {
 		return nil, errRegistrationRefused
 	}
 	token := hex.EncodeToString(util.CryptoRandomBytes(20))
@@ -136,7 +136,7 @@ func RegisterRunner(ctx context.Context, req *agent.RegisterRequest) (*agent.Reg
 	}
 	runner.TokenHash = auth_model.HashToken(token, runner.TokenSalt)
 	if err := globallock.LockAndDo(ctx, anorak_model.HostScopeLockKey(row.Scope()), func(ctx context.Context) error {
-		if err := checkHostScope(ctx, row.Scope()); err != nil { // under the lock its deletion takes
+		if err := checkRegistrationScope(ctx, row.Scope()); err != nil { // under the lock its deletion takes
 			return err
 		}
 		return db.WithTx(ctx, func(ctx context.Context) error {
@@ -323,6 +323,23 @@ func ListAgentRunners(ctx context.Context, scope anorak_model.HostScope) ([]*ano
 // GetScopedAgentRunner returns one host of a scope.
 func GetScopedAgentRunner(ctx context.Context, scope anorak_model.HostScope, id int64) (*anorak_model.AgentRunner, error) {
 	runner, has, err := db.Get[anorak_model.AgentRunner](ctx, builder.And(scope.Cond(), builder.Eq{"id": id}))
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return nil, errRunnerNotFound
+	}
+	return runner, nil
+}
+
+// GetRemovableAgentRunner returns a host the scope's admins may remove: the scope's own, and at the instance level also
+// a person's host on the server, which no other page lists.
+func GetRemovableAgentRunner(ctx context.Context, scope anorak_model.HostScope, id int64) (*anorak_model.AgentRunner, error) {
+	cond := scope.Cond()
+	if scope.Level == anorak_model.HostLevelInstance {
+		cond = builder.Or(cond, builder.Eq{"level": anorak_model.HostLevelPerson})
+	}
+	runner, has, err := db.Get[anorak_model.AgentRunner](ctx, builder.And(cond, builder.Eq{"id": id}))
 	if err != nil {
 		return nil, err
 	}
