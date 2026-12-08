@@ -81,17 +81,20 @@ func CountAgentMadeIssues(ctx context.Context, taskID int64, kind string) (int64
 	return db.GetEngine(ctx).Where("task_id = ? AND kind = ?", taskID, kind).Count(new(AgentMadeIssue))
 }
 
+// unnotedByIssueCreated leaves out the markers of an epic's pieces, which the epic's own batch of events records.
+var unnotedByIssueCreated = builder.NotIn("kind", "epic", "step")
+
 // UnnotedAgentMadeIssues are a task's markers whose issue.created isn't written yet, oldest first.
 func UnnotedAgentMadeIssues(ctx context.Context, taskID int64) ([]*AgentMadeIssue, error) {
 	var rows []*AgentMadeIssue
-	return rows, db.GetEngine(ctx).Where("task_id = ? AND noted = ?", taskID, false).OrderBy("id").Find(&rows)
+	return rows, db.GetEngine(ctx).Where("task_id = ? AND noted = ?", taskID, false).And(unnotedByIssueCreated).OrderBy("id").Find(&rows)
 }
 
 // TasksWithUnnotedAgentMadeIssues are the undamaged tasks with a marker whose issue.created isn't written yet.
 func TasksWithUnnotedAgentMadeIssues(ctx context.Context) ([]*AgentTask, error) {
 	var tasks []*AgentTask
 	return tasks, db.GetEngine(ctx).Where(builder.Eq{"damaged": false}.And(builder.In("id",
-		builder.Select("task_id").From("anorak_agent_made_issue").Where(builder.Eq{"noted": false}.And(builder.Neq{"task_id": 0}))))).
+		builder.Select("task_id").From("anorak_agent_made_issue").Where(builder.Eq{"noted": false}.And(builder.Neq{"task_id": 0}, unnotedByIssueCreated))))).
 		Cols("id", "repo_id", "`index`").Find(&tasks)
 }
 

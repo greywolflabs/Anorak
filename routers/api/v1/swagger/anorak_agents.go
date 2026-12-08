@@ -61,6 +61,13 @@ type swaggerResponseAgentIssueLinkList struct {
 	Body []api.AgentIssueLink `json:"body"`
 }
 
+// AgentEpic
+// swagger:response AgentEpic
+type swaggerResponseAgentEpic struct {
+	// in:body
+	Body api.AgentEpic `json:"body"`
+}
+
 // AgentLinkedTaskPage
 // swagger:response AgentLinkedTaskPage
 type swaggerResponseAgentLinkedTaskPage struct {

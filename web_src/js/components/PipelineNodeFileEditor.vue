@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
 
           <PipelineKindCards
             v-if="view.kind" :kind="view.kind" :inputs="view.fields" :fail-if-rows="view.fail_if_rows" :fail-if-raw="view.fail_if_raw" file
-            :editable="editable" :texts="t" :tools="data.tools" :mcp="data.mcp" :output-types="data.output_types" :models="data.models" :org="data.org" :login="data.login"
+            :editable="editable" :not-branch="data.read_only === 'not_branch'" :texts="t" :tools="data.tools" :mcp="data.mcp" :output-types="data.output_types" :models="data.models" :org="data.org" :login="data.login"
             :direct="view.values" :further="[]" :pending-renames="outputRenames" :typed="typed" :edit="edit" :set-input="setInput" :messages="messages"
             @insert="insertValue"
           />

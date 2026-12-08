@@ -113,6 +113,7 @@ type AgentPlanRevision struct {
 	BasedOn     string             `xorm:"VARCHAR(36) NOT NULL DEFAULT ''"`
 	AuthorID    int64              `xorm:"NOT NULL DEFAULT 0"` // 0 when the agent wrote it
 	Text        string             `xorm:"LONGTEXT"`
+	Steps       []agent.Step       `xorm:"JSON TEXT"` // the job's steps when it is to be an epic
 	Seq         int64              `xorm:"NOT NULL"`
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
 }
@@ -460,6 +461,9 @@ func DeleteAgentRowsByRepo(ctx context.Context, repoID int64) error {
 	if err := forgetAgentMadeIssueTasks(ctx, builder.Eq{"task_repo_id": repoID}); err != nil { // its tasks made issues in other repos
 		return err
 	}
+	if err := deleteAgentEpics(ctx, builder.Eq{"repo_id": repoID}); err != nil { // its issues are gone with it
+		return err
+	}
 	for _, table := range slices.Concat(agentRepoTables, agentPersonRepoTables) {
 		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(table); err != nil {
 			return err
@@ -501,6 +505,9 @@ func DeleteAgentTaskRows(ctx context.Context, task *AgentTask) ([]string, error)
 		if err := forgetAgentMadeIssueTasks(ctx, builder.Eq{"task_id": task.ID}); err != nil { // the issues it made stay
 			return nil, err
 		}
+		if _, err := db.GetEngine(ctx).Table(new(AgentEpic)).Where("maker_task_id = ?", task.ID).Update(map[string]any{"maker_task_id": 0}); err != nil { // its epic stays
+			return nil, err
+		}
 		if err := deleteTaskHistory(ctx, task.ID); err != nil {
 			return nil, err
 		}
@@ -522,6 +529,9 @@ func MoveAgentRowsToOwner(ctx context.Context, repoID, ownerID int64) error {
 			}
 		}
 		if err := MarkAgentIssueUnlinks(ctx, repoID); err != nil {
+			return err
+		}
+		if err := moveAgentEpicsToOwner(ctx, repoID, ownerID); err != nil {
 			return err
 		}
 		return MarkAgentPendingStops(ctx, repoID, "transferred")

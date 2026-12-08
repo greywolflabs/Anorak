@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import {computed, reactive, ref} from 'vue';
-import {POST} from '../modules/fetch.ts';
-import {format} from './PipelineNodeEditor.utils.ts';
+import {computed, onMounted, reactive, ref} from 'vue';
+import {GET, POST} from '../modules/fetch.ts';
+import {format, lineDiff, type DiffRow} from './PipelineNodeEditor.utils.ts';
 import PipelineOnEvents, {type EventSpec, type OnOp, type OnView} from './PipelineOnEvents.vue';
 
 type Param = {name: string; type: string; description?: string; required?: boolean; choices?: string[]; value: string};
+type Version = {commit: string; number: number; note: string; by?: string; when_unix: number};
+type Update = {from: Version; to: Version; newer: Version[]};
+type UpdateFile = {path: string; from?: string; op: string; before: string; after: string; too_large?: boolean};
+type Mode = 'auto' | 'ask' | 'stay';
 type Card = {
   version: number; on_link: string; save_link: string; can_edit: boolean; events_editable: boolean; view: OnView; events: EventSpec[];
-  name: string; cancel_older: boolean; ref_type: string; ref: string; ref_types: {value: string; label: string}[]; default_branch: string;
-  branches: string[]; tags: string[]; params: Param[]; params_known: boolean; params_hidden: boolean; on: boolean; switch_link: string; texts: Record<string, string>;
+  name: string; cancel_older: boolean; ref_type: string; ref: string; ask_updates: boolean; ci_name: string; production?: Version; pinned?: Version;
+  history_link?: string; update?: Update; update_link: string; open_update?: boolean; params: Param[]; params_known: boolean; params_hidden: boolean; on: boolean; switch_link: string; texts: Record<string, string>;
 };
 
-// the card In this repo it starts on of a shared pipeline's page: its events save as each changes, its version,
+// the card In this repo it starts on of a shared pipeline's page: its events and Updates save as each changes, its
 // settings and name with Save; they belong to this repo, so no draft or promote
 const props = defineProps<{data: Card; title: string}>();
 const t = props.data.texts;
@@ -22,8 +26,13 @@ const error = ref('');
 const busy = ref(false);
 const open = ref('');
 const adding = ref(false);
-const saved = reactive({name: props.data.name, cancel_older: props.data.cancel_older, ref_type: props.data.ref_type, ref: props.data.ref, params: props.data.params.map((p) => ({...p}))});
-const form = reactive({name: saved.name, cancel_older: saved.cancel_older, ref_type: saved.ref_type, ref: saved.ref, params: saved.params.map((p) => ({...p}))});
+const saved = reactive({
+  name: props.data.name, cancel_older: props.data.cancel_older, ref_type: props.data.ref_type, ref: props.data.ref, ask_updates: props.data.ask_updates,
+  params: props.data.params.map((p) => ({...p})),
+});
+const form = reactive({name: saved.name, cancel_older: saved.cancel_older, ref_type: saved.ref_type, ref: saved.ref, ask_updates: saved.ask_updates, params: saved.params.map((p) => ({...p}))});
+const pinned = ref(props.data.pinned);
+const update = ref(props.data.update);
 const paramsKnown = ref(props.data.params_known);
 const fieldErrors = ref<Record<string, string>>({});
 const justSaved = ref(false);
@@ -46,8 +55,9 @@ async function post(link: string, body: Record<string, unknown>) {
     view.value = json.on;
     const values: Record<string, string> = Object.fromEntries(Object.entries(json.params ?? {}).map(([k, v]) => [k, String(v)]));
     const params = form.params.map((p) => ({...p, value: values[p.name] ?? ''}));
-    Object.assign(saved, {name: json.name, cancel_older: json.cancel_older, ref_type: json.ref_type, ref: json.ref, params: params.map((p) => ({...p}))});
-    Object.assign(form, {name: json.name, cancel_older: json.cancel_older, ref_type: json.ref_type, ref: json.ref, params});
+    const theirs = {name: json.name, cancel_older: json.cancel_older, ref_type: json.ref_type, ref: json.ref, ask_updates: json.ask_updates};
+    Object.assign(saved, {...theirs, params: params.map((p) => ({...p}))});
+    Object.assign(form, {...theirs, params});
     checkVersion(values, true); // their version may take other settings
   }
   return {ok: resp.ok, json};
@@ -102,22 +112,33 @@ function addEvent(name: string) {
 }
 
 const dirty = computed(() => form.name !== saved.name || form.cancel_older !== saved.cancel_older || form.ref_type !== saved.ref_type || form.ref !== saved.ref ||
-  form.params.some((p, i) => p.value !== saved.params[i]?.value) || form.params.length !== saved.params.length);
-const refs = computed(() => (form.ref_type === 'branch' ? props.data.branches : props.data.tags));
-const versionText = computed(() => {
-  if (saved.ref_type === 'newest_tag') return format(t.ref_pattern, saved.ref);
-  if (saved.ref_type === 'branch' && !saved.ref) return format(t.ref_default, props.data.default_branch);
-  return saved.ref;
-});
-
-function versionChanged() {
-  if (form.ref_type === 'branch' && form.ref === props.data.default_branch) form.ref = '';
-  return checkVersion(paramValues(), false);
+  form.ask_updates !== saved.ask_updates || form.params.some((p, i) => p.value !== saved.params[i]?.value) || form.params.length !== saved.params.length);
+const modes: Mode[] = ['auto', 'ask', 'stay'];
+function modeOf(f: {ref_type: string; ref: string; ask_updates: boolean}): Mode | '' {
+  if (f.ref_type === 'branch' && !f.ref) return 'auto';
+  if (f.ref_type === 'version') return f.ask_updates ? 'ask' : 'stay';
+  return ''; // a tag, set with Change pipeline
 }
-function setRefType(e: Event) {
-  form.ref_type = (e.target as HTMLSelectElement).value;
-  form.ref = '';
-  if (form.ref_type !== 'newest_tag') versionChanged();
+const mode = computed(() => modeOf(form));
+// the version Ask me and Stay keep: the one pinned, or production's newest that picking one pins
+const keptNumber = computed(() => String((mode.value === 'auto' || !pinned.value ? props.data.production?.number : pinned.value.number) ?? '…'));
+const hint = (m: Mode) => (m === 'auto' ? format(t.updates_auto_hint, props.data.ci_name || '…') : format(t[`updates_${m}_hint`], keptNumber.value));
+const iso = (unix: number) => new Date(unix * 1000).toISOString();
+// the version the line under Updates names: production's newest for Automatically, else the pinned one
+const shown = computed(() => (mode.value === 'auto' ? props.data.production : mode.value ? pinned.value : undefined));
+
+// Updates save at once: Ask me and Stay pin production's newest, which the server picks; a version that needs settings
+// first shows them, and Save finishes
+async function pickMode(m: Mode) {
+  if (!editable || busy.value || checking.value || m === mode.value) return;
+  if (m === 'auto') {
+    Object.assign(form, {ref_type: 'branch', ref: '', ask_updates: false});
+  } else {
+    Object.assign(form, {ref_type: 'version', ref: mode.value === 'auto' || form.ref_type !== 'version' ? '' : form.ref, ask_updates: m === 'ask'});
+  }
+  await checkVersion(paramValues(), false);
+  const blocked = Object.keys(fieldErrors.value).some((k) => k !== 'name');
+  if (!blocked) await save();
 }
 const paramValues = () => Object.fromEntries(form.params.map((p) => [p.name, p.value]));
 
@@ -126,7 +147,8 @@ async function save() {
   busy.value = true;
   try {
     const {ok, json} = await post(props.data.save_link, {
-      version: version.value, name: form.name.trim().replace(/^anorak\//, ''), cancel_older: form.cancel_older, ref_type: form.ref_type, ref: form.ref, params: paramValues(),
+      version: version.value, name: form.name.trim().replace(/^anorak\//, ''), cancel_older: form.cancel_older, ref_type: form.ref_type, ref: form.ref,
+      ask_updates: form.ask_updates, params: paramValues(),
     });
     if (!ok) {
       fieldErrors.value = json.errors ?? {};
@@ -137,7 +159,10 @@ async function save() {
     fieldErrors.value = {};
     version.value = json.version;
     form.name = json.name;
-    Object.assign(saved, {name: form.name, cancel_older: form.cancel_older, ref_type: form.ref_type, ref: form.ref, params: form.params.map((p) => ({...p}))});
+    form.ref = json.ref;
+    pinned.value = json.pinned;
+    if (form.ref_type !== 'version' || form.ref === update.value?.to.commit) update.value = undefined;
+    Object.assign(saved, {name: form.name, cancel_older: form.cancel_older, ref_type: form.ref_type, ref: form.ref, ask_updates: form.ask_updates, params: form.params.map((p) => ({...p}))});
     justSaved.value = true;
     setTimeout(() => (justSaved.value = false), 2000);
   } catch (err) {
@@ -146,6 +171,66 @@ async function save() {
     busy.value = false;
   }
 }
+
+// the update dialog: what production changes in the pipeline since the pinned version, and the settings it takes;
+// Update pins production's newest and keeps Ask me or Stay
+const updateDialog = ref<HTMLDialogElement>();
+const pending = ref<{files: (UpdateFile & {rows: DiffRow[] | null})[]; more: boolean; params: Param[]; added: string[]; error: string; sending: boolean}>();
+async function openUpdate() {
+  if (!update.value || !editable) return;
+  try {
+    const resp = await GET(props.data.update_link);
+    const json = await resp.json();
+    if (!resp.ok) {
+      error.value = json.errorMessage ?? resp.statusText;
+      return;
+    }
+    update.value = json.update;
+    pending.value = {
+      files: json.files.map((f: UpdateFile) => ({...f, rows: f.too_large ? null : lineDiff(f.before, f.after)})),
+      more: json.more, params: json.params, added: json.new_params, error: '', sending: false,
+    };
+    updateDialog.value!.showModal();
+  } catch (err) {
+    error.value = String(err);
+  }
+}
+function closeUpdate() {
+  if (!pending.value?.sending) updateDialog.value?.close();
+}
+async function sendUpdate() {
+  const p = pending.value!;
+  p.sending = true;
+  try {
+    const values = Object.fromEntries(p.params.map((x) => [x.name, x.value]));
+    const {ok, json} = await post(props.data.save_link, {
+      version: version.value, name: saved.name, cancel_older: saved.cancel_older, ref_type: 'version', ref: update.value!.to.commit,
+      ask_updates: saved.ask_updates, params: values,
+    });
+    if (!ok) {
+      p.error = json.errors ? Object.values(json.errors).join(' ') : (json.errorMessage ?? '');
+      return;
+    }
+    version.value = json.version;
+    pinned.value = json.pinned;
+    form.ref = json.ref;
+    form.params = p.params.map((x) => ({...x}));
+    Object.assign(saved, {ref_type: 'version', ref: json.ref, params: p.params.map((x) => ({...x}))});
+    Object.assign(form, {ref_type: 'version'});
+    update.value = undefined;
+    paramsKnown.value = true;
+    updateDialog.value!.close();
+  } catch (err) {
+    p.error = String(err);
+  } finally {
+    p.sending = false;
+  }
+}
+const opLabel = (f: UpdateFile) => ({create: t.update_new_file, delete: t.update_deleted, rename: format(t.update_renamed_from, f.from ?? '')})[f.op] ?? '';
+const diffPrefix = (row: DiffRow) => ({c: '  ', a: '+ ', r: '- ', gap: '', nonl: ''})[row.kind];
+onMounted(() => {
+  if (props.data.open_update) openUpdate();
+});
 
 // the On switch works at once, outside the card's Save, as a pipeline's does
 const switching = ref(false);
@@ -165,6 +250,53 @@ async function flip() {
 </script>
 
 <template>
+  <div v-if="update" class="pb-shared-update" data-testid="shared-update">
+    <div><b>{{ update.newer.length === 1 ? t.update_one : format(t.update_many, update.newer.length) }}</b> {{ format(t.update_since, update.from.number) }}</div>
+    <div v-for="v in update.newer" :key="v.commit">
+      v{{ v.number }} {{ v.note }}{{ v.by ? ` · ${v.by}` : '' }} · <relative-time :datetime="iso(v.when_unix)" prefix=""/>
+    </div>
+    <div v-if="editable" class="pb-row">
+      <button type="button" class="pb-btn pb-btn-primary" :disabled="busy || checking" data-testid="shared-update-go" @click="openUpdate">{{ format(t.update_to, update.to.number) }}</button>
+      <button type="button" class="pb-lk" @click="openUpdate">{{ t.update_see }}</button>
+    </div>
+  </div>
+  <dialog ref="updateDialog" class="pb-mbox" aria-labelledby="pb-update-h" @cancel.prevent="closeUpdate">
+    <div v-if="pending && update">
+      <div id="pb-update-h" class="pb-mbox-h">{{ format(t.update_heading, saved.name, update.to.number) }}</div>
+      <div class="pb-mbox-b">
+        <template v-for="f in pending.files" :key="f.path">
+          <div class="pb-dh">
+            <span><b class="tw-font-mono">{{ f.path }}</b></span>
+            <span v-if="opLabel(f)" class="pb-ftag">{{ opLabel(f) }}</span>
+          </div>
+          <div v-if="f.rows" class="pb-diff" data-testid="update-diff">
+            <div v-for="(row, i) in f.rows" :key="i" :class="'pb-diff-' + row.kind">{{ row.kind === 'nonl' ? t.update_no_newline : diffPrefix(row) + row.text }}</div>
+          </div>
+          <div v-else class="pb-note">{{ t.update_too_large }}</div>
+        </template>
+        <div v-if="pending.more" class="pb-note">{{ t.update_more }}</div>
+        <div v-for="p in pending.params" :key="p.name" class="pb-shared-param">
+          <label class="pb-lbl tw-font-mono" :for="`pb-update-${p.name}`">{{ pending.added.includes(p.name) ? format(t.update_new_setting, p.name) : p.name }}{{ p.required ? ' *' : '' }}</label>
+          <select v-if="p.type === 'choice'" :id="`pb-update-${p.name}`" v-model="p.value" class="pb-in tw-font-mono">
+            <option value=""/>
+            <option v-for="c in p.choices ?? []" :key="c" :value="c">{{ c }}</option>
+          </select>
+          <select v-else-if="p.type === 'boolean'" :id="`pb-update-${p.name}`" v-model="p.value" class="pb-in tw-font-mono">
+            <option value="true">true</option>
+            <option value="false">false</option>
+          </select>
+          <input v-else :id="`pb-update-${p.name}`" v-model="p.value" class="pb-in tw-font-mono" :type="p.type === 'number' ? 'number' : 'text'" :title="p.description">
+        </div>
+        <div class="pb-okb">{{ format(t.update_live, update.to.number) }}</div>
+        <div v-if="pending.error" class="pb-err" role="alert">{{ pending.error }}</div>
+        <div class="pb-row">
+          <span class="tw-flex-1"/>
+          <button type="button" class="pb-btn" :disabled="pending.sending" @click="closeUpdate">{{ t.cancel }}</button>
+          <button type="button" class="pb-btn go" :disabled="pending.sending" data-testid="update-go" @click="sendUpdate">{{ t.update_go }}</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
   <div class="pb-card pb-shared-card" data-testid="shared-card">
     <div class="pb-card-h">{{ title }}</div>
     <div class="pb-card-b">
@@ -181,28 +313,27 @@ async function flip() {
         <button v-for="spec in absent" :key="spec.name" type="button" class="pb-chip" @click="addEvent(spec.name)">{{ spec.label }}</button>
       </div>
       <PipelineOnEvents v-if="open" :view="view" :events="data.events" :texts="t" :editable="editable && data.events_editable" :grid="false" :keep-one="true" :only="open" @edit="edit"/>
-      <div class="pb-cmp">
-        <div>
-          <label class="pb-lbl" for="pb-shared-ref-type">{{ t.version }}</label>
-          <template v-if="editable">
-            <div class="pb-row pb-shared-version">
-              <select id="pb-shared-ref-type" class="pb-in" :value="form.ref_type" @change="setRefType">
-                <option v-for="rt in data.ref_types" :key="rt.value" :value="rt.value">{{ rt.label }}</option>
-              </select>
-              <select v-if="form.ref_type === 'branch'" v-model="form.ref" class="pb-in tw-font-mono" :aria-label="t.version" @change="versionChanged">
-                <option value="">{{ format(t.ref_default, data.default_branch) }}</option>
-                <option v-for="b in refs.filter((r) => r !== data.default_branch)" :key="b" :value="b">{{ b }}</option>
-              </select>
-              <select v-else-if="form.ref_type === 'tag'" v-model="form.ref" class="pb-in tw-font-mono" :aria-label="t.version" @change="versionChanged">
-                <option value="" disabled>{{ t.ref_pick }}</option>
-                <option v-for="tg in refs" :key="tg" :value="tg">{{ tg }}</option>
-              </select>
-              <input v-else v-model.trim="form.ref" class="pb-in tw-font-mono" placeholder="v*" :aria-label="t.version" @change="versionChanged">
-            </div>
-          </template>
-          <div v-else class="pb-in pb-shared-ro">{{ versionText }}</div>
-          <div v-if="fieldErrors.ci_ref || fieldErrors.ci_ref_type" class="pb-warn">{{ fieldErrors.ci_ref || fieldErrors.ci_ref_type }}</div>
+      <div class="pb-shared-updates">
+        <div id="pb-shared-updates" class="pb-lbl">{{ t.updates }}</div>
+        <div v-if="!mode" class="pb-faint">{{ format(saved.ref_type === 'newest_tag' ? t.updates_pattern : t.updates_tag, saved.ref) }}</div>
+        <div class="pb-opt3" role="radiogroup" aria-labelledby="pb-shared-updates">
+          <button
+            v-for="m in modes" :key="m" type="button" role="radio" :class="['pb-opt', {on: mode === m}]" :aria-checked="mode === m"
+            :disabled="!editable || busy || checking" :data-mode="m" @click="pickMode(m)"
+          >
+            <b>{{ t[`updates_${m}`] }}</b><small>{{ hint(m) }}</small>
+          </button>
         </div>
+        <div v-if="fieldErrors.ci_ref || fieldErrors.ci_ref_type" class="pb-warn">{{ fieldErrors.ci_ref || fieldErrors.ci_ref_type }}</div>
+        <div class="pb-note pb-shared-now">
+          <span v-if="shown">
+            {{ format(mode === 'auto' ? t.updates_now : t.updates_on, shown.number, shown.note) }} {{ t.updates_promoted }} <relative-time :datetime="iso(shown.when_unix)" prefix=""/>{{ shown.by ? ` ${format(t.updates_promoted_by, shown.by)}` : '' }}.
+          </span>
+          <span v-else-if="mode && mode !== 'auto' && data.ci_name">{{ format(t.updates_gone, data.ci_name) }}</span>
+          <a v-if="data.history_link" :href="data.history_link">{{ t.version_history }}</a>
+        </div>
+      </div>
+      <div class="pb-cmp">
         <div>
           <div class="pb-lbl">{{ t.settings }}</div>
           <div v-if="data.params_hidden" class="pb-faint">{{ t.settings_hidden }}</div>

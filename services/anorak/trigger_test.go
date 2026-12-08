@@ -5,6 +5,7 @@ package anorak
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	anorak_model "gitea.dev/models/anorak"
@@ -58,7 +59,7 @@ func TestTriggerStageLine(t *testing.T) {
 	}
 	refused(func(o *TriggerOptions) { o.Pipelines = "build.yaml test.yaml" }, "pipelines", errOnePipelineFile)
 	refused(func(o *TriggerOptions) { o.Pipelines = "[build.yaml] [test.yaml lint.yaml]" }, "pipelines", errOnePipelineFile)
-	refused(func(o *TriggerOptions) { o.CIRef = "nope" }, "ci_ref", "branch nope does not exist")
+	refused(func(o *TriggerOptions) { o.CIRef = "nope" }, "ci_ref", "a pipeline follows production, a version or a tag, not a branch")
 	refused(func(o *TriggerOptions) { o.CIRepoID = codeRepo.ID }, "ci_repo_id", "select a pipeline repo")
 }
 
@@ -91,9 +92,11 @@ func TestTriggerService(t *testing.T) {
 		{"missing pipeline repo", opts(func(o *TriggerOptions) { o.CIRepoID = 99999 }), "ci_repo_id", "select a pipeline repo"},
 		{"other owner's pipeline repo", opts(func(o *TriggerOptions) { o.CIRepoID = 3 }), "ci_repo_id", "select a pipeline repo"},
 		{"repo not marked as pipeline repo", opts(func(o *TriggerOptions) { o.CIRepoID = codeRepo.ID }), "ci_repo_id", "select a pipeline repo"},
-		{"bad ref type", opts(func(o *TriggerOptions) { o.CIRefType = "sha" }), "ci_ref_type", "select branch, tag or newest tag"},
+		{"bad ref type", opts(func(o *TriggerOptions) { o.CIRefType = "sha" }), "ci_ref_type", "select production, a version, a tag or the newest tag"},
 		{"missing tag ref", opts(func(o *TriggerOptions) { o.CIRefType, o.CIRef = anorak_model.CIRefTag, "" }), "ci_ref", "is required"},
-		{"missing branch", opts(func(o *TriggerOptions) { o.CIRef = "nope" }), "ci_ref", "branch nope does not exist"},
+		{"another branch", opts(func(o *TriggerOptions) { o.CIRef = "nope" }), "ci_ref", "a pipeline follows production, a version or a tag, not a branch"},
+		{"a version that isn't a commit", opts(func(o *TriggerOptions) { o.CIRefType, o.CIRef = anorak_model.CIRefVersion, "master" }), "ci_ref", "is not a commit"},
+		{"a version gone", opts(func(o *TriggerOptions) { o.CIRefType, o.CIRef = anorak_model.CIRefVersion, strings.Repeat("0", 40) }), "ci_ref", "version 0000000000 no longer exists"},
 		{"missing tag", opts(func(o *TriggerOptions) { o.CIRefType, o.CIRef = anorak_model.CIRefTag, "v9" }), "ci_ref", "tag v9 does not exist"},
 		{"no newest tag", opts(func(o *TriggerOptions) { o.CIRefType, o.CIRef = anorak_model.CIRefNewestTag, "release-*" }), "ci_ref", "no release tag matches"},
 		{"bad pipelines line", opts(func(o *TriggerOptions) { o.Pipelines = "[a.yaml" }), "pipelines", "missing ]"},

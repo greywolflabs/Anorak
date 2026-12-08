@@ -78,7 +78,7 @@ func TestParseGraphMockup(t *testing.T) {
 		require.NoError(t, err)
 		return node(g, "a")
 	}
-	assert.Equal(t, []string{"reason"}, entryKeys(explain("").Outputs), "explain adds reason")
+	assert.Equal(t, map[string]string{"summary": "text", "reason": "text"}, OutputTypesOf(explain("").Outputs), "no outputs returns summary, and explain adds reason")
 	assert.Equal(t, map[string]string{"passed": "boolean", "reason": "text"}, OutputTypesOf(explain(", outputs: 'passed: boolean'").Outputs))
 	assert.Equal(t, map[string]string{"reason": "number"}, OutputTypesOf(explain(", outputs: 'reason: number'").Outputs), "a declared reason stays as declared")
 }

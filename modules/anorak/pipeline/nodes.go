@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -116,12 +117,27 @@ func Kinds() map[Kind]KindSpec {
 // MaxOutputs is how many outputs an agent or prompt node may return, as agent.MaxNodeOutputs.
 const MaxOutputs = 20
 
+// ReturnsLimit says an agent or prompt node returns too many outputs.
+func ReturnsLimit(explain bool) string {
+	msg := fmt.Sprintf("Returns: at most %d values", MaxOutputs)
+	if explain {
+		msg += ", counting the reason explain adds"
+	}
+	return msg
+}
+
 // ExplainOutput is the output explain: true adds to an agent or prompt node.
 const ExplainOutput = "reason"
 
-// WithExplain is an agent or prompt node's outputs lines as the node returns them: with explain "true", also reason
-// as text, unless the lines declare it.
-func WithExplain(lines [][2]string, explain string) [][2]string {
+// SummaryOutput is what an agent or prompt node returns when its outputs list none.
+const SummaryOutput = "summary"
+
+// Returned is an agent or prompt node's outputs lines as the node returns them: summary as text when they list none,
+// and with explain "true" also reason as text, unless the lines declare it.
+func Returned(lines [][2]string, explain string) [][2]string {
+	if len(lines) == 0 {
+		lines = [][2]string{{SummaryOutput, "text"}}
+	}
 	if strings.TrimSpace(explain) != "true" || slices.ContainsFunc(lines, func(l [2]string) bool { return l[0] == ExplainOutput }) {
 		return lines
 	}

@@ -361,6 +361,40 @@ type AgentLinkedTaskPage struct {
 	Next  int64              `json:"next"`
 }
 
+// AgentEpic is an epic: an issue with a checklist of step issues and a project board, made by an agent task
+type AgentEpic struct {
+	Index int64  `json:"index"`
+	State string `json:"state"` // ready, or incomplete when some steps couldn't be made
+	// the task that made it, 0 once deleted or when you can't read the repository's tasks
+	TaskIndex int64            `json:"task_index"`
+	Steps     []*AgentEpicStep `json:"steps"`
+	Done      int              `json:"done"`
+	// the numbers of the steps an incomplete epic is missing
+	Missing []int `json:"missing,omitempty"`
+	// nil without a board, or when you can't see it
+	Project *AgentEpicProject `json:"project"`
+	// why the board isn't the owner's: repo (in the repository), none (projects off) or deleted
+	ProjectNote string `json:"project_note,omitempty"`
+	// the epic's checklist couldn't be written last time
+	ChecklistStale bool `json:"checklist_stale"`
+}
+
+// AgentEpicStep is one step of an epic
+type AgentEpicStep struct {
+	Number  int    `json:"number"`
+	Index   int64  `json:"index"`
+	Title   string `json:"title"`
+	HTMLURL string `json:"html_url"`
+	State   string `json:"state"` // todo, doing or done
+}
+
+// AgentEpicProject is an epic's project board
+type AgentEpicProject struct {
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	HTMLURL string `json:"html_url"`
+}
+
 // AgentSettingsOption sets what the task's next turns run as and who reviews them
 type AgentSettingsOption struct {
 	// the ID of one of your agents the next turns run as; left out with engine, the task keeps its agent
@@ -404,6 +438,14 @@ type AgentCommentOption struct {
 type AgentPlanOption struct {
 	RevisionID string `json:"revision_id"`
 	Text       string `json:"text"`
+	// the job's steps when it is to be an epic, 2 to 20; left out keeps the revision's, empty drops them
+	Steps *[]AgentPlanStep `json:"steps,omitempty"`
+}
+
+// AgentPlanStep is one step of a plan that is to be an epic: its issue's title and what it does
+type AgentPlanStep struct {
+	Title string `json:"title"`
+	Text  string `json:"text,omitempty"`
 }
 
 // AgentApprovePlanOption approves the latest plan revision

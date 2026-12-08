@@ -65,6 +65,9 @@ func Init(ctx context.Context) error {
 	if err := DropUnusedCILinks(ctx); err != nil { // after the store is known, whose link stays
 		return err
 	}
+	if err := FollowProductionForNamedBranches(ctx); err != nil {
+		return err
+	}
 	if err := anorak_model.RetirePersonalAgentHosts(ctx); err != nil {
 		return err
 	}

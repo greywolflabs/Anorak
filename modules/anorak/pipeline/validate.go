@@ -277,11 +277,7 @@ func (v *validator) returns(n *Node, f string) {
 		}
 	}
 	if len(n.Outputs) > MaxOutputs {
-		msg := fmt.Sprintf("a node returns at most %d outputs", MaxOutputs)
-		if explain {
-			msg += ", counting the reason explain adds"
-		}
-		v.err(f+".with.outputs", msg, span)
+		v.err(f+".with.outputs", ReturnsLimit(explain), span)
 	}
 }
 

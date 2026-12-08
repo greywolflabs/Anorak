@@ -667,7 +667,7 @@ const proposeBlocked = computed(() => {
 
       <PipelineKindCards
         v-if="builtin" :kind="view.kind" :inputs="view.inputs ?? []" :fail-if-rows="view.fail_if_rows" :fail-if-raw="view.fail_if_raw" :extra-keys="view.extra_keys"
-        :editable="editable" :texts="t" :tools="data.tools" :mcp="data.mcp" :output-types="data.output_types" :models="data.models" :org="data.org" :login="data.login"
+        :editable="editable" :not-branch="data.read_only === 'not_branch'" :texts="t" :tools="data.tools" :mcp="data.mcp" :output-types="data.output_types" :models="data.models" :org="data.org" :login="data.login"
         :direct="directValues" :further="furtherValues" :pending-renames="pendingRenames" :typed="typed" :edit="edit" :set-input="setInput" :messages="messages"
         @insert="insertValue"
       />

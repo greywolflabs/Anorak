@@ -57,6 +57,7 @@ type agentNode struct {
 	timeout  time.Duration
 	failIf   string
 	explain  bool
+	summary  bool // no outputs listed, so it returns summary
 	unlisted bool // a prompt node's task, which only its run links to unless chat: true
 }
 
@@ -92,6 +93,7 @@ func readNode(kind pipeline.Kind, in map[string]string) (*agentNode, error) {
 	if len(bad) > 0 {
 		return nil, fmt.Errorf("outputs: %q isn't name: type", bad[0])
 	}
+	n.summary = len(lines) == 0
 	var err error
 	if n.explain, err = readBool(in, "explain"); err != nil {
 		return nil, err
@@ -100,9 +102,8 @@ func readNode(kind pipeline.Kind, in map[string]string) (*agentNode, error) {
 		if i := slices.IndexFunc(lines, func(l [2]string) bool { return l[0] == pipeline.ExplainOutput }); i >= 0 && lines[i][1] != "text" {
 			return nil, errors.New("explain returns reason as text: make your reason output text, or rename it")
 		}
-		lines = pipeline.WithExplain(lines, "true")
 	}
-	for _, l := range lines {
+	for _, l := range pipeline.Returned(lines, in["explain"]) {
 		n.turn.Outputs = append(n.turn.Outputs, agent.NodeOutput{Name: l[0], Type: agent.NodeOutputType(l[1])})
 	}
 	return n, nil
@@ -182,6 +183,9 @@ func (e nodeExecutor) Run(stop context.Context, job *builtin.Job) (builtin.Resul
 	n, err := readNode(job.Kind, job.Inputs)
 	if err != nil {
 		return nodeFailed(job, "%v", err)
+	}
+	if len(n.turn.Outputs) > agent.MaxNodeOutputs {
+		return nodeFailed(job, "%s", pipeline.ReturnsLimit(n.explain))
 	}
 	run := job.Run
 	if run.Repo == nil {
@@ -357,6 +361,9 @@ func nodePrompt(n *agentNode) string {
 		fmt.Fprintf(&b, "%s (%s)", o.Name, o.Type)
 	}
 	b.WriteString(". That call is your answer: the pipeline reads nothing else.")
+	if n.summary {
+		b.WriteString(" summary is a few sentences on what you did.")
+	}
 	if n.explain {
 		b.WriteString(" reason is a sentence or two on why you answered as you did.")
 	}

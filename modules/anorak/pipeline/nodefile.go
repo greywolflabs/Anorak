@@ -196,7 +196,7 @@ func (nf *NodeFile) outputLines() [][2]string {
 	if e := entry(nf.With, "outputs"); e != nil {
 		lines, _ = OutputLines(e.Value.Scalar)
 	}
-	return WithExplain(lines, scalarOf(nf.With, "explain"))
+	return Returned(lines, scalarOf(nf.With, "explain"))
 }
 
 // Validate checks a node file on its own: its keys, inputs and runs, as a step's with: is checked, and what its expressions read.

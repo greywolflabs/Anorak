@@ -127,7 +127,7 @@ func newPipelineView(ctx context.Context, repo *repo_model.Repository) (*pipelin
 func (v *pipelineView) summary(t *anorak_model.Trigger, settings bool) agent.PipelineSummary {
 	s := agent.PipelineSummary{
 		ID: t.ID, Name: t.Name, Enabled: t.Enabled, StartRuleFile: t.File, Kind: util.Iif(t.File != "", "own", "shared"),
-		Source:   agent.PipelineSource{RefType: string(t.CIRefType), Ref: t.CIRef, Pipelines: pipeline.FormatStages(t.Stages), File: t.PipelineFile()},
+		Source:   agent.PipelineSource{RefType: string(t.CIRefType), Ref: t.CIRef, AskUpdates: t.AskUpdates, Pipelines: pipeline.FormatStages(t.Stages), File: t.PipelineFile()},
 		Triggers: make([]agent.PipelineTrigger, 0, len(t.Events)),
 	}
 	if name, ok := v.ciRepos[t.CIRepoID]; ok {
@@ -411,7 +411,7 @@ func (d *pipelineDriver) create(ctx context.Context, raw map[string]json.Value, 
 		opts.Events, triggersFrom, warnings = source.Events, source.EventsFrom, source.EventsNotCopied
 	}
 	if check {
-		c := &agent.PipelineCreateCheck{Repo: ci.FullName(), RefType: string(opts.CIRefType), Ref: opts.CIRef, DefaultBranch: ci.DefaultBranch, TriggersFrom: triggersFrom, Warnings: warnings}
+		c := &agent.PipelineCreateCheck{Repo: ci.FullName(), RefType: string(opts.CIRefType), Ref: opts.CIRef, AskUpdates: opts.AskUpdates && opts.CIRefType == anorak_model.CIRefVersion, DefaultBranch: ci.DefaultBranch, TriggersFrom: triggersFrom, Warnings: warnings}
 		stages, events, err := validateTrigger(ctx, d.repo, d.driver, 0, opts)
 		if err != nil {
 			return nil, nil, invalid(err)

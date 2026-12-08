@@ -269,7 +269,7 @@ func parseJob(e Entry, raw *yaml.Node) (Node, FieldErrors) {
 					outputs, _ = OutputLines(out.Value.Scalar)
 					span = out.Value.Span
 				}
-				for _, o := range WithExplain(outputs, scalarOf(n.With, "explain")) {
+				for _, o := range Returned(outputs, scalarOf(n.With, "explain")) {
 					n.Outputs = append(n.Outputs, Entry{Key: o[0], Value: Value{Kind: ValueScalar, Scalar: o[1], Span: span}, Span: span})
 				}
 			}

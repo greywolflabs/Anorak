@@ -700,6 +700,11 @@ func agentEventIssues(ctx *context.Context, events []agent.Envelope) (map[int64]
 					ids = append(ids, l.IssueID)
 				}
 			}
+		case agent.KindEpicCreated, agent.KindEpicUnmade:
+			var d agent.EpicUnmade // both name the epic as epic
+			if json.Unmarshal(e.Data, &d) == nil {
+				ids = append(ids, d.Epic)
+			}
 		case agent.KindContextLoaded:
 			var d agent.ContextLoaded
 			if json.Unmarshal(e.Data, &d) == nil {
@@ -725,6 +730,15 @@ func agentEventIssues(ctx *context.Context, events []agent.Envelope) (map[int64]
 			var d agent.IssueUnlinked
 			_ = json.Unmarshal(e.Data, &d)
 			issue, ok := readable[d.IssueID]
+			if !ok {
+				events[i].Data = json.Value(`{}`)
+				continue
+			}
+			out[issue.ID] = agentEventIssue{Ref: issueRef(ctx.Repo.Repository.ID, issue), Title: issue.Title, URL: issue.Link()}
+		case agent.KindEpicCreated, agent.KindEpicUnmade:
+			var d agent.EpicUnmade
+			_ = json.Unmarshal(e.Data, &d)
+			issue, ok := readable[d.Epic]
 			if !ok {
 				events[i].Data = json.Value(`{}`)
 				continue
@@ -954,7 +968,7 @@ var (
 		return anorak_service.AgentCommand{Op: anorak_service.OpComment, Text: o.Text}
 	})
 	AgentTaskEditPlan = agentWebOp(func(_ *context.Context, o *api.AgentPlanOption) anorak_service.AgentCommand {
-		return anorak_service.AgentCommand{Op: anorak_service.OpEditPlan, RevisionID: o.RevisionID, Text: o.Text}
+		return anorak_service.AgentCommand{Op: anorak_service.OpEditPlan, RevisionID: o.RevisionID, Text: o.Text, Steps: anorak_service.PlanSteps(o.Steps)}
 	})
 	AgentTaskApprovePlan = agentWebOp(func(_ *context.Context, o *api.AgentApprovePlanOption) anorak_service.AgentCommand {
 		return anorak_service.AgentCommand{Op: anorak_service.OpApprovePlan, RevisionID: o.RevisionID}

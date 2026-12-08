@@ -14,7 +14,7 @@ import type {CondRow, EditFn, MCPConnectHint, MCPList, NodeInput, NodeMCP, NodeM
 // a node file page (file) its runs.with, which sets no Runs as or secrets: each step that uses it does
 const props = defineProps<{
   kind: string; inputs: NodeInput[]; failIfRows?: CondRow[]; failIfRaw?: boolean; extraKeys?: string[]; file?: boolean;
-  editable: boolean; texts: Record<string, string>; tools?: NodeTool[]; mcp?: NodeMCP; outputTypes?: string[]; models?: NodeModels; org?: string; login?: string;
+  editable: boolean; notBranch?: boolean; texts: Record<string, string>; tools?: NodeTool[]; mcp?: NodeMCP; outputTypes?: string[]; models?: NodeModels; org?: string; login?: string;
   direct: NodeValue[]; further: NodeValue[]; pendingRenames: Map<string, string>;
   typed: TypedFields; edit: EditFn; setInput: (field: string, value: string) => Promise<void>; messages: (name: string) => {text: string; warning?: boolean}[];
 }>();
@@ -474,6 +474,9 @@ const takesInsert = (i: NodeInput) => !i.raw && i.type !== 'boolean' && i.type !
     <div class="pb-card-h pb-row">{{ t.returns }}<span class="tw-flex-1"/><span class="pb-card-hint">{{ t.returns_hint }}</span></div>
     <div class="pb-card-b">
       <template v-if="returns.ok && !inp('outputs')?.raw">
+        <div v-if="!returns.rows.length && !newOutput" class="pb-row pb-faint" data-test="returns-default">
+          <span class="tw-font-mono">summary</span><span>· text</span><span class="tw-flex-1"/><span>{{ t.returns_default }}</span>
+        </div>
         <div v-for="([name, type], k) in returns.rows" :key="k" class="pb-g2">
           <input class="pb-in tw-font-mono" :disabled="!editable" :aria-label="t.output_name" v-bind="typed.bind(`output.${name}`, name, (v) => setOutput(name, 0, v.trim()))">
           <select class="pb-in" :disabled="!editable" :value="type" :aria-label="`${name} type`" @change="setOutput(name, 1, ($event.target as HTMLSelectElement).value)">
@@ -486,6 +489,7 @@ const takesInsert = (i: NodeInput) => !i.raw && i.type !== 'boolean' && i.type !
           <select class="pb-in" disabled><option>text</option></select>
         </div>
         <button v-if="editable && !newOutput" type="button" class="pb-addl" @click="newOutput = true">{{ t.add_value }}</button>
+        <div v-else-if="!editable && notBranch" class="pb-note">{{ t.returns_on_branch }}</div>
       </template>
       <textarea v-else class="pb-in tw-font-mono" :disabled="!editable || inp('outputs')?.raw" :aria-label="t.returns" v-bind="typed.bind('with.outputs', val('outputs'), (v) => setInput('with.outputs', v))"/>
       <div v-for="m in messages('outputs')" :key="m.text" :class="m.warning ? 'pb-note' : 'pb-err'">{{ m.text }}</div>

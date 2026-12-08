@@ -69,6 +69,9 @@ func (n *Notifier) DeleteIssue(ctx context.Context, _ *user_model.User, issue *i
 	if err := anorak_model.DeleteAgentMadeIssue(ctx, issue.ID); err != nil {
 		log.Error("%s DeleteIssue: marker of issue %d: %v", logPrefix, issue.ID, err)
 	}
+	if err := forgetDeletedEpicIssue(ctx, issue.ID); err != nil {
+		log.Error("%s DeleteIssue: epic of issue %d: %v", logPrefix, issue.ID, err)
+	}
 }
 
 func pusherName(u *user_model.User) string {
@@ -110,6 +113,7 @@ func pushCommits(ctx context.Context, pusher *user_model.User, repo *repo_model.
 			if err := SyncStartRules(ctx, repo, TriggerChangeBy{Doer: doer}, false); err != nil {
 				log.Error("%s SyncStartRules(%s): %v", logPrefix, repo.FullName(), err)
 			}
+			offerUseUpdates(ctx, repo)
 		} // synced first, so a push that turns a runs-here rule on also runs it
 	}
 

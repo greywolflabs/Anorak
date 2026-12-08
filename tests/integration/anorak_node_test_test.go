@@ -64,7 +64,7 @@ func TestAnorakNodeTest(t *testing.T) {
 			Events: []*anorak_model.EventConfig{{Type: "workflow_dispatch"}}, Enabled: true, // a manual run, not a debug run, so the node page shows it
 		})
 		require.NoError(t, err)
-		src, err := anorak_service.StartManualRun(ctx, codeRepo, anorak_service.TriggerChangeBy{Doer: user2}, trigger, anorak_service.ManualRunOptions{CodeRef: git.RefNameFromBranch("main"), CIRef: "main"})
+		src, err := anorak_service.StartManualRun(ctx, codeRepo, anorak_service.TriggerChangeBy{Doer: user2}, trigger, anorak_service.ManualRunOptions{CodeRef: git.RefNameFromBranch("main")})
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
 			r, err := anorak_model.GetRun(ctx, src.ID)

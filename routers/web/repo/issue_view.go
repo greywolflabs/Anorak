@@ -381,6 +381,7 @@ func ViewIssue(ctx *context.Context) {
 		prepareIssueViewSidebarPin,
 		prepareIssueViewSidebarAgentTasks,
 		prepareIssueViewAgentMarker,
+		prepareIssueViewSidebarEpic,
 	}
 	if issue.IsPull {
 		prepareFuncs = append(prepareFuncs,

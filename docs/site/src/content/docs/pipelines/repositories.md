@@ -21,12 +21,15 @@ pipelines say what starts them in their file. The form asks:
 - **Name** names the status it posts, such as `anorak/build`.
 - **Pipeline repository** picks the pipeline repository, with the linked ones first. When the code repository links exactly one, it's
   already picked.
-- **Ref type** and **Default** pick which version of the pipeline repository runs:
-  - **Branch**: a branch, picked from a list. **Default branch (main)** follows the pipeline repository's default branch,
-    even after it's renamed.
-  - **Tag**: a tag, picked from a list.
+- **Version** picks which version of the pipeline repository runs:
+  - **Production**: whatever the pipeline repository promotes, so every promote runs here next. To stay on one
+    version, or to be asked before new ones run, pick that on [its page](#a-shared-pipelines-page) once it's saved.
+  - **Tag**: a tag, picked from a list, newest release first.
   - **Newest tag**: a pattern such as `v*`. Each run takes the highest version among the matching tags, leaving out
     pre-releases, so a new release is picked up without changing anything here.
+
+  A pipeline repository's other branches are people's drafts, so a use can't follow one. Uses that followed another
+  branch before were moved to production.
 - **Pipeline file** picks one of the pipeline repository's pipeline files, grouped by folder, by its path (past 200 files, you type
   the path). A file that declares `on: workflow_call`, and not `workflow_dispatch`, runs as one Actions run: Actions runs its jobs by their `needs`, and its
   `workflow_call` inputs are its params. Each job sees the event that started it and its payload, in
@@ -74,12 +77,25 @@ draft or promote:
 - its events, as chips: click one to change its filters (the same cards as a pipeline's
   [Starts on](/pipelines/starts/) page), **×** removes it, **+ Add an event** adds one. Each change saves
   as you make it.
-- **Version**: the pipeline repository's default branch, a branch, a tag, or the newest release matching a pattern
-  such as `v*`.
+- **Updates**: how new versions of the pipeline reach this repository, one of three, saved as you pick:
+  - **Automatically**: whatever the pipeline repository promotes runs here next.
+  - **Ask me**: stays on the version it runs now, and asks this repository's admins when a newer one comes out.
+  - **Stay on this version**: stays on the version it runs now, and doesn't ask.
+
+  When newer versions change the pipeline, the Pipelines list tags it *update* and its page shows a box above the
+  card: how many updates there are since its version, each one's note, who promoted it and when, with **Update to
+  version N** and **See what changed**. Both open the update dialog: what changes in the pipeline's files, the
+  settings the new version takes (new ones marked, with their defaults), and **Update**, which moves this repository to
+  that version and keeps Ask me or Stay.
+
+  Under them the card says which version runs (its number and note from the pipeline repository's
+  [History](/pipelines/build/#history-and-roll-back), who promoted it and when), with **Version history**. A use
+  set to a tag says so; pick one of the three to follow versions instead, or change the tag with **Change pipeline**.
 - **Settings it takes**: the pipeline's settings, with this repository's values.
 - the status it posts, `anorak/<name>`, and what happens when a newer run starts.
 
-**Save** saves the version, settings and name together, as a new version can take other settings. Repository admins
+**Save** saves the settings and name together. When going back to Automatically means a version that needs other
+settings, the card shows them and **Save** finishes the change. Repository admins
 change the card, turn it on or off and stop using it; everyone else who can read the code sees it read-only, without its settings. **⋯ →
 Change pipeline** opens the whole form, to pick another pipeline repository or file. **Stop using** asks first, then
 removes it; its runs stay on **Runs**.

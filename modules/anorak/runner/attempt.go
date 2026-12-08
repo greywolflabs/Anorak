@@ -88,6 +88,7 @@ type attempt struct {
 	close      bool            // the agent asked to close the task when the turn ends
 	title      string          // the title the agent gave the task, sent with the turn's end
 	headline   string          // the agent's one line for the task list, sent with the turn's end
+	steps      []agent.Step    // the agent's last set_steps, sent with plan revisions after it and the turn's end
 	// tasksRecorded: the context.loaded for the lease's snapshot is queued; lookupsRecorded counts those for lookups
 	tasksRecorded   bool
 	issuesRecorded  bool // the context.loaded for the lease's linked issues is queued
@@ -129,7 +130,7 @@ func newAttempt(parent context.Context, r *Runner, lease *agent.Lease, sentAt ti
 	}
 	if recovered != nil {
 		a.engine = recovered.EngineState
-		a.close, a.title, a.headline, a.tasksRecorded, a.issuesRecorded = recovered.Close, recovered.Title, recovered.Headline, recovered.TasksRecorded, recovered.IssuesRecorded
+		a.close, a.title, a.headline, a.steps, a.tasksRecorded, a.issuesRecorded = recovered.Close, recovered.Title, recovered.Headline, recovered.Steps, recovered.TasksRecorded, recovered.IssuesRecorded
 		a.pending = append([]agent.RunnerEvent{}, recovered.Events...)
 		a.offset, a.reserved, a.ack, a.uncertain = recovered.NextOffset, recovered.NextOffset, recovered.Ack, recovered.Delivering
 		for _, id := range recovered.Done {
@@ -316,6 +317,7 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			fetch: a.driveFetch(),
 		})...)
 		tools = append(tools, artifactTools(a.lease, a.artifactCalls())...)
+		tools = append(tools, stepsTool(a.lease, a.setSteps)...)
 		tools = append(tools, createIssueTool(a.lease, func(ctx context.Context, in *agent.IssueCreate) (*agent.IssueCreatedAnswer, error) {
 			return a.r.client.CreateIssue(ctx, a.lease.Attempt, a.lease.Gen, in)
 		})...)
@@ -607,6 +609,14 @@ func (a *attempt) setHeadline(headline string) {
 	}
 }
 
+// setSteps keeps the agent's latest steps for the plan revisions after it and the turn's end.
+func (a *attempt) setSteps(steps []agent.Step) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.steps = steps
+	a.saveSpool()
+}
+
 // setTitle keeps the title the agent gave the task for the turn's end.
 func (a *attempt) setTitle(title string) {
 	a.mu.Lock()
@@ -779,7 +789,7 @@ func (a *attempt) saveSpool() {
 // hand it over again. The caller holds a.mu.
 func (a *attempt) writeSpool(reserved int64) error {
 	done := slices.Sorted(maps.Keys(a.done))
-	return a.r.spool.save(&spoolFile{Lease: *a.lease, Events: a.pending, NextOffset: reserved, Ack: a.ack, Done: done, Delivering: cmp.Or(a.delivering, a.uncertain), EngineState: a.engine, Close: a.close, Title: a.title, Headline: a.headline, TasksRecorded: a.tasksRecorded, IssuesRecorded: a.issuesRecorded})
+	return a.r.spool.save(&spoolFile{Lease: *a.lease, Events: a.pending, NextOffset: reserved, Ack: a.ack, Done: done, Delivering: cmp.Or(a.delivering, a.uncertain), EngineState: a.engine, Close: a.close, Title: a.title, Headline: a.headline, Steps: a.steps, TasksRecorded: a.tasksRecorded, IssuesRecorded: a.issuesRecorded})
 }
 
 // lookupsRecordedMax bounds an attempt's context.loaded for lookups, so a model paging one event at a time can't flood
@@ -822,11 +832,7 @@ func (a *attempt) queueMarked(kind agent.Kind, data any, beforeEnd bool, mark fu
 		a.mu.Unlock()
 		return false
 	}
-	data = a.withContext(data)
-	if d, ok := data.(agent.TurnCompleted); ok && (a.close || a.title != "" || a.headline != "") {
-		d.Close, d.Title, d.Headline = a.close, a.title, a.headline
-		data = d
-	}
+	data = a.withCalls(a.withContext(data))
 	a.refreshSanitizer()
 	raw, err := json.Marshal(data)
 	if err == nil {
@@ -858,6 +864,24 @@ func (a *attempt) queueMarked(kind agent.Kind, data any, beforeEnd bool, mark fu
 		signal(a.waited)
 	}
 	return true
+}
+
+// withCalls adds what the agent's runner tools kept to the event they ride on: close_task, set_title, set_headline and
+// set_steps to the turn's end, set_steps to each plan revision after it. The caller holds a.mu.
+func (a *attempt) withCalls(data any) any {
+	switch d := data.(type) {
+	case agent.TurnCompleted:
+		if a.close || a.title != "" || a.headline != "" || a.steps != nil {
+			d.Close, d.Title, d.Headline, d.Steps = a.close, a.title, a.headline, a.steps
+		}
+		return d
+	case agent.PlanRevised:
+		if a.steps != nil {
+			d.Steps = a.steps
+		}
+		return d
+	}
+	return data
 }
 
 // sameCard reports whether redaction left a card's words and content as the server sealed them.

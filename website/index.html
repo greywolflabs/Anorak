@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anorak by GreyWolf Labs</title>
+<meta name="description" content="Anorak is a self-hosted forge for your code, reviews, issues, pipelines and AI agents that plan and write code with your team.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #14151B; --bg-2: #1A1B23; --card: #1E1F29; --line: #2A2B38;
+    --text: #ECEBF3; --muted: #A3A1B5; --purple: #925BEB; --purple-hi: #BD96FA; --purple-lo: #7440C8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  header { position: sticky; top: 0; z-index: 10; background: rgba(20,21,27,.85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .nav { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .nav img { height: 24px; display: block; }
+  .nav nav { display: flex; gap: 28px; align-items: center; font-size: 15px; color: var(--muted); }
+  .nav nav a:hover { color: var(--text); }
+
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; font-weight: 600; font-size: 15px; transition: transform .15s, background .15s; }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-primary { background: var(--purple); color: #fff; box-shadow: 0 8px 30px -8px rgba(146,91,235,.6); }
+  .btn-primary:hover { background: #A06DF0; }
+  .btn-ghost { border: 1px solid var(--line); color: var(--text); }
+  .btn-ghost:hover { border-color: var(--purple); }
+  .nav .btn { padding: 8px 14px; font-size: 14px; }
+
+  .hero { position: relative; padding: 96px 0 56px; text-align: center; overflow: hidden; }
+  .hero::before { content: ""; position: absolute; inset: -200px 0 auto; height: 700px; background: radial-gradient(600px 340px at 50% 30%, rgba(146,91,235,.28), transparent 70%); pointer-events: none; }
+  .badge { display: inline-block; font-size: 13px; color: var(--purple-hi); border: 1px solid rgba(146,91,235,.4); background: rgba(146,91,235,.08); padding: 4px 12px; border-radius: 999px; margin-bottom: 28px; }
+  .hero img.mark { width: min(420px, 80%); height: auto; display: block; margin: 0 auto 28px; position: relative; }
+  .hero h1 { font-size: clamp(30px, 5vw, 52px); line-height: 1.12; letter-spacing: -.02em; margin: 0 auto 20px; max-width: 820px; position: relative; }
+  .hero h1 span { background: linear-gradient(90deg, var(--purple-hi), var(--purple)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p.lead { font-size: 19px; color: var(--muted); max-width: 680px; margin: 0 auto 36px; position: relative; }
+  .ctas { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; position: relative; }
+
+  .shot { margin: 64px auto 0; max-width: 1040px; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; background: var(--bg-2); box-shadow: 0 40px 120px -30px rgba(146,91,235,.45), 0 0 0 1px rgba(255,255,255,.02); position: relative; }
+  .shot .bar { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .shot .bar i { width: 11px; height: 11px; border-radius: 50%; background: #34354A; }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  section { padding: 96px 0; }
+  .eyebrow { color: var(--purple-hi); font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 12px; }
+  h2 { font-size: clamp(26px, 3.6vw, 38px); letter-spacing: -.015em; line-height: 1.2; margin: 0 0 16px; }
+  .sub { color: var(--muted); font-size: 18px; max-width: 640px; margin: 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 48px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 26px; transition: border-color .2s; }
+  .card:hover { border-color: rgba(146,91,235,.55); }
+  .card .ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: rgba(146,91,235,.14); color: var(--purple-hi); margin-bottom: 16px; }
+  .card h3 { margin: 0 0 8px; font-size: 17px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .split { display: grid; grid-template-columns: 1fr 1.25fr; gap: 56px; align-items: center; }
+  .split.rev { grid-template-columns: 1.25fr 1fr; }
+  .split.rev .txt { order: 2; }
+  .split img { width: 100%; border-radius: 12px; border: 1px solid var(--line); display: block; }
+  .split ul { list-style: none; padding: 0; margin: 24px 0 0; color: var(--muted); }
+  .split li { padding-left: 26px; position: relative; margin: 10px 0; }
+  .split li::before { content: ""; position: absolute; left: 0; top: 9px; width: 10px; height: 10px; border-radius: 3px; background: var(--purple); }
+
+  .band { background: var(--bg-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .install { text-align: center; }
+  .install .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 44px 0 36px; text-align: left; }
+  .install .n { font-size: 13px; font-weight: 700; color: var(--purple-hi); }
+  .install .steps p { color: var(--muted); margin: 6px 0 0; font-size: 15px; }
+
+  footer { padding: 48px 0; color: var(--muted); font-size: 14px; }
+  footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; align-items: center; }
+  footer nav { display: flex; gap: 22px; flex-wrap: wrap; }
+  footer a:hover { color: var(--text); }
+
+  @media (max-width: 860px) {
+    .grid, .install .steps { grid-template-columns: 1fr; }
+    .split, .split.rev { grid-template-columns: 1fr; gap: 28px; }
+    .split.rev .txt { order: 0; }
+    .nav nav a.hide-sm { display: none; }
+    .hero { padding-top: 64px; }
+    section { padding: 64px 0; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a href="/"><img src="wordmark.svg" alt="Anorak"></a>
+    <nav>
+      <a class="hide-sm" href="#features">Features</a>
+      <a class="hide-sm" href="https://docs.anorak.sh">Docs</a>
+      <a class="hide-sm" href="https://github.com/greywolflabs/Anorak">GitHub</a>
+      <a class="btn btn-primary" href="https://docs.anorak.sh/install-and-upgrade/">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <div class="badge">0.2 beta · self-hosted · open source</div>
+      <img class="mark" src="wordmark.svg" alt="Anorak">
+      <h1>The one place that knows <span>everything</span> about your development.</h1>
+      <p class="lead">A self-hosted forge for your code, reviews, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="https://docs.anorak.sh/getting-started/">Get started →</a>
+        <a class="btn btn-ghost" href="https://github.com/greywolflabs/Anorak">View on GitHub</a>
+      </div>
+      <div class="shot">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img src="home.png" alt="Anorak's Home: tasks that need you, ready to review and running, with the agent inbox">
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="eyebrow">One server, one database, one place to look</div>
+      <h2>Everything your team ships, in one forge.</h2>
+      <p class="sub">Built on Gitea, so the parts you know just work. Anorak adds the agents, the pipelines and the place to keep it all together.</p>
+      <div class="grid">
+        <div class="card"><div class="ico">✦</div><h3>AI tasks</h3><p>Ask an agent to plan or build. It works on its own branch, and its work becomes a pull request you review.</p></div>
+        <div class="card"><div class="ico">◎</div><h3>Your own Claude or Codex</h3><p>Agents run on your own Claude or Codex subscription or API key, signed in as you.</p></div>
+        <div class="card"><div class="ico">✓</div><h3>Reviewer agents</h3><p>Other agents read each change before you do, and you decide what agents may do without asking.</p></div>
+        <div class="card"><div class="ico">⇄</div><h3>Pipelines</h3><p>Draw a pipeline with agent, approval and tool steps. Save drafts, try them, then promote.</p></div>
+        <div class="card"><div class="ico">▤</div><h3>The Drive</h3><p>Docs, files and outside sources your agents can read, in place of the wiki.</p></div>
+        <div class="card"><div class="ico">⌂</div><h3>Agent hosts you choose</h3><p>Agents run on your machines, with a terminal in the browser and a phone app for when you're away.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap split">
+      <div class="txt">
+        <div class="eyebrow">Tasks</div>
+        <h2>Hand off the work. Keep the say.</h2>
+        <p class="sub">Start a task in a sentence. Watch it plan, answer its questions, and review what it changed before it becomes a pull request.</p>
+        <ul>
+          <li>Plan first, or go straight to work</li>
+          <li>Approve tools as the agent asks</li>
+          <li>Link tasks to issues and pull requests</li>
+        </ul>
+      </div>
+      <img src="long-task.png" alt="A task's conversation with the agent">
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap split rev">
+      <div class="txt">
+        <div class="eyebrow">Pipelines</div>
+        <h2>CI that thinks a step ahead.</h2>
+        <p class="sub">Pipelines live next to your code, not inside it. Build them on a canvas with agent, approval and tool nodes.</p>
+        <ul>
+          <li>Drafts you can try before they go live</li>
+          <li>History and one-click restore</li>
+          <li>Shared pipelines across repositories</li>
+        </ul>
+      </div>
+      <img src="pipelines-draft.png" alt="A pipeline draft on the canvas">
+    </div>
+  </section>
+
+  <section class="band install">
+    <div class="wrap">
+      <div class="eyebrow">Install</div>
+      <h2>One script. One Linux machine.</h2>
+      <p class="sub" style="margin: 0 auto;">Debian 13, Ubuntu 24.04 or 26.04, on amd64 or arm64. Everything runs as your own account.</p>
+      <div class="steps">
+        <div class="card"><div class="n">01</div><h3>Download</h3><p>Grab the release's install script from GitHub.</p></div>
+        <div class="card"><div class="n">02</div><h3>Run it</h3><p>It sets up Anorak, its agent host and its services.</p></div>
+        <div class="card"><div class="n">03</div><h3>Sign in</h3><p>Connect Claude or Codex and start your first task.</p></div>
+      </div>
+      <div class="ctas">
+        <a class="btn btn-primary" href="https://docs.anorak.sh/install-and-upgrade/">Install guide →</a>
+        <a class="btn btn-ghost" href="https://github.com/greywolflabs/Anorak/releases">Releases</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap row">
+    <div>Anorak by GreyWolf Labs · MIT licensed · built on Gitea</div>
+    <nav>
+      <a href="https://docs.anorak.sh">Docs</a>
+      <a href="https://github.com/greywolflabs/Anorak">GitHub</a>
+      <a href="mailto:security@greywolflabs.dev">Security</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

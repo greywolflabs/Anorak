@@ -8,22 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/anorak/pipeline"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/glob"
-	"gitea.dev/modules/optional"
 	"gitea.dev/modules/repository"
 	"gitea.dev/modules/util"
-
-	"golang.org/x/mod/semver"
 )
 
 // ManualRunOptions are what the Run form picks: the code repo's branch or tag, the CI ref, and this run's params.
@@ -50,43 +43,6 @@ func CanRunTrigger(perm access_model.Permission, t *anorak_model.Trigger) bool {
 	return perm.CanWrite(unit.TypeCode) && (perm.IsAdmin() || IsManualTrigger(t))
 }
 
-// ListCIRefs lists the CI refs a manual run of t can pick, the default first: branches or tags of the CI repo,
-// or for Newest tag the release tags matching the pattern, newest first.
-func ListCIRefs(ctx context.Context, ciRepo *repo_model.Repository, t *anorak_model.Trigger) ([]string, error) {
-	var refs []string
-	var err error
-	if t.CIRefType == anorak_model.CIRefBranch {
-		refs, err = git_model.FindBranchNames(ctx, git_model.FindBranchOptions{RepoID: ciRepo.ID, IsDeletedBranch: optional.Some(false), ListOptions: db.ListOptionsAll})
-	} else {
-		refs, err = repo_model.GetTagNamesByRepoID(ctx, ciRepo.ID)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if t.CIRefType == anorak_model.CIRefNewestTag {
-		pattern, err := glob.CompileWorkflow(t.CIRef)
-		if err != nil {
-			return nil, nil //nolint:nilerr // a bad pattern lists nothing, and the trigger form reports it
-		}
-		refs = slices.DeleteFunc(refs, func(tag string) bool {
-			_, ok := pipeline.NewestTag([]string{tag}, pattern.Match)
-			return !ok
-		})
-		slices.SortFunc(refs, func(a, b string) int {
-			return semver.Compare("v"+strings.TrimPrefix(b, "v"), "v"+strings.TrimPrefix(a, "v"))
-		})
-		return refs, nil
-	}
-	own := t.CIRef
-	if t.CIRefType == anorak_model.CIRefBranch && own == "" {
-		own = ciRepo.DefaultBranch
-	}
-	if i := slices.Index(refs, own); i > 0 {
-		refs = slices.Insert(slices.Delete(refs, i, i+1), 0, own)
-	}
-	return refs, nil
-}
-
 // withStageLineErr replaces a source's pipelines errors with why a trigger saved with several files doesn't run.
 func withStageLineErr(t *anorak_model.Trigger, errs pipeline.FieldErrors) pipeline.FieldErrors {
 	if !t.HasStageLine() {
@@ -99,15 +55,15 @@ func withStageLineErr(t *anorak_model.Trigger, errs pipeline.FieldErrors) pipeli
 // ManualDefaults are what a manual run of a trigger starts with at one CI ref.
 type ManualDefaults struct {
 	CIRepo *repo_model.Repository // nil once the repo may no longer use the trigger's CI repo
-	CIRefs []string               // as ListCIRefs lists them
+	CIRefs []UseVersion           // as ListUseVersions lists them
+	Own    bool                   // a trigger of the code repo's own store, which runs only its own ref
 	CIRef  string
 	Source *TriggerSource
 	Errs   pipeline.FieldErrors // why the source doesn't resolve at CIRef
 	Params map[string]any       // the trigger's params that CIRef's files declare, nil unless the source resolved
 }
 
-// ManualRunDefaults are what a manual run of t starts with at ciRef, or at the first CI ref ListCIRefs lists when
-// ciRef is empty.
+// ManualRunDefaults are what a manual run of t starts with at ciRef, or at t's own when ciRef is empty.
 func ManualRunDefaults(ctx context.Context, repo *repo_model.Repository, t *anorak_model.Trigger, ciRef string) (*ManualDefaults, error) {
 	d := &ManualDefaults{CIRef: ciRef}
 	visible, err := ListVisiblePipelineRepos(ctx, repo)
@@ -120,14 +76,24 @@ func ManualRunDefaults(ctx context.Context, repo *repo_model.Repository, t *anor
 		return d, nil
 	}
 	d.CIRepo = visible[i]
-	if d.CIRefs, err = ListCIRefs(ctx, d.CIRepo, t); err != nil {
+	if d.CIRefs, err = ListUseVersions(ctx, d.CIRepo, t); err != nil {
 		return nil, err
 	}
-	if d.CIRef == "" && len(d.CIRefs) > 0 {
-		d.CIRef = d.CIRefs[0]
+	if store, err := anorak_model.OwnStoreOf(ctx, repo.ID); err != nil {
+		return nil, err
+	} else {
+		d.Own = store != nil && store.ID == d.CIRepo.ID
 	}
+	refType, ref, refErr, err := manualCIRef(ctx, d.CIRepo, t, ciRef)
+	if err != nil {
+		return nil, err
+	} else if refErr != nil {
+		d.Source, d.Errs = &TriggerSource{CIRepo: d.CIRepo}, withStageLineErr(t, pipeline.FieldErrors{*refErr})
+		return d, nil
+	}
+	d.CIRef = ref
 	d.Source, d.Errs, err = ResolveTriggerSource(ctx, repo, TriggerOptions{
-		CIRepoID: t.CIRepoID, CIRefType: manualCIRefType(t), CIRef: d.CIRef, Pipelines: pipeline.FormatStages(t.Stages),
+		CIRepoID: t.CIRepoID, CIRefType: refType, CIRef: ref, Pipelines: pipeline.FormatStages(t.Stages),
 	})
 	if err != nil {
 		return nil, err
@@ -173,8 +139,21 @@ func StartManualRun(ctx context.Context, repo *repo_model.Repository, by Trigger
 		errs = append(errs, pipeline.FieldError{Field: "code_ref", Message: "select a branch or tag of this repo"})
 	}
 
+	ciRepo, err := repo_model.GetRepositoryByID(ctx, t.CIRepoID)
+	if err != nil && !repo_model.IsErrRepoNotExist(err) {
+		return nil, err
+	}
+	refType, ref := manualCIRefType(t), opts.CIRef
+	if ciRepo != nil {
+		var refErr *pipeline.FieldError
+		if refType, ref, refErr, err = manualCIRef(ctx, ciRepo, t, opts.CIRef); err != nil {
+			return nil, err
+		} else if refErr != nil {
+			return nil, withStageLineErr(t, append(errs, *refErr))
+		}
+	}
 	source, sourceErrs, err := ResolveTriggerSource(ctx, repo, TriggerOptions{
-		CIRepoID: t.CIRepoID, CIRefType: manualCIRefType(t), CIRef: opts.CIRef, Pipelines: pipeline.FormatStages(t.Stages), Params: opts.Params,
+		CIRepoID: t.CIRepoID, CIRefType: refType, CIRef: ref, Pipelines: pipeline.FormatStages(t.Stages), Params: opts.Params,
 	})
 	if err != nil {
 		return nil, err

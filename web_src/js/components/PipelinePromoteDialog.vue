@@ -28,7 +28,7 @@ function promoteCount(pf: {changed: string[]}): string {
   return n === 1 ? t.promote_change_one : format(t.promote_changes, n);
 }
 const diffPrefix = (row: DiffRow) => ({c: '  ', a: '+ ', r: '- ', gap: '', nonl: ''})[row.kind];
-const sentences: Record<string, string> = {same_branch: t.promote_same_branch, other_branch: t.propose_other_branch, tag: t.propose_tag, newest_tag: t.propose_newest_tag};
+const sentences: Record<string, string> = {same_branch: t.promote_same_branch, other_branch: t.propose_other_branch, tag: t.propose_tag, newest_tag: t.propose_newest_tag, version: t.propose_version, version_ask: t.propose_version_ask};
 
 const askOpen = ref(false);
 const askable = computed(() => proposal.value?.review?.candidates.filter((c) => !proposal.value!.asked.some((a) => a.id === c.id && a.team === c.team)) ?? []);

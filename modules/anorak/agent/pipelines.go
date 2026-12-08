@@ -30,11 +30,13 @@ type PipelineSummary struct {
 
 // PipelineSource is where a pipeline's file is: a pipeline repo's ref and the file, or an older trigger's line of several.
 type PipelineSource struct {
-	Repo      *string `json:"repo"`     // the pipeline repo's full name, nil once the repo may no longer use it
-	RefType   string  `json:"ref_type"` // branch, tag or newest_tag
-	Ref       string  `json:"ref"`      // an empty branch follows the pipeline repo's default branch
-	Pipelines string  `json:"pipelines"`
-	File      string  `json:"file,omitempty"` // set when Pipelines is one pipeline file
+	Repo    *string `json:"repo"`     // the pipeline repo's full name, nil once the repo may no longer use it
+	RefType string  `json:"ref_type"` // branch, version, tag or newest_tag
+	Ref     string  `json:"ref"`      // an empty branch follows the pipeline repo's production; a version is its commit
+	// AskUpdates offers a version's newer ones to the repository's admins
+	AskUpdates bool   `json:"ask_updates,omitempty"`
+	Pipelines  string `json:"pipelines"`
+	File       string `json:"file,omitempty"` // set when Pipelines is one pipeline file
 }
 
 // PipelineTrigger is one event that runs a pipeline. Its ID is its type, which the Edit form keeps unique but a stored
@@ -98,6 +100,7 @@ type PipelineCreateCheck struct {
 	Repo          string            `json:"repo"`
 	RefType       string            `json:"ref_type"`
 	Ref           string            `json:"ref"`
+	AskUpdates    bool              `json:"ask_updates,omitzero"`
 	DefaultBranch string            `json:"default_branch"`
 	Pipelines     string            `json:"pipelines"`
 	Triggers      []PipelineTrigger `json:"triggers"`

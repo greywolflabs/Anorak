@@ -38,6 +38,7 @@ type TriggerOptions struct {
 	CIRepoID    int64
 	CIRefType   anorak_model.CIRefType
 	CIRef       string
+	AskUpdates  bool // only kept with CIRefVersion
 	Pipelines   string
 	Params      map[string]any
 	Events      []*anorak_model.EventConfig
@@ -88,7 +89,7 @@ func CanEditTriggers(perm access_model.Permission, repo *repo_model.Repository) 
 
 func TriggerOptionsOf(t *anorak_model.Trigger) TriggerOptions {
 	return TriggerOptions{
-		Name: t.Name, CIRepoID: t.CIRepoID, CIRefType: t.CIRefType, CIRef: t.CIRef,
+		Name: t.Name, CIRepoID: t.CIRepoID, CIRefType: t.CIRefType, CIRef: t.CIRef, AskUpdates: t.AskUpdates,
 		Pipelines: pipeline.FormatStages(t.Stages), Params: t.Params, Events: t.Events, Enabled: t.Enabled, CancelOlder: t.CancelOlder,
 		Version: t.Version, File: t.File,
 	}
@@ -99,6 +100,7 @@ func CreateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 	if !by.fromFile {
 		opts.File = ""
 	}
+	opts = productionRef(ctx, opts)
 	stages, events, err := validateTrigger(ctx, repo, by.saver(), 0, opts)
 	if err != nil {
 		return nil, err
@@ -133,10 +135,11 @@ func UpdateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 }
 
 // triggerFields are the columns of the fields a repo admin sets, and the next scheduled run they decide.
-var triggerFields = []string{"name", "ci_repo_id", "ci_ref_type", "ci_ref", "stages", "params", "events", "enabled", "cancel_older", "file", "schedule_next_unix"}
+var triggerFields = []string{"name", "ci_repo_id", "ci_ref_type", "ci_ref", "ask_updates", "stages", "params", "events", "enabled", "cancel_older", "file", "schedule_next_unix"}
 
 // updateTrigger is UpdateTrigger, which leaves enabled as the trigger has it then when keepEnabled is set.
 func updateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerChangeBy, id int64, opts TriggerOptions, keepEnabled bool) (*anorak_model.Trigger, error) {
+	opts = productionRef(ctx, opts)
 	stages, events, err := validateTrigger(ctx, repo, by.saver(), id, opts) // reads git, so not in the transaction
 	if err != nil {
 		return nil, err
@@ -192,6 +195,7 @@ func updateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 	recordTriggerUpdate(ctx, by, repo, t, changes)
 	if len(changes) > 0 && !t.IsFileOwned() {
 		forgetStartRules(ctx, prevCIRepoID, t.CIRepoID)
+		refreshUseOffer(ctx, t)
 	}
 	if t.CIRepoID != prevCIRepoID { // other edits keep a link someone removed removed
 		linkTriggerCIRepo(ctx, by.Doer, repo, t.CIRepoID)
@@ -233,7 +237,7 @@ func triggerAuditFields(ctx context.Context, t *anorak_model.Trigger) map[string
 	params, _ := json.Marshal(t.Params)
 	events, _ := json.Marshal(t.Events)
 	return map[string]string{
-		"name": t.Name, "ci_repo": ciRepo, "ci_ref_type": string(t.CIRefType), "ci_ref": t.CIRef,
+		"name": t.Name, "ci_repo": ciRepo, "ci_ref_type": string(t.CIRefType), "ci_ref": t.CIRef, "ask_updates": strconv.FormatBool(t.AskUpdates),
 		"pipelines": pipeline.FormatStages(t.Stages), "params": string(params), "events": string(events), "enabled": strconv.FormatBool(t.Enabled),
 		"cancel_older": strconv.FormatBool(t.CancelOlder), "file": t.File,
 	}
@@ -272,6 +276,7 @@ func recordTriggerUpdate(ctx context.Context, by TriggerChangeBy, repo *repo_mod
 
 func setTriggerFields(t *anorak_model.Trigger, opts TriggerOptions, stages [][]string, events []*anorak_model.EventConfig) {
 	t.Name, t.CIRepoID, t.CIRefType, t.CIRef = opts.Name, opts.CIRepoID, opts.CIRefType, opts.CIRef
+	t.AskUpdates = opts.AskUpdates && opts.CIRefType == anorak_model.CIRefVersion
 	t.Stages, t.Params, t.Events, t.Enabled, t.CancelOlder, t.File = stages, paramsOrEmpty(opts.Params), events, opts.Enabled, opts.CancelOlder, opts.File
 	setScheduleNext(t)
 }
@@ -286,7 +291,7 @@ func setScheduleNext(t *anorak_model.Trigger) {
 
 // ValidateTrigger returns pipeline.FieldErrors if opts are invalid for trigger id of repo (0 for a new one) saved by saver, without saving anything.
 func ValidateTrigger(ctx context.Context, repo *repo_model.Repository, saver *user_model.User, id int64, opts TriggerOptions) error {
-	_, _, err := validateTrigger(ctx, repo, saver, id, opts)
+	_, _, err := validateTrigger(ctx, repo, saver, id, productionRef(ctx, opts))
 	return err
 }
 
@@ -336,6 +341,9 @@ func setTriggerEnabled(ctx context.Context, repo *repo_model.Repository, by Trig
 	} else {
 		action := util.Iif(enabled, audit_model.RepositoryAnorakTriggerEnable, audit_model.RepositoryAnorakTriggerDisable)
 		audit.RecordAs(ctx, by.Doer, action, repo, "trigger", t.Name, "trigger_id", t.ID)
+	}
+	if !t.IsFileOwned() {
+		refreshUseOffer(ctx, t) // a use that's off asks nothing
 	}
 	return t, nil
 }
@@ -442,6 +450,11 @@ func validateTrigger(ctx context.Context, repo *repo_model.Repository, saver *us
 	if err != nil {
 		return nil, nil, err
 	}
+	if refErr, refused, err := checkUseRef(ctx, source, opts); err != nil {
+		return nil, nil, err
+	} else if refused { // says what to pick instead of why the ref doesn't resolve
+		sourceErrs = append(slices.DeleteFunc(sourceErrs, func(e pipeline.FieldError) bool { return e.Field == "ci_ref" }), refErr)
+	}
 	for _, e := range sourceErrs {
 		if !slices.Contains(errs, e) && !(stageLine && e.Field == "pipelines") {
 			errs = append(errs, e)
@@ -464,6 +477,35 @@ func validateTrigger(ctx context.Context, repo *repo_model.Repository, saver *us
 		return nil, nil, errs
 	}
 	return source.Stages, events, nil
+}
+
+// productionRef reads a branch naming the pipeline repo's default branch as production, which follows it even after
+// the default branch changes.
+func productionRef(ctx context.Context, opts TriggerOptions) TriggerOptions {
+	if opts.CIRefType != anorak_model.CIRefBranch || opts.CIRef == "" {
+		return opts
+	}
+	if ci, err := repo_model.GetRepositoryByID(ctx, opts.CIRepoID); err == nil && ci.DefaultBranch == opts.CIRef {
+		opts.CIRef = ""
+	}
+	return opts
+}
+
+// checkUseRef refuses what a trigger may no longer follow: a named branch, since a pipeline repo's branches are
+// drafts and production is its default branch, and a commit that isn't one of its versions.
+func checkUseRef(ctx context.Context, source *TriggerSource, opts TriggerOptions) (pipeline.FieldError, bool, error) {
+	switch {
+	case opts.CIRefType == anorak_model.CIRefBranch && opts.CIRef != "":
+		return pipeline.FieldError{Field: "ci_ref", Message: "a pipeline follows production, a version or a tag, not a branch"}, true, nil
+	case opts.CIRefType != anorak_model.CIRefVersion || source.CommitSHA == "":
+		return pipeline.FieldError{}, false, nil
+	}
+	if _, err := VersionAt(ctx, source.CIRepo, source.CommitSHA); errors.Is(err, util.ErrNotExist) {
+		return pipeline.FieldError{Field: "ci_ref", Message: "pick one of the pipeline repo's versions"}, true, nil
+	} else if err != nil {
+		return pipeline.FieldError{}, false, err
+	}
+	return pipeline.FieldError{}, false, nil
 }
 
 // checkChainSources checks the triggers a workflow_run event waits for: one of repo's other triggers, or a trigger of
@@ -657,24 +699,46 @@ func resolveCIRef(ctx context.Context, gitRepo *git.Repository, refType anorak_m
 			return fieldErr("tag %s does not exist", ref)
 		}
 		return sha, nil, err
-	case anorak_model.CIRefNewestTag:
-		pattern, err := glob.CompileWorkflow(ref)
-		if err != nil {
-			return fieldErr("invalid pattern: %v", err)
+	case anorak_model.CIRefVersion:
+		if _, err := git.NewIDFromString(ref); err != nil {
+			return fieldErr("is not a commit")
 		}
-		var tags []string
-		if _, err := gitRepo.WalkReferences(ctx, git.ObjectTag, 0, 0, func(_, refName string) error {
-			tags = append(tags, git.RefName(refName).TagName())
-			return nil
-		}); err != nil {
+		commit, err := gitRepo.GetCommit(ctx, ref)
+		if git.IsErrNotExist(err) {
+			return fieldErr("version %s no longer exists", ref[:min(len(ref), 10)])
+		} else if err != nil {
 			return "", nil, err
 		}
-		newest, ok := pipeline.NewestTag(tags, pattern.Match)
-		if !ok {
+		return commit.ID.String(), nil, nil
+	case anorak_model.CIRefNewestTag:
+		if _, err := glob.CompileWorkflow(ref); err != nil {
+			return fieldErr("invalid pattern: %v", err)
+		}
+		newest, ok, err := newestTag(ctx, gitRepo, ref)
+		if err != nil {
+			return "", nil, err
+		} else if !ok {
 			return fieldErr("no release tag matches %s", ref)
 		}
 		sha, err := gitRepo.GetTagCommitID(ctx, newest)
 		return sha, nil, err
 	}
-	return "", &pipeline.FieldError{Field: "ci_ref_type", Message: "select branch, tag or newest tag"}, nil
+	return "", &pipeline.FieldError{Field: "ci_ref_type", Message: "select production, a version, a tag or the newest tag"}, nil
+}
+
+// newestTag is the highest release tag matching a valid pattern, if any does.
+func newestTag(ctx context.Context, gitRepo *git.Repository, pattern string) (string, bool, error) {
+	g, err := glob.CompileWorkflow(pattern)
+	if err != nil {
+		return "", false, nil //nolint:nilerr // the trigger form reports the pattern
+	}
+	var tags []string
+	if _, err := gitRepo.WalkReferences(ctx, git.ObjectTag, 0, 0, func(_, refName string) error {
+		tags = append(tags, git.RefName(refName).TagName())
+		return nil
+	}); err != nil {
+		return "", false, err
+	}
+	newest, ok := pipeline.NewestTag(tags, g.Match)
+	return newest, ok, nil
 }

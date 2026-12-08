@@ -89,8 +89,8 @@ func TestAgentLeasePipelines(t *testing.T) {
 	build := git("on: push\njobs:\n  job:\n    runs-on: x\n    steps:\n      - run: echo\n", "hash-object", "-w", "--stdin")
 	deploy := git("on:\n  workflow_dispatch:\n    inputs:\n      env:\n        description: target\njobs:\n  job:\n    runs-on: x\n    steps:\n      - run: echo\n", "hash-object", "-w", "--stdin")
 	commit := git("", "commit-tree", "-m", "ci", git("100644 blob "+build+"\tbuild.yaml\n100644 blob "+deploy+"\tdeploy.yaml\n", "mktree"))
-	git("", "update-ref", "refs/heads/anorak-ci", commit)
-	defer git("", "update-ref", "-d", "refs/heads/anorak-ci")
+	git("", "update-ref", "refs/tags/anorak-ci", commit) // a pipeline runs a tag, production or a version, never another branch
+	defer git("", "update-ref", "-d", "refs/tags/anorak-ci")
 	version := func(id int64) int64 {
 		tr, err := anorak_model.GetTrigger(f.ctx, f.repo.ID, id)
 		require.NoError(t, err)
@@ -151,8 +151,8 @@ func TestAgentLeasePipelines(t *testing.T) {
 			}
 			return evs
 		}
-		ci := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "ci", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefBranch, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Params: map[string]any{}, Events: events("push", "release"), CreatedBy: 2}
-		twice := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "twice", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefBranch, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Events: events("push", "push"), CreatedBy: 2}
+		ci := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "ci", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefTag, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Params: map[string]any{}, Events: events("push", "release"), CreatedBy: 2}
+		twice := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "twice", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefTag, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Events: events("push", "push"), CreatedBy: 2}
 		require.NoError(t, anorak_model.InsertTrigger(f.ctx, ci))
 		require.NoError(t, anorak_model.InsertTrigger(f.ctx, twice))
 		remove := func(l *agent.Lease, id int64, typ string) (*agent.Pipeline, error) { // approved as the pipeline is now
@@ -204,7 +204,7 @@ func TestAgentLeasePipelines(t *testing.T) {
 		assert.Contains(t, string(history), `"fields":["events"]`)
 		assert.NotContains(t, string(history), "release", "a code writer reads which fields changed, not their values")
 
-		edited := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "edited", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefBranch, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Params: map[string]any{}, Events: events("push", "release"), CreatedBy: 2}
+		edited := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "edited", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefTag, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Params: map[string]any{}, Events: events("push", "release"), CreatedBy: 2}
 		require.NoError(t, anorak_model.InsertTrigger(f.ctx, edited))
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		card, err := AgentLeasePipeline(f.ctx, runner, admin.Attempt, admin.Gen, edited.ID) // what the approval card shows
@@ -241,7 +241,7 @@ func TestAgentLeasePipelines(t *testing.T) {
 	t.Run("change", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 		toBuild(writer)
-		pipe := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "pipe", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefBranch, CIRef: "anorak-ci", Stages: [][]string{{"deploy.yaml"}}, Params: map[string]any{"env": "prod"}, Events: []*anorak_model.EventConfig{{Type: "workflow_dispatch"}}, CreatedBy: 2}
+		pipe := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "pipe", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefTag, CIRef: "anorak-ci", Stages: [][]string{{"deploy.yaml"}}, Params: map[string]any{"env": "prod"}, Events: []*anorak_model.EventConfig{{Type: "workflow_dispatch"}}, CreatedBy: 2}
 		require.NoError(t, anorak_model.InsertTrigger(f.ctx, pipe))
 		raw := func(s string) map[string]json.Value {
 			var m map[string]json.Value
@@ -412,7 +412,7 @@ func TestAgentLeasePipelines(t *testing.T) {
 		p, err = update(admin, `{"name":"pipe2","source":{"pipelines":"build.yaml"},"params":{}}`)
 		require.NoError(t, err)
 		assert.Equal(t, "pipe2", p.Name)
-		assert.Equal(t, agent.PipelineSource{Repo: new("user2/repo2"), RefType: "branch", Ref: "anorak-ci", Pipelines: "build.yaml", File: "build.yaml"}, p.Source, "the parts left out stay")
+		assert.Equal(t, agent.PipelineSource{Repo: new("user2/repo2"), RefType: "tag", Ref: "anorak-ci", Pipelines: "build.yaml", File: "build.yaml"}, p.Source, "the parts left out stay")
 		assert.Empty(t, p.Params)
 		assert.True(t, p.Enabled)
 		_, err = AgentLeaseUpdatePipeline(f.ctx, runner, admin.Attempt, admin.Gen, pipe.ID, raw(`{"cancel_older":true}`), before)
@@ -421,7 +421,7 @@ func TestAgentLeasePipelines(t *testing.T) {
 		assert.Equal(t, audit_model.RepositoryAnorakTriggerAgentUpdate, audits[len(audits)-1].Action)
 
 		stale := &anorak_model.Trigger{ // saved before its CI files lost the env param, with a labels filter no activity type uses
-			OwnerID: 2, RepoID: f.repo.ID, Name: "stale", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefBranch, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Params: map[string]any{"env": "prod"},
+			OwnerID: 2, RepoID: f.repo.ID, Name: "stale", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefTag, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Params: map[string]any{"env": "prod"},
 			Events: []*anorak_model.EventConfig{{Type: "push"}, {Type: "pull_request", ActivityTypes: []string{"closed"}, Labels: []string{"bug"}}}, CreatedBy: 2,
 		}
 		require.NoError(t, anorak_model.InsertTrigger(f.ctx, stale))
@@ -435,7 +435,7 @@ func TestAgentLeasePipelines(t *testing.T) {
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		perm, err := access_model.GetDoerRepoPermission(f.ctx, f.repo, user2)
 		require.NoError(t, err)
-		rest := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "rest", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefBranch, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Params: map[string]any{}, Events: []*anorak_model.EventConfig{{Type: "push"}}, CreatedBy: 2}
+		rest := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "rest", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefTag, CIRef: "anorak-ci", Stages: [][]string{{"build.yaml"}}, Params: map[string]any{}, Events: []*anorak_model.EventConfig{{Type: "push"}}, CreatedBy: 2}
 		require.NoError(t, anorak_model.InsertTrigger(f.ctx, rest))
 		edits := 0
 		defer test.MockVariableValue(&apiChangeRead, func() { // another change lands between the read and the write, once
@@ -565,10 +565,12 @@ func TestAgentLeasePipelines(t *testing.T) {
 		})()
 		region := git("on:\n  workflow_dispatch:\n    inputs:\n      region:\n        description: where\njobs:\n  job:\n    runs-on: x\n    steps:\n      - run: echo\n", "hash-object", "-w", "--stdin")
 		altCommit := git("", "commit-tree", "-m", "alt", git("100644 blob "+region+"\tdeploy.yaml\n", "mktree"))
-		git("", "update-ref", "refs/heads/anorak-ci-alt", altCommit)
-		defer git("", "update-ref", "-d", "refs/heads/anorak-ci-alt")
-		require.NoError(t, db.Insert(f.ctx, &git_model.Branch{RepoID: ciRepo.ID, Name: "anorak-ci", CommitID: commit})) // listed first as the pipeline's own, as a pushed branch is
-		ship := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "ship", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefBranch, CIRef: "anorak-ci", Stages: [][]string{{"deploy.yaml"}}, Params: map[string]any{"env": "staging"}, Events: []*anorak_model.EventConfig{{Type: "workflow_dispatch"}}, CreatedBy: 2}
+		git("", "update-ref", "refs/tags/anorak-ci-alt", altCommit)
+		defer git("", "update-ref", "-d", "refs/tags/anorak-ci-alt")
+		for tag, sha := range map[string]string{"anorak-ci": commit, "anorak-ci-alt": altCommit} { // listed as a pushed tag is
+			require.NoError(t, db.Insert(f.ctx, &repo_model.Release{RepoID: ciRepo.ID, PublisherID: 2, TagName: tag, LowerTagName: tag, Sha1: sha, IsTag: true}))
+		}
+		ship := &anorak_model.Trigger{OwnerID: 2, RepoID: f.repo.ID, Name: "ship", CIRepoID: ciRepo.ID, CIRefType: anorak_model.CIRefTag, CIRef: "anorak-ci", Stages: [][]string{{"deploy.yaml"}}, Params: map[string]any{"env": "staging"}, Events: []*anorak_model.EventConfig{{Type: "workflow_dispatch"}}, CreatedBy: 2}
 		require.NoError(t, anorak_model.InsertTrigger(f.ctx, ship))
 		preview := func(l *agent.Lease, id int64, ref, ciRef string) (*agent.PipelineRunPreview, error) {
 			return AgentLeasePipelineRunPreview(f.ctx, runner, l.Attempt, l.Gen, id, ref, ciRef)
@@ -662,7 +664,7 @@ func TestAgentLeasePipelines(t *testing.T) {
 		create := func(l *agent.Lease, body string, check bool, expectRepo string) (*agent.PipelineCreateCheck, *agent.Pipeline, error) {
 			return AgentLeaseCreatePipeline(f.ctx, runner, l.Attempt, l.Gen, raw(body), check, expectRepo)
 		}
-		const lint = `{"name":"lint","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push","settings":{"branches":["main"]}},{"type":"schedule","settings":{"cron":["@daily"]}}],"cancel_older":true}`
+		const lint = `{"name":"lint","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push","settings":{"branches":["main"]}},{"type":"schedule","settings":{"cron":["@daily"]}}],"cancel_older":true}`
 		count := func() int64 {
 			n, err := db.GetEngine(f.ctx).Count(new(anorak_model.Trigger))
 			require.NoError(t, err)
@@ -683,37 +685,37 @@ func TestAgentLeasePipelines(t *testing.T) {
 		assert.Nil(t, c)
 		c, _, err = create(admin, lint, true, "")
 		require.NoError(t, err)
-		assert.Equal(t, &agent.PipelineCreateCheck{Repo: "user2/repo2", RefType: "branch", Ref: "anorak-ci", DefaultBranch: ciRepo.DefaultBranch, Pipelines: "build.yaml", Triggers: []agent.PipelineTrigger{
+		assert.Equal(t, &agent.PipelineCreateCheck{Repo: "user2/repo2", RefType: "tag", Ref: "anorak-ci", DefaultBranch: ciRepo.DefaultBranch, Pipelines: "build.yaml", Triggers: []agent.PipelineTrigger{
 			{ID: "push", Type: "push", Branches: []string{"main"}}, {ID: "schedule", Type: "schedule", Cron: []string{"@daily"}},
 		}}, c)
-		c, _, err = create(admin, `{"name":"rel","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"release"}]}`, true, "")
+		c, _, err = create(admin, `{"name":"rel","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"release"}]}`, true, "")
 		require.NoError(t, err)
 		assert.Equal(t, []string{"published"}, c.Triggers[0].ActivityTypes, "the card shows the default activity types")
 		for _, triggers := range []string{``, `,"triggers":null`} {
-			c, _, err = create(admin, `{"name":"copied","source":{"ref":"anorak-ci","pipelines":"build.yaml"}`+triggers+`}`, true, "")
+			c, _, err = create(admin, `{"name":"copied","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"}`+triggers+`}`, true, "")
 			require.NoError(t, err)
 			assert.Equal(t, "build.yaml", c.TriggersFrom)
 			assert.Equal(t, []agent.PipelineTrigger{{ID: "push", Type: "push"}}, c.Triggers, "left out, they are copied from the file's on:")
 		}
-		_, _, err = create(admin, `{"name":"copied","source":{"ref":"anorak-ci","pipelines":"build.yaml"}}`, false, "user2/repo2")
+		_, _, err = create(admin, `{"name":"copied","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"}}`, false, "user2/repo2")
 		assert.ErrorContains(t, err, "triggers: give at least one", "a create only stores the triggers its card showed")
 		assert.Equal(t, before, count(), "a check creates nothing")
 		unittest.AssertCount(t, &anorak_model.TriggerHistory{Action: anorak_model.TriggerHistoryCreate}, 0)
 
 		for body, want := range map[string]string{
-			`{"name":"build","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push"}]}`:                                  "name: another trigger has this name",
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"nope.yaml"},"triggers":[{"type":"push"}]}`:                                       "source.pipelines:",
-			`{"name":"x","source":{"repo":"user2/repo1","pipelines":"build.yaml"},"triggers":[{"type":"push"}]}`:                                   `source.repo: "user2/repo1" is not a pipeline repository this repository may use`,
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push","settings":{"branches":[]}}]}`:           "triggers[0].settings.branches: is empty",
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push","settings":{"branches":["["]}}]}`:        "triggers[0].settings.branches[0]: invalid pattern",
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push"},{"type":"push"}]}`:                      "triggers[1].type: there is already a push trigger",
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"schedule"}]}`:                                  "triggers[0].settings.cron: at least one cron expression is required",
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"nope"}]}`:                                      `triggers[0].type: unknown event type "nope"`,
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[]}`:                                                     "triggers: give at least one",
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"nope.yaml"}}`:                                                                    "source.pipelines:",
-			`{"name":"x","source":{"ref":"anorak-ci"},"triggers":[{"type":"push"}],"manual":true,"enabled":null}`:                                  "enabled: can't be null",
-			`{"source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push"}]}`:                                                 "name: is required",
-			`{"name":"x","source":{"ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"workflow_dispatch"}],"params":{"env":"prod"}}`: "params.env: is not a param",
+			`{"name":"build","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push"}]}`:                                  "name: another trigger has this name",
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"nope.yaml"},"triggers":[{"type":"push"}]}`:                                       "source.pipelines:",
+			`{"name":"x","source":{"repo":"user2/repo1","pipelines":"build.yaml"},"triggers":[{"type":"push"}]}`:                                                    `source.repo: "user2/repo1" is not a pipeline repository this repository may use`,
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push","settings":{"branches":[]}}]}`:           "triggers[0].settings.branches: is empty",
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push","settings":{"branches":["["]}}]}`:        "triggers[0].settings.branches[0]: invalid pattern",
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push"},{"type":"push"}]}`:                      "triggers[1].type: there is already a push trigger",
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"schedule"}]}`:                                  "triggers[0].settings.cron: at least one cron expression is required",
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"nope"}]}`:                                      `triggers[0].type: unknown event type "nope"`,
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[]}`:                                                     "triggers: give at least one",
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"nope.yaml"}}`:                                                                    "source.pipelines:",
+			`{"name":"x","source":{"ref":"anorak-ci"},"triggers":[{"type":"push"}],"manual":true,"enabled":null}`:                                                   "enabled: can't be null",
+			`{"source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"push"}]}`:                                                 "name: is required",
+			`{"name":"x","source":{"ref_type":"tag","ref":"anorak-ci","pipelines":"build.yaml"},"triggers":[{"type":"workflow_dispatch"}],"params":{"env":"prod"}}`: "params.env: is not a param",
 		} {
 			_, _, err := create(admin, body, true, "")
 			assertAgentErr(t, err, "invalid")

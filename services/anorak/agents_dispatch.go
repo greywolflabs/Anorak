@@ -366,6 +366,10 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 	if err != nil {
 		return nil, err
 	}
+	setSteps, err := leaseSetSteps(ctx, repo, task, turn)
+	if err != nil {
+		return nil, err
+	}
 	readToken, tasks, gitToken := anorak_model.AgentReadToken(attemptID), attempt.Tasks, anorak_model.AgentPushToken(attemptID)
 	issues, pullLines := attempt.Issues, attempt.PullLines
 	if turn.Mode == agent.PhaseNode { // it reads the run's repository alone, and no other task
@@ -380,7 +384,7 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 		Task: task.Index, Turn: turn.TurnID, Mode: turn.Mode, Engine: turn.Identity.Engine, Login: turn.Identity.Login, Model: turn.Identity.ModelRequested,
 		CredentialOwner: turn.Identity.CredentialOwnerID,
 		BaseBranch:      task.BaseBranch, Branch: task.Branch, BaseSHA: attempt.BaseSHA, GitToken: gitToken, ReadToken: readToken, Author: author, Head: attempt.Seq, Decisions: agent.ApprovalOptions(),
-		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: leaseRepo.CIStore != "", DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: setting.AnorakDocs.MaxFileSize, RunnerTemplates: runnerTemplates, RunnerChanges: runnerChanges, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true,
+		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: leaseRepo.CIStore != "", DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: setting.AnorakDocs.MaxFileSize, RunnerTemplates: runnerTemplates, RunnerChanges: runnerChanges, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, SetSteps: setSteps, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true,
 		WorkspaceMode: task.WorkspaceMode.OrDefault(), Review: turn.Review, Fix: turn.Fix, Node: turn.Node, NodeTools: nodeToolSpecs(turn.Node), Tasks: tasks,
 		Issues: issues, PullLines: pullLines,
 	}, nil

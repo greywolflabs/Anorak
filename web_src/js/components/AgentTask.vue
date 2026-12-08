@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef, watch} from 'vue';
+import {computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch} from 'vue';
 import SvgIcon from './SvgIcon.vue';
 import type {SvgName} from '../svg.ts';
 import AgentTaskGit from './AgentTaskGit.vue';
@@ -18,7 +18,7 @@ import {setWaitingCount} from '../features/agents/waiting-count.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {GET} from '../modules/fetch.ts';
 import {formatBytes} from '../utils.ts';
-import {ChatModel, agentName, askedMode, chatRows, firstShownRow, inReviewLoop, turnsShown, reviewFindings, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, type ChatItem, type PermissionCard, type TurnAgent, type WorkRun, type WorkStep} from '../features/agents/chat-model.ts';
+import {ChatModel, agentName, askedMode, chatRows, firstShownRow, inReviewLoop, turnsShown, reviewFindings, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, type ChatItem, type PermissionCard, type PlanStep, type TurnAgent, type WorkRun, type WorkStep} from '../features/agents/chat-model.ts';
 import {TaskFeed, type AgentEngine, type AgentUser, type EventsPage, type FeedConnection, type TaskState, type TaskAgent} from '../features/agents/task-feed.ts';
 import {TaskGitFeed, checkStateIcon, gitKinds, type TaskGit, type UpstreamPreview} from '../features/agents/task-git.ts';
 import {contextTurns, type ContextTurn} from '../features/agents/context-model.ts';
@@ -333,6 +333,10 @@ function systemText(item: Extract<ChatItem, {type: 'system'}>): string {
     case 'issue.created':
       if (d.kind !== 'tool') return format(props.texts.issue_made_line, issueName(d.issue_id));
       return format(props.texts[d.closes ? 'issue_created_line' : 'issue_created_refs_line'], issueName(d.issue_id));
+    case 'epic.unmade':
+      return format(props.texts.epic_unmade_line, userName(item.userId), issueName(d.epic));
+    case 'epic.created':
+      return format(props.texts[d.incomplete ? 'epic_made_incomplete_line' : 'epic_made_line'], issueName(d.epic), d.steps?.length ?? 0);
     case 'issue.unlinked':
       if (d.reason === 'transferred') return format(props.texts.issue_unlinked_transferred_line, issueName(d.issue_id));
       return format(props.texts.issue_unlinked_line, userName(item.userId), issueName(d.issue_id));
@@ -536,6 +540,9 @@ const sendMode = computed(() => mode.value || asked.value);
 const editing = shallowRef(''); // the revision whose plan is being edited
 const editOutdated = computed(() => Boolean(editing.value) && !items.value.some((i) => i.type === 'plan' && i.latest && i.revisionId === editing.value));
 const planDraft = shallowRef('');
+const stepsDraft = ref<PlanStep[]>([]); // the edited plan's steps, none for a single issue
+const editedSteps = shallowRef<PlanStep[]>([]); // the steps of the revision being edited, to send stepsDraft only when changed
+const stepsReady = computed(() => stepsDraft.value.length !== 1 && stepsDraft.value.every((s) => s.title.trim()));
 const busy = shallowRef(''); // the action on its way, one at a time
 const notice = shallowRef('');
 watch([draft, editing], () => { notice.value = '' });
@@ -663,8 +670,15 @@ const approve = (revisionId: string) => act('approve', '/plan/approve', {revisio
 const startEdit = (item: Extract<ChatItem, {type: 'plan'}>) => {
   editing.value = item.revisionId;
   planDraft.value = item.text;
+  editedSteps.value = item.steps;
+  stepsDraft.value = item.steps.map((st) => ({title: st.title, text: st.text ?? ''}));
 };
-const saveEdit = () => planDraft.value.trim() && act('edit', '/plan', {revision_id: editing.value, text: planDraft.value.trim()}, () => { editing.value = '' });
+const saveEdit = () => {
+  if (!planDraft.value.trim() || !stepsReady.value) return;
+  const steps = stepsDraft.value.map((st) => ({title: st.title.trim(), text: (st.text ?? '').trim()}));
+  const changed = JSON.stringify(steps) !== JSON.stringify(editedSteps.value.map((st) => ({title: st.title, text: st.text ?? ''})));
+  act('edit', '/plan', {revision_id: editing.value, text: planDraft.value.trim(), ...(changed ? {steps} : {})}, () => { editing.value = '' });
+};
 const answer = (requestId: string, decision: string) => act(`answer_${decision}`, `/approvals/${encodeURIComponent(requestId)}`, {decision}, () => {
   nextTick(() => composerInput.value?.focus()); // the card goes, and focus with it
 });
@@ -1060,15 +1074,39 @@ onBeforeUnmount(() => {
               <div class="agent-msg-who"><strong>{{ texts.plan }}</strong> <span class="tw-text-text-light">{{ format(texts.plan_revision, item.number) }}</span></div>
               <div v-if="editing === item.revisionId" class="ui form">
                 <textarea v-model="planDraft" rows="8" :aria-label="texts.plan"/>
+                <div v-if="stepsDraft.length" class="agent-plan-steps-edit tw-mt-2" role="group" :aria-label="format(texts.plan_epic, stepsDraft.length)">
+                  <div class="tw-text-text-light">{{ format(texts.plan_epic, stepsDraft.length) }}</div>
+                  <div v-for="(step, i) in stepsDraft" :key="i" class="agent-plan-step-edit">
+                    <div class="flex-text-block">
+                      <span class="tw-text-text-light">{{ i + 1 }}.</span>
+                      <input v-model="step.title" type="text" maxlength="120" :aria-label="format(texts.plan_step_title, i + 1)" :placeholder="format(texts.plan_step_title, i + 1)">
+                      <button class="ui small basic icon button" type="button" :disabled="stepsDraft.length <= 2" :title="format(texts.plan_step_remove, i + 1)" :aria-label="format(texts.plan_step_remove, i + 1)" @click="stepsDraft.splice(i, 1)"><SvgIcon name="octicon-trash"/></button>
+                    </div>
+                    <textarea v-model="step.text" rows="2" :aria-label="format(texts.plan_step_text, i + 1)" :placeholder="format(texts.plan_step_text, i + 1)"/>
+                  </div>
+                </div>
                 <div v-if="editOutdated" class="tw-text-text-light tw-mt-2" role="status">{{ texts.plan_outdated }}</div>
                 <div class="flex-text-block tw-mt-2">
-                  <button class="ui small primary button" type="button" :class="{loading: busy === 'edit'}" :disabled="editOutdated" @click="saveEdit">{{ texts.save }}</button>
+                  <button class="ui small primary button" type="button" :class="{loading: busy === 'edit'}" :disabled="editOutdated || !stepsReady" @click="saveEdit">{{ texts.save }}</button>
                   <button class="ui small basic button" type="button" @click="editing = ''">{{ texts.cancel }}</button>
+                  <button v-if="stepsDraft.length && stepsDraft.length < 20" class="ui small basic button" type="button" @click="stepsDraft.push({title: '', text: ''})"><SvgIcon name="octicon-plus"/> {{ texts.plan_step_add }}</button>
+                  <button v-if="stepsDraft.length" class="ui small basic button" type="button" :title="texts.plan_single_title" @click="stepsDraft = []">{{ texts.plan_single }}</button>
+                  <button v-else class="ui small basic button" type="button" :title="texts.plan_split_title" @click="stepsDraft = [{title: '', text: ''}, {title: '', text: ''}]">{{ texts.plan_split }}</button>
                 </div>
               </div>
               <!-- eslint-disable-next-line vue/no-v-html -- rendered and sanitized by the server as a comment, see agents_tasks.go -->
               <div v-else-if="html[item.id]" class="markup" v-html="html[item.id]"/>
               <div v-else class="tw-whitespace-pre-wrap">{{ item.text }}</div>
+              <div v-if="item.steps.length && editing !== item.revisionId" class="agent-plan-steps tw-mt-2">
+                <div><strong>{{ format(texts.plan_epic, item.steps.length) }}</strong></div>
+                <div class="tw-text-text-light">{{ texts.plan_epic_hint }}</div>
+                <ol>
+                  <li v-for="(step, i) in item.steps" :key="i">
+                    <details v-if="step.text"><summary>{{ step.title }}</summary><div class="tw-whitespace-pre-wrap tw-text-text-light">{{ step.text }}</div></details>
+                    <template v-else>{{ step.title }}</template>
+                  </li>
+                </ol>
+              </div>
               <div v-if="item.approvedBy" class="ui green basic label tw-mt-2">
                 <SvgIcon name="octicon-check"/> {{ format(texts.plan_approved, userName(item.approvedBy)) }}
                 · <relative-time :datetime="item.approvedAt" prefix=""/>
@@ -1500,6 +1538,28 @@ onBeforeUnmount(() => {
 .agent-plan-old {
   border-color: var(--color-secondary);
   background: transparent;
+}
+
+.agent-plan-steps {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-secondary);
+}
+
+.agent-plan-steps ol {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.agent-plan-step-edit {
+  margin-top: 6px;
+}
+
+.agent-plan-step-edit input {
+  flex: 1;
+}
+
+.agent-plan-step-edit textarea {
+  margin-top: 4px;
 }
 
 .agent-approval {

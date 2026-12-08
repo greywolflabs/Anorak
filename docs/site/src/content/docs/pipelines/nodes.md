@@ -52,7 +52,7 @@ review:
   The person the node [runs as](#who-an-agent-node-runs-as) must be signed in to that engine on the code repository's agent host.
 - `prompt` says what to do. Its `${{ }}` values, such as `github.sha` or what earlier jobs returned, are filled in
   before the agent reads it, and Anorak adds a line asking the agent to return its outputs when it's done.
-- `outputs` lists what the agent must return, 1 to 20 of them, one `name: type` per line:
+- `outputs` lists what the agent must return, up to 20; none gives you a summary. One `name: type` per line:
   - `text`: any text
   - `number`: a number, such as `82.5`
   - `boolean`: `true` or `false`
@@ -60,6 +60,9 @@ review:
 
   The agent returns them all at once, at most 64 KiB together. The node fails when it returns something else, more,
   or less. Later jobs read them as `needs.<job>.outputs.<name>`: a text as it is, the others as JSON.
+
+  With no `outputs`, the agent returns `summary`, a `text` of a few sentences on what it did, and the **Returns** card
+  shows it greyed out. Listing your own values replaces it.
 - `fail-if` fails the node on what it returned, such as `outputs.verdict == 'fail'` or `outputs.coverage < 80`; there
   the outputs keep their types, so a boolean is compared with `true` or `false` without quotes (`outputs.passed ==
   false`): `'false'` is text and never equals a boolean. Later jobs still see the outputs, so one with

@@ -1,0 +1,39 @@
+{{if .IssueEpic}}{{$epic := .IssueEpic}}
+	<div class="divider"></div>
+	<div class="issue-agent-epic">
+		<span class="text"><strong>{{ctx.Locale.Tr "agents.epic.title"}}</strong></span>
+		<span class="tw-text-text-light">{{ctx.Locale.Tr "agents.epic.done" $epic.Done (len $epic.Steps)}}</span>
+		<ol class="issue-agent-epic-steps">
+			{{range $epic.Steps}}
+			<li>
+				<a href="{{.Issue.Link}}" class="muted">{{.Issue.Title}} <span class="tw-text-text-light">#{{.Issue.Index}}</span></a>
+				<span class="ui tiny basic label issue-agent-epic-{{.State}}">{{ctx.Locale.Tr (printf "agents.epic.step_%s" .State)}}</span>
+			</li>
+			{{end}}
+		</ol>
+		{{if $epic.Missing}}<div class="tw-text-text-light">{{ctx.Locale.Tr "agents.epic.missing" $epic.MissingList}}</div>{{end}}
+		{{if $epic.Project}}
+			<div>{{svg "octicon-project" 14}} <a href="{{$epic.Project.Link ctx}}">{{$epic.Project.Title}}</a></div>
+		{{end}}
+		{{if eq $epic.ProjectNote "repo"}}<div class="tw-text-text-light">{{ctx.Locale.Tr "agents.epic.board_repo"}}</div>
+		{{else if eq $epic.ProjectNote "none"}}<div class="tw-text-text-light">{{ctx.Locale.Tr "agents.epic.board_none"}}</div>
+		{{else if eq $epic.ProjectNote "deleted"}}<div class="tw-text-text-light">{{ctx.Locale.Tr "agents.epic.board_deleted"}}</div>{{end}}
+		{{if $epic.ChecklistStale}}<div class="tw-text-text-light">{{svg "octicon-alert" 14}} {{ctx.Locale.Tr "agents.epic.checklist_stale"}}</div>{{end}}
+		{{if .EpicMayMoveBoard}}
+			<form method="post" action="{{.EpicLink}}/board" class="tw-mt-2">
+				{{.CsrfTokenHtml}}
+				<button type="submit" class="ui tiny basic button">{{svg "octicon-project" 14}} {{ctx.Locale.Tr "agents.epic.move_board" .Repository.OwnerName}}</button>
+			</form>
+		{{end}}
+		{{if .EpicMayMakeSingle}}
+			<form method="post" action="{{.EpicLink}}/single" class="tw-mt-2">
+				{{.CsrfTokenHtml}}
+				<input type="hidden" name="idempotency_key" value="{{.EpicKey}}">
+				<button type="submit" class="ui tiny basic button" data-tooltip-content="{{ctx.Locale.Tr "agents.epic.single_hint"}}">{{ctx.Locale.Tr "agents.epic.single"}}</button>
+			</form>
+		{{end}}
+	</div>
+{{else if .IssueEpicStep}}
+	<div class="divider"></div>
+	<div class="issue-agent-epic-step">{{svg "octicon-checklist" 14}} {{ctx.Locale.Tr "agents.epic.step_of" .IssueEpicStep.Number .IssueEpicStep.Epic.Link .IssueEpicStep.Epic.Index}}</div>
+{{end}}

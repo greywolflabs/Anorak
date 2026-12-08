@@ -1451,6 +1451,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get("/info", repo.GetIssueInfo)
 			m.Get("/agent-tasks", repo.IssueAgentTasks)
 			m.Get("/agent-tasks/linkable", reqSignIn, repo.IssueLinkableAgentTasks)
+			m.Post("/epic/single", reqSignIn, repo.IssueEpicSingle)
+			m.Post("/epic/board", reqSignIn, repo.IssueEpicBoard)
 			m.Get("/attachments", repo.GetIssueAttachments)
 			m.Get("/attachments/{uuid}", repo.GetAttachment)
 			m.Group("/content-history", func() {
@@ -1613,6 +1615,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Combo("/shared/new", reqSignIn, reqRepoAdmin, context.RepoMustNotBeArchived(), repo.MustNotBePipelineRepo).Get(repo.PipelineTriggerNew).Post(repo.PipelineTriggerNewPost)
 		m.Group("/shared/{id}", func() {
 			m.Get("", repo.PipelineSharedUse)
+			m.Get("/update", reqSignIn, reqRepoAdmin, repo.PipelineSharedUseUpdate)
 			m.Group("", func() {
 				m.Post("", repo.PipelineSharedUsePost)
 				m.Post("/on", repo.PipelineSharedUseOnPost)

@@ -358,12 +358,15 @@ expressions name, and posts its `anorak/<name>` status there, as a push would.
 ## Manual and debug runs
 
 A pipeline with the **Run by hand** event has **▶ Run** for everyone who can write to the code repository. The form
-picks the **Code ref** (a branch or tag of the code repository), the **Pipeline repo ref** (the version of the pipeline
-files) and params for this run only.
+picks the **Code ref** (a branch or tag of the code repository), the **Version** of the pipeline and params for this
+run only. One of the repository's own pipelines runs production, so the form shows it without a choice and links
+[Try draft](/pipelines/build/#try-a-draft) for your changes. A shared pipeline lists the version this
+repository runs first, then production and the other versions that changed it, newest first, and for a pipeline on
+tags its tags, newest first.
 
 A pipeline without it has **Debug run** for repository admins only, so pipelines can be tried without letting every
 writer start them. A debug run posts `anorak/<name> (debug)`, so it never stands in for the pipeline's real
-status. So does a manual run on a pipeline repo ref other than the one it uses. Agents start neither: they
+status. So does a manual run on another version than the one it uses. Agents start neither: they
 [try their draft](/pipelines/build/#try-a-draft) instead, which posts no status.
 
 Pipelines that are off can be run by hand too. [Testing a node](/pipelines/build/#test-a-node) takes the same right, but runs only that

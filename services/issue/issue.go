@@ -151,18 +151,35 @@ func ChangeIssueRef(ctx context.Context, issue *issues_model.Issue, doer *user_m
 
 // DeleteIssue deletes an issue
 func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) error {
+	_, err := DeleteIssueIf(ctx, doer, issue, nil)
+	return err
+}
+
+// DeleteIssueIf deletes an issue as DeleteIssue does when may, run first in the deleting transaction, says so, and
+// reports whether it did; a nil may always does.
+func DeleteIssueIf(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, may func(context.Context) (bool, error)) (bool, error) {
 	// load issue before deleting it
 	if err := issue.LoadAttributes(ctx); err != nil {
-		return err
+		return false, err
 	}
 	if err := issue.LoadPullRequest(ctx); err != nil {
-		return err
+		return false, err
 	}
 
 	// delete entries in database
-	attachmentPaths, err := deleteIssue(ctx, issue)
-	if err != nil {
-		return err
+	deleted := true
+	attachmentPaths, err := db.WithTx2(ctx, func(ctx context.Context) ([]string, error) {
+		if may != nil {
+			ok, err := may(ctx)
+			if err != nil || !ok {
+				deleted = false
+				return nil, err
+			}
+		}
+		return deleteIssue(ctx, issue)
+	})
+	if err != nil || !deleted {
+		return false, err
 	}
 	for _, attachmentPath := range attachmentPaths {
 		system_model.RemoveStorageWithNotice(ctx, storage.Attachments, "Delete issue attachment", attachmentPath)
@@ -171,16 +188,16 @@ func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model
 	// delete pull request related git data
 	if issue.IsPull {
 		if err := issue.PullRequest.LoadBaseRepo(ctx); err != nil {
-			return err
+			return true, err
 		}
 		if err := git.RemoveRef(ctx, issue.PullRequest.BaseRepo, issue.PullRequest.GetGitHeadRefName()); err != nil {
-			return err
+			return true, err
 		}
 	}
 
 	notify_service.DeleteIssue(ctx, doer, issue)
 
-	return nil
+	return true, nil
 }
 
 // GetRefEndNamesAndURLs retrieves the ref end names (e.g. refs/heads/branch-name -> branch-name)

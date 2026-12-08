@@ -41,6 +41,7 @@ const (
 	CIRefBranch    CIRefType = "branch"
 	CIRefTag       CIRefType = "tag"
 	CIRefNewestTag CIRefType = "newest_tag" // CIRef is a tag pattern
+	CIRefVersion   CIRefType = "version"    // CIRef is a commit of the CI repo's default branch, following first parents
 )
 
 // Trigger runs CI files from a ref of a CI repo for a code repo's events.
@@ -51,7 +52,8 @@ type Trigger struct {
 	Name             string             `xorm:"NOT NULL DEFAULT ''"` // unique per repo, checked by the service
 	CIRepoID         int64              `xorm:"INDEX NOT NULL DEFAULT 0"`
 	CIRefType        CIRefType          `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
-	CIRef            string             `xorm:"NOT NULL DEFAULT ''"` // empty for a branch follows the CI repo's default branch
+	CIRef            string             `xorm:"NOT NULL DEFAULT ''"`    // empty for a branch follows the CI repo's default branch
+	AskUpdates       bool               `xorm:"NOT NULL DEFAULT false"` // a version: offer newer versions to the repo's admins
 	Stages           [][]string         `xorm:"JSON TEXT"`
 	Params           map[string]any     `xorm:"JSON TEXT"`
 	Events           []*EventConfig     `xorm:"JSON TEXT"`
@@ -205,5 +207,8 @@ func DeleteTrigger(ctx context.Context, repoID, id int64) error {
 	} else if err != nil {
 		return err
 	}
-	return DeleteTriggerWebhook(ctx, id)
+	if err := DeleteTriggerWebhook(ctx, id); err != nil {
+		return err
+	}
+	return DeletePipelineUpdate(ctx, id)
 }

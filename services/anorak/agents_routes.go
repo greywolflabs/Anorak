@@ -359,6 +359,8 @@ var everydayWords = func() []routeWords {
 		ws("POST", "/repos/{o}/{r}/issues/{index}/labels", "Add labels {body.labels} to {index} in {repo}", agent.UndoYes),
 		ws("DELETE", "/repos/{o}/{r}/issues/{index}/labels", "Remove every label from {index} in {repo}", agent.UndoYes),
 		ws("DELETE", "/repos/{o}/{r}/issues/{index}/labels/{id}", "Remove label {id} from {index} in {repo}", agent.UndoYes),
+		ws("POST", "/repos/{o}/{r}/issues/{index}/epic/single", "Make epic {index} in {repo} a single issue again: delete its untouched step issues, close the others and drop its board", agent.UndoNo),
+		ws("POST", "/repos/{o}/{r}/issues/{index}/epic/board", "Move the board of epic {index} in {repo} to the repository's owner", agent.UndoNo),
 		ws("PUT", "/repos/{o}/{r}/issues/{index}/lock", "Lock the conversation of {index} in {repo}", agent.UndoYes),
 		ws("DELETE", "/repos/{o}/{r}/issues/{index}/lock", "Unlock the conversation of {index} in {repo}", agent.UndoYes),
 		ws("POST", "/repos/{o}/{r}/issues/{index}/pin", "Pin {index} in {repo}", agent.UndoYes),

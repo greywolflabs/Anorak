@@ -66,6 +66,8 @@ const (
 	KindIssueLinked       Kind = "issue.linked"
 	KindIssueUnlinked     Kind = "issue.unlinked"
 	KindIssueCreated      Kind = "issue.created"
+	KindEpicCreated       Kind = "epic.created"
+	KindEpicUnmade        Kind = "epic.unmade"
 	KindArtifactPublished Kind = "artifact.published"
 	KindArtifactDeleted   Kind = "artifact.deleted"
 	KindHistorySummarized Kind = "history.summarized"
@@ -124,6 +126,8 @@ var kinds = map[Kind]kindInfo{
 	KindIssueLinked:       {},
 	KindIssueUnlinked:     {},
 	KindIssueCreated:      {},
+	KindEpicCreated:       {},
+	KindEpicUnmade:        {},
 	KindArtifactPublished: {},
 	KindArtifactDeleted:   {},
 	KindHistorySummarized: {runner: true},
@@ -553,6 +557,7 @@ type PlanRevised struct {
 	Number     int    `json:"number"`
 	Text       string `json:"text"`
 	BasedOn    string `json:"based_on,omitzero"`
+	Steps      []Step `json:"steps,omitempty"` // the job's steps when it is to be an epic, see ValidSteps
 }
 
 type PlanApproved struct {
@@ -657,6 +662,9 @@ type TurnCompleted struct {
 	// HeldTitle is the agent's title the server kept on the task's title job instead of renaming the task, set by the
 	// server only; an older server ignores it, and the task keeps its name
 	HeldTitle string `json:"held_title,omitzero"`
+	// Steps are the agent's last set_steps of the turn: in a planning turn the steps of its plan_revision, in a build
+	// turn those the epic is made from as the turn ends
+	Steps []Step `json:"steps,omitempty"`
 }
 
 type TurnFailed struct {
@@ -785,6 +793,47 @@ type IssueCreated struct {
 	IssueID int64  `json:"issue_id"`
 	Kind    string `json:"kind"`
 	Closes  bool   `json:"closes"` // always written
+}
+
+// Where an epic's steps came from, epic.created's from.
+const (
+	EpicFromPlan = "plan" // the approved plan revision's
+	EpicFromTurn = "turn" // a build turn's turn.completed
+)
+
+// EpicColumns are an epic's project's columns, by ID.
+type EpicColumns struct {
+	Todo  int64 `json:"todo"`
+	Doing int64 `json:"doing"`
+	Done  int64 `json:"done"`
+}
+
+// EpicStepRef is one step of an epic by its number and issue ID.
+type EpicStepRef struct {
+	Number int   `json:"number"`
+	Issue  int64 `json:"issue"`
+}
+
+// EpicCreated records the epic a task made (docs/anorak/agents.md, "Epics"), by IDs alone, as links are: written by the
+// system after the issue.created and issue.linked events of its pieces, in one batch. It records every step, also those
+// left unlinked, which no issue.created names.
+type EpicCreated struct {
+	Epic       int64         `json:"epic"`
+	Project    int64         `json:"project"` // 0 for none
+	Columns    EpicColumns   `json:"columns,omitzero"`
+	Steps      []EpicStepRef `json:"steps"`
+	From       string        `json:"from"`
+	RevisionID string        `json:"revision_id,omitzero"` // the approved plan revision, with From plan
+	Incomplete bool          `json:"incomplete,omitzero"`  // some steps couldn't be made
+}
+
+// EpicUnmade records an epic made a single issue again by a person (docs/anorak/agents.md, "Make it single"): the step
+// issues deleted and closed, and whether its project was deleted, by IDs alone.
+type EpicUnmade struct {
+	Epic           int64   `json:"epic"`
+	Deleted        []int64 `json:"deleted"`
+	Closed         []int64 `json:"closed"`
+	ProjectDeleted bool    `json:"project_deleted"`
 }
 
 // CIPullMergedReply is the reply the task page and Home suggest once the task's pipeline draft went live, so the agent

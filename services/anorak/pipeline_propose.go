@@ -121,8 +121,8 @@ type ProposalTrigger struct {
 	Repo    string `json:"repo"`
 	Trigger string `json:"trigger"`
 	Via     string `json:"via,omitempty"` // the file calling this one, for a trigger of a caller
-	Kind    string `json:"kind"`          // same_branch, other_branch, tag or newest_tag
-	Ref     string `json:"ref"`           // the branch, tag or tag pattern it follows
+	Kind    string `json:"kind"`          // same_branch, other_branch, tag, newest_tag, version or version_ask
+	Ref     string `json:"ref"`           // the branch, tag or tag pattern it follows, or the commit it stays on
 }
 
 // ProposalFileCheck is what the dialog says about one file.
@@ -1262,6 +1262,11 @@ func classifyTrigger(repo string, t *anorak_model.Trigger, via, branch, defaultB
 		pt.Kind = "tag"
 	case anorak_model.CIRefNewestTag:
 		pt.Kind = "newest_tag"
+	case anorak_model.CIRefVersion:
+		pt.Kind = "version"
+		if t.AskUpdates {
+			pt.Kind = "version_ask"
+		}
 	default:
 		if pt.Ref == "" {
 			pt.Ref = defaultBranch

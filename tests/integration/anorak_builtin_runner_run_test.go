@@ -5,6 +5,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -94,7 +95,7 @@ jobs:
       - run: echo cleanup
 `
 
-const builtinRefused = `on: workflow_call
+var builtinRefused = `on: workflow_call
 jobs:
   twosteps:
     runs-on: anorak
@@ -108,7 +109,15 @@ jobs:
         with:
           engine: claude
           prompt: hi
-`
+          outputs: |` + manyOutputs(pipeline.MaxOutputs+1)
+
+func manyOutputs(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "\n            o%d: text", i)
+	}
+	return b.String() + "\n"
+}
 
 const builtinTyped = `on: workflow_call
 jobs:
@@ -409,7 +418,7 @@ func TestAnorakBuiltinRunnerRuns(t *testing.T) {
 			run := rig.start(t, "pipelines/refused.yaml", builtinRefused, true)
 			waitRun(t, run, actions_model.StatusFailure)
 			assert.Contains(t, taskLogText(t, builtinTaskOf(t, run, "twosteps").ID), "exactly one step")
-			assert.Contains(t, taskLogText(t, builtinTaskOf(t, run, "prompt").ID), "a node declares 1 to 20 outputs", "a prompt node with no outputs")
+			assert.Contains(t, taskLogText(t, builtinTaskOf(t, run, "prompt").ID), "Returns: at most 20 values", "a prompt node with 21 outputs")
 
 			ordinary := rig.start(t, ".gitea/workflows/wait.yaml", builtinWait, false)
 			waitRun(t, ordinary, actions_model.StatusFailure)

@@ -128,6 +128,7 @@ func IngestRunnerBatch(ctx context.Context, repo *repo_model.Repository, index, 
 	if task.IssueDue || task.IssueRetitle { // after the write, outside the repo's agent lock
 		logAgentError("task issue", repo, index, syncTaskIssue(ctx, repo, index))
 	}
+	syncEpicIfMaking(ctx, repo, index) // after the task's issue, which becomes the epic
 	acks = acks[:0]
 	for i := range batch {
 		row, has, err := anorak_model.GetAgentEventByKey(ctx, task.ID, batch[i].ID)
@@ -630,6 +631,9 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		if d.BasedOn != "" && d.BasedOn != st.latestRevisionID {
 			return nil, errors.New("based_on is not the latest revision")
 		}
+		if !stepsAllowed(st.turn, d.Steps) {
+			d.Steps = nil
+		}
 		st.revisions[d.RevisionID], st.latestRevision, st.latestRevisionID = true, d.Number, d.RevisionID
 	case agent.KindCheckpoint:
 		var d agent.Checkpoint
@@ -750,6 +754,9 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		}
 		if d.Headline = agent.ShortHeadline(d.Headline); st.turn.Mode == agent.PhaseReview || st.turn.Mode == agent.PhaseNode {
 			d.Headline = ""
+		}
+		if !stepsAllowed(st.turn, d.Steps) || st.turn.Mode == agent.PhasePlan && d.PlanRevision == "" {
+			d.Steps = nil // they ride on a plan revision or make the epic of a build turn, never refusing the turn over them
 		}
 		if d.Claims != nil && (d.Claims.ContextWindow != nil && !d.Claims.ContextWindow.Valid() || !agent.ValidEffort(d.Claims.EffortReported)) {
 			return nil, errors.New("claims hold a context window or an effort out of range")

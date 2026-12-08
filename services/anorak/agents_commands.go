@@ -66,6 +66,7 @@ type AgentCommand struct {
 	Decision       agent.ApprovalDecision `json:"decision,omitzero"`
 	DriverID       int64                  `json:"driver_id,omitzero"`
 	Text           string                 `json:"text,omitzero"`
+	Steps          *[]agent.Step          `json:"steps,omitzero"` // edit plan: the revision's steps when set, [] for none
 	Mode           agent.Phase            `json:"mode,omitzero"`
 	Title          string                 `json:"title,omitzero"`
 	AutoTitle      bool                   `json:"auto_title,omitzero"` // the title came from the instruction
@@ -245,6 +246,9 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 	}
 	if written.task != nil && needsPullLines(written.task) {
 		logAgentError("pull request lines", repo, written.task.Index, syncTaskPullLines(ctx, repo, written.task.Index))
+	}
+	if cmd.Op == OpApprovePlan && written.task != nil { // the approved revision's epic, before the build turn changes a file
+		syncEpicIfMaking(ctx, repo, written.task.Index)
 	}
 	return finishReceipt(ctx, receipt, result)
 }
@@ -732,7 +736,15 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			if err := allowed(agent.TriggerPlanEdited); err != nil {
 				return nil, err
 			}
-			return []agent.Envelope{ev(agent.KindPlanRevised, user, agent.PlanRevised{RevisionID: newAgentID(), Number: latest.Number + 1, Text: cmd.Text, BasedOn: latest.RevisionID})}, nil
+			steps := latest.Steps
+			if cmd.Steps != nil {
+				if steps = agent.CleanSteps(*cmd.Steps); len(steps) > 0 {
+					if err := agent.ValidSteps(steps); err != nil {
+						return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "steps: %v", err)
+					}
+				}
+			}
+			return []agent.Envelope{ev(agent.KindPlanRevised, user, agent.PlanRevised{RevisionID: newAgentID(), Number: latest.Number + 1, Text: cmd.Text, BasedOn: latest.RevisionID, Steps: steps})}, nil
 		}
 		if err := allowed(agent.TriggerPlanApproved); err != nil {
 			return nil, err
@@ -985,6 +997,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			}
 		}
 		return []agent.Envelope{ev(agent.KindPROpened, user, agent.PROpened{Index: pr.Index})}, nil
+
+	case OpMakeSingle:
+		return planMakeSingle(ctx, doer, perm, task, cmd.IssueID, func(kind agent.Kind, data any) agent.Envelope { return ev(kind, user, data) }, noop)
 
 	case OpLinkIssue, OpUnlinkIssue:
 		if err := canRun(); err != nil {

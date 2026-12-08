@@ -58,9 +58,12 @@ type UpdatePipelineOption struct {
 type UpdatePipelineSourceOption struct {
 	// the pipeline repository's full name
 	Repo *string `json:"repo,omitempty"`
-	// branch, tag or newest_tag
+	// branch (production: ref empty), version, tag or newest_tag
 	RefType *string `json:"ref_type,omitempty"`
-	Ref     *string `json:"ref,omitempty"`
+	// empty for production, a version's commit, a tag or a tag pattern
+	Ref *string `json:"ref,omitempty"`
+	// with a version: offer newer versions to the repository's admins
+	AskUpdates *bool `json:"ask_updates,omitempty"`
 	// the one pipeline file the pipeline runs
 	Pipelines *string `json:"pipelines,omitempty"`
 }
@@ -84,10 +87,12 @@ type CreatePipelineOption struct {
 type CreatePipelineSourceOption struct {
 	// the pipeline repository's full name; may be left out when the repository may use only one
 	Repo string `json:"repo,omitempty"`
-	// branch (when left out), tag or newest_tag
+	// branch (production, when left out), version, tag or newest_tag
 	RefType string `json:"ref_type,omitempty"`
-	// the branch, tag or tag pattern; the pipeline repository's default branch when left out for a branch
+	// empty for production, a version's commit (one of the pipeline repository's versions), a tag or a tag pattern
 	Ref string `json:"ref,omitempty"`
+	// with a version: offer newer versions to the repository's admins
+	AskUpdates bool `json:"ask_updates,omitempty"`
 	// the one pipeline file the pipeline runs, like ci/build.yml
 	Pipelines string `json:"pipelines"`
 }
@@ -96,7 +101,7 @@ type CreatePipelineSourceOption struct {
 type RunPipelineOption struct {
 	// a branch or tag of the repository, by its full or short name; the default branch when left out
 	Ref string `json:"ref,omitempty"`
-	// a branch or tag of the pipeline repository; the pipeline's own when left out
+	// a version's commit or, for a pipeline on tags, a tag of the pipeline repository; the pipeline's own when left out. A repository's own pipelines take only their own
 	CIRef string `json:"ci_ref,omitempty"`
 	// over the values the CI files and the pipeline give
 	Params map[string]any `json:"params,omitempty"`

@@ -116,6 +116,9 @@ func DeletePipelineRowsByRepo(ctx context.Context, repoID int64) error {
 		if _, err := sess.Where(builder.Eq{"ci_repo_id": repoID}).Delete(new(NodeRunAsOK)); err != nil {
 			return err
 		}
+		if _, err := sess.Where(byRepo.Or(builder.Eq{"ci_repo_id": repoID})).Delete(new(PipelineUpdate)); err != nil {
+			return err
+		}
 		if err := DeleteNodeTestsByRepo(ctx, repoID); err != nil {
 			return err
 		}

@@ -21,6 +21,8 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
+
+	"xorm.io/builder"
 )
 
 // errProjectedElsewhere rolls back a projection another process already made.
@@ -65,8 +67,8 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		if err := decode(&d); err != nil {
 			return err
 		}
-		if e.Actor.Type != agent.ActorUser || d.IssueID <= 0 {
-			return fmt.Errorf("%w: %s from a person names an issue", agent.ErrDamaged, e.Kind)
+		if e.Actor.Type != agent.ActorUser && (e.Actor.Type != agent.ActorSystem || e.Turn != "") || d.IssueID <= 0 {
+			return fmt.Errorf("%w: %s from a person, or from the system for an epic, names an issue", agent.ErrDamaged, e.Kind)
 		}
 	case agent.KindIssueCreated:
 		var d agent.IssueCreated
@@ -75,6 +77,22 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		}
 		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || d.IssueID <= 0 || !agent.ValidMadeIssueKind(d.Kind) {
 			return fmt.Errorf("%w: %s from the system names an issue and the kind Anorak made it as", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindEpicCreated:
+		var d agent.EpicCreated
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || !validEpicCreated(&d) {
+			return fmt.Errorf("%w: %s from the system names an epic and its steps", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindEpicUnmade:
+		var d agent.EpicUnmade
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorUser || d.Epic <= 0 {
+			return fmt.Errorf("%w: %s from a person names an epic", agent.ErrDamaged, e.Kind)
 		}
 	case agent.KindIssueUnlinked:
 		var d agent.IssueUnlinked
@@ -557,6 +575,49 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 				return err
 			}
 		}
+		if d.PlanRevision != "" && len(d.Steps) > 0 { // set_steps came after the revision went out
+			if _, err := db.GetEngine(ctx).Where("task_id = ? AND revision_id = ?", task.ID, d.PlanRevision).Cols("steps").
+				Update(&anorak_model.AgentPlanRevision{Steps: d.Steps}); err != nil {
+				return err
+			}
+		}
+		if d.PlanRevision == "" && len(d.Steps) > 0 && restoreLeases { // a build turn's steps make the epic as it ends
+			turn, has, err := anorak_model.GetAgentTurn(ctx, e.Turn)
+			if err != nil {
+				return err
+			}
+			if has && turn.Mode == agent.PhaseBuild && turn.Fix == nil {
+				if err := reserveEpic(ctx, repo, task, agent.EpicFromTurn, "", d.Steps); err != nil {
+					return err
+				}
+			}
+		}
+	case agent.KindPlanApproved:
+		var d agent.PlanApproved
+		_ = json.Unmarshal(e.Data, &d)
+		if restoreLeases { // approving is the go-ahead for the approved revision's epic
+			rev, has, err := db.Get[anorak_model.AgentPlanRevision](ctx, builder.Eq{"task_id": task.ID, "revision_id": d.RevisionID})
+			if err != nil {
+				return err
+			}
+			if has {
+				if err := reserveEpic(ctx, repo, task, agent.EpicFromPlan, d.RevisionID, rev.Steps); err != nil {
+					return err
+				}
+			}
+		}
+	case agent.KindEpicCreated:
+		var d agent.EpicCreated
+		_ = json.Unmarshal(e.Data, &d)
+		if err := projectEpicCreated(ctx, repo, task, d); err != nil {
+			return err
+		}
+	case agent.KindEpicUnmade:
+		var d agent.EpicUnmade
+		_ = json.Unmarshal(e.Data, &d)
+		if err := projectEpicUnmade(ctx, task, d); err != nil {
+			return err
+		}
 	case agent.KindReviewDisputed:
 		if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTurn)).Where("task_id = ? AND turn_id = ?", task.ID, e.Turn).Incr("disputes").Update(map[string]any{}); err != nil {
 			return err
@@ -566,7 +627,7 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 		_ = json.Unmarshal(e.Data, &d)
 		if err := db.Insert(ctx, &anorak_model.AgentPlanRevision{
 			OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, Number: d.Number, RevisionID: d.RevisionID,
-			BasedOn: d.BasedOn, AuthorID: e.Actor.UserID, Text: d.Text, Seq: e.Seq,
+			BasedOn: d.BasedOn, AuthorID: e.Actor.UserID, Text: d.Text, Steps: d.Steps, Seq: e.Seq,
 		}); err != nil {
 			return err
 		}

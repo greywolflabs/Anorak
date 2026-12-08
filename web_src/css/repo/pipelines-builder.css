@@ -1884,6 +1884,11 @@ input.pb-in.tw-font-mono {
   color: var(--pb-teal);
 }
 
+.pb-ftag-update {
+  background: var(--pb-bsurf);
+  color: var(--pb-blue);
+}
+
 .pb-ftag-removed {
   background: var(--pb-rsurf);
   color: var(--pb-red);
@@ -3845,13 +3850,94 @@ textarea.pb-in.pb-prompt-file {
   cursor: pointer;
 }
 
-.pb-shared-version {
-  flex-wrap: wrap;
+/* Updates on a shared pipeline's card: three choices, mockup shared-versions-b-plus.html scene 1 */
+.pb-opt3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 4px;
 }
 
-.pb-shared-version > .pb-in {
-  flex: 1 1 140px;
-  min-width: 0;
+@media (max-width: 620px) {
+  .pb-opt3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.pb-opt {
+  border: 1px solid var(--pb-line);
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: var(--pb-panel2);
+  color: var(--color-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pb-opt.on {
+  border-color: var(--pb-purple2);
+  background: var(--pb-psurf);
+}
+
+.pb-opt:disabled {
+  cursor: default;
+}
+
+.pb-opt:disabled:not(.on) {
+  opacity: .6;
+}
+
+.pb-opt b {
+  display: block;
+  font-size: 12px;
+}
+
+.pb-opt small {
+  display: block;
+  color: var(--pb-faint);
+  font-size: 10.5px;
+  margin-top: 2px;
+}
+
+.pb-shared-updates .pb-note a {
+  color: var(--pb-purple2);
+}
+
+/* a pinned use's newer versions, mockup shared-versions-b-plus.html scene 3 */
+.pb-shared-update {
+  border: 1px solid var(--pb-blue);
+  background: var(--pb-bsurf);
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pb-shared-update .pb-row {
+  margin-top: 2px;
+}
+
+.pb-shared-update button.pb-lk {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pb-shared-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pb-shared-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .pb-shared-param + .pb-shared-param {

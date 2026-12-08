@@ -53,7 +53,7 @@ func TestAnorakManualRun(t *testing.T) {
 		assert.Contains(t, body, `<option value="prod" selected>prod</option>`, "params start at the trigger's values")
 
 		body = sess.MakeRequest(t, NewRequestWithValues(t, "POST", runURL, map[string]string{"code_ref": "refs/heads/main", "ci_ref": "v9.9.9"}), http.StatusOK).Body.String()
-		assert.Contains(t, body, "tag v9.9.9 does not exist")
+		assert.Contains(t, body, "pick a version or tag of this pipeline")
 		unittest.AssertCount(t, &anorak_model.Run{RepoID: codeRepo.ID}, 0)
 
 		sess.MakeRequest(t, NewRequestWithValues(t, "POST", runURL, map[string]string{"code_ref": "refs/heads/main", "ci_ref": "v1.0.0", "params.env": "dev"}), http.StatusSeeOther)

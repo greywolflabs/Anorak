@@ -80,7 +80,6 @@ func TestAgentIssueLinkProjection(t *testing.T) {
 		kind  agent.Kind
 		data  any
 	}{
-		"a link from the system":           {system, agent.KindIssueLinked, agent.IssueLink{IssueID: 5}},
 		"an unlink from the system no why": {system, agent.KindIssueUnlinked, agent.IssueUnlinked{IssueID: 1}},
 		"a person's unlink with a reason":  {user, agent.KindIssueUnlinked, agent.IssueUnlinked{IssueID: 1, Reason: agent.IssueUnlinkTransferred}},
 		"no issue":                         {user, agent.KindIssueLinked, agent.IssueLink{}},

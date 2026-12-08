@@ -27,13 +27,16 @@ export type PermissionCard = {
   request: {method: string, path: string, body?: unknown, body_cut?: boolean},
 };
 
+// PlanStep is one step of a plan that is to be an epic: its issue's title and what it does
+export type PlanStep = {title: string, text?: string};
+
 export type ChatItem =
   {type: 'user', key: string, time: string, userId: number, text: string, mode: string, attachments: AttachmentRef[]} |
   {type: 'comment', key: string, time: string, userId: number, text: string} |
   {type: 'agent', key: string, time: string, id: string, text: string, agent?: TurnAgent, reviewer?: TurnAgent} |
   {type: 'thinking', key: string, time: string, text: string} |
   {type: 'tool', key: string, time: string, end: string, callId: string, tool: string, title: string, input: string, status: string, output: string, omitted: number} |
-  {type: 'plan', key: string, id: string, revisionId: string, number: number, text: string, latest: boolean, approvedBy: number, approvedAt: string, branch: string} |
+  {type: 'plan', key: string, id: string, revisionId: string, number: number, text: string, steps: PlanStep[], latest: boolean, approvedBy: number, approvedAt: string, branch: string} |
   {type: 'approval', key: string, time: string, end: string, requestId: string, callId: string, tool: string, summary: string, options: string[], state: 'pending' | 'answered' | 'voided', decision: string, reason: string, permission: PermissionCard | null} |
   {type: 'checkpoint', key: string, time: string, sha: string, branch: string, adopted: boolean} |
   {type: 'review', key: string, time: string, reviewer?: TurnAgent, verdict: string, summary: string, findings: ReviewFinding[]} |
@@ -147,6 +150,8 @@ export class ChatModel {
           this.latest = {agent: agents.get(e.turn ?? ''), reviewer: reviewers.get(e.turn ?? '')};
           break;
         case 'turn.completed': {
+          const revised = plans.get(d.plan_revision ?? '');
+          if (revised && d.steps?.length) revised.steps = d.steps; // set_steps came after the revision went out
           const requested = requestedEfforts.get(e.turn ?? '');
           const reported = d.claims?.effort_reported;
           if (requested && reported && requested !== reported) {
@@ -164,12 +169,18 @@ export class ChatModel {
           const closes = Boolean(d.closes), was = linked.get(d.issue_id);
           linked.set(d.issue_id, closes);
           const change = was === undefined || was === closes ? 'linked' : closes ? 'closes_on' : 'closes_off';
+          if (e.actor.type === 'system') break; // an epic's own, which its epic.created line tells
           items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: {...d, change}});
           break;
         }
         case 'issue.created':
           if (!d.issue_id) break;
           linked.set(d.issue_id, Boolean(d.closes));
+          items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
+          break;
+        case 'epic.created':
+        case 'epic.unmade':
+          if (!d.epic) break;
           items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
           break;
         case 'issue.unlinked':
@@ -207,7 +218,7 @@ export class ChatModel {
         }
         case 'plan.revised': {
           const plan = {type: 'plan' as const, key, id: e.id ?? '', revisionId: d.revision_id ?? '', number: d.number ?? 0,
-            text: d.text ?? '', latest: false, approvedBy: 0, approvedAt: '', branch: ''};
+            text: d.text ?? '', steps: d.steps ?? [], latest: false, approvedBy: 0, approvedAt: '', branch: ''};
           if (e.actor.type === 'agent') dropRepeat(items, plan.text);
           plans.set(plan.revisionId, plan);
           latestPlan = plan;

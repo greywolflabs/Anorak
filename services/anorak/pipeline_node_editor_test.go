@@ -202,7 +202,7 @@ func TestNodeEditorCustomNode(t *testing.T) {
 	}
 	v, err := BuildNodeView(NodeViewInput{File: "pipelines/a.yaml", Content: []byte(file), Node: "notes", Read: read})
 	require.NoError(t, err)
-	assert.Equal(t, &NodeFileRef{Path: "nodes/notes.yaml", Title: "Release notes", Kind: pipeline.KindPrompt}, v.NodeFile)
+	assert.Equal(t, &NodeFileRef{Path: "nodes/notes.yaml", Title: "Release notes", Kind: pipeline.KindPrompt, Outputs: []string{"summary"}}, v.NodeFile, "no outputs returns summary")
 	var names []string
 	for _, in := range v.Inputs {
 		names = append(names, in.Name)

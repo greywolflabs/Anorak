@@ -809,7 +809,7 @@ func EditAgentPlan(ctx *context.APIContext) {
 	if !ok {
 		return
 	}
-	runAgentCommand(ctx, index, anorak_service.AgentCommand{Op: anorak_service.OpEditPlan, RevisionID: opt.RevisionID, Text: opt.Text})
+	runAgentCommand(ctx, index, anorak_service.AgentCommand{Op: anorak_service.OpEditPlan, RevisionID: opt.RevisionID, Text: opt.Text, Steps: anorak_service.PlanSteps(opt.Steps)})
 }
 
 // ApproveAgentPlan approve the latest plan revision and queue the build turn.

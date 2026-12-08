@@ -98,14 +98,18 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
    reference to it, or anything matching the private patterns, is left.
 3. **Commits** the copy on production's `main`, one commit per release, or the first commit of an empty repository.
 4. **Builds** the release's assets again from the copy, since the binary and `install.sh` name the repository they come
-   from, tries them out as CI does, builds the docs site from the copy, checking its links as CI does, and scans both
-   the same way.
+   from, tries them out as CI does, builds the docs site from the copy, checking its links as CI does, checks that each
+   page of the homepage in `website/` has every file it links to, and scans all three the same way. It then works out what step 6
+   would do to both sites, which also checks the token reaches the website repository, and the run's summary says it.
+   A dry run stops here.
 5. **Publishes**, unless it's a dry run: it pushes the commit to `main`, never forcing it, tags it and publishes the
    release with `tools/release-publish.sh`, which checks that whoever started it is an admin of production.
 6. **Publishes the docs** at https://docs.anorak.sh when the tag is production's latest release: its highest stable
    release or, before there is one, its highest pre-release, the one `install.sh` installs. The site goes on
    production's `gh-pages` branch as a new commit, never forced, with a `CNAME` file holding `docs.anorak.sh` and a
-   `.nojekyll` file; promoting an older or maintenance release leaves the docs as they are.
+   `.nojekyll` file; promoting an older or maintenance release leaves the docs as they are. The homepage in `website/`
+   (plain files, no build) goes to https://anorak.sh the same way, on the `gh-pages` branch of
+   [greywolflabs/anorak-website](https://github.com/greywolflabs/anorak-website), with a `CNAME` holding `anorak.sh`.
 
 A failed run is started again with the same tag: what an earlier try already put in production is checked and kept, a
 tag already in production must hold the same files, and production's `main` moving during a run fails it rather than
@@ -113,14 +117,17 @@ overwriting anything.
 
 Both jobs run in the `production` environment, which holds the workflow's two secrets, so a run from any other branch
 than the environment allows never gets them: allow only `develop`. `PROD_REPO_TOKEN` is a fine-grained token for
-greywolflabs/Anorak only, with Contents read and write (Metadata read comes with it), and `PROMOTE_PRIVATE_PATTERNS`
-lists extended regular expressions of what may never reach production, such as the lab's addresses, one per line; a
-line that isn't a valid regular expression fails the run. The environment has no required reviewer, which GitHub
+greywolflabs/Anorak and greywolflabs/anorak-website only, with Contents read and write (Metadata read comes with it),
+and `PROMOTE_PRIVATE_PATTERNS` lists extended regular expressions of what may never reach production, such as the
+lab's addresses, one per line; a line that isn't a valid regular expression fails the run. The environment has no required reviewer, which GitHub
 offers on a private repository only with Enterprise; instead, only people with write access can start the workflow,
 **Dry run** is on unless they turn it off, the build's check refuses anyone who isn't an admin of this repository, and
 `tools/release-publish.sh` refuses anyone who isn't an admin of production.
 
 The docs are served by production's GitHub Pages: once the first promotion has made `gh-pages`, set production's
 **Settings → Pages** to deploy from the `gh-pages` branch, folder `/`, with the custom domain `docs.anorak.sh` and
-**Enforce HTTPS**. This repository's CI builds the docs and checks their links, and publishes develop's docs as a
-preview on its own GitHub Pages address, which isn't the public site.
+**Enforce HTTPS**. The homepage is served the same way by greywolflabs/anorak-website's Pages, with the custom domain
+`anorak.sh`. Like production, that repository must exist before a promotion, empty at first and using the SHA-1 hash
+algorithm, GitHub's default: promote's pushes fail on a SHA-256 repository. This repository's CI builds the docs and
+checks their links, and publishes develop's docs as a preview on its own GitHub Pages address, which isn't the public
+site.

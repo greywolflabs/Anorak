@@ -27,10 +27,11 @@ type spoolFile struct {
 	Done       []string            `json:"done"`
 	Delivering string              `json:"delivering,omitzero"`
 	// EngineState is the engine adapter's own, such as its native session's ID, which a resume after a restart needs.
-	EngineState json.Value `json:"engine_state,omitzero"`
-	Close       bool       `json:"close,omitzero"`    // the agent asked to close the task when the turn ends
-	Title       string     `json:"title,omitzero"`    // the title the agent gave the task
-	Headline    string     `json:"headline,omitzero"` // the agent's one line for the task list
+	EngineState json.Value   `json:"engine_state,omitzero"`
+	Close       bool         `json:"close,omitzero"`    // the agent asked to close the task when the turn ends
+	Title       string       `json:"title,omitzero"`    // the title the agent gave the task
+	Headline    string       `json:"headline,omitzero"` // the agent's one line for the task list
+	Steps       []agent.Step `json:"steps,omitempty"`   // the agent's last set_steps
 	// TasksRecorded says the turn's context.loaded for the lease's snapshot is queued, so a resume doesn't add another.
 	TasksRecorded bool `json:"tasks_recorded,omitzero"`
 	// IssuesRecorded says the same of the lease's linked issues.

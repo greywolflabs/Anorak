@@ -45,13 +45,23 @@
 					{{with index .FormErrors "ci_repo"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
 				</div>
 
-				<div class="required field">
+				<div class="required field{{if and (or .CIRefIsBranch .CIRefIsVersion) (index .FormErrors "ci_ref")}} error{{end}}">
 					<label for="ci_ref_type">{{ctx.Locale.Tr "repo.settings.pipelines_ref_type"}}</label>
 					<select id="ci_ref_type" name="ci_ref_type" class="tw-max-w-96 pipeline-source-refresh">
 						{{range .CIRefTypes}}<option value="{{.}}"{{if eq $.Opts.CIRefType .}} selected{{end}}>{{ctx.Locale.Tr (printf "repo.settings.pipelines_ref_type_%s" .)}}</option>{{end}}
 					</select>
+					{{if .CIRefIsBranch}}
+						<input type="hidden" name="ci_ref" value="">
+						<div class="help">{{if .CIRepoPicked}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_production" .CIDefaultBranch}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_pick_ci_repo"}}{{end}}</div>
+					{{else if .CIRefIsVersion}}
+						<input type="hidden" name="ci_ref" value="{{.Opts.CIRef}}">
+						<input type="hidden" name="ask_updates" value="{{.Opts.AskUpdates}}">
+						<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_ref_version_helper" .CIVersion}}</div>
+					{{end}}
+					{{if or .CIRefIsBranch .CIRefIsVersion}}{{with index .FormErrors "ci_ref"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}{{end}}
 				</div>
 
+				{{if not (or .CIRefIsBranch .CIRefIsVersion)}}
 				<div class="required field{{if index .FormErrors "ci_ref"}} error{{end}}">
 					<label for="ci_ref">{{ctx.Locale.Tr "repo.settings.pipelines_ref"}}</label>
 					{{if .CIRefIsPattern}}
@@ -59,17 +69,16 @@
 						<input id="ci_ref" name="ci_ref" value="{{.Opts.CIRef}}" list="pipeline-ci-refs" class="tw-max-w-96" autocomplete="off" placeholder="v*">
 					{{else}}
 						<select id="ci_ref" name="ci_ref" class="tw-max-w-96 pipeline-source-refresh">
-							{{if and .CIRefIsBranch .CIRepoPicked}}
-								<option value=""{{if not .Opts.CIRef}} selected{{end}}>{{ctx.Locale.Tr "repo.settings.pipelines_ref_default_branch" .CIDefaultBranch}}</option>
-							{{else if not .Opts.CIRef}}
+							{{if not .Opts.CIRef}}
 								<option value="" selected>{{if .CIRefs}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_select"}}{{else if .CIRepoPicked}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_none"}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_pick_ci_repo"}}{{end}}</option>
 							{{end}}
 							{{range .CIRefs}}<option value="{{.}}"{{if eq . $.Opts.CIRef}} selected{{end}}>{{.}}</option>{{end}}
 						</select>
 					{{end}}
-					<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_ref_helper"}}</div>
+					<div class="help">{{if .CIRefIsPattern}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_pattern_helper"}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_tag_helper"}}{{end}}</div>
 					{{with index .FormErrors "ci_ref"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
 				</div>
+				{{end}}
 
 				<div class="field{{if index .FormErrors "pipelines"}} error{{end}}">
 					{{if .PipelineFilePicker}}

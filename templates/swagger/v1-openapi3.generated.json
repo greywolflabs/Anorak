@@ -107,6 +107,16 @@
         },
         "description": "AgentCommandResult"
       },
+      "AgentEpic": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AgentEpic"
+            }
+          }
+        },
+        "description": "AgentEpic"
+      },
       "AgentError": {
         "content": {
           "application/json": {
@@ -3601,6 +3611,113 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentEpic": {
+        "description": "AgentEpic is an epic: an issue with a checklist of step issues and a project board, made by an agent task",
+        "properties": {
+          "checklist_stale": {
+            "description": "the epic's checklist couldn't be written last time",
+            "type": "boolean",
+            "x-go-name": "ChecklistStale"
+          },
+          "done": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Done"
+          },
+          "index": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Index"
+          },
+          "missing": {
+            "description": "the numbers of the steps an incomplete epic is missing",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Missing"
+          },
+          "project": {
+            "$ref": "#/components/schemas/AgentEpicProject"
+          },
+          "project_note": {
+            "description": "why the board isn't the owner's: repo (in the repository), none (projects off) or deleted",
+            "type": "string",
+            "x-go-name": "ProjectNote"
+          },
+          "state": {
+            "type": "string",
+            "x-go-name": "State"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentEpicStep"
+            },
+            "type": "array",
+            "x-go-name": "Steps"
+          },
+          "task_index": {
+            "description": "the task that made it, 0 once deleted or when you can't read the repository's tasks",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "TaskIndex"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentEpicProject": {
+        "description": "AgentEpicProject is an epic's project board",
+        "properties": {
+          "html_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "HTMLURL"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "title": {
+            "type": "string",
+            "x-go-name": "Title"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentEpicStep": {
+        "description": "AgentEpicStep is one step of an epic",
+        "properties": {
+          "html_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "HTMLURL"
+          },
+          "index": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Index"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Number"
+          },
+          "state": {
+            "type": "string",
+            "x-go-name": "State"
+          },
+          "title": {
+            "type": "string",
+            "x-go-name": "Title"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentError": {
         "properties": {
           "connect_url": {
@@ -4443,9 +4560,32 @@
             "type": "string",
             "x-go-name": "RevisionID"
           },
+          "steps": {
+            "description": "the job's steps when it is to be an epic, 2 to 20; left out keeps the revision's, empty drops them",
+            "items": {
+              "$ref": "#/components/schemas/AgentPlanStep"
+            },
+            "type": "array",
+            "x-go-name": "Steps"
+          },
           "text": {
             "type": "string",
             "x-go-name": "Text"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentPlanStep": {
+        "description": "AgentPlanStep is one step of a plan that is to be an epic: its issue's title and what it does",
+        "properties": {
+          "text": {
+            "type": "string",
+            "x-go-name": "Text"
+          },
+          "title": {
+            "type": "string",
+            "x-go-name": "Title"
           }
         },
         "type": "object",
@@ -7571,18 +7711,23 @@
       "CreatePipelineSourceOption": {
         "description": "CreatePipelineSourceOption names where a new pipeline's file comes from",
         "properties": {
+          "ask_updates": {
+            "description": "with a version: offer newer versions to the repository's admins",
+            "type": "boolean",
+            "x-go-name": "AskUpdates"
+          },
           "pipelines": {
             "description": "the one pipeline file the pipeline runs, like ci/build.yml",
             "type": "string",
             "x-go-name": "Pipelines"
           },
           "ref": {
-            "description": "the branch, tag or tag pattern; the pipeline repository's default branch when left out for a branch",
+            "description": "empty for production, a version's commit (one of the pipeline repository's versions), a tag or a tag pattern",
             "type": "string",
             "x-go-name": "Ref"
           },
           "ref_type": {
-            "description": "branch (when left out), tag or newest_tag",
+            "description": "branch (production, when left out), version, tag or newest_tag",
             "type": "string",
             "x-go-name": "RefType"
           },
@@ -14113,6 +14258,11 @@
       },
       "PipelineSource": {
         "properties": {
+          "ask_updates": {
+            "description": "AskUpdates offers a version's newer ones to the repository's admins",
+            "type": "boolean",
+            "x-go-name": "AskUpdates"
+          },
           "file": {
             "type": "string",
             "x-go-name": "File"
@@ -15808,7 +15958,7 @@
         "description": "RunPipelineOption starts a run of a pipeline by hand: a debug run, for repository admins, of one without the Manual trigger",
         "properties": {
           "ci_ref": {
-            "description": "a branch or tag of the pipeline repository; the pipeline's own when left out",
+            "description": "a version's commit or, for a pipeline on tags, a tag of the pipeline repository; the pipeline's own when left out. A repository's own pipelines take only their own",
             "type": "string",
             "x-go-name": "CIRef"
           },
@@ -16608,17 +16758,23 @@
       "UpdatePipelineSourceOption": {
         "description": "UpdatePipelineSourceOption changes where a pipeline's files come from",
         "properties": {
+          "ask_updates": {
+            "description": "with a version: offer newer versions to the repository's admins",
+            "type": "boolean",
+            "x-go-name": "AskUpdates"
+          },
           "pipelines": {
             "description": "the one pipeline file the pipeline runs",
             "type": "string",
             "x-go-name": "Pipelines"
           },
           "ref": {
+            "description": "empty for production, a version's commit, a tag or a tag pattern",
             "type": "string",
             "x-go-name": "Ref"
           },
           "ref_type": {
-            "description": "branch, tag or newest_tag",
+            "description": "branch (production: ref empty), version, tag or newest_tag",
             "type": "string",
             "x-go-name": "RefType"
           },
@@ -37194,6 +37350,174 @@
           }
         },
         "summary": "Make the issue in the url depend on the issue in the form.",
+        "tags": [
+          "issue"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/issues/{index}/epic": {
+      "get": {
+        "operationId": "issueGetEpic",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the issue",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentEpic"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Get an epic's steps and project board",
+        "tags": [
+          "issue"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/issues/{index}/epic/board": {
+      "post": {
+        "operationId": "issueMoveEpicBoard",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the epic's issue",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "makes a retry return the first result",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentEpic"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Move an epic's board from the repository, or none, to a project of the repository's owner",
+        "tags": [
+          "issue"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/issues/{index}/epic/single": {
+      "post": {
+        "operationId": "issueMakeEpicSingle",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the epic's issue",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "makes a retry return the first result",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Make an epic a single issue again, while no step but the first has started",
         "tags": [
           "issue"
         ]

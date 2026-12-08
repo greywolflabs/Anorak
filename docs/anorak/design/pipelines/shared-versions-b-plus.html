@@ -1,0 +1,223 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Shared versions: B plus</title><style>
+.mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--text:#e6e6ef;--dim:#9a9bb0;--faint:#6d6e84;--purple:#925beb;--purple2:#bd96fa;--psurf:rgba(146,91,235,.14);--green:#3fb950;--gsurf:rgba(63,185,80,.13);--amber:#d29922;--asurf:rgba(210,153,34,.13);--red:#f85149;--rsurf:rgba(248,81,73,.12);--teal:#2fb5a5;--tsurf:rgba(47,181,165,.14);--blue:#5b8def;--bsurf:rgba(91,141,239,.14);
+  font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+.mk *{box-sizing:border-box}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.win{background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative}
+.top{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#101117;border-bottom:1px solid var(--line);color:var(--dim)}
+.sp{flex:1}
+.logo{width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,#5b8def,#925beb)}
+.ava{width:20px;height:20px;border-radius:50%;background:linear-gradient(135deg,#5b8def,#925beb);display:inline-grid;place-items:center;font:700 9px/1 system-ui;color:#fff;flex:none}
+.repo{padding:12px 14px 0}
+.crumb{display:flex;align-items:center;gap:8px;font-size:15px}
+.crumb b{font-weight:600}
+.tag{font-size:10.5px;border:1px solid var(--line);border-radius:10px;padding:1px 7px;color:var(--dim);white-space:nowrap}
+.tabs{display:flex;gap:2px;margin-top:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tab{padding:7px 10px;color:var(--dim);border-bottom:2px solid transparent}
+.tab.on{color:var(--text);border-color:var(--purple)}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:6px;padding:5px 9px;font:500 12px/1 system-ui;white-space:nowrap}
+.bp{background:var(--purple);border-color:var(--purple);color:#fff}
+.bg{background:var(--green);border-color:var(--green);color:#08130a;font-weight:600}
+.btn.off{opacity:.5}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg span{padding:5px 9px;color:var(--dim);background:var(--panel2);white-space:nowrap}
+.seg span.on{background:var(--psurf);color:var(--purple2)}
+.dim{color:var(--dim)} .faint{color:var(--faint)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.subnav{display:flex;gap:4px;padding:8px 14px;border-bottom:1px solid var(--line);align-items:center}
+.subnav>span{padding:4px 10px;border-radius:6px;color:var(--dim)}
+.subnav>span.on{background:var(--psurf);color:var(--purple2)}
+.subnav>span.gone{text-decoration:line-through;color:var(--faint)}
+.lp{display:grid;grid-template-columns:186px minmax(0,1fr)}
+.files{border-right:1px solid var(--line);padding:10px 8px;background:#17181f;display:flex;flex-direction:column;gap:5px}
+.sh{font:600 10.5px/1 system-ui;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);margin:8px 2px 2px;display:flex;justify-content:space-between;align-items:center}
+.sh:first-child{margin-top:2px}
+.f{padding:6px 8px;border-radius:7px;border:1px solid transparent}
+.f.on{background:var(--psurf);border-color:rgba(146,91,235,.45)}
+.f .n{font-weight:600;display:flex;align-items:center;gap:6px}
+.f small{display:block;color:var(--faint);font-size:10.5px;margin-top:2px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.d-ok{background:var(--green)} .d-run{background:var(--purple2)} .d-fail{background:var(--red)} .d-wait{background:var(--amber)} .d-none{background:var(--faint)}
+.ftag{font:600 9.5px/1 system-ui;border-radius:8px;padding:2px 6px;margin-left:auto;white-space:nowrap}
+.t-draft{background:var(--asurf);color:var(--amber)} .t-live{background:var(--gsurf);color:var(--green)} .t-new{background:var(--bsurf);color:var(--blue)} .t-shared{background:var(--tsurf);color:var(--teal)}
+.addl{color:var(--purple2);font-size:11.5px}
+.stored{margin-top:auto;padding:8px 4px 2px;border-top:1px solid var(--line);font-size:11px;color:var(--faint)}
+.stored a,.lk{color:var(--purple2);text-decoration:none}
+.main{min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bar h4{margin:0;font-size:12.5px}
+.sub{padding:7px 12px;border-bottom:1px solid var(--line);color:var(--dim);font-size:11.5px;display:flex;gap:12px;flex-wrap:wrap}
+.sub b{color:var(--text);font-weight:500}
+.canvas{position:relative;background-color:#121319;background-image:radial-gradient(#262838 1px,transparent 1px);background-size:16px 16px;overflow:hidden;height:362px}
+.canvas svg.w{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+.canvas svg.w path{fill:none;stroke:#4a4c63;stroke-width:1.4}
+.node{position:absolute;width:128px;height:50px;background:var(--panel);border:1px solid var(--line);border-radius:9px;display:flex;align-items:center;gap:7px;padding:0 8px}
+.node .ic{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;flex:none}
+.node .ic svg{width:14px;height:14px}
+.node .t{min-width:0}
+.node .t b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .t small{display:block;font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:84px}
+.node.start{border-style:dashed}
+.node.chg{border-color:var(--amber);box-shadow:0 0 0 3px var(--asurf)}
+.node.add{border-color:var(--green);box-shadow:0 0 0 3px var(--gsurf)}
+.k-job .ic{background:var(--bsurf);color:var(--blue)}
+.k-agent .ic{background:var(--psurf);color:var(--purple2)}
+.k-approval .ic{background:var(--asurf);color:var(--amber)}
+.k-start .ic{background:rgba(154,155,176,.12);color:var(--dim)}
+.badge{position:absolute;top:-7px;right:-7px;font:700 8.5px/1 system-ui;border-radius:7px;padding:2px 5px;border:2px solid #121319}
+.b-chg{background:var(--amber);color:#1a1202} .b-add{background:var(--green);color:#08130a}
+.save{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--line);background:#191a22;flex-wrap:wrap}
+.states{display:flex;flex-direction:column;gap:8px;padding:12px}
+.states .save{border:1px solid var(--line);border-radius:8px}
+.states .lab{font:600 10px/1 system-ui;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);margin:4px 2px -2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:9px}
+.card>.h{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);font-weight:600}
+.card>.b{padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.lbl{font-size:10.5px;color:var(--dim);margin-bottom:3px}
+.in{width:100%;background:#111218;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:6px 8px;font:12px system-ui}
+.chip{display:inline-flex;align-items:center;gap:5px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:2px 8px;font-size:11px}
+.chip .x{color:var(--faint)}
+.chips{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.tog{width:26px;height:15px;border-radius:8px;background:var(--purple);position:relative;flex:none}
+.tog:after{content:"";position:absolute;right:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#fff}
+.note{font-size:10.5px;color:var(--faint)}
+.warn{border:1px solid rgba(210,153,34,.45);background:var(--asurf);border-radius:7px;padding:6px 8px;font-size:11px;color:#e8c46a}
+.okb{border:1px solid rgba(63,185,80,.4);background:var(--gsurf);border-radius:7px;padding:6px 8px;font-size:11px;color:#9be3a6}
+.diff{margin:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;font:10.5px/1.6 ui-monospace,monospace;background:#101117}
+.diff div{padding:0 8px;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.diff .a{background:rgba(63,185,80,.12);color:#9be3a6}
+.diff .r{background:rgba(248,81,73,.12);color:#f4a19c}
+.diff .c{color:var(--faint)}
+.pad{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.mbox>.h{padding:10px 12px;border-bottom:1px solid var(--line);font-weight:600;font-size:13px}
+.mbox>.b{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.mbox>.ft{padding:9px 12px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.dlg{background:#0d0e13;padding:16px}
+.vr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line)}
+.vr:last-child{border-bottom:0}
+.vr .v{font:600 11px ui-monospace,monospace;color:var(--dim)}
+.vr small{display:block;color:var(--faint);font-size:10.5px}
+.vr.now{background:rgba(63,185,80,.06)}
+.pop{border:1px solid var(--line);border-radius:9px;background:var(--panel);padding:10px;display:flex;flex-direction:column;gap:7px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.url{display:flex;gap:6px;align-items:center;background:#111218;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:11px ui-monospace,monospace;color:#cfd0dc;overflow:hidden}
+.url span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.chat{padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:86%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel)}
+.msg.me{align-self:flex-end;background:var(--psurf);border-color:rgba(146,91,235,.4)}
+.acard{border:1px solid rgba(146,91,235,.45);border-radius:10px;background:var(--panel);max-width:86%}
+.acard>.h{padding:8px 10px;border-bottom:1px solid var(--line);font-weight:600;display:flex;gap:8px;align-items:center}
+.acard>.b{padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.acard>.ft{padding:8px 10px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.stp{border:1px solid var(--line);border-radius:14px;padding:3px 9px;background:var(--panel);white-space:nowrap}
+.stp.g{border-color:rgba(63,185,80,.5);background:var(--gsurf);color:#9be3a6}
+.arr{color:var(--faint)}
+.rl{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line)}
+.rl:last-child{border-bottom:0}
+.rl.tuck{opacity:.45}
+.hl{outline:1.5px dashed rgba(189,150,250,.7);outline-offset:3px;border-radius:6px}
+.dd{border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 12px 30px rgba(0,0,0,.45);overflow:hidden}
+.dd .o{display:flex;gap:9px;padding:8px 10px;border-bottom:1px solid var(--line);align-items:flex-start}
+.dd .o:last-child{border-bottom:0}
+.dd .o.sel{background:var(--psurf)}
+.dd .o .rad{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--faint);flex:none;margin-top:2px}
+.dd .o.sel .rad{border-color:var(--purple2);box-shadow:inset 0 0 0 3px var(--panel),inset 0 0 0 7px var(--purple2)}
+.dd .o small{display:block;color:var(--faint);font-size:10.5px}
+.dd .vl{margin:6px 0 0;border:1px solid var(--line);border-radius:6px;background:#111218}
+.dd .vl div{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;padding:5px 8px;border-bottom:1px solid var(--line);font-size:11px}
+.dd .vl div:last-child{border-bottom:0}
+.dd .vl .on{background:rgba(146,91,235,.18)}
+.dd .vl .v{font:600 10.5px ui-monospace,monospace;color:var(--dim)}
+.was{opacity:.55}
+.lst{border:1px solid var(--line);border-radius:6px;background:#111218;overflow:hidden}
+.lst div{padding:5px 9px;border-bottom:1px solid var(--line);font:11px ui-monospace,monospace;display:flex;gap:8px}
+.lst div:last-child{border-bottom:0}
+.lst .bad{color:#f4a19c}
+.lst .on{background:rgba(146,91,235,.18)}
+.lst .grp{font:600 9.5px system-ui;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);background:#15161d}
+table.k{width:100%;border-collapse:collapse;font-size:11.5px}
+table.k td,table.k th{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+table.k th{font:600 10px system-ui;letter-spacing:.05em;text-transform:uppercase;color:var(--faint)}
+table.k tr:last-child td{border-bottom:0}
+.infob{border:1px solid rgba(91,141,239,.45);background:var(--bsurf);border-radius:7px;padding:6px 8px;font-size:11px;color:#a9c3f7}
+body,html{background:none}
+body{margin:0;font:13px system-ui}
+h2{font:600 15px system-ui;margin:28px 0 4px} h2:first-of-type{margin-top:0}
+.cap{color:var(--muted-foreground,#9a9bb0);font-size:12.5px;margin:0 0 10px;max-width:900px;line-height:1.5}
+@media (max-width:620px){.lp,.cmp{grid-template-columns:1fr!important}.files{border-right:0;border-bottom:1px solid var(--line)}}
+</style></head><body>
+
+<style>.t-upd{background:var(--bsurf);color:var(--blue)}.opt3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.opt3>div{border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:#17181f}.opt3>div.on{border-color:rgba(146,91,235,.6);background:var(--psurf)}.opt3 b{display:block;font-size:12px}.opt3 small{display:block;color:var(--faint);font-size:10.5px;margin-top:2px}.ib{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}.ib:last-child{border-bottom:0}.ib .ttl{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ib small{color:var(--faint)}.res{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:#111218;font-size:11px}@media (max-width:620px){.opt3{grid-template-columns:1fr}}</style>
+<h2>1 · Updates: three choices</h2><p class="cap">A shared pipeline's card says how this repo takes new versions from the shared repo. <b>Automatically</b> is the default and works as it does today. <b>Ask me</b> stays on the current version and asks this repo's admins about each new one. <b>Stay on this version</b> never asks; the list still shows that an update exists. Pinning to a tag stays under <i>Change pipeline</i>.</p>
+<div class="mk"><div class="win">
+<div class="bar"><h4 class="mono">security-scan</h4><span class="tag">from acme/pipelines</span><span class="tag">version 9</span><span class="sp"></span><span class="btn">▶ Run</span><span class="seg"><span class="on">On</span></span></div>
+<div class="pad"><div class="card"><div class="h">In this repo it starts on</div><div class="b">
+<div class="chips"><span class="chip">pull request: opened, pushed to <span class="x">×</span></span><span class="addl">+ Add an event</span></div>
+<div><div class="lbl">Updates</div><div class="opt3 hl">
+<div><b>Automatically</b><small>Whatever acme/pipelines promotes runs here next.</small></div>
+<div class="on"><b>Ask me</b><small>Stay on version 9. Ask in Home when a new one comes out.</small></div>
+<div><b>Stay on this version</b><small>Stay on version 9. Don't ask.</small></div>
+</div></div>
+<div class="note">These belong to this repo, so they save right away and don't need a promote. <span class="lk">Version history</span></div>
+</div></div></div></div></div>
+
+<h2>2 · Ask me: the update arrives in Home</h2><p class="cap">When acme/pipelines promotes a version that changes security-scan, each repo set to <b>Ask me</b> gets one line under <b>Needs you</b> for the people who can change that pipeline there (repo admins). A newer version replaces the line, so it never piles up. Updating anywhere, or switching to Automatically, clears it.</p>
+<div class="mk"><div class="win">
+<div class="subnav"><span class="on">Needs you · 3</span><span>Running</span><span>Done</span></div>
+<div class="ib"><span class="dot d-wait"></span><span class="ttl"><b>Review</b> · Fix login redirect <small>· acme/app #418</small></span><small>5m</small></div>
+<div class="ib hl"><span class="ftag t-upd" style="margin:0">update</span><span class="ttl"><b>security-scan</b> version 12 is out · <i>Scan lockfiles too</i> <small>· acme/app runs version 9</small></span><span class="lk">See changes</span><span class="btn">Try it first</span><span class="btn bp">Update</span></div>
+<div class="ib"><span class="dot d-wait"></span><span class="ttl"><b>Approve</b> · deploy to staging <small>· acme/web build #77</small></span><small>1h</small></div>
+</div></div>
+
+<h2>3 · On the Pipelines tab</h2><p class="cap">Same as B: the list tags it <b>update</b>, and its page shows what's new. Under <b>Stay on this version</b> the box is the same, just quieter (no Home line).</p>
+<div class="mk"><div class="win"><div class="lp"><div class="files">
+<div class="sh"><span>Pipelines</span></div>
+<div class="f"><div class="n"><span class="dot d-ok"></span><span class="mono">build</span><span class="ftag t-live">live</span></div><small>push: main · pull request</small></div>
+<div class="sh"><span>Shared</span></div>
+<div class="f on"><div class="n"><span class="dot d-ok"></span><span class="mono">security-scan</span><span class="ftag t-upd">update</span></div><small>from acme/pipelines · v9</small></div>
+<span class="addl" style="margin:2px">+ Use a shared pipeline</span>
+</div><div class="main"><div class="bar"><h4 class="mono">security-scan</h4><span class="tag">version 9</span><span class="sp"></span><span class="btn">▶ Run</span></div>
+<div class="pad"><div class="infob"><b>2 updates</b> since version 9<div style="margin-top:4px">v12 Scan lockfiles too · sam · 1 hour ago<br>v11 Severity setting · TJ · yesterday</div><div class="row" style="margin-top:6px"><span class="btn bp">Update to version 12</span><span class="btn">Try it first</span><span class="lk">See what changed</span></div></div></div>
+</div></div></div></div>
+
+<h2>4 · Update box with Try it first</h2><p class="cap">Left: before trying. <b>Try it first</b> runs version 12 once on the branch or pull request you pick, as you, like Try draft: it posts no check and nothing here changes. Right: after the try, its result sits above the button. Updating doesn't require a try.</p>
+<div class="mk"><div class="win dlg"><div class="cmp">
+<div class="mbox"><div class="h">Update security-scan to version 12</div><div class="b">
+<div class="diff"><div class="c">  scan:</div><div class="r">-     - run: scan --deps</div><div class="a">+     - run: scan --deps --lockfiles</div></div>
+<div><div class="lbl">New setting</div><div class="in mono">fail_on = high</div></div>
+<div><div class="lbl">Try it on</div><div class="in mono">pull request #418 · Fix login redirect ▾</div></div>
+</div><div class="ft"><span class="btn">Cancel</span><span class="btn hl">▶ Try it first</span><span class="btn bp">Update</span></div></div>
+<div class="mbox"><div class="h">Update security-scan to version 12</div><div class="b">
+<div class="diff"><div class="c">  scan:</div><div class="r">-     - run: scan --deps</div><div class="a">+     - run: scan --deps --lockfiles</div></div>
+<div><div class="lbl">New setting</div><div class="in mono">fail_on = high</div></div>
+<div class="res hl"><span class="dot d-ok"></span><span>Tried on <b>#418</b>: passed in 2m 10s</span><span class="sp"></span><span class="lk">Open run</span></div>
+<div class="okb">The next pull request in acme/app runs version 12.</div>
+</div><div class="ft"><span class="btn">Cancel</span><span class="btn">▶ Try again</span><span class="btn bp">Update</span></div></div>
+</div></div></div>
+
+<h2>5 · Run by hand</h2><p class="cap">Left: your own pipeline runs production, with a link to Try draft. Right: a shared pipeline runs this repo's version; any other version is a debug run with its own <span class="mono">(debug)</span> status.</p>
+<div class="mk"><div class="win"><div class="cmp" style="gap:0">
+<div class="pad" style="border-right:1px solid var(--line)"><div class="lbl" style="margin:0">Your own pipeline: build</div>
+<div><div class="lbl">Code branch or tag</div><div class="in mono">main ▾</div></div>
+<div><div class="lbl">Runs</div><div class="in">Production · version 7</div></div>
+<div class="note">Want to run your changes first? <span class="lk">▶ Try your draft</span></div>
+<div class="row"><span class="btn bp">Run</span></div></div>
+<div class="pad"><div class="lbl" style="margin:0">Shared: security-scan</div>
+<div><div class="lbl">Code branch or tag</div><div class="in mono">main ▾</div></div>
+<div><div class="lbl">Version</div><div class="lst"><div class="on">v9 · Faster cache <span class="faint">this repo</span></div><div>v12 · Scan lockfiles too <span class="faint">debug</span></div><div>v11 · Severity setting <span class="faint">debug</span></div></div></div>
+<div class="row"><span class="btn bp">Run</span></div></div>
+</div></div></div>
+
+<h2>6 · Which version each kind of run uses</h2><p class="cap">Your own pipelines don't change: they always run production.</p>
+<div class="mk"><div class="win"><table class="k">
+<tr><th>Run</th><th>Shared pipeline</th><th>Your own pipeline</th></tr>
+<tr><td>Push, pull request, review, release, tag or branch made, issue, comment, package, Drive, webhook, pipeline run finished</td><td>This repo's version (Automatically: the latest)</td><td>Production</td></tr>
+<tr><td>Schedule</td><td>This repo's version, on the code's default branch</td><td>Production, on the code's default branch</td></tr>
+<tr><td>Run by hand · debug run</td><td>This repo's version; any other is a debug run</td><td>Production</td></tr>
+<tr><td>Try it first</td><td>The new version, once, as you, no check</td><td>—</td></tr>
+<tr><td>Try draft</td><td colspan="2">Your own draft, once, on the branch you pick</td></tr>
+<tr><td>Agents</td><td colspan="2">Same as Run by hand. An agent can't update a shared pipeline without its driver's OK.</td></tr>
+</table></div></div>
+</body></html>

@@ -261,13 +261,14 @@ type TriggerFields struct {
 	CIRepo      *string // a full name
 	CIRefType   *anorak_model.CIRefType
 	CIRef       *string
+	AskUpdates  *bool
 	Pipelines   *string
 	CancelOlder *bool
 	Params      map[string]any // replaces them all, empty to clear them
 }
 
 func (f TriggerFields) onlyEnabled() bool {
-	return f.Name == nil && f.CIRepo == nil && f.CIRefType == nil && f.CIRef == nil && f.Pipelines == nil && f.CancelOlder == nil && f.Params == nil
+	return f.Name == nil && f.CIRepo == nil && f.CIRefType == nil && f.CIRef == nil && f.AskUpdates == nil && f.Pipelines == nil && f.CancelOlder == nil && f.Params == nil
 }
 
 // ParseTriggerFields reads fields as update_pipeline gives them, in read_pipeline's shape. null is refused, so that
@@ -309,6 +310,8 @@ func ParseTriggerFields(raw map[string]json.Value) (TriggerFields, error) {
 					decode(field, sv, &f.CIRefType)
 				case "ref":
 					decode(field, sv, &f.CIRef)
+				case "ask_updates":
+					decode(field, sv, &f.AskUpdates)
 				case "pipelines":
 					decode(field, sv, &f.Pipelines)
 				default:
@@ -331,7 +334,7 @@ func ParseTriggerFields(raw map[string]json.Value) (TriggerFields, error) {
 }
 
 // triggerToolFields name the trigger form's fields as the pipeline tools do.
-var triggerToolFields = map[string]string{"ci_repo_id": "source.repo", "ci_ref_type": "source.ref_type", "ci_ref": "source.ref", "pipelines": "source.pipelines"}
+var triggerToolFields = map[string]string{"ci_repo_id": "source.repo", "ci_ref_type": "source.ref_type", "ci_ref": "source.ref", "ask_updates": "source.ask_updates", "pipelines": "source.pipelines"}
 
 // UpdateTriggerFields enables or disables as the On switch does when f sets only enabled, so the version stays.
 func UpdateTriggerFields(ctx context.Context, repo *repo_model.Repository, by TriggerChangeBy, id int64, f TriggerFields, version int64) (*anorak_model.Trigger, error) {
@@ -358,6 +361,7 @@ func UpdateTriggerFields(ctx context.Context, repo *repo_model.Repository, by Tr
 	setIf(&opts.Enabled, f.Enabled)
 	setIf(&opts.CIRefType, f.CIRefType)
 	setIf(&opts.CIRef, f.CIRef)
+	setIf(&opts.AskUpdates, f.AskUpdates)
 	setIf(&opts.Pipelines, f.Pipelines)
 	setIf(&opts.CancelOlder, f.CancelOlder)
 	if f.Params != nil {
@@ -458,6 +462,8 @@ func ParseNewTrigger(ctx context.Context, repo *repo_model.Repository, raw map[s
 					decode(field, sv, &opts.CIRefType)
 				case "ref":
 					decode(field, sv, &opts.CIRef)
+				case "ask_updates":
+					decode(field, sv, &opts.AskUpdates)
 				case "pipelines":
 					hasPipelines = true
 					decode(field, sv, &opts.Pipelines)

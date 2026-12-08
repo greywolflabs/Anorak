@@ -306,22 +306,34 @@ func writePullLines(ctx context.Context, task *anorak_model.AgentTask, driver *u
 	return issues_model.ErrIssueAlreadyChanged
 }
 
+// bodyBlock is a block of the server's in an issue's or pull request's body, between a start and an end marker on lines
+// of their own: the pull request lines, an epic's checklist.
+type bodyBlock struct{ start, end string }
+
+var pullMarkers = bodyBlock{pullBlockStart, pullBlockEnd}
+
 // pullBlock is the marked block holding lines, empty without any.
-func pullBlock(lines []string) string {
+func pullBlock(lines []string) string { return pullMarkers.block(lines) }
+
+// rewritePullBlock puts block into a pull request's body, see bodyBlock.rewrite.
+func rewritePullBlock(body, block string) (string, bool) { return pullMarkers.rewrite(body, block) }
+
+// block is the marked block holding lines, empty without any.
+func (m bodyBlock) block(lines []string) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return pullBlockStart + "\n" + strings.Join(lines, "\n") + "\n" + pullBlockEnd
+	return m.start + "\n" + strings.Join(lines, "\n") + "\n" + m.end
 }
 
-// rewritePullBlock puts block into body: between the body's markers when it has both, the start first, else after a
-// blank line at its end, the rest of the body as it was. It reports whether the body changed.
-func rewritePullBlock(body, block string) (string, bool) {
+// rewrite puts block into body: between the body's markers when it has both, the start first, else after a blank line
+// at its end, the rest of the body as it was. It reports whether the body changed.
+func (m bodyBlock) rewrite(body, block string) (string, bool) {
 	inner := ""
 	if block != "" {
-		inner = strings.TrimSuffix(strings.TrimPrefix(block, pullBlockStart+"\n"), pullBlockEnd)
+		inner = strings.TrimSuffix(strings.TrimPrefix(block, m.start+"\n"), m.end)
 	}
-	if start, end, ok := pullBlockSpan(body); ok {
+	if start, end, ok := m.span(body); ok {
 		if body[start:end] == inner {
 			return body, false
 		}
@@ -339,10 +351,32 @@ func rewritePullBlock(body, block string) (string, bool) {
 	return body + "\n\n" + block, true
 }
 
-// pullBlockSpan is where the text between the body's markers lies: after the start marker's line, up to the end
-// marker's. The markers stand on lines of their own; the end is the first with a start before it, and the start the
-// nearest one before it. ok is false without such a pair.
-func pullBlockSpan(body string) (start, end int, ok bool) {
+// remove takes the block, its markers and the blank line before it out of body, and reports whether the body changed.
+func (m bodyBlock) remove(body string) (string, bool) {
+	start, end, ok := m.span(body)
+	if !ok {
+		return body, false
+	}
+	from := strings.LastIndex(body[:start-1], "\n") + 1 // the start marker's line
+	to := min(end+len(m.end), len(body))
+	if to < len(body) && body[to] == '\r' {
+		to++
+	}
+	if to < len(body) && body[to] == '\n' {
+		to++
+	}
+	head := strings.TrimRight(body[:from], "\r\n")
+	tail := body[to:]
+	if head != "" && tail != "" {
+		head += "\n\n"
+	}
+	return head + tail, true
+}
+
+// span is where the text between the body's markers lies: after the start marker's line, up to the end marker's. The
+// markers stand on lines of their own; the end is the first with a start before it, and the start the nearest one
+// before it. ok is false without such a pair.
+func (m bodyBlock) span(body string) (start, end int, ok bool) {
 	start = -1
 	for i := 0; i < len(body); {
 		next := strings.IndexByte(body[i:], '\n')
@@ -351,11 +385,11 @@ func pullBlockSpan(body string) (start, end int, ok bool) {
 			lineEnd = i + next
 		}
 		switch strings.TrimSuffix(body[i:lineEnd], "\r") {
-		case pullBlockStart:
+		case m.start:
 			if next >= 0 {
 				start = lineEnd + 1
 			}
-		case pullBlockEnd:
+		case m.end:
 			if start >= 0 {
 				return start, i, true
 			}

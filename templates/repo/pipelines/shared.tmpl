@@ -43,7 +43,7 @@
 				{{with $use.SourceErr}}<div class="pb-warn pb-shared-note" role="alert">{{.}}</div>{{end}}
 				{{if .Webhook}}<div class="ui form pb-shared-note">{{template "repo/pipelines/webhook_url" .}}</div>{{end}}
 				<div class="pb-shared-pad">
-					<div id="pb-shared-card" data-card="{{.SharedCard}}" data-extra="{{$use.Extra}}" data-title="{{ctx.Locale.Tr (Iif $use.Extra "repo.pipelines_shared_card_extra" "repo.pipelines_shared_card")}}"></div>
+					<div id="pb-shared-card" class="pb-shared-stack" data-card="{{.SharedCard}}" data-extra="{{$use.Extra}}" data-title="{{ctx.Locale.Tr (Iif $use.Extra "repo.pipelines_shared_card_extra" "repo.pipelines_shared_card")}}"></div>
 				</div>
 				{{with .SharedFile}}
 					<div class="pb-shared-graph-bar pb-row">

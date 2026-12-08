@@ -26,11 +26,17 @@
 				</div>
 
 				<div class="required field{{if index .FormErrors "ci_ref"}} error{{end}}">
-					<label for="ci_ref">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref"}} ({{if .Trigger.CIRef}}{{ctx.Locale.Tr (printf "repo.settings.pipelines_ref_type_%s" .Trigger.CIRefType)}} {{.Trigger.CIRef}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_follows_default"}}{{end}})</label>
-					<select id="ci_ref" name="ci_ref" class="ui search dropdown tw-max-w-96">
-						{{range .CIRefs}}<option value="{{.}}"{{if eq . $.Opts.CIRef}} selected{{end}}>{{.}}</option>{{end}}
-					</select>
-					<div class="help">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref_helper"}}</div>
+					<label for="ci_ref">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref"}}</label>
+					{{if .CIRefOwn}}
+						<input type="hidden" name="ci_ref" value="{{.Opts.CIRef}}">
+						<div id="ci_ref" class="tw-max-w-96">{{range .CIRefs}}{{if eq .Value $.Opts.CIRef}}{{.Label}}{{end}}{{end}}</div>
+						<div class="help">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref_own_helper" .UsePageLink}}</div>
+					{{else}}
+						<select id="ci_ref" name="ci_ref" class="ui search dropdown tw-max-w-96">
+							{{range .CIRefs}}<option value="{{.Value}}"{{if eq .Value $.Opts.CIRef}} selected{{end}}>{{.Label}}</option>{{end}}
+						</select>
+						<div class="help">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref_helper"}}</div>
+					{{end}}
 					{{with index .FormErrors "ci_ref"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
 				</div>
 

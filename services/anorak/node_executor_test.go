@@ -68,6 +68,10 @@ func TestReadPromptNode(t *testing.T) {
 	assert.Contains(t, nodePrompt(n), "body (text), reason (text). That call is your answer: the pipeline reads nothing else. reason is a sentence")
 	_, err = readNode(pipeline.KindPrompt, with(map[string]string{"explain": "true", "outputs": "reason: boolean"}))
 	assert.ErrorContains(t, err, "explain returns reason as text")
+	n, err = readNode(pipeline.KindAgent, with(map[string]string{"outputs": ""}))
+	require.NoError(t, err)
+	assert.Equal(t, []agent.NodeOutput{{Name: "summary", Type: agent.OutputText}}, n.turn.Outputs, "no outputs returns summary")
+	assert.Contains(t, nodePrompt(n), "summary (text). That call is your answer: the pipeline reads nothing else. summary is a few sentences")
 
 	spec := pipeline.Kinds()[pipeline.KindPrompt]
 	i := slices.IndexFunc(spec.Inputs, func(in pipeline.InputSpec) bool { return in.Name == "timeout" })

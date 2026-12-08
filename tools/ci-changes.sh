@@ -1,5 +1,5 @@
 #!/bin/bash
-# Decides which parts of ci.yml a run needs: code, unless a pull request changes only docs/ or a push merges exactly the
+# Decides which parts of ci.yml a run needs: code, unless a pull request changes only docs/ or website/ or a push merges exactly the
 # tree a green pull request run already tested and deployed, and docs, when the docs site changed since the branch's last
 # green run of the same event. Measuring from the last green run, not the previous push, keeps the changes of a run a
 # newer push cancelled; the diff is of trees, so a rebase or force push compares content.
@@ -38,7 +38,7 @@ if [[ $EVENT == push ]] && pr_tested; then
 elif [[ $EVENT == pull_request ]]; then
   git fetch -q --depth=2 origin "$MERGE"
   pr=$(git diff --name-only "$MERGE^1" "$MERGE") # the merge commit's first parent is the base, so this is the whole PR
-  grep -qvE '^docs/' <<<"$pr" || code=false
+  grep -qvE '^(docs|website)/' <<<"$pr" || code=false
 fi
 
 read -r base since < <(gh run list -R "$GITHUB_REPOSITORY" -w ci.yml -b "$BRANCH" -e "$EVENT" -s success -L 1 \

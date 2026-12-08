@@ -514,6 +514,9 @@ func anorakPrompt(turn *runner.Turn, planRule, reviewRule string) string {
 	if slices.ContainsFunc(turn.Tools, func(t runner.Tool) bool { return t.Name == "create_issue" }) {
 		b.WriteString("To create an issue, when the person asks for one or for a follow-up worth tracking that this task won't do, call create_issue rather than tea, so it is linked to this task and marked as made by agent; a follow-up passes closes false. ")
 	}
+	if slices.ContainsFunc(turn.Tools, func(t runner.Tool) bool { return t.Name == "set_steps" }) {
+		b.WriteString("When your plan has more than one step or pull request, call set_steps with its steps before you finish the plan or the turn, so the job becomes an epic with an issue per step and this task does step 1; a job of one step needs none. ")
+	}
 	if l.Mode == agent.PhasePlan {
 		b.WriteString("This is a planning turn: read and research, and change no files. Answer questions in your reply. When the person asks for a plan, or you have one to propose, propose it as follows rather than only write it in your reply, since the person builds from the proposal.")
 		if planRule != "" {

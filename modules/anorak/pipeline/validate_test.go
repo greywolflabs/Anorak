@@ -215,7 +215,7 @@ func TestValidateRules(t *testing.T) {
 			src: "  a:\n    runs-on: anorak\n    steps:\n      - uses: anorak/prompt@v1\n        with: {engine: claude, prompt: hi, outputs: 'reason: number', explain: true}\n",
 		},
 		{
-			name: "explain's reason over the outputs limit", field: "jobs.a.steps[0].with.outputs", msg: "at most 20 outputs, counting the reason explain adds",
+			name: "explain's reason over the outputs limit", field: "jobs.a.steps[0].with.outputs", msg: "Returns: at most 20 values, counting the reason explain adds",
 			src: "  a:\n    runs-on: anorak\n    steps:\n      - uses: anorak/agent@v1\n        with: {engine: claude, prompt: hi, explain: true, outputs: \"" + manyOutputs + "\"}\n",
 		},
 		{

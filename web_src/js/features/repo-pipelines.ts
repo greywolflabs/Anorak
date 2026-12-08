@@ -30,7 +30,7 @@ export function initRepoPipelineTriggerForm() {
   // the server renders the params of the selected files and the refs of the selected CI repo, and saves nothing on a refresh
   addDelegatedEventListener(form, 'change', '.pipeline-source-refresh', (el: HTMLElement) => {
     if (el.id === 'ci_repo' || el.id === 'ci_ref_type') {
-      form.querySelector<HTMLInputElement | HTMLSelectElement>('#ci_ref')!.disabled = true; // its ref is not one of the new repo's or type's, so the server picks the default branch
+      for (const ref of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[name="ci_ref"]')) ref.disabled = true; // its ref is not one of the new repo's or type's, so the server picks the default
     }
     const refresh = document.createElement('input');
     refresh.type = 'hidden';

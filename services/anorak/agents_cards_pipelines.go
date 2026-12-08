@@ -121,7 +121,7 @@ func cardPipelineChanges(p *agent.Pipeline, fields map[string]json.Value) ([]str
 		params = map[string]any{}
 	}
 	old := map[string]any{"name": p.Name, "enabled": p.Enabled, "cancel_older": p.CancelOlder, "params": params}
-	sources := map[string]any{"repo": p.Source.Repo, "ref_type": p.Source.RefType, "ref": p.Source.Ref, "pipelines": p.Source.Pipelines}
+	sources := map[string]any{"repo": p.Source.Repo, "ref_type": p.Source.RefType, "ref": p.Source.Ref, "ask_updates": p.Source.AskUpdates, "pipelines": p.Source.Pipelines}
 	var changes []string
 	change := func(field string, before any, raw json.Value) error {
 		var after any
@@ -150,7 +150,7 @@ func cardPipelineChanges(p *agent.Pipeline, fields map[string]json.Value) ([]str
 			for _, sk := range slices.Sorted(maps.Keys(source)) {
 				before, ok := sources[sk]
 				if !ok {
-					return nil, cardInvalid("source.%s is not part of a source: give repo, ref_type, ref or pipelines", sk)
+					return nil, cardInvalid("source.%s is not part of a source: give repo, ref_type, ref, ask_updates or pipelines", sk)
 				}
 				if err := change("source."+sk, before, source[sk]); err != nil {
 					return nil, err
@@ -308,7 +308,11 @@ func runPipelineCard(ctx context.Context, c *cardCall, input json.Value, _ *agen
 	if err != nil {
 		return "", agent.LeaseRequest{}, err
 	}
-	summary := fmt.Sprintf("Run pipeline #%d %s on %s @ %s (CI %s %s @ %s): pipelines %s", p.ID, p.Name, cardRef(p.Ref), cardSHA(p.SHA), p.CIRepo, p.CIRef, cardSHA(p.CISHA), p.Pipelines)
+	ciRef := p.CIRef
+	if ciRef == p.CISHA { // a version names its commit
+		ciRef = "version"
+	}
+	summary := fmt.Sprintf("Run pipeline #%d %s on %s @ %s (CI %s %s @ %s): pipelines %s", p.ID, p.Name, cardRef(p.Ref), cardSHA(p.SHA), p.CIRepo, ciRef, cardSHA(p.CISHA), p.Pipelines)
 	params := maps.Clone(p.Params)
 	if params == nil {
 		params = map[string]any{}
@@ -339,7 +343,12 @@ func createPipelineCard(ctx context.Context, c *cardCall, input json.Value, _ *a
 	var ref string
 	switch {
 	case check.RefType == "branch" && check.Ref == "":
-		ref = "default branch (now " + check.DefaultBranch + ")"
+		ref = "production (" + check.DefaultBranch + ")"
+	case check.RefType == "version":
+		ref = "version " + cardSHA(check.Ref)
+		if check.AskUpdates {
+			ref += ", asking about newer ones"
+		}
 	case check.RefType == "newest_tag":
 		ref = "newest tag"
 		if check.Ref != "" {

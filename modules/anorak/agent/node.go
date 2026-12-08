@@ -194,7 +194,7 @@ func (n *NodeTurn) Check() error {
 		return fmt.Errorf("a node turn takes 1 to %d turns", MaxNodeTurns)
 	}
 	if len(n.Outputs) == 0 || len(n.Outputs) > MaxNodeOutputs {
-		return fmt.Errorf("a node declares 1 to %d outputs", MaxNodeOutputs)
+		return fmt.Errorf("a node turn returns 1 to %d outputs", MaxNodeOutputs)
 	}
 	seen := map[string]bool{}
 	for _, o := range n.Outputs {

@@ -17,6 +17,7 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/anorak/pipeline"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	shared_anorak "gitea.dev/routers/web/shared/anorak"
@@ -67,10 +68,20 @@ type sharedUse struct {
 	SourceErr string // why its version doesn't resolve
 }
 
-// sharedRefType is a choice of the card's Version.
-type sharedRefType struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
+// sharedUpdate is what a pinned use's pipeline repo promoted since its version.
+type sharedUpdate struct {
+	From  sharedVersion   `json:"from"`
+	To    sharedVersion   `json:"to"`
+	Newer []sharedVersion `json:"newer"`
+}
+
+// sharedVersion is a version of the use's pipeline repo as the card names it.
+type sharedVersion struct {
+	Commit   string `json:"commit"`
+	Number   int    `json:"number"`
+	Note     string `json:"note"`
+	By       string `json:"by,omitempty"`
+	WhenUnix int64  `json:"when_unix"`
 }
 
 // sharedParam is a setting the use's pipeline takes, with the use's value.
@@ -96,10 +107,14 @@ type sharedUseCard struct {
 	CancelOlder    bool              `json:"cancel_older"`
 	RefType        string            `json:"ref_type"`
 	Ref            string            `json:"ref"`
-	RefTypes       []sharedRefType   `json:"ref_types"`
-	DefaultBranch  string            `json:"default_branch"`
-	Branches       []string          `json:"branches"`
-	Tags           []string          `json:"tags"`
+	AskUpdates     bool              `json:"ask_updates"`
+	CIName         string            `json:"ci_name"`
+	Production     *sharedVersion    `json:"production,omitempty"` // production's newest version, to readers of the pipeline repo
+	Pinned         *sharedVersion    `json:"pinned,omitempty"`     // the version a pinned use runs, to them
+	HistoryLink    string            `json:"history_link,omitempty"`
+	Update         *sharedUpdate     `json:"update,omitempty"` // newer versions a pinned use doesn't run, to readers of the pipeline repo
+	UpdateLink     string            `json:"update_link"`
+	OpenUpdate     bool              `json:"open_update,omitempty"` // ?update=1, as Home's line links it
 	Params         []sharedParam     `json:"params"`
 	ParamsKnown    bool              `json:"params_known"`  // the version resolved, so Params are the file's
 	ParamsHidden   bool              `json:"params_hidden"` // only admins see a use's settings, as the Triggers page showed them
@@ -110,8 +125,11 @@ type sharedUseCard struct {
 
 // sharedTexts are the card's strings, each repo.pipelines_shared_<key>; the event cards' come from the Starts on page's.
 var sharedTexts = []string{
-	"version", "settings", "no_settings", "settings_unknown", "save", "saved", "save_note", "changed", "events_locked",
-	"ref_default", "ref_branch", "ref_tag", "ref_newest_tag", "ref_pattern", "ref_pick", "name", "settings_hidden",
+	"settings", "no_settings", "settings_unknown", "save", "saved", "save_note", "changed", "events_locked", "name", "settings_hidden",
+	"updates", "updates_auto", "updates_ask", "updates_stay", "updates_auto_hint", "updates_ask_hint", "updates_stay_hint",
+	"updates_tag", "updates_pattern", "updates_now", "updates_on", "updates_promoted", "updates_promoted_by", "updates_gone", "version_history",
+	"update_one", "update_many", "update_since", "update_to", "update_see", "update_heading", "update_new_file", "update_deleted",
+	"update_renamed_from", "update_no_newline", "update_too_large", "update_more", "update_new_setting", "update_live", "update_go", "cancel",
 }
 
 // PipelineSharedUse is a use's page in the code repo (scene 7 of the draft-promote mockup): the pipeline's graph,
@@ -223,11 +241,12 @@ func sharedUseOf(ctx *context.Context, t *anorak_model.Trigger) (*sharedUse, acc
 	default:
 		q := url.Values{}
 		switch t.CIRefType {
-		case anorak_model.CIRefBranch, anorak_model.CIRefTag:
-			if t.CIRef != "" {
-				q.Set("ref_type", string(t.CIRefType))
-				q.Set("ref", t.CIRef)
-			}
+		case anorak_model.CIRefTag:
+			q.Set("ref_type", string(t.CIRefType))
+			q.Set("ref", t.CIRef)
+		case anorak_model.CIRefVersion:
+			q.Set("ref_type", "commit")
+			q.Set("ref", t.CIRef)
 		}
 		if use.File != "" {
 			q.Set("file", use.File)
@@ -287,27 +306,40 @@ func sharedCardOf(ctx *context.Context, t *anorak_model.Trigger, use *sharedUse,
 		View:           pipeline.PipelineOn.Read(content),
 		Events:         startsOnEvents(ctx, pipeline.PipelineOn),
 		Name:           t.Name, CancelOlder: t.CancelOlder,
-		RefType: string(t.CIRefType), Ref: t.CIRef, ParamsKnown: paramsKnown,
+		RefType: string(t.CIRefType), Ref: t.CIRef, AskUpdates: t.AskUpdates, ParamsKnown: paramsKnown,
 		On: t.Enabled, SwitchLink: ctx.Repo.RepoLink + "/triggers/" + strconv.FormatInt(t.ID, 10) + "/",
-		Branches: []string{}, Tags: []string{}, Params: sharedParams(params, t.Params),
+		Params: sharedParams(params, t.Params), UpdateLink: link + "/update", OpenUpdate: ctx.FormBool("update"),
 		Texts: map[string]string{},
 	}
 	if !use.CanEdit { // the values are the admins' to see; the names come from a file only its readers see
 		card.ParamsHidden, card.Params = true, []sharedParam{}
 	}
-	for _, rt := range []anorak_model.CIRefType{anorak_model.CIRefBranch, anorak_model.CIRefTag, anorak_model.CIRefNewestTag} {
-		card.RefTypes = append(card.RefTypes, sharedRefType{Value: string(rt), Label: ctx.Locale.TrString("repo.pipelines_shared_ref_" + string(rt))})
-	}
-	if use.CI != nil {
-		card.DefaultBranch = use.CI.DefaultBranch
-		if use.CanEdit {
-			if card.Branches, err = branchNames(ctx, use.CI.ID); err != nil {
-				ctx.ServerError("FindBranchNames", err)
+	if use.CI != nil && use.ReadCI { // its versions' notes and people are the pipeline repo's
+		card.CIName = use.CI.FullName()
+		card.HistoryLink = use.CI.Link() + "/pipelines/history"
+		if use.File != "" {
+			card.HistoryLink += "?file=" + url.QueryEscape(use.File)
+		}
+		production, err := anorak_service.ProductionVersion(ctx, use.CI)
+		if err != nil {
+			ctx.ServerError("ProductionVersion", err)
+			return nil, false
+		}
+		card.Production = sharedVersionOf(production)
+		if t.CIRefType == anorak_model.CIRefVersion {
+			pinned, err := anorak_service.VersionAt(ctx, use.CI, t.CIRef)
+			if err != nil && !errors.Is(err, util.ErrNotExist) {
+				ctx.ServerError("VersionAt", err)
 				return nil, false
 			}
-			if card.Tags, err = repo_model.GetTagNamesByRepoID(ctx, use.CI.ID); err != nil {
-				ctx.ServerError("GetTagNamesByRepoID", err)
+			card.Pinned = sharedVersionOf(pinned)
+			u, err := anorak_service.PendingUseUpdate(ctx, use.CI, t)
+			if err != nil {
+				ctx.ServerError("PendingUseUpdate", err)
 				return nil, false
+			}
+			if u.Pending() {
+				card.Update = sharedUpdateOf(u)
 			}
 		}
 	}
@@ -318,6 +350,21 @@ func sharedCardOf(ctx *context.Context, t *anorak_model.Trigger, use *sharedUse,
 		card.Texts[k] = ctx.Locale.TrString("repo.pipelines_shared_" + k)
 	}
 	return card, true
+}
+
+func sharedUpdateOf(u anorak_service.UseUpdate) *sharedUpdate {
+	out := &sharedUpdate{From: *sharedVersionOf(u.From), To: *sharedVersionOf(u.To), Newer: make([]sharedVersion, 0, len(u.Newer))}
+	for _, v := range u.Newer {
+		out.Newer = append(out.Newer, *sharedVersionOf(v))
+	}
+	return out
+}
+
+func sharedVersionOf(v *anorak_service.Version) *sharedVersion {
+	if v == nil {
+		return nil
+	}
+	return &sharedVersion{Commit: v.Commit, Number: v.Number, Note: v.Note, By: v.ByName, WhenUnix: v.When.Unix()}
 }
 
 // sharedParams are the settings a use's pipeline takes, with the use's values, else the defaults.
@@ -336,7 +383,8 @@ type sharedSaveRequest struct {
 	Name        string            `json:"name"`
 	CancelOlder bool              `json:"cancel_older"`
 	RefType     string            `json:"ref_type"`
-	Ref         string            `json:"ref"`
+	Ref         string            `json:"ref"` // for a version, "" pins production's newest
+	AskUpdates  bool              `json:"ask_updates"`
 	Params      map[string]string `json:"params"`
 	Check       bool              `json:"check"`
 }
@@ -354,7 +402,15 @@ func PipelineSharedUsePost(ctx *context.Context) {
 	}
 	opts := anorak_service.TriggerOptionsOf(t)
 	opts.Version, opts.Name, opts.CancelOlder = req.Version, req.Name, req.CancelOlder
-	opts.CIRefType, opts.CIRef = anorak_model.CIRefType(req.RefType), req.Ref
+	opts.CIRefType, opts.CIRef, opts.AskUpdates = anorak_model.CIRefType(req.RefType), req.Ref, req.AskUpdates
+	if opts.CIRefType == anorak_model.CIRefVersion && opts.CIRef == "" {
+		if ci, err := repo_model.GetRepositoryByID(ctx, t.CIRepoID); err == nil {
+			opts.CIRef, _ = anorak_service.ResolveCIRef(ctx, ci, anorak_model.CIRefBranch, "") // a repo gone or empty refuses below
+		} else if !repo_model.IsErrRepoNotExist(err) {
+			ctx.ServerError("GetRepositoryByID", err)
+			return
+		}
+	}
 	opts.Params = map[string]any{}
 	for k, v := range req.Params {
 		if v != "" { // an empty field is left out, so a default or "is required" applies
@@ -374,7 +430,40 @@ func PipelineSharedUsePost(ctx *context.Context) {
 	if !sharedSaveAnswer(ctx, t, err) {
 		return
 	}
-	ctx.JSON(http.StatusOK, map[string]any{"version": saved.Version, "name": saved.Name})
+	answer := map[string]any{"version": saved.Version, "name": saved.Name, "ref": saved.CIRef}
+	if saved.CIRefType == anorak_model.CIRefVersion {
+		if pinned, ok := readablePinned(ctx, saved); !ok {
+			return
+		} else if pinned != nil {
+			answer["pinned"] = pinned
+		}
+	}
+	ctx.JSON(http.StatusOK, answer)
+}
+
+// readablePinned is the version a pinned use runs, nil to whom can't read its pipeline repo's code.
+func readablePinned(ctx *context.Context, t *anorak_model.Trigger) (*sharedVersion, bool) {
+	ci, err := repo_model.GetRepositoryByID(ctx, t.CIRepoID)
+	if repo_model.IsErrRepoNotExist(err) {
+		return nil, true
+	} else if err != nil {
+		ctx.ServerError("GetRepositoryByID", err)
+		return nil, false
+	}
+	perm, err := access_model.GetDoerRepoPermission(ctx, ci, ctx.Doer)
+	if err != nil {
+		ctx.ServerError("GetDoerRepoPermission", err)
+		return nil, false
+	}
+	if !perm.CanRead(unit.TypeCode) {
+		return nil, true
+	}
+	v, err := anorak_service.VersionAt(ctx, ci, t.CIRef)
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
+		ctx.ServerError("VersionAt", err)
+		return nil, false
+	}
+	return sharedVersionOf(v), true
 }
 
 // sharedOnRequest is an edit of the card's events, made on its on: as the Starts on form makes it.
@@ -424,7 +513,7 @@ func sharedSaveAnswer(ctx *context.Context, t *anorak_model.Trigger, err error) 
 		}
 		ctx.JSON(http.StatusConflict, map[string]any{
 			"errorMessage": ctx.Locale.TrString("repo.pipelines_shared_changed"), "version": current.Version, "on": pipeline.PipelineOn.Read(content),
-			"name": current.Name, "cancel_older": current.CancelOlder, "ref_type": current.CIRefType, "ref": current.CIRef, "params": current.Params,
+			"name": current.Name, "cancel_older": current.CancelOlder, "ref_type": current.CIRefType, "ref": current.CIRef, "ask_updates": current.AskUpdates, "params": current.Params,
 		})
 		return false
 	}
@@ -477,6 +566,8 @@ type sharedRow struct {
 	Events string
 	Dot    string
 	Link   string
+	Pinned int  // the version it stays on, 0 for none or one no longer in the history
+	Update bool // newer versions change its pipeline
 }
 
 // setSharedRows fills the list's Shared section of a code repo: the pipelines it uses from pipeline repos, and the
@@ -504,6 +595,7 @@ func setSharedRows(ctx *context.Context) bool {
 		return false
 	}
 	rows := []sharedRow{}
+	pinned := map[*repo_model.Repository][]*anorak_model.Trigger{} // by pipeline repo, whose versions are read once
 	for _, t := range triggers {
 		if t.IsFileOwned() {
 			continue
@@ -513,6 +605,12 @@ func setSharedRows(ctx *context.Context) bool {
 			row.Extra = fileStemOf(t.PipelineFile())
 		} else if i := slices.IndexFunc(visible, func(r *repo_model.Repository) bool { return r.ID == t.CIRepoID }); i >= 0 {
 			row.From = visible[i].FullName()
+			if t.CIRefType == anorak_model.CIRefVersion {
+				if v, err := anorak_service.VersionAt(ctx, visible[i], t.CIRef); err == nil {
+					row.Pinned = v.Number
+				}
+				pinned[visible[i]] = append(pinned[visible[i]], t)
+			}
 		}
 		if r := latest[t.ID]; r != nil {
 			switch r.Status {
@@ -526,7 +624,75 @@ func setSharedRows(ctx *context.Context) bool {
 		}
 		rows = append(rows, row)
 	}
+	for ci, uses := range pinned {
+		updates, err := anorak_service.PendingUseUpdates(ctx, ci, uses)
+		if err != nil { // the rows show without their tags rather than not at all
+			log.Error("PendingUseUpdates(%s): %v", ci.FullName(), err)
+			continue
+		}
+		for i := range rows {
+			rows[i].Update = rows[i].Update || updates[rows[i].ID].Pending()
+		}
+	}
 	ctx.Data["SharedRows"] = rows
 	ctx.Data["CanUseShared"] = ctx.IsSigned && anorak_service.CanEditTriggers(ctx.Repo.Permission, code)
 	return true
+}
+
+// PipelineSharedUseUpdate answers the update dialog of a pinned use: what production changes in its pipeline since
+// its version, and the settings production takes with the use's values, those its version didn't take marked new.
+func PipelineSharedUseUpdate(ctx *context.Context) {
+	t := getPipelineUse(ctx)
+	if t == nil {
+		return
+	}
+	use, _, ok := sharedUseOf(ctx, t)
+	if !ok {
+		return
+	}
+	if use.CI == nil || !use.ReadCI || t.CIRefType != anorak_model.CIRefVersion {
+		ctx.JSONErrorNotFound()
+		return
+	}
+	u, err := anorak_service.PendingUseUpdate(ctx, use.CI, t)
+	if err != nil {
+		ctx.ServerError("PendingUseUpdate", err)
+		return
+	} else if !u.Pending() {
+		ctx.JSONErrorNotFound()
+		return
+	}
+	files, more, err := anorak_service.UseUpdateFiles(ctx, use.CI, t, u.From.Commit, u.To.Commit)
+	if err != nil {
+		ctx.ServerError("UseUpdateFiles", err)
+		return
+	}
+	at := func(commit string) []pipeline.Param {
+		opts := anorak_service.TriggerOptionsOf(t)
+		opts.CIRef = commit
+		source, _, err := anorak_service.ResolveTriggerSource(ctx, ctx.Repo.Repository, opts)
+		if err != nil {
+			ctx.ServerError("ResolveTriggerSource", err)
+			return nil
+		}
+		return source.Params
+	}
+	before := at(u.From.Commit)
+	if ctx.Written() {
+		return
+	}
+	after := at(u.To.Commit)
+	if ctx.Written() {
+		return
+	}
+	added := []string{}
+	for _, p := range after {
+		if !slices.ContainsFunc(before, func(b pipeline.Param) bool { return b.Name == p.Name }) {
+			added = append(added, p.Name)
+		}
+	}
+	ctx.JSON(http.StatusOK, map[string]any{
+		"update": sharedUpdateOf(u), "files": files, "more": more,
+		"params": sharedParams(after, t.Params), "params_known": after != nil, "new_params": added,
+	})
 }

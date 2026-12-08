@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -15,6 +16,8 @@ import (
 	shared_anorak "gitea.dev/routers/web/shared/anorak"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
+
+	"github.com/google/uuid"
 )
 
 // The issue page's Agent tasks section.
@@ -169,6 +172,74 @@ func prepareIssueViewSidebarAgentTasks(ctx *context.Context, issue *issues_model
 		return
 	}
 	ctx.Data["IssueAgentTasks"] = string(data)
+}
+
+// prepareIssueViewSidebarEpic shows an epic's Epic section, or the step a step issue is.
+func prepareIssueViewSidebarEpic(ctx *context.Context, issue *issues_model.Issue) {
+	if !issueTasksShown(ctx, issue) {
+		return
+	}
+	epic, err := anorak_service.IssueEpic(ctx, ctx.Doer, issue)
+	if err != nil {
+		ctx.ServerError("IssueEpic", err)
+		return
+	}
+	if epic != nil {
+		ctx.Data["IssueEpic"] = epic
+		single, err := anorak_service.MayMakeEpicSingle(ctx, ctx.Doer, ctx.Repo.Permission, epic.Epic)
+		if err != nil {
+			ctx.ServerError("MayMakeEpicSingle", err)
+			return
+		}
+		board, err := anorak_service.MayMoveEpicBoard(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, epic.Epic)
+		if err != nil {
+			ctx.ServerError("MayMoveEpicBoard", err)
+			return
+		}
+		ctx.Data["EpicMayMakeSingle"], ctx.Data["EpicMayMoveBoard"], ctx.Data["EpicKey"] = single, board, uuid.NewString()
+		ctx.Data["EpicLink"] = ctx.Repo.RepoLink + "/issues/" + strconv.FormatInt(issue.Index, 10) + "/epic"
+		return
+	}
+	number, of, err := anorak_service.IssueEpicStep(ctx, issue)
+	if err != nil {
+		ctx.ServerError("IssueEpicStep", err)
+		return
+	}
+	if of != nil {
+		ctx.Data["IssueEpicStep"] = map[string]any{"Number": number, "Epic": of}
+	}
+}
+
+// epicAction runs an Epic section button and goes back to the issue, saying why when it was refused.
+func epicAction(ctx *context.Context, act func(*issues_model.Issue) error) {
+	issue, ok := issueTasksIssue(ctx)
+	if !ok {
+		return
+	}
+	issue.Repo = ctx.Repo.Repository // for the way back to it
+	if err := act(issue); err != nil {
+		var refused *anorak_service.AgentError
+		if !errors.As(err, &refused) || refused.Status >= http.StatusInternalServerError {
+			ctx.ServerError("epic", err)
+			return
+		}
+		ctx.Flash.Error(refused.Msg)
+	}
+	ctx.Redirect(issue.Link())
+}
+
+// IssueEpicSingle is the Epic section's Make it single.
+func IssueEpicSingle(ctx *context.Context) {
+	epicAction(ctx, func(issue *issues_model.Issue) error {
+		return anorak_service.MakeEpicSingle(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, issue, ctx.FormString("idempotency_key"))
+	})
+}
+
+// IssueEpicBoard is the Epic section's Move the board to the owner.
+func IssueEpicBoard(ctx *context.Context) {
+	epicAction(ctx, func(issue *issues_model.Issue) error {
+		return anorak_service.MoveEpicBoard(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, issue)
+	})
 }
 
 func issueTasksTexts(ctx *context.Context) map[string]string {

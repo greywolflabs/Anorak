@@ -100,6 +100,18 @@ test("an agent's plan drops its own repeated message, only in its exchange", () 
   expect(m.items().map((i) => i.type)).toEqual(['user', 'agent', 'user', 'plan', 'plan', 'user', 'agent', 'plan']);
 });
 
+test('a plan lists its steps, also when set_steps came after the revision', () => {
+  const m = new ChatModel();
+  m.addEvents([
+    ev('plan.revised', {revision_id: 'r1', number: 1, text: 'one', steps: [{title: 'A'}, {title: 'B'}]}),
+    ev('plan.revised', {revision_id: 'r2', number: 2, text: 'two'}),
+    ev('turn.completed', {plan_revision: 'r2', steps: [{title: 'C', text: 'c'}, {title: 'D'}]}),
+  ]);
+  const [first, second] = m.items();
+  expect(first).toMatchObject({type: 'plan', steps: [{title: 'A'}, {title: 'B'}]});
+  expect(second).toMatchObject({type: 'plan', steps: [{title: 'C', text: 'c'}, {title: 'D'}]});
+});
+
 test('the composer keeps the mode the latest turn asked for', () => {
   const driver = {actor: {type: 'user', user_id: 2}};
   expect(askedMode([])).toBe('plan');

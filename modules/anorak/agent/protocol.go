@@ -675,6 +675,9 @@ type Lease struct {
 	// CreateIssue says the server takes create_issue (POST /leases/<attempt>/issues): a build turn whose driver could post
 	// an issue in the task's repo or a pipeline repo it links.
 	CreateIssue bool `json:"create_issue,omitzero"`
+	// SetSteps says the server takes set_steps' steps on the turn's plan.revised and turn.completed: a planning or build
+	// turn, not a fix, of a task that may still become an epic.
+	SetSteps bool `json:"set_steps,omitzero"`
 	// ArtifactsTools says the server takes the turn's artifacts (POST /leases/<attempt>/artifacts), so the runner offers
 	// publish_artifact.
 	ArtifactsTools bool `json:"artifacts_tools,omitzero"`

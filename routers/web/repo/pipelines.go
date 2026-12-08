@@ -294,6 +294,7 @@ func parsePipelineTriggerForm(form url.Values) (anorak_service.TriggerOptions, p
 	opts.CIRepoID, _ = strconv.ParseInt(form.Get("ci_repo"), 10, 64)
 	opts.CIRefType = anorak_model.CIRefType(form.Get("ci_ref_type"))
 	opts.CIRef = strings.TrimSpace(form.Get("ci_ref"))
+	opts.AskUpdates = form.Get("ask_updates") == "true"
 	opts.Pipelines = strings.TrimSpace(form.Get("pipelines"))
 	opts.Enabled = form.Get("enabled") == "on"
 	opts.CancelOlder = form.Get("cancel_older") == "on"
@@ -493,17 +494,19 @@ func renderPipelineTriggerForm(ctx *context.Context, trigger *anorak_model.Trigg
 	if i := slices.IndexFunc(ciRepos, func(r *repo_model.Repository) bool { return r.ID == opts.CIRepoID }); i >= 0 {
 		var ciRefs []string
 		switch opts.CIRefType {
-		case anorak_model.CIRefBranch:
-			ciRefs, err = branchNames(ctx, opts.CIRepoID)
 		case anorak_model.CIRefTag, anorak_model.CIRefNewestTag:
-			ciRefs, err = repo_model.GetTagNamesByRepoID(ctx, opts.CIRepoID)
-		}
-		if err != nil {
-			ctx.ServerError("ListCIRefs", err)
-			return
+			if ciRefs, err = anorak_service.TagsNewestFirst(ctx, opts.CIRepoID); err != nil {
+				ctx.ServerError("TagsNewestFirst", err)
+				return
+			}
+		case anorak_model.CIRefVersion:
+			ctx.Data["CIVersion"] = opts.CIRef[:min(len(opts.CIRef), 10)]
+			if v, err := anorak_service.VersionAt(ctx, ciRepos[i], opts.CIRef); err == nil {
+				ctx.Data["CIVersion"] = ctx.Locale.TrString("repo.settings.pipelines_ref_version", v.Number, v.Note)
+			}
 		}
 		ctx.Data["CIDefaultBranch"] = ciRepos[i].DefaultBranch
-		if opts.CIRefType != anorak_model.CIRefNewestTag && opts.CIRef != "" && !slices.Contains(ciRefs, opts.CIRef) {
+		if opts.CIRefType == anorak_model.CIRefTag && opts.CIRef != "" && !slices.Contains(ciRefs, opts.CIRef) {
 			ciRefs = slices.Insert(ciRefs, 0, opts.CIRef) // a saved ref that is gone stays shown, with its error
 		}
 		ctx.Data["CIRepoPicked"] = true
@@ -535,6 +538,7 @@ func renderPipelineTriggerForm(ctx *context.Context, trigger *anorak_model.Trigg
 	ctx.Data["Opts"] = opts
 	ctx.Data["CIRefIsPattern"] = opts.CIRefType == anorak_model.CIRefNewestTag
 	ctx.Data["CIRefIsBranch"] = opts.CIRefType == anorak_model.CIRefBranch
+	ctx.Data["CIRefIsVersion"] = opts.CIRefType == anorak_model.CIRefVersion
 	ctx.Data["CIRepos"] = ciRepos
 	links, err := anorak_model.ListCILinks(ctx, ctx.Repo.Repository.ID)
 	if err != nil {
@@ -546,7 +550,11 @@ func renderPipelineTriggerForm(ctx *context.Context, trigger *anorak_model.Trigg
 		linked = append(linked, l.ID)
 	}
 	ctx.Data["CILinkedIDs"] = linked
-	ctx.Data["CIRefTypes"] = []anorak_model.CIRefType{anorak_model.CIRefBranch, anorak_model.CIRefTag, anorak_model.CIRefNewestTag}
+	refTypes := []anorak_model.CIRefType{anorak_model.CIRefBranch, anorak_model.CIRefTag, anorak_model.CIRefNewestTag}
+	if opts.CIRefType == anorak_model.CIRefVersion { // picked on the pipeline's page, kept here
+		refTypes = append(refTypes, anorak_model.CIRefVersion)
+	}
+	ctx.Data["CIRefTypes"] = refTypes
 	ctx.Data["Branches"], ctx.Data["Labels"], ctx.Data["PackageTypes"] = branches, labels, anorak_service.PackageTypes()
 	var triggerID int64
 	if trigger != nil {

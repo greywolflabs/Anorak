@@ -6,7 +6,10 @@ package repo
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
+	issues_model "gitea.dev/models/issues"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
@@ -241,4 +244,192 @@ func ListIssueAgentTasks(ctx *context.APIContext) {
 		})
 	}
 	ctx.JSON(http.StatusOK, &api.AgentLinkedTaskPage{Tasks: out, Next: next})
+}
+
+// GetIssueEpic answers an epic's steps and board.
+func GetIssueEpic(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/issues/{index}/epic issue issueGetEpic
+	// ---
+	// summary: Get an epic's steps and project board
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the issue
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentEpic"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+
+	if !anorak_service.AgentsOn(ctx) {
+		ctx.APIErrorNotFound()
+		return
+	}
+	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
+	if issue == nil {
+		return
+	}
+	v, err := anorak_service.IssueEpic(ctx, ctx.Doer, issue)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	if v == nil {
+		ctx.APIErrorNotFound()
+		return
+	}
+	ctx.JSON(http.StatusOK, epicJSON(ctx, issue, v))
+}
+
+// epicJSON is an epic as the API answers it.
+func epicJSON(ctx *context.APIContext, issue *issues_model.Issue, v *anorak_service.EpicView) *api.AgentEpic {
+	out := &api.AgentEpic{
+		Index: issue.Index, State: v.Epic.State, TaskIndex: v.Epic.MakerIndex, Steps: make([]*api.AgentEpicStep, 0, len(v.Steps)), Done: v.Done,
+		Missing: v.Missing, ProjectNote: v.ProjectNote, ChecklistStale: v.ChecklistStale,
+	}
+	if v.Epic.MakerTaskID == 0 || !anorak_service.CanReadAgents(ctx, ctx.Repo.Permission) { // who made it only to readers of its task
+		out.TaskIndex = 0
+	}
+	for _, s := range v.Steps {
+		out.Steps = append(out.Steps, &api.AgentEpicStep{Number: s.Number, Index: s.Issue.Index, Title: s.Issue.Title, HTMLURL: s.Issue.HTMLURL(ctx), State: s.State})
+	}
+	if v.Project != nil {
+		out.Project = &api.AgentEpicProject{ID: v.Project.ID, Title: v.Project.Title, HTMLURL: setting.AppURL + strings.TrimPrefix(v.Project.Link(ctx), setting.AppSubURL+"/")}
+	}
+	return out
+}
+
+// epicIssue is the issue of an epic route, nil once it has answered.
+func epicIssue(ctx *context.APIContext) *issues_model.Issue {
+	if !anorak_service.AgentsOn(ctx) {
+		ctx.APIErrorNotFound()
+		return nil
+	}
+	if ctx.Doer == nil {
+		ctx.APIError(http.StatusUnauthorized, "sign in first")
+		return nil
+	}
+	return getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
+}
+
+// MakeIssueEpicSingle turns an epic back into a single issue.
+func MakeIssueEpicSingle(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/issues/{index}/epic/single issue issueMakeEpicSingle
+	// ---
+	// summary: Make an epic a single issue again, while no step but the first has started
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the epic's issue
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: Idempotency-Key
+	//   in: header
+	//   description: makes a retry return the first result
+	//   type: string
+	//   required: true
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+
+	issue := epicIssue(ctx)
+	if issue == nil {
+		return
+	}
+	if err := anorak_service.MakeEpicSingle(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, issue, ctx.Req.Header.Get("Idempotency-Key")); err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
+// MoveIssueEpicBoard moves an epic's board to the repository's owner.
+func MoveIssueEpicBoard(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/issues/{index}/epic/board issue issueMoveEpicBoard
+	// ---
+	// summary: Move an epic's board from the repository, or none, to a project of the repository's owner
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the epic's issue
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: Idempotency-Key
+	//   in: header
+	//   description: makes a retry return the first result
+	//   type: string
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentEpic"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+
+	issue := epicIssue(ctx)
+	if issue == nil {
+		return
+	}
+	if ctx.Req.Header.Get("Idempotency-Key") == "" {
+		ctx.APIError(http.StatusUnprocessableEntity, "an Idempotency-Key is required")
+		return
+	}
+	if err := anorak_service.MoveEpicBoard(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, issue); err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	v, err := anorak_service.IssueEpic(ctx, ctx.Doer, issue)
+	if err != nil || v == nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, epicJSON(ctx, issue, v))
 }

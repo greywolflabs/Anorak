@@ -137,7 +137,7 @@ function clearField(name: string) {
   p.fields = Object.fromEntries(Object.entries(p.fields).filter(([k]) => k !== name));
 }
 const diffPrefix = (row: DiffRow) => ({c: '  ', a: '+ ', r: '- ', gap: '', nonl: ''})[row.kind];
-const triggerSentences: Record<string, string> = {same_branch: t.propose_same_branch, other_branch: t.propose_other_branch, tag: t.propose_tag, newest_tag: t.propose_newest_tag};
+const triggerSentences: Record<string, string> = {same_branch: t.propose_same_branch, other_branch: t.propose_other_branch, tag: t.propose_tag, newest_tag: t.propose_newest_tag, version: t.propose_version, version_ask: t.propose_version_ask};
 const addSentences: Record<string, string> = {...triggerSentences, same_branch: t.propose_add_same_branch, newest_tag: t.propose_add_newest_tag}; // no merge first
 const adding = computed(() => proposal.value?.mode === 'add');
 // try=1 or promote=1, from a task draft's card in the chat, opens that dialog once
