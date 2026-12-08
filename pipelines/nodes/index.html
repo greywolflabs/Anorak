@@ -1,0 +1,713 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar class="astro-2grh4ww5" data-astro-cid-2grh4ww5><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Nodes | Anorak</title><link rel="canonical" href="https://docs.anorak.sh/pipelines/nodes/"/><link rel="sitemap" href="/sitemap-index.xml"/><link rel="shortcut icon" href="/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.2"/><meta property="og:title" content="Nodes"/><meta property="og:type" content="article"/><meta property="og:url" content="https://docs.anorak.sh/pipelines/nodes/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Agent, prompt, approval and tool nodes, who an agent node runs as, what happens when one fails, and your own nodes."/><meta property="og:site_name" content="Anorak"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Agent, prompt, approval and tool nodes, who an agent node runs as, what happens when one fails, and your own nodes."/><meta name="robots" content="noindex"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/_astro/common.BNJupxjM.css"><style>@layer starlight.components.icon{svg[data-astro-cid-e6uos2px]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-2grh4ww5><a class="sl-skip-link" href="#_top" data-astro-cid-sgznf5qc>Skip to content</a><div class="page sl-flex" data-astro-cid-ybixkyps><header class="header" data-astro-cid-ybixkyps><div class="header" data-astro-cid-eb3ieyga><div class="title-wrapper sl-flex" data-astro-cid-eb3ieyga><a href="/" class="site-title sl-flex" data-astro-cid-6wkcxgma><img alt src="/_astro/logo.CuFcaKJl.svg" width="64" height="64" data-astro-cid-6wkcxgma><span translate="no" data-astro-cid-6wkcxgma>Anorak</span></a></div><div class="sl-flex print:hidden" data-astro-cid-eb3ieyga><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-o52inmpu="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-o52inmpu><svg data-astro-cid-o52inmpu="true" aria-hidden="true" class="astro-e6uos2px" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-o52inmpu>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-o52inmpu><kbd data-astro-cid-o52inmpu>Ctrl</kbd><kbd data-astro-cid-o52inmpu>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-o52inmpu><div class="dialog-frame sl-flex" data-astro-cid-o52inmpu><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-o52inmpu>Cancel</button><div class="search-container" data-astro-cid-o52inmpu><div id="starlight__search" data-astro-cid-o52inmpu></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.B2cM_ReL.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-eb3ieyga><div class="sl-flex social-icons" data-astro-cid-eb3ieyga><a href="https://github.com/greywolflabs/Anorak" rel="me" class="sl-flex" data-astro-cid-c7aojav5><span class="sr-only" data-astro-cid-c7aojav5>GitHub</span><svg data-astro-cid-c7aojav5="true" aria-hidden="true" class="astro-e6uos2px" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-aqtvu57b="true"><label style="--sl-select-width: 6.25em" data-astro-cid-jh5y3ymy><span class="sr-only" data-astro-cid-jh5y3ymy>Select theme</span><span class="icon label-icon" data-astro-cid-jh5y3ymy><svg class="sl-theme-icon-dark astro-e6uos2px" data-astro-cid-aqtvu57b="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light astro-e6uos2px" data-astro-cid-aqtvu57b="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto astro-e6uos2px" data-astro-cid-aqtvu57b="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-jh5y3ymy><option value="dark" data-astro-cid-jh5y3ymy>Dark</option><option value="light" data-astro-cid-jh5y3ymy>Light</option><option value="auto" selected data-astro-cid-jh5y3ymy>Auto</option></select><svg class="icon caret astro-e6uos2px" data-astro-cid-jh5y3ymy="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-ybixkyps><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-3ir42gyj><svg class="open-menu astro-e6uos2px" data-astro-cid-3ir42gyj="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu astro-e6uos2px" data-astro-cid-3ir42gyj="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-3ir42gyj>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-ybixkyps="true"><div class="sidebar-content sl-flex" data-astro-cid-ybixkyps><sl-sidebar-state-persist data-hash="1tm2cev" data-astro-cid-542x2cnl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><details open data-astro-cid-asymn7wn><summary data-astro-cid-asymn7wn><span class="group-label" data-astro-cid-asymn7wn><span class="large" data-astro-cid-asymn7wn>Start here</span></span><svg class="caret astro-e6uos2px" data-astro-cid-asymn7wn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><a href="/getting-started/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Getting started</span></a></li><li data-astro-cid-asymn7wn><a href="/install-and-upgrade/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Install and upgrade</span></a></li></ul></details></li><li data-astro-cid-asymn7wn><details open data-astro-cid-asymn7wn><summary data-astro-cid-asymn7wn><span class="group-label" data-astro-cid-asymn7wn><span class="large" data-astro-cid-asymn7wn>AI</span></span><svg class="caret astro-e6uos2px" data-astro-cid-asymn7wn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><details open data-astro-cid-asymn7wn><summary data-astro-cid-asymn7wn><span class="group-label" data-astro-cid-asymn7wn><span class="large" data-astro-cid-asymn7wn>AI workspace</span></span><svg class="caret astro-e6uos2px" data-astro-cid-asymn7wn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><a href="/ai-workspace/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>AI workspace and tasks</span></a></li><li data-astro-cid-asymn7wn><a href="/ai-workspace/changes/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Changes and reviews</span></a></li><li data-astro-cid-asymn7wn><a href="/ai-workspace/linked-issues/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Linked issues</span></a></li><li data-astro-cid-asymn7wn><a href="/ai-workspace/sharing/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Sharing and memory</span></a></li></ul></details></li><li data-astro-cid-asymn7wn><a href="/agent-permissions/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>What agents may do</span></a></li><li data-astro-cid-asymn7wn><a href="/agent-hosts/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Agent hosts and connections</span></a></li><li data-astro-cid-asymn7wn><a href="/terminal/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Terminal</span></a></li></ul></details></li><li data-astro-cid-asymn7wn><details open data-astro-cid-asymn7wn><summary data-astro-cid-asymn7wn><span class="group-label" data-astro-cid-asymn7wn><span class="large" data-astro-cid-asymn7wn>Drive</span></span><svg class="caret astro-e6uos2px" data-astro-cid-asymn7wn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><a href="/drive/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Drive</span></a></li><li data-astro-cid-asymn7wn><a href="/drive/agents/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Agents and artifacts</span></a></li><li data-astro-cid-asymn7wn><a href="/drive/outside-sources/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Outside sources</span></a></li><li data-astro-cid-asymn7wn><a href="/drive/mount/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Mount the Drive</span></a></li><li data-astro-cid-asymn7wn><a href="/drive/more/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>More ways in</span></a></li></ul></details></li><li data-astro-cid-asymn7wn><details open data-astro-cid-asymn7wn><summary data-astro-cid-asymn7wn><span class="group-label" data-astro-cid-asymn7wn><span class="large" data-astro-cid-asymn7wn>Pipelines</span></span><svg class="caret astro-e6uos2px" data-astro-cid-asymn7wn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><a href="/pipelines/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Pipelines</span></a></li><li data-astro-cid-asymn7wn><a href="/pipelines/build/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Build and edit</span></a></li><li data-astro-cid-asymn7wn><a href="/pipelines/repositories/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Shared pipelines</span></a></li><li data-astro-cid-asymn7wn><a href="/pipelines/starts/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>What starts a pipeline</span></a></li><li data-astro-cid-asymn7wn><a href="/pipelines/runs/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Runs</span></a></li><li data-astro-cid-asymn7wn><a href="/pipelines/nodes/" aria-current="page" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Nodes</span></a></li><li data-astro-cid-asymn7wn><a href="/pipelines/mcp-tools/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>MCP tools</span></a></li></ul></details></li><li data-astro-cid-asymn7wn><details open data-astro-cid-asymn7wn><summary data-astro-cid-asymn7wn><span class="group-label" data-astro-cid-asymn7wn><span class="large" data-astro-cid-asymn7wn>Runners</span></span><svg class="caret astro-e6uos2px" data-astro-cid-asymn7wn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><details open data-astro-cid-asymn7wn><summary data-astro-cid-asymn7wn><span class="group-label" data-astro-cid-asymn7wn><span class="large" data-astro-cid-asymn7wn>Runner templates</span></span><svg class="caret astro-e6uos2px" data-astro-cid-asymn7wn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><a href="/runner-templates/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Runner templates</span></a></li><li data-astro-cid-asymn7wn><a href="/runner-templates/files/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Template files</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-asymn7wn><details open data-astro-cid-asymn7wn><summary data-astro-cid-asymn7wn><span class="group-label" data-astro-cid-asymn7wn><span class="large" data-astro-cid-asymn7wn>More</span></span><svg class="caret astro-e6uos2px" data-astro-cid-asymn7wn="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-asymn7wn><li data-astro-cid-asymn7wn><a href="/phone-app/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>Phone app</span></a></li><li data-astro-cid-asymn7wn><a href="/differences/" data-astro-cid-asymn7wn><span data-astro-cid-asymn7wn>What&#39;s different from Gitea</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-v2aokppg><div class="social-icons" data-astro-cid-v2aokppg><a href="https://github.com/greywolflabs/Anorak" rel="me" class="sl-flex" data-astro-cid-c7aojav5><span class="sr-only" data-astro-cid-c7aojav5>GitHub</span><svg data-astro-cid-c7aojav5="true" aria-hidden="true" class="astro-e6uos2px" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-aqtvu57b="true"><label style="--sl-select-width: 6.25em" data-astro-cid-jh5y3ymy><span class="sr-only" data-astro-cid-jh5y3ymy>Select theme</span><span class="icon label-icon" data-astro-cid-jh5y3ymy><svg class="sl-theme-icon-dark astro-e6uos2px" data-astro-cid-aqtvu57b="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light astro-e6uos2px" data-astro-cid-aqtvu57b="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto astro-e6uos2px" data-astro-cid-aqtvu57b="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-jh5y3ymy><option value="dark" data-astro-cid-jh5y3ymy>Dark</option><option value="light" data-astro-cid-jh5y3ymy>Light</option><option value="auto" selected data-astro-cid-jh5y3ymy>Auto</option></select><svg class="icon caret astro-e6uos2px" data-astro-cid-jh5y3ymy="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-e6uos2px><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-ybixkyps><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-k4672xiw><aside class="right-sidebar-container print:hidden" data-astro-cid-k4672xiw><div class="right-sidebar" data-astro-cid-k4672xiw><div class="lg:sl-hidden" data-astro-cid-ipt2hero><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-fme3fwmt="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-fme3fwmt><details id="starlight__mobile-toc" data-astro-cid-fme3fwmt><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-fme3fwmt><span class="toggle sl-flex" data-astro-cid-fme3fwmt>On this page<svg class="caret astro-e6uos2px" data-astro-cid-fme3fwmt="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-e6uos2px><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-fme3fwmt></span></summary><div class="dropdown" data-astro-cid-fme3fwmt><ul class="isMobile" style="--depth: 0;" data-astro-cid-acejmuap><li style="--depth: 0;" data-astro-cid-acejmuap><a href="#_top" style="--depth: 0;" data-astro-cid-acejmuap><span style="--depth: 0;" data-astro-cid-acejmuap>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-acejmuap><a href="#agents-and-pipelines" style="--depth: 0;" data-astro-cid-acejmuap><span style="--depth: 0;" data-astro-cid-acejmuap>Agents and pipelines</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-acejmuap><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#agent-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Agent nodes</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#prompt-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Prompt nodes</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#who-an-agent-node-runs-as" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Who an agent node runs as</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#when-an-agent-node-fails" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>When an agent node fails</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#approval-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Approval nodes</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#tool-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Tool nodes</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#your-own-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Your own nodes</span></a></li></ul></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-ipt2hero><div class="sl-container" data-astro-cid-ipt2hero><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-acejmuap><li style="--depth: 0;" data-astro-cid-acejmuap><a href="#_top" style="--depth: 0;" data-astro-cid-acejmuap><span style="--depth: 0;" data-astro-cid-acejmuap>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-acejmuap><a href="#agents-and-pipelines" style="--depth: 0;" data-astro-cid-acejmuap><span style="--depth: 0;" data-astro-cid-acejmuap>Agents and pipelines</span></a><ul style="--depth: 1;" data-astro-cid-acejmuap><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#agent-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Agent nodes</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#prompt-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Prompt nodes</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#who-an-agent-node-runs-as" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Who an agent node runs as</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#when-an-agent-node-fails" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>When an agent node fails</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#approval-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Approval nodes</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#tool-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Tool nodes</span></a></li><li style="--depth: 1;" data-astro-cid-acejmuap><a href="#your-own-nodes" style="--depth: 1;" data-astro-cid-acejmuap><span style="--depth: 1;" data-astro-cid-acejmuap>Your own nodes</span></a></li></ul></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-k4672xiw><main data-pagefind-body class="astro-2grh4ww5" lang="en" dir="ltr" data-astro-cid-2grh4ww5><div class="content-panel" data-astro-cid-54fu7r6j><div class="sl-container" data-astro-cid-54fu7r6j><h1 id="_top" data-astro-cid-u5ml7lgj>Nodes</h1></div></div><div class="content-panel" data-astro-cid-54fu7r6j><div class="sl-container" data-astro-cid-54fu7r6j><div class="sl-markdown-content"><p>The nodes a pipeline can use besides jobs: agents, prompts, approvals, tools and nodes of your own.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="agents-and-pipelines">Agents and pipelines</h2><a class="sl-anchor-link" href="#agents-and-pipelines"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Agents and pipelines”</span></a></div>
+<p>A task’s agent can read what starts the repository’s pipelines and the shared pipelines it uses. In a Work turn whose
+driver is a repository admin, it can also use a shared pipeline, change one or stop using it, turn a pipeline on or off,
+and run a pipeline that has the Run by hand event. While the
+driver’s <strong>Pipelines and Actions</strong> is set to <strong>Ask me</strong> (the default), each of these waits for them to approve a card
+that says exactly what will change or run; with <strong>Do it</strong> it goes ahead, and with <strong>Never</strong> the agent doesn’t (see
+<a href="/agent-permissions/">What agents may do</a>). Agents never start a debug run of production; they can
+<a href="/pipelines/build/#try-a-draft">try their own draft</a>, as you, after you approve a card.</p>
+<p>An agent in a code repository can also write pipelines in the repository’s own
+<a href="/pipelines/repositories/#a-repositorys-own-pipeline-store">pipeline store</a>, made the first time it starts a pipeline change, or in a shared pipeline
+repository you name, in <a href="/pipelines/build/#an-agents-draft">a draft of its own</a> there. When it’s ready, the
+chat shows the draft’s card, and you open, try and promote it there or on the <strong>Pipelines</strong> tab. Once it’s live, the
+chat offers <strong>It’s live: carry on</strong>.
+<a href="/ai-workspace/sharing/#pipelines-from-a-code-repository">Pipelines from a code repository</a> walks through it.</p>
+<p>When a job fails, an agent reading the run sees the job’s <code dir="auto">runs-on</code> labels and, as a hint from its log, the commands
+that weren’t found, and it can propose adding them to a runner template: see <a href="/ai-workspace/sharing/#runner-templates-from-a-task">Runner templates from a
+task</a>.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="agent-nodes">Agent nodes</h3><a class="sl-anchor-link" href="#agent-nodes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Agent nodes”</span></a></div>
+<p>An agent node is a job with <code dir="auto">runs-on: anorak</code> and one step, <code dir="auto">uses: anorak/agent@v1</code>. Anorak runs it itself, as a task
+in the code repository on the run’s commit, and passes what the agent returns to later jobs as the node’s outputs:</p>
+<div class="expressive-code"><link rel="stylesheet" href="/_astro/ec.w36nc.css"><script type="module" src="/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">review</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">needs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">test</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">runs-on</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">steps</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">uses</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak/agent@v1</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">with</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">engine</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">claude</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">prompt</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#C792EA;--1:#8844AE">|</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">          </span></span><span style="--0:#ECC48D;--1:#3B61B0">Review the change at ${{ github.sha }}. Coverage is ${{ needs.test.outputs.coverage }}%.</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">tools</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">read_pipeline_run</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">outputs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#C792EA;--1:#8844AE">|</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">          </span></span><span style="--0:#ECC48D;--1:#3B61B0">verdict: text</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">          </span></span><span style="--0:#ECC48D;--1:#3B61B0">notes: text</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">fail-if</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">outputs.verdict == 'fail'</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="review:  needs: test  runs-on: anorak  steps:    - uses: anorak/agent@v1      with:        engine: claude        prompt: |          Review the change at ${{ github.sha }}. Coverage is ${{ needs.test.outputs.coverage }}%.        tools: read_pipeline_run        outputs: |          verdict: text          notes: text        fail-if: outputs.verdict == &#x27;fail&#x27;"><div></div></button></div></figure></div>
+<ul>
+<li>
+<p><code dir="auto">engine</code> is <code dir="auto">claude</code> or <code dir="auto">codex</code>; <code dir="auto">model</code> and <code dir="auto">effort</code> are optional, as on an agent, and a node gets no instructions.
+The person the node <a href="#who-an-agent-node-runs-as">runs as</a> must be signed in to that engine on the code repository’s agent host.</p>
+</li>
+<li>
+<p><code dir="auto">prompt</code> says what to do. Its <code dir="auto">${{ }}</code> values, such as <code dir="auto">github.sha</code> or what earlier jobs returned, are filled in
+before the agent reads it, and Anorak adds a line asking the agent to return its outputs when it’s done.</p>
+</li>
+<li>
+<p><code dir="auto">outputs</code> lists what the agent must return, 1 to 20 of them, one <code dir="auto">name: type</code> per line:</p>
+<ul>
+<li><code dir="auto">text</code>: any text</li>
+<li><code dir="auto">number</code>: a number, such as <code dir="auto">82.5</code></li>
+<li><code dir="auto">boolean</code>: <code dir="auto">true</code> or <code dir="auto">false</code></li>
+<li><code dir="auto">list</code>: a list of texts, such as <code dir="auto">["api/user.go", "api/repo.go"]</code></li>
+</ul>
+<p>The agent returns them all at once, at most 64 KiB together. The node fails when it returns something else, more,
+or less. Later jobs read them as <code dir="auto">needs.&lt;job&gt;.outputs.&lt;name&gt;</code>: a text as it is, the others as JSON.</p>
+</li>
+<li>
+<p><code dir="auto">fail-if</code> fails the node on what it returned, such as <code dir="auto">outputs.verdict == 'fail'</code> or <code dir="auto">outputs.coverage &lt; 80</code>; there
+the outputs keep their types, so a boolean is compared with <code dir="auto">true</code> or <code dir="auto">false</code> without quotes (<code dir="auto">outputs.passed == false</code>): <code dir="auto">'false'</code> is text and never equals a boolean. Later jobs still see the outputs, so one with
+<code dir="auto">if: failure()</code> can act on them.</p>
+</li>
+<li>
+<p><code dir="auto">explain: true</code> (<strong>Say why when it fails</strong> on the <strong>Returns</strong> card) also asks for <code dir="auto">reason</code>, a sentence or two on why
+the agent answered as it did. It’s one more <code dir="auto">text</code> output, counted in the 20; when <code dir="auto">outputs</code> already lists <code dir="auto">reason</code>,
+that one is used, and it must be <code dir="auto">text</code>. When the node fails, its log prints <code dir="auto">Why:</code> and the reason under the line
+saying why it failed. Later jobs read it as <code dir="auto">needs.&lt;job&gt;.outputs.reason</code>, such as one with <code dir="auto">if: failure()</code> that
+comments it on the pull request, except when it looks like one of the run’s secrets: then, like any output, it’s
+dropped (and masked in the log).</p>
+</li>
+<li>
+<p><code dir="auto">tools</code> are the Anorak tools it may use, besides reading the code:</p>
+<ul>
+<li><code dir="auto">list_pipelines</code>: what starts the code repository’s pipelines: its own pipelines’ start rules and the shared
+pipelines it uses</li>
+<li><code dir="auto">read_pipeline</code>: one pipeline, with what starts it, its settings and latest changes</li>
+<li><code dir="auto">list_pipeline_runs</code>: a pipeline’s latest runs</li>
+<li><code dir="auto">read_pipeline_run</code>: one run, with its jobs and, when the person it runs as can read the repository’s Actions,
+the last lines of a failed job’s log</li>
+<li>the <a href="#tool-nodes">tool nodes’</a> tools, with the same fields and results: the reads <code dir="auto">read_issue</code>,
+<code dir="auto">read_pull_request</code> and <code dir="auto">read_diff</code>, and the writes <code dir="auto">comment_on_pull_request</code>, <code dir="auto">comment_on_issue</code>,
+<code dir="auto">merge_pull_request</code>, <code dir="auto">add_label</code>, <code dir="auto">open_issue</code>, <code dir="auto">open_pull_request</code> and <code dir="auto">push</code>. See
+<a href="#tools-in-an-agent-node">Tools in an agent node</a>.</li>
+<li><a href="/pipelines/mcp-tools/">MCP tools</a> of the pipeline repository’s servers, each named as <code dir="auto">server.tool</code>, such as
+<code dir="auto">slack.post_message</code>. List them one by one: <code dir="auto">slack.*</code> doesn’t work.</li>
+</ul>
+</li>
+<li>
+<p><code dir="auto">max-turns</code> (default 30, at most 200) is how many tool calls the agent may make. Each read of a file, listing,
+search and Anorak tool counts as one; returning its outputs doesn’t. The call past it fails the node.</p>
+</li>
+<li>
+<p><code dir="auto">timeout</code> (default <code dir="auto">20m</code>) is how long the node may take, as a duration such as <code dir="auto">90s</code>, <code dir="auto">45m</code> or <code dir="auto">1h30m</code>, from when
+it starts. When it passes, Anorak stops the agent and fails the node, also when Anorak restarted meanwhile.</p>
+</li>
+<li>
+<p><code dir="auto">secrets</code> isn’t supported yet: a node that lists any fails.</p>
+</li>
+</ul>
+<p>The agent works in a copy of the code repository at the run’s commit, the one Actions checks out; for a pull
+request’s run, that’s the pull request’s head, from a fork too. It can read, list and search those files, but not
+<code dir="auto">.git</code> or anything outside the copy. Besides that it has only the <code dir="auto">tools</code> the node lists, so it runs no commands,
+reaches no web page, other repository or API but the MCP tools it lists, gets no secrets, memory or other tasks, and
+changes no file. It writes
+only through the write tools its node lists. Claude Code and Codex get the same tools, with their own turned off.</p>
+<div class="sl-heading-wrapper level-h4"><h4 id="tools-in-an-agent-node">Tools in an agent node</h4><a class="sl-anchor-link" href="#tools-in-an-agent-node"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Tools in an agent node”</span></a></div>
+<p>The tool nodes’ tools work the same in an agent node, but the agent picks the values: which issue, what comment, which
+branch and commit. Each call acts on the run’s code repository only, as the person the node runs as, with the same
+checks as when they do it in the browser, made right before it. The agent gives numbers, <code dir="auto">true</code>/<code dir="auto">false</code> and lists as
+JSON; a label name can’t hold a comma. A <code dir="auto">number</code> left out on a pull request tool means the run’s own pull request.</p>
+<ul>
+<li>A call the person may not make, or one with a wrong field, comes back to the agent as the tool’s error, such as
+<code dir="auto">alex can't merge pull request #12: …</code>, and the node goes on. To fail the node then, have the agent say so in an
+output and use <code dir="auto">fail-if</code>.</li>
+<li>A write runs once per call: when Anorak or the agent host can’t answer, the host tries the same call again and
+Anorak answers what it already did. If the agent host restarts during the node, and the agent then makes the same
+write with the same fields again, Anorak answers the earlier call instead of writing twice. Calling a write again
+with the same fields in one go writes again.</li>
+<li>Writes are covered by the <a href="#the-loop-guard">loop guard</a>, as a tool node’s.</li>
+<li>Whatever the agent reads can steer what it writes: an issue’s or pull request’s text, a diff, a comment, even from
+people who can’t write to the repository. It can’t reach past the listed tools, the code repository or what the
+person may do there, but within that it can be talked into a comment, a label or a merge. List only the writes the
+node needs, and keep <code dir="auto">merge_pull_request</code> and <code dir="auto">push</code> for nodes whose prompt and inputs you trust.</li>
+<li>An MCP tool works the same way: the agent picks its arguments, Anorak calls it from the server as the node’s person,
+and the server’s own error comes back as the tool’s error. See <a href="/pipelines/mcp-tools/#mcp-tools-in-an-agent-node">MCP tools in an agent node</a>.</li>
+</ul>
+<p>The node’s log says who it runs as and links to its task. On the node’s page, <strong>Last run</strong> has a <strong>Transcript</strong> tab
+beside <strong>Log</strong> for people who can read the code repository’s Actions: each tool the agent called, what it said, and
+what it returned (the latest 200 steps), with <strong>Open the task</strong> for all of it.</p>
+<p>The node’s task is listed with the repository’s other tasks with a <strong>pipeline</strong> label, for people who can read the
+repository’s Actions, but not on Home. While the node runs, its page says “Only the run drives this task: cancel the run
+to stop it”: nobody can send it a message, stop, rename or delete it. Once the node is done, the task shows as
+<strong>Completed</strong>, stays out of <strong>Needs you</strong>, and its driver (or a repository admin) can <strong>Delete</strong> it. A node still running
+when Anorak restarts carries on afterwards.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="prompt-nodes">Prompt nodes</h3><a class="sl-anchor-link" href="#prompt-nodes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Prompt nodes”</span></a></div>
+<p>A prompt node is a job with <code dir="auto">runs-on: anorak</code> and one step, <code dir="auto">uses: anorak/prompt@v1</code>. It asks a model to classify,
+summarise or decide something, and passes the answer on as the node’s outputs. It has no copy of the code and no
+tools, so the model works only from what the prompt gives it:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">summarize</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">needs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">test</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">runs-on</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">steps</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">uses</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak/prompt@v1</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">with</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">engine</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">claude</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">model</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">claude-opus-5-5</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">effort</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">low</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">prompt</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#C792EA;--1:#8844AE">|</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">          </span></span><span style="--0:#ECC48D;--1:#3B61B0">Summarize these test results in five bullets for a pull request's description:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">          </span></span><span style="--0:#ECC48D;--1:#3B61B0">${{ needs.test.outputs.report }}</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">outputs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#C792EA;--1:#8844AE">|</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">          </span></span><span style="--0:#ECC48D;--1:#3B61B0">body: text</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="summarize:  needs: test  runs-on: anorak  steps:    - uses: anorak/prompt@v1      with:        engine: claude        model: claude-opus-5-5        effort: low        prompt: |          Summarize these test results in five bullets for a pull request&#x27;s description:          ${{ needs.test.outputs.report }}        outputs: |          body: text"><div></div></button></div></figure></div>
+<ul>
+<li><code dir="auto">engine</code>, <code dir="auto">model</code>, <code dir="auto">effort</code>, <code dir="auto">prompt</code>, <code dir="auto">outputs</code> and <code dir="auto">fail-if</code> work as on an <a href="#agent-nodes">agent node</a>, and the node
+<a href="#who-an-agent-node-runs-as">runs as</a> the same person, who must be signed in to the engine on the code repository’s
+agent host.</li>
+<li><code dir="auto">timeout</code> (default <code dir="auto">5m</code>, at most <code dir="auto">15m</code>) is how long it may take, as a duration such as <code dir="auto">90s</code> or <code dir="auto">10m</code>. It counts
+from when the node reserves its task, so it covers waiting for the task to start as well as the model’s answer.
+When it passes, Anorak stops the session and fails the node.</li>
+<li>It takes no <code dir="auto">tools</code>, <code dir="auto">max-turns</code> or <code dir="auto">secrets</code>: a prompt node that sets one fails.</li>
+<li><code dir="auto">chat</code> (default <code dir="auto">false</code>; <strong>Show as a chat task</strong> on the card) lists the node’s task among the code repository’s tasks,
+in the AI tab’s list, <strong>All tasks</strong> and search. Without it, the task is still made, but only its run leads to it: the
+log’s link and the node page’s <strong>Transcript</strong>. Its page has <strong>Delete</strong> once the run is done with it, as any node
+task’s. Either way it never shows under <strong>Needs you</strong>, on Home or in the AI tab’s count: the run reads its answer.
+A task you pin from its page stays in your pinned tasks. Prompt node tasks made before this setting stay listed
+until you delete them.</li>
+<li>The model gets the prompt, with its <code dir="auto">${{ }}</code> values filled in, and one tool, which returns the outputs. Claude Code
+and Codex run through their command line on the person’s subscription with their own tools, web search, MCP servers,
+hooks and memory turned off, start in an empty folder the agent host makes for the node, and keep no session
+afterwards. That’s the engines’ lockdown, not a wall around the process: like any of the person’s agent turns, it
+runs as their account on the agent host.</li>
+<li>It’s one short session, but not always one reply: returning the outputs is a tool call the model makes, and when the
+agent host restarts before the outputs are in, the session starts over.</li>
+<li>Values filled into the prompt, such as an issue’s title or a diff, can steer the answer, so treat its outputs like
+any other text from the run.</li>
+</ul>
+<p>Like an agent node’s, its log says who it runs as and links to its task, and the node page’s <strong>Transcript</strong> shows what
+the model said and returned. <code dir="auto">explain: true</code> works as on an <a href="#agent-nodes">agent node</a>:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">check</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">needs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">build</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">runs-on</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">steps</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">uses</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak/prompt@v1</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">with</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">engine</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">claude</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">prompt</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">Did the build pass? It ended with: ${{ needs.build.result }}</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">outputs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">passed: boolean</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">fail-if</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">outputs.passed == false</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">explain</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="check:  needs: build  runs-on: anorak  steps:    - uses: anorak/prompt@v1      with:        engine: claude        prompt: &quot;Did the build pass? It ended with: ${{ needs.build.result }}&quot;        outputs: &quot;passed: boolean&quot;        fail-if: outputs.passed == false        explain: true"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="who-an-agent-node-runs-as">Who an agent node runs as</h3><a class="sl-anchor-link" href="#who-an-agent-node-runs-as"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Who an agent node runs as”</span></a></div>
+<p>Agent, prompt and tool nodes act as a person, with that person’s access, and agent and prompt nodes with their own
+sign-in to the engine:</p>
+<ol>
+<li>A run that waited for approval, such as a pull request from a fork, runs as the writer who approved it.</li>
+<li>Otherwise it runs as the person who started the run: the pusher, the pull request’s author, or whoever clicked <strong>Run</strong>.</li>
+<li>A run nobody started, such as a scheduled one, runs as the person the node’s <code dir="auto">when-no-starter:</code> names, and only
+with their <strong>Run as OK</strong>. Without one, the node fails and says why.</li>
+</ol>
+<p><code dir="auto">when-no-starter:</code> names one person by username; an expression isn’t allowed there. That person gives their OK on
+the node’s page (click its card on the <strong>Pipelines</strong> tab): the <strong>Runs as</strong> card has <strong>Run as me when no person starts
+it</strong> for people who can write to the pipeline repository, and lists who has given an OK, each with <strong>Remove</strong>.
+Over the REST API, <code dir="auto">GET /api/v1/repos/&lt;owner&gt;/&lt;pipeline repo&gt;/pipelines/run-as?ref_type=&amp;ref=&amp;file=&amp;node=</code> lists the
+OKs on that branch (or the tags), <code dir="auto">POST .../pipelines/run-as</code> with <code dir="auto">ref_type</code>, <code dir="auto">ref</code>, <code dir="auto">commit</code> (the commit you read,
+refused once the ref moved), <code dir="auto">file</code> and <code dir="auto">node</code> gives yours, and <code dir="auto">DELETE .../pipelines/run-as/&lt;user&gt;?...</code> removes one,
+with the same checks as the page. An agent gives or removes an OK only as your
+<a href="/agent-permissions/">People and access</a> choice allows: by default it asks you on a card first.</p>
+<p>An OK covers the whole pipeline repository at the commit on the page, since a node can run, read or be called with
+anything in it: the jobs it needs, their scripts and actions, <code dir="auto">nodes/</code> files, the files that call it, even the
+commit’s message. Values set
+outside the pipeline repository, such as a shared pipeline’s params, Actions variables and the code repository, aren’t part of it,
+and neither is anything the pipeline fetches while it runs, such as the pipeline repository’s other branches or a web page.
+An OK is also for the branch you gave it on, usually the one that runs for real, such as <code dir="auto">main</code>. Only pushes to that
+branch touch it: when you push to it yourself, or merge a pull request into it, your OK moves to the new commit; when
+anyone else pushes or merges a commit into it, every OK on that branch is removed and has to be given again. Pushes to
+any other branch, such as your own work in progress, an agent task’s branch or someone’s pull request branch, leave it
+alone. You can give OKs on two branches, say <code dir="auto">main</code> and <code dir="auto">develop</code>, and each follows its own branch. Deleting a branch
+removes the OKs given on it; renaming it keeps them. An OK given on a tag works the same way among tags: a new tag you
+push moves it, anyone else’s tag removes it, and branch pushes don’t touch it. The OK of someone who can no longer read
+the repository is removed too.</p>
+<p>A run checks the pipeline repository at its own CI commit, so a branch or tag that later points at another commit doesn’t
+carry the OK along. Either way, a node runs as you only with a pipeline repository you OKed or pushed yourself.</p>
+<p>When you <strong>Test</strong> a node, it runs as you, never with someone else’s OK, even when its <code dir="auto">when-no-starter:</code> names someone
+else: a test can run changes you haven’t saved, which nobody OKed.</p>
+<p>At run time, for an agent or prompt node, the person must still be able to run agents in the code repository, and its agent host
+must have an account for them with the node’s engine signed in. A tool node needs no engine: the person must only be
+able to sign in, and its tool checks what they may do. Otherwise the node fails with <strong>Connect your agents</strong> and what’s
+missing. An agent host too old for agent or prompt nodes fails it with <strong>update the agent host</strong>.</p>
+<p>The task page’s <strong>Pipeline runs</strong> card shows the runs for the task’s branch. See
+<a href="/ai-workspace/changes/#the-git-column">The Git column</a>.</p>
+<p>The same reads, changes and manual runs are in the REST API; your instance’s API browser is at <code dir="auto">/api/swagger</code>.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="when-an-agent-node-fails">When an agent node fails</h3><a class="sl-anchor-link" href="#when-an-agent-node-fails"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “When an agent node fails”</span></a></div>
+<p>A failed node says why in its log. Prompt nodes fail the same ways, except for the lines about turns and the copy of
+the code:</p>
+<table>
+<thead>
+<tr>
+<th>The log says</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">The node's agent failed: it used up its 30 turns (max-turns)</code></td>
+<td>It made more tool calls than <code dir="auto">max-turns</code>. Raise it, or ask for less.</td>
+</tr>
+<tr>
+<td><code dir="auto">The node ran out of time and was stopped</code></td>
+<td><code dir="auto">timeout</code> passed while the agent worked. It also ends with <code dir="auto">before its task started</code> or <code dir="auto">before its agent answered</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">The node's agent returned no outputs</code></td>
+<td>The agent stopped without returning its outputs.</td>
+</tr>
+<tr>
+<td><code dir="auto">The node's agent returned outputs that don't match its outputs: give every declared output, and only those</code></td>
+<td>An output was missing, or one the node doesn’t declare was added. With the right number of outputs, the line ends instead with <code dir="auto">the output "verdict" is missing</code> (another name took its place), <code dir="auto">the output "coverage" must be a number</code> (another type) or <code dir="auto">the outputs are over 64 KiB</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">fail-if is true: outputs.verdict == 'fail'</code></td>
+<td><code dir="auto">fail-if</code> held. Later jobs still get the outputs.</td>
+</tr>
+<tr>
+<td><code dir="auto">fail-if: …</code></td>
+<td><code dir="auto">fail-if</code> didn’t give <code dir="auto">true</code> or <code dir="auto">false</code>, with the reason.</td>
+</tr>
+<tr>
+<td><code dir="auto">Why: …</code></td>
+<td>With <code dir="auto">explain: true</code>, under the line saying why the node failed: the agent’s own reason for its answer.</td>
+</tr>
+<tr>
+<td><code dir="auto">explain returns reason as text: make your reason output text, or rename it</code></td>
+<td><code dir="auto">explain: true</code> beside a <code dir="auto">reason</code> output of another type.</td>
+</tr>
+<tr>
+<td><code dir="auto">chat must be true or false</code></td>
+<td>A prompt node’s <code dir="auto">chat</code>, or <code dir="auto">explain</code>, isn’t <code dir="auto">true</code> or <code dir="auto">false</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">No person started this run, and the node has no when-no-starter</code></td>
+<td>Nobody to run as: see <a href="#who-an-agent-node-runs-as">who an agent node runs as</a>. The same goes for <code dir="auto">&lt;user&gt; hasn't given this node their Run as OK</code> and <code dir="auto">&lt;user&gt;'s Run as OK is for another version of this node</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">Connect your agents: …</code></td>
+<td>The code repository has no agent host, the host has no account for the person the node runs as, or they aren’t signed in to the engine there.</td>
+</tr>
+<tr>
+<td><code dir="auto">&lt;repo&gt;'s agent host can't run agent nodes: update the agent host</code></td>
+<td>The agent host is too old for agent nodes.</td>
+</tr>
+<tr>
+<td><code dir="auto">&lt;repo&gt;'s agent host can't run prompt nodes: update the agent host</code></td>
+<td>The agent host is too old for prompt nodes.</td>
+</tr>
+<tr>
+<td><code dir="auto">&lt;repo&gt;'s agent host can't offer MCP tools to agent nodes: update the agent host</code></td>
+<td>The node lists an MCP tool, and the agent host is too old for that.</td>
+</tr>
+<tr>
+<td><code dir="auto">slack has no tool post_message</code></td>
+<td>When the node started, the MCP server didn’t list a tool the node lists. A server Anorak couldn’t reach or read says so the same way, as in a <a href="/pipelines/mcp-tools/">tool node</a>. The agent didn’t start.</td>
+</tr>
+<tr>
+<td><code dir="auto">The node's agent failed: its agent host can't run this node safely: update the agent host</code></td>
+<td>The agent host runs a Codex version Anorak hasn’t checked for agent nodes, or Codex couldn’t turn one of its features off.</td>
+</tr>
+<tr>
+<td><code dir="auto">The node's agent failed: workspace_failed</code></td>
+<td>The agent host couldn’t make the copy of the code, as when the run’s commit is no longer in the repository after a force-push.</td>
+</tr>
+<tr>
+<td><code dir="auto">The node's task couldn't start: …</code></td>
+<td>The task was refused, such as for an <code dir="auto">effort</code> the engine doesn’t offer there.</td>
+</tr>
+<tr>
+<td><code dir="auto">secrets: agent nodes can't read secrets yet</code></td>
+<td>The node lists <code dir="auto">secrets</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">tools isn't an input of anorak/prompt@v1: …</code></td>
+<td>A prompt node sets <code dir="auto">tools</code>, <code dir="auto">max-turns</code> or <code dir="auto">secrets</code>, which only agent nodes take.</td>
+</tr>
+<tr>
+<td><code dir="auto">timeout must be a duration like 5m, at most 15m</code></td>
+<td>A prompt node’s <code dir="auto">timeout</code> isn’t a duration, or is over 15 minutes.</td>
+</tr>
+</tbody>
+</table>
+<p>An output that looks like it holds one of the run’s secrets is dropped, with <code dir="auto">output "notes" dropped: it may hold a secret</code> in the log, and the node’s outputs aren’t printed there.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="approval-nodes">Approval nodes</h3><a class="sl-anchor-link" href="#approval-nodes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Approval nodes”</span></a></div>
+<p>An approval node waits for a person to approve before the jobs that need it run. It’s a job with <code dir="auto">runs-on: anorak</code>
+and one step, <code dir="auto">uses: anorak/approval@v1</code>:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">approve</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">needs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">review</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">runs-on</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">steps</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">uses</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak/approval@v1</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">with</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">approvers</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">alex, acme/release-team</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">timeout</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">24h</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">message</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Deploy ${{ github.sha }} to production?</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">deploy</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">needs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">approve</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">uses</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">./pipelines/deploy.yaml</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="approve:  needs: review  runs-on: anorak  steps:    - uses: anorak/approval@v1      with:        approvers: alex, acme/release-team        timeout: 24h        message: Deploy ${{ github.sha }} to production?deploy:  needs: approve  uses: ./pipelines/deploy.yaml"><div></div></button></div></figure></div>
+<ul>
+<li><code dir="auto">approvers</code> (required) names who may approve, separated by commas: a username, or a team as <code dir="auto">org/team</code>. Write
+them out; an expression isn’t allowed, so a run’s params or earlier jobs can’t pick who approves.</li>
+<li><code dir="auto">timeout</code> (default <code dir="auto">24h</code>, at most <code dir="auto">720h</code>) is how long it waits, from when the node starts.</li>
+<li><code dir="auto">then</code> says what happens when no one decides in time: <code dir="auto">fail</code> (the default) fails the node and so the run; <code dir="auto">skip</code>
+skips the node, so the jobs that need it are skipped too and the run can still succeed.</li>
+<li><code dir="auto">message</code> is shown on the approval card, with its <code dir="auto">${{ }}</code> values filled in.</li>
+<li><code dir="auto">starter-may-approve</code> (default <code dir="auto">true</code>): set it to <code dir="auto">false</code> when someone other than the person who started the run must
+approve. Then neither the person who started it nor the writer who let an outsider’s pull request run may approve.</li>
+</ul>
+<p>While it waits, the trace shows the node amber, <strong>waiting for approval</strong>. The approval job’s page (the Actions run
+page in the code repository), and the node’s page under <strong>Pipelines</strong> (under <strong>Last run</strong>), show the card: the
+message, who can approve, when it gives up, a comment box, and <strong>Approve</strong> and <strong>Reject</strong>. Each approver who can decide
+now also finds it on <strong>Agents home</strong>, under <strong>Waiting for your approval</strong>: the repository, the node, the message and the
+time left, linking to the card. An open Home shows a new or decided approval the next time it refreshes. There’s no
+email yet, and someone who can’t use agents lands on the dashboard instead of Home, so they open the run themselves.</p>
+<p>Who can approve is worked out when the node starts waiting: each person named, and each member of a named team then,
+who can write the code repository’s code and Actions. Someone added to the team later can’t approve this run.
+Clicking <strong>Approve</strong> or <strong>Reject</strong> checks again that you’re still one of them, still in the team that named you, and
+can still write there. Only a person decides, signed in at the browser: a token can’t, so an agent can’t either. If
+nobody named can approve when the node starts, it fails at once and its log says why, such as <code dir="auto">no user alex</code> or
+<code dir="auto">sam: no code and Actions write in acme/app</code>.</p>
+<p>Later jobs read what was decided:</p>
+<table>
+<thead>
+<tr>
+<th>Outcome</th>
+<th>The node</th>
+<th><code dir="auto">needs.approve.outputs</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Approved</td>
+<td>succeeds</td>
+<td><code dir="auto">decision: approved</code>, <code dir="auto">approved_by: &lt;who&gt;</code>, <code dir="auto">comment</code></td>
+</tr>
+<tr>
+<td>Rejected</td>
+<td>fails</td>
+<td><code dir="auto">decision: rejected</code>, <code dir="auto">approved_by: &lt;who rejected&gt;</code>, <code dir="auto">comment</code></td>
+</tr>
+<tr>
+<td>No decision, <code dir="auto">then: fail</code></td>
+<td>fails</td>
+<td><code dir="auto">decision: timeout</code></td>
+</tr>
+<tr>
+<td>No decision, <code dir="auto">then: skip</code></td>
+<td>is skipped</td>
+<td>none: Actions passes no outputs for a skipped job, so read <code dir="auto">needs.approve.result == 'skipped'</code></td>
+</tr>
+</tbody>
+</table>
+<p>A job with <code dir="auto">if: always()</code> or <code dir="auto">if: failure()</code> after the node still runs and can act on these. A node waiting when
+Anorak restarts keeps waiting, and a decision made meanwhile counts. Cancelling the run ends the wait.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="tool-nodes">Tool nodes</h3><a class="sl-anchor-link" href="#tool-nodes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Tool nodes”</span></a></div>
+<p>A tool node calls one Anorak tool, with no agent: a job with <code dir="auto">runs-on: anorak</code> and one step,
+<code dir="auto">uses: anorak/tool@v1</code>. <code dir="auto">tool</code> names the tool, and the tool’s own fields follow, with <code dir="auto">${{ }}</code> values filled in before
+the call. This one comments on the run’s pull request when the review failed:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">comment</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">needs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">review</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">if</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">failure()</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">runs-on</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">steps</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">uses</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak/tool@v1</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">with</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">tool</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">comment_on_pull_request</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">body</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">${{ needs.review.outputs.notes }}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="comment:  needs: review  if: failure()  runs-on: anorak  steps:    - uses: anorak/tool@v1      with:        tool: comment_on_pull_request        body: ${{ needs.review.outputs.notes }}"><div></div></button></div></figure></div>
+<p>Every tool acts on the run’s code repository and nothing else, as the person the node
+<a href="#who-an-agent-node-runs-as">runs as</a>, with what that person may do there: the same checks as when they do it in the
+browser. On a run nobody started, that’s the person who gave the node their Run as OK: the OK covers the
+pipeline as written at that CI commit, not the values the run fills in, such as a shared pipeline’s params, Actions variables
+or what earlier jobs returned or read, and those values can only reach what that person may do in the code
+repository. <code dir="auto">tool</code> must be written out, since it decides what the node may do. A <code dir="auto">number</code> left empty on a pull request
+tool means the run’s own pull request, and fails the node on a run that isn’t for one. Later jobs read the tool’s
+result as <code dir="auto">needs.&lt;job&gt;.outputs.&lt;name&gt;</code>: a text as it is, a number, <code dir="auto">true</code>/<code dir="auto">false</code> or a list as JSON. A field that’s
+a list takes names separated by commas.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Fields (* required)</th>
+<th>Outputs</th>
+<th>The person needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">read_issue</code></td>
+<td><code dir="auto">number</code>*</td>
+<td><code dir="auto">number</code>, <code dir="auto">title</code>, <code dir="auto">body</code>, <code dir="auto">state</code>, <code dir="auto">author</code>, <code dir="auto">labels</code>, <code dir="auto">url</code></td>
+<td>to read issues</td>
+</tr>
+<tr>
+<td><code dir="auto">read_pull_request</code></td>
+<td><code dir="auto">number</code></td>
+<td><code dir="auto">number</code>, <code dir="auto">title</code>, <code dir="auto">body</code>, <code dir="auto">state</code> (<code dir="auto">open</code>, <code dir="auto">closed</code> or <code dir="auto">merged</code>), <code dir="auto">author</code>, <code dir="auto">head</code>, <code dir="auto">base</code>, <code dir="auto">head_sha</code>, <code dir="auto">draft</code>, <code dir="auto">merged</code>, <code dir="auto">mergeable</code>, <code dir="auto">labels</code>, <code dir="auto">url</code></td>
+<td>to read pull requests</td>
+</tr>
+<tr>
+<td><code dir="auto">read_diff</code></td>
+<td><code dir="auto">number</code></td>
+<td><code dir="auto">diff</code> (the unified diff, cut at 256 KiB), <code dir="auto">files</code> (the paths it changes), <code dir="auto">truncated</code></td>
+<td>to read pull requests and code</td>
+</tr>
+<tr>
+<td><code dir="auto">read_pipeline_run</code></td>
+<td><code dir="auto">run_id</code>*</td>
+<td><code dir="auto">id</code>, <code dir="auto">status</code>, <code dir="auto">event</code>, <code dir="auto">ref</code>, <code dir="auto">sha</code>, <code dir="auto">started_by</code>, <code dir="auto">url</code>, <code dir="auto">pipeline</code>, <code dir="auto">message</code>, <code dir="auto">jobs</code></td>
+<td>to read the repository’s pipeline runs</td>
+</tr>
+<tr>
+<td><code dir="auto">comment_on_pull_request</code></td>
+<td><code dir="auto">number</code>, <code dir="auto">body</code>*</td>
+<td><code dir="auto">id</code>, <code dir="auto">url</code></td>
+<td>to read pull requests; to write them when it’s locked</td>
+</tr>
+<tr>
+<td><code dir="auto">comment_on_issue</code></td>
+<td><code dir="auto">number</code><em>, <code dir="auto">body</code></em></td>
+<td><code dir="auto">id</code>, <code dir="auto">url</code></td>
+<td>to read issues; to write them when it’s locked</td>
+</tr>
+<tr>
+<td><code dir="auto">merge_pull_request</code></td>
+<td><code dir="auto">number</code>, <code dir="auto">style</code>, <code dir="auto">message</code></td>
+<td><code dir="auto">merged</code>, <code dir="auto">sha</code> (the commit it made)</td>
+<td>to merge it, as the <strong>Merge</strong> button: the branch protection’s approvals, checks and allowlists hold</td>
+</tr>
+<tr>
+<td><code dir="auto">add_label</code></td>
+<td><code dir="auto">number</code><em>, <code dir="auto">labels</code></em></td>
+<td><code dir="auto">labels</code> (all it has now)</td>
+<td>to write issues, or pull requests for a pull request</td>
+</tr>
+<tr>
+<td><code dir="auto">open_issue</code></td>
+<td><code dir="auto">title</code>*, <code dir="auto">body</code>, <code dir="auto">labels</code></td>
+<td><code dir="auto">number</code>, <code dir="auto">url</code></td>
+<td>to read issues; to write them to give labels</td>
+</tr>
+<tr>
+<td><code dir="auto">open_pull_request</code></td>
+<td><code dir="auto">head</code><em>, <code dir="auto">base</code>, <code dir="auto">title</code></em>, <code dir="auto">body</code>, <code dir="auto">draft</code></td>
+<td><code dir="auto">number</code>, <code dir="auto">url</code></td>
+<td>to read pull requests and code</td>
+</tr>
+<tr>
+<td><code dir="auto">push</code></td>
+<td><code dir="auto">branch</code><em>, <code dir="auto">sha</code></em>, <code dir="auto">create</code></td>
+<td><code dir="auto">branch</code>, <code dir="auto">sha</code>, <code dir="auto">previous_sha</code></td>
+<td>to write code, and to push to the branch when its protection limits who may</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code dir="auto">merge_pull_request</code> merges the head the node saw when it checked the pull request; if new commits arrive
+meanwhile, nothing is merged and the node fails. <code dir="auto">style</code> is <code dir="auto">merge</code>, <code dir="auto">rebase</code>, <code dir="auto">rebase-merge</code>, <code dir="auto">squash</code> or
+<code dir="auto">fast-forward-only</code> (empty: the repository’s default), and must be allowed in its settings. It never deletes the
+branch, and a pull request that’s already merged answers <code dir="auto">merged: true</code> with its merge commit.</li>
+<li><code dir="auto">add_label</code> takes labels the repository or its organization already has, the repository’s first when both have
+one by that name, and works on issues and pull requests alike. A label the issue already has changes nothing.</li>
+<li><code dir="auto">open_pull_request</code> opens one between two branches of the code repository (<code dir="auto">base</code> empty: its default branch), and
+fails when a pull request from <code dir="auto">head</code> into <code dir="auto">base</code> is already open or <code dir="auto">head</code> has nothing <code dir="auto">base</code> doesn’t. <code dir="auto">draft: true</code>
+marks it a work in progress, as the title prefix does.</li>
+<li><code dir="auto">push</code> moves <code dir="auto">branch</code> to <code dir="auto">sha</code>, a commit already in the repository, such as <code dir="auto">${{ github.sha }}</code>, only forward:
+it never forces. <code dir="auto">create: true</code> makes the branch when it doesn’t exist. The branch protection’s push rules,
+protected files and signed commits hold, as for a <code dir="auto">git push</code>. A branch already at <code dir="auto">sha</code> is left as it is.</li>
+<li>The same tools serve <a href="#tools-in-an-agent-node">agent nodes</a>, where the agent picks the values.</li>
+<li><code dir="auto">tool</code> can also name an <a href="/pipelines/mcp-tools/">MCP tool</a>, as <code dir="auto">server.tool</code>.</li>
+</ul>
+<p>A tool node that writes notes the write before making it, so after a restart, or a retry of the same job, it finds
+what it already did instead of doing it twice. When it can’t tell, as when a branch it pushed moved again meanwhile,
+it fails instead of writing again. Re-running the run is a new write.</p>
+<div class="sl-heading-wrapper level-h4"><h4 id="the-loop-guard">The loop guard</h4><a class="sl-anchor-link" href="#the-loop-guard"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The loop guard”</span></a></div>
+<p>A pull request or issue a tool node or an agent node’s tool opens, its push (also one that makes a new branch, as
+<strong>Branch or tag created</strong>), the label it adds, its merge (as closed) or the push of its merge, a package a pipeline
+run publishes or an issue it opens or labels with its token, a comment a tool node or a pipeline’s token writes, and an artifact an agent node publishes to the Drive, can start pipelines of their own, which can call those nodes again, and so can a run finishing, through a
+<strong>Pipeline run finished</strong> event. Anorak follows that chain: a run started by such an event belongs to the run whose
+node caused it, or the run that finished. It doesn’t start a pipeline file that already ran in that chain, so a
+pipeline can’t set itself off again, and it starts none more than three steps deep. Such a run shows in the
+pipeline’s runs as failed, with why:</p>
+<ul>
+<li><code dir="auto">Not started: run #12 caused this event, and pipelines/ship.yaml already ran in that chain (loop guard)</code></li>
+<li><code dir="auto">Not started: this event is 4 runs from one a person caused (loop guard: at most 3)</code></li>
+<li><code dir="auto">Not started: the loop guard couldn't check what caused this event; push again or re-run it</code>, when Anorak couldn’t
+read its records, such as during a database outage</li>
+</ul>
+<p>It posts no commit status, so a required <code dir="auto">anorak/&lt;name&gt;</code> check stays pending: a node’s push can’t get past
+the CI it would have run. Push again yourself, or re-run the run, to run it: a person’s push or re-run starts a new
+chain. Events that only follow from a node’s write, such as an auto-merge that a person scheduled, start a new chain
+too.</p>
+<p>A webhook call carries no person, so the guard can’t tell which run made it, and a pipeline that calls its own URL with
+<code dir="auto">curl</code> sets itself off again until the 30-calls-a-minute limit stops it. Send the run’s token with the call
+(<code dir="auto">-H "Authorization: token ${{ github.token }}"</code>) and the guard follows it as any other step: the call belongs to that
+run’s chain. A token that isn’t a running job’s is ignored, not refused.</p>
+<p>A failed tool node says why in its log, such as:</p>
+<table>
+<thead>
+<tr>
+<th>The log says</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">alex can't merge pull request #12: alex may not merge it</code></td>
+<td>The person can’t merge there. The line ends with the branch protection’s reason, or <code dir="auto">it's a work in progress</code>, <code dir="auto">it can't be merged now (conflicts, or its check isn't done)</code> and the like.</td>
+</tr>
+<tr>
+<td><code dir="auto">pull request #12 is locked, and alex can't write to it</code></td>
+<td>A locked pull request or issue takes comments only from people who can write it.</td>
+</tr>
+<tr>
+<td><code dir="auto">alex can't read pull requests in acme/app</code></td>
+<td>The person can’t read what the tool reads.</td>
+</tr>
+<tr>
+<td><code dir="auto">give number: this run isn't for a pull request</code></td>
+<td><code dir="auto">number</code> is empty, and the run has no pull request to default to.</td>
+</tr>
+<tr>
+<td><code dir="auto">acme/app has no issue #12</code>, <code dir="auto">#12 in acme/app is a pull request, not a issue</code></td>
+<td>The number names nothing, or the other kind.</td>
+</tr>
+<tr>
+<td><code dir="auto">body is empty, and comment_on_issue needs it</code></td>
+<td>A required field came out empty, such as from an output that was dropped.</td>
+</tr>
+<tr>
+<td><code dir="auto">pull request #12 got new commits after the node checked it; nothing was merged</code></td>
+<td>Its head moved between the check and the merge.</td>
+</tr>
+<tr>
+<td><code dir="auto">acme/app has no label named ready</code></td>
+<td><code dir="auto">add_label</code> and <code dir="auto">open_issue</code> take only labels that exist.</td>
+</tr>
+<tr>
+<td><code dir="auto">alex can't label issues in acme/app</code></td>
+<td>Labels need write access to issues, or to pull requests for a pull request.</td>
+</tr>
+<tr>
+<td><code dir="auto">pull request #7 is already open from feature into main</code></td>
+<td><code dir="auto">open_pull_request</code> opens one pull request per pair of branches.</td>
+</tr>
+<tr>
+<td><code dir="auto">feature has nothing main doesn't</code></td>
+<td><code dir="auto">head</code> has no commits to merge into <code dir="auto">base</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">&lt;sha&gt; isn't ahead of main (at &lt;sha&gt;); push never forces</code></td>
+<td><code dir="auto">sha</code> isn’t a descendant of the branch’s commit.</td>
+</tr>
+<tr>
+<td><code dir="auto">acme/app has no branch next; set create: true to make it</code></td>
+<td><code dir="auto">push</code> makes a branch only with <code dir="auto">create: true</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">alex can't push to the protected branch main</code></td>
+<td>The branch protection doesn’t let the person push.</td>
+</tr>
+<tr>
+<td><code dir="auto">alex can't push to main: the push was rejected: …</code></td>
+<td>The repository refused the push, such as for a protected file or a missing signature.</td>
+</tr>
+<tr>
+<td><code dir="auto">main moved since an earlier attempt, so the node can't tell whether it pushed; nothing was pushed again</code></td>
+<td>Anorak restarted mid-push and the branch moved meanwhile.</td>
+</tr>
+<tr>
+<td><code dir="auto">the comment an earlier attempt posted was deleted</code></td>
+<td>Anorak restarted after the node commented, and the comment was deleted before the node finished. It isn’t posted again.</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="your-own-nodes">Your own nodes</h3><a class="sl-anchor-link" href="#your-own-nodes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Your own nodes”</span></a></div>
+<p>A node file in the pipeline repository’s <code dir="auto">nodes/</code> folder is an agent, prompt or tool node with its own inputs, which any
+pipeline file there can use. It sits directly in <code dir="auto">nodes/</code>, named like a job, such as <code dir="auto">nodes/security-review.yaml</code>, and
+reads like an action’s <code dir="auto">action.yml</code>:</p>
+<div class="expressive-code"><figure class="frame has-title not-content"><figcaption class="header"><span class="title">nodes/security-review.yaml</span></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Security review</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">description</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Reviews a pull request's changes for security problems and fails on one</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">inputs</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">pr</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">description</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">The pull request to review</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">number</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">default</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">${{ github.event.pull_request.number }}</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">fail-on</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">description</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">The lowest severity that fails the node</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">choice</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">options</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">low</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">medium</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">high</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">default</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">high</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">runs</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">using</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak/agent@v1</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">with</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">engine</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">claude</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">tools</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">read_pull_request, read_diff</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">prompt</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#C792EA;--1:#8844AE">|</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">      </span></span><span style="--0:#ECC48D;--1:#3B61B0">Review pull request #${{ inputs.pr }} for security problems.</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">      </span></span><span style="--0:#ECC48D;--1:#3B61B0">Set verdict to fail if you find a problem of ${{ inputs.fail-on }} severity or worse, else pass.</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">outputs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#C792EA;--1:#8844AE">|</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">      </span></span><span style="--0:#ECC48D;--1:#3B61B0">verdict: text</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#ECC48D;--1:#3B61B0">      </span></span><span style="--0:#ECC48D;--1:#3B61B0">findings: text</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">fail-if</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">outputs.verdict == 'fail'</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="name: Security reviewdescription: Reviews a pull request&#x27;s changes for security problems and fails on oneinputs:  pr:    description: The pull request to review    type: number    default: ${{ github.event.pull_request.number }}  fail-on:    description: The lowest severity that fails the node    type: choice    options: [low, medium, high]    default: highruns:  using: anorak/agent@v1  with:    engine: claude    tools: read_pull_request, read_diff    prompt: |      Review pull request #${{ inputs.pr }} for security problems.      Set verdict to fail if you find a problem of ${{ inputs.fail-on }} severity or worse, else pass.    outputs: |      verdict: text      findings: text    fail-if: outputs.verdict == &#x27;fail&#x27;"><div></div></button></div></figure></div>
+<ul>
+<li><code dir="auto">name</code> and <code dir="auto">description</code> are optional; <code dir="auto">name</code> defaults to the file’s name.</li>
+<li>Each input has a <code dir="auto">type</code>: <code dir="auto">string</code> (the default), <code dir="auto">text</code>, <code dir="auto">number</code>, <code dir="auto">boolean</code>, <code dir="auto">choice</code> (with <code dir="auto">options</code>, a list or
+<code dir="auto">a, b</code>) or <code dir="auto">list</code> (comma-separated, as in a step). It may be <code dir="auto">required: true</code>, or have a <code dir="auto">default</code>, but not both. A
+default may read <code dir="auto">github</code>, like <code dir="auto">${{ github.ref_name }}</code>.</li>
+<li><code dir="auto">runs.using</code> is <code dir="auto">anorak/agent@v1</code>, <code dir="auto">anorak/prompt@v1</code> or <code dir="auto">anorak/tool@v1</code>, and <code dir="auto">runs.with</code> holds that node’s
+inputs exactly as a step’s <code dir="auto">with:</code> does, with the same checks. Approval nodes can’t be node files. <code dir="auto">runs-as</code>,
+<code dir="auto">when-no-starter</code> and <code dir="auto">secrets</code> can’t be set there.</li>
+<li>Expressions in a node file read only <code dir="auto">inputs.&lt;name&gt;</code>, its own inputs, and <code dir="auto">github</code>. A <code dir="auto">fail-if</code> also reads the
+node’s <code dir="auto">outputs</code>. Anything else, such as an earlier job’s outputs, comes in through an input.</li>
+</ul>
+<p>A pipeline file uses it as the one step of a <code dir="auto">runs-on: anorak</code> job, setting its inputs in <code dir="auto">with:</code>:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">security</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">needs</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">build</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">runs-on</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">anorak</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">steps</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">uses</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">./nodes/security-review.yaml</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">with</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">fail-on</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">medium</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#7FDBCA;--1:#111111">when-no-starter</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">alex</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="security:  needs: build  runs-on: anorak  steps:    - uses: ./nodes/security-review.yaml      with:        fail-on: medium        when-no-starter: alex"><div></div></button></div></figure></div>
+<ul>
+<li><code dir="auto">with:</code> takes the node file’s inputs, plus <code dir="auto">runs-as</code> and <code dir="auto">when-no-starter</code>, which work as on the node it runs, since
+a <a href="#who-an-agent-node-runs-as">Run as OK</a> is given per use. An input the step leaves out takes its default, else it’s
+empty. An input set to an empty value stays empty.</li>
+<li>Later jobs read its outputs as <code dir="auto">needs.&lt;job&gt;.outputs.&lt;name&gt;</code>, as the node’s.</li>
+<li>The node page of a step that uses it shows an <strong>Inputs</strong> card named after the node file, with <strong>Open
+nodes/security-review.yaml →</strong>: one field per input, its type and description by its name and its default greyed in
+the empty field. Under it, the outputs it returns.</li>
+<li>A run reads the node file at the run’s CI commit, fills its inputs in, then checks every value as the editor checks
+a written-out one, such as a <code dir="auto">choice</code> or a <code dir="auto">timeout</code> over its limit, before the node starts.</li>
+<li>A step can pass a secret into an input, as it can put one in a prompt; the run’s log hides it. What you pass in, the
+node file can use.</li>
+<li>Changing a node file changes every node that uses it, and since a Run as OK covers the whole pipeline repository, someone
+else’s change to a node file removes every OK in it.</li>
+</ul>
+<p>A node file’s page, at <code dir="auto">/{owner}/{pipeline repo}/pipelines/nodes/{name}.yaml</code>, opens from <strong>Your nodes</strong> or a step’s
+<strong>Open nodes/{name}.yaml →</strong>. It shows the file’s kind (<em>Agent node file</em>) and opens on <strong>Visual</strong>, its form, unless the
+file isn’t YAML, when it opens on <strong>Edit in YAML</strong>. If you can change the pipeline repository’s code, every change in the form joins your
+unsaved changes like any file, saved with <strong>Save draft</strong> (on another branch, <strong>Propose changes</strong>), and only the part
+you changed is rewritten: comments and the rest of the file stay as written. The form has:</p>
+<ul>
+<li><strong>Node file</strong>: its <strong>Name</strong> (the <code dir="auto">name:</code> shown as the page’s title; empty uses the file’s name), the name <strong>+ Add
+node</strong> lists it under, which is the file’s name and changes only by renaming the file, and its <strong>Description</strong>. The
+card says what it runs, such as <em>runs anorak/agent@v1</em>.</li>
+<li><strong>Inputs</strong>, which each step that uses the node sets: one block per input with its name, type, default and
+<strong>Required</strong>, its description under them, and for a choice input its <strong>Options</strong>, each removed with <strong>×</strong> or added
+with <strong>+ Option</strong>. A required input has no default, so turning <strong>Required</strong> on removes it; leaving the choice type
+removes the options. Renaming an input also renames every <code dir="auto">${{ inputs.&lt;name&gt; }}</code> in the node’s fields, and is
+refused, saying where, when one reads it in a way that can’t be rewritten safely, such as a computed key. <strong>⋯</strong>
+deletes an input or opens the YAML. <strong>+ Input</strong> adds one, of type string.</li>
+<li>The kind’s own cards, as on a node page: <strong>Agent</strong> or <strong>Prompt</strong> (engine, model, effort and the prompt, with
+<strong>Insert value</strong> offering the node file’s inputs and <code dir="auto">github</code> values and the values it can use listed under it; an
+agent’s tools and budget, a prompt’s timeout) or <strong>Tool</strong> (the Anorak or MCP tool and its fields), then <strong>Returns</strong> and
+<strong>Fail the node if</strong> for agent and prompt nodes. Who it runs as isn’t here: each step that uses the node sets it,
+since a Run as OK is per use.</li>
+</ul>
+<p>Each field’s problems are listed under it. A change that can’t be made in the form, for example inside a value written
+through a YAML alias, says why on its field and leaves the file as it was. <strong>Edit in YAML</strong> shows the whole node file:
+when you leave the field, it’s checked and its problems listed under it. When an edit can’t be saved, the page says why
+and offers <strong>Try again</strong>. Until it saves or you discard your changes, <strong>Visual</strong>, saving, <strong>Rename…</strong> and
+<strong>Delete</strong> wait. The <strong>⋯</strong> menu renames or deletes the node file as a pipeline file’s does. <strong>Used by</strong> at the side
+lists every node using it as <code dir="auto">file › node</code>, with the inputs it sets; clicking one opens that node. A node file has no run of
+its own, so <strong>▶ Test this node</strong> is off there: test it from a step that uses it.</p>
+<p>A node from a node file fails before it starts, and says why in its log, when:</p>
+<table>
+<thead>
+<tr>
+<th>The log says</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Anorak couldn't read nodes/security-review.yaml at the pipeline repo's commit 1a2b3c4d5e: …</code></td>
+<td>The file isn’t at the run’s CI commit, or isn’t a regular file under 1 MiB.</td>
+</tr>
+<tr>
+<td><code dir="auto">nodes/security-review.yaml: runs.with.engine is required (and 1 more)</code></td>
+<td>The node file has problems; the pipeline file’s page lists them too.</td>
+</tr>
+<tr>
+<td><code dir="auto">with.fail-on "critical" is not one of low, medium, high (nodes/security-review.yaml)</code></td>
+<td>A step’s value doesn’t fit the input’s type.</td>
+</tr>
+<tr>
+<td><code dir="auto">with.changes is required by nodes/release-notes.yaml</code></td>
+<td>A required input came out empty.</td>
+</tr>
+<tr>
+<td><code dir="auto">nodes/slow.yaml: runs.with.timeout can be at most 15m</code></td>
+<td>A field filled in from an input doesn’t fit the node.</td>
+</tr>
+</tbody>
+</table>
+</div><footer class="sl-flex" data-astro-cid-ireboiq7><div class="meta sl-flex" data-astro-cid-ireboiq7><a href="https://github.com/greywolflabs/Anorak/edit/main/docs/site/src/content/docs/pipelines/nodes.md" class="sl-flex print:hidden" data-astro-cid-ngg2arop><svg data-astro-cid-ngg2arop="true" aria-hidden="true" class="astro-e6uos2px" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-e6uos2px><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-edycpzeg><a href="/pipelines/runs/" rel="prev" data-astro-cid-edycpzeg><svg data-astro-cid-edycpzeg="true" aria-hidden="true" class="astro-e6uos2px" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-e6uos2px><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-edycpzeg>Previous<br data-astro-cid-edycpzeg><span class="link-title" data-astro-cid-edycpzeg>Runs</span></span></a><a href="/pipelines/mcp-tools/" rel="next" data-astro-cid-edycpzeg><svg data-astro-cid-edycpzeg="true" aria-hidden="true" class="astro-e6uos2px" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-e6uos2px><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-edycpzeg>Next<br data-astro-cid-edycpzeg><span class="link-title" data-astro-cid-edycpzeg>MCP tools</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
