@@ -1,0 +1,8 @@
+{{$t := .DocsArtifactTask}}
+<nav class="docs-crumbs" aria-label="{{ctx.Locale.Tr "repo.docs.artifacts"}}">
+	<a class="docs-wide" href="{{.DocsLink}}">{{ctx.Locale.Tr "repo.docs"}}</a><span class="docs-crumb-sep docs-wide">/</span>
+	<a href="{{.DocsLink}}/-/artifacts">{{ctx.Locale.Tr "repo.docs.artifacts"}}</a><span class="docs-crumb-sep">/</span>
+	<a href="{{.DocsLink}}/-/artifacts?task={{$t.Index}}">#{{$t.Index}}</a><span class="docs-crumb-sep">/</span>
+	{{if .DocsCrumbSuffix}}<a href="{{.DocsArtifact.Link}}">{{.DocsArtifact.Name}}</a><span class="docs-crumb-sep">/</span><span class="docs-crumb-current">{{.DocsCrumbSuffix}}</span>
+	{{else}}<span class="docs-crumb-current">{{.DocsArtifact.Name}}</span>{{end}}
+</nav>

@@ -1,0 +1,49 @@
+<div class="fl-card" id="fleet-trials">
+	<div class="fl-h">
+		{{ctx.Locale.Tr "actions.fleet.trials_title"}}
+		<span class="tw-flex-1"></span>
+		<button type="button" class="fl-btn fl-sm fl-hbtn" data-fleet-try{{if or .Off .NoRepo}} disabled{{end}}>{{ctx.Locale.Tr "actions.fleet.try"}}</button>
+	</div>
+	<div class="fl-b">
+		{{if .Off}}
+			<div class="fl-empty">{{ctx.Locale.Tr "actions.fleet.trials_off"}}</div>
+		{{else if not .Rows}}
+			<div class="fl-empty">{{ctx.Locale.Tr "actions.fleet.trials_none"}}</div>
+			<div class="fl-pnote">{{ctx.Locale.Tr "actions.fleet.trials_note"}}</div>
+		{{else}}
+			<div class="fl-tl">
+				<div class="fl-tr fl-th">
+					<span>{{ctx.Locale.Tr "actions.fleet.trial_col_job"}}</span><span>{{ctx.Locale.Tr "actions.fleet.col_state"}}</span><span>{{ctx.Locale.Tr "actions.fleet.trial_col_time"}}</span><span>{{ctx.Locale.Tr "actions.fleet.trial_col_by"}}</span><span></span>
+				</div>
+				{{range .Rows}}
+					<div class="fl-tr" data-trial="{{.ID}}" data-trial-state="{{.Icon}} {{.State}}">
+						<div>
+							<div class="fl-tt"><b>{{.Template}}</b> <span class="fl-faint">@ {{.Branch}}</span> {{.Commit.HTML}}</div>
+							<div class="fl-tj">{{ctx.Locale.Tr "actions.fleet.trial_job" (Iif .JobLink (HTMLFormat `<a href="%s">%s</a>` .JobLink .JobName) .JobName) .Where}}</div>
+						</div>
+						<span class="fl-st{{if eq .Icon "ok"}} fl-green{{else if eq .Icon "fail"}} fl-red{{else if eq .Icon "warn"}} fl-amber{{else if eq .Icon "mute"}} fl-faint{{end}}"{{if .StateFull}} title="{{.StateFull}}"{{end}}>
+							{{- if eq .Icon "spin"}}<span class="fl-spin"></span>
+							{{- else if eq .Icon "run"}}<i class="fl-dot fl-d-run"></i>
+							{{- else if eq .Icon "wait"}}<i class="fl-dot fl-d-wait"></i>
+							{{- else if eq .Icon "ok"}}{{svg "octicon-check" 12}}
+							{{- else if eq .Icon "warn"}}{{svg "octicon-alert" 12}}
+							{{- else}}{{svg "octicon-x" 12}}{{end}}{{.State -}}
+						</span>
+						<span class="fl-faint">{{.Time}}</span>
+						<span class="fl-by">{{ctx.AvatarUtils.Avatar .By 14 "fl-av"}}{{.By.Name}}</span>
+						{{if .Active}}<button type="button" class="fl-btn fl-sm" data-fleet-stop="{{AppSubUrl}}/-/admin/actions/fleet/trials/{{.ID}}/stop" aria-label="{{ctx.Locale.Tr "actions.fleet.trial_stop_label" .Template}}">{{ctx.Locale.Tr "actions.fleet.trial_stop"}}</button>{{else}}<span></span>{{end}}
+						{{range .Refused}}<div class="fl-tw fl-red">{{svg "octicon-alert" 12}}<span>{{ctx.Locale.Tr "actions.fleet.trial_refused" (HTMLFormat `<span class="fl-tcode">refused: %s</span>` .)}}</span></div>{{end}}
+						{{range .Hints}}<div class="fl-tw">{{svg "octicon-alert" 12}}<span>{{.Before}}{{if .Code}}<span class="fl-tcode">{{.Code}}</span>{{end}}{{.After}}</span></div>{{end}}
+					</div>
+					{{if .Log}}
+						<details class="fl-log" data-fleet-key="trial-log-{{.ID}}">
+							<summary><span class="fl-chev">{{svg "octicon-chevron-right" 12}}</span>{{ctx.Locale.Tr "actions.fleet.trial_log"}}<span class="tw-flex-1"></span><span class="fl-faint">{{ctx.Locale.Tr "actions.fleet.trial_log_kept"}}</span></summary>
+							<pre>{{range .Log}}{{if .Err}}<span class="fl-e">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{"\n"}}{{end}}</pre>
+						</details>
+					{{end}}
+				{{end}}
+			</div>
+			<div class="fl-pnote">{{ctx.Locale.Tr "actions.fleet.trials_note"}}</div>
+		{{end}}
+	</div>
+</div>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Anorak"><defs>
+<linearGradient id="base" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#BD96FA"/><stop offset=".28" stop-color="#A677EE"/><stop offset=".53" stop-color="#925BEB"/><stop offset=".85" stop-color="#7440C8"/><stop offset="1" stop-color="#9F68EE"/></linearGradient>
+<linearGradient id="shine" x1="0" y1="8" x2="0" y2="40" gradientUnits="userSpaceOnUse"><stop stop-color="white" stop-opacity=".16"/><stop offset=".55" stop-color="white" stop-opacity=".035"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+<linearGradient id="edge" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse"><stop stop-color="white" stop-opacity=".4"/><stop offset=".55" stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white" stop-opacity=".12"/></linearGradient>
+<clipPath id="shape"><path d="M4 56 26 8h14L18 56H4Zm39-39 18 39H47l-5-11H24l5.5-12h7L35 30l8-13Z"/></clipPath></defs>
+<g fill="url(#base)"><path d="M4 56 26 8h14L18 56H4Zm39-39 18 39H47l-5-11H24l5.5-12h7L35 30l8-13Z"/></g>
+<g clip-path="url(#shape)"><path d="M0 0H64V64H0Z" fill="url(#shine)"/>
+<g fill="none" stroke="black" stroke-opacity=".16" stroke-width=".8"><path d="M4 56 26 8h14L18 56H4Zm39-39 18 39H47l-5-11H24l5.5-12h7L35 30l8-13Z"/></g>
+<g fill="none" stroke="url(#edge)" stroke-width=".5"><path d="M4 56 26 8h14L18 56H4Zm39-39 18 39H47l-5-11H24l5.5-12h7L35 30l8-13Z"/></g></g></svg>

@@ -1,0 +1,13 @@
+{{/* a doc's actions: .File (a DocsFile), .Writer, .Phone (the sheet title) */}}
+<details class="docs-kebab">
+	<summary class="docs-kebab-toggle" aria-label="{{ctx.Locale.Tr "repo.docs.more"}}">{{svg "octicon-kebab-horizontal"}}</summary>
+	<div class="docs-menu" role="menu">
+		<div class="docs-sheet-title">{{.File.Name}} · {{FormatByteSize .File.Size}}</div>
+		<a role="menuitem" class="item" href="{{.File.Link}}?raw">{{svg "octicon-download"}} {{ctx.Locale.Tr "repo.docs.download"}}</a>
+		<a role="menuitem" class="item" href="{{.File.Link}}?history">{{svg "octicon-history"}} {{ctx.Locale.Tr "repo.docs.history"}}</a>
+		{{if .Writer}}
+		<button type="button" role="menuitem" class="item show-modal" data-modal="#docs-move-modal" data-modal-id="{{.File.ID}}" data-modal-path="{{.File.Path}}">{{svg "octicon-arrow-right"}} {{ctx.Locale.Tr "repo.docs.rename_move"}}</button>
+		<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-delete-modal" data-modal-id="{{.File.ID}}" data-modal-docs-delete-name="{{.File.Name}}" data-modal-docs-delete-path="{{.File.Path}}">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete"}}</button>
+		{{end}}
+	</div>
+</details>

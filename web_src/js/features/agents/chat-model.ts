@@ -1,0 +1,481 @@
+// A task's conversation as the chat shows it, built from its durable events (docs/anorak/agents.md, "Events") and the
+// live deltas that stream text until the durable event that follows replaces them.
+
+export type AgentEvent = {
+  seq?: number,
+  id?: string,
+  kind: string,
+  time: string,
+  attempt?: string,
+  turn?: string,
+  actor: {type: string, user_id?: number},
+  stream?: string,
+  offset?: number,
+  after?: number,
+  data?: any,
+};
+
+export type AttachmentRef = {id: string, name: string, size: number};
+// a turn's agent: the copy its turn.started or review.requested names it by; a turn from before agents, or a pipeline
+// node's, names only its model
+export type TurnAgent = {id?: number, name?: string, engine: string, model?: string, effort?: string};
+export type ReviewFinding = {severity: string, file?: string, line?: number, text: string};
+
+// PermissionCard is what an ask_permission card shows (docs/anorak/agents.md, "The `ask_permission` card").
+export type PermissionCard = {
+  group: string, group_name: string, sentence: string, known?: boolean, undo: string, touches?: string[], reason: string,
+  request: {method: string, path: string, body?: unknown, body_cut?: boolean},
+};
+
+export type ChatItem =
+  {type: 'user', key: string, time: string, userId: number, text: string, mode: string, attachments: AttachmentRef[]} |
+  {type: 'comment', key: string, time: string, userId: number, text: string} |
+  {type: 'agent', key: string, time: string, id: string, text: string, agent?: TurnAgent, reviewer?: TurnAgent} |
+  {type: 'thinking', key: string, time: string, text: string} |
+  {type: 'tool', key: string, time: string, end: string, callId: string, tool: string, title: string, input: string, status: string, output: string, omitted: number} |
+  {type: 'plan', key: string, id: string, revisionId: string, number: number, text: string, latest: boolean, approvedBy: number, approvedAt: string, branch: string} |
+  {type: 'approval', key: string, time: string, end: string, requestId: string, callId: string, tool: string, summary: string, options: string[], state: 'pending' | 'answered' | 'voided', decision: string, reason: string, permission: PermissionCard | null} |
+  {type: 'checkpoint', key: string, time: string, sha: string, branch: string, adopted: boolean} |
+  {type: 'review', key: string, time: string, reviewer?: TurnAgent, verdict: string, summary: string, findings: ReviewFinding[]} |
+  {type: 'system', key: string, time: string, kind: string, userId: number, data: any} |
+  {type: 'artifact', key: string, time: string, docId: number, revisionId: number, number: number, path: string, title: string, mediaType: string, size: number, latest: boolean, gone: boolean, deletedBy: number} |
+  {type: 'pipeline_draft', key: string, time: string, repo: string, branch: string, head: string, files: string[], note: string, latest: boolean} |
+  {type: 'streaming', key: string, kind: 'message' | 'thinking', text: string, agent?: TurnAgent, reviewer?: TurnAgent};
+export type ArtifactItem = Extract<ChatItem, {type: 'artifact'}>;
+export type PipelineDraftItem = Extract<ChatItem, {type: 'pipeline_draft'}>;
+
+// the kinds of docs/anorak/agents.md that show as a line of their own; bookkeeping and context.loaded (#85) show none
+const systemKinds = new Set(['turn.failed', 'lease.lost', 'workspace.saved', 'task.stopped', 'task.resumed', 'task.takeover', 'task.closed', 'task.reopened', 'pr.opened', 'task.settings', 'memory.reviewed', 'review.requested', 'review.skipped', 'review.fixes', 'review.disputed', 'review.stalled', 'upstream.sent', 'ci_pull.merged', 'history.summarized']);
+// what ends every attempt's live text: the lease ended, or a new attempt began
+const endsAllDeltas = new Set(['turn.failed', 'lease.lost', 'task.stopped', 'task.takeover', 'task.closed', 'attempt.started']);
+
+// the runner's suggest_replies, as either engine names it
+const isSuggestReplies = (tool: unknown) => typeof tool === 'string' && /^(mcp__anorak__)?suggest_replies$/.test(tool);
+
+type DeltaText = {kind: string, callId: string, text: string, offset: number};
+
+export class ChatModel {
+  events: AgentEvent[] = []; // durable, in seq order, each once
+  private deltas = new Map<string, DeltaText>(); // by stream, kind and call
+  private built: ChatItem[] = []; // the durable events' items, rebuilt only when events come
+  private builtFor = 0;
+  private latest: {agent?: TurnAgent, reviewer?: TurnAgent} = {}; // the latest turn's, which live text is of
+
+  get head(): number {
+    return this.events.length ? this.events.at(-1)!.seq! : 0;
+  }
+
+  // addEvents takes durable events in seq order, each above the head once; it reports whether any was new
+  addEvents(events: AgentEvent[]): boolean {
+    let added = false;
+    for (const e of events) {
+      if (!e.seq || e.seq <= this.head) continue;
+      this.events.push(e);
+      this.dropDeltas(e);
+      added = true;
+    }
+    return added;
+  }
+
+  // addDelta streams a live text, dropping one older than the durable events there are, or one already seen
+  addDelta(e: AgentEvent): boolean {
+    if ((e.after ?? 0) < this.head || !e.stream) return false;
+    const kind = e.kind.slice('delta.'.length);
+    const callId = e.data?.call_id ?? '';
+    const key = `${e.stream}\n${kind}\n${callId}`;
+    const d = this.deltas.get(key);
+    if (d && (e.offset ?? 0) <= d.offset) return false;
+    this.deltas.set(key, {kind, callId, text: (d?.text ?? '') + (e.data?.text ?? ''), offset: e.offset ?? 0});
+    return true;
+  }
+
+  // dropDeltas forgets the live text a durable event replaces: an attempt's message or thinking, a call's output, all
+  // of an attempt's once its turn completes, and everyone's once a lease ends
+  private dropDeltas(e: AgentEvent) {
+    if (endsAllDeltas.has(e.kind)) {
+      this.deltas.clear();
+      return;
+    }
+    for (const [key, d] of this.deltas) {
+      if (!key.startsWith(`${e.attempt}\n`)) continue;
+      if (e.kind === 'turn.completed' ||
+        (e.kind === 'message.agent' && d.kind === 'message') ||
+        (e.kind === 'agent.thinking' && d.kind === 'thinking') ||
+        (e.kind === 'tool.result' && d.kind === 'tool_output' && d.callId === e.data?.call_id)) {
+        this.deltas.delete(key);
+      }
+    }
+  }
+
+  items(): ChatItem[] {
+    if (this.builtFor !== this.events.length) {
+      this.built = this.build();
+      this.builtFor = this.events.length;
+    }
+    const outputs = new Map<string, string>();
+    const streaming: ChatItem[] = [];
+    for (const [key, d] of this.deltas) {
+      if (d.kind === 'tool_output') outputs.set(d.callId, d.text);
+      else if (d.kind === 'message' || d.kind === 'thinking') streaming.push({type: 'streaming', key: `d${key}`, kind: d.kind, text: d.text, ...this.latest});
+    }
+    const items = outputs.size ? this.built.map((i) => (i.type === 'tool' && !i.status && outputs.has(i.callId) ? {...i, output: outputs.get(i.callId)!} : i)) : [...this.built];
+    items.push(...streaming);
+    return items;
+  }
+
+  private build(): ChatItem[] {
+    const items: ChatItem[] = [];
+    const tools = new Map<string, Extract<ChatItem, {type: 'tool'}>>();
+    const plans = new Map<string, Extract<ChatItem, {type: 'plan'}>>();
+    const approvals = new Map<string, Extract<ChatItem, {type: 'approval'}>>();
+    let latestPlan: Extract<ChatItem, {type: 'plan'}> | undefined;
+    const reviewers = new Map<string, TurnAgent>(); // review turns, by turn
+    const agents = new Map<string, TurnAgent>(); // every turn's, by turn
+    this.latest = {};
+    const requestedEfforts = new Map<string, string>();
+    const linked = new Map<number, boolean>(); // each linked issue's closes
+    const artifacts = new Map<number, ArtifactItem[]>(); // each artifact's publishes, by doc
+    const drafts = new Map<string, PipelineDraftItem>(); // each pipeline repository's latest draft card
+    let summarized: any; // the latest history.summarized's data
+    for (const e of this.events) {
+      const key = `e${e.seq}`, d = e.data ?? {}, userId = e.actor.user_id ?? 0;
+      switch (e.kind) {
+        case 'turn.started':
+          if (e.turn && d.identity?.effort_requested) requestedEfforts.set(e.turn, d.identity.effort_requested);
+          if (e.turn && d.identity) agents.set(e.turn, turnAgent(d.identity));
+          if (e.turn && d.mode === 'review' && !reviewers.has(e.turn)) reviewers.set(e.turn, agents.get(e.turn) ?? {engine: ''}); // a resumed review has no request of its own
+          this.latest = {agent: agents.get(e.turn ?? ''), reviewer: reviewers.get(e.turn ?? '')};
+          break;
+        case 'turn.completed': {
+          const requested = requestedEfforts.get(e.turn ?? '');
+          const reported = d.claims?.effort_reported;
+          if (requested && reported && requested !== reported) {
+            items.push({type: 'system', key, time: e.time, kind: 'effort_changed', userId, data: {requested, reported}});
+          }
+          break;
+        }
+        case 'task.created':
+          items.push({type: 'user', key, time: e.time, userId, text: d.text ?? '', mode: d.mode ?? 'plan', attachments: d.attachments ?? []});
+          if (d.allow_all) items.push({type: 'system', key: `${key}a`, time: e.time, kind: 'allow_all', userId, data: d});
+          for (const l of d.issues ?? []) linked.set(l.issue_id, Boolean(l.closes));
+          break;
+        case 'issue.linked': { // the page empties the data of a link to an issue the reader can't read
+          if (!d.issue_id) break;
+          const closes = Boolean(d.closes), was = linked.get(d.issue_id);
+          linked.set(d.issue_id, closes);
+          const change = was === undefined || was === closes ? 'linked' : closes ? 'closes_on' : 'closes_off';
+          items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: {...d, change}});
+          break;
+        }
+        case 'issue.created':
+          if (!d.issue_id) break;
+          linked.set(d.issue_id, Boolean(d.closes));
+          items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
+          break;
+        case 'issue.unlinked':
+          if (!d.issue_id) break;
+          linked.delete(d.issue_id);
+          items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
+          break;
+        case 'message.user':
+          items.push({type: 'user', key, time: e.time, userId, text: d.text ?? '', mode: d.mode ?? '', attachments: d.attachments ?? []});
+          break;
+        case 'comment':
+          items.push({type: 'comment', key, time: e.time, userId, text: d.text ?? ''});
+          break;
+        case 'message.agent':
+          items.push({type: 'agent', key, time: e.time, id: e.id ?? '', text: d.text ?? '', agent: agents.get(e.turn ?? ''), reviewer: reviewers.get(e.turn ?? '')});
+          break;
+        case 'review.completed':
+          items.push({type: 'review', key, time: e.time, reviewer: reviewers.get(e.turn ?? ''), verdict: d.verdict ?? '', summary: d.summary ?? '', findings: d.findings ?? []});
+          break;
+        case 'agent.thinking':
+          items.push({type: 'thinking', key, time: e.time, text: d.text ?? ''});
+          break;
+        case 'tool.call': {
+          if (isSuggestReplies(d.tool)) break; // its replies show by the composer, not as a tool
+          const tool = {type: 'tool' as const, key, time: e.time, end: '', callId: d.call_id ?? '', tool: d.tool ?? '', title: d.title ?? '',
+            input: d.input === undefined ? '' : JSON.stringify(d.input, null, 2), status: '', output: '', omitted: 0};
+          tools.set(tool.callId, tool);
+          items.push(tool);
+          break;
+        }
+        case 'tool.result': {
+          const tool = tools.get(d.call_id);
+          if (tool) Object.assign(tool, {end: e.time, status: d.status ?? '', output: d.output ?? '', omitted: d.omitted_bytes ?? 0});
+          break;
+        }
+        case 'plan.revised': {
+          const plan = {type: 'plan' as const, key, id: e.id ?? '', revisionId: d.revision_id ?? '', number: d.number ?? 0,
+            text: d.text ?? '', latest: false, approvedBy: 0, approvedAt: '', branch: ''};
+          if (e.actor.type === 'agent') dropRepeat(items, plan.text);
+          plans.set(plan.revisionId, plan);
+          latestPlan = plan;
+          items.push(plan);
+          break;
+        }
+        case 'plan.approved': {
+          const plan = plans.get(d.revision_id);
+          if (plan) Object.assign(plan, {approvedBy: userId, approvedAt: e.time, branch: d.branch ?? ''});
+          break;
+        }
+        case 'approval.requested': {
+          const approval = {type: 'approval' as const, key, time: e.time, end: '', requestId: d.request_id ?? '', callId: d.call_id ?? '', tool: d.tool ?? '', summary: d.summary ?? '',
+            options: d.options ?? [], state: 'pending' as const, decision: '', reason: '', permission: d.permission ?? null};
+          approvals.set(approval.requestId, approval);
+          items.push(approval);
+          break;
+        }
+        case 'approval.answered':
+          Object.assign(approvals.get(d.request_id) ?? {}, {state: 'answered', decision: d.decision ?? '', end: e.time});
+          break;
+        case 'approval.voided':
+          Object.assign(approvals.get(d.request_id) ?? {}, {state: 'voided', reason: d.reason ?? '', end: e.time});
+          break;
+        case 'artifact.published': { // the page marks those of an artifact deleted since gone
+          const a: ArtifactItem = {type: 'artifact', key, time: e.time, docId: d.doc_id ?? 0, revisionId: d.revision_id ?? 0, number: d.number ?? 0, path: d.path ?? '',
+            title: d.title ?? '', mediaType: d.media_type ?? '', size: d.size ?? 0, latest: false, gone: Boolean(d.gone), deletedBy: 0};
+          artifacts.set(a.docId, [...artifacts.get(a.docId) ?? [], a]);
+          items.push(a);
+          break;
+        }
+        case 'pipeline_draft.ready': { // a later card of the same pipeline repository's draft takes over its buttons
+          const p: PipelineDraftItem = {type: 'pipeline_draft', key, time: e.time, repo: d.repo ?? '', branch: d.branch ?? '', head: d.head ?? '', files: d.files ?? [], note: d.note ?? '', latest: false};
+          drafts.set(p.repo, p);
+          items.push(p);
+          break;
+        }
+        case 'artifact.deleted':
+          for (const a of artifacts.get(d.doc_id) ?? []) Object.assign(a, {gone: true, deletedBy: userId});
+          break;
+        case 'history.summarized': // folds is whether it took in the previous summary, which a new one does from its start
+          items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: {...d, folds: Boolean(summarized) && (d.from_seq ?? 0) <= summarized.to_seq}});
+          summarized = d;
+          break;
+        case 'checkpoint':
+          items.push({type: 'checkpoint', key, time: e.time, sha: d.sha ?? '', branch: d.branch ?? '', adopted: Boolean(d.adopted)});
+          break;
+        default:
+          if (e.kind === 'review.requested' && e.turn) reviewers.set(e.turn, d.reviewer ?? {engine: ''});
+          if (systemKinds.has(e.kind) || e.kind.startsWith('x.') || (e.kind === 'task.renamed' && e.actor.type === 'user')) { // an automatic title stays silent
+            items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
+          }
+          if (e.kind === 'task.takeover' && d.allow_all) items.push({type: 'system', key: `${key}a`, time: e.time, kind: 'allow_all', userId, data: d});
+      }
+    }
+    if (latestPlan) latestPlan.latest = true;
+    for (const list of artifacts.values()) list.at(-1)!.latest = true;
+    for (const p of drafts.values()) p.latest = true;
+    return items;
+  }
+}
+
+function turnAgent(identity: any): TurnAgent {
+  const a = identity.agent;
+  if (a?.name) return {id: a.id ?? 0, name: a.name, engine: a.engine ?? '', model: a.model ?? '', effort: a.effort ?? ''};
+  return {engine: identity.engine ?? '', model: identity.model_requested ?? '', effort: identity.effort_requested ?? ''};
+}
+
+// agentName names a message's agent by its copy, "<name> (deleted)" once the task says it's gone; a turn without a copy by
+// its model
+export function agentName(a: TurnAgent, deleted: ReadonlySet<number>, deletedText: string, modelName: (a: TurnAgent) => string): string {
+  if (!a.name) return modelName(a);
+  return a.id && deleted.has(a.id) ? deletedText.replace('%[1]s', () => a.name!) : a.name;
+}
+
+type ToolItem = Extract<ChatItem, {type: 'tool'}>;
+type ApprovalItem = Extract<ChatItem, {type: 'approval'}>;
+export type WorkStep = {key: string, item: ChatItem, approval?: ApprovalItem};
+export type WorkCounts = {read: number, edit: number, command: number, other: number, checkpoint: number, failed: number};
+export type WorkRun = {type: 'work', key: string, steps: WorkStep[], start: string, end: string, counts: WorkCounts};
+export type ChatRow = ChatItem | WorkRun;
+
+// the agent's work, which folds between the replies: thinking, tool calls, approvals already answered and checkpoints
+function isWork(i: ChatItem): boolean {
+  return i.type === 'thinking' || i.type === 'tool' || i.type === 'checkpoint' ||
+    (i.type === 'streaming' && i.kind === 'thinking') || (i.type === 'approval' && i.state !== 'pending');
+}
+
+// chatRows folds each run of work into one row, keyed after the row before it so it keeps its key as it grows; an
+// answered approval shows on its tool call, whichever came first; an artifact published, or a pipeline draft made ready,
+// during a run shows after it
+export function chatRows(items: ChatItem[]): ChatRow[] {
+  const calls = new Set(items.filter((i): i is ToolItem => i.type === 'tool' && i.callId !== '').map((i) => i.callId));
+  const decided = new Map<string, ApprovalItem>();
+  for (const i of items) {
+    if (i.type === 'approval' && i.state !== 'pending' && calls.has(i.callId)) decided.set(i.callId, i);
+  }
+  const rows: ChatRow[] = [];
+  let run: WorkRun | undefined;
+  let before = '';
+  let published: (ArtifactItem | PipelineDraftItem)[] = [];
+  for (const item of items) {
+    if (run && (item.type === 'artifact' || item.type === 'pipeline_draft')) {
+      published.push(item);
+      continue;
+    }
+    if (!isWork(item)) {
+      run = undefined;
+      rows.push(...published, item);
+      published = [];
+      before = item.key;
+      continue;
+    }
+    if (item.type === 'approval' && decided.get(item.callId) === item) continue;
+    if (!run) {
+      run = {type: 'work', key: `w${before}`, steps: [], start: '', end: '', counts: {read: 0, edit: 0, command: 0, other: 0, checkpoint: 0, failed: 0}};
+      rows.push(run);
+    }
+    run.steps.push({key: item.key, item, approval: item.type === 'tool' ? decided.get(item.callId) : undefined});
+  }
+  rows.push(...published);
+  for (const row of rows) {
+    if (row.type === 'work') sumUp(row);
+  }
+  return rows;
+}
+
+// firstShownRow is the row the chat starts at: the start of the shown-th last turn the page opened with, or of an
+// earlier one holding a pending approval or a plan waiting to be approved; later turns always show
+export function firstShownRow(rows: ChatRow[], loadedHead: number, shown: number): number {
+  const starts = turnStarts(rows, loadedHead);
+  if (starts.length <= shown) return 0;
+  const first = starts.at(-shown)!;
+  const waiting = rows.findIndex((r) => (r.type === 'approval' && r.state === 'pending') || (r.type === 'plan' && r.latest && !r.approvedBy));
+  return waiting !== -1 && waiting < first ? starts.findLast((i) => i <= waiting) ?? 0 : first;
+}
+
+// turnsShown is how many of those turns show, at least shown, so that once a waiting item is answered they stay, and
+// the next batch starts before them
+export function turnsShown(rows: ChatRow[], loadedHead: number, shown: number): number {
+  const first = firstShownRow(rows, loadedHead, shown);
+  return Math.max(shown, turnStarts(rows, loadedHead).filter((i) => i >= first).length);
+}
+
+function turnStarts(rows: ChatRow[], loadedHead: number): number[] {
+  return rows.flatMap((r, i) => (r.type === 'user' && Number(r.key.slice(1)) <= loadedHead ? [i] : []));
+}
+
+function sumUp(run: WorkRun) {
+  const times: string[] = [];
+  for (const {item, approval} of run.steps) {
+    if (item.type === 'tool') {
+      const kind = toolKind(item.tool);
+      run.counts[kind === 'search' || kind === 'fetch' ? 'read' : kind === 'write' ? 'edit' : kind === 'mcp' ? 'other' : kind]++;
+      if (item.status && item.status !== 'ok') run.counts.failed++;
+      times.push(item.time, item.end, approval?.time ?? '', approval?.end ?? '');
+    } else if (item.type === 'checkpoint') {
+      run.counts.checkpoint++;
+      times.push(item.time);
+    } else if (item.type === 'approval') {
+      times.push(item.time, item.end);
+    } else if (item.type === 'thinking') {
+      times.push(item.time);
+    }
+  }
+  const known = times.filter(Boolean).sort(); // RFC 3339 UTC, so they sort as text
+  run.start = known[0] ?? '';
+  run.end = known.at(-1) ?? '';
+}
+
+export type ToolKind = 'read' | 'search' | 'fetch' | 'edit' | 'write' | 'command' | 'mcp' | 'other';
+
+// toolKind is what a call does, by the tool's name as either engine gives it (codex/session.go's call())
+export function toolKind(tool: string): ToolKind {
+  const name = tool.toLowerCase();
+  if (['read', 'notebookread', 'ls'].includes(name)) return 'read';
+  if (['grep', 'glob', 'websearch'].includes(name)) return 'search';
+  if (name === 'webfetch') return 'fetch';
+  if (['edit', 'multiedit', 'notebookedit'].includes(name)) return 'edit';
+  if (name === 'write') return 'write';
+  if (name === 'bash') return 'command';
+  if (name.startsWith('mcp__')) return 'mcp';
+  return 'other';
+}
+
+// shortPath drops the host's folder of the task from the paths in a title: worktrees/<repo>/<folder>/ (docs/anorak/agents.md, "Folders")
+export function shortPath(title: string): string {
+  return title.replace(/(^|[\s,'"=(])(?:[A-Za-z]:)?[\\/](?:[^\s,'"]*?[\\/])?worktrees[\\/][^\\/\s]+[\\/][^\\/\s]+[\\/]/g, '$1');
+}
+
+// a planning turn without a plan tool gives its final answer as the plan too
+function dropRepeat(items: ChatItem[], text: string) {
+  for (let i = items.length - 1; i >= 0 && items[i].type !== 'user'; i--) {
+    const item = items[i];
+    if (item.type === 'agent' && item.text.trim() === text.trim()) items.splice(i, 1);
+  }
+}
+
+// suggestedReplies are the replies the latest turn suggested with suggest_replies, once it completed and until the
+// driver answers or the task stops or changes hands: at most three distinct texts of up to 120 characters, with the
+// seq of the call that suggested them, 0 for none
+// ciPullMergedReply is what the task suggests once its pull request in a CI repo merged, as CIPullMergedReply in Go
+export const ciPullMergedReply = "It's live: carry on";
+
+export function suggestedReplies(events: AgentEvent[]): {seq: number, replies: string[]} {
+  const none = {seq: 0, replies: [] as string[]};
+  let completed = false;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.kind === 'turn.completed') completed = true;
+    if (['message.user', 'task.created', 'plan.approved', 'attempt.started', 'task.closed', 'task.stopped', 'task.takeover'].includes(e.kind)) return none;
+    if (e.kind === 'ci_pull.merged') return {seq: e.seq!, replies: [ciPullMergedReply]}; // as soon as it merged, no turn needed
+    if (e.kind === 'tool.call' && isSuggestReplies(e.data?.tool)) {
+      const replies = e.data?.input?.replies;
+      if (!completed || !Array.isArray(replies)) return none;
+      const texts = replies.filter((r: unknown): r is string => typeof r === 'string' && r.trim() !== '').map((r) => Array.from(r.trim()).slice(0, 120).join('')); // whole characters, as suggest_replies limits them
+      return {seq: e.seq!, replies: [...new Set(texts)].slice(0, 3)};
+    }
+  }
+  return none;
+}
+
+// inReviewLoop reports whether the latest turn is a review or fix turn, which the driver's message may interrupt
+export function inReviewLoop(events: AgentEvent[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].kind === 'turn.started') return events[i].data?.mode === 'review' || Boolean(events[i].data?.fix);
+  }
+  return false;
+}
+
+// reviewFindings is the latest review's findings as text the driver can send back, or its summary without findings
+export function reviewFindings(events: AgentEvent[]): string {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.kind !== 'review.completed') continue;
+    const findings: ReviewFinding[] = e.data?.findings ?? [];
+    if (!findings.length) return e.data?.summary ?? '';
+    return findings.map((f, n) => `${n + 1}.${f.severity ? ` [${f.severity}]` : ''}${f.file ? ` ${f.file}${f.line ? `:${f.line}` : ''}` : ''} ${f.text}`).join('\n');
+  }
+  return '';
+}
+
+// askedMode is the mode the driver's latest turn asked for, which the composer keeps; approving a plan asks to build it
+export function askedMode(events: AgentEvent[]): string {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.kind === 'plan.approved') return 'build';
+    if (e.kind === 'message.user' || e.kind === 'task.created') return e.data?.mode ?? 'plan';
+  }
+  return 'plan';
+}
+
+// statusView is how a task's status shows, as routers/web/shared/anorak/task_rows.go shows it: Planning for a queued or
+// running task still in the plan phase, Archived for a done one put away
+export function statusView(status: string, phase: string, archived = false): {key: string, color: string} {
+  switch (status) {
+    case 'done':
+      return {key: archived ? 'archived' : status, color: 'grey'};
+    case 'queued': case 'running':
+      return {key: phase === 'plan' ? 'planning' : status, color: 'purple'};
+    case 'needs_you':
+      return {key: status, color: 'yellow'};
+    case 'plan_ready':
+      return {key: status, color: 'green'};
+    case 'idle':
+      return {key: status, color: 'blue'};
+    case 'failed':
+      return {key: status, color: 'red'};
+  }
+  return {key: status, color: 'grey'};
+}

@@ -1,0 +1,17 @@
+{{if .ShowAgentWorkspace}}
+<div class="ui fluid container agent-workspace">{{/* every AI page as wide as the task page, so the list never moves */}}
+	{{template "repo/agents/sidebar" .}}
+	<div class="agent-sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="agent-sidebar" aria-label="{{ctx.Locale.Tr "agents.sidebar.resize"}}" aria-valuemin="200" aria-valuemax="560" aria-valuenow="260"></div>
+	<script nonce="{{ctx.CspScriptNonce}}">{{/* before the first paint, so the list doesn't jump; repo-agents-sidebar.ts does the rest */}}
+		const agentWorkspace = document.currentScript.parentElement;
+		const agentSidebarWidth = window.localUserSettings.getString('agents-sidebar-width');
+		if (agentSidebarWidth) agentWorkspace.style.setProperty('--agent-sidebar-width', `${agentSidebarWidth}px`);
+		agentWorkspace.classList.toggle('sidebar-collapsed', window.localUserSettings.getBoolean('agents-sidebar-collapsed'));
+	</script>
+	<div class="agent-workspace-main">
+		<button type="button" class="ui small basic button agent-sidebar-toggle" aria-controls="agent-sidebar" aria-expanded="false">{{svg "octicon-sidebar-collapse"}} {{ctx.Locale.Tr "agents.sidebar.toggle"}}</button>
+{{else}}
+<div class="ui{{if .AgentTask}} fluid{{end}} container">
+	{{template "repo/agents/nav" .}}
+{{end}}
+{{if false}}{{/* closed by repo/agents/workspace_end */}}</div></div>{{end}}

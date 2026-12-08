@@ -1,0 +1,16 @@
+{{if .ShowAgentsNav}}
+<nav class="ui secondary menu tw-mb-4" aria-label="{{ctx.Locale.Tr "agents.ai.title"}}">
+	{{if .ShowAgentsTab}}
+	<a class="{{if .PageIsAgentTasks}}active {{end}}item" href="{{.RepoLink}}/agents"{{if .PageIsAgentTasks}} aria-current="page"{{end}}>{{svg "octicon-tasklist"}} {{ctx.Locale.Tr "agents.ai.tasks"}}</a>
+	{{end}}
+	{{if .CanRunAgents}}
+	<a class="{{if .PageIsAgentTerminal}}active {{end}}item" href="{{.RepoLink}}/agents/shell"{{if .PageIsAgentTerminal}} aria-current="page"{{end}}>{{svg "octicon-terminal"}} {{ctx.Locale.Tr "agents.terminal.title"}}</a>
+	{{end}}
+	{{if .HasVisibleAgentSaves}}
+	<a class="{{if .PageIsAgentSavedWork}}active {{end}}item" href="{{.RepoLink}}/agents/saved"{{if .PageIsAgentSavedWork}} aria-current="page"{{end}}>{{svg "octicon-archive"}} {{ctx.Locale.Tr "agents.saved.title"}}</a>
+	{{end}}
+	{{if .ShowAgentMemoryTab}}
+	<a class="{{if .PageIsAgentMemory}}active {{end}}item" href="{{.RepoLink}}/agents/memory"{{if .PageIsAgentMemory}} aria-current="page"{{end}}>{{svg "octicon-book"}} {{ctx.Locale.Tr "agents.memory.title"}}</a>
+	{{end}}
+</nav>
+{{end}}

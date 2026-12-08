@@ -1,0 +1,87 @@
+{{$s := .Source}}
+<form class="ui form form-fetch-action docs-source-form" method="post" action="{{.Action}}" data-fetch-sync="$body #docs-source-test">
+	<label for="docs-source-kind">{{ctx.Locale.Tr "repo.docs.sources.kind"}}</label>
+	<div class="field">
+		<select id="docs-source-kind" name="kind">
+			{{if or (not $s) (and (not $s.IsLive) (not $s.IsGit))}}{{/* a source keeps its kind */}}
+			<option value="website"{{if and $s $s.HasLogin}}{{else}} selected{{end}}>{{ctx.Locale.Tr "repo.docs.sources.kind_website"}}</option>
+			<option value="website_login"{{if and $s $s.HasLogin}} selected{{end}}>{{ctx.Locale.Tr "repo.docs.sources.kind_website_login"}}</option>
+			{{end}}
+			{{if or (not $s) $s.IsLive}}
+			<option value="kiwix"{{if and $s $s.IsLive}} selected{{end}}>{{ctx.Locale.Tr "repo.docs.sources.kind_kiwix"}}</option>
+			{{end}}
+			{{if or (not $s) $s.IsGit}}
+			<option value="git"{{if and $s $s.IsGit}} selected{{end}}>{{ctx.Locale.Tr "repo.docs.sources.kind_git"}}</option>
+			{{end}}
+		</select>
+	</div>
+	<label for="docs-source-name">{{ctx.Locale.Tr "repo.docs.sources.name"}}</label>
+	<div class="field">
+		<input id="docs-source-name" name="name" required maxlength="100" value="{{if $s}}{{$s.Name}}{{end}}">
+	</div>
+	<label for="docs-source-address">{{ctx.Locale.Tr "repo.docs.sources.address"}}</label>
+	<div class="field">
+		<input id="docs-source-address" class="tw-font-mono" name="address" type="url" required maxlength="2048" placeholder="https://wiki.example.com/docs/" value="{{if $s}}{{$s.Address}}{{end}}" aria-describedby="docs-source-address-help">
+	</div>
+	<span></span>
+	<p class="help tw-m-0 docs-source-web" id="docs-source-address-help">{{ctx.Locale.Tr "repo.docs.sources.address_help"}}</p>
+	<p class="help tw-m-0 docs-source-kiwix">{{ctx.Locale.Tr "repo.docs.sources.address_help_kiwix"}}</p>
+	<p class="help tw-m-0 docs-source-git">{{ctx.Locale.Tr "repo.docs.sources.address_help_git"}}</p>
+	<label class="docs-source-git" for="docs-source-branch">{{ctx.Locale.Tr "repo.docs.sources.branch"}}</label>
+	<div class="field docs-source-git">
+		<input id="docs-source-branch" class="tw-font-mono" name="branch" maxlength="255" autocomplete="off" placeholder="{{ctx.Locale.Tr "repo.docs.sources.branch_default"}}" value="{{if $s}}{{$s.Branch}}{{end}}">
+	</div>
+	<label class="docs-source-git" for="docs-source-folder">{{ctx.Locale.Tr "repo.docs.sources.folder"}}</label>
+	<div class="field docs-source-git">
+		<input id="docs-source-folder" class="tw-font-mono" name="folder" maxlength="512" autocomplete="off" placeholder="{{ctx.Locale.Tr "repo.docs.sources.folder_all"}}" value="{{if $s}}{{$s.Folder}}{{end}}">
+	</div>
+	<label class="docs-source-git" for="docs-source-token">{{ctx.Locale.Tr "repo.docs.sources.token"}}</label>
+	<div class="field docs-source-git docs-source-login-fields">
+		<input id="docs-source-token" name="token" type="password" autocomplete="new-password" placeholder="{{ctx.Locale.Tr "repo.docs.sources.token_optional"}}">
+		{{if and $s $s.IsGit $s.HasLogin}}
+		<p class="help tw-m-0">{{ctx.Locale.Tr "repo.docs.sources.token_saved"}}</p>
+		<label class="tw-flex tw-items-center tw-gap-2"><input type="checkbox" name="token_remove" value="1"> {{ctx.Locale.Tr "repo.docs.sources.token_remove"}}</label>
+		{{else}}
+		<p class="help tw-m-0">{{ctx.Locale.Tr "repo.docs.sources.token_help"}}</p>
+		{{end}}
+	</div>
+	<span class="docs-source-login">{{ctx.Locale.Tr "repo.docs.sources.login"}}</span>
+	<div class="docs-source-login docs-source-login-fields">
+		<div class="tw-flex tw-flex-wrap tw-gap-4">
+			<label class="tw-flex tw-items-center tw-gap-2"><input type="radio" name="login_kind" value="basic"{{if and $s (eq $s.LoginKind "header")}}{{else}} checked{{end}}> {{ctx.Locale.Tr "repo.docs.sources.login_basic"}}</label>
+			<label class="tw-flex tw-items-center tw-gap-2"><input type="radio" name="login_kind" value="header"{{if and $s (eq $s.LoginKind "header")}} checked{{end}}> {{ctx.Locale.Tr "repo.docs.sources.login_header"}}</label>
+		</div>
+		<div class="docs-source-login-basic tw-flex tw-flex-wrap tw-gap-2">
+			<input name="username" autocomplete="off" placeholder="{{ctx.Locale.Tr "repo.docs.sources.username"}}" aria-label="{{ctx.Locale.Tr "repo.docs.sources.username"}}">
+			<input name="password" type="password" autocomplete="new-password" placeholder="{{ctx.Locale.Tr "repo.docs.sources.password"}}" aria-label="{{ctx.Locale.Tr "repo.docs.sources.password"}}">
+		</div>
+		<div class="docs-source-login-header tw-flex tw-flex-wrap tw-gap-2">
+			<input name="header" autocomplete="off" placeholder="Authorization" aria-label="{{ctx.Locale.Tr "repo.docs.sources.header"}}">
+			<input name="value" type="password" autocomplete="new-password" placeholder="{{ctx.Locale.Tr "repo.docs.sources.value"}}" aria-label="{{ctx.Locale.Tr "repo.docs.sources.value"}}">
+		</div>
+		<p class="help tw-m-0">{{if and $s $s.HasLogin}}{{ctx.Locale.Tr "repo.docs.sources.login_saved"}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.login_help"}}{{end}}</p>
+	</div>
+	<label class="docs-source-crawl" for="docs-source-cap">{{ctx.Locale.Tr "repo.docs.sources.page_cap"}}</label>
+	<div class="field tw-flex tw-items-center tw-gap-2 docs-source-crawl">
+		<input id="docs-source-cap" class="docs-source-cap" name="page_cap" type="number" min="1" max="{{.ctxData.DocSourceMaxPages}}" required value="{{if and $s (not $s.IsLive)}}{{$s.PageCap}}{{else}}{{.ctxData.DocSourceDefaultCap}}{{end}}">
+		<span class="help tw-m-0">{{ctx.Locale.Tr "repo.docs.sources.page_cap_most" (ctx.Locale.PrettyNumber .ctxData.DocSourceMaxPages)}}</span>
+	</div>
+	<label class="docs-source-crawl" for="docs-source-refresh">{{ctx.Locale.Tr "repo.docs.sources.refresh"}}</label>
+	<div class="field docs-source-crawl">
+		<select id="docs-source-refresh" name="refresh">
+			<option value="daily"{{if and $s (ne $s.Refresh "daily")}}{{else}} selected{{end}}>{{ctx.Locale.Tr "repo.docs.sources.refresh_daily"}}</option>
+			<option value="weekly"{{if and $s (eq $s.Refresh "weekly")}} selected{{end}}>{{ctx.Locale.Tr "repo.docs.sources.refresh_weekly"}}</option>
+			<option value="manual"{{if and $s (eq $s.Refresh "manual")}} selected{{end}}>{{ctx.Locale.Tr "repo.docs.sources.refresh_manual"}}</option>
+		</select>
+	</div>
+	{{if $s}}
+	<span></span>
+	<p class="help tw-m-0">{{ctx.Locale.Tr "repo.docs.sources.edit_help"}}</p>
+	{{end}}
+	<span></span>
+	<div class="tw-flex tw-flex-wrap tw-items-center tw-gap-2">
+		<button type="submit" class="ui primary button tw-order-1 tw-ml-auto">{{.Submit}}</button>
+		<button type="submit" class="ui button" name="test" value="1">{{ctx.Locale.Tr "repo.docs.sources.test"}}</button>
+		<span id="docs-source-test"></span>
+	</div>
+</form>

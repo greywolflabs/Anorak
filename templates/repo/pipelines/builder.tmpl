@@ -1,0 +1,116 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipeline-builder-page">
+	{{template "repo/header" .}}
+	<div class="ui fluid container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		{{$site := .PipelineSite}}
+		{{$details := and .PipelineFile (not .SelectedWorkflow) (not .PipelineCIEmpty)}}
+		{{$newFile := and .FilesEditor (not .PipelineCIEmpty)}}
+		<div class="pipeline-builder pb-ws">
+			{{template "repo/pipelines/side_start" (Iif $details "pipelines-side" "")}}
+			{{template "repo/pipelines/file_list" .}}
+			{{template "repo/pipelines/list_handle"}}
+			<div class="pb-main">
+				{{if and .MoveCard .MoveCardOpen (not .PipelinesWelcome)}}{{template "repo/pipelines/move_card" (dict "Card" .MoveCard "RepoLink" .RepoLink)}}{{end}}
+				{{range .PipelineAsks}}
+					<div class="pb-warn pb-row pb-ask-line" data-testid="pipeline-ask">
+						<span class="tw-flex-1">{{if .Restore}}{{ctx.Locale.Tr "repo.pipelines_builder_asks_restore" .Name .Restore}}{{else if eq .Changes 1}}{{ctx.Locale.Tr "repo.pipelines_builder_asks_one" .Name}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_asks_many" .Name .Changes}}{{end}}</span>
+						<a href="{{.Link}}">{{ctx.Locale.Tr "repo.pipelines_builder_asks_review"}}</a>
+					</div>
+				{{end}}
+				{{range .PipelineTaskDrafts}}
+					<div class="pb-note-line pb-row" data-testid="pipeline-task-draft">
+						<span class="tw-flex-1">{{ctx.Locale.Tr "repo.pipelines_builder_task_draft" .Agent .Title}}</span>
+						<a href="{{.Link}}">{{ctx.Locale.Tr "repo.pipelines_builder_task_draft_open"}}</a>
+					</div>
+				{{end}}
+				{{if .SelectedWorkflow}}
+					{{template "repo/pipelines/workflow_pane" .}}
+				{{else if .PipelineCIEmpty}}
+					{{template "repo/pipelines/show_list"}}
+					<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_site_ci_empty" $site.Repo.Link $site.Repo.FullName}}</div>
+				{{else if not .PipelineFile}}
+					{{template "repo/pipelines/show_list"}}
+					{{if .PipelinesWelcome}}{{template "repo/pipelines/welcome" .}}{{else}}<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_empty"}}</div>{{end}}
+				{{else}}
+					<div class="pb-head">
+						<div class="pb-head-text">
+							{{template "repo/pipelines/show_list"}}
+							<h2 class="pb-title tw-font-mono">{{.PipelineFile.Path}}</h2>
+							<div class="pb-hchips">
+								{{if and .PipelineFile.Missing .CanvasEditable}}
+									<span class="pb-hchip" id="pb-new-file-note">{{ctx.Locale.Tr "repo.pipelines_builder_new_file"}}</span>
+								{{else if .StartsOnLine}}
+									<span class="pb-hchip">{{svg "octicon-zap" 13}} {{ctx.Locale.Tr "repo.pipelines_starts_on"}} <b>{{.StartsOnLine}}</b></span>
+								{{else if .PipelineFile.CalledBy}}
+									{{$n := len .PipelineFile.CalledBy}}
+									<span class="pb-hchip">{{svg "octicon-zap" 13}} {{ctx.Locale.Tr "repo.pipelines_builder_called_by"}} <b>{{if eq $n 1}}{{ctx.Locale.Tr "repo.pipelines_builder_called_by_one"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_called_by_many" $n}}{{end}}</b></span>
+								{{else if .SelectedRuns.Triggers}}
+									{{$n := len .SelectedRuns.Triggers}}
+									<span class="pb-hchip">{{svg "octicon-zap" 13}} {{ctx.Locale.Tr "repo.pipelines_builder_started_by"}} <b>{{if eq $n 1}}{{ctx.Locale.Tr "repo.pipelines_builder_started_by_one"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_started_by_many" $n}}{{end}}</b></span>
+								{{end}}
+								{{with .TraceDraftOn}}<span class="pb-hchip pb-hchip-draft" data-testid="draft-run-chip">{{ctx.Locale.Tr "repo.pipelines_builder_draft_run" .}}</span>{{end}}
+								{{if .TraceLive}}{{$run := .SelectedRuns.LastRun}}{{$link := HTMLFormat `<a href="%s/triggers/runs/%d">#%d</a>` .SelectedRuns.LastRunRepo.Link $run.ID $run.ID}}
+									<span class="pb-hchip pb-live" id="pb-live"><i></i>{{ctx.Locale.Tr "repo.pipelines_builder_live" $run.ID}}</span>
+									<span class="pb-hchip">{{if $site.Code}}{{ctx.Locale.Tr "repo.pipelines_builder_live_run" $link (DateUtils.TimeSince $run.CreatedUnix)}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_live_run_from" $link (HTMLFormat `<a class="muted" href="%s">%s</a>` .SelectedRuns.LastRunRepo.Link .SelectedRuns.LastRunRepo.FullName) (DateUtils.TimeSince $run.CreatedUnix)}}{{end}}</span>
+								{{else if .SelectedRuns.LastRun}}{{with .SelectedRuns.LastRun}}
+									<span class="pb-hchip{{with $.SelectedRuns.Dot}} pb-hchip-{{.}}{{end}}">{{if eq $.SelectedRuns.Dot "ok"}}✓ {{else if eq $.SelectedRuns.Dot "fail"}}✕ {{end}}{{if $.TracePicked}}{{ctx.Locale.Tr "repo.pipelines_builder_run_picked"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}{{end}} <a href="{{$.SelectedRuns.LastRunRepo.Link}}/triggers/runs/{{.ID}}">#{{.ID}}</a> · {{template "repo/pipelines/file_run_status" $}} · {{DateUtils.TimeSince .CreatedUnix}}</span>
+								{{end}}{{end}}
+								{{with .TraceUnavailable}}<span class="pb-hchip">{{ctx.Locale.Tr "repo.pipelines_builder_trace_unavailable" .}}</span>{{end}}
+								{{if or .PipelineDraftSwitch .PipelineVersionLine}}{{template "repo/pipelines/draft_switch" .}}{{else}}
+									<span class="pb-hchip">{{svg "octicon-git-branch" 13}} <b class="tw-font-mono">{{if eq .PipelineRef.Type "commit"}}{{ShortSha .PipelineRef.Name}}{{else}}{{.PipelineRef.Name}}{{end}}</b> · {{$site.Repo.FullName}}</span>
+								{{end}}
+								{{with .FileVersion}}<a class="pb-hchip" href="{{.Link}}" data-testid="file-version">{{svg "octicon-history" 13}} {{ctx.Locale.Tr "repo.pipelines_version_chip" .Number}}</a>{{end}}
+								{{if .PipelineDraftNote}}<span class="pb-hchip" data-testid="draft-read-only">{{.PipelineDraftNote}}</span>{{else if not .CanvasEditable}}<span class="pb-hchip">{{ctx.Locale.Tr "repo.pipelines_builder_read_only"}}</span>{{end}}
+							</div>
+						</div>
+						<div class="pb-acts">
+							<div class="pb-bar">
+								{{if or .PipelineFile.YAMLLines .CanvasEditable}}
+									<div class="pb-seg" role="tablist" aria-label="{{.PipelineFile.Path}}">
+										<button type="button" class="on" role="tab" id="pb-tab-graph" aria-controls="pipeline-graph" aria-selected="true" data-pb-view="graph">{{ctx.Locale.Tr "repo.pipelines_builder_graph"}}</button>
+										<button type="button" role="tab" id="pb-tab-yaml" aria-controls="pb-pane-yaml" aria-selected="false" tabindex="-1" data-pb-view="yaml">{{ctx.Locale.Tr "repo.pipelines_builder_yaml"}}</button>
+									</div>
+								{{end}}
+								{{if .TraceGraphJSON}}
+									{{$show := ctx.Locale.Tr (Iif .TracePicked "repo.pipelines_builder_show_run" "repo.pipelines_builder_show_last_run")}}
+									<button type="button" class="pb-btn" id="pb-trace-toggle" aria-pressed="false" data-show="{{$show}}" data-hide="{{ctx.Locale.Tr "repo.pipelines_builder_hide_run"}}"{{if or .TracePicked .TraceLive}} data-open{{end}}{{if .TraceLive}} data-live="{{.TraceLive}}" data-live-interval="{{.TraceLiveIntervalMs}}"{{end}}>{{$show}}</button>
+								{{end}}
+								{{with .RunnableTriggers}}
+									{{if eq (len .) 1}}
+										{{with index . 0}}<a class="pb-btn" href="{{.Repo.Link}}/triggers/{{.Trigger.ID}}/run">▶ {{ctx.Locale.Tr "repo.pipelines_builder_run"}}</a>{{end}}
+									{{else}}
+										<div class="ui dropdown pb-btn pb-run-pick">
+											<span>▶ {{ctx.Locale.Tr "repo.pipelines_builder_run"}}</span>{{svg "octicon-triangle-down" 12}}
+											<div class="left menu">
+												{{range .}}<a class="item" href="{{.Repo.Link}}/triggers/{{.Trigger.ID}}/run">{{if not $site.Code}}{{.Repo.FullName}} › {{end}}{{.Trigger.Name}}</a>{{end}}
+											</div>
+										</div>
+									{{end}}
+								{{end}}
+							</div>
+							<button type="button" class="pb-btn pb-show-side" aria-controls="pb-side" aria-expanded="false" data-details="{{ctx.Locale.Tr "repo.pipelines_side_show_details"}}">{{svg "octicon-sidebar-expand" 14}} <span>{{ctx.Locale.Tr (Iif .CanvasEditable "repo.pipelines_side_show_nodes" "repo.pipelines_side_show_details")}}</span></button>
+						</div>
+					</div>
+					{{if and .PipelineFile.Missing (not .CanvasEditable)}}
+						<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_missing" .PipelineFile.Path}}</div>
+					{{else if .PipelineFile.TooLarge}}
+						<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" .PipelineFile.Path}}</div>
+					{{else}}
+						{{template "repo/pipelines/graph_pane" .}}
+						{{if .PipelineFile.Missing}}<div class="pb-empty tw-hidden" id="pb-missing">{{ctx.Locale.Tr "repo.pipelines_builder_missing" .PipelineFile.Path}}</div>{{end}}
+					{{end}}
+				{{end}}
+				<div id="pb-save-slot"></div>
+				{{with .PipelineAskBar}}<div id="pb-ask-bar" data-bar="{{.}}"></div>{{end}}
+				{{if $newFile}}<div id="pb-files-app" data-files="{{.FilesEditor}}"></div>{{end}}
+			</div>
+			{{if $details}}
+				{{template "repo/pipelines/side_handle"}}
+				{{template "repo/pipelines/details" .}}
+			{{end}}
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

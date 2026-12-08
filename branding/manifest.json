@@ -1,0 +1,380 @@
+[
+  {
+    "path": "logos/png/symbol-black-16.png",
+    "width": 16,
+    "height": 16,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-black-24.png",
+    "width": 24,
+    "height": 24,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-black-32.png",
+    "width": 32,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-black-48.png",
+    "width": 48,
+    "height": 48,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-black-64.png",
+    "width": 64,
+    "height": 64,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-black-128.png",
+    "width": 128,
+    "height": 128,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-black-256.png",
+    "width": 256,
+    "height": 256,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-black-512.png",
+    "width": 512,
+    "height": 512,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-black-1024.png",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-16.png",
+    "width": 16,
+    "height": 16,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-24.png",
+    "width": 24,
+    "height": 24,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-32.png",
+    "width": 32,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-48.png",
+    "width": 48,
+    "height": 48,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-64.png",
+    "width": 64,
+    "height": 64,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-128.png",
+    "width": 128,
+    "height": 128,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-256.png",
+    "width": 256,
+    "height": 256,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-512.png",
+    "width": 512,
+    "height": 512,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-flat-1024.png",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-16.png",
+    "width": 16,
+    "height": 16,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-24.png",
+    "width": 24,
+    "height": 24,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-32.png",
+    "width": 32,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-48.png",
+    "width": 48,
+    "height": 48,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-64.png",
+    "width": 64,
+    "height": 64,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-128.png",
+    "width": 128,
+    "height": 128,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-256.png",
+    "width": 256,
+    "height": 256,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-512.png",
+    "width": 512,
+    "height": 512,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-purple-gloss-1024.png",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-16.png",
+    "width": 16,
+    "height": 16,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-24.png",
+    "width": 24,
+    "height": 24,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-32.png",
+    "width": 32,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-48.png",
+    "width": 48,
+    "height": 48,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-64.png",
+    "width": 64,
+    "height": 64,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-128.png",
+    "width": 128,
+    "height": 128,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-256.png",
+    "width": 256,
+    "height": 256,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-512.png",
+    "width": 512,
+    "height": 512,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/symbol-white-1024.png",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-black-172x32.png",
+    "width": 172,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-black-344x64.png",
+    "width": 344,
+    "height": 64,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-black-688x128.png",
+    "width": 688,
+    "height": 128,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-black-1376x256.png",
+    "width": 1376,
+    "height": 256,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-black-2064x384.png",
+    "width": 2064,
+    "height": 384,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-flat-172x32.png",
+    "width": 172,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-flat-344x64.png",
+    "width": 344,
+    "height": 64,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-flat-688x128.png",
+    "width": 688,
+    "height": 128,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-flat-1376x256.png",
+    "width": 1376,
+    "height": 256,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-flat-2064x384.png",
+    "width": 2064,
+    "height": 384,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-gloss-172x32.png",
+    "width": 172,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-gloss-344x64.png",
+    "width": 344,
+    "height": 64,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-gloss-688x128.png",
+    "width": 688,
+    "height": 128,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-gloss-1376x256.png",
+    "width": 1376,
+    "height": 256,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-purple-gloss-2064x384.png",
+    "width": 2064,
+    "height": 384,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-white-172x32.png",
+    "width": 172,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-white-344x64.png",
+    "width": 344,
+    "height": 64,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-white-688x128.png",
+    "width": 688,
+    "height": 128,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-white-1376x256.png",
+    "width": 1376,
+    "height": 256,
+    "mode": "RGBA"
+  },
+  {
+    "path": "logos/png/wordmark-white-2064x384.png",
+    "width": 2064,
+    "height": 384,
+    "mode": "RGBA"
+  },
+  {
+    "path": "icons/favicon-16.png",
+    "width": 16,
+    "height": 16,
+    "mode": "RGBA"
+  },
+  {
+    "path": "icons/favicon-32.png",
+    "width": 32,
+    "height": 32,
+    "mode": "RGBA"
+  },
+  {
+    "path": "icons/favicon-48.png",
+    "width": 48,
+    "height": 48,
+    "mode": "RGBA"
+  },
+  {
+    "path": "icons/apple-touch-icon.png",
+    "width": 180,
+    "height": 180,
+    "mode": "RGBA"
+  },
+  {
+    "path": "icons/app-icon-192.png",
+    "width": 192,
+    "height": 192,
+    "mode": "RGBA"
+  },
+  {
+    "path": "icons/app-icon-512.png",
+    "width": 512,
+    "height": 512,
+    "mode": "RGBA"
+  },
+  {
+    "path": "social/social-card-1200x630.png",
+    "width": 1200,
+    "height": 630,
+    "mode": "RGBA"
+  }
+]

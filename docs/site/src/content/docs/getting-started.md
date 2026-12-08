@@ -1,0 +1,204 @@
+---
+title: Getting started
+description: Your first steps after installing Anorak, and what works the same as in Gitea.
+---
+
+Anorak is a self-hosted forge built on [Gitea](https://about.gitea.com/). Git hosting, issues, pull requests
+and packages work the way they do in Gitea. On top of that, Anorak adds AI agents that plan and write code
+in your repositories, and Pipelines, which you build, save as a draft and promote to production, kept apart from
+the code.
+
+This page covers the first steps after you've installed Anorak, as [Install and upgrade](/install-and-upgrade/)
+describes.
+
+## 1. Sign in
+
+The install script ends with the address Anorak answers on, such as `http://<your machine>:3000/`, or
+`https://<your domain>/` when you installed it with a domain. Open it and sign in with the owner account you made
+during the install.
+
+The owner account is a site administrator and the instance's owner. On a single-user install, it's the only
+account that runs agents.
+
+## 2. Home
+
+After you sign in, Anorak opens **Home**: the [AI workspace](/ai-workspace/) with no task open. On the left is
+[the task list](/ai-workspace/#the-task-list) every AI page shows, with all your repositories; **New task** at its
+top is Home's own prompt box. In the middle is one inbox of the open tasks in the repositories where you can run agents,
+your own, ones you collaborate on and your organizations', among the 100 most recently updated (archived ones and
+mirrors left out), grouped by what each needs from you:
+
+- **Running**: what each running agent is doing right now. It comes first, right under the prompt box, so a task you
+  start shows up there.
+- **Needs you**: the agent asked you something, wants a plan approved or a tool allowed, its review loop stopped for
+  you, or its turn failed in the last three days.
+- **Ready to review**: the agent finished and its pull request is open, with whether CI passed and how many lines it
+  adds and removes.
+- **Quiet**: everything else, folded.
+
+Above the inbox, a prompt box starts a task without leaving Home. It's the same box as a repository's
+[AI tab](/ai-workspace/#start-a-task), except that its chip picks the repository instead of the branch: type what
+the agent should do, pick the repository, the agent and **Work** or **Plan**, and press **Start task** or `Enter`. **+**
+attaches files when the picked repository's agent host takes them; pick another repository and they go with the task
+there, or the box asks you to remove them when its host takes none. The task starts on the repository's default branch.
+The box starts on the repository of your latest task, and lists the same repositories as the task list, without empty
+ones. If the repository can't run a task for you yet, for
+example because it has no agent host or you aren't signed in to an engine there, the box says why under it, with a link
+to fix it when you can.
+
+The agent chip shows the engine and name of the agent the task runs as. It starts on your
+[default for the repository](/agent-hosts/#repository-defaults) when you have one, else on the first of your
+[coding agents](/agent-hosts/#your-agents), in both cases only when you're signed in to its engine on the
+repository's agent host; otherwise it starts on the first coding agent whose engine you are signed in to. Its
+menu lists your coding agents by engine, with whether you're signed in to it there, and each agent's model and effort.
+An agent whose engine you aren't signed in to is greyed out with "Sign in to <engine>" and can't be picked, and one
+whose engine the host doesn't have isn't listed. **Default for <repository>** makes the chip's agent your default for
+that repository, or, when it already is, takes the repository back to your first coding agent. **Manage agents…**
+opens your agents in **Settings → AI → Agents**. When none of them can run there, sending says so instead of starting
+a task.
+
+![The agent chip's menu on Home: Claude agents with their model and effort, a Codex agent greyed out with Sign in to Codex, and Default for user2/repo1 ticked](../../assets/home-agent-chip.png)
+
+Each task is one row: a dot for its state (amber needs you, green or red for its pull request's CI, purple while it
+runs), its title (with a pin after it when you [pinned](/ai-workspace/#pin-a-task) it), one line from the
+agent, its repository and how long ago it changed, in the task list's short style: **now**, **5m**, **3h**, **2d**,
+**1y**; hover the age for the date. The line is the question the
+agent is asking or what it did, as the agent sums it up at the end of its turn, or what it's doing right now while it
+runs; a review row shows its pull request instead, and Quiet rows show just the title. The engine shows next to the
+title only when it isn't your default agent's for that repository, or else your first coding agent's. Click a row to open its chat, where you answer
+the agent or approve a plan; the task list stays as it was, as wide and with the same repositories open. Hover a row, or select it, for **Done**, **Archive**, **Stop** while it runs, and **Ask agent to fix**
+when its pull request's CI failed. Press `j` and `k` to move, `Enter` to open a task, `e` to complete it and `/` to type in the prompt
+box. Repositories past those 100 are on the **Git dashboard**.
+
+Beside the inbox, **Waiting for your approval** lists up to ten [approval nodes](/pipelines/nodes/#approval-nodes) you can
+decide now, each with its repository, node, message and time left, linking to its card. **Agent pull requests** lists the open pull requests of your tasks, red when CI failed, and
+**Failing pipelines** the workflows and pipelines that failed on a repository's default branch in the last 30 days
+and haven't passed there since, each only where you can see its runs. **Agent hosts** shows, on one line per host,
+whether it is online and which of Claude and Codex are connected, with **Sign-ins** to manage them.
+
+On every page, a pill in the top bar sums up your agent hosts: **Agents ok** while one that's online has Claude or
+Codex connected, **Host offline** when the hosts you're signed in on are all offline, and **Not signed in** when a
+host is online but nothing is connected. Hover it for each host, or click it to manage your sign-ins. It covers the
+hosts you may sign in on, and catches up within about two minutes when a host stops answering.
+
+When a task of yours is queued but its agent host can't start it, for example because the host is offline or you
+aren't signed in to the engine there, its row says why, and a red line at the top of Home names the problem and how
+many tasks it holds up. A task that only waits for the host to finish others isn't paused.
+
+Your repositories are in the task list's **Repositories**, up to 30 of them, the ones with tasks that need you first.
+Under them are **New repository**, **Import** and **Git dashboard**, Gitea's own dashboard with your activity feed and
+every repository you can see.
+
+![Home: the task list on the left, the prompt box and the inbox with one task running, one that needs you and one to review in the middle, agent pull requests and hosts on the right](../../assets/home.png)
+
+People who don't use agents get Gitea's dashboard instead of Home.
+
+## 3. Connect Claude or Codex
+
+Agents run with your own Claude or ChatGPT account. Anorak runs each tool's own sign-in on the agent host, and the
+tool keeps its sign-in where it always does, in your account's home folder there: `~/.claude` for Claude Code and
+`~/.codex` for Codex, or where your login shell's `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed when the install ran.
+Anorak's server never gets your tokens: it keeps only whether you're connected, the kind of sign-in and plan, and
+when it last checked.
+
+1. Open **Settings → AI → Agents**, or click **Connect** under **Agent hosts** on Home.
+2. Under **Built-in**, the agent host that came with your install, click **Connect** next to Claude or Codex.
+3. A terminal opens on the page and runs that tool's sign-in. Click **Open the sign-in page** above the terminal
+   and sign in there.
+   - Codex shows a one-time code to enter on that page. **Copy** copies it.
+   - Claude may show a code after you sign in. Paste it back into the terminal.
+4. When the sign-in program ends, the page shows **Connected** within a few seconds.
+
+![Claude connected on the built-in host, with Reconnect and Disconnect](../../assets/settings-agents-connected.png)
+
+Your sign-in is yours: other people's agents on that host never use it. To sign out, click **Disconnect**.
+[Agent hosts and connections](/agent-hosts/) has more on hosts, sign-ins and your agents.
+
+## 4. Create or import a repository
+
+Click **New repository** or **Import** under the task list's repositories. Importing works as in Gitea, from GitHub, GitLab, another Gitea
+and more (see Gitea's [migration docs](https://docs.gitea.com/28/usage/repository/migration/)).
+
+There's nothing to set up for CI here: the repository's pipelines get a place of their own the first time you build one
+(see [Set up CI](#6-set-up-ci-optional)).
+
+The import page also has **Offer to move workflows to pipelines**, ticked by default: if the imported repository has
+workflow files, its **Pipelines** tab offers to have an agent move them into pipelines (see
+[Move existing workflows](/pipelines/#move-existing-workflows)). Nothing moves until you click it.
+
+Every repository gets an **AI** tab, where its tasks live. When you can run a repository's agents, the repository
+opens on its AI tab, with [the task list](/ai-workspace/#the-task-list) on the left narrowed to that repository:
+**Show all** lists your tasks and repositories of every repository. To open repositories on their code instead, change **Settings → Appearance → Open
+repositories on** to Code. The AI tab is still there. The AI pages leave out the repository's header: the purple box
+with the repository's name, under a task's title, opens its code and tabs.
+
+## 5. Start a first task
+
+1. Open the repository's **AI** tab. It asks "What should we work on?".
+2. Describe what you want, in your own words.
+3. Pick **Work** to have the agent change the code, or **Plan** to have it read the code, answer and suggest a plan
+   first.
+4. Press **Start task** or `Enter`.
+
+![The AI tab of a new repository, asking what to work on](../../assets/ai-tab.png)
+
+In Work mode, the agent works on a new branch named after the task, such as `task/1-fix-login`. When it wants to run
+a command, it may ask first, and the task shows **Needs you** until you answer. When it's done, the task shows
+**Your turn**: reply to keep going, or open a pull request from the task's branch.
+
+Everyone who can read the repository's code can read its tasks' conversations. [AI workspace and tasks](/ai-workspace/)
+covers tasks in full.
+
+## 6. Set up CI (optional)
+
+Every repository has pipelines, with nothing to set up. Workflow files already in the code keep running as they are
+(see [Workflows in the code](/pipelines/#workflows-in-the-code)). Your first pipeline:
+
+1. Open your repository's **Pipelines** tab. It says *Build this repo's first pipeline*: click **+ New pipeline**, or
+   **Ask an agent to write one**.
+2. Give it a file name, such as `build.yaml`, and pick **What starts it?**, such as every push. **Create** opens it on
+   the canvas.
+3. Add nodes from **Add nodes** on the right, wire them in order and click a card to fill it in.
+4. **Save draft** keeps your work on the server, **▶ Try draft** runs it once on the code you pick, and **Promote to
+   production** puts it live.
+5. Each run reports one commit status, `anorak/<name>`, which branch protection can require.
+
+[Your first pipeline](/pipelines/#your-first-pipeline) walks through it with pictures, and
+[Pipelines](/pipelines/) covers the rest: history and roll back, shared pipelines, what starts a pipeline, runs
+and nodes.
+
+Workflows still need an Actions runner to run on. When the install set up containers with rootless Podman (on a
+single-user install), a site administrator clicks **Add runners** under **Site Administration → Actions → Runners**,
+picks how many and clicks Deploy: see [Add runners](/runner-templates/#add-runners). Their jobs clone
+from Anorak's address, so that address has to work from inside a container: `localhost` doesn't. Otherwise, set one up as
+Gitea's
+[runner docs](https://docs.gitea.com/28/usage/actions/runner/) describe.
+
+## People you invite
+
+Sign-up is off. To add someone, open **Site Administration → User Accounts → Invite links** and make a link. Anorak
+sends no email, so send the link yourself. It works once, and lasts 7 days unless you pick 1 to 30
+([more on invites](/install-and-upgrade/#invite-people)).
+
+On a single-user install, invited people use Git, issues, pull requests and comments, and can read the tasks of
+repositories whose code they can read. They can't start tasks: the built-in agent host runs only the owner's
+agents.
+
+## What works as in Gitea
+
+Anything this site doesn't cover works as Gitea documents it. Anorak is built on Gitea 28, so these links go to
+Gitea 28's docs:
+
+| Topic | Gitea docs |
+|---|---|
+| Pushing, cloning, mirrors, templates, webhooks | [Repository](https://docs.gitea.com/28/usage/repository/push/), [mirrors](https://docs.gitea.com/28/usage/repository/repo-mirror/), [webhooks](https://docs.gitea.com/28/usage/repository/webhooks/) |
+| Issues, pull requests, labels | [Pull requests](https://docs.gitea.com/28/usage/issues-prs/pull-request/), [labels](https://docs.gitea.com/28/usage/issues-prs/labels/) |
+| Permissions, protected branches and tags | [Permissions](https://docs.gitea.com/28/usage/access-control/permissions/), [protected branches](https://docs.gitea.com/28/usage/access-control/protected-branches/) |
+| Packages | [Package registry](https://docs.gitea.com/28/usage/packages/overview/) |
+| Gitea Actions | [Actions](https://docs.gitea.com/28/usage/actions/overview/) |
+| Signing in with other providers, two-factor | [Authentication](https://docs.gitea.com/28/administration/authentication/), [2FA](https://docs.gitea.com/28/usage/user-setting/multi-factor-authentication/) |
+| Settings in `app.ini`, email, reverse proxies | [Config cheat sheet](https://docs.gitea.com/28/administration/config-cheat-sheet/), [email](https://docs.gitea.com/28/administration/email-setup/), [reverse proxies](https://docs.gitea.com/28/administration/reverse-proxies/) |
+| The REST API | [API usage](https://docs.gitea.com/28/development/api-usage/); your instance's API browser is at `/api/swagger` |
+
+Where Gitea's docs say `gitea`, the command is `anorak`, and the install script keeps its settings in
+`/etc/anorak/app.ini`. [What's different from Gitea](/differences/) lists everything else that changed.

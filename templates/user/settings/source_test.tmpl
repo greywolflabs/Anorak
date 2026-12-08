@@ -1,0 +1,9 @@
+{{if and .DocSourceTest .DocSourceTest.Library}}
+<span id="docs-source-test" class="docs-pill docs-pill-ok">{{ctx.Locale.TrN .DocSourceTest.Books "repo.docs.sources.test_ok_library_1" "repo.docs.sources.test_ok_library_n" .DocSourceTest.Books}}</span>
+{{else if and .DocSourceTest .DocSourceTest.Commit}}
+<span id="docs-source-test" class="docs-pill docs-pill-ok">{{ctx.Locale.Tr "repo.docs.sources.test_ok_git" (or .DocSourceTest.Branch (ctx.Locale.Tr "repo.docs.sources.branch_default")) (ShortSha .DocSourceTest.Commit)}}</span>
+{{else if .DocSourceTest}}
+<span id="docs-source-test" class="docs-pill docs-pill-ok">{{ctx.Locale.Tr "repo.docs.sources.test_ok" .DocSourceTest.Status .DocSourceTest.MediaType}}</span>
+{{else}}
+<span id="docs-source-test" class="docs-pill docs-pill-bad">{{.DocSourceTestError}}</span>
+{{end}}

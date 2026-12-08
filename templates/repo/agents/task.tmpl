@@ -1,0 +1,45 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository agents task">
+	{{if not .ShowAgentWorkspace}}{{template "repo/header" .}}{{end}}
+	{{template "repo/agents/workspace_start" .}}
+		<div id="repo-agent-task"
+			data-state="{{JsonUtils.EncodeToString .AgentTaskState}}"
+			data-state-url="{{.RepoLink}}/agents/{{.AgentTask.Index}}/state"
+			data-events-url="{{.RepoLink}}/agents/{{.AgentTask.Index}}/events"
+			data-live-url="{{if .IsSigned}}{{.RepoLink}}/agents/{{.AgentTask.Index}}/live{{end}}"
+			data-task-url="{{.RepoLink}}/agents/{{.AgentTask.Index}}"
+			data-repo-id="{{.Repository.ID}}"
+			data-attach="{{JsonUtils.EncodeToString .AgentAttach}}"
+			data-saved-url="{{.RepoLink}}/agents/saved"
+			data-pulls-url="{{.RepoLink}}/pulls"
+			data-artifacts-url="{{.RepoLink}}/drive/-/artifacts"
+			{{if .ShowAgentMemoryTab}}data-memory-url="{{AppSubUrl}}/user/settings/memory" data-repo-memory-url="{{.RepoLink}}/agents/memory"{{end}}
+			data-texts="{{JsonUtils.EncodeToString .AgentChatTexts}}"
+			{{if .ShowAgentWorkspace}}data-where="{{JsonUtils.EncodeToString .AgentWhere}}"{{end}}
+		>
+			{{with .AgentTask}}
+			<div class="agent-task-head">
+				<div class="agent-task-heading">
+					<h2 class="agent-task-name tw-break-anywhere">{{.Title}}</h2>
+					<span class="agent-task-status {{.StatusColor}}">{{.StatusLabel}}</span>
+				</div>
+				<div class="agent-task-meta">
+					{{if $.ShowAgentWorkspace}}{{template "repo/agents/where" $}}{{end}}
+					<span class="tw-font-mono tw-break-anywhere">{{if .Branch}}{{.Branch}} ← {{end}}{{.BaseBranch}}</span>
+					<span aria-hidden="true">·</span>
+					<span>{{ctx.Locale.Tr "agents.tasks.driving" .Driver.GetDisplayName}}</span>
+					<span class="agent-pill">{{template "repo/agents/engine_name" .Engine}}{{if .Model}} · {{.Model}}{{end}}</span>
+				</div>
+			</div>
+			{{end}}
+			{{if .AgentFirstInstruction}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.task.instruction"}}</h4>
+			<div class="ui attached segment">
+				<div class="tw-whitespace-pre-wrap tw-break-anywhere">{{.AgentFirstInstruction}}</div>
+			</div>
+			{{end}}
+			<p class="tw-text-text-light tw-mt-4">{{svg "octicon-lock"}} {{ctx.Locale.Tr "agents.task.visibility"}}</p>
+		</div>
+	{{template "repo/agents/workspace_end" .}}
+</div>
+{{template "base/footer" .}}

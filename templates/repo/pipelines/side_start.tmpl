@@ -1,0 +1,16 @@
+<script nonce="{{ctx.CspScriptNonce}}">{{/* before the first paint, so the sides don't jump: side-width.ts's keys, bounds and pipelinesWidths; repo-pipelines-builder.ts does the rest. It takes the right side's settings key, "" for none; data-pb-side-open shows the side whatever was saved */}}
+	(() => {
+		const ws = document.currentScript.parentElement, s = window.localUserSettings, w = ws.clientWidth;
+		const clamp = (px, room, def) => Math.min(Math.max(Math.round(Number.isFinite(px) ? px : def), 200), Math.max(200, Math.min(560, Math.floor(room))));
+		const saved = (key, def) => Number(s.getString(key, String(def)));
+		const listHidden = s.getBoolean('pipelines-list-collapsed'), sideHidden = {{if .}}!ws.hasAttribute('data-pb-side-open') && s.getBoolean('{{.}}-collapsed'){{else}}false{{end}}, drawer = w < 912;
+		const listShown = !listHidden && !matchMedia('(max-width: 767.98px)').matches, sideShown = {{if .}}!sideHidden && !drawer{{else}}false{{end}};
+		const free = w - 480 - (listShown ? 16 : 0) - (sideShown ? 16 : 0);
+		const list = clamp(saved('pipelines-list-width', 280), listShown ? free - (sideShown ? 200 : 0) : Infinity, 280);
+		ws.style.setProperty('--pb-list-width', `${list}px`);
+		ws.style.setProperty('--pb-side-width', `${clamp(saved('{{or . "pipelines-side"}}-width', 300), sideShown ? free - (listShown ? list : 0) : Infinity, 300)}px`);
+		ws.classList.toggle('pb-list-collapsed', listHidden);
+		ws.classList.toggle('pb-side-collapsed', sideHidden);
+		ws.classList.toggle('pb-side-drawer', drawer);
+	})();
+</script>

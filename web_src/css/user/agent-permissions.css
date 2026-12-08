@@ -1,0 +1,161 @@
+/* Settings → Agents: What agents may do; values from docs/anorak/design/agent-permissions/mockup.html (frame 1),
+   neutrals from the theme (the dark theme's are the mockup's) */
+.agent-perms {
+  --perm-do-bg: rgba(63, 185, 80, .16);
+  --perm-do: #2f8a3f;
+  --perm-ask-bg: rgba(146, 91, 235, .14);
+  --perm-ask: #7d48d8;
+  --perm-no-bg: rgba(204, 72, 72, .16);
+  --perm-no: #b42318;
+  --perm-risky-bg: rgba(210, 153, 34, .18);
+  --perm-risky: #9a6c10;
+}
+:root[data-theme^="gitea-dark"] .agent-perms {
+  --perm-do: #7fd18b;
+  --perm-ask: #bd96fa;
+  --perm-no: #e07070;
+  --perm-risky-bg: #493b24;
+  --perm-risky: #e3b45d;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme^="gitea-auto"] .agent-perms {
+    --perm-do: #7fd18b;
+    --perm-ask: #bd96fa;
+    --perm-no: #e07070;
+    --perm-risky-bg: #493b24;
+    --perm-risky: #e3b45d;
+  }
+}
+
+.agent-perms-rows {
+  border: 1px solid var(--color-secondary);
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 10px 0 12px;
+}
+
+.agent-perms-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 11px 14px;
+  border-top: 1px solid var(--color-secondary);
+}
+
+.agent-perms-row:first-child {
+  border-top: 0;
+}
+
+.agent-perms-row b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.agent-perms-ex {
+  color: var(--color-text-light-3);
+  font-size: 12.5px;
+  margin-top: 2px;
+}
+
+.agent-perms-risky {
+  margin-left: 8px;
+  font: 600 10.5px/16px var(--fonts-regular);
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--perm-risky-bg);
+  color: var(--perm-risky);
+  vertical-align: 2px;
+}
+
+.agent-perms-tri {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12.5px;
+}
+
+.agent-perms-tri input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.agent-perms-tri label {
+  padding: 5px 11px;
+  color: var(--color-text-light-2);
+  border-left: 1px solid var(--color-secondary-dark-1);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agent-perms-tri label:first-of-type {
+  border-left: 0;
+}
+
+.agent-perms-tri input:focus-visible + label {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.agent-perms-tri input:checked + label {
+  font-weight: var(--font-weight-semibold);
+}
+
+.agent-perms-tri input[value="do"]:checked + label {
+  background: var(--perm-do-bg);
+  color: var(--perm-do);
+}
+
+.agent-perms-tri input[value="ask"]:checked + label {
+  background: var(--perm-ask-bg);
+  color: var(--perm-ask);
+}
+
+.agent-perms-tri input[value="never"]:checked + label {
+  background: var(--perm-no-bg);
+  color: var(--perm-no);
+}
+
+.agent-perms-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid var(--color-secondary);
+  background: var(--color-secondary-bg);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--color-text-light);
+}
+
+.agent-perms-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-text-light-2);
+}
+
+.agent-perms-acts {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.agent-perms-acts .ui.button {
+  padding: 7px 13px;
+  font-size: 13px;
+}
+
+.agent-perms-acts span {
+  color: var(--color-text-light-3);
+  font-size: 12.5px;
+}
+
+@media (max-width: 760px) {
+  .agent-perms-row {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,225 @@
+// Copyright 2026 The Anorak Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package repo
+
+import (
+	"net/http"
+	"strconv"
+
+	anorak_model "gitea.dev/models/anorak"
+	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/unit"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/setting"
+	shared_anorak "gitea.dev/routers/web/shared/anorak"
+	anorak_service "gitea.dev/services/anorak"
+	"gitea.dev/services/context"
+)
+
+// The issue page's Agent tasks section.
+
+const issueTasksPage = 10
+
+type issueTaskRow struct {
+	ID          int64     `json:"id"`
+	Repo        string    `json:"repo"` // empty in the issue's repo
+	Title       string    `json:"title"`
+	URL         string    `json:"url"`
+	StatusLabel string    `json:"status_label"`
+	StatusColor string    `json:"status_color"`
+	Driver      agentUser `json:"driver"`
+}
+
+type issueTaskPage struct {
+	Tasks []issueTaskRow `json:"tasks"`
+	Next  int64          `json:"next,omitempty"`
+}
+
+func issueTaskRows(ctx *context.Context, found []anorak_service.IssueTask) ([]issueTaskRow, error) {
+	tasks := make([]*anorak_model.AgentTask, len(found))
+	for i, t := range found {
+		tasks[i] = t.Task
+	}
+	rows, err := shared_anorak.TaskRows(ctx, tasks)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]issueTaskRow, len(rows))
+	for i, r := range rows {
+		repo := found[i].Repo
+		out[i] = issueTaskRow{
+			ID: r.ID, Title: r.Title, URL: repo.Link() + "/agents/" + strconv.FormatInt(r.Index, 10),
+			StatusLabel: r.StatusLabel, StatusColor: r.StatusColor,
+			Driver: agentUser{Name: r.Driver.Name, FullName: r.Driver.FullName, Avatar: r.Driver.AvatarLinkWithSize(ctx, 48), URL: r.Driver.HomeLink()},
+		}
+		if repo.ID != ctx.Repo.Repository.ID {
+			out[i].Repo = repo.FullName()
+		}
+	}
+	return out, nil
+}
+
+func readIssueTasks(ctx *context.Context, issue *issues_model.Issue, before int64, limit int) (*issueTaskPage, error) {
+	found, next, err := anorak_service.VisibleIssueTasks(ctx, ctx.Doer, false, issue.ID, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := issueTaskRows(ctx, found)
+	if err != nil {
+		return nil, err
+	}
+	return &issueTaskPage{Tasks: rows, Next: next}, nil
+}
+
+// issueTasksShown reports whether the issue's page has the section: an issue, not a pull request, the viewer reads as
+// one, while agents are on.
+func issueTasksShown(ctx *context.Context, issue *issues_model.Issue) bool {
+	return !issue.IsPull && ctx.Repo.Permission.CanRead(unit.TypeIssues) && anorak_service.AgentsOn(ctx)
+}
+
+type agentMadeIssue struct{ TaskURL string } // empty when the viewer can't read the task, or it is gone
+
+// prepareIssueViewAgentMarker shows the Made by agent badge of an issue Anorak made, linking to its task for a viewer
+// who reads the task.
+func prepareIssueViewAgentMarker(ctx *context.Context, issue *issues_model.Issue) {
+	if issue.IsPull {
+		return
+	}
+	made, task, repo, err := anorak_service.MadeIssueTask(ctx, ctx.Doer, issue)
+	if err != nil {
+		ctx.ServerError("MadeIssueTask", err)
+		return
+	}
+	if !made {
+		return
+	}
+	marker := &agentMadeIssue{}
+	if task != nil {
+		marker.TaskURL = repo.Link() + "/agents/" + strconv.FormatInt(task.Index, 10)
+	}
+	ctx.Data["AgentMadeIssue"] = marker
+}
+
+// issueTasksIssue is the issue of an issue route, or false once it has answered 404.
+func issueTasksIssue(ctx *context.Context) (*issues_model.Issue, bool) {
+	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.NotFound(nil)
+		return nil, false
+	} else if err != nil {
+		ctx.ServerError("GetIssueByIndex", err)
+		return nil, false
+	}
+	if !issueTasksShown(ctx, issue) {
+		ctx.NotFound(nil)
+		return nil, false
+	}
+	return issue, true
+}
+
+// startTaskLink is where Start a task opens a composer with the issue picked: the AI tab's when the doer may run agents
+// in the issue's repo and it has code, else Home's prompt box, which picks the repo.
+func startTaskLink(ctx *context.Context, issue *issues_model.Issue) (string, error) {
+	repo := ctx.Repo.Repository
+	ref := "%23" + strconv.FormatInt(issue.Index, 10)
+	can, err := anorak_service.CanRunAgents(ctx, ctx.Doer, ctx.Repo.Permission, repo)
+	if err != nil {
+		return "", err
+	}
+	if can && !repo.IsEmpty && repo.DefaultBranch != "" {
+		return repo.Link() + "/agents?issue=" + ref, nil
+	}
+	return setting.AppSubURL + "/?issue=" + repo.FullName() + ref, nil
+}
+
+func prepareIssueViewSidebarAgentTasks(ctx *context.Context, issue *issues_model.Issue) {
+	if !issueTasksShown(ctx, issue) {
+		return
+	}
+	canLink, err := anorak_service.CanConnectAgents(ctx, ctx.Doer)
+	if err != nil {
+		ctx.ServerError("CanConnectAgents", err)
+		return
+	}
+	page, err := readIssueTasks(ctx, issue, 0, issueTasksPage)
+	if err != nil {
+		ctx.ServerError("readIssueTasks", err)
+		return
+	}
+	if !canLink && len(page.Tasks) == 0 {
+		return
+	}
+	listURL := ctx.Repo.RepoLink + "/issues/" + strconv.FormatInt(issue.Index, 10) + "/agent-tasks"
+	props := map[string]any{
+		"tasks": page.Tasks, "next": page.Next, "issueId": issue.ID, "signedIn": ctx.IsSigned, "canLink": canLink,
+		"listUrl": listURL,
+		"texts":   issueTasksTexts(ctx),
+	}
+	if canLink {
+		props["linkableUrl"] = listURL + "/linkable"
+		if props["startUrl"], err = startTaskLink(ctx, issue); err != nil {
+			ctx.ServerError("startTaskLink", err)
+			return
+		}
+	}
+	data, err := json.Marshal(props)
+	if err != nil {
+		ctx.ServerError("Marshal", err)
+		return
+	}
+	ctx.Data["IssueAgentTasks"] = string(data)
+}
+
+func issueTasksTexts(ctx *context.Context) map[string]string {
+	texts := map[string]string{}
+	for _, name := range []string{"title", "none", "start", "link", "search", "no_results", "more", "driver", "err_full", "err_gone", "err_failed"} {
+		texts[name] = ctx.Locale.TrString("repo.issues.agent_tasks." + name)
+	}
+	return texts
+}
+
+// IssueAgentTasks is a page of the tasks linked to the issue that the viewer reads, newest first, as the section shows
+// them.
+func IssueAgentTasks(ctx *context.Context) {
+	issue, ok := issueTasksIssue(ctx)
+	if !ok {
+		return
+	}
+	limit := ctx.FormInt("limit")
+	if limit <= 0 {
+		limit = issueTasksPage
+	}
+	page, err := readIssueTasks(ctx, issue, ctx.FormInt64("before"), limit)
+	if err != nil {
+		ctx.ServerError("readIssueTasks", err)
+		return
+	}
+	ctx.JSON(http.StatusOK, page)
+}
+
+// IssueLinkableAgentTasks are the open tasks Link a task offers: those the doer may link to the issue.
+func IssueLinkableAgentTasks(ctx *context.Context) {
+	issue, ok := issueTasksIssue(ctx)
+	if !ok {
+		return
+	}
+	if can, err := anorak_service.CanConnectAgents(ctx, ctx.Doer); err != nil {
+		ctx.ServerError("CanConnectAgents", err)
+		return
+	} else if !can {
+		ctx.NotFound(nil)
+		return
+	}
+	found, err := anorak_service.LinkableIssueTasks(ctx, ctx.Doer, issue, ctx.FormTrim("q"))
+	if err != nil {
+		ctx.ServerError("LinkableIssueTasks", err)
+		return
+	}
+	rows, err := issueTaskRows(ctx, found)
+	if err != nil {
+		ctx.ServerError("issueTaskRows", err)
+		return
+	}
+	ctx.JSON(http.StatusOK, issueTaskPage{Tasks: rows})
+}

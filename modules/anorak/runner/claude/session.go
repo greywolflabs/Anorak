@@ -1,0 +1,767 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package claude
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/anorak/runner"
+	"gitea.dev/modules/anorak/runner/conversation"
+	"gitea.dev/modules/json"
+
+	"github.com/google/uuid"
+)
+
+// exitGrace is how long the CLI has to exit once its turn ended and its input closed.
+var exitGrace = 10 * time.Second
+
+var errUnknownRequest = errors.New("no such approval request waits in this session")
+
+// edits are the tools a planning turn never runs, whatever the person allowed: files don't change while planning.
+var edits = map[string]bool{"Edit": true, "MultiEdit": true, "Write": true, "NotebookEdit": true}
+
+// planTools are the file-editing tools a planning turn may use on its plan file, all naming it file_path.
+var planTools = map[string]bool{"Edit": true, "MultiEdit": true, "Write": true}
+
+// planReads are the tools a planning turn runs by the CLI's own rules; it asks the person about any other, as the
+// account's permission rules or the CLI's own classifier may run a command without asking
+//. A subagent's calls pass the same hook.
+var planReads = map[string]bool{
+	"Read": true, "Grep": true, "Glob": true, "LS": true, "NotebookRead": true, "WebSearch": true, "TodoWrite": true,
+	"BashOutput": true, "Task": true, "Agent": true,
+	"ToolSearch": true, // loads deferred tools' definitions, Anorak's own among them; their calls pass the hook
+}
+
+// session is one turn of the CLI. Its loop is the only goroutine that emits, so the runner gets events in the order
+// the CLI wrote them; control requests reach the loop through requests, after what the CLI wrote before them.
+type session struct {
+	mode         agent.Phase
+	memoryReview bool // a background memory review: only the runner's own tools run
+	version      string
+	proc         *runner.Process
+	conn         *Conn
+	out          chan runner.Output
+	requests     chan func()
+	stopped      chan struct{}
+	stop         sync.Once
+
+	// the server takes one approval at a time: a request holds the slot until the person answers it, also after the
+	// CLI cancelled it, since the server waits for the answer all the same
+	slot  chan struct{}
+	state interface{ Save(json.Value) error } // the attempt's spool
+	id    string                              // the CLI's session
+	own   map[string]runner.Tool              // the runner's tools, as the CLI names them
+	calls *callIDs                            // the IDs of their calls the gate let through
+
+	mu          sync.Mutex
+	asked       string // the approval the server waits for an answer to
+	askedReq    *CanUseTool
+	offered     []agent.ApprovalDecision // the answers it takes
+	answer      chan agent.ApprovalDecision
+	settled     map[string]bool // approvals answered or over, which a late answer leaves alone
+	grants      conversation.Grants
+	never       bool                     // the task's commands group is Never
+	decisions   []agent.ApprovalDecision // the lease's
+	denied      map[string]bool          // tool calls Anorak or the person refused
+	interrupted bool
+
+	// the loop's
+	published    bool               // a plan revision or an approval went out, which a resumed session can't account for
+	blocks       map[int]agent.Kind // stream block index → the delta kind it streams
+	model        string
+	contextUsed  int64 // the input of the main chain's latest request, cache included
+	planNumber   int
+	planID       string
+	planRevision string
+	planPath     string // a planning turn's plan file, and what it wrote there, for an ExitPlanMode that passes no plan
+	planDraft    string
+	exit         *time.Timer
+	context      *contextState // nil unless the lease says context_items
+}
+
+func (s *session) Output() <-chan runner.Output { return s.out }
+
+func (s *session) Send(ctx context.Context, text string) error { return s.conn.SendUser(ctx, text) }
+
+func (s *session) Answer(_ context.Context, requestID string, decision agent.ApprovalDecision) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.settled[requestID]:
+		return nil // answered already
+	case requestID != s.asked:
+		return errUnknownRequest
+	case !slices.Contains(s.offered, decision):
+		return fmt.Errorf("the approval request doesn't offer %q", decision)
+	}
+	switch decision { // before the next request may check it, and also when the CLI gave this one up
+	case agent.AllowTask:
+		s.grants.Add(s.askedReq.ToolName, s.askedReq.Input)
+	case agent.AllowAll:
+		s.grants.AddAll()
+	}
+	s.asked, s.askedReq, s.offered = "", nil, nil
+	s.settled[requestID] = true
+	s.answer <- decision // buffered, and nobody may wait for it anymore when the CLI gave the request up
+	<-s.slot
+	return nil
+}
+
+func (s *session) Interrupt(ctx context.Context) error {
+	s.mu.Lock()
+	s.interrupted = true
+	s.mu.Unlock()
+	return s.conn.Interrupt(ctx)
+}
+
+func (s *session) Stop() error {
+	var err error
+	s.stop.Do(func() {
+		close(s.stopped)
+		_ = s.conn.Close()
+		err = s.proc.Stop()
+	})
+	return err
+}
+
+func (s *session) emit(kind agent.Kind, data any) {
+	s.send(runner.Output{Event: &runner.Event{Kind: kind, Data: data}})
+}
+
+// send hands the runner an output, unless the session stopped: a stopped session sends nothing more, and select
+// alone would pick either case when both are ready.
+func (s *session) send(o runner.Output) {
+	select {
+	case <-s.stopped:
+		return
+	default:
+	}
+	select {
+	case s.out <- o:
+	case <-s.stopped:
+	}
+}
+
+func (s *session) run() {
+	defer close(s.out)
+	defer func() {
+		_ = s.conn.Close()
+		if s.exit == nil {
+			_ = s.proc.Stop() // the output ended without a result: nothing more can come from the CLI
+		}
+		_ = s.proc.Wait()
+		if s.exit != nil {
+			s.exit.Stop()
+		}
+	}()
+	msgs := s.conn.Messages()
+	for {
+		select {
+		case m, ok := <-msgs:
+			if !ok {
+				s.endStreams()
+				return
+			}
+			s.handle(&m)
+		case f := <-s.requests:
+			for range len(msgs) { // what the CLI wrote before the request
+				m, ok := <-msgs
+				if !ok {
+					break
+				}
+				s.handle(&m)
+			}
+			f()
+		}
+	}
+}
+
+// inOrder runs f on the loop, after the messages the CLI wrote before the control request that asks for it.
+func (s *session) inOrder(ctx context.Context, f func()) error {
+	done := make(chan struct{})
+	select {
+	case s.requests <- func() { f(); close(done) }:
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	<-done
+	return nil
+}
+
+func (s *session) handle(m *Message) {
+	switch m.Type {
+	case TypeSystem:
+		if init, err := m.SystemInit(); err == nil {
+			if init.Model != "" {
+				s.model = init.Model
+			}
+			if s.context != nil && !s.context.sent {
+				s.emitContext(s.context.startItems(init))
+			}
+		}
+	case TypeStreamEvent:
+		s.stream(m)
+	case TypeAssistant:
+		s.assistant(m)
+	case TypeUser:
+		s.user(m)
+	case TypeResult:
+		s.result(m)
+	}
+}
+
+// stream streams the main agent's texts and thinking as deltas; a subagent's stay out of the chat.
+func (s *session) stream(m *Message) {
+	ev, err := m.StreamEvent()
+	if err != nil || ev.ParentToolUseID != "" {
+		return
+	}
+	e := &ev.Event
+	switch e.Type {
+	case "message_start":
+		s.endStreams()
+	case "content_block_start":
+		kind := map[string]agent.Kind{"text": agent.KindDeltaMessage, "thinking": agent.KindDeltaThinking}[blockType(e.ContentBlock)]
+		if kind != "" {
+			s.blocks[e.Index] = kind
+			s.send(runner.Output{Delta: &runner.Delta{Kind: kind, Start: true}})
+		}
+	case "content_block_delta":
+		if kind := s.blocks[e.Index]; kind != "" && e.Delta != nil && e.Delta.Text+e.Delta.Thinking != "" {
+			s.send(runner.Output{Delta: &runner.Delta{Kind: kind, Text: e.Delta.Text + e.Delta.Thinking}})
+		}
+	case "content_block_stop":
+		if kind := s.blocks[e.Index]; kind != "" {
+			delete(s.blocks, e.Index)
+			s.send(runner.Output{Delta: &runner.Delta{Kind: kind, End: true}})
+		}
+	}
+}
+
+func blockType(b *ContentBlock) string {
+	if b == nil {
+		return ""
+	}
+	return b.Type
+}
+
+// endStreams ends the texts a message left open.
+func (s *session) endStreams() {
+	for i, kind := range s.blocks {
+		delete(s.blocks, i)
+		s.send(runner.Output{Delta: &runner.Delta{Kind: kind, End: true}})
+	}
+}
+
+func (s *session) assistant(m *Message) {
+	a, err := m.Assistant()
+	if err != nil {
+		return
+	}
+	sub := a.ParentToolUseID != ""
+	for _, b := range a.Message.Content {
+		switch {
+		case b.Type == "text" && !sub && strings.TrimSpace(b.Text) != "":
+			s.emit(agent.KindMessageAgent, agent.MessageAgent{Text: b.Text})
+		case b.Type == "thinking" && !sub && strings.TrimSpace(b.Thinking) != "":
+			s.emit(agent.KindAgentThinking, agent.Thinking{Text: b.Thinking})
+		case b.Type == "tool_use":
+			input := b.Input
+			if t, own := s.own[b.Name]; own {
+				input = t.JournalInput(input)
+			}
+			s.emit(agent.KindToolCall, agent.ToolCall{CallID: safeName(b.ID), Tool: safeName(b.Name), Title: toolTitle(b.Name, input), Input: object(input)})
+			if b.Name == "Skill" && !sub && s.context != nil && s.context.sent {
+				s.emitContext(s.context.skillCall(b.Input))
+			}
+		}
+	}
+	if sub || a.Message.Model == syntheticModel {
+		return
+	}
+	if a.Message.Model != "" {
+		s.model = a.Message.Model
+	}
+	u := a.Message.Usage
+	if used := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens; used > 0 && used != s.contextUsed {
+		s.contextUsed = used
+		s.send(runner.Output{Context: &agent.ContextWindow{UsedTokens: used}})
+	}
+}
+
+// mainWindow is the context window of the turn's main model in a result's usage by model: its own entry, the one entry
+// there is, or one named after it (as with a variant's suffix); 0 when none fits, rather than a helper model's.
+func mainWindow(usage map[string]ModelUsage, model string) int64 {
+	if u, ok := usage[model]; ok {
+		return u.ContextWindow
+	}
+	var found int64
+	n := 0
+	for name, u := range usage {
+		if len(usage) == 1 || model != "" && (strings.HasPrefix(name, model) || strings.HasPrefix(model, name)) {
+			found = u.ContextWindow
+			n++
+		}
+	}
+	if n != 1 {
+		return 0
+	}
+	return found
+}
+
+// syntheticModel names the messages the CLI writes itself, which report no request.
+const syntheticModel = "<synthetic>"
+
+func (s *session) user(m *Message) {
+	u, err := m.User()
+	if err != nil {
+		return
+	}
+	blocks, err := u.Blocks()
+	if err != nil {
+		return
+	}
+	for _, b := range blocks {
+		if b.Type != "tool_result" {
+			continue
+		}
+		status := agent.ToolOK
+		s.mu.Lock()
+		denied := s.denied[b.ToolUseID]
+		s.mu.Unlock()
+		switch {
+		case denied:
+			status = agent.ToolDenied
+		case b.IsError:
+			status = agent.ToolError
+		}
+		s.emit(agent.KindToolResult, agent.ToolResult{CallID: safeName(b.ToolUseID), Status: status, Output: resultText(b.Content)})
+		for _, t := range s.own {
+			if t.Asks {
+				t.Ended(b.ToolUseID) // an allowed call the CLI dropped approves nothing more
+				break
+			}
+		}
+	}
+}
+
+func (s *session) result(m *Message) {
+	r, err := m.Result()
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	interrupted, unanswered := s.interrupted, s.asked != ""
+	s.mu.Unlock()
+	switch {
+	case unanswered:
+		// the server waits for the person and takes no completion now; a failure voids the approval
+		s.emit(agent.KindTurnFailed, agent.TurnFailed{Reason: "approval_unanswered", Retryable: true})
+	case r.IsError && !interrupted:
+		reason, retryable := failure(r)
+		failed := agent.TurnFailed{Reason: reason, Retryable: retryable}
+		if s.contextUsed > 0 {
+			failed.ContextWindow = &agent.ContextWindow{UsedTokens: s.contextUsed, WindowTokens: mainWindow(r.ModelUsage, s.model)}
+		}
+		s.emit(agent.KindTurnFailed, failed)
+	default:
+		model := s.model
+		for name := range r.ModelUsage {
+			model = cmp.Or(model, name)
+		}
+		usage := &agent.Usage{InputTokens: r.Usage.InputTokens + r.Usage.CacheCreationInputTokens, OutputTokens: r.Usage.OutputTokens, CacheReadTokens: r.Usage.CacheReadInputTokens}
+		if r.TotalCostUSD > 0 {
+			usage.CostUSD = &r.TotalCostUSD
+		}
+		claims := &agent.RunnerClaims{ModelReported: model, EngineVersion: s.version, Usage: usage}
+		if s.contextUsed > 0 {
+			claims.ContextWindow = &agent.ContextWindow{UsedTokens: s.contextUsed, WindowTokens: mainWindow(r.ModelUsage, model)}
+			s.send(runner.Output{Context: claims.ContextWindow})
+		}
+		s.emit(agent.KindTurnCompleted, agent.TurnCompleted{PlanRevision: s.planRevision, Claims: claims})
+	}
+	// the turn is over: the CLI exits once its input closes, or is stopped
+	_ = s.conn.Close()
+	s.exit = time.AfterFunc(exitGrace, func() { _ = s.proc.Stop() })
+}
+
+// failure is why a turn failed, and whether trying it again may help.
+func failure(r *Result) (string, bool) {
+	text := strings.ToLower(r.Result + " " + strings.Join(r.Errors, " "))
+	switch {
+	case r.APIErrorStatus == 401 || r.APIErrorStatus == 403 || strings.Contains(text, "/login") ||
+		strings.Contains(text, "not logged in") || strings.Contains(text, "invalid api key"):
+		return "login_required", false
+	case r.APIErrorStatus == 429 || strings.Contains(text, "rate limit") || strings.Contains(text, "usage limit"):
+		return "rate_limited", true
+	case r.Subtype == "error_max_turns":
+		return "max_turns", false
+	}
+	return "engine_error", true
+}
+
+// planFile is the file a file-editing call writes when it is a Markdown file right in the CLI's plans folder, beside
+// its projects folder in its config directory, where its plan mode keeps the plan; the folder mustn't be in the
+// repository. Otherwise it is empty.
+func planFile(in *HookInput) string {
+	var f struct {
+		Path string `json:"file_path"`
+	}
+	if json.Unmarshal(in.ToolInput, &f) != nil || !filepath.IsAbs(f.Path) || filepath.Ext(f.Path) != ".md" || !filepath.IsAbs(in.TranscriptPath) || !filepath.IsAbs(in.Cwd) {
+		return ""
+	}
+	projects := filepath.Dir(filepath.Dir(in.TranscriptPath)) // <config>/projects/<project>/<session>.jsonl
+	plans := filepath.Join(filepath.Dir(projects), "plans")
+	if rel, err := filepath.Rel(filepath.Clean(in.Cwd), plans); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	path := filepath.Clean(f.Path)
+	if filepath.Base(projects) != "projects" || filepath.Dir(path) != plans {
+		return ""
+	}
+	return path
+}
+
+// draftPlan follows what a planning turn writes to its plan file, on the loop: a Write starts the draft, of that file
+// only, and an edit applies to it only when the CLI would take it.
+func (s *session) draftPlan(path string, in *HookInput) {
+	type edit struct {
+		OldString  string `json:"old_string"`
+		NewString  string `json:"new_string"`
+		ReplaceAll bool   `json:"replace_all"`
+	}
+	var e struct {
+		Content    *string `json:"content"`
+		OldString  string  `json:"old_string"`
+		NewString  string  `json:"new_string"`
+		ReplaceAll bool    `json:"replace_all"`
+		Edits      []edit  `json:"edits"`
+	}
+	if json.Unmarshal(in.ToolInput, &e) != nil {
+		return
+	}
+	if in.ToolName == "Write" {
+		if e.Content != nil { // the CLI refuses a Write without one
+			s.planPath, s.planDraft = path, *e.Content
+		}
+		return
+	}
+	changes := e.Edits
+	if in.ToolName == "Edit" {
+		changes = []edit{{e.OldString, e.NewString, e.ReplaceAll}}
+	}
+	if path != s.planPath || len(changes) == 0 {
+		return
+	}
+	draft := s.planDraft
+	for _, x := range changes {
+		n := strings.Count(draft, x.OldString)
+		if x.OldString == "" || n == 0 || n > 1 && !x.ReplaceAll {
+			return // the CLI refuses the whole call
+		}
+		draft = strings.ReplaceAll(draft, x.OldString, x.NewString)
+	}
+	s.planDraft = draft
+}
+
+// revisePlan adds a plan revision the agent wrote, on the loop, and reports false when the session stopped instead.
+func (s *session) revisePlan(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return true
+	}
+	if !s.markPublished() {
+		return false
+	}
+	id := uuid.Must(uuid.NewV7()).String()
+	s.emit(agent.KindPlanRevised, agent.PlanRevised{RevisionID: id, Number: s.planNumber + 1, Text: text, BasedOn: s.planID})
+	s.planNumber, s.planID, s.planRevision = s.planNumber+1, id, id
+	return true
+}
+
+// markPublished keeps in the spool, before a plan revision or an approval goes out, that a resumed session couldn't
+// account for it: the CLI would not know the revision's number or the approval's ID after a restart. When it can't,
+// nothing goes out and the session stops, which fails the turn, so a restart never resumes past what was sent. On the
+// loop.
+func (s *session) markPublished() bool {
+	if s.published {
+		return true
+	}
+	raw, err := json.Marshal(state{SessionID: s.id, Published: true})
+	if err == nil {
+		err = s.state.Save(raw)
+	}
+	if err != nil {
+		_ = s.Stop()
+		return false
+	}
+	s.published = true
+	return true
+}
+
+func (s *session) deny(callID string) {
+	s.mu.Lock()
+	s.denied[callID] = true
+	s.mu.Unlock()
+}
+
+func (s *session) covered(tool string, input json.Value) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return conversation.Covered(s.grants, s.own, tool, input)
+}
+
+// hook is the PreToolUse gate, which every tool call passes before the CLI's own permission rules: a planning turn
+// never uses the file-editing tools whatever the account's settings allow, and asks about anything but its reading
+// tools; a grant for the task runs without asking. The rest is the CLI's.
+func (s *session) hook(ctx context.Context, cb *HookCallback) (*HookOutput, error) {
+	if cb.CallbackID == contextHookID && cb.Input.HookEventName == "InstructionsLoaded" {
+		return &HookOutput{}, s.inOrder(ctx, func() {
+			if s.context != nil && s.exit == nil {
+				s.context.cwd = cmp.Or(s.context.cwd, cb.Input.Cwd)
+			}
+			if s.context != nil && s.exit == nil && !s.context.hostFile(cb.Input.FilePath) {
+				s.emitContext(valid([]agent.ContextItem{s.context.instructions(cb.Input.FilePath, cb.Input.MemoryType, cb.Input.LoadReason)}))
+			}
+		})
+	}
+	if cb.CallbackID != hookID || cb.Input.HookEventName != "PreToolUse" {
+		return &HookOutput{}, nil
+	}
+	var out *HookOutput
+	err := s.inOrder(ctx, func() {
+		if ctx.Err() != nil || s.exit != nil { // the CLI gave it up, or the turn ended, while it waited for the loop
+			out = PreToolUse(Deny, "The turn is over.")
+			return
+		}
+		out = s.gate(&cb.Input)
+	})
+	return out, err
+}
+
+const (
+	reviewRefusal     = "This review only keeps the memory: use the memory tool, nothing else."
+	nodeRefusal       = "This is a pipeline node: it changes nothing. Read with read_file, list_files and search_files, then give your outputs with submit_outputs."
+	reviewTurnRefusal = "This is a review turn: it changes nothing. Read with Read, Grep, Glob and read-only commands, then give your review with submit_review."
+)
+
+var neverRefusal = conversation.NeverRefusal("Read with Read, Grep and Glob, and tell the person what you'd run or change.")
+
+// reviewTools are a review turn's CLI tools; plan mode asks before a Bash command that isn't read-only, which it refuses.
+var reviewTools = map[string]bool{"Read": true, "Grep": true, "Glob": true, "Bash": true}
+
+func (s *session) gate(in *HookInput) *HookOutput {
+	own, isOwn := s.own[in.ToolName]
+	if isOwn {
+		s.calls.push(in.ToolName, in.ToolInput, in.ToolUseID)
+	}
+	switch {
+	case own.Asks:
+		return PreToolUse(Ask, "The driver approves each change Anorak makes.")
+	case isOwn:
+		return PreToolUse(Allow, "Anorak answers this lookup itself.")
+	case s.memoryReview:
+		s.deny(in.ToolUseID)
+		return PreToolUse(Deny, reviewRefusal)
+	case s.mode == agent.PhaseNode:
+		s.deny(in.ToolUseID)
+		return PreToolUse(Deny, nodeRefusal)
+	case s.mode == agent.PhaseReview && reviewTools[in.ToolName]:
+		return &HookOutput{} // plan mode's rules, never the person's grants
+	case s.mode != agent.PhasePlan && s.mode != agent.PhaseBuild:
+		s.deny(in.ToolUseID)
+		return PreToolUse(Deny, reviewTurnRefusal)
+	case in.ToolName == "AskUserQuestion":
+		s.deny(in.ToolUseID)
+		return PreToolUse(Deny, "Anorak can't show questions yet: ask in your reply instead, and end your turn.")
+	case s.mode == agent.PhasePlan && in.ToolName == "ExitPlanMode":
+		var p struct {
+			Plan string `json:"plan"`
+		}
+		_ = json.Unmarshal(in.ToolInput, &p)
+		s.deny(in.ToolUseID)
+		p.Plan = cmp.Or(strings.TrimSpace(p.Plan), strings.TrimSpace(s.planDraft))
+		if p.Plan == "" {
+			return PreToolUse(Deny, "Anorak got no plan: call ExitPlanMode again with the whole plan as plan.")
+		}
+		s.revisePlan(p.Plan)
+		return PreToolUse(Deny, "Your plan is saved in Anorak, where the person approves it. Don't call ExitPlanMode again: end your turn with a short summary.")
+	case s.mode == agent.PhasePlan && planTools[in.ToolName] && planFile(in) != "":
+		s.draftPlan(planFile(in), in)
+		return PreToolUse(Allow, "Your plan file is outside the repository.")
+	case s.mode == agent.PhasePlan && edits[in.ToolName]:
+		s.deny(in.ToolUseID)
+		return PreToolUse(Deny, "This is a planning turn: files don't change. Propose a plan with ExitPlanMode for the person to build, or answer in your reply.")
+	case s.never && !planReads[in.ToolName] && !strings.HasPrefix(in.ToolName, "mcp__"): // before the account's own rules; its MCP servers keep them
+		s.deny(in.ToolUseID)
+		return PreToolUse(Deny, neverRefusal)
+	case s.covered(in.ToolName, in.ToolInput):
+		return PreToolUse(Allow, "The person allowed this for the task.")
+	case s.mode == agent.PhasePlan && !planReads[in.ToolName]:
+		return PreToolUse(Ask, "A planning turn asks the person before running this.")
+	}
+	return &HookOutput{} // the CLI's own permission rules decide
+}
+
+// canUseTool asks the person about a tool call the CLI's rules didn't allow, and waits for their answer.
+func (s *session) canUseTool(ctx context.Context, req *CanUseTool) (*PermissionResult, error) {
+	own, isOwn := s.own[req.ToolName]
+	switch {
+	case own.Asks: // offered in build turns only
+		allowed, err := own.Ask(ctx, req.ToolUseID, req.Input, func(a runner.Asked) (string, bool, error) {
+			return s.request(ctx, req, a, []agent.ApprovalDecision{agent.AllowOnce, agent.Deny})
+		})
+		if err != nil || !allowed {
+			s.deny(req.ToolUseID)
+			msg := "The person denied this."
+			if err != nil {
+				msg = err.Error()
+			}
+			return &PermissionResult{Behavior: Deny, Message: msg}, nil
+		}
+		return &PermissionResult{Behavior: Allow}, nil
+	case isOwn: // a planning turn's CLI asks about MCP tools even after the hook allowed them
+		return &PermissionResult{Behavior: Allow}, nil
+	case s.memoryReview:
+		return &PermissionResult{Behavior: Deny, Message: reviewRefusal}, nil
+	case s.mode == agent.PhaseNode:
+		return &PermissionResult{Behavior: Deny, Message: nodeRefusal}, nil
+	case s.mode != agent.PhasePlan && s.mode != agent.PhaseBuild:
+		return &PermissionResult{Behavior: Deny, Message: reviewTurnRefusal}, nil
+	case s.never:
+		s.deny(req.ToolUseID)
+		return &PermissionResult{Behavior: Deny, Message: neverRefusal}, nil
+	}
+	_, allowed, err := s.request(ctx, req, runner.Asked{Summary: cmp.Or(req.Description, toolTitle(req.ToolName, req.Input))}, agent.Offered(s.decisions))
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return &PermissionResult{Behavior: Deny, Message: "The person denied this."}, nil
+	}
+	return &PermissionResult{Behavior: Allow}, nil
+}
+
+// request asks the person about a call, once the server takes another approval, and waits for their answer; a grant
+// that covers it answers for them. A denied call is reported as denied. It answers the approval's request_id.
+func (s *session) request(ctx context.Context, req *CanUseTool, a runner.Asked, options []agent.ApprovalDecision) (string, bool, error) {
+	select {
+	case s.slot <- struct{}{}:
+	case <-ctx.Done():
+		return "", false, context.Cause(ctx)
+	}
+	var id string
+	var wait chan agent.ApprovalDecision
+	unsaved, over, asks := false, false, false
+	err := s.inOrder(ctx, func() {
+		if ctx.Err() != nil || s.exit != nil { // the CLI gave it up, or the turn ended, while it waited for the loop
+			over = true
+			return
+		}
+		if s.covered(req.ToolName, req.Input) {
+			asks = s.own[req.ToolName].Asks // never: no grant covers a tool that asks
+			return
+		}
+		if !s.markPublished() {
+			unsaved = true
+			return
+		}
+		id = uuid.Must(uuid.NewV7()).String()
+		wait = make(chan agent.ApprovalDecision, 1)
+		s.mu.Lock()
+		s.asked, s.askedReq, s.offered, s.answer = id, req, options, wait
+		s.mu.Unlock()
+		s.emit(agent.KindApprovalRequested, agent.ApprovalRequested{
+			RequestID: id, CallID: safeName(req.ToolUseID), Tool: safeName(req.ToolName), Summary: conversation.Cut(a.Summary, 1024),
+			Options: options, Permission: a.Permission, PermissionPin: a.PermissionPin, Pin: a.Pin, Seal: a.Seal,
+		})
+	})
+	if wait == nil { // nothing went out: the slot is free again
+		<-s.slot
+		switch {
+		case err != nil:
+			return "", false, err
+		case unsaved:
+			return "", false, errors.New("the session is stopping")
+		case over:
+			return "", false, errors.New("the request is over")
+		case asks:
+			return "", false, errors.New("a grant covered a tool that asks: refused")
+		}
+		return "", true, nil
+	}
+	select {
+	case d := <-wait:
+		if d.Allows() { // Answer keeps an allow_task's or allow_all's grant
+			return id, true, nil
+		}
+		s.deny(req.ToolUseID)
+		return id, false, nil
+	case <-ctx.Done():
+		return id, false, context.Cause(ctx)
+	}
+}
+
+var nameRe = regexp.MustCompile(`[^A-Za-z0-9_.:\-]`)
+
+// safeName is a call ID or tool name in the form the server takes: at most 128 of letters, digits and _.:-.
+func safeName(s string) string {
+	s = nameRe.ReplaceAllString(s, "_")
+	if s == "" {
+		return "unknown"
+	}
+	return s[:min(len(s), 128)]
+}
+
+// object is a tool's input as the server keeps it: a JSON object, or none.
+func object(v json.Value) json.Value {
+	if len(v) == 0 || v[0] != '{' {
+		return nil
+	}
+	return v
+}
+
+// toolTitle is a short line saying what a tool call does, from its input.
+func toolTitle(tool string, input json.Value) string {
+	var in map[string]any
+	_ = json.Unmarshal(input, &in)
+	for _, k := range []string{"description", "file_path", "notebook_path", "path", "pattern", "url", "query", "command", "prompt"} {
+		if v, ok := in[k].(string); ok && strings.TrimSpace(v) != "" {
+			line, _, _ := strings.Cut(strings.TrimSpace(v), "\n")
+			return conversation.Cut(line, 200)
+		}
+	}
+	return tool
+}
+
+// resultText is a tool result's content as text: a string, or its blocks' texts.
+func resultText(content json.Value) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return text
+	}
+	var blocks []ContentBlock
+	if json.Unmarshal(content, &blocks) != nil {
+		return ""
+	}
+	parts := make([]string, 0, len(blocks))
+	for _, b := range blocks {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		} else {
+			parts = append(parts, "["+b.Type+"]")
+		}
+	}
+	return strings.Join(parts, "\n")
+}

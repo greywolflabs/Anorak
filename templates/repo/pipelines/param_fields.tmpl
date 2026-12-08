@@ -1,0 +1,28 @@
+{{range $f := .ParamFields}}
+	{{$id := printf "param-%s" $f.Name}}
+	{{$fieldName := printf "params.%s" $f.Name}}
+	{{$err := index $.FormErrors $fieldName}}
+	<div class="{{if $f.Required}}required {{end}}field{{if $err}} error{{end}}">
+		{{if eq $f.Type "boolean"}}
+			<input type="hidden" name="{{$fieldName}}" value="false">
+			<div class="ui checkbox">
+				<input id="{{$id}}" type="checkbox" name="{{$fieldName}}" value="true"{{if eq $f.Value "true"}} checked{{end}}>
+				<label for="{{$id}}">{{$f.Name}}</label>
+			</div>
+		{{else}}
+			<label for="{{$id}}">{{$f.Name}}</label>
+			{{if eq $f.Type "choice"}}
+				<select id="{{$id}}" name="{{$fieldName}}" class="tw-max-w-96">
+					<option value=""></option>
+					{{range $f.Choices}}<option value="{{.}}"{{if eq $f.Value .}} selected{{end}}>{{.}}</option>{{end}}
+				</select>
+			{{else if eq $f.Type "number"}}
+				<input id="{{$id}}" type="number" step="any" name="{{$fieldName}}" value="{{$f.Value}}" class="tw-max-w-96">
+			{{else}}
+				<input id="{{$id}}" type="text" name="{{$fieldName}}" value="{{$f.Value}}" class="tw-max-w-96">
+			{{end}}
+		{{end}}
+		{{if $f.Description}}<div class="help">{{$f.Description}}</div>{{end}}
+		{{if $err}}<div class="ui basic red pointing prompt label">{{$err}}</div>{{end}}
+	</div>
+{{end}}

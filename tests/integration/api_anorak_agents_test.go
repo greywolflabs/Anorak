@@ -1,0 +1,830 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package integration
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	anorak_model "gitea.dev/models/anorak"
+	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
+	perm_model "gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
+	"gitea.dev/models/unittest"
+	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/anorak/agent/agenttest"
+	"gitea.dev/modules/commitstatus"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
+	"gitea.dev/modules/queue"
+	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	anorak_service "gitea.dev/services/anorak"
+	"gitea.dev/services/forms"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func enableAnorakAgents(t *testing.T, repoID int64) {
+	t.Cleanup(test.MockVariableValue(&anorak_model.AgentsINI, optional.Some(true)))
+	require.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: repoID, Type: unit_model.TypeAgents}))
+}
+
+// connectAnorakEngine gives the user an agent on the repo's host, an instance host made on first use: the host maps
+// them, and they have Claude connected on it.
+func connectAnorakEngine(t *testing.T, repoID, ownerID int64) *anorak_model.AgentConnection {
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
+	host, err := anorak_service.RepoAgentHost(ctx, repo)
+	require.NoError(t, err)
+	if host == nil {
+		host = &anorak_model.AgentRunner{Level: anorak_model.HostLevelInstance, UUID: uuid.Must(uuid.NewV7()).String(), TokenHash: uuid.NewString(), Capabilities: agent.Capabilities{Engines: []agent.EngineInfo{{Name: "claude", Logins: []agent.Login{agent.LoginSubscription}}}}}
+		require.NoError(t, db.Insert(ctx, host))
+		require.NoError(t, anorak_service.SetRepoAgentHost(ctx, repo, host.ID))
+	}
+	var rows []*anorak_model.AgentHostUser
+	require.NoError(t, db.GetEngine(ctx).Where("host_id = ?", host.ID).Find(&rows))
+	users := []agent.HostUser{{ID: ownerID, OSUser: fmt.Sprintf("anorak-u%d", ownerID)}}
+	for _, r := range rows {
+		users = append(users, agent.HostUser{ID: r.UserID, OSUser: r.OSUser})
+	}
+	require.NoError(t, anorak_model.SetAgentHostUsers(ctx, host, users, agent.ReportFormat2))
+	conn := &anorak_model.AgentConnection{OwnerID: ownerID, RunnerID: host.ID, Engine: "claude", Login: agent.LoginSubscription, Status: anorak_model.ConnectionConnected}
+	require.NoError(t, db.Insert(ctx, conn))
+	return conn
+}
+
+// checkLogsHoldNone watches the default and router logs until the returned check, which fails on any of secrets.
+func checkLogsHoldNone(t *testing.T, secrets []string) func() {
+	const mark = "anorak-agents-log-check-done"
+	loggers := []string{log.DEFAULT, "router"}
+	checkers := make([]*test.LogChecker, 0, len(loggers))
+	for _, name := range loggers {
+		lc, cancel := test.NewLogChecker(name)
+		t.Cleanup(cancel)
+		checkers = append(checkers, lc.Filter(secrets...).StopMark(mark))
+	}
+	return func() {
+		for i, name := range loggers {
+			log.GetLogger(name).Info(mark)
+			found, stopped := checkers[i].Check(10 * time.Second)
+			require.True(t, stopped, name)
+			assert.NotContains(t, found, true, "the %s log holds no request content", name)
+		}
+	}
+}
+
+func TestAPIAnorakAgents(t *testing.T) {
+	// a running server, since approving a plan pushes the task branch through the hooks
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		enableAnorakAgents(t, 1)
+		conn := connectAnorakEngine(t, 1, 2)
+		secrets := make([]string, 0, len(agenttest.SecretFixtures))
+		for _, f := range agenttest.SecretFixtures {
+			secrets = append(secrets, f.Secret)
+		}
+		checkLogs := checkLogsHoldNone(t, secrets)
+		token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+		base := "/api/v1/repos/user2/repo1/agents/tasks"
+		post := func(path, key string, body any, status int) *api.AgentCommandResult {
+			t.Helper()
+			req := NewRequestWithJSON(t, "POST", base+path, body).AddTokenAuth(token)
+			if key != "" {
+				req.SetHeader("Idempotency-Key", key)
+			}
+			resp := MakeRequest(t, req, status)
+			if status >= 300 {
+				return nil
+			}
+			return DecodeJSON(t, resp, &api.AgentCommandResult{})
+		}
+		errorOf := func(path, key string, body any, status int) map[string]any {
+			t.Helper()
+			req := NewRequestWithJSON(t, "POST", base+path, body).AddTokenAuth(token)
+			if key != "" {
+				req.SetHeader("Idempotency-Key", key)
+			}
+			return DecodeJSON(t, MakeRequest(t, req, status), map[string]any{})
+		}
+		create := api.CreateAgentTaskOption{Title: "Add dark mode", BaseBranch: "master", Engine: "claude", Text: "plan it"}
+
+		t.Run("Create", func(t *testing.T) {
+			first := post("", "create-1", create, http.StatusCreated)
+			assert.EqualValues(t, 1, first.Index)
+			assert.Equal(t, "queued", first.Status)
+			again := post("", "create-1", create, http.StatusOK)
+			assert.True(t, again.Replayed)
+			assert.Equal(t, first.Seq, again.Seq)
+			other := create
+			other.Title = "Other"
+			assert.Equal(t, "idempotency_key_reused", errorOf("", "create-1", other, http.StatusConflict)["error"])
+			assert.Equal(t, "invalid", errorOf("", "", create, http.StatusUnprocessableEntity)["error"], "the key is required")
+			noEngine := create
+			noEngine.Engine = "codex"
+			refused := errorOf("", "refused", noEngine, http.StatusConflict)
+			assert.Equal(t, "not_connected", refused["error"])
+			assert.Equal(t, setting.AppURL+"user/settings/agents", refused["connect_url"], "where the person connects it")
+			assert.Equal(t, "not_connected", errorOf("", "refused", noEngine, http.StatusConflict)["error"], "a refusal releases its key, so a retry is checked again")
+		})
+
+		t.Run("Malformed and oversized", func(t *testing.T) {
+			secret := agenttest.SecretFixtures[0].Secret
+			req := NewRequestWithBody(t, "POST", base, strings.NewReader(`{"title": "`+secret+`", `)).AddTokenAuth(token).SetHeader("Idempotency-Key", "bad")
+			resp := MakeRequest(t, req, http.StatusUnprocessableEntity)
+			agenttest.AssertNoSecrets(t, resp.Body.String())
+			big := create
+			big.Text = secret + strings.Repeat("a", agent.MaxFieldBytes)
+			got := errorOf("", "big", big, http.StatusRequestEntityTooLarge)
+			assert.Equal(t, "too_large", got["error"])
+			agenttest.AssertNoSecrets(t, fmt.Sprint(got))
+		})
+
+		t.Run("Read", func(t *testing.T) {
+			task := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+"/1").AddTokenAuth(token), http.StatusOK), &api.AgentTask{})
+			assert.Equal(t, "Add dark mode", task.Title)
+			assert.EqualValues(t, 2, task.HeadSeq)
+			page := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+"/1/events?after=0&limit=1"), http.StatusOK), &api.AgentEventPage{})
+			require.Len(t, page.Events, 1, "anonymous visitors read a public repo's conversations")
+			assert.Equal(t, "task.created", page.Events[0]["kind"])
+			assert.EqualValues(t, 1, page.Next)
+			page = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/1/events?after=%d", base, page.Next)), http.StatusOK), &api.AgentEventPage{})
+			require.Len(t, page.Events, 1)
+			assert.Equal(t, "turn.started", page.Events[0]["kind"])
+			assert.Zero(t, page.Next)
+			second := post("", "create-2", create, http.StatusCreated)
+			list := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+"?limit=1"), http.StatusOK), []api.AgentTask{})
+			require.Len(t, list, 1)
+			assert.Equal(t, second.Index, list[0].Index, "newest first")
+			list = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s?before=%d", base, second.Index)), http.StatusOK), []api.AgentTask{})
+			require.Len(t, list, 1)
+			assert.EqualValues(t, 1, list[0].Index)
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo2/agents/tasks"), http.StatusNotFound) // private
+		})
+
+		t.Run("Create in build mode", func(t *testing.T) {
+			build := create
+			build.Mode = "review"
+			assert.Equal(t, "invalid", errorOf("", "mode", build, http.StatusUnprocessableEntity)["error"])
+			build.Mode = "build"
+			index := post("", "build", build, http.StatusCreated).Index
+			task := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%d", base, index)).AddTokenAuth(token), http.StatusOK), &api.AgentTask{})
+			assert.Equal(t, "build", task.Phase)
+			assert.Contains(t, task.Branch, "add-dark-mode", "the first turn builds on the task branch")
+		})
+
+		t.Run("Operations", func(t *testing.T) {
+			stale := errorOf("/1/messages", "m-1", api.AgentMessageOption{Text: "go", Mode: "plan", AfterSeq: 99}, http.StatusConflict)
+			assert.Equal(t, "stale", stale["error"])
+			assert.Equal(t, map[string]any{"after_seq": float64(2)}, stale["current"], "a stale refusal names the current value")
+			assert.Equal(t, "invalid_transition", errorOf("/1/messages", "m-2", api.AgentMessageOption{Text: "go", Mode: "plan", AfterSeq: 2}, http.StatusConflict)["error"])
+
+			var all strings.Builder
+			for _, f := range agenttest.SecretFixtures {
+				if f.Name != "secret" { // a task's registered secrets arrive with its push token, issue 82
+					all.WriteString(f.Text + "\n")
+				}
+			}
+			post("/1/comments", "c-1", api.AgentCommentOption{Text: all.String()}, http.StatusOK)
+			assert.Equal(t, "Dark mode", post("/1/title", "n-1", api.AgentTitleOption{Title: "  Dark\n mode "}, http.StatusOK).Title)
+			stopped := post("/1/stop", "s-1", nil, http.StatusOK)
+			assert.Equal(t, "stopped", stopped.Status)
+			resumed := post("/1/resume", "r-1", api.AgentResumeOption{AfterSeq: stopped.Seq}, http.StatusOK)
+			assert.Equal(t, "queued", resumed.Status)
+			assert.Equal(t, "no_plan", errorOf("/1/plan/approve", "a-1", api.AgentApprovePlanOption{RevisionID: "x"}, http.StatusConflict)["error"])
+			assert.Equal(t, "stale", errorOf("/1/approvals/nope", "q-1", api.AgentAnswerOption{Decision: "allow_once"}, http.StatusConflict)["error"])
+			assert.Equal(t, "already_driver", errorOf("/1/takeover", "t-1", api.AgentTakeoverOption{DriverID: 2}, http.StatusConflict)["error"])
+			assert.Equal(t, "not_ready", errorOf("/1/pull", "p-1", api.AgentOpenPROption{PRIndex: 1}, http.StatusConflict)["error"])
+			closed := post("/1/close", "x-1", nil, http.StatusOK)
+			assert.Equal(t, "done", closed.Status)
+
+			var seqs []int64
+			for after := int64(0); ; {
+				page := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/1/events?after=%d&limit=3", base, after)), http.StatusOK), &api.AgentEventPage{})
+				for _, e := range page.Events {
+					seq, _ := e["seq"].(float64)
+					seqs = append(seqs, int64(seq))
+				}
+				if page.Next == 0 {
+					break
+				}
+				after = page.Next
+			}
+			require.Len(t, seqs, int(closed.Seq))
+			for i, seq := range seqs {
+				assert.EqualValues(t, i+1, seq, "pages that split batches neither skip nor repeat events")
+			}
+			assert.Equal(t, "done", post("/1/archive", "ar-1", nil, http.StatusOK).Status)
+			assert.True(t, DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+"/1"), http.StatusOK), &api.AgentTask{}).Archived, "a completed task archives")
+
+			events := MakeRequest(t, NewRequest(t, "GET", base+"/1/events"), http.StatusOK).Body.String()
+			agenttest.AssertNoSecrets(t, events) // a user's text is redacted before it is saved
+			assert.Contains(t, events, "[REDACTED:")
+		})
+
+		t.Run("Refused", func(t *testing.T) {
+			MakeRequest(t, NewRequestWithJSON(t, "POST", base+"/1/comments", api.AgentCommentOption{Text: "x"}).SetHeader("Idempotency-Key", "anon"), http.StatusUnauthorized)
+			readToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
+			MakeRequest(t, NewRequestWithJSON(t, "POST", base+"/1/comments", api.AgentCommentOption{Text: "x"}).AddTokenAuth(readToken).SetHeader("Idempotency-Key", "ro"), http.StatusForbidden)
+			require.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: 2, Type: unit_model.TypeAgents}))
+			private := "/api/v1/repos/user2/repo2/agents/tasks"
+			MakeRequest(t, NewRequest(t, "GET", private).AddTokenAuth(token), http.StatusOK)
+			publicOnly := getUserToken(t, "user2", auth_model.AccessTokenScopePublicOnly, auth_model.AccessTokenScopeReadRepository)
+			MakeRequest(t, NewRequest(t, "GET", private).AddTokenAuth(publicOnly), http.StatusNotFound)
+			user4 := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteRepository)
+			req := NewRequestWithJSON(t, "POST", base, create).AddTokenAuth(user4).SetHeader("Idempotency-Key", "u4")
+			assert.Equal(t, "forbidden", DecodeJSON(t, MakeRequest(t, req, http.StatusForbidden), map[string]any{})["error"], "Code read alone does not run agents")
+
+			defer test.MockVariableValue(&anorak_model.AgentsINI, optional.Some(false))()
+			MakeRequest(t, NewRequest(t, "GET", base+"/1"), http.StatusNotFound)
+			MakeRequest(t, NewRequestWithJSON(t, "POST", base+"/1/comments", api.AgentCommentOption{Text: "x"}).AddTokenAuth(token).SetHeader("Idempotency-Key", "off"), http.StatusNotFound)
+			MakeRequest(t, NewRequestWithJSON(t, "POST", base+"/1/comments", api.AgentCommentOption{Text: "x"}).SetHeader("Idempotency-Key", "off"), http.StatusNotFound)
+		})
+
+		t.Run("Issue links", func(t *testing.T) {
+			issueToken := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteIssue)
+			publicOnly := getUserToken(t, "user2", auth_model.AccessTokenScopePublicOnly, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeReadIssue)
+			newIssue := func() int64 {
+				req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &api.CreateIssueOption{Title: "linked"}).AddTokenAuth(issueToken)
+				return DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.Issue{}).ID
+			}
+			lastEvent := func(index int64) map[string]any {
+				page := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%d/events", base, index)), http.StatusOK), &api.AgentEventPage{})
+				return page.Events[len(page.Events)-1]
+			}
+			links := func(index int64, token string) (ids []int64) {
+				req := NewRequest(t, "GET", fmt.Sprintf("%s/%d/issues", base, index))
+				if token != "" {
+					req.AddTokenAuth(token)
+				}
+				for _, l := range DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []api.AgentIssueLink{}) {
+					ids = append(ids, l.IssueID)
+				}
+				return ids
+			}
+			unlink := func(index, issueID int64, key string) *api.AgentCommandResult {
+				req := NewRequest(t, "DELETE", fmt.Sprintf("%s/%d/issues/%d", base, index, issueID)).AddTokenAuth(token).SetHeader("Idempotency-Key", key)
+				return DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.AgentCommandResult{})
+			}
+			no := false
+
+			withIssues := create
+			withIssues.Issues = []api.AgentLinkIssueOption{{IssueID: 1}, {IssueID: 4, Closes: &no}} // repo1's, and private repo2's
+			index := post("", "links", withIssues, http.StatusCreated).Index
+			created := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%d/events?limit=1", base, index)), http.StatusOK), &struct {
+				Events []struct{ Data agent.TaskCreated }
+			}{})
+			assert.Equal(t, []agent.IssueLink{{IssueID: 1, Closes: true}, {IssueID: 4}}, created.Events[0].Data.Issues)
+			tooMany := create
+			for range agent.MaxIssueLinks + 1 {
+				tooMany.Issues = append(tooMany.Issues, api.AgentLinkIssueOption{IssueID: 1})
+			}
+			assert.Equal(t, "invalid", errorOf("", "links-11", tooMany, http.StatusUnprocessableEntity)["error"])
+			tooMany.Issues = tooMany.Issues[:2]
+			assert.Equal(t, "invalid", errorOf("", "links-twice", tooMany, http.StatusUnprocessableEntity)["error"], "each issue once")
+			tooMany.Issues = []api.AgentLinkIssueOption{{IssueID: 2}}
+			assert.Equal(t, "invalid", errorOf("", "links-pull", tooMany, http.StatusUnprocessableEntity)["error"], "a pull request")
+
+			got := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%d/issues", base, index)).AddTokenAuth(token), http.StatusOK), []api.AgentIssueLink{})
+			require.Len(t, got, 2)
+			assert.Equal(t, api.AgentIssueLink{IssueID: 4, Repository: "user2/repo2", Number: 1, Title: got[1].Title, State: api.StateClosed, HTMLURL: setting.AppURL + "user2/repo2/issues/1"}, got[1])
+			assert.Equal(t, []int64{1}, links(index, ""), "a private repo's issue is hidden from those who can't read it")
+			assert.Equal(t, []int64{1}, links(index, publicOnly), "and from a public-only token")
+
+			op := fmt.Sprintf("/%d/issues", index)
+			first := post(op, "l-1", api.AgentLinkIssueOption{IssueID: 5}, http.StatusOK)
+			assert.Equal(t, []any{"issue.linked", map[string]any{"issue_id": float64(5), "closes": true}}, []any{lastEvent(index)["kind"], lastEvent(index)["data"]})
+			assert.True(t, post(op, "l-1", api.AgentLinkIssueOption{IssueID: 5, Closes: new(true)}, http.StatusOK).Replayed, "closes left out is on")
+			assert.Equal(t, "idempotency_key_reused", errorOf(op, "l-1", api.AgentLinkIssueOption{IssueID: 5, Closes: &no}, http.StatusConflict)["error"])
+			assert.Equal(t, first.Seq+1, post(op, "l-2", api.AgentLinkIssueOption{IssueID: 5, Closes: new(true)}, http.StatusOK).Seq)
+			assert.Equal(t, "command.noop", lastEvent(index)["kind"], "the same link again")
+			post(op, "l-3", api.AgentLinkIssueOption{IssueID: 5, Closes: &no}, http.StatusOK)
+			assert.Equal(t, map[string]any{"issue_id": float64(5), "closes": false}, lastEvent(index)["data"], "a change of closes")
+
+			private := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 50})
+			private.IsPrivate = true
+			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), private, "is_private"))
+			for name, id := range map[string]int64{"pull request": 2, "missing": 999999, "unreadable": 13} {
+				assert.Equal(t, "invalid", errorOf(op, "bad-"+name, api.AgentLinkIssueOption{IssueID: id}, http.StatusUnprocessableEntity)["error"], name)
+			}
+			req := NewRequest(t, "DELETE", fmt.Sprintf("%s/%d/issues/13", base, index)).AddTokenAuth(token).SetHeader("Idempotency-Key", "bad-unlink")
+			assert.Equal(t, "invalid", DecodeJSON(t, MakeRequest(t, req, http.StatusUnprocessableEntity), map[string]any{})["error"], "unlinking needs the issue read too")
+			private.IsPrivate = false
+			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), private, "is_private"))
+			user4 := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteRepository)
+			req = NewRequestWithJSON(t, "POST", base+op, api.AgentLinkIssueOption{IssueID: 1}).AddTokenAuth(user4).SetHeader("Idempotency-Key", "u4")
+			MakeRequest(t, req, http.StatusForbidden)
+			publicWrite := getUserToken(t, "user2", auth_model.AccessTokenScopePublicOnly, auth_model.AccessTokenScopeWriteRepository)
+			req = NewRequestWithJSON(t, "POST", base+op, api.AgentLinkIssueOption{IssueID: 7}).AddTokenAuth(publicWrite).SetHeader("Idempotency-Key", "public")
+			assert.Equal(t, "invalid", DecodeJSON(t, MakeRequest(t, req, http.StatusUnprocessableEntity), map[string]any{})["error"], "a public-only token links no private repo's issue")
+
+			for i := 3; i < agent.MaxIssueLinks; i++ {
+				post(op, fmt.Sprint("fill-", i), api.AgentLinkIssueOption{IssueID: newIssue()}, http.StatusOK)
+			}
+			eleventh := newIssue()
+			assert.Equal(t, "too_many", errorOf(op, "eleventh", api.AgentLinkIssueOption{IssueID: eleventh}, http.StatusConflict)["error"])
+			unlink(index, 5, "u-1")
+			assert.Equal(t, []any{"issue.unlinked", map[string]any{"issue_id": float64(5)}}, []any{lastEvent(index)["kind"], lastEvent(index)["data"]})
+			unlink(index, 5, "u-2")
+			assert.Equal(t, "command.noop", lastEvent(index)["kind"], "unlinking an issue the task isn't linked to")
+			post(op, "eleventh-2", api.AgentLinkIssueOption{IssueID: eleventh}, http.StatusOK)
+			post(fmt.Sprintf("/%d/close", index), "links-close", nil, http.StatusOK)
+			unlink(index, eleventh, "u-3")
+			assert.Equal(t, "issue.unlinked", lastEvent(index)["kind"], "in every status")
+
+			// a task in private repo2 linked to the same public issue shows only to its readers
+			connectAnorakEngine(t, 2, 2)
+			req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo2/agents/tasks", api.CreateAgentTaskOption{
+				Title: "Private", BaseBranch: "master", Engine: "claude", Text: "plan it", Issues: []api.AgentLinkIssueOption{{IssueID: 1}},
+			}).AddTokenAuth(token).SetHeader("Idempotency-Key", "links-private")
+			privateIndex := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.AgentCommandResult{}).Index
+			tasks := func(token, query string) (names []string, next int64) {
+				req := NewRequest(t, "GET", "/api/v1/repos/user2/repo1/issues/1/agent-tasks"+query)
+				if token != "" {
+					req.AddTokenAuth(token)
+				}
+				page := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.AgentLinkedTaskPage{})
+				for _, l := range page.Tasks {
+					names = append(names, fmt.Sprintf("%s#%d", l.Repository, l.Index))
+				}
+				return names, page.Next
+			}
+			mine, theirs := fmt.Sprintf("user2/repo1#%d", index), fmt.Sprintf("user2/repo2#%d", privateIndex)
+			names, next := tasks(issueToken, "")
+			assert.Equal(t, []any{[]string{theirs, mine}, int64(0)}, []any{names, next}, "newest first")
+			names, next = tasks(issueToken, "?limit=1")
+			require.Equal(t, []string{theirs}, names)
+			names, _ = tasks(issueToken, fmt.Sprintf("?limit=1&before=%d", next))
+			assert.Equal(t, []string{mine}, names)
+			names, _ = tasks("", "?limit=1")
+			assert.Equal(t, []string{mine}, names, "a page goes on past the tasks the viewer can't read")
+			names, _ = tasks(publicOnly, "")
+			assert.Equal(t, []string{mine}, names)
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/issues/2/agent-tasks"), http.StatusNotFound) // a pull request
+
+			// the issue page's Agent tasks section and its web routes
+			type section struct {
+				Tasks []struct {
+					ID   int64  `json:"id"`
+					Repo string `json:"repo"`
+				} `json:"tasks"`
+				Next     int64  `json:"next"`
+				CanLink  bool   `json:"canLink"`
+				StartURL string `json:"startUrl"`
+			}
+			sectionOf := func(session *TestSession, link string) *section {
+				req := NewRequest(t, "GET", link)
+				var resp *httptest.ResponseRecorder
+				if session != nil {
+					resp = session.MakeRequest(t, req, http.StatusOK)
+				} else {
+					resp = MakeRequest(t, req, http.StatusOK)
+				}
+				props, ok := NewHTMLParser(t, resp.Body).Find("#issue-agent-tasks").Attr("data-props")
+				if !ok {
+					return nil
+				}
+				s := &section{}
+				require.NoError(t, json.Unmarshal([]byte(props), s))
+				return s
+			}
+			repos := func(s *section) (out []string) {
+				for _, task := range s.Tasks {
+					out = append(out, task.Repo)
+				}
+				return out
+			}
+			user2Web, user4Web := loginUser(t, "user2"), loginUser(t, "user4")
+			got2 := sectionOf(user2Web, "/user2/repo1/issues/1")
+			assert.Equal(t, []string{"user2/repo2", ""}, repos(got2), "another repo's task names its repo")
+			assert.Equal(t, []any{true, "/user2/repo1/agents?issue=%231"}, []any{got2.CanLink, got2.StartURL})
+			anon := sectionOf(nil, "/user2/repo1/issues/1")
+			require.NotNil(t, anon, "a reader of a linked task sees the section")
+			assert.Equal(t, []any{[]string{""}, false, ""}, []any{repos(anon), anon.CanLink, anon.StartURL}, "the private repo's task is hidden")
+			got4 := sectionOf(user4Web, "/user2/repo1/issues/1")
+			assert.Equal(t, "/?issue=user2/repo1%231", got4.StartURL, "Home's prompt box for whom can't run agents here")
+			assert.Nil(t, sectionOf(user2Web, "/user2/repo1/pulls/2"), "no section on a pull request")
+
+			page := DecodeJSON(t, user2Web.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1/agent-tasks?limit=1"), http.StatusOK), &section{})
+			require.Equal(t, []string{"user2/repo2"}, repos(page))
+			page = DecodeJSON(t, user2Web.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/issues/1/agent-tasks?limit=1&before=%d", page.Next)), http.StatusOK), &section{})
+			assert.Equal(t, []string{""}, repos(page))
+			page = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1/agent-tasks"), http.StatusOK), &section{})
+			assert.Equal(t, []string{""}, repos(page), "per viewer")
+			user2Web.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/2/agent-tasks"), http.StatusNotFound)
+
+			pickable := create
+			pickable.Title = "Pick me"
+			open := post("", "links-open", pickable, http.StatusCreated).Index
+			pickable.Title = "Pick me, done"
+			post(fmt.Sprintf("/%d/close", post("", "links-done", pickable, http.StatusCreated).Index), "links-done-close", nil, http.StatusOK)
+			linkable := func(session *TestSession, q string) (ids []int64) {
+				for _, task := range DecodeJSON(t, session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1/agent-tasks/linkable?q="+url.QueryEscape(q)), http.StatusOK), &section{}).Tasks {
+					ids = append(ids, task.ID)
+				}
+				return ids
+			}
+			openTask, _, err := anorak_model.GetAgentTask(t.Context(), 1, open)
+			require.NoError(t, err)
+			assert.Equal(t, []int64{openTask.ID}, linkable(user2Web, "Pick me"), "open ones only")
+			assert.Empty(t, linkable(user2Web, "Private"), "not one linked already")
+			assert.Empty(t, linkable(user4Web, "Pick me"), "none where they can't run agents")
+			MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1/agent-tasks/linkable"), http.StatusSeeOther)
+
+			privateTask, _, err := anorak_model.GetAgentTask(t.Context(), 2, privateIndex)
+			require.NoError(t, err)
+			setPending := func(pending bool) {
+				_, err := db.GetEngine(t.Context()).Where("task_id = ? AND issue_id = 1", privateTask.ID).Cols("pending_unlink").Update(&anorak_model.AgentIssueLink{PendingUnlink: pending})
+				require.NoError(t, err)
+			}
+			setPending(true)
+			assert.Equal(t, []string{""}, repos(sectionOf(user2Web, "/user2/repo1/issues/1")), "a pending unlink is hidden")
+			assert.Equal(t, []int64{privateTask.ID}, linkable(user2Web, "Private"), "and can be linked again")
+			setPending(false)
+
+			// node tasks show only where the viewer reads Actions, which no one does with the unit off
+			actions := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: 1, Type: unit_model.TypeActions})
+			_, err = db.DeleteByID[repo_model.RepoUnit](t.Context(), actions.ID)
+			require.NoError(t, err)
+			linkedTask, _, err := anorak_model.GetAgentTask(t.Context(), 1, index)
+			require.NoError(t, err)
+			for _, task := range []*anorak_model.AgentTask{linkedTask, openTask} {
+				task.NodeRunID = 1
+				require.NoError(t, anorak_model.UpdateAgentTaskCols(t.Context(), task, "node_run_id"))
+			}
+			assert.Equal(t, []string{"user2/repo2"}, repos(sectionOf(user2Web, "/user2/repo1/issues/1")), "a node task is hidden")
+			assert.Empty(t, linkable(user2Web, "Pick me"), "and not offered")
+			for _, task := range []*anorak_model.AgentTask{linkedTask, openTask} {
+				task.NodeRunID = 0
+				require.NoError(t, anorak_model.UpdateAgentTaskCols(t.Context(), task, "node_run_id"))
+			}
+			actions.ID = 0
+			require.NoError(t, db.Insert(t.Context(), actions))
+		})
+
+		t.Run("Lifecycle", func(t *testing.T) {
+			ctx := t.Context()
+			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+			require.NoError(t, anorak_model.SetAgentRepoAutoIssues(ctx, repo.ID, false)) // its pull lines name only the issues it links
+			t.Cleanup(func() { require.NoError(t, anorak_model.SetAgentRepoAutoIssues(context.Background(), repo.ID, true)) })
+			index := post("", "life", create, http.StatusCreated).Index
+			op := func(name string) string { return fmt.Sprintf("/%d/%s", index, name) }
+			get := func() *api.AgentTask {
+				return DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%d", base, index)), http.StatusOK), &api.AgentTask{})
+			}
+			turnID := func() string {
+				task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, index)
+				require.NoError(t, err)
+				require.True(t, has)
+				return task.TurnID
+			}
+			event := func(kind agent.Kind, data any) anorak_service.RunnerEvent {
+				b, err := json.Marshal(data)
+				require.NoError(t, err)
+				return anorak_service.RunnerEvent{ID: uuid.Must(uuid.NewV7()).String(), Kind: kind, Turn: turnID(), Data: b}
+			}
+
+			// a fake runner plans, asks for a tool approval and proposes a plan holding every pattern fixture
+			attempt, gen, _, err := anorak_service.GrantLease(ctx, repo, index, conn.RunnerID, conn.ID)
+			require.NoError(t, err)
+			requestID := uuid.Must(uuid.NewV7()).String()
+			_, err = anorak_service.IngestRunnerBatch(ctx, repo, index, conn.RunnerID, attempt, gen, []anorak_service.RunnerEvent{
+				event(agent.KindApprovalRequested, agent.ApprovalRequested{RequestID: requestID, CallID: "c1", Tool: "bash", Summary: "run the tests", Options: []agent.ApprovalDecision{agent.AllowOnce, agent.Deny}}),
+			})
+			require.NoError(t, err)
+			assert.Equal(t, "needs_you", get().Status)
+			post(op("approvals/"+requestID), "answer", api.AgentAnswerOption{Decision: "allow_once"}, http.StatusOK)
+			assert.Equal(t, "running", get().Status)
+			var plan strings.Builder
+			for _, f := range agenttest.SecretFixtures {
+				if f.Name != "secret" {
+					plan.WriteString(f.Text + "\n")
+				}
+			}
+			revision := uuid.Must(uuid.NewV7()).String()
+			_, err = anorak_service.IngestRunnerBatch(ctx, repo, index, conn.RunnerID, attempt, gen, []anorak_service.RunnerEvent{
+				event(agent.KindPlanRevised, agent.PlanRevised{RevisionID: revision, Number: 1, Text: plan.String()}),
+				event(agent.KindTurnCompleted, agent.TurnCompleted{PlanRevision: revision}),
+			})
+			require.NoError(t, err)
+			assert.Equal(t, "plan_ready", get().Status)
+			events := MakeRequest(t, NewRequest(t, "GET", base+op("events")), http.StatusOK).Body.String()
+			assert.Contains(t, events, "plan.revised")
+			agenttest.AssertNoSecrets(t, events)
+
+			// the driver edits the plan, and approving the old revision names the new one
+			post(op("plan"), "edit", api.AgentPlanOption{RevisionID: revision, Text: "1. add a toggle"}, http.StatusOK)
+			stale := errorOf(op("plan/approve"), "approve-old", api.AgentApprovePlanOption{RevisionID: revision}, http.StatusConflict)
+			current, _ := stale["current"].(map[string]any)
+			edited, _ := current["revision_id"].(string)
+			require.NotEmpty(t, edited)
+			post(op("plan/approve"), "approve", api.AgentApprovePlanOption{RevisionID: edited}, http.StatusOK)
+			task := get()
+			assert.Equal(t, "build", task.Phase)
+			require.NotEmpty(t, task.Branch)
+			gitOf := func(path, token string) *api.AgentTaskGit {
+				req := NewRequest(t, "GET", path)
+				if token != "" {
+					req.AddTokenAuth(token)
+				}
+				return DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.AgentTaskGit{})
+			}
+			g := gitOf(base+op("git"), token)
+			assert.Equal(t, task.Branch, g.Branch.Name)
+			assert.Equal(t, "ok", g.Branch.State)
+			assert.Zero(t, g.Branch.Ahead)
+			assert.Empty(t, g.Commits)
+			assert.Equal(t, "no_checkpoint", g.Blocker)
+
+			// the build turn checkpoints a commit on the task branch, and a pull request from it is recorded
+			attempt, gen, _, err = anorak_service.GrantLease(ctx, repo, index, conn.RunnerID, conn.ID)
+			require.NoError(t, err)
+			file := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/contents/dark-mode.txt", api.CreateFileOptions{
+				FileOptions: api.FileOptions{BranchName: task.Branch, Message: "add dark mode"}, ContentBase64: "ZGFyaw==",
+			}).AddTokenAuth(token), http.StatusCreated), &api.FileResponse{})
+			_, err = anorak_service.IngestRunnerBatch(ctx, repo, index, conn.RunnerID, attempt, gen, []anorak_service.RunnerEvent{
+				event(agent.KindCheckpoint, agent.Checkpoint{SHA: file.Commit.SHA, Branch: task.Branch}),
+				event(agent.KindTurnCompleted, agent.TurnCompleted{}),
+			})
+			require.NoError(t, err)
+			g = gitOf(base+op("git"), token)
+			require.Len(t, g.Commits, 1)
+			assert.Equal(t, api.AgentGitCommit{SHA: file.Commit.SHA, Summary: "add dark mode", Time: g.Commits[0].Time, URL: "/user2/repo1/commit/" + file.Commit.SHA, Build: 1, Checkpoint: true}, *g.Commits[0])
+			assert.Empty(t, g.CommitChecks)
+			MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/"+file.Commit.SHA, api.CreateStatusOption{
+				State: commitstatus.CommitStatusSuccess, Context: "anorak/build",
+			}).AddTokenAuth(token), http.StatusCreated)
+			g = gitOf(base+op("git"), token)
+			assert.Equal(t, map[string]*api.AgentGitCommitChecks{file.Commit.SHA: {State: "success", Context: "anorak/build"}}, g.CommitChecks, "for the chat's checkpoint line")
+			for _, s := range []struct {
+				context string
+				state   commitstatus.CommitStatusState
+			}{{"anorak/test", commitstatus.CommitStatusPending}, {"anorak/test", commitstatus.CommitStatusSuccess}, {"anorak/lint", commitstatus.CommitStatusPending}} {
+				MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/"+file.Commit.SHA, api.CreateStatusOption{
+					State: s.state, Context: s.context,
+				}).AddTokenAuth(token), http.StatusCreated)
+			}
+			times := map[string][2]bool{}
+			for _, s := range gitOf(base+op("git"), token).Checks.Statuses {
+				times[s.Context] = [2]bool{s.StartedAt != nil, s.FinishedAt != nil}
+			}
+			assert.Equal(t, map[string][2]bool{"anorak/build": {false, false}, "anorak/test": {true, true}, "anorak/lint": {true, false}}, times, "started and finished, still running, or no pending status first")
+			assert.Equal(t, 1, g.Branch.Ahead)
+			assert.Equal(t, "clean", g.Merge.State)
+			assert.Empty(t, g.Blocker, "the driver may record a pull request now")
+			diff := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git/diff")+"?sha="+g.Branch.HeadSHA), http.StatusOK), &api.AgentTaskDiff{})
+			assert.Equal(t, []*api.AgentDiffFile{{Path: "dark-mode.txt", Status: "added", Additions: 1}}, diff.Files, "the branch's change since its base, to anyone who reads the code")
+			assert.Equal(t, g.Branch.HeadSHA, diff.HeadSHA)
+			assert.Equal(t, "/user2/repo1/compare/"+diff.BaseSHA+"..."+diff.HeadSHA, diff.CompareURL, "the same range, by commit ID")
+			moved := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git/diff")+"?sha=0000"), http.StatusConflict), &api.AgentError{})
+			assert.Equal(t, "stale", moved.Error)
+			assert.Equal(t, g.Branch.HeadSHA, moved.Current["head_sha"])
+			patch := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git/diff/file")+"?sha="+g.Branch.HeadSHA+"&path=dark-mode.txt"), http.StatusOK), &api.AgentTaskDiffFile{})
+			assert.Contains(t, patch.Patch, "+dark")
+			assert.False(t, patch.Truncated)
+			MakeRequest(t, NewRequest(t, "GET", base+op("git/diff/file")+"?sha="+g.Branch.HeadSHA+"&path=README.md"), http.StatusNotFound) // only a listed file
+			addFile := func(branch, path, content string) {
+				MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/contents/"+path, api.CreateFileOptions{
+					FileOptions: api.FileOptions{BranchName: branch, Message: "add " + path}, ContentBase64: base64.StdEncoding.EncodeToString([]byte(content)),
+				}).AddTokenAuth(token), http.StatusCreated)
+			}
+			addFile("master", "base-only.txt", "base") // the base moves on after the branch left it
+			addFile(task.Branch, "a*b.txt", "star\n")  // a name that would be a pattern
+			g = gitOf(base+op("git"), token)
+			diff = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git/diff")+"?sha="+g.Branch.HeadSHA), http.StatusOK), &api.AgentTaskDiff{})
+			names := make([]string, 0, len(diff.Files))
+			for _, f := range diff.Files {
+				names = append(names, f.Path)
+			}
+			assert.Equal(t, []string{"a*b.txt", "dark-mode.txt"}, names, "only the branch's changes, from where it left the base")
+			patch = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git/diff/file")+"?sha="+g.Branch.HeadSHA+"&path="+url.QueryEscape("a*b.txt")), http.StatusOK), &api.AgentTaskDiffFile{})
+			assert.Contains(t, patch.Patch, "+star")
+			assert.NotContains(t, patch.Patch, "dark", "that file alone")
+			pageDiff := fmt.Sprintf("/user2/repo1/agents/%d/git/diff", index)
+			rows := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageDiff+"/rows?sha="+g.Branch.HeadSHA+"&path="+url.QueryEscape("a*b.txt")), http.StatusOK), &anorak_service.AgentTaskDiffRows{})
+			require.Len(t, rows.Rows, 2, "the page reads the file as rendered rows")
+			assert.Equal(t, [2]any{"add", 1}, [2]any{rows.Rows[1].Kind, rows.Rows[1].New})
+			assert.Contains(t, string(rows.Rows[1].HTML), "star")
+			MakeRequest(t, NewRequest(t, "GET", pageDiff+"?sha="+g.Branch.HeadSHA+"&whitespace=ignore"), http.StatusOK)
+			MakeRequest(t, NewRequest(t, "GET", pageDiff+"/lines?sha="+g.Branch.HeadSHA+"&path="+url.QueryEscape("a*b.txt")+"&last_left=0&last_right=0&left=2&right=2&direction=up"), http.StatusBadRequest) // an added file has no gaps
+			web := gitOf(fmt.Sprintf("/user2/repo1/agents/%d/git", index), "")
+			assert.Equal(t, "driver_only", web.Blocker, "the page's route answers as the API does, here to an anonymous reader")
+			assert.Equal(t, g.Commits, web.Commits)
+			assert.Equal(t, "invalid", errorOf(op("pull"), "pull-other", api.AgentOpenPROption{PRIndex: 2}, http.StatusUnprocessableEntity)["error"], "a pull request from another branch")
+			// the linked issues go into the task's pull request as lines the driver can write
+			no := false
+			post(op("issues"), "link-1", api.AgentLinkIssueOption{IssueID: 1}, http.StatusOK)              // repo1's own
+			post(op("issues"), "link-glob", api.AgentLinkIssueOption{IssueID: 10}, http.StatusOK)          // user2/glob's, public
+			post(op("issues"), "link-4", api.AgentLinkIssueOption{IssueID: 4, Closes: &no}, http.StatusOK) // private repo2's
+			pullBody := func(index int64) string {
+				return DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", index)).AddTokenAuth(token), http.StatusOK), &api.PullRequest{}).Body
+			}
+			const linesStart, linesEnd = "<!-- anorak:issues -->\n", "\n<!-- /anorak:issues -->"
+			type cardIssue struct {
+				Ref      string `json:"ref"`
+				PullNote string `json:"pull_note"`
+			}
+			web2 := loginUser(t, "user2")
+			card := func() (notes map[string]string, stale bool) {
+				st := DecodeJSON(t, web2.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/agents/%d/state", index)), http.StatusOK), &struct {
+					Issues []cardIssue `json:"issues"`
+					Stale  bool        `json:"issue_lines_stale"`
+				}{})
+				notes = map[string]string{}
+				for _, i := range st.Issues {
+					notes[i.Ref] = i.PullNote
+				}
+				return notes, st.Stale
+			}
+			pr := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls", api.CreatePullRequestOption{
+				Head: task.Branch, Base: "master", Title: "Add dark mode",
+			}).AddTokenAuth(token), http.StatusCreated), &api.PullRequest{})
+			assert.Equal(t, pr.Index, get().PRIndex, "recorded as it opens, as when an agent's tea opens one")
+			assert.Equal(t, linesStart+"Close #1\nClose user2/glob#1"+linesEnd, pullBody(pr.Index), "written as it's recorded; not the private repo's")
+			MakeRequest(t, NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", pr.Index), &api.EditPullRequestOption{Body: new("Mine.\n\n" + pullBody(pr.Index))}).AddTokenAuth(token), http.StatusCreated)
+			MakeRequest(t, NewRequest(t, "DELETE", base+op("issues/1")).AddTokenAuth(token).SetHeader("Idempotency-Key", "unlink-1"), http.StatusOK)
+			assert.Equal(t, "Mine.\n\n"+linesStart+"Close user2/glob#1"+linesEnd, pullBody(pr.Index), "only the lines change")
+			notes, linesStale := card()
+			assert.Equal(t, map[string]string{"user2/glob#1": "", "user2/repo2#1": "private"}, notes)
+			assert.False(t, linesStale)
+			before := get().HeadSeq
+			post(op("pull"), "pull", api.AgentOpenPROption{PRIndex: pr.Index}, http.StatusOK)
+			again := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s?after=%d", base+op("events"), before)), http.StatusOK), &api.AgentEventPage{})
+			require.Len(t, again.Events, 1)
+			assert.Equal(t, "command.noop", again.Events[0]["kind"], "recording it again changes nothing")
+			elsewhere := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls", api.CreatePullRequestOption{
+				Head: task.Branch, Base: "branch2", Title: "Elsewhere",
+			}).AddTokenAuth(token), http.StatusCreated), &api.PullRequest{})
+			assert.Equal(t, pr.Index, get().PRIndex, "a pull request to another base isn't the task's")
+			MakeRequest(t, NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", elsewhere.Index), &api.EditPullRequestOption{State: new("closed")}).AddTokenAuth(token), http.StatusCreated)
+			g = gitOf(base+op("git"), token)
+			require.NotNil(t, g.Pull)
+			assert.Equal(t, api.AgentGitPull{Index: pr.Index, Title: "Add dark mode", State: "open", URL: "/user2/repo1/pulls/" + strconv.FormatInt(pr.Index, 10), Checks: g.Pull.Checks}, *g.Pull)
+			assert.Equal(t, "pull_exists", g.Blocker)
+			row, _, err := anorak_model.GetAgentTask(ctx, repo.ID, index)
+			require.NoError(t, err)
+			hidden, err := anorak_service.AgentTaskGit(ctx, nil, access_model.Permission{}, repo, row)
+			require.NoError(t, err)
+			assert.Nil(t, hidden.Pull, "nothing of the pull request without Pull requests read")
+			assert.Equal(t, g.Commits, hidden.Commits)
+			post(op("settings"), "settings", api.AgentSettingsOption{Engine: "claude", Model: "sonnet"}, http.StatusOK)
+			assert.Equal(t, "sonnet", get().Model, "the next turns' model")
+			coder := &anorak_model.AgentProfile{Name: "Coder", Engine: "claude", Model: "opus", Instructions: "Be brief."}
+			security := &anorak_model.AgentProfile{Name: "Security", Engine: "claude", Model: "sonnet", Instructions: "Injection."}
+			docs := &anorak_model.AgentProfile{Name: "Docs", Engine: "claude", Model: "sonnet"}
+			theirs := &anorak_model.AgentProfile{Name: "Theirs", Engine: "claude"}
+			for p, owner := range map[*anorak_model.AgentProfile]int64{coder: 2, security: 2, docs: 2, theirs: 4} {
+				require.NoError(t, anorak_service.CreateAgentProfile(ctx, owner, p))
+			}
+			post(op("settings"), "settings-agent", api.AgentSettingsOption{Agent: coder.ID, Reviewers: []int64{security.ID, docs.ID}}, http.StatusOK)
+			got := get()
+			assert.Equal(t, &api.AgentTaskAgent{ID: coder.ID, Name: "Coder", Engine: "claude", Model: "opus"}, got.Agent)
+			assert.Equal(t, []*api.AgentTaskAgent{
+				{ID: security.ID, Name: "Security", Engine: "claude", Model: "sonnet"},
+				{ID: docs.ID, Name: "Docs", Engine: "claude", Model: "sonnet"},
+			}, got.Reviewers, "two reviewers on one model")
+			assert.Equal(t, "stale", errorOf(op("settings"), "settings-mcp", api.AgentSettingsOption{MCPAllowed: new("not-the-digest")}, http.StatusConflict)["error"], "mcp_allowed reaches the command")
+			assert.Equal(t, "invalid", errorOf(op("settings"), "settings-theirs", api.AgentSettingsOption{Agent: theirs.ID}, http.StatusUnprocessableEntity)["error"])
+			assert.Equal(t, "invalid", errorOf(op("settings"), "settings-theirs-r", api.AgentSettingsOption{Reviewers: []int64{theirs.ID}}, http.StatusUnprocessableEntity)["error"])
+			_, err = anorak_service.DeleteAgentProfile(ctx, 2, docs.ID)
+			require.NoError(t, err)
+			assert.True(t, get().Reviewers[1].Deleted, "a deleted agent's copy stays, shown as deleted")
+
+			// whoever can write to the code can run agents, whatever team grant it comes from
+			enableAnorakAgents(t, 3)
+			user4 := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteRepository)
+			setTeamUnit := func(tp unit_model.Type, mode perm_model.AccessMode) {
+				_, err := db.GetEngine(ctx).Where("team_id = 2 AND type = ?", tp).Delete(&organization.TeamUnit{})
+				require.NoError(t, err)
+				require.NoError(t, db.Insert(ctx, &organization.TeamUnit{OrgID: 3, TeamID: 2, Type: tp, AccessMode: mode}))
+			}
+			createIn3 := func(key string, status int) map[string]any {
+				req := NewRequestWithJSON(t, "POST", "/api/v1/repos/org3/repo3/agents/tasks", create).AddTokenAuth(user4).SetHeader("Idempotency-Key", key)
+				return DecodeJSON(t, MakeRequest(t, req, status), map[string]any{})
+			}
+			assert.Equal(t, "no_host", createIn3("g-1", http.StatusConflict)["error"], "Code write passes, and repo3 has no agent host yet")
+			_, err = db.GetEngine(ctx).ID(2).Cols("authorize").Update(&organization.Team{AccessMode: perm_model.AccessModeNone}) // per-unit access, as the UI makes teams
+			require.NoError(t, err)
+			setTeamUnit(unit_model.TypeAgents, perm_model.AccessModeWrite)
+			setTeamUnit(unit_model.TypeCode, perm_model.AccessModeRead)
+			assert.Equal(t, "forbidden", createIn3("g-2", http.StatusForbidden)["error"], "an Agents grant with Code read")
+			setTeamUnit(unit_model.TypeCode, perm_model.AccessModeWrite)
+			connectAnorakEngine(t, 3, 2)
+			assert.Equal(t, "not_mapped", createIn3("g-3", http.StatusConflict)["error"], "the host doesn't map user4")
+
+			// a collaborator with write takes over the waiting task
+			MakeRequest(t, NewRequestWithJSON(t, "PUT", "/api/v1/repos/user2/repo1/collaborators/user4", api.AddCollaboratorOption{Permission: new(api.RepoWritePermission("write"))}).AddTokenAuth(token), http.StatusNoContent)
+			connectAnorakEngine(t, 1, 4)
+			req := NewRequestWithJSON(t, "POST", base+op("takeover"), api.AgentTakeoverOption{DriverID: 2}).AddTokenAuth(user4).SetHeader("Idempotency-Key", "takeover")
+			MakeRequest(t, req, http.StatusOK)
+			task = get()
+			assert.EqualValues(t, 4, task.DriverID)
+			assert.Equal(t, "Mine.\n\n"+linesStart+"Refs user2/glob#1"+linesEnd, pullBody(pr.Index), "user4 can't close user2/glob's issues")
+			notes, _ = card()
+			assert.Equal(t, "cant_close", notes["user2/glob#1"])
+
+			// reads catch the projection up from the journal first
+			require.NoError(t, anorak_model.DeleteAgentRowsByRepo(ctx, repo.ID))
+			rebuilt := get()
+			assert.Equal(t, []any{task.HeadSeq, task.Status, task.DriverID, task.PRIndex, task.Branch, task.ApprovedRevision},
+				[]any{rebuilt.HeadSeq, rebuilt.Status, rebuilt.DriverID, rebuilt.PRIndex, rebuilt.Branch, rebuilt.ApprovedRevision})
+			list := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+"?limit=1"), http.StatusOK), []api.AgentTask{})
+			require.Len(t, list, 1)
+			assert.Equal(t, index, list[0].Index, "the list catches up too")
+
+			// deleting the task may take its branch too, but never from under an open pull request
+			withBranch := fmt.Sprintf("%s/%d?branch=true", base, index)
+			refused := DecodeJSON(t, MakeRequest(t, NewRequest(t, "DELETE", withBranch).AddTokenAuth(user4), http.StatusConflict), map[string]any{})
+			assert.Equal(t, "pull_open", refused["error"])
+			get() // nothing went
+			MakeRequest(t, NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", pr.Index), &api.EditPullRequestOption{State: new("closed")}).AddTokenAuth(token), http.StatusCreated)
+			assert.Equal(t, "driver_only", gitOf(base+op("git"), token).Blocker, "a pull request closed unmerged leaves room for another")
+			linkAs4 := NewRequestWithJSON(t, "POST", base+op("issues"), api.AgentLinkIssueOption{IssueID: 10, Closes: &no}).AddTokenAuth(user4).SetHeader("Idempotency-Key", "glob-off")
+			MakeRequest(t, linkAs4, http.StatusOK)
+			_, linesStale = card()
+			assert.True(t, linesStale, "a closed pull request takes no edit")
+			assert.Contains(t, pullBody(pr.Index), "Refs user2/glob#1")
+			closedPull := NewRequestWithJSON(t, "POST", base+op("pull"), api.AgentOpenPROption{PRIndex: pr.Index}).AddTokenAuth(user4).SetHeader("Idempotency-Key", "pull-closed")
+			assert.Equal(t, "invalid", DecodeJSON(t, MakeRequest(t, closedPull, http.StatusUnprocessableEntity), map[string]any{})["error"], "nor is one closed unmerged recorded")
+			openPull := func(key string) *api.AgentCommandResult {
+				req := NewRequestWithJSON(t, "POST", base+op("pull"), api.AgentOpenPROption{}).AddTokenAuth(user4).SetHeader("Idempotency-Key", key)
+				return DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.AgentCommandResult{})
+			}
+			pulls := func() int64 {
+				n, err := db.GetEngine(ctx).Where("base_repo_id = ?", repo.ID).Count(new(issues_model.PullRequest))
+				require.NoError(t, err)
+				return n
+			}
+			count := pulls()
+			MakeRequest(t, NewRequestWithJSON(t, "POST", base+op("pull"), api.AgentOpenPROption{}).AddTokenAuth(user4), http.StatusUnprocessableEntity) // no Idempotency-Key
+			MakeRequest(t, NewRequestWithJSON(t, "POST", base+op("pull"), api.AgentOpenPROption{}).AddTokenAuth(token).SetHeader("Idempotency-Key", "open-not-driver"), http.StatusForbidden)
+			assert.Equal(t, count, pulls(), "a refused request opens nothing")
+			opened := openPull("open")
+			assert.NotZero(t, opened.PRIndex)
+			assert.NotEqual(t, pr.Index, opened.PRIndex, "the server opens another")
+			created := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", opened.PRIndex)).AddTokenAuth(token), http.StatusOK), &api.PullRequest{})
+			assert.Equal(t, []string{"user4", "Add dark mode"}, []string{created.Poster.UserName, created.Title}, "as the driver, titled as the task")
+			assert.Equal(t, fmt.Sprintf("Opened from Anorak task %s/user2/repo1/agents/%d\n\n", strings.TrimSuffix(setting.AppURL, "/"), index)+linesStart+"Refs user2/glob#1"+linesEnd, created.Body)
+			_, linesStale = card()
+			assert.False(t, linesStale, "the next change writes them")
+			assert.Equal(t, opened.PRIndex, openPull("open-again").PRIndex, "and never a second")
+			assert.Equal(t, opened.PRIndex, get().PRIndex)
+			MakeRequest(t, NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", opened.PRIndex), &api.EditPullRequestOption{State: new("closed")}).AddTokenAuth(token), http.StatusCreated)
+			assert.Equal(t, opened.PRIndex, openPull("open").PRIndex, "the same key replays the first answer")
+			assert.Equal(t, count+1, pulls(), "and opens nothing more")
+
+			// work after a merged pull request shows, and the pull request that carries it becomes the task's
+			newPull := func(title string) *api.PullRequest {
+				req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls", api.CreatePullRequestOption{Head: task.Branch, Base: "master", Title: title}).AddTokenAuth(token)
+				return DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.PullRequest{})
+			}
+			first := newPull("Merge dark mode")
+			require.NoError(t, queue.GetManager().FlushAll(ctx, 5*time.Second))
+			MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d/merge", first.Index),
+				&forms.MergePullRequestForm{Do: string(repo_model.MergeStyleMerge)}).AddTokenAuth(token), http.StatusOK)
+			g = gitOf(base+op("git"), token)
+			require.NotNil(t, g.Pull)
+			assert.Equal(t, []any{first.Index, "merged", "merged", "pull_exists"}, []any{g.Pull.Index, g.Pull.State, g.Branch.State, g.Blocker})
+			diff = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git/diff")+"?sha="+g.Branch.HeadSHA), http.StatusOK), &api.AgentTaskDiff{})
+			compare := loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", diff.CompareURL), http.StatusOK)
+			inspectCompare(t, NewHTMLParser(t, compare.Body), 2, []string{"a*b.txt", "dark-mode.txt"})
+			addFile(task.Branch, "dispatch.txt", "manual\n")
+			g = gitOf(base+op("git"), token)
+			assert.Equal(t, []any{"ok", 1, "driver_only"}, []any{g.Branch.State, g.Branch.Ahead, g.Blocker}, "the new work, with room for its pull request")
+			require.Len(t, g.Commits, 1)
+			assert.Equal(t, "add dispatch.txt", g.Commits[0].Summary)
+			diff = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git/diff")+"?sha="+g.Branch.HeadSHA), http.StatusOK), &api.AgentTaskDiff{})
+			require.Len(t, diff.Files, 1)
+			assert.Equal(t, "dispatch.txt", diff.Files[0].Path)
+			second := newPull("Manual runs")
+			assert.Equal(t, second.Index, get().PRIndex, "recorded as it opens, after the merged one")
+			g = gitOf(base+op("git"), token)
+			require.NotNil(t, g.Pull)
+			assert.Equal(t, []any{second.Index, "open", "pull_exists"}, []any{g.Pull.Index, g.Pull.State, g.Blocker})
+			require.NoError(t, anorak_model.DeleteAgentRowsByRepo(ctx, repo.ID))
+			assert.Equal(t, second.Index, get().PRIndex, "rebuilt from the journal")
+			MakeRequest(t, NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", second.Index), &api.EditPullRequestOption{State: new("closed")}).AddTokenAuth(token), http.StatusCreated)
+			MakeRequest(t, NewRequest(t, "DELETE", withBranch).AddTokenAuth(user4), http.StatusNoContent)
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/branches/"+task.Branch).AddTokenAuth(token), http.StatusNotFound)
+		})
+
+		checkLogs()
+	})
+}

@@ -1,0 +1,9 @@
+{{/* a folder's actions: .Path, .Name, .Files, .Writer */}}
+<details class="docs-kebab">
+	<summary class="docs-kebab-toggle" aria-label="{{ctx.Locale.Tr "repo.docs.more"}}">{{svg "octicon-kebab-horizontal"}}</summary>
+	<div class="docs-menu" role="menu">
+		<div class="docs-sheet-title">{{.Name}} · {{ctx.Locale.TrN .Files "repo.docs.files_1" "repo.docs.files_n" .Files}}</div>
+		<button type="button" role="menuitem" class="item show-modal" data-modal="#docs-move-folder-modal" data-modal-folder="{{.Path}}" data-modal-to="{{.Path}}">{{svg "octicon-arrow-right"}} {{ctx.Locale.Tr "repo.docs.rename_move"}}</button>
+		<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-delete-folder-modal" data-modal-folder="{{.Path}}" data-modal-docs-delete-folder-name="{{.Name}}" data-modal-docs-delete-folder-path="{{.Path}}" data-modal-docs-delete-folder-count="{{.Files}}" data-modal-docs-delete-folder-button="{{ctx.Locale.Tr "repo.docs.delete_files" .Files}}">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete"}}</button>
+	</div>
+</details>

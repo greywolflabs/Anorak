@@ -1,0 +1,55 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository agents saved">
+	{{if not .ShowAgentWorkspace}}{{template "repo/header" .}}{{end}}
+	{{template "repo/agents/workspace_start" .}}
+		{{if .ShowAgentWorkspace}}<div class="agent-page-where">{{template "repo/agents/where" .}}</div>{{end}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.saved.title"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "agents.saved.desc"}}</p>
+		</div>
+		{{if .AgentSaves}}
+		<div class="ui attached table segment">
+			<table class="ui very basic table unstackable">
+				<thead>
+					<tr>
+						<th>{{ctx.Locale.Tr "agents.saved.saved"}}</th>
+						<th>{{ctx.Locale.Tr "agents.host.person"}}</th>
+						<th>{{ctx.Locale.Tr "agents.host.workspace"}}</th>
+						<th>{{ctx.Locale.Tr "agents.saved.tasks"}}</th>
+						<th>{{ctx.Locale.Tr "agents.saved.reason"}}</th>
+						<th>{{ctx.Locale.Tr "agents.saved.branch"}}</th>
+						<th>{{ctx.Locale.Tr "agents.saved.size"}}</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					{{range .AgentSaves}}
+					<tr>
+						<td>{{DateUtils.TimeSince .CompletedUnix}}</td>
+						<td>{{with index $.AgentSavePersons .UserID}}{{.Name}}{{else}}{{ctx.Locale.Tr "agents.host.person_gone" .UserID}}{{end}}</td>
+						<td class="tw-font-mono">{{.Kind}}</td>
+						<td>{{range .Tasks}}#{{.}} {{else}}-{{end}}</td>
+						<td>{{ctx.Locale.Tr (print "agents.saved.reason." .Reason)}}</td>
+						<td>{{with .Manifest}}{{if .Branch}}<span class="tw-font-mono">{{.Branch}}</span> {{end}}{{if .Head}}<span class="tw-font-mono tw-text-text-light">{{ShortSha .Head}}</span>{{end}}{{end}}</td>
+						<td>{{FormatByteSize .Size}}</td>
+						<td class="tw-text-right">
+							<a class="ui tiny basic button" href="{{$.RepoLink}}/agents/saved/{{.ID}}/download">{{svg "octicon-download"}} {{ctx.Locale.Tr "agents.saved.download"}}</a>
+						</td>
+					</tr>
+					{{end}}
+				</tbody>
+			</table>
+		</div>
+		{{if .AgentSavesNext}}
+		<div class="ui attached segment tw-text-center">
+			<a class="ui basic button" href="{{.RepoLink}}/agents/saved?before={{.AgentSavesNext}}">{{ctx.Locale.Tr "agents.saved.older"}}</a>
+		</div>
+		{{end}}
+		{{else}}
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "agents.saved.none"}}</p>
+		</div>
+		{{end}}
+	{{template "repo/agents/workspace_end" .}}
+</div>
+{{template "base/footer" .}}

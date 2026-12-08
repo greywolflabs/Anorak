@@ -1,0 +1,26 @@
+{{template "user/settings/layout_head" (dict "ctxData" . "pageClass" "user settings memory")}}
+	<div class="user-setting-content">
+		<p>{{ctx.Locale.Tr "agents.memory.desc"}}</p>
+		{{template "shared/anorak/memory_notes" .}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.memory.review_title"}}</h4>
+		<div class="ui attached segment">
+			<form class="ui form" method="post" action="{{.MemoryAction}}/review"
+				data-model-choices="{{JsonUtils.EncodeToString .AgentModelChoices}}" data-model-texts="{{JsonUtils.EncodeToString .AgentModelTexts}}">
+				<div class="field">
+					<div class="ui checkbox">
+						<input id="memory-review-on" name="on" type="checkbox" aria-describedby="memory-review-help" {{if .MemoryReview.On}}checked{{end}}>
+						<label for="memory-review-on">{{ctx.Locale.Tr "agents.memory.review_on"}}</label>
+					</div>
+					<p class="help" id="memory-review-help">{{ctx.Locale.Tr "agents.memory.review_help"}}</p>
+				</div>
+				{{range $engine := .MemoryReviewEngines}}
+				{{$m := index $.MemoryReview.Models $engine}}
+				<div class="two fields agent-model-group" data-engine="{{$engine}}">
+					{{template "shared/anorak/model_picker" (dict "ID" (print "memory-review-" $engine) "ModelName" (print $engine "_model") "Model" $m.Model "EffortName" (print $engine "_effort") "Effort" $m.Effort "Required" true "ModelLabel" (ctx.Locale.Tr (printf "agents.memory.review_%s_model" $engine)) "EffortLabel" (ctx.Locale.Tr "agents.memory.review_effort"))}}
+				</div>
+				{{end}}
+				<button class="ui primary button" type="submit">{{ctx.Locale.Tr "save"}}</button>
+			</form>
+		</div>
+	</div>
+{{template "user/settings/layout_footer" .}}

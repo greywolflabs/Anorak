@@ -1,0 +1,15 @@
+{{/* an artifact's actions on the Artifacts view: .Artifact (a DocsArtifact), .Index (its task's), .Writer */}}
+<details class="docs-kebab">
+	<summary class="docs-kebab-toggle" aria-label="{{ctx.Locale.Tr "repo.docs.more"}}">{{svg "octicon-kebab-horizontal"}}</summary>
+	<div class="docs-menu" role="menu">
+		<div class="docs-sheet-title">{{.Artifact.Name}} · {{FormatByteSize .Artifact.Size}}</div>
+		<a role="menuitem" class="item" href="{{.Artifact.Link}}">{{svg "octicon-eye"}} {{ctx.Locale.Tr "repo.docs.artifact_open"}}</a>
+		<a role="menuitem" class="item" href="{{.Artifact.Link}}?raw">{{svg "octicon-download"}} {{ctx.Locale.Tr "repo.docs.download"}}</a>
+		{{if .Artifact.Copyable}}
+		<button type="button" role="menuitem" class="item show-modal" data-modal="#docs-artifact-copy-modal" data-modal-index="{{.Index}}" data-modal-id="{{.Artifact.ID}}" data-modal-rev="{{.Artifact.LatestRevisionID}}" data-modal-name="{{.Artifact.Name}}" data-modal-docs-copy-revision="{{.Artifact.Revisions}}">{{svg "octicon-copy"}} {{ctx.Locale.Tr "repo.docs.copy_to_drive"}}</button>
+		{{end}}
+		{{if .Writer}}
+		<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-artifact-delete-modal" data-modal-index="{{.Index}}" data-modal-id="{{.Artifact.ID}}" data-modal-docs-delete-name="{{.Artifact.Name}}" data-modal-docs-delete-path="{{.Artifact.Path.String}}" data-modal-docs-delete-task="#{{.Index}}">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete"}}</button>
+		{{end}}
+	</div>
+</details>

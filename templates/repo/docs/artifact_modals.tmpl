@@ -1,0 +1,35 @@
+{{if .CanWriteDocs}}
+<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/artifacts/copy" id="docs-artifact-copy-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.docs.copy_to_drive"}}</div>
+	<div class="content ui form">
+		<input type="hidden" name="index">
+		<input type="hidden" name="id">
+		<input type="hidden" name="rev">
+		<div class="field">
+			<label for="docs-artifact-copy-folder">{{ctx.Locale.Tr "repo.docs.artifact_copy_folder"}}</label>
+			<div class="docs-path-input"><span>{{ctx.Locale.Tr "repo.docs"}} /</span><input id="docs-artifact-copy-folder" name="folder"></div>
+		</div>
+		<div class="field tw-m-0">
+			<label for="docs-artifact-copy-name">{{ctx.Locale.Tr "repo.docs.artifact_copy_name"}}</label>
+			<div class="docs-path-input"><input id="docs-artifact-copy-name" name="name" required></div>
+			<p class="help">{{ctx.Locale.Tr "repo.docs.artifact_copy_help" (HTMLFormat `<span class="%s"></span>` "docs-copy-revision")}}</p>
+		</div>
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="submit" class="ui primary ok button">{{ctx.Locale.Tr "repo.docs.artifact_copy"}}</button>
+	</div>
+</form>
+<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/artifacts/delete" id="docs-artifact-delete-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.docs.delete_title" (HTMLFormat `<span class="%s"></span>` "docs-delete-name")}}</div>
+	<div class="content">
+		<input type="hidden" name="index">
+		<input type="hidden" name="id">
+		{{ctx.Locale.Tr "repo.docs.artifact_delete_desc" (HTMLFormat `<b class="%s"></b>` "docs-delete-path") (HTMLFormat `<span class="%s"></span>` "docs-delete-task")}}
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="submit" class="ui red basic ok button">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete"}}</button>
+	</div>
+</form>
+{{end}}

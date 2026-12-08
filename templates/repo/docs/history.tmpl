@@ -1,0 +1,35 @@
+{{template "repo/docs/frame_head" .}}
+	{{$f := .DocsFile}}
+	<div class="{{if not .DrivePersonal}}ui container{{end}}" id="repo-docs" data-global-init="initRepoDocs">
+		{{if not .DrivePersonal}}{{template "base/alert" .}}{{end}}{{/* the settings frame shows it */}}
+		<div class="docs-bar">{{template "repo/docs/crumbs" .}}</div>
+		{{$restore := and .CanWriteDocs (not .DocsArchived)}}
+		<div class="docs-table docs-history" role="table">
+			<div class="docs-row docs-head" role="row">
+				<span role="columnheader">{{ctx.Locale.Tr "repo.docs.col_revision"}}</span><span role="columnheader">{{ctx.Locale.Tr "repo.docs.col_by"}}</span><span role="columnheader">{{ctx.Locale.Tr "repo.docs.col_when"}}</span><span role="columnheader">{{ctx.Locale.Tr "repo.docs.col_size"}}</span><span></span>
+			</div>
+			{{range .DocsRevisions}}
+			{{$isLatest := eq .ID $f.LatestRevisionID}}
+			<div class="docs-row" role="row">
+				<span role="cell">{{.Number}}{{if $isLatest}} <span class="docs-latest">{{ctx.Locale.Tr "repo.docs.latest"}}</span>{{end}}</span>
+				<span class="docs-by" role="cell">{{ctx.AvatarUtils.Avatar .By 18}}{{.By.GetDisplayName}}</span>
+				<span class="docs-time" role="cell">{{DateUtils.TimeSince .CreatedUnix}}</span>
+				<span class="docs-size" role="cell">{{FormatByteSize .Size}}</span>
+				<span class="docs-revision-actions" role="cell">
+					<a href="{{$f.Link}}{{if not $isLatest}}?rev={{.ID}}{{end}}">{{ctx.Locale.Tr "repo.docs.view"}}</a>
+					<a href="{{$f.Link}}?{{if not $isLatest}}rev={{.ID}}&{{end}}raw">{{ctx.Locale.Tr "repo.docs.download"}}</a>
+					{{if and $restore (not $isLatest)}}
+					<form class="form-fetch-action" method="post" action="{{$.DocsLink}}/-/restore">
+						<input type="hidden" name="id" value="{{$f.ID}}">
+						<input type="hidden" name="revision" value="{{.ID}}">
+						<input type="hidden" name="base" value="{{$f.LatestRevisionID}}">
+						<button class="ui small button" type="submit" data-modal-confirm="{{ctx.Locale.Tr "repo.docs.restore_confirm" .Number}}">{{ctx.Locale.Tr "repo.docs.restore"}}</button>
+					</form>
+					{{end}}
+				</span>
+			</div>
+			{{end}}
+		</div>
+		<div class="docs-info">{{svg "octicon-info"}}<span>{{.DocsKeptNote}}</span></div>
+	</div>
+{{template "repo/docs/frame_foot" .}}

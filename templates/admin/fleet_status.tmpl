@@ -1,0 +1,194 @@
+<div id="fleet-status" class="fl-stack" data-global-init="initAdminFleet" data-refresh-link="{{.FleetRefreshLink}}" data-refresh-interval="{{.FleetRefreshMs}}">
+	{{$v := .FleetView}}
+	{{with $v.Head}}
+		{{if .Applied}}
+			<div class="fl-card">
+				<div class="fl-h">
+					{{ctx.Locale.Tr "actions.fleet.applied_title"}}
+					<span class="tw-flex-1"></span>
+					{{if .AppliedBy}}<span class="fl-hint">{{.AppliedAt.HTML}} · {{ctx.Locale.Tr (printf "actions.fleet.by_%s" .AppliedHow) (HTMLFormat "%s %s" (ctx.AvatarUtils.Avatar .AppliedBy 14 "fl-av") .AppliedBy.Name)}} · {{DateUtils.TimeSince .AppliedWhen}}</span>{{end}}
+				</div>
+				<div class="fl-b">
+					<div class="fl-headline"><i class="fl-dot fl-d-ok"></i><span>{{if .SameCommit}}{{ctx.Locale.Tr "actions.fleet.head_applied_commit" .Branch .Commit.HTML}}{{else}}{{ctx.Locale.Tr "actions.fleet.head_applied_spec" .Branch .Commit.HTML .AppliedAt.HTML}}{{end}}</span></div>
+				</div>
+			</div>
+		{{else}}
+			<div class="fl-card {{if or .Problems .ReadFailed}}fl-bad{{else}}fl-pend{{end}}">
+				<div class="fl-h">
+					{{ctx.Locale.Tr "actions.fleet.pending_title"}}
+					<span class="tw-flex-1"></span>
+					<span class="fl-hint" data-fleet-checked data-text-s="{{ctx.Locale.Tr "actions.fleet.checked_s" "%s"}}" data-text-min="{{ctx.Locale.Tr "actions.fleet.checked_min" "%s"}}">{{ctx.Locale.Tr "actions.fleet.checked_s" "0"}}</span>
+				</div>
+				<div class="fl-b">
+					{{if .ReadFailed}}
+						<div class="fl-headline"><i class="fl-dot fl-d-fail"></i><span>{{ctx.Locale.Tr "actions.fleet.check_failed" .Branch}}</span></div>
+					{{else if .Problems}}
+						<div class="fl-headline"><i class="fl-dot fl-d-fail"></i><span>{{ctx.Locale.Tr "actions.fleet.head_problems" .Branch .Commit.HTML}}</span></div>
+						<pre class="fl-prob">{{.Problems}}</pre>
+						<div class="fl-faint">{{ctx.Locale.Tr "actions.fleet.capacity_not_checked" (ctx.Locale.Tr "actions.fleet.capacity_problems")}}</div>
+					{{else}}
+						<div class="fl-headline">
+							<i class="fl-dot fl-d-wait"></i>
+							<span>
+								{{if .NoneApplied}}{{if .Empty}}{{ctx.Locale.Tr "actions.fleet.head_empty" .Branch .Commit.HTML}}{{else}}{{ctx.Locale.Tr "actions.fleet.head_none_applied" .Branch .Commit.HTML}}{{end}}
+								{{- else if .SameCommit}}{{ctx.Locale.Tr "actions.fleet.head_is_applied_commit" .Branch .Commit.HTML}}
+								{{- else if .AheadKnown}}{{ctx.Locale.TrN .Ahead "actions.fleet.head_ahead_one" "actions.fleet.head_ahead" .Branch .Commit.HTML .Ahead .AppliedAt.HTML}}
+								{{- else}}{{ctx.Locale.Tr "actions.fleet.head_differs" .Branch .Commit.HTML .AppliedAt.HTML}}{{end}}
+							</span>
+							{{if .CompareLink}}<span class="fl-faint">·</span><a href="{{.CompareLink}}" class="tw-inline-flex tw-items-center tw-gap-1">{{ctx.Locale.Tr "actions.fleet.compare"}} {{svg "octicon-link-external" 12}}</a>{{end}}
+						</div>
+						{{if and .NoneApplied .Empty $.AddRunners}}
+							<div class="fl-row"><button type="button" class="fl-btn fl-bp" data-add-runners>{{svg "octicon-container" 13}} {{ctx.Locale.Tr "actions.runners.add_runners"}}</button><span class="fl-dim">{{ctx.Locale.Tr "actions.fleet.deploy.no_templates"}}</span></div>
+						{{end}}
+						{{if .Changes}}
+							<div class="fl-chg">
+								{{range .Changes}}<span class="fl-m {{.Class}}">{{.Mark}}</span><span class="fl-n">{{.Name}}</span><span>{{.Text}}</span>{{end}}
+							</div>
+						{{end}}
+						{{if or .Line .Gates .Off .Unknown .Apply}}<div class="fl-sep"></div>{{end}}
+						{{with .Line}}
+							<div class="fl-row fl-top">
+								{{if eq .Icon "spin"}}<span class="fl-spin tw-mt-0.5"></span>{{else if eq .Icon "fail"}}<span class="fl-red tw-flex tw-mt-0.5">{{svg "octicon-x" 12}}</span>{{else}}<span class="fl-amber tw-flex tw-mt-0.5">{{svg "octicon-alert" 12}}</span>{{end}}
+								<span>{{if eq .Icon "spin"}}{{ctx.Locale.Tr .Key .Commit.HTML (HTMLFormat "%s %s" (ctx.AvatarUtils.Avatar .By 14 "fl-av") .By.Name)}}{{else}}{{ctx.Locale.Tr .Key .Commit.HTML (HTMLFormat "%s %s" (ctx.AvatarUtils.Avatar .By 14 "fl-av") .By.Name) .Message}}{{end}}</span>
+							</div>
+						{{end}}
+						{{if .Gates}}
+							<div>{{ctx.Locale.Tr "actions.fleet.cant_apply"}}</div>
+							<pre class="fl-prob fl-gates">{{.Gates}}</pre>
+						{{else if .Off}}
+							<div>{{ctx.Locale.Tr "actions.fleet.containers_off" (ctx.AnorakUtils.DocsURL "install-and-upgrade/#containers-for-actions-runners")}}</div>
+						{{else if .Unknown}}
+							<div>{{ctx.Locale.Tr "actions.fleet.machine_unknown"}}</div>
+						{{end}}
+						{{with .Apply}}
+							<form class="fl-apply fl-stack tw-gap-2" action="{{AppSubUrl}}/-/admin/actions/fleet/apply" method="post" data-commit="{{.Commit}}">
+								{{if .ImageMissing}}<div>{{ctx.Locale.Tr "actions.fleet.image_missing"}}</div>{{end}}
+								<input type="hidden" name="repo_id" value="{{.RepoID}}">
+								<input type="hidden" name="commit" value="{{.Commit}}">
+								{{if .Peak}}<div>{{.Peak}}</div>{{end}}
+								{{if .NeedsLimits}}<label class="fl-cb"><input name="confirm_limits" type="checkbox" required><span>{{ctx.Locale.Tr "actions.fleet.confirm_limits"}}</span></label>{{end}}
+								{{if .NeedsCapacity}}<label class="fl-cb"><input name="confirm_capacity" type="checkbox" required><span>{{ctx.Locale.Tr "actions.fleet.confirm_capacity"}}</span></label>{{end}}
+								<div class="fl-row">
+									<button type="submit" class="fl-btn fl-bp"{{if or .NeedsLimits .NeedsCapacity}} disabled{{end}}>{{ctx.Locale.Tr "actions.fleet.apply" .Short}}</button>
+									{{if .Note}}<span class="fl-pnote">{{.Note}}</span>{{end}}
+								</div>
+							</form>
+						{{end}}
+					{{end}}
+				</div>
+			</div>
+		{{end}}
+	{{end}}
+	{{with $v.Last}}
+		<div class="fl-card">
+			<div class="fl-h">{{ctx.Locale.Tr .Title}}<span class="fl-hint">{{.Line.Commit.Short}}</span></div>
+			<div class="fl-b">
+				{{with .Line}}
+					<div class="fl-row fl-top">
+						{{if eq .Icon "spin"}}<span class="fl-spin tw-mt-0.5"></span>{{else if eq .Icon "fail"}}<span class="fl-red tw-flex tw-mt-0.5">{{svg "octicon-x" 12}}</span>{{else}}<span class="fl-amber tw-flex tw-mt-0.5">{{svg "octicon-alert" 12}}</span>{{end}}
+						<span>{{if eq .Icon "spin"}}{{ctx.Locale.Tr .Key .Commit.HTML (HTMLFormat "%s %s" (ctx.AvatarUtils.Avatar .By 14 "fl-av") .By.Name)}}{{else}}{{ctx.Locale.Tr .Key .Commit.HTML (HTMLFormat "%s %s" (ctx.AvatarUtils.Avatar .By 14 "fl-av") .By.Name) (HTMLFormat `<span class="fl-msg">%s</span>` .Message)}}{{end}}</span>
+					</div>
+				{{end}}
+			</div>
+		</div>
+	{{end}}
+	{{with $v.Images}}
+		<div class="fl-card{{if .Bad}} fl-bad{{end}}">
+			<div class="fl-h">{{ctx.Locale.Tr "actions.fleet.images_title"}}<span class="fl-hint">{{ctx.Locale.Tr "actions.fleet.images_for" .Commit}}</span></div>
+			<div class="fl-b">
+				{{range .Rows}}
+					<div class="fl-img">
+						{{if eq .State "building"}}<span class="fl-spin"></span>{{else if eq .State "ready"}}<span class="fl-green tw-flex">{{svg "octicon-check" 12}}</span>{{else}}<span class="fl-red tw-flex">{{svg "octicon-x" 12}}</span>{{end}}
+						<span class="fl-n">{{.Template}}</span>
+						<span class="{{if eq .State "failed"}}fl-red{{else}}fl-dim{{end}}">{{ctx.Locale.Tr (printf "actions.fleet.image_state_%s" .State)}}</span>
+						<span class="fl-faint">{{if .Digest}}<span class="fl-sha">{{.Digest}}</span>{{if .Detail}} · {{end}}{{end}}{{.Detail}}</span>
+					</div>
+					{{if .Log}}
+						<details class="fl-log" data-fleet-key="log-{{.Template}}">
+							<summary><span class="fl-chev">{{svg "octicon-chevron-right" 12}}</span>{{ctx.Locale.Tr "actions.fleet.log_end"}}<span class="tw-flex-1"></span><span class="fl-faint">{{ctx.Locale.Tr "actions.fleet.log_kept"}}</span></summary>
+							<pre>{{range .Log}}{{if .Err}}<span class="fl-e">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{"\n"}}{{end}}</pre>
+						</details>
+					{{end}}
+				{{end}}
+			</div>
+		</div>
+	{{end}}
+	{{with $v.Runners}}
+		<div class="fl-card">
+			<div class="fl-h">{{ctx.Locale.Tr "actions.fleet.runners_title"}}<span class="tw-flex-1"></span><span class="fl-hint">{{.Hint}}</span></div>
+			<div>
+				{{range .Templates}}
+					<details class="fl-tpl" data-fleet-key="tpl-{{.Name}}">
+						<summary>
+							<div class="fl-t1">
+								<span class="fl-chev">{{svg "octicon-chevron-right" 12}}</span>
+								<b>{{.Name}}</b>
+								<span class="fl-chips">{{range .Labels}}<span class="fl-chip">{{.}}</span>{{end}}</span>
+								<span class="tw-flex-1"></span>
+								<span class="fl-cnts">
+									{{if not .Removed}}<span>{{ctx.Locale.TrN .Want "actions.fleet.n_runners_one" "actions.fleet.n_runners" .Want}}</span>{{end}}
+									{{if .Ready}}<span><i class="fl-dot fl-d-ok"></i>{{ctx.Locale.Tr "actions.fleet.n_ready" .Ready}}</span>{{end}}
+									{{if .Starting}}<span><i class="fl-dot fl-d-wait"></i>{{ctx.Locale.Tr "actions.fleet.n_starting" .Starting}}</span>{{end}}
+									{{if .Leaving}}<span><i class="fl-dot fl-d-none"></i>{{ctx.Locale.Tr "actions.fleet.n_leaving" .Leaving}}</span>{{end}}
+								</span>
+							</div>
+							<div class="fl-t2">
+								{{if .Removed}}
+									<span>{{ctx.Locale.Tr "actions.fleet.template_removed"}}</span>
+								{{else}}
+									<span>{{.Image}}{{if .Digest}} → <span class="fl-sha">{{.Digest}}</span>{{end}}</span>
+									<span>{{.Resources}}</span>
+									<span>{{.Lifetime}}</span>
+									{{if .Policy}}<span class="fl-pol">{{svg "octicon-lock" 12}} {{.Policy}}</span>{{else}}<span>{{ctx.Locale.Tr "actions.fleet.any_repo"}}</span>{{end}}
+								{{end}}
+							</div>
+						</summary>
+						<div class="fl-rt">
+							<div class="fl-rr fl-rh">
+								<span>#</span><span>{{ctx.Locale.Tr "actions.fleet.col_runner"}}</span><span>{{ctx.Locale.Tr "actions.fleet.col_state"}}</span><span>{{ctx.Locale.Tr "actions.fleet.col_job"}}</span><span>act_runner</span><span>{{ctx.Locale.Tr "actions.fleet.col_from"}}</span><span>{{ctx.Locale.Tr "actions.fleet.col_since"}}</span>
+							</div>
+							{{range .Runners}}
+								<div class="fl-rr">
+									<span class="fl-faint">{{.Idx}}</span>
+									<span class="fl-nm" title="{{.Name}}">{{.Name}}</span>
+									<span class="fl-st"><i class="fl-dot {{.Dot}}"></i>{{.State}}</span>
+									<span>{{if .JobName}}{{if .JobLink}}<a href="{{.JobLink}}">{{.JobName}}</a>{{else}}{{.JobName}}{{end}} <span class="fl-faint">{{.Where}}</span>{{else if .Idle}}<span class="fl-faint">{{ctx.Locale.Tr "actions.fleet.idle"}}</span>{{else}}<span class="fl-faint">—</span>{{end}}</span>
+									<span class="fl-faint">{{.Version}}</span>
+									<span>{{if .Commit.Short}}{{.Commit.HTML}}{{if .Old}}<span class="fl-old">{{ctx.Locale.Tr "actions.fleet.old"}}</span>{{end}}{{else}}<span class="fl-faint">—</span>{{end}}</span>
+									<span class="fl-faint">{{.Since}}</span>
+								</div>
+							{{else}}
+								<div class="fl-rr"><span></span><span class="fl-faint">{{ctx.Locale.Tr "actions.fleet.no_runners"}}</span></div>
+							{{end}}
+						</div>
+					</details>
+				{{end}}
+			</div>
+		</div>
+	{{end}}
+	{{with $v.Trials}}{{template "admin/fleet_trials" .}}{{end}}
+	{{with $v.Capacity}}
+		<div class="fl-card">
+			<div class="fl-h">
+				{{ctx.Locale.Tr "actions.fleet.capacity_title"}}
+				{{if not .Absent}}<span class="fl-hint">{{if .ForHead}}{{ctx.Locale.Tr "actions.fleet.capacity_if" .ForHead}}{{else}}{{ctx.Locale.Tr "actions.fleet.capacity_applied"}}{{end}}</span>{{end}}
+				<span class="tw-flex-1"></span>
+				{{if not .Absent}}{{if .Limits}}<span class="fl-tag fl-tag-ok">{{svg "octicon-check" 12}} {{ctx.Locale.Tr "actions.fleet.limits_on"}}</span>{{else}}<span class="fl-tag fl-tag-warn">{{svg "octicon-alert" 12}} {{ctx.Locale.Tr "actions.fleet.limits_off"}}</span>{{end}}{{end}}
+			</div>
+			<div class="fl-b">
+				{{if .Absent}}
+					<div class="fl-faint">{{ctx.Locale.Tr "actions.fleet.capacity_not_checked" (ctx.Locale.Tr .Absent)}}</div>
+				{{else}}
+					{{template "admin/fleet_bar" (dict "Title" (ctx.Locale.Tr "actions.fleet.cpus_title") "Bar" .CPU "Key" "actions.fleet.peak_cpus")}}
+					{{template "admin/fleet_bar" (dict "Title" (ctx.Locale.Tr "actions.fleet.memory_title") "Bar" .Memory "Key" "actions.fleet.peak_memory")}}
+					<div class="fl-legend">
+						<span><i class="fl-f"></i>{{ctx.Locale.Tr "actions.fleet.legend_fleet"}}</span>
+						<span><i class="fl-o"></i>{{ctx.Locale.Tr "actions.fleet.legend_outside"}}</span>
+						<span class="tw-flex-1"></span>
+						<span>{{.Outside}}</span>
+					</div>
+				{{end}}
+			</div>
+		</div>
+	{{end}}
+</div>

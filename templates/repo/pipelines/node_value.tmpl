@@ -1,0 +1,2 @@
+{{if eq .Kind "scalar"}}{{.Scalar}}{{else if eq .Kind "list"}}{{range $i, $v := .List}}{{if $i}}, {{end}}{{template "repo/pipelines/node_value" $v}}{{end}}{{else}}{{range .Map}}{{.Key}}: {{template "repo/pipelines/node_value" .Value}}
+{{end}}{{end}}

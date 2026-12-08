@@ -1,0 +1,64 @@
+{{/* the node page's right side: its Last run, or with ?test= the viewer's test of the node, which refreshes itself until it's done */}}
+{{if .NodeTest}}
+	{{$label := ctx.Locale.Tr "repo.pipelines_node_test"}}
+	{{if .NodeTestUpToStep}}{{$label = ctx.Locale.Tr "repo.pipelines_node_test_upto" .NodeTestUpToStep}}{{end}}
+	<aside class="pb-right pb-nside" id="pb-side" aria-labelledby="pb-side-h" data-pb-test-panel{{if not .NodeTestDone}} data-pb-test-refresh="{{.NodeTestFragmentLink}}"{{end}}>
+		{{$many := and .NodeTestNodeRun (gt (len .NodeTestNodeRun.Jobs) 1)}}
+		<div class="pb-rtop">
+			<div class="pb-rhead" data-pb-test-status aria-live="polite">
+				<h2 id="pb-side-h">{{$label}}</h2>
+				<span class="pb-faint">{{ctx.Locale.Tr "repo.pipelines_node_test_pinned_from"}} <a class="pb-faint" href="{{.NodeTestSourceLink}}">#{{.NodeTestSourceNumber}}</a></span>
+				<span class="tw-flex-1"></span>
+				{{if not .NodeTestRun}}
+					<span class="pb-dim">{{ctx.Locale.Tr "repo.pipelines_node_test_gone"}}</span>
+				{{else if not .NodeTestNodeRun}}
+					{{if not .NodeTestDone}}<span class="pb-dot d-run"></span><span class="pb-dim">{{ctx.Locale.Tr "repo.pipelines_node_test_starting"}}</span>{{end}}
+				{{else if not $many}}
+					{{template "repo/pipelines/node_run_status" index .NodeTestNodeRun.Jobs 0}}
+				{{end}}
+			</div>
+			{{template "repo/pipelines/hide_side"}}
+		</div>
+		{{if $many}}
+			{{range .NodeTestNodeRun.Jobs}}
+				<div class="pb-row"><span class="tw-font-mono">{{.Name}}</span><span class="tw-flex-1"></span>{{template "repo/pipelines/node_run_status" .}}</div>
+			{{end}}
+		{{end}}
+		{{if .NodeTest.Drafted}}<div class="pb-dim">{{ctx.Locale.Tr "repo.pipelines_node_test_drafted"}}</div>{{end}}
+		{{if .NodeTestNodeRun}}
+			{{template "repo/pipelines/node_run_tabs" dict "Run" .NodeTestNodeRun "Input" .NodeTestPinned "InputNote" (ctx.Locale.Tr "repo.pipelines_node_test_input_note") "Label" $label}}
+		{{end}}
+		<div class="pb-row pb-note">
+			{{if .NodeTestActionLink}}<a href="{{.NodeTestActionLink}}">{{ctx.Locale.Tr "repo.pipelines_node_test_open_run"}}</a>{{end}}
+			<a href="{{.NodeTestBackLink}}">{{ctx.Locale.Tr "repo.pipelines_node_test_show_run" .NodeTestSourceNumber}}</a>
+		</div>
+	</aside>
+{{else}}
+	{{$many := and .NodeRun (gt (len .NodeRun.Jobs) 1)}}
+	<aside class="pb-right pb-nside" id="pb-side" aria-labelledby="pb-side-h">
+		<div class="pb-rtop">
+			<div class="pb-rhead">
+				<h2 id="pb-side-h">{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}</h2>
+				{{if .NodeRun}}<a class="pb-faint" href="{{.NodeRunLink}}">#{{.NodeRunNumber}}</a>{{end}}
+				{{if and .NodeRun (not $many)}}<span class="tw-flex-1"></span>{{template "repo/pipelines/node_run_status" index .NodeRun.Jobs 0}}{{end}}
+			</div>
+			{{template "repo/pipelines/hide_side"}}
+		</div>
+		{{if .NodeRun}}
+			{{if $many}}
+				{{range .NodeRun.Jobs}}
+					<div class="pb-row"><span class="tw-font-mono">{{.Name}}</span><span class="tw-flex-1"></span>{{template "repo/pipelines/node_run_status" .}}</div>
+				{{end}}
+			{{end}}
+			{{with .NodeApproval}}{{template "repo/pipelines/node_approval" dict "View" . "Link" $.NodeApprovalLink "Back" $.NodeApprovalBack}}{{end}}
+			{{if .NodeRun.Input}}
+				{{template "repo/pipelines/node_run_tabs" dict "Run" .NodeRun "Input" .NodeRun.Input "InputNote" (ctx.Locale.Tr "repo.pipelines_node_run_input_note") "Label" (ctx.Locale.Tr "repo.pipelines_builder_last_run")}}
+			{{end}}
+			<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_node_test_note"}}</div>
+		{{else if .NodeRunElsewhere}}
+			<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_node_run_elsewhere" .NodeRunElsewhere .NodeRunNumber}}</div>
+		{{else}}
+			<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_details_no_runs"}}</div>
+		{{end}}
+	</aside>
+{{end}}

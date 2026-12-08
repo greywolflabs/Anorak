@@ -1,0 +1,27 @@
+{{/* a pipeline's Webhook URL row; .Webhook is set for repository admins of a pipeline with the Webhook event */}}
+{{with .Webhook}}
+	<div class="field pipeline-webhook">
+		{{if .New}}
+			<div class="ui positive message pipeline-webhook-new">
+				<div class="header">{{if .NewSaved}}{{ctx.Locale.Tr "repo.settings.pipelines_trigger_saved"}} {{end}}{{ctx.Locale.Tr "repo.settings.pipelines_webhook_url_once"}}</div>
+				<div class="flex-text-block tw-mt-2">
+					<input class="tw-flex-1 tw-font-mono" readonly value="{{.New}}" aria-label="{{ctx.Locale.Tr "repo.settings.pipelines_webhook_url"}}">
+					<button type="button" class="ui primary button" data-clipboard-text="{{.New}}">{{svg "octicon-copy"}} {{ctx.Locale.Tr "copy"}}</button>
+				</div>
+			</div>
+		{{end}}
+		<label>{{ctx.Locale.Tr "repo.settings.pipelines_webhook_url"}}</label>
+		{{if .Masked}}
+			<div class="flex-text-block">
+				<input class="tw-flex-1 tw-font-mono pipeline-webhook-masked" readonly value="{{.Masked}}" aria-label="{{ctx.Locale.Tr "repo.settings.pipelines_webhook_url"}}">
+				<button type="button" class="ui basic button tw-shrink-0 link-action" data-url="{{.PostLink}}" data-modal-confirm-header="{{ctx.Locale.Tr "repo.settings.pipelines_webhook_regenerate_header"}}" data-modal-confirm="{{ctx.Locale.Tr "repo.settings.pipelines_webhook_regenerate_desc"}}">{{svg "octicon-sync"}} {{ctx.Locale.Tr "repo.settings.pipelines_webhook_regenerate"}}</button>
+			</div>
+			<div class="help">{{if .CreatedBy}}{{ctx.Locale.Tr "repo.settings.pipelines_webhook_made_by" .CreatedBy.Name (DateUtils.TimeSince .Created)}} {{end}}{{ctx.Locale.Tr "repo.settings.pipelines_webhook_lost"}}</div>
+		{{else}}
+			<div class="flex-text-block">
+				<span class="help tw-flex-1">{{ctx.Locale.Tr "repo.settings.pipelines_webhook_none"}}</span>
+				<button type="button" class="ui primary button tw-shrink-0 link-action" data-url="{{.PostLink}}">{{ctx.Locale.Tr "repo.settings.pipelines_webhook_create"}}</button>
+			</div>
+		{{end}}
+	</div>
+{{end}}

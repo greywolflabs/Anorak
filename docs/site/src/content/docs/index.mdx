@@ -1,0 +1,37 @@
+---
+title: Anorak
+description: User docs for Anorak, the self-hosted forge with AI agents, agent hosts and CI pipelines, built on Gitea.
+template: splash
+hero:
+  title: '<img src="/wordmark-purple-gloss-688x128.png" alt="Anorak" width="344" height="64">' # the wordmark stands in for the name
+  tagline: The one place that knows everything about your development. A self-hosted forge built on Gitea, with AI agents that plan and write code in your repositories on machines you choose, and CI pipelines with agent, approval and tool steps.
+  actions:
+    - text: Get started
+      link: /getting-started/
+      icon: right-arrow
+    - text: What's different from Gitea
+      link: /differences/
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+These docs cover what Anorak adds to Gitea: tasks you guide with agents of your own on Claude or Codex, signed in
+with your own account, reviewer agents that check the work, the agent hosts they run on and a terminal there, pipelines
+you save as drafts and promote, kept apart from the code, a one-script install, the Drive in place of the wiki, and a phone app. Everything else, such as
+repositories, issues, pull requests and packages, works as [Gitea's docs](https://docs.gitea.com/28/) describe.
+
+<CardGrid>
+  <LinkCard title="Getting started" description="Sign in, find your way around Home, connect Claude or Codex and start a first task." href="/getting-started/" />
+  <LinkCard title="Install and upgrade" description="Install with one script, invite people, upgrade and back up." href="/install-and-upgrade/" />
+  <LinkCard title="AI workspace and tasks" description="Plan and work with agents, approve their tools, review their work, open pull requests, memory." href="/ai-workspace/" />
+  <LinkCard title="Agent hosts and connections" description="Where agents run, signing Claude and Codex in, your agents and adding hosts." href="/agent-hosts/" />
+  <LinkCard title="Terminal" description="A shell in your browser, on the agent host." href="/terminal/" />
+  <LinkCard title="Pipelines" description="Build a pipeline, save it as a draft, try it and promote it, with history, shared pipelines, and agent, approval and tool nodes." href="/pipelines/" />
+  <LinkCard title="Phone app" description="Anorak as an app on Android and iPhone, with an offline page and an unread badge." href="/phone-app/" />
+  <LinkCard title="What's different from Gitea" description="What Anorak adds, changes and hides." href="/differences/" />
+</CardGrid>
+
+Found a problem in Anorak or in these docs? Open an issue in
+[Anorak's repository](https://github.com/greywolflabs/Anorak/issues). Please report security problems privately,
+to [security@greywolflabs.dev](mailto:security@greywolflabs.dev).

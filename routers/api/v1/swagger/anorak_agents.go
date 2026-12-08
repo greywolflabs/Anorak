@@ -1,0 +1,324 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package swagger
+
+import api "gitea.dev/modules/structs"
+
+// AgentTask
+// swagger:response AgentTask
+type swaggerResponseAgentTask struct {
+	// in:body
+	Body api.AgentTask `json:"body"`
+}
+
+// AgentTaskList
+// swagger:response AgentTaskList
+type swaggerResponseAgentTaskList struct {
+	// in:body
+	Body []api.AgentTask `json:"body"`
+}
+
+// AgentTaskGit
+// swagger:response AgentTaskGit
+type swaggerResponseAgentTaskGit struct {
+	// in:body
+	Body api.AgentTaskGit `json:"body"`
+}
+
+// AgentTaskDiff
+// swagger:response AgentTaskDiff
+type swaggerResponseAgentTaskDiff struct {
+	// in:body
+	Body api.AgentTaskDiff `json:"body"`
+}
+
+// AgentTaskDiffFile
+// swagger:response AgentTaskDiffFile
+type swaggerResponseAgentTaskDiffFile struct {
+	// in:body
+	Body api.AgentTaskDiffFile `json:"body"`
+}
+
+// AgentEventPage
+// swagger:response AgentEventPage
+type swaggerResponseAgentEventPage struct {
+	// in:body
+	Body api.AgentEventPage `json:"body"`
+}
+
+// AgentCommandResult
+// swagger:response AgentCommandResult
+type swaggerResponseAgentCommandResult struct {
+	// in:body
+	Body api.AgentCommandResult `json:"body"`
+}
+
+// AgentIssueLinkList
+// swagger:response AgentIssueLinkList
+type swaggerResponseAgentIssueLinkList struct {
+	// in:body
+	Body []api.AgentIssueLink `json:"body"`
+}
+
+// AgentLinkedTaskPage
+// swagger:response AgentLinkedTaskPage
+type swaggerResponseAgentLinkedTaskPage struct {
+	// in:body
+	Body api.AgentLinkedTaskPage `json:"body"`
+}
+
+// AgentRunner
+// swagger:response AgentRunner
+type swaggerResponseAgentRunner struct {
+	// in:body
+	Body api.AgentRunner `json:"body"`
+}
+
+// AgentRunnerRetirementRecordList
+// swagger:response AgentRunnerRetirementRecordList
+type swaggerResponseAgentRunnerRetirementRecordList struct {
+	// in:body
+	Body []api.AgentRunnerRetirementRecord `json:"body"`
+}
+
+// AgentSavedWork
+// swagger:response AgentSavedWork
+type swaggerResponseAgentSavedWork struct {
+	// in:body
+	Body api.AgentSavedWork `json:"body"`
+}
+
+// AgentSavedWorkList
+// swagger:response AgentSavedWorkList
+type swaggerResponseAgentSavedWorkList struct {
+	// in:body
+	Body []api.AgentSavedWork `json:"body"`
+}
+
+// AgentRunnerList
+// swagger:response AgentRunnerList
+type swaggerResponseAgentRunnerList struct {
+	// in:body
+	Body []api.AgentRunner `json:"body"`
+}
+
+// AgentRunnerRegistrationToken
+// swagger:response AgentRunnerRegistrationToken
+type swaggerResponseAgentRunnerRegistrationToken struct {
+	// in:body
+	Body api.AgentRunnerRegistrationToken `json:"body"`
+}
+
+// AgentRunnerRegistrationTokenList
+// swagger:response AgentRunnerRegistrationTokenList
+type swaggerResponseAgentRunnerRegistrationTokenList struct {
+	// in:body
+	Body []api.AgentRunnerRegistrationToken `json:"body"`
+}
+
+// AgentRepoHost
+// swagger:response AgentRepoHost
+type swaggerResponseAgentRepoHost struct {
+	// in:body
+	Body api.AgentRepoHost `json:"body"`
+}
+
+// AgentProfile
+// swagger:response AgentProfile
+type swaggerResponseAgentProfile struct {
+	// in:body
+	Body api.AgentProfile `json:"body"`
+}
+
+// AgentProfileList
+// swagger:response AgentProfileList
+type swaggerResponseAgentProfileList struct {
+	// in:body
+	Body []api.AgentProfile `json:"body"`
+}
+
+// AgentProfileUses
+// swagger:response AgentProfileUses
+type swaggerResponseAgentProfileUses struct {
+	// in:body
+	Body api.AgentProfileUses `json:"body"`
+}
+
+// AgentLists
+// swagger:response AgentLists
+type swaggerResponseAgentLists struct {
+	// in:body
+	Body api.AgentLists `json:"body"`
+}
+
+// AgentPermissions
+// swagger:response AgentPermissions
+type swaggerResponseAgentPermissions struct {
+	// in:body
+	Body api.AgentPermissions `json:"body"`
+}
+
+// AgentTaskPin
+// swagger:response AgentTaskPin
+type swaggerResponseAgentTaskPin struct {
+	// in:body
+	Body api.AgentTaskPin `json:"body"`
+}
+
+// AgentAttachment
+// swagger:response AgentAttachment
+type swaggerResponseAgentAttachment struct {
+	// in:body
+	Body api.AgentAttachment `json:"body"`
+}
+
+// AgentUpstreamPreview
+// swagger:response AgentUpstreamPreview
+type swaggerResponseAgentUpstreamPreview struct {
+	// in:body
+	Body api.AgentUpstreamPreview `json:"body"`
+}
+
+// AgentMemory
+// swagger:response AgentMemory
+type swaggerResponseAgentMemory struct {
+	// in:body
+	Body api.AgentMemory `json:"body"`
+}
+
+// AgentMemoryReview
+// swagger:response AgentMemoryReview
+type swaggerResponseAgentMemoryReview struct {
+	// in:body
+	Body api.AgentMemoryReview `json:"body"`
+}
+
+// AgentRepoWorkspace
+// swagger:response AgentRepoWorkspace
+type swaggerResponseAgentRepoWorkspace struct {
+	// in:body
+	Body api.AgentRepoWorkspace `json:"body"`
+}
+
+// AgentRepoUpstream
+// swagger:response AgentRepoUpstream
+type swaggerResponseAgentRepoUpstream struct {
+	// in:body
+	Body api.AgentRepoUpstream `json:"body"`
+}
+
+// AgentRepoDefault
+// swagger:response AgentRepoDefault
+type swaggerResponseAgentRepoDefault struct {
+	// in:body
+	Body api.AgentRepoDefault `json:"body"`
+}
+
+// AgentRepoDefaultList
+// swagger:response AgentRepoDefaultList
+type swaggerResponseAgentRepoDefaultList struct {
+	// in:body
+	Body []*api.AgentRepoDefault `json:"body"`
+}
+
+// AgentError
+// swagger:response AgentError
+type swaggerResponseAgentError struct {
+	// in:body
+	Body api.AgentError `json:"body"`
+}
+
+// Like parameterBodies in options.go: an operation id that matches no route, so the option definitions are emitted.
+
+// swagger:parameters anorakAgentBodies
+type swaggerAnorakAgentBodies struct {
+	// in:body
+	CreateAgentTaskOption api.CreateAgentTaskOption
+	// in:body
+	AddRunnerContainerOption api.AddRunnerContainerOption
+	// in:body
+	ApplyFleetOption api.ApplyFleetOption
+	// in:body
+	FleetDeployOption api.FleetDeployOption
+	// in:body
+	StartFleetTrialOption api.StartFleetTrialOption
+	// in:body
+	AgentSettingsOption api.AgentSettingsOption
+	// in:body
+	AgentTitleOption api.AgentTitleOption
+	// in:body
+	AgentLinkIssueOption api.AgentLinkIssueOption
+	// in:body
+	AgentMessageOption api.AgentMessageOption
+	// in:body
+	AgentCommentOption api.AgentCommentOption
+	// in:body
+	AgentPlanOption api.AgentPlanOption
+	// in:body
+	AgentApprovePlanOption api.AgentApprovePlanOption
+	// in:body
+	AgentAnswerOption api.AgentAnswerOption
+	// in:body
+	AgentResumeOption api.AgentResumeOption
+	// in:body
+	AgentTakeoverOption api.AgentTakeoverOption
+	// in:body
+	SetAgentRepoHostOption api.SetAgentRepoHostOption
+	// in:body
+	AgentOpenPROption api.AgentOpenPROption
+	// in:body
+	AgentSendUpstreamOption api.AgentSendUpstreamOption
+	// in:body
+	AgentMemoryNoteOption api.AgentMemoryNoteOption
+	// in:body
+	AgentMemoryChangeOption api.AgentMemoryChangeOption
+	// in:body
+	AgentRepoUpstreamOption api.AgentRepoUpstreamOption
+	// in:body
+	AgentRepoDefaultOption api.AgentRepoDefaultOption
+	// in:body
+	ForgetAgentRunnerOption api.ForgetAgentRunnerOption
+	// in:body
+	AddPipelineTriggerOption api.AddPipelineTriggerOption
+	// in:body
+	PipelineTriggerSettings api.PipelineTriggerSettings
+	// in:body
+	UpdatePipelineOption api.UpdatePipelineOption
+	// in:body
+	RunPipelineOption api.RunPipelineOption
+	// in:body
+	CreatePipelineOption api.CreatePipelineOption
+	// in:body
+	CreateAgentProfileOption api.CreateAgentProfileOption
+	// in:body
+	EditAgentProfileOption api.EditAgentProfileOption
+	// in:body
+	MoveDriveOption api.MoveDriveOption
+	// in:body
+	RestoreDriveOption api.RestoreDriveOption
+	// in:body
+	RestoreDriveDeletedOption api.RestoreDriveDeletedOption
+	// in:body
+	CopyDriveArtifactOption api.CopyDriveArtifactOption
+	// in:body
+	DecideActionApprovalOption api.DecideActionApprovalOption
+	// in:body
+	NodeTestRequest api.NodeTestRequest
+	// in:body
+	MCPTestRequest api.MCPTestRequest
+	// in:body
+	GiveRunAsOKOption api.GiveRunAsOKOption
+	// in:body
+	AllowMCPServerOption api.AllowMCPServerOption
+	// in:body
+	EditActionsTokenPermissionsOption api.EditActionsTokenPermissionsOption
+	// in:body
+	GenerateReleaseNotesOption api.GenerateReleaseNotesOption
+	// in:body
+	EditTimeEstimateOption api.EditTimeEstimateOption
+	// in:body
+	ApproveChecksOption api.ApproveChecksOption
+	// in:body
+	CreateTeamInviteOption api.CreateTeamInviteOption
+}

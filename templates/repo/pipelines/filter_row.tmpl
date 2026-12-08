@@ -1,0 +1,4 @@
+<div class="flex-text-block tw-mb-2 pipeline-filter-row">
+	<input class="tw-flex-1" name="{{.Name}}" value="{{.Value}}" aria-label="{{.Label}}"{{if .DataList}} list="{{.DataList}}"{{end}}>
+	<button type="button" class="ui icon button pipeline-filter-remove" aria-label="{{ctx.Locale.Tr "repo.settings.pipelines_remove_row"}}" data-tooltip-content="{{ctx.Locale.Tr "repo.settings.pipelines_remove_row"}}">{{svg "octicon-trash"}}</button>
+</div>

@@ -1,0 +1,17 @@
+name: Post to Slack
+description: Posts a message to a Slack channel through the team's Slack MCP server
+inputs:
+  channel:
+    description: The channel's ID, like C0123456789
+    type: string
+    required: true
+  message:
+    description: The message, in Slack's Markdown
+    type: text
+    required: true
+runs:
+  using: anorak/tool@v1
+  with:
+    tool: slack.post_message
+    channel: ${{ inputs.channel }}
+    text: ${{ inputs.message }}

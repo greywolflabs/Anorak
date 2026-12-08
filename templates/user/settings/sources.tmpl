@@ -1,0 +1,41 @@
+{{template "user/settings/layout_head" (dict "ctxData" . "pageClass" "user settings sources")}}
+	<div class="user-setting-content">
+		<h4 class="ui top attached header">
+			{{ctx.Locale.Tr "repo.docs.sources.list_title"}}
+			{{if not .DocSourcesFull}}
+			<div class="ui right">
+				<a class="ui primary tiny button" href="#docs-source-add">{{svg "octicon-plus" 14}} {{ctx.Locale.Tr "repo.docs.sources.add"}}</a>
+			</div>
+			{{end}}
+		</h4>
+		<div class="ui attached segment">
+			<div class="flex-divided-list items-with-main docs-sources">
+				{{range .DocSources}}
+				<div class="item">
+					<div class="item-leading">{{template "repo/docs/source_icon" .DocSource}}</div>
+					<div class="item-main">
+						<div class="item-title"><a href="{{.Link}}">{{.Name}}</a></div>
+						<div class="item-body tw-font-mono tw-truncate">{{.Address}}{{if .IsLive}} · {{ctx.Locale.Tr "repo.docs.sources.books_of" .ChosenBooks .Pages}}{{else if .IsGit}} · {{or .Branch (ctx.Locale.Tr "repo.docs.sources.branch_default")}} · {{if .Folder}}{{.Folder}}/{{else}}{{ctx.Locale.Tr "repo.docs.sources.folder_all"}}{{end}}{{if .HasLogin}} · {{ctx.Locale.Tr "repo.docs.sources.token_saved_note"}}{{end}}{{else if .HasLogin}} · {{ctx.Locale.Tr "repo.docs.sources.login_saved_note"}}{{end}}</div>
+					</div>
+					<div class="item-trailing tw-flex-wrap">
+						<span class="docs-pill docs-pill-kind">{{.KindName}}</span>
+						{{if .IsLive}}<span class="docs-pill">{{ctx.Locale.Tr "repo.docs.sources.searched_live"}}</span>{{else}}<span class="docs-pill">{{ctx.Locale.TrN .Pages "repo.docs.sources.pages_1" "repo.docs.sources.pages_n" (ctx.Locale.PrettyNumber .Pages)}}</span>{{end}}
+						{{template "user/settings/source_state" .}}
+						<span class="docs-pill">{{if .Repos}}{{ctx.Locale.TrN .Repos "repo.docs.sources.repos_1" "repo.docs.sources.repos_n" .Repos}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.repos_0"}}{{end}}</span>
+					</div>
+				</div>
+				{{else}}
+				<div class="item">{{ctx.Locale.Tr "repo.docs.sources.none"}}</div>
+				{{end}}
+			</div>
+		</div>
+		<h4 class="ui top attached header" id="docs-source-add">{{ctx.Locale.Tr "repo.docs.sources.add"}}</h4>
+		<div class="ui attached segment">
+			{{if .DocSourcesFull}}
+			<p>{{ctx.Locale.Tr "repo.docs.sources.full" .DocSourcesMax}}</p>
+			{{else}}
+			{{template "user/settings/source_form" (dict "ctxData" . "Action" .DocSourcesLink "Submit" (ctx.Locale.Tr "repo.docs.sources.add"))}}
+			{{end}}
+		</div>
+	</div>
+{{template "user/settings/layout_footer" .}}

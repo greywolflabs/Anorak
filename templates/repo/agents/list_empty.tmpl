@@ -1,0 +1,23 @@
+{{if .Keyword}}
+<p class="tw-text-text-light">{{ctx.Locale.Tr "agents.tasks.no_match" .Keyword}}</p>
+{{else if .AgentTasksPaged}}
+<p class="tw-text-text-light">{{ctx.Locale.Tr "agents.tasks.no_older"}}</p>
+{{else if eq .AgentTasksState "completed"}}
+<div class="empty-placeholder">
+	{{svg "octicon-check" 48}}
+	<h2>{{ctx.Locale.Tr "agents.tasks.none_completed"}}</h2>
+	<p>{{ctx.Locale.Tr "agents.tasks.none_completed_desc"}}</p>
+</div>
+{{else if eq .AgentTasksState "archived"}}
+<div class="empty-placeholder">
+	{{svg "octicon-archive" 48}}
+	<h2>{{ctx.Locale.Tr "agents.tasks.none_archived"}}</h2>
+	<p>{{ctx.Locale.Tr "agents.tasks.none_archived_desc"}}</p>
+</div>
+{{else}}
+<div class="empty-placeholder">
+	{{svg "octicon-sparkle-fill" 48}}
+	<h2>{{ctx.Locale.Tr "agents.tasks.none"}}</h2>
+	<p>{{if .CanRunAgents}}{{ctx.Locale.Tr "agents.tasks.none_desc"}}{{else}}{{ctx.Locale.Tr "agents.tasks.none_desc_reader"}}{{end}}</p>
+</div>
+{{end}}

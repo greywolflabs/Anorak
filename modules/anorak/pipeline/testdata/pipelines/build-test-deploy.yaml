@@ -1,0 +1,81 @@
+# pipelines/build-test-deploy.yaml: Build, test, AI review, deploy after approval
+name: build-test-deploy
+on: # started by the code repos' triggers
+  workflow_call:
+jobs:
+  build:
+    runs-on: pmox-runner
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+      - name: Build
+        run: make build
+  test:
+    needs: build
+    runs-on: pmox-runner
+    outputs: # read by later nodes
+      coverage: ${{ steps.report.outputs.coverage }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+      - name: Test
+        run: go test -cover ./...
+      - name: Report coverage
+        id: report
+        run: echo "coverage=$(go tool cover -func=c.out | tail -1)" >> "$GITHUB_OUTPUT"
+  lint:
+    needs: build
+    runs-on: pmox-runner
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Lint
+        run: make lint
+  review:
+    needs: [test, lint]
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/agent@v1
+        with:
+          engine: claude
+          model: claude-opus-5-5
+          effort: high
+          prompt: |
+            Review the diff for ${{ github.sha }}.
+            Test coverage is ${{ needs.test.outputs.coverage }}%.
+            Fail the review on anything that breaks the public API.
+          tools: read_pipeline_run
+          outputs: |
+            verdict: text
+            notes: text
+          fail-if: outputs.verdict == 'fail'
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+  comment:
+    needs: review
+    if: failure() # runs when review failed
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/tool@v1
+        with:
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+          tool: comment_on_pull_request
+          body: ${{ needs.review.outputs.notes }}
+  approve:
+    needs: review
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/approval@v1
+        with:
+          approvers: greywolflabs
+          timeout: 24h
+  deploy:
+    needs: approve
+    uses: ./pipelines/deploy.yaml
+    with:
+      environment: production

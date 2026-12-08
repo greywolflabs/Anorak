@@ -1,0 +1,42 @@
+# pipelines/own-nodes.yaml: A security review, release notes and a comment, from the CI repo's own nodes
+name: own-nodes
+on:
+  workflow_call:
+jobs:
+  security:
+    runs-on: anorak
+    steps:
+      - uses: ./nodes/security-review.yaml
+        with:
+          fail-on: medium
+          when-no-starter: greywolflabs
+  notes:
+    runs-on: anorak
+    steps:
+      - uses: ./nodes/release-notes.yaml
+        with:
+          changes: ${{ github.event.head_commit.message }}
+  comment:
+    needs: security
+    if: failure()
+    runs-on: anorak
+    steps:
+      - uses: ./nodes/comment-findings.yaml
+        with:
+          findings: ${{ needs.security.outputs.findings }}
+  slack:
+    needs: comment
+    runs-on: anorak
+    steps:
+      - uses: ./nodes/post-to-slack.yaml
+        with:
+          channel: C0123456789
+          message: ${{ needs.comment.outputs.url }}
+  thread:
+    needs: slack
+    runs-on: anorak
+    steps:
+      - uses: ./nodes/post-to-slack.yaml
+        with:
+          channel: C0123456789
+          message: Reply to ${{ needs.slack.outputs.ts }}

@@ -1,0 +1,88 @@
+<h4 class="ui top attached header">{{.AgentHostsTitle}}</h4>
+<div class="ui attached segment">
+	{{if not .AgentsEnabled}}<div class="ui warning message">{{ctx.Locale.Tr "agents.hosts.agents_off"}}</div>{{end}}
+	<p>{{.AgentHostsDesc}}</p>
+</div>
+{{if .AgentHosts}}
+<div class="ui attached table segment">
+	<table class="ui very basic table unstackable">
+		<thead>
+			<tr>
+				<th>{{ctx.Locale.Tr "agents.hosts.name"}}</th>
+				<th>{{ctx.Locale.Tr "agents.hosts.status"}}</th>
+				<th>{{ctx.Locale.Tr "agents.hosts.people"}}</th>
+				<th>{{ctx.Locale.Tr "agents.hosts.engines"}}</th>
+				<th>{{ctx.Locale.Tr "agents.hosts.version"}}</th>
+				<th>{{ctx.Locale.Tr "agents.hosts.last_online"}}</th>
+				<th></th>
+			</tr>
+		</thead>
+		<tbody>
+			{{range .AgentHosts}}
+			<tr>
+				<td><a href="{{.Link}}">{{.Name}}</a></td>
+				<td>{{template "shared/anorak/agent_host_status" .}}</td>
+				<td>{{.People}}</td>
+				<td>{{or .Engines "-"}}</td>
+				<td>{{or .Version "-"}}</td>
+				<td>{{if .LastOnlineUnix}}{{DateUtils.TimeSince .LastOnlineUnix}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</td>
+				<td class="tw-text-right">
+					{{if and $.AgentsEnabled (not .Retirement)}}
+					<button type="button" class="ui tiny red basic button link-action" data-url="{{$.AgentHostsLink}}/hosts/{{.ID}}/delete"
+						data-modal-confirm="{{ctx.Locale.Tr "agents.hosts.remove_confirm" .Name}}">{{ctx.Locale.Tr "remove"}}</button>
+					{{end}}
+				</td>
+			</tr>
+			{{end}}
+		</tbody>
+	</table>
+</div>
+{{else}}
+<div class="ui attached segment">
+	<p>{{ctx.Locale.Tr "agents.hosts.none"}}</p>
+</div>
+{{end}}
+
+{{if .AgentsEnabled}}
+<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.hosts.register"}}</h4>
+<div class="ui attached segment">
+	{{if .AgentHostRegisterCommand}}
+	{{$command := .AgentHostRegisterCommand}}
+	<div class="ui info message">
+		<p>{{ctx.Locale.Tr "agents.hosts.token_once"}}</p>
+		<div class="ui action input tw-w-full">
+			<input type="text" class="tw-font-mono" value="{{$command}}" readonly aria-label="{{ctx.Locale.Tr "agents.hosts.register_command"}}">
+			<button type="button" class="ui basic label button" aria-label="{{ctx.Locale.Tr "copy"}}" data-clipboard-text="{{$command}}">{{svg "octicon-copy" 14}}</button>
+		</div>
+	</div>
+	{{end}}
+	<p>{{ctx.Locale.Tr "agents.hosts.register_desc"}}</p>
+	<form method="post" action="{{.AgentHostsLink}}/tokens">
+		<button type="submit" class="ui primary button">{{ctx.Locale.Tr "agents.hosts.new_token"}}</button>
+	</form>
+</div>
+{{if .AgentHostTokens}}
+<div class="ui attached table segment">
+	<table class="ui very basic table unstackable">
+		<thead>
+			<tr>
+				<th>{{ctx.Locale.Tr "agents.hosts.token_created"}}</th>
+				<th>{{ctx.Locale.Tr "agents.hosts.token_expires"}}</th>
+				<th></th>
+			</tr>
+		</thead>
+		<tbody>
+			{{range .AgentHostTokens}}
+			<tr>
+				<td>{{DateUtils.TimeSince .CreatedUnix}}</td>
+				<td>{{DateUtils.TimeSince .ExpiresUnix}}</td>
+				<td class="tw-text-right">
+					<button type="button" class="ui tiny basic button link-action" data-url="{{$.AgentHostsLink}}/tokens/{{.ID}}/delete">{{ctx.Locale.Tr "agents.hosts.token_revoke"}}</button>
+				</td>
+			</tr>
+			{{end}}
+		</tbody>
+	</table>
+</div>
+{{end}}
+{{end}}

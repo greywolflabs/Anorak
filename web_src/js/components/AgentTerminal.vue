@@ -1,0 +1,278 @@
+<script lang="ts" setup>
+import {computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, type ShallowRef} from 'vue';
+import {Terminal, type ITheme} from '@xterm/xterm';
+import {FitAddon} from '@xterm/addon-fit';
+import {WebLinksAddon} from '@xterm/addon-web-links';
+import '@xterm/xterm/css/xterm.css';
+import SvgIcon from './SvgIcon.vue';
+import {TerminalConnection, type TerminalState} from '../features/agents/terminal-connection.ts';
+import {clearTerminal, openTerminalLink, signInHints, terminalLines} from '../features/agents/terminal-screen.ts';
+
+const props = defineProps<{
+  socketUrl: string,
+  task: string,
+  signInUrl: string,
+  texts: Record<string, string>,
+  compact?: boolean, // a panel on a page rather than the page
+  once?: boolean, // what it runs runs once: no attaching again after a first attachment, as for a sign-out
+  hints?: boolean, // a sign-in: the one-time code and sign-in page it shows are offered beside the screen
+}>();
+const emit = defineEmits<{state: [TerminalState], leave: []}>(); // leave: Shift+Esc with no Reconnect to go to
+
+const state = shallowRef<TerminalState>('connecting');
+const terminalScreen = useTemplateRef('terminalScreen') as Readonly<ShallowRef<HTMLDivElement>>;
+const reconnectButton = useTemplateRef('reconnectButton') as Readonly<ShallowRef<HTMLButtonElement>>;
+
+const waiting = new Set<TerminalState>(['connecting', 'preparing', 'reconnecting', 'interrupted', 'overflow', 'failed', 'offline', 'busy', 'timeout']);
+const dotClass = computed(() => {
+  if (state.value === 'connected') return 'tw-text-green';
+  if (waiting.has(state.value)) return 'tw-text-yellow';
+  return state.value === 'ended' || state.value === 'reset' ? 'tw-text-text-light' : 'tw-text-red';
+});
+// the screen shows once there is or may soon be a terminal on it, not as an empty box for a host that can't take you
+const attachedOnce = shallowRef(false);
+const rootUrlHere = () => `${new URL(window.config.rootUrl).origin}${window.location.pathname}${window.location.search}`;
+const showScreen = computed(() => attachedOnce.value || state.value === 'connecting' || state.value === 'preparing' || state.value === 'reconnecting');
+
+let term: Terminal;
+let fit: FitAddon;
+let conn: TerminalConnection;
+let observer: ResizeObserver;
+let fitFrame = 0;
+let focusOnAttach = true; // the first attachment, and one Reconnect asked for, take the focus; retries don't
+let unmounted = false;
+let hintsFrame = 0;
+const hintCode = shallowRef('');
+const hintLink = shallowRef('');
+const hintHost = computed(() => URL.canParse(hintLink.value) ? new URL(hintLink.value).host : '');
+
+function findHints() {
+  hintsFrame = 0;
+  ({code: hintCode.value, link: hintLink.value} = signInHints(terminalLines(term)));
+}
+
+function clearScreen() {
+  clearTerminal(term);
+  hintCode.value = hintLink.value = '';
+}
+
+function terminalUrl(rows: number, cols: number): string {
+  const url = new URL(props.socketUrl, window.location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.searchParams.set('rows', String(rows));
+  url.searchParams.set('cols', String(cols));
+  if (props.task) url.searchParams.set('task', props.task);
+  return url.href;
+}
+
+const ansi = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const;
+
+// theme is the page theme's console colours, as the Actions log uses them; xterm's own default for any it lacks
+function theme(): ITheme {
+  const style = getComputedStyle(document.documentElement);
+  const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim() || undefined;
+  const t: Record<string, string | undefined> = {
+    background: color('console-bg'),
+    foreground: color('console-fg'),
+    cursor: color('console-fg'),
+    cursorAccent: color('console-bg'),
+    selectionBackground: color('console-active-bg'),
+  };
+  for (const name of ansi) {
+    t[name] = color(`ansi-${name}`);
+    t[`bright${name[0].toUpperCase()}${name.slice(1)}`] = color(`ansi-bright-${name}`);
+  }
+  return t as ITheme;
+}
+
+function fitScreen() {
+  fitFrame = 0;
+  const dims = fit.proposeDimensions();
+  if (!dims || !(dims.rows > 0) || !(dims.cols > 0)) return;
+  fit.fit();
+  terminalScreen.value.setAttribute('data-rows', String(term.rows));
+  terminalScreen.value.setAttribute('data-cols', String(term.cols));
+  conn.resize(term.rows, term.cols);
+}
+
+function queueFit() {
+  if (!fitFrame) fitFrame = requestAnimationFrame(fitScreen);
+}
+
+function reconnect() {
+  focusOnAttach = true;
+  conn.connect();
+}
+
+function onPageHide() {
+  conn.pause();
+}
+
+function onPageShow(e: PageTransitionEvent) {
+  if (e.persisted) conn.connect();
+}
+
+function onOnline() {
+  conn.online();
+}
+
+const darkScheme = window.matchMedia('(prefers-color-scheme: dark)');
+function onSchemeChange() {
+  term.options.theme = theme();
+}
+
+onMounted(async () => {
+  term = new Terminal({
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--fonts-monospace').trim() || 'monospace',
+    fontSize: 14,
+    cursorBlink: true,
+    screenReaderMode: true,
+    theme: theme(),
+    linkHandler: {activate: openTerminalLink}, // OSC 8 links, as `claude auth login` prints its sign-in page
+    macOptionClickForcesSelection: true, // ⌥-drag selects also while a program takes the mouse
+  });
+  fit = new FitAddon();
+  term.loadAddon(fit);
+  term.loadAddon(new WebLinksAddon(openTerminalLink));
+  term.open(terminalScreen.value);
+  term.textarea!.setAttribute('aria-label', props.texts.input);
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type !== 'keydown' || (e.key !== 'Tab' && e.key !== 'Escape')) return true;
+    if (e.key === 'Tab') {
+      e.preventDefault(); // Shift+Tab is the shell's, not the page's
+      return true;
+    }
+    if (!e.shiftKey) return true;
+    if (props.once && attachedOnce.value) { // Reconnect is hidden, so the page takes the focus
+      term.blur();
+      emit('leave');
+    } else {
+      reconnectButton.value.focus();
+    }
+    return false;
+  });
+  conn = new TerminalConnection({
+    url: terminalUrl,
+    once: props.once,
+    onState: (s) => {
+      state.value = s;
+      emit('state', s);
+    },
+    onAttach: () => {
+      attachedOnce.value = true;
+      clearScreen();
+      if (focusOnAttach) term.focus();
+      focusOnAttach = false;
+    },
+    onClear: clearScreen,
+    onData: (data, written) => term.write(data, written),
+  });
+  if (props.hints) {
+    term.onWriteParsed(() => {
+      if (!hintsFrame) hintsFrame = requestAnimationFrame(findHints);
+    });
+  }
+  const encoder = new TextEncoder();
+  term.onData((data) => conn.send(encoder.encode(data)));
+  term.onBinary((data) => conn.send(Uint8Array.from(data, (c) => c.charCodeAt(0) & 0xff)));
+  await document.fonts.ready;
+  if (unmounted) return;
+  fitScreen();
+  observer = new ResizeObserver(queueFit);
+  observer.observe(terminalScreen.value);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onPageShow);
+  window.addEventListener('online', onOnline);
+  darkScheme.addEventListener('change', onSchemeChange);
+  conn.connect();
+});
+
+onBeforeUnmount(() => {
+  unmounted = true;
+  window.removeEventListener('pagehide', onPageHide);
+  window.removeEventListener('pageshow', onPageShow);
+  window.removeEventListener('online', onOnline);
+  darkScheme.removeEventListener('change', onSchemeChange);
+  observer?.disconnect();
+  if (fitFrame) cancelAnimationFrame(fitFrame);
+  if (hintsFrame) cancelAnimationFrame(hintsFrame);
+  conn.dispose();
+  term.dispose();
+});
+</script>
+
+<template>
+  <div class="agent-terminal">
+    <div class="agent-terminal-bar flex-text-block">
+      <SvgIcon name="octicon-dot-fill" :class="dotClass"/>
+      <span class="tw-flex-1" role="status" aria-live="polite" aria-atomic="true">
+        {{ texts[state] }}
+        <a v-if="state === 'signed_out'" :href="signInUrl">{{ texts.sign_in }}</a>
+        <a v-if="state === 'wrong_address'" :href="rootUrlHere()">{{ texts.open_root_url }}</a>
+      </span>
+      <span v-if="state === 'connected'" class="agent-terminal-hint tw-text-text-light tw-text-12">{{ texts.leave_hint }}</span>
+      <button v-show="!(once && attachedOnce)" ref="reconnectButton" class="ui small basic button" type="button" @click="reconnect">
+        <SvgIcon name="octicon-sync"/> {{ texts.reconnect }}
+      </button>
+    </div>
+    <div v-if="state === 'connected' && (hintCode || hintLink)" class="agent-terminal-hints flex-text-block tw-flex-wrap" aria-live="polite">
+      <template v-if="hintCode">
+        <span class="tw-text-text-light">{{ texts.code }}</span>
+        <code class="tw-text-16 tw-font-semibold">{{ hintCode }}</code>
+        <button class="ui mini basic button" type="button" :data-clipboard-text="hintCode" :aria-label="texts.copy_code_label"><SvgIcon name="octicon-copy"/> {{ texts.copy_code }}</button>
+      </template>
+      <a v-if="hintLink" class="flex-text-inline" :href="hintLink" target="_blank" rel="noopener noreferrer"><SvgIcon name="octicon-link-external"/> {{ texts.open_link }} <span class="tw-text-text-light">{{ hintHost }}</span></a>
+    </div>
+    <div v-show="showScreen" ref="terminalScreen" class="agent-terminal-screen" :class="{compact}"/>
+  </div>
+</template>
+
+<style scoped>
+.agent-terminal-bar {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-secondary);
+}
+
+.agent-terminal-hints {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-secondary);
+}
+
+.agent-terminal-screen {
+  position: relative;
+  height: calc(100vh - 350px);
+  min-height: 240px;
+  background: var(--color-console-bg);
+}
+
+.agent-terminal-screen.compact {
+  height: 320px;
+}
+
+/* above xterm's positioned elements, which would cover an outline */
+.agent-terminal-screen:focus-within::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  border: 2px solid var(--color-primary);
+  pointer-events: none;
+}
+
+@media (max-width: 767.98px) {
+  .agent-terminal-hint {
+    display: none;
+  }
+}
+</style>
+
+<style> /* eslint-disable-line vue-scoped-css/enforce-style-type */
+/* xterm's elements aren't Vue's; the fit addon leaves room for padding on .xterm, not on its parent */
+.agent-terminal-screen .xterm {
+  padding: 6px;
+}
+
+.agent-terminal-screen .xterm .xterm-viewport {
+  background-color: var(--color-console-bg); /* xterm.css paints it black, which the padding shows */
+}
+</style>

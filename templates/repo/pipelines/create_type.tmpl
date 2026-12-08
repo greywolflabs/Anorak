@@ -1,0 +1,14 @@
+<div class="inline field" role="radiogroup" aria-labelledby="repo-type-label">
+	<label id="repo-type-label">{{ctx.Locale.Tr "repo.pipelines_repo_type"}}</label>
+	<div class="tw-inline-flex tw-flex-col tw-gap-2">
+		<div class="ui radio checkbox">
+			<input id="repo-type-code" type="radio" name="repo_type" value="code" {{if ne .repo_type "pipeline"}}checked{{end}}>
+			<label for="repo-type-code">{{ctx.Locale.Tr "repo.pipelines_repo_type_code"}}</label>
+		</div>
+		<div class="ui radio checkbox">
+			<input id="repo-type-pipeline" type="radio" name="repo_type" value="pipeline" {{if eq .repo_type "pipeline"}}checked{{end}}>
+			<label for="repo-type-pipeline">{{ctx.Locale.Tr "repo.pipelines_repo_type_pipeline"}}</label>
+		</div>
+	</div>
+	<span class="help">{{ctx.Locale.Tr "repo.pipelines_repo_type_helper"}}</span>
+</div>

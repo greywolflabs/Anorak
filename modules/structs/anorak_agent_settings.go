@@ -1,0 +1,113 @@
+// Copyright 2026 The Anorak Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package structs
+
+import "time"
+
+// AgentRepoWorkspace is where a repository's new tasks write code
+type AgentRepoWorkspace struct {
+	// WorkspaceMode is worktree (each task its own copy) or project (the repository's one folder)
+	WorkspaceMode string `json:"workspace_mode"`
+}
+
+// AgentRepoUpstream is a repository's upstream on GitHub and how Anorak signs in to it
+type AgentRepoUpstream struct {
+	Upstream string `json:"upstream"` // owner/name on github.com
+	// Kind is fine_grained, classic or app; empty without a sign-in
+	Kind       string     `json:"kind"`
+	TokenHint  string     `json:"token_hint,omitempty"`  // a token's last four characters
+	TokenLogin string     `json:"token_login,omitempty"` // a token's login, or the app's slug
+	AppID      int64      `json:"app_id,omitempty"`
+	Fork       string     `json:"fork,omitempty"` // owner/name, when work goes to that fork
+	CheckedAt  *time.Time `json:"checked_at,omitempty"`
+	FetchedAt  *time.Time `json:"fetched_at,omitempty"`
+	FetchError string     `json:"fetch_error,omitempty"`
+}
+
+// AgentRepoUpstreamOption is how Anorak signs in to a repository's upstream: a token, or a GitHub App's ID and key
+type AgentRepoUpstreamOption struct {
+	// Token is a fine-grained or classic personal access token
+	Token  string `json:"token,omitempty"`
+	AppID  int64  `json:"app_id,omitempty"`
+	AppKey string `json:"app_key,omitempty"` // the app's PEM private key
+	// Fork is owner/name of a fork to push to instead of the upstream
+	Fork string `json:"fork,omitempty"`
+}
+
+// AgentMemory is the instance owner's memory notes, at the store's head
+type AgentMemory struct {
+	// Head is the store's head, which an edit or restore sends back as base
+	Head  string             `json:"head"`
+	Notes []*AgentMemoryNote `json:"notes"`
+}
+
+// AgentMemoryNote is one note with its latest changes
+type AgentMemoryNote struct {
+	Note    string               `json:"note"`  // user (USER.md), memory (MEMORY.md) or repo (a repository's)
+	Text    string               `json:"text"`  // its entries, each after a line of §
+	Gauge   string               `json:"gauge"` // how full it is
+	Changes []*AgentMemoryChange `json:"changes"`
+	More    bool                 `json:"more"` // older changes exist: ?older=<note> lists more
+}
+
+// AgentMemoryChange is one change of a note
+type AgentMemoryChange struct {
+	Commit string    `json:"commit"`
+	When   time.Time `json:"when"`
+	// Action is add, replace, remove, edit, undo or restore; By is task, review or owner
+	Action  string   `json:"action,omitempty"`
+	By      string   `json:"by,omitempty"`
+	Message string   `json:"message"`
+	Task    string   `json:"task,omitempty"`     // the task that made it, owner/repo#12
+	TaskURL string   `json:"task_url,omitempty"` // while you can read its code
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+	Latest  bool     `json:"latest"`
+}
+
+// AgentMemoryNoteOption replaces a whole note
+type AgentMemoryNoteOption struct {
+	Text string `json:"text"`
+	// Base is the head the text was read at: a note changed since answers 409 stale
+	Base string `json:"base"`
+}
+
+// AgentMemoryChangeOption undoes a change, or restores a note as a change left it
+type AgentMemoryChangeOption struct {
+	Commit string `json:"commit"`
+	// Base is the head the note was read at, for a restore
+	Base string `json:"base,omitempty"`
+}
+
+// AgentMemoryReviewModel is the model a background memory review runs on, for one engine
+type AgentMemoryReviewModel struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort,omitempty"`
+}
+
+// AgentMemoryReview is whether your turns get a background memory review, and on which model per engine
+type AgentMemoryReview struct {
+	On     bool                               `json:"on"`
+	Models map[string]*AgentMemoryReviewModel `json:"models"` // by engine: claude, codex
+}
+
+// AgentRepoDefault is your coding agent and reviewers for one repository
+type AgentRepoDefault struct {
+	RepoID      int64  `json:"repo_id"`
+	Repository  string `json:"repository"`   // owner/name
+	CodingAgent int64  `json:"coding_agent"` // 0 for your default
+	// Reviewers are the repository's own, null for your Reviewers
+	Reviewers []int64 `json:"reviewers"`
+	// CodingGone and ReviewersGone name what was deleted from the row, until it's set again
+	CodingGone    string `json:"coding_gone,omitempty"`
+	ReviewersGone string `json:"reviewers_gone,omitempty"`
+}
+
+// AgentRepoDefaultOption changes your defaults for one repository; what it leaves out stays
+type AgentRepoDefaultOption struct {
+	CodingAgent *int64 `json:"coding_agent"` // 0 for your default
+	// ReviewersMode is yours (your Reviewers) or only (the reviewers given)
+	ReviewersMode string  `json:"reviewers_mode"`
+	Reviewers     []int64 `json:"reviewers"`
+}

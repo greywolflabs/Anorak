@@ -1,0 +1,17 @@
+/* Anorak's purple as the accent, in Starlight's dark (default) and light themes */
+:root {
+  --sl-color-accent-low: #2a1650;
+  --sl-color-accent: #925beb;
+  --sl-color-accent-high: #dccbfb;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent-low: #ebdffd;
+  --sl-color-accent: #6d35c6;
+  --sl-color-accent-high: #3a1873;
+}
+
+.hero h1 img {
+  max-width: 100%;
+  height: auto;
+}

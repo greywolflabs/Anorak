@@ -1,0 +1,5 @@
+<div class="fl-cr">
+	<span class="fl-dim">{{.Title}}</span>
+	<span class="fl-bar"><i class="fl-f" style="width:{{.Bar.Fleet}}"></i><i class="fl-o" style="width:{{.Bar.Outside}}"></i>{{if .Bar.Over}}<span class="fl-over" style="left:{{.Bar.OverAt}}"></span><span class="fl-mk" style="left:{{.Bar.OverAt}}"></span>{{end}}</span>
+	<span class="fl-dim">{{ctx.Locale.Tr .Key (HTMLFormat "<b>%s</b>" .Bar.Peak) .Bar.Of}}{{if .Bar.Over}} <span class="fl-red">· {{ctx.Locale.Tr "actions.fleet.over"}}</span>{{end}}</span>
+</div>

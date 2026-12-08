@@ -1,0 +1,64 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipeline-builder-page">
+	{{template "repo/header" .}}
+	<div class="ui fluid container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		<div class="pipeline-builder pb-ws pb-node-ws">
+			{{template "repo/pipelines/side_start" "pipelines-node-side"}}
+			{{template "repo/pipelines/file_list" .}}
+			{{template "repo/pipelines/list_handle"}}
+			<div class="pb-main">
+				<div class="pb-head">
+					<div class="pb-head-text">
+						{{template "repo/pipelines/show_list"}}
+						<div class="pb-crumbs">
+							<a class="pb-back" href="{{.NodeFileBack}}">← {{.NodeFileBackText}}</a>
+							<span class="pb-faint">/</span><h2 class="pb-title tw-font-mono">{{.NodeFilePath}}</h2>
+							<span class="pb-kind{{if .NodeFileKind}} pb-kind-{{.NodeFileKind}}{{else}} tw-hidden{{end}}" data-pb-node-file-kind>{{if .NodeFileKind}}{{ctx.Locale.Tr (printf "repo.pipelines_node_file_kind_%s" .NodeFileKind)}}{{end}}</span>
+						</div>
+					</div>
+					<div class="pb-acts">
+						<div class="pb-bar">
+							{{template "repo/pipelines/draft_switch" .}}
+							<div class="pb-seg" role="tablist" aria-label="{{.NodeFilePath}}">
+								<button type="button" {{if .NodeFileVisual}}class="on" {{end}}role="tab" id="pb-tab-form" aria-selected="{{.NodeFileVisual}}"{{if not .NodeFileVisual}} tabindex="-1"{{end}} data-pb-view="form">{{ctx.Locale.Tr "repo.pipelines_node_visual"}}</button>
+								<button type="button" {{if not .NodeFileVisual}}class="on" {{end}}role="tab" id="pb-tab-yaml" aria-selected="{{not .NodeFileVisual}}"{{if .NodeFileVisual}} tabindex="-1"{{end}} data-pb-view="yaml">{{ctx.Locale.Tr "repo.pipelines_node_edit_yaml"}}</button>
+							</div>
+							<span data-tooltip-content="{{ctx.Locale.Tr "repo.pipelines_node_file_test_off"}}"><button type="button" class="pb-btn" disabled>▶ {{ctx.Locale.Tr "repo.pipelines_editor_test_node"}}</button></span>
+						</div>
+						{{template "repo/pipelines/show_side" (ctx.Locale.Tr "repo.pipelines_side_show_used_by")}}
+					</div>
+				</div>
+				{{if .NodeFileTooLarge}}
+					<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" .NodeFilePath}}</div>
+				{{else}}
+					<div id="pb-node-file-editor" role="tabpanel" aria-labelledby="{{if .NodeFileVisual}}pb-tab-form{{else}}pb-tab-yaml{{end}}" data-editor="{{.NodeFileEditor}}"></div>
+				{{end}}
+				<div id="pb-save-slot"></div>
+				{{if .FilesEditor}}<div id="pb-files-app" data-files="{{.FilesEditor}}"></div>{{end}}
+			</div>
+			{{template "repo/pipelines/side_handle"}}
+			<aside class="pb-right pb-nside" id="pb-side" aria-labelledby="pb-side-h">
+				<div class="pb-rtop">
+					<h2 class="pb-rhead" id="pb-side-h" data-pb-used-by-head>{{ctx.Locale.Tr "repo.pipelines_node_file_used_by"}} <span class="pb-faint">{{ctx.Locale.TrN (len .NodeFileUses) "repo.pipelines_node_file_nodes_1" "repo.pipelines_node_file_nodes_n" (len .NodeFileUses)}}</span></h2>
+					{{template "repo/pipelines/hide_side"}}
+				</div>
+				<div class="pb-rbody" data-pb-used-by>
+					{{range .NodeFileUses}}
+						<a class="pb-ub" href="{{.Link}}">
+							<span class="pb-dot pb-dot-{{.Kind}}"></span><span class="tw-font-mono pb-ub-file" title="{{.File}}">{{.Base}}</span><span class="pb-faint">›</span><b class="tw-font-mono">{{.Node}}</b>
+							<span class="tw-flex-1"></span>
+							<span class="pb-faint pb-ub-sets">{{if .Sets}}{{ctx.Locale.Tr "repo.pipelines_node_file_sets" (StringUtils.Join .Sets ", ")}}{{else}}{{ctx.Locale.Tr "repo.pipelines_node_file_defaults_only"}}{{end}}</span>
+						</a>
+					{{else}}
+						<div class="pb-faint">{{ctx.Locale.Tr "repo.pipelines_node_file_unused" .PipelineSite.Repo.FullName}}</div>
+					{{end}}
+					{{with .NodeFileUsesUnknown}}<div class="pb-warn">{{.}}</div>{{end}}
+					<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_node_file_reach"}}</div>
+				</div>
+			</aside>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

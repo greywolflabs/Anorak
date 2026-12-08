@@ -1,0 +1,40 @@
+# Adapted from pipeline-create's example (widgetsvc test.yml and lint.yml):
+# https://github.com/dawg-io/claude-skills/tree/staging/pipeline-create/example/expected-pipeline
+name: test-python
+description: Lint and run pytest with coverage on a Python repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      python_version:
+        description: Python version to test on
+        type: choice
+        options: ["3.11", "3.12"]
+        default: "3.12"
+      coverage_threshold:
+        description: Minimum coverage percent, 0 disables the check
+        type: number
+        default: 0
+      lint:
+        description: Run ruff before the tests
+        type: boolean
+        default: true
+      requirements_file:
+        description: Pip requirements file with the dev tooling
+        required: true
+        default: requirements-dev.txt
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+          cache: pip
+          cache-dependency-path: ${{ inputs.requirements_file }}
+      - run: pip install -r ${{ inputs.requirements_file }} -e .
+      - if: ${{ inputs.lint }}
+        run: ruff check . && ruff format --check .
+      - run: pytest --cov --cov-report=xml --cov-report=term --cov-fail-under=${{ inputs.coverage_threshold }}

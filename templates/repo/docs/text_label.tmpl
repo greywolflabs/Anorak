@@ -1,0 +1,1 @@
+{{if .}}{{if eq .State "none"}}<span class="docs-notext">{{ctx.Locale.Tr "repo.docs.text_none_label"}}</span>{{else if eq .State "failed"}}<span class="docs-notext docs-fail">{{ctx.Locale.Tr "repo.docs.text_failed_label"}}</span>{{end}}{{end}}

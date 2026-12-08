@@ -1,0 +1,63 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipeline-builder-page">
+	{{template "repo/header" .}}
+	<div class="ui fluid container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		<div class="pipeline-builder pb-ws pb-node-ws">
+			{{template "repo/pipelines/side_start" "pipelines-node-side"}}
+			{{template "repo/pipelines/file_list" .}}
+			{{template "repo/pipelines/list_handle"}}
+			<div class="pb-main">
+				<div class="pb-head">
+					<div class="pb-head-text">
+						{{template "repo/pipelines/show_list"}}
+						<div class="pb-crumbs">
+							<a class="pb-back" href="{{.MCPServerBack}}">← {{.MCPServerBackText}}</a>
+							<span class="pb-faint">/</span><h2 class="pb-title tw-font-mono">{{.MCPServerPath}}</h2>
+							<span class="pb-kind pb-kind-mcp">{{ctx.Locale.Tr "repo.pipelines_mcp_kind"}}</span>
+						</div>
+					</div>
+					<div class="pb-acts">
+						<div class="pb-bar">
+							{{template "repo/pipelines/draft_switch" .}}
+							<div class="pb-seg" role="tablist" aria-label="{{.MCPServerPath}}">
+								<button type="button" {{if .MCPServerVisual}}class="on" {{end}}role="tab" id="pb-tab-form" aria-selected="{{.MCPServerVisual}}"{{if not .MCPServerVisual}} tabindex="-1"{{end}} data-pb-view="form">{{ctx.Locale.Tr "repo.pipelines_mcp_form"}}</button>
+								<button type="button" {{if not .MCPServerVisual}}class="on" {{end}}role="tab" id="pb-tab-yaml" aria-selected="{{not .MCPServerVisual}}"{{if .MCPServerVisual}} tabindex="-1"{{end}} data-pb-view="yaml">{{ctx.Locale.Tr "repo.pipelines_builder_yaml"}}</button>
+							</div>
+						</div>
+						{{template "repo/pipelines/show_side" (ctx.Locale.Tr "repo.pipelines_side_show_used_by")}}
+					</div>
+				</div>
+				{{if .MCPServerTooLarge}}
+					<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" .MCPServerPath}}</div>
+				{{else}}
+					<div id="pb-mcp-server-editor" role="tabpanel" aria-labelledby="{{if .MCPServerVisual}}pb-tab-form{{else}}pb-tab-yaml{{end}}" data-editor="{{.MCPServerEditor}}"></div>
+				{{end}}
+				<div id="pb-save-slot"></div>
+				{{if .FilesEditor}}<div id="pb-files-app" data-files="{{.FilesEditor}}"></div>{{end}}
+			</div>
+			{{template "repo/pipelines/side_handle"}}
+			<aside class="pb-right pb-nside" id="pb-side" aria-labelledby="pb-side-h">
+				<div class="pb-rtop">
+					<h2 class="pb-rhead" id="pb-side-h" data-pb-used-by-head>{{ctx.Locale.Tr "repo.pipelines_mcp_used_by"}} <span class="pb-faint">{{ctx.Locale.TrN (len .MCPServerUses) "repo.pipelines_mcp_nodes_1" "repo.pipelines_mcp_nodes_n" (len .MCPServerUses)}}</span></h2>
+					{{template "repo/pipelines/hide_side"}}
+				</div>
+				<div class="pb-rbody" data-pb-used-by>
+					{{range .MCPServerUses}}
+						<a class="pb-ub" href="{{.Link}}">
+							<span class="pb-dot pb-dot-{{.Kind}}"></span><span class="tw-font-mono pb-ub-file" title="{{.File}}">{{if .Node}}{{.Base}}{{else}}{{.File}}{{end}}</span>{{if .Node}}<span class="pb-faint">›</span><b class="tw-font-mono">{{.Node}}</b>{{end}}
+							<span class="tw-flex-1"></span>
+							<span class="pb-faint pb-ub-sets tw-font-mono">{{StringUtils.Join .Tools ", "}}</span>
+						</a>
+					{{else}}
+						<div class="pb-faint">{{ctx.Locale.Tr "repo.pipelines_mcp_unused" $.MCPServerName}}</div>
+					{{end}}
+					{{with .MCPServerUsesUnknown}}<div class="pb-warn">{{.}}</div>{{end}}
+					<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_mcp_reach"}}</div>
+				</div>
+			</aside>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -1,0 +1,58 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipelines">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		{{$f := .RunsFilterLink}}
+		<div class="pipelines-runs">
+			<div class="pipelines-filters">
+				<div class="ui dropdown jump pipelines-pick" data-test-id="filter-file">
+					<span class="text">{{if .RunsOpts.File}}{{.RunsOpts.File}}{{else if .RunsTriggerLabel}}{{.RunsTriggerLabel}}{{else if .RunsTriggers}}{{ctx.Locale.Tr "repo.pipelines_runs_all_files_triggers"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_runs_all_files"}}{{end}}</span>{{svg "octicon-triangle-down" 12}}
+					<div class="menu">
+						<a class="item{{if not (or .RunsOpts.File .RunsOpts.TriggerID)}} selected{{end}}" href="{{call $f "file" ""}}">{{if .RunsTriggers}}{{ctx.Locale.Tr "repo.pipelines_runs_all_files_triggers"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_runs_all_files"}}{{end}}</a>
+						{{range .RunsFiles}}<a class="item tw-font-mono{{if eq .Value $.RunsOpts.File}} selected{{end}}" href="{{call $f "file" .Value}}">{{.Label}}</a>{{end}}
+						{{range .RunsTriggers}}<a class="item{{if eq .ID $.RunsOpts.TriggerID}} selected{{end}}" href="{{call $f "trigger" (print .ID)}}">{{ctx.Locale.Tr "repo.pipelines_runs_trigger_item" .Name}}</a>{{end}}
+					</div>
+				</div>
+				{{if .IsAnorakPipelineRepo}}
+					<div class="ui dropdown jump pipelines-pick" data-test-id="filter-from">
+						<span class="text">{{ctx.Locale.Tr "repo.pipelines_runs_from" (or .RunsFromLabel (ctx.Locale.Tr "repo.pipelines_runs_from_any"))}}</span>{{svg "octicon-triangle-down" 12}}
+						<div class="menu">
+							<a class="item{{if not .RunsOpts.FromRepoID}} selected{{end}}" href="{{call $f "from" ""}}">{{ctx.Locale.Tr "repo.pipelines_runs_from_any"}}</a>
+							{{range .RunsFromRepos}}<a class="item{{if eq .ID $.RunsOpts.FromRepoID}} selected{{end}}" href="{{call $f "from" (print .ID)}}">{{.FullName}}</a>{{end}}
+						</div>
+					</div>
+				{{end}}
+				<div class="ui dropdown jump pipelines-pick" data-test-id="filter-status">
+					<span class="text">{{if .RunsOpts.Status}}{{ctx.Locale.Tr (printf "actions.status.%s" .RunsOpts.Status)}}{{else}}{{ctx.Locale.Tr "repo.pipelines_runs_any_status"}}{{end}}</span>{{svg "octicon-triangle-down" 12}}
+					<div class="menu">
+						<a class="item{{if not .RunsOpts.Status}} selected{{end}}" href="{{call $f "status" ""}}">{{ctx.Locale.Tr "repo.pipelines_runs_any_status"}}</a>
+						{{range .RunsStatuses}}<a class="item{{if eq . $.RunsOpts.Status}} selected{{end}}" href="{{call $f "status" .}}">{{ctx.Locale.Tr (printf "actions.status.%s" .)}}</a>{{end}}
+					</div>
+				</div>
+				<div class="ui{{if not (or .RunsRefs .RunsOpts.Ref)}} disabled{{end}} dropdown jump pipelines-pick" data-test-id="filter-branch">
+					<span class="text">{{or .RunsOpts.Ref (ctx.Locale.Tr "repo.pipelines_runs_any_ref")}}</span>{{svg "octicon-triangle-down" 12}}
+					<div class="menu">
+						<a class="item{{if not .RunsOpts.Ref}} selected{{end}}" href="{{call $f "ref" ""}}">{{ctx.Locale.Tr "repo.pipelines_runs_any_ref"}}</a>
+						{{range .RunsRefs}}<a class="item{{if eq . $.RunsOpts.Ref}} selected{{end}}" href="{{call $f "ref" .}}">{{.}}</a>{{end}}
+					</div>
+				</div>
+				{{with .RunsActor}}<span class="pipelines-chip" data-test-id="filter-actor">{{ctx.Locale.Tr "repo.pipelines_runs_started_by" .GetDisplayName}}<a class="pipelines-chip-x" href="{{call $f "actor" ""}}" aria-label="{{ctx.Locale.Tr "remove"}}">×</a></span>{{end}}
+				<span class="tw-flex-1"></span>
+				<form method="get" action="{{.RepoLink}}/pipelines/runs" class="pipelines-search-form">
+					{{with .RunsOpts.File}}<input type="hidden" name="file" value="{{.}}">{{end}}
+					{{with .RunsOpts.TriggerID}}<input type="hidden" name="trigger" value="{{.}}">{{end}}
+					{{with .RunsOpts.FromRepoID}}<input type="hidden" name="from" value="{{.}}">{{end}}
+					{{with .RunsOpts.Status}}<input type="hidden" name="status" value="{{.}}">{{end}}
+					{{with .RunsOpts.Ref}}<input type="hidden" name="ref" value="{{.}}">{{end}}
+					{{with .RunsOpts.ActorID}}<input type="hidden" name="actor" value="{{.}}">{{end}}
+					<input class="pipelines-search" type="search" name="q" value="{{.RunsOpts.Query}}" placeholder="{{ctx.Locale.Tr "repo.pipelines_runs_search"}}" aria-label="{{ctx.Locale.Tr "repo.pipelines_runs_search"}}">
+				</form>
+			</div>
+			{{template "repo/pipelines/runs_list" .}}
+		</div>
+		{{template "base/paginate" dict "Page" .Page}}
+	</div>
+</div>
+{{template "base/footer" .}}

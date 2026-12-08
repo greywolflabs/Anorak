@@ -1,0 +1,42 @@
+{{$t := .Task}}{{$link := print .Repo.Link "/agents/" $t.Index}}
+{{$running := or (eq $t.Status "queued") (eq $t.Status "running")}}
+{{- $dot := .Key}}
+{{- if eq .Group 1}}{{$dot = "review"}}{{if eq .Pull.Checks "success"}}{{$dot = "ok"}}{{else if or (eq .Pull.Checks "failure") (eq .Pull.Checks "error")}}{{$dot = "bad"}}{{end}}
+{{- else if and (eq .Group 2) (not $running)}}{{$dot = "waiting"}}{{end}}
+{{- $msg := ""}}
+{{- if eq $t.Status "needs_you"}}{{if .Driving}}{{$msg = ctx.Locale.Tr "agents.home.approval_waiting"}}{{else}}{{$msg = ctx.Locale.Tr "agents.home.approval_waiting_for" .Driver.GetDisplayName}}{{end}}
+{{- else if eq $t.Status "failed"}}{{$msg = ctx.Locale.Tr "agents.chat.turn_failed" (or $t.FailReason "failed")}}
+{{- else if eq $t.Status "plan_ready"}}{{$msg = ctx.Locale.Tr "agents.home.plan_ready_line"}}
+{{- else if and (eq $t.Status "idle") $t.ReviewStalled}}{{$msg = ctx.Locale.Tr "agents.chat.review_stalled_line"}}
+{{- else if $t.Headline}}{{$msg = $t.Headline}}
+{{- else if $t.LastAgentText}}{{$msg = $t.LastAgentText}}{{end}}
+<article class="agents-inbox-row" id="agents-inbox-row-{{$t.RepoID}}-{{$t.Index}}" data-url="{{$link}}" data-head="{{$t.HeadSeq}}">
+	<span class="agents-inbox-dot agents-inbox-dot-{{$dot}}"><span class="tw-sr-only">{{ctx.Locale.Tr (print "agents.home.group." .Key)}}</span></span>
+	<span class="agents-inbox-t">
+		<a class="agents-inbox-title" href="{{$link}}"{{if .Driving}} data-rename-url="{{$link}}/title" aria-keyshortcuts="F2"{{end}}{{if .Manages}} data-close-url="{{$link}}/close" data-archive-url="{{$link}}/archive"{{end}}{{if .Deletable}} data-delete-url="{{$link}}/delete" data-branch="{{$t.Branch}}"{{end}}{{if .Pinned}} data-unpin-url="{{$link}}/unpin"{{else}} data-pin-url="{{$link}}/pin"{{end}} aria-haspopup="menu">{{$t.Title}}</a>
+		{{- if .Pinned}}<span class="agents-inbox-pin" role="img" aria-label="{{ctx.Locale.Tr "agents.task.pinned"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.task.pinned"}}">{{svg "octicon-pin" 12}}</span>{{end}}
+		{{- if .OtherEngine}}<span class="agents-inbox-eng">{{template "repo/agents/engine_name" $t.Engine}}</span>{{end}}
+	</span>
+	{{- $tip := $msg}}{{if .Paused}}{{$tip = .Paused}}{{else if $running}}{{$tip = $t.Activity}}{{else if eq .Group 3}}{{$tip = ""}}{{end}}
+	<span class="agents-inbox-msg{{if .Paused}} agents-inbox-paused{{end}}"{{if $tip}} title="{{$tip}}"{{end}}>
+		{{- if .Paused}}{{.Paused}}
+		{{- else if $running}}{{if $t.Activity}}{{$t.Activity}} <span class="agents-inbox-faint">· {{template "user/agents_home_age" $t.ActivityUnix}}</span>{{else}}{{ctx.Locale.Tr "agents.home.working"}}{{end}}
+		{{- else if and (eq .Group 1) .Pull}}<a class="agents-inbox-pr" href="{{.Pull.Link}}">{{ctx.Locale.Tr "agents.home.pull" .Pull.Index}}</a>
+			{{- if .Pull.Checks}} <span class="agents-inbox-faint">·</span> <span class="agents-inbox-checks-{{.Pull.Checks}}">● {{ctx.Locale.Tr (print "agents.home.checks_" .Pull.Checks)}}{{if .Pull.Failing}}: {{.Pull.Failing}}{{end}}</span>{{end}}
+			{{- if .Pull.HasDiff}} <span class="agents-inbox-faint">·</span> <span{{if .Pull.Additions}} class="agents-inbox-add"{{end}}>+{{.Pull.Additions}}</span> <span{{if .Pull.Deletions}} class="agents-inbox-del"{{end}}>−{{.Pull.Deletions}}</span>{{end}}
+		{{- else if ne .Group 3}}{{$msg}}{{end}}{{/* Quiet rows show no line */}}
+		{{- if and (not .Driving) (ne $t.Status "needs_you")}} <span class="agents-inbox-faint">· {{ctx.Locale.Tr "agents.tasks.driving" .Driver.GetDisplayName}}</span>{{end -}}
+	</span>
+	<span class="agents-inbox-repo" title="{{.Repo.FullName}}">{{.RepoName}}</span>
+	<span class="agents-inbox-end">
+		{{if .Manages}}
+		<span class="agents-inbox-acts">
+			{{if and (eq .Group 1) (or (eq .Pull.Checks "failure") (eq .Pull.Checks "error"))}}<button type="button" class="agents-inbox-ib agents-inbox-fix" data-text="{{ctx.Locale.Tr "agents.home.fix_message" .Pull.Index}}" aria-label="{{ctx.Locale.Tr "agents.home.ask_fix"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.ask_fix"}}">{{svg "octicon-tools" 14}}</button>{{end}}
+			{{if $running}}<button type="button" class="agents-inbox-ib agents-inbox-stop" aria-label="{{ctx.Locale.Tr "agents.chat.stop"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.chat.stop"}}">{{svg "octicon-square-fill" 12}}</button>{{end}}
+			<button type="button" class="agents-inbox-ib agent-task-archive" data-url="{{$link}}/archive" aria-label="{{ctx.Locale.Tr "agents.chat.archive"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.chat.archive"}}">{{svg "octicon-archive" 14}}</button>
+			<button type="button" class="agents-inbox-ib agent-task-complete" data-url="{{$link}}/close" aria-label="{{ctx.Locale.Tr "agents.home.done"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.done"}} (e)">{{svg "octicon-check" 14}}</button>
+		</span>
+		{{end}}
+		<span class="agents-inbox-age">{{if and $running $t.TurnStartedUnix}}{{template "user/agents_home_age" $t.TurnStartedUnix}}{{else if $t.StatusSince}}{{template "user/agents_home_age" $t.StatusSince}}{{else}}{{template "user/agents_home_age" $t.UpdatedUnix}}{{end}}</span>
+	</span>
+</article>

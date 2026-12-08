@@ -1,0 +1,3 @@
+{{/* who deleted a DocsBinGroup: an agent task with its driver, or a person */}}
+{{- if .Task}}<a class="docs-bin-agent" href="{{.TaskLink}}">{{svg "octicon-sparkle-fill" 14}}{{ctx.Locale.Tr "repo.docs.bin_task" .Task.Index}}</a> · {{ctx.Locale.Tr "repo.docs.bin_driven"}} {{end -}}
+{{- if .By}}{{ctx.AvatarUtils.Avatar .By 18}}{{.By.GetDisplayName}}{{else}}{{ctx.Locale.Tr "repo.docs.bin_ghost"}}{{end -}}

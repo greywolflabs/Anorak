@@ -1,0 +1,7 @@
+{{if and .IsLive (eq .State "ok")}}<span class="docs-pill docs-pill-ok">{{ctx.Locale.Tr "repo.docs.sources.state_answered" (DateUtils.TimeSince .LastFetchedUnix)}}</span>
+{{else if and .IsLive (eq .State "failed")}}<span class="docs-pill docs-pill-bad">{{ctx.Locale.Tr "repo.docs.sources.state_no_answer" .Error}}</span>
+{{else if eq .State "ok"}}<span class="docs-pill docs-pill-ok">{{ctx.Locale.Tr "repo.docs.sources.state_ok" (DateUtils.TimeSince .LastFetchedUnix)}}</span>
+{{else if eq .State "fetching"}}<span class="docs-pill docs-pill-warn">{{ctx.Locale.Tr "repo.docs.sources.state_fetching" (ctx.Locale.PrettyNumber .SoFar)}}</span>
+{{else if eq .State "partial"}}<span class="docs-pill docs-pill-warn">{{ctx.Locale.Tr "repo.docs.sources.state_partial" .Error}}</span>
+{{else if eq .State "failed"}}<span class="docs-pill docs-pill-bad">{{ctx.Locale.Tr "repo.docs.sources.state_failed" .Error}}</span>
+{{else}}<span class="docs-pill">{{ctx.Locale.Tr "repo.docs.sources.state_new"}}</span>{{end}}

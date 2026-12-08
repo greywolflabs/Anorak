@@ -1,0 +1,184 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak repository tabs mockup</title>
+<style>
+  /* values of the dark theme and of the repository header as built */
+  .mk{--body:#14151b;--menu:#1b1c24;--secondary:#2a2c3a;--text:#e6e6ef;--text-dark:#f8f8fc;--light2:#9a9bb0;--label:#7e7f954b;--hover:#f3f3f419;--active:#f3f3f424;--shadow:#0a0b0f58;--primary:#4183c4;
+    display:flex;flex-direction:column;gap:26px;font:14px/1.45 -apple-system,"Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif}
+  body{margin:0}
+  .mk *{box-sizing:border-box}
+  .cap{font:600 11px/1.3 system-ui;color:var(--muted-foreground,#6d6e84);letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px 2px}
+  .note{color:var(--muted-foreground,#6d6e84);margin:8px 2px 0;font-size:13px}
+  .note b{color:var(--foreground,inherit);font-weight:600}
+  svg.o{width:16px;height:16px;flex:none;fill:currentColor}
+
+  /* a piece of the page, drawn at its real width and shrunk to the room it gets */
+  .fit{width:100%;overflow:hidden;border-radius:10px;border:1px solid var(--secondary);background:var(--body)}
+  .screen{background:var(--body);color:var(--text);padding:14px 0 0;font:14px/normal -apple-system,"Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif}
+  .wrap{margin:0 auto;position:relative}
+  .title{display:flex;align-items:center;gap:8px;font-size:18px;padding:0 0 10px}
+  .title .own{color:var(--primary)} .title b{font-weight:600;color:var(--primary)}
+  .title .lbl{font-size:12px;border:1px solid var(--secondary);border-radius:4px;padding:2px 6px}
+  .title svg{color:var(--light2)}
+  .tabs{display:flex;position:relative;border-bottom:1px solid var(--secondary)}
+  .items{display:flex;flex:1;min-width:0}
+  .item{display:flex;align-items:center;gap:6px;flex:0 0 auto;white-space:nowrap;padding:12px 16px;border-bottom:2px solid transparent;margin:0 0 -1px;color:var(--text)}
+  .item.active{border-color:currentcolor;font-weight:500;color:var(--text-dark)}
+  .item .n{margin-left:1px;background:var(--label);border-radius:4px;padding:2px 6px;font-size:11px;font-variant-numeric:tabular-nums}
+  .item svg.dd{width:14px;height:14px}
+  .space{flex:1}
+  .kebab{width:32px;display:grid;place-items:center;flex:none;color:var(--text)}
+  .pop{position:absolute;top:calc(100% + 8px);right:0;z-index:5;background:var(--menu);border:1px solid var(--secondary);border-radius:4px;box-shadow:0 6px 18px var(--shadow);padding:4px 0;min-width:150px}
+  .pop.left{right:auto}
+  .pop .item{margin:0 4px;padding:10px 8px;border:none;border-radius:4px}
+  .room{height:14px}
+  .room.open{height:var(--open,0px)}
+  .gap{position:absolute;top:0;bottom:0;border:1px dashed #d29922;border-radius:6px;display:grid;place-items:center;color:#d29922;font-size:12px;pointer-events:none}
+
+  .ups{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+  .ups > div{min-width:0}
+  .phone{width:360px;max-width:100%;border:1px solid var(--secondary);border-radius:22px;overflow:hidden;background:var(--body)}
+  .order{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;margin:0 2px}
+  .order span:nth-child(odd){font-weight:600;white-space:nowrap}
+  .order span:nth-child(even){color:var(--muted-foreground,#6d6e84)}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute"><symbol id="o-sparkle-fill" viewBox="0 0 16 16"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></symbol><symbol id="o-code" viewBox="0 0 16 16"><path d="m11.28 3.22 4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.275-.326.75.75 0 0 1 .215-.734L13.94 8l-3.72-3.72a.749.749 0 0 1 .326-1.275.75.75 0 0 1 .734.215m-6.56 0a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042L2.06 8l3.72 3.72a.749.749 0 0 1-.326 1.275.75.75 0 0 1-.734-.215L.47 8.53a.75.75 0 0 1 0-1.06Z"/></symbol><symbol id="o-file-directory" viewBox="0 0 16 16"><path d="M0 2.75C0 1.784.784 1 1.75 1H5c.55 0 1.07.26 1.4.7l.9 1.2a.25.25 0 0 0 .2.1h6.75c.966 0 1.75.784 1.75 1.75v8.5A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25Zm1.75-.25a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25v-8.5a.25.25 0 0 0-.25-.25H7.5c-.55 0-1.07-.26-1.4-.7l-.9-1.2a.25.25 0 0 0-.2-.1Z"/></symbol><symbol id="o-issue-opened" viewBox="0 0 16 16"><path d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3"/><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0M1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0"/></symbol><symbol id="o-git-pull-request" viewBox="0 0 16 16"><path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25m5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354M3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5m0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5m8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0"/></symbol><symbol id="o-workflow" viewBox="0 0 16 16"><path d="M0 1.75C0 .784.784 0 1.75 0h3.5C6.216 0 7 .784 7 1.75v3.5A1.75 1.75 0 0 1 5.25 7H4v4a1 1 0 0 0 1 1h4v-1.25C9 9.784 9.784 9 10.75 9h3.5c.966 0 1.75.784 1.75 1.75v3.5A1.75 1.75 0 0 1 14.25 16h-3.5A1.75 1.75 0 0 1 9 14.25v-.75H5A2.5 2.5 0 0 1 2.5 11V7h-.75A1.75 1.75 0 0 1 0 5.25Zm1.75-.25a.25.25 0 0 0-.25.25v3.5c0 .138.112.25.25.25h3.5a.25.25 0 0 0 .25-.25v-3.5a.25.25 0 0 0-.25-.25Zm9 9a.25.25 0 0 0-.25.25v3.5c0 .138.112.25.25.25h3.5a.25.25 0 0 0 .25-.25v-3.5a.25.25 0 0 0-.25-.25Z"/></symbol><symbol id="o-project" viewBox="0 0 16 16"><path d="M1.75 0h12.5C15.216 0 16 .784 16 1.75v12.5A1.75 1.75 0 0 1 14.25 16H1.75A1.75 1.75 0 0 1 0 14.25V1.75C0 .784.784 0 1.75 0M1.5 1.75v12.5c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25V1.75a.25.25 0 0 0-.25-.25H1.75a.25.25 0 0 0-.25.25M11.75 3a.75.75 0 0 1 .75.75v7.5a.75.75 0 0 1-1.5 0v-7.5a.75.75 0 0 1 .75-.75m-8.25.75a.75.75 0 0 1 1.5 0v5.5a.75.75 0 0 1-1.5 0ZM8 3a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 3"/></symbol><symbol id="o-tag" viewBox="0 0 16 16"><path d="M1 7.775V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.026 5.026a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.75 1.75 0 0 1 1 7.775m1.5 0c0 .066.026.13.073.177l6.25 6.25a.25.25 0 0 0 .354 0l5.025-5.025a.25.25 0 0 0 0-.354l-6.25-6.25a.25.25 0 0 0-.177-.073H2.75a.25.25 0 0 0-.25.25ZM6 5a1 1 0 1 1 0 2 1 1 0 0 1 0-2"/></symbol><symbol id="o-package" viewBox="0 0 16 16"><path d="m8.878.392 5.25 3.045c.54.314.872.89.872 1.514v6.098a1.75 1.75 0 0 1-.872 1.514l-5.25 3.045a1.75 1.75 0 0 1-1.756 0l-5.25-3.045A1.75 1.75 0 0 1 1 11.049V4.951c0-.624.332-1.201.872-1.514L7.122.392a1.75 1.75 0 0 1 1.756 0M7.875 1.69l-4.63 2.685L8 7.133l4.755-2.758-4.63-2.685a.25.25 0 0 0-.25 0M2.5 5.677v5.372c0 .09.047.171.125.216l4.625 2.683V8.432Zm6.25 8.271 4.625-2.683a.25.25 0 0 0 .125-.216V5.677L8.75 8.432Z"/></symbol><symbol id="o-pulse" viewBox="0 0 16 16"><path d="M6 2c.306 0 .582.187.696.471L10 10.731l1.304-3.26A.75.75 0 0 1 12 7h3.25a.75.75 0 0 1 0 1.5h-2.742l-1.812 4.528a.751.751 0 0 1-1.392 0L6 4.77 4.696 8.03A.75.75 0 0 1 4 8.5H.75a.75.75 0 0 1 0-1.5h2.742l1.812-4.529A.75.75 0 0 1 6 2"/></symbol><symbol id="o-book" viewBox="0 0 16 16"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></symbol><symbol id="o-tools" viewBox="0 0 16 16"><path d="M5.433 2.304A4.49 4.49 0 0 0 3.5 6c0 1.598.832 3.002 2.09 3.802.518.328.929.923.902 1.64v.008l-.164 3.337a.75.75 0 1 1-1.498-.073l.163-3.33c.002-.085-.05-.216-.207-.316A6 6 0 0 1 2 6a6 6 0 0 1 2.567-4.92 1.48 1.48 0 0 1 1.673-.04c.462.296.76.827.76 1.423v2.82c0 .082.041.16.11.206l.75.51a.25.25 0 0 0 .28 0l.75-.51A.25.25 0 0 0 9 5.282V2.463c0-.596.298-1.127.76-1.423a1.48 1.48 0 0 1 1.673.04A6 6 0 0 1 14 6a6 6 0 0 1-2.786 5.068c-.157.1-.209.23-.207.315l.163 3.33a.752.752 0 0 1-1.094.714.75.75 0 0 1-.404-.64l-.164-3.345c-.027-.717.384-1.312.902-1.64A4.5 4.5 0 0 0 12.5 6a4.49 4.49 0 0 0-1.933-3.696c-.024.017-.067.067-.067.16v2.818a1.75 1.75 0 0 1-.767 1.448l-.75.51a1.75 1.75 0 0 1-1.966 0l-.75-.51A1.75 1.75 0 0 1 5.5 5.282V2.463c0-.092-.043-.142-.067-.159"/></symbol><symbol id="o-kebab-horizontal" viewBox="0 0 16 16"><path d="M8 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M1.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3m13 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3"/></symbol><symbol id="o-triangle-down" viewBox="0 0 16 16"><path d="m4.427 7.427 3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.396 7H4.604a.25.25 0 0 0-.177.427"/></symbol><symbol id="o-repo" viewBox="0 0 16 16"><path d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.714 1.7.75.75 0 1 1-1.072 1.05A2.5 2.5 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.708A2.5 2.5 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.25.25 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z"/></symbol></svg>
+
+<template id="t-title">
+  <div class="title"><svg class="o"><use href="#o-repo"/></svg><span class="own">admin1</span>/<b>deploy-sentinel</b><span class="lbl">Private</span></div>
+</template>
+
+<div class="mk">
+
+  <div>
+    <div class="cap">Today · a wide window (1280 row)</div>
+    <div class="fit"><div class="screen" data-w="1280"><div class="wrap">
+      <div data-from="t-title"></div>
+      <div class="tabs" data-tabs="today"></div>
+      <div class="room open" style="--open:236px"></div>
+    </div></div></div>
+    <p class="note">Five pages sit inside <b>More</b> although nearly half the row is empty.</p>
+  </div>
+
+  <div>
+    <div class="cap">With the change · the same wide window</div>
+    <div class="fit"><div class="screen" data-w="1280"><div class="wrap">
+      <div data-from="t-title"></div>
+      <div class="tabs" data-tabs="all" data-open></div>
+      <div class="room open"></div>
+    </div></div></div>
+    <p class="note" data-fits><b>Every page is a tab.</b> More is gone. Settings stays on the right.</p>
+  </div>
+
+  <div>
+    <div class="cap">With the change · a small laptop or half a screen (960 row)</div>
+    <div class="fit"><div class="screen" data-w="960"><div class="wrap">
+      <div data-from="t-title"></div>
+      <div class="tabs" data-tabs="all" data-open></div>
+      <div class="room open"></div>
+    </div></div></div>
+    <p class="note">When the row runs out of room, the <b>tabs on the right fold into the ⋯ button</b>, last tab first. Settings stays put. Widen the window and they come back.</p>
+  </div>
+
+  <div class="ups">
+    <div>
+      <div class="cap">With the change · a phone (360)</div>
+      <div class="phone"><div class="screen" data-w="344" data-phone><div class="wrap">
+        <div data-from="t-title"></div>
+        <div class="tabs" data-tabs="all" data-open></div>
+        <div class="room open"></div>
+      </div></div></div>
+    </div>
+    <div style="flex:1;min-width:240px">
+      <div class="cap">Order, left to right</div>
+      <div class="order">
+        <span>AI · Code · Drive</span><span>Where the work happens. Always first.</span>
+        <span>Issues · Pull Requests</span><span>What is planned and what is being changed.</span>
+        <span>Pipelines</span><span>Did it build and pass.</span>
+        <span>Projects</span><span>The board for the issues.</span>
+        <span>Releases · Packages</span><span>What was shipped.</span>
+        <span>Activity · Wiki</span><span>Looked at least, so they fold first. Wiki only shows when a repository turns it on.</span>
+        <span>Settings</span><span>Far right, admins only. Folds on a phone.</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+<script>
+  for (const slot of document.querySelectorAll('[data-from]')) slot.append(document.getElementById(slot.dataset.from).content.cloneNode(true));
+  const T = {
+    ai: ['sparkle-fill', 'AI', 1], code: ['code', 'Code'], drive: ['file-directory', 'Drive'], issues: ['issue-opened', 'Issues', 1],
+    pulls: ['git-pull-request', 'Pull Requests', 2], pipelines: ['workflow', 'Pipelines'], projects: ['project', 'Projects'],
+    releases: ['tag', 'Releases'], packages: ['package', 'Packages'], activity: ['pulse', 'Activity'], wiki: ['book', 'Wiki'], settings: ['tools', 'Settings'],
+  };
+  const tab = (k) => {
+    const [icon, name, n] = T[k];
+    const a = document.createElement('span');
+    a.className = `item${k === 'code' ? ' active' : ''}`;
+    a.dataset.k = k;
+    a.innerHTML = `<svg class="o"><use href="#o-${icon}"/></svg>${name}${n ? `<span class="n">${n}</span>` : ''}`;
+    return a;
+  };
+  const popup = (keys, cls = '') => {
+    const p = document.createElement('div');
+    p.className = `pop ${cls}`;
+    p.append(...keys.map(tab));
+    return p;
+  };
+  for (const bar of document.querySelectorAll('[data-tabs]')) {
+    const screen = bar.closest('.screen');
+    const w = Number(screen.dataset.w);
+    bar.closest('.wrap').style.width = `${w}px`;
+    screen.style.paddingInline = 'phone' in screen.dataset ? '8px' : '32px';
+    const items = document.createElement('div');
+    items.className = 'items';
+    bar.append(items);
+    const space = Object.assign(document.createElement('span'), {className: 'space'});
+    const room = bar.parentElement.querySelector('.room');
+    if (bar.dataset.tabs === 'today') {
+      items.append(...['ai', 'code', 'drive', 'issues', 'pulls', 'pipelines'].map(tab));
+      const more = document.createElement('span');
+      more.className = 'item';
+      more.style.position = 'relative';
+      more.innerHTML = 'More<svg class="o dd"><use href="#o-triangle-down"/></svg>';
+      more.append(popup(['packages', 'projects', 'releases', 'wiki', 'activity'], 'left'));
+      more.querySelector('.pop').style.cssText = 'left:0;top:100%';
+      items.append(more, space, tab('settings'));
+      const gap = Object.assign(document.createElement('div'), {className: 'gap', textContent: 'empty'});
+      const from = more.offsetLeft + more.offsetWidth + 150;
+      const to = items.lastElementChild.offsetLeft - 12;
+      gap.style.cssText = `left:${from}px;width:${to - from}px;top:6px;bottom:6px`;
+      bar.append(gap);
+      continue;
+    }
+    const order = ['ai', 'code', 'drive', 'issues', 'pulls', 'pipelines', 'projects', 'releases', 'packages', 'activity', 'wiki'];
+    const els = order.map(tab);
+    const settings = tab('settings');
+    const phone = 'phone' in screen.dataset;
+    items.append(...els, ...(phone ? [settings] : []));
+    // the header's own fold rule: an item folds when less than 38px plus the kept items' width stays right of it
+    const kept = phone ? 0 : (() => { items.append(settings); const sw = settings.offsetWidth; settings.remove(); return sw; })();
+    const all = [...items.children];
+    const total = all.reduce((s, el) => s + el.offsetWidth, 0) + kept;
+    const folded = all.filter((el) => w - (el.offsetLeft + el.offsetWidth) < 38 + kept);
+    const fits = bar.closest('.fit')?.parentElement.querySelector('[data-fits]');
+    if (fits && folded.length) fits.innerHTML = `More is gone. With the letters this screen draws, the row holds <b>${all.length - folded.length} of the ${all.length} tabs</b>; ${folded.map((el) => T[el.dataset.k][1]).join(' and ')} fold into the ⋯ button. Settings stays on the right.`;
+    for (const el of folded) el.remove();
+    items.append(space);
+    if (!phone) items.append(settings);
+    if (folded.length) {
+      const kebab = document.createElement('span');
+      kebab.className = 'kebab';
+      kebab.innerHTML = '<svg class="o"><use href="#o-kebab-horizontal"/></svg>';
+      bar.append(kebab);
+      if ('open' in bar.dataset) {
+        bar.append(popup(folded.map((el) => el.dataset.k)));
+        room.style.setProperty('--open', `${folded.length * 40 + 30}px`);
+      }
+    }
+  }
+  const fit = () => { for (const f of document.querySelectorAll('.fit')) { const s = f.firstElementChild; s.style.zoom = Math.min(1, f.clientWidth / (Number(s.dataset.w) + 64)); } };
+  fit();
+  new ResizeObserver(fit).observe(document.body);
+</script>
+</body></html>

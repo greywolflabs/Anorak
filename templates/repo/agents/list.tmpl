@@ -1,0 +1,58 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository agents tasks">
+	{{if not .ShowAgentWorkspace}}{{template "repo/header" .}}{{end}}
+	{{template "repo/agents/workspace_start" .}}
+		{{if .ShowAgentWorkspace}}<div class="agent-page-where">{{template "repo/agents/where" .}}</div>{{end}}
+		<div class="flex-text-block tw-mb-4">
+			<div class="ui compact small menu" role="group" aria-label="{{ctx.Locale.Tr "agents.tasks.state"}}">
+				<a class="{{if not .AgentTasksState}}active {{end}}item" href="{{.RepoLink}}/agents/all?{{if $.Keyword}}q={{QueryEscape $.Keyword}}&amp;{{end}}{{if .AgentTasksMine}}driver=me&amp;{{end}}"{{if not .AgentTasksState}} aria-current="page"{{end}}>{{svg "octicon-issue-opened"}} {{ctx.Locale.Tr "agents.tasks.open"}}</a>
+				<a class="{{if eq .AgentTasksState "completed"}}active {{end}}item" href="{{.RepoLink}}/agents/all?{{if $.Keyword}}q={{QueryEscape $.Keyword}}&amp;{{end}}state=completed&amp;{{if .AgentTasksMine}}driver=me&amp;{{end}}"{{if eq .AgentTasksState "completed"}} aria-current="page"{{end}}>{{svg "octicon-check"}} {{ctx.Locale.Tr "agents.tasks.completed"}}</a>
+				<a class="{{if eq .AgentTasksState "archived"}}active {{end}}item" href="{{.RepoLink}}/agents/all?{{if $.Keyword}}q={{QueryEscape $.Keyword}}&amp;{{end}}state=archived&amp;{{if .AgentTasksMine}}driver=me&amp;{{end}}"{{if eq .AgentTasksState "archived"}} aria-current="page"{{end}}>{{svg "octicon-archive"}} {{ctx.Locale.Tr "agents.tasks.archived"}}</a>
+			</div>
+			<div class="ui compact small menu">
+				<a class="{{if not .AgentTasksMine}}active {{end}}item" href="{{.RepoLink}}/agents/all?{{if $.Keyword}}q={{QueryEscape $.Keyword}}&amp;{{end}}{{if .AgentTasksState}}state={{.AgentTasksState}}&amp;{{end}}"{{if not .AgentTasksMine}} aria-current="page"{{end}}>{{ctx.Locale.Tr "agents.tasks.all"}}</a>
+				{{if .IsSigned}}
+				<a class="{{if .AgentTasksMine}}active {{end}}item" href="{{.RepoLink}}/agents/all?{{if $.Keyword}}q={{QueryEscape $.Keyword}}&amp;{{end}}{{if .AgentTasksState}}state={{.AgentTasksState}}&amp;{{end}}driver=me"{{if .AgentTasksMine}} aria-current="page"{{end}}>{{ctx.Locale.Tr "agents.tasks.mine"}}</a>
+				{{end}}
+			</div>
+			<form class="ui small icon input agent-tasks-search" action="{{.RepoLink}}/agents/all" method="get" role="search">
+				{{if .AgentTasksState}}<input type="hidden" name="state" value="{{.AgentTasksState}}">{{end}}
+				{{if .AgentTasksMine}}<input type="hidden" name="driver" value="me">{{end}}
+				<input type="search" name="q" value="{{.Keyword}}" placeholder="{{ctx.Locale.Tr "agents.sidebar.search"}}" aria-label="{{ctx.Locale.Tr "agents.sidebar.search"}}">
+				<i class="icon">{{svg "octicon-search" 14}}</i>
+			</form>
+			<div class="tw-flex-1"></div>
+			{{if .ShowAgentWorkspace}}
+			<a class="ui small primary button" href="{{.RepoLink}}/agents">{{svg "octicon-sparkle-fill"}} {{ctx.Locale.Tr "agents.tasks.new"}}</a>
+			{{end}}
+		</div>
+		<div class="repo-agents-tasks">
+		<div class="tw-min-w-0" id="repo-agent-tasks-wrap"
+			data-rename="{{ctx.Locale.Tr "agents.task.rename"}}" data-rename-label="{{ctx.Locale.Tr "agents.task.rename_label"}}" data-rename-failed="{{ctx.Locale.Tr "agents.task.rename_failed"}}"
+		>{{template "repo/agents/list_tasks" .}}</div>
+		{{if and .AgentRepoContext .AgentRepoContext.Branch}}{{with .AgentRepoContext}}
+		<section class="repo-agents-context" aria-labelledby="repo-agents-context-head">
+			<h3 class="ui top attached header" id="repo-agents-context-head">{{ctx.Locale.Tr "agents.context.title"}}</h3>
+			<div class="ui attached segment">
+				{{if .Files}}
+				<ul class="repo-agents-context-files">
+					{{range .Files}}
+					<li>
+						<a class="tw-font-mono tw-break-anywhere" href="{{$.RepoLink}}/src/branch/{{PathEscapeSegments $.AgentRepoContext.Branch}}/{{PathEscapeSegments .Path}}">{{.Path}}</a>
+						<span class="tw-text-text-light">· {{ctx.Locale.Tr (printf "agents.context.engine_%s" .Engine)}}</span>
+						{{if .Servers}}<div class="tw-text-text-light tw-text-12">{{ctx.Locale.Tr "agents.context.servers" (StringUtils.Join .Servers ", ")}}</div>{{end}}
+					</li>
+					{{end}}
+				</ul>
+				{{if .More}}<p class="tw-text-text-light tw-text-12">{{ctx.Locale.Tr "agents.context.more" .More}}</p>{{end}}
+				{{else}}
+				<p class="tw-text-text-light">{{ctx.Locale.Tr "agents.context.none"}}</p>
+				{{end}}
+				<p class="tw-text-text-light tw-text-12 tw-mt-2">{{ctx.Locale.Tr "agents.context.hint" .Branch}}{{if .Partial}} {{ctx.Locale.Tr "agents.context.partial"}}{{end}}</p>
+			</div>
+		</section>
+		{{end}}{{end}}
+		</div>
+	{{template "repo/agents/workspace_end" .}}
+</div>
+{{template "base/footer" .}}

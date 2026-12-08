@@ -1,0 +1,20 @@
+<div class="{{if .Required}}required {{end}}field">
+	<label id="{{.ID}}-model-label"{{with .LabelClass}} class="{{.}}"{{end}}>{{.ModelLabel}}</label>
+	<div class="ui search selection dropdown custom agent-model-pick" aria-labelledby="{{.ID}}-model-label" {{if .Required}}data-required{{end}}>
+		<input type="hidden" name="{{.ModelName}}" value="{{.Model}}">
+		{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+		<div class="text"></div>
+		<div class="menu"></div>
+	</div>
+</div>
+{{if .EffortName}}
+<div class="field">
+	<label id="{{.ID}}-effort-label"{{with .LabelClass}} class="{{.}}"{{end}}>{{.EffortLabel}}</label>
+	<div class="ui selection dropdown custom agent-effort-pick" aria-labelledby="{{.ID}}-effort-label">
+		<input type="hidden" name="{{.EffortName}}" value="{{.Effort}}">
+		{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+		<div class="text"></div>
+		<div class="menu"></div>
+	</div>
+</div>
+{{end}}

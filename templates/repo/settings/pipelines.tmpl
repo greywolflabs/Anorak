@@ -1,0 +1,104 @@
+{{template "repo/settings/layout_head" (dict "pageClass" "repository settings")}}
+<div class="repo-setting-content">
+	{{if .IsPipelineRepo}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.pipelines_used_by"}}</h4>
+		<div class="ui attached segment">
+			{{if .CIUsedBy}}
+				<div class="flex-divided-list items-with-main">
+					{{range .CIUsedBy}}
+						<div class="item tw-items-center">
+							<div class="item-main"><a class="item-title" href="{{.Link}}">{{.FullName}}</a></div>
+						</div>
+					{{end}}
+				</div>
+			{{else}}
+				<p>{{ctx.Locale.Tr "repo.settings.pipelines_used_by_none"}}</p>
+			{{end}}
+		</div>
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.pipelines_access"}}</h4>
+		<div class="ui attached segment" data-pipeline-access>
+			<form class="ui form form-fetch-action" action="{{.Link}}/promote" method="post">
+				{{template "repo/settings/pipelines_review" .}}
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+			</form>
+		</div>
+	{{else}}
+		<h4 class="ui top attached header flex-text-block">
+			<span class="tw-flex-1">{{ctx.Locale.Tr "repo.settings.pipelines_store"}}</span>
+			{{with .OwnStore}}<a class="tw-font-normal" href="{{.Link}}">{{ctx.Locale.Tr "repo.settings.pipelines_store_open"}}</a>{{end}}
+		</h4>
+		<div class="ui attached segment" data-pipeline-store>
+			{{if .OwnStore}}
+				<div class="ui action input tw-w-full">
+					<input class="tw-font-mono" value="{{.OwnStoreCloneURL}}" readonly aria-label="{{ctx.Locale.Tr "repo.settings.pipelines_store_clone"}}">
+					<button type="button" class="ui basic button" data-clipboard-text="{{.OwnStoreCloneURL}}">{{ctx.Locale.Tr "copy"}}</button>
+				</div>
+			{{else}}
+				<p>{{ctx.Locale.Tr "repo.settings.pipelines_store_none"}}</p>
+			{{end}}
+		</div>
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.pipelines_access"}}</h4>
+		<div class="ui attached segment" data-pipeline-access>
+			<form class="ui form form-fetch-action" action="{{.Link}}/promote" method="post">
+				<div class="field">
+					<label for="pipelines_drafts">{{ctx.Locale.Tr "repo.settings.pipelines_drafts"}}</label>
+					<input id="pipelines_drafts" value="{{ctx.Locale.Tr "repo.settings.pipelines_drafts_who"}}" readonly>
+				</div>
+				<div class="field">
+					<label id="pipelines_promote_label">{{ctx.Locale.Tr "repo.settings.pipelines_promote"}}</label>
+					<div class="ui selection dropdown tw-w-full" aria-labelledby="pipelines_promote_label">
+						<input type="hidden" name="writers_promote" value="{{.WritersPromote}}">
+						{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+						<div class="text">{{if .WritersPromote}}{{ctx.Locale.Tr "repo.settings.pipelines_promote_writers"}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_promote_admins"}}{{end}}</div>
+						<div class="menu">
+							<div class="item" data-value="false">{{ctx.Locale.Tr "repo.settings.pipelines_promote_admins"}}</div>
+							<div class="item" data-value="true">{{ctx.Locale.Tr "repo.settings.pipelines_promote_writers"}}</div>
+						</div>
+					</div>
+					<p class="help">{{ctx.Locale.Tr "repo.settings.pipelines_promote_helper"}}</p>
+				</div>
+				{{template "repo/settings/pipelines_review" .}}
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+			</form>
+		</div>
+	{{end}}
+	{{if not .AnorakIsStore}}{{/* last: the store card comes first (scene 8); a store can't be unmarked by accident */}}
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.pipelines_repo"}}</h4>
+	<div class="ui attached segment">
+		<form class="ui form form-fetch-action" action="{{.Link}}/repo" method="post">
+			<div class="inline field">
+				<div class="ui checkbox">
+					<input name="pipeline_repo" type="checkbox" {{if .IsPipelineRepo}}checked{{end}}>
+					<label>{{ctx.Locale.Tr "repo.settings.pipelines_repo_helper"}}</label>
+				</div>
+				<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_repo_files_helper"}}</div>
+			</div>
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+		</form>
+	</div>
+	{{end}}
+</div>
+
+{{template "repo/settings/layout_footer" .}}
+{{define "repo/settings/pipelines_review"}}
+				<div class="field" data-pipeline-review>
+					<label id="pipelines_review_label">{{ctx.Locale.Tr "repo.settings.pipelines_review"}}</label>
+					<div class="ui selection dropdown tw-w-full{{if not .ReviewRepo}} disabled{{end}}" aria-labelledby="pipelines_review_label">
+						<input type="hidden" name="review_approvals" value="{{if not .Review.Custom}}{{.Review.Approvals}}{{end}}">
+						{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+						<div class="text">{{if .Review.Custom}}{{ctx.Locale.Tr "repo.settings.pipelines_review_custom"}}{{else if eq .Review.Approvals 1}}{{ctx.Locale.Tr "repo.settings.pipelines_review_one"}}{{else if eq .Review.Approvals 2}}{{ctx.Locale.Tr "repo.settings.pipelines_review_two"}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_review_none"}}{{end}}</div>
+						<div class="menu">
+							<div class="item" data-value="0">{{ctx.Locale.Tr "repo.settings.pipelines_review_none"}}</div>
+							<div class="item" data-value="1">{{ctx.Locale.Tr "repo.settings.pipelines_review_one"}}</div>
+							<div class="item" data-value="2">{{ctx.Locale.Tr "repo.settings.pipelines_review_two"}}</div>
+						</div>
+					</div>
+					{{if not .ReviewRepo}}
+						<p class="help">{{ctx.Locale.Tr "repo.settings.pipelines_review_no_store"}}</p>
+					{{else if .Review.Custom}}
+						<p class="help">{{ctx.Locale.Tr "repo.settings.pipelines_review_custom_helper"}} <a href="{{.ReviewRepo.Link}}/settings/branches">{{ctx.Locale.Tr "repo.settings.pipelines_review_custom_open"}}</a></p>
+					{{else}}
+						<p class="help">{{ctx.Locale.Tr "repo.settings.pipelines_review_helper"}}</p>
+					{{end}}
+				</div>
+{{end}}

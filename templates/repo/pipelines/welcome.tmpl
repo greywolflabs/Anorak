@@ -1,0 +1,14 @@
+{{/* the first-pipeline page of a code repo with no pipeline files: PipelinesWelcome says what the viewer may start */}}
+{{$w := .PipelinesWelcome}}
+<div class="pb-welcome" data-pipelines-welcome>
+	<div class="pb-welcome-title">{{if or $w.CanNew $w.AgentLink}}{{ctx.Locale.Tr "repo.pipelines_welcome_title"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_welcome_title_none"}}{{end}}</div>
+	<div class="pb-welcome-dim">{{ctx.Locale.Tr "repo.pipelines_welcome_desc"}}</div>
+	{{if or $w.CanNew $w.AgentLink}}
+	<div class="pb-welcome-row">
+		{{if $w.CanNew}}<button type="button" class="pb-btn pb-bp" data-pb-new-file disabled>+ {{ctx.Locale.Tr "repo.pipelines_welcome_new"}}</button>{{end}}
+		{{with $w.AgentLink}}<a class="pb-btn" href="{{.}}">✦ {{ctx.Locale.Tr "repo.pipelines_welcome_agent"}}</a>{{end}}
+	</div>
+	{{end}}
+	{{if .MoveCard}}{{template "repo/pipelines/move_card" (dict "Card" .MoveCard "RepoLink" .RepoLink "Welcome" true)}}{{end}}
+	{{if .CanUseShared}}<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_welcome_shared" (print .RepoLink "/pipelines/shared/new")}}</div>{{end}}
+</div>

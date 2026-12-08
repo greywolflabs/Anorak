@@ -1,0 +1,2 @@
+<span class="pb-dot{{if and (ne .Status "skip") (ne .Status "pend")}} d-{{.Status}}{{end}}"></span>
+<span class="pb-dim pb-st-{{.Status}}">{{if eq .Status "ok"}}{{ctx.Locale.Tr "repo.pipelines_node_run_ok" .Duration}}{{else if eq .Status "run"}}{{ctx.Locale.Tr "repo.pipelines_node_run_running" .Duration}}{{else}}{{ctx.Locale.Tr (printf "repo.pipelines_node_run_%s" .Status)}}{{end}}</span>

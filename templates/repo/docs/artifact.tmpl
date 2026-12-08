@@ -1,0 +1,66 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository docs">
+	{{template "repo/header" .}}
+	{{$a := .DocsArtifact}}{{$t := .DocsArtifactTask}}{{$rev := .DocsRevision}}
+	{{$latest := eq $rev.ID $a.LatestRevisionID}}
+	<div class="ui container" id="repo-docs" data-global-init="initRepoDocs">
+		{{template "base/alert" .}}
+		{{$taskLink := HTMLFormat `<a href="%s">%s #%d</a>` $t.Link $t.Title $t.Index}}
+		<div class="docs-bar">
+			{{template "repo/docs/artifact_crumbs" .}}
+			<div class="docs-artifact-from">{{ctx.Locale.Tr "repo.docs.artifact_from" $taskLink}}</div>
+			<div class="docs-actions docs-artifact-actions">
+				<a class="ui button{{if .CanWriteDocs}} docs-wide{{end}}" href="{{$a.Link}}?history">{{svg "octicon-history"}} {{ctx.Locale.Tr "repo.docs.history"}}</a>
+				<a class="ui button" href="{{.DocsRawLink}}raw">{{svg "octicon-download"}} {{ctx.Locale.Tr "repo.docs.download"}}</a>
+				{{if $a.Copyable}}
+				<button type="button" class="ui button show-modal" data-modal="#docs-artifact-copy-modal" data-modal-index="{{$t.Index}}" data-modal-id="{{$a.ID}}" data-modal-rev="{{$rev.ID}}" data-modal-name="{{$a.Name}}" data-modal-docs-copy-revision="{{$rev.Number}}">{{svg "octicon-copy"}} <span class="docs-wide">{{ctx.Locale.Tr "repo.docs.copy_to_drive"}}</span><span class="docs-narrow-inline">{{ctx.Locale.Tr "repo.docs.copy_short"}}</span></button>
+				{{end}}
+				{{if .CanWriteDocs}}
+				<details class="docs-kebab">
+					<summary class="ui button docs-kebab-button" aria-label="{{ctx.Locale.Tr "repo.docs.more"}}">{{svg "octicon-kebab-horizontal"}}</summary>
+					<div class="docs-menu" role="menu">
+						<div class="docs-sheet-title">{{$a.Name}} · {{FormatByteSize $a.Size}}</div>
+						<a role="menuitem" class="item docs-narrow" href="{{$a.Link}}?history">{{svg "octicon-history"}} {{ctx.Locale.Tr "repo.docs.history"}}</a>
+						<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-artifact-delete-modal" data-modal-index="{{$t.Index}}" data-modal-id="{{$a.ID}}" data-modal-docs-delete-name="{{$a.Name}}" data-modal-docs-delete-path="{{$a.Path.String}}" data-modal-docs-delete-task="#{{$t.Index}}">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete"}}</button>
+					</div>
+				</details>
+				{{end}}
+			</div>
+		</div>
+		<div class="docs-artifact-from docs-wide"><span class="docs-spark">{{svg "octicon-sparkle-fill"}}</span>{{ctx.Locale.Tr "repo.docs.artifact_published_by" $taskLink}}</div>
+		{{if not $latest}}
+		<div class="docs-revision-banner">
+			{{svg "octicon-history"}}
+			<span class="tw-flex-1">{{ctx.Locale.Tr "repo.docs.artifact_old_revision" $rev.Number $a.Revisions (DateUtils.TimeSince $rev.CreatedUnix)}}</span>
+			<a class="ui small button" href="{{$a.Link}}">{{ctx.Locale.Tr "repo.docs.back_to_latest"}}</a>
+		</div>
+		{{end}}
+		<div class="docs-view-head docs-wide">
+			{{ctx.AvatarUtils.Avatar $t.Driver 18}}<span class="docs-view-meta"><b>{{or $a.Title $a.Name}}</b> · {{ctx.Locale.Tr "repo.docs.artifact_published" $t.Driver.GetDisplayName (DateUtils.TimeSince $rev.CreatedUnix) $rev.Number .DocsTypeName (FormatByteSize $rev.Size)}}</span>
+		</div>
+		{{if .DocsHTML}}
+		{{template "repo/docs/artifact_sandbox" dict "Src" (print .DocsRawLink "inline") "Title" (or $a.Title $a.Name)}}
+		{{else}}
+		<div class="docs-view-body{{if .DocsMarkdown}} markup markdown{{end}}{{if or .DocsPDF .DocsImage .DocsAudio .DocsVideo}} docs-view-media{{end}}">
+			{{if .DocsTooLarge}}
+			<p class="docs-too-large">{{ctx.Locale.Tr "repo.docs.too_large"}}</p>
+			{{else if .DocsMarkdown}}
+			{{.DocsMarkdown}}
+			{{else if .DocsImage}}
+			<img src="{{.DocsRawLink}}inline" alt="{{or $a.Title $a.Name}}">
+			{{else if .DocsPDF}}
+			<div class="docs-pdf" data-pdf-url="{{.DocsRawLink}}inline"></div>
+			{{else if or .DocsAudio .DocsVideo}}
+			{{template "repo/docs/player" dict "Audio" .DocsAudio "Src" (print .DocsRawLink "inline")}}
+			{{else if .DocsDownloadOnly}}
+			<p class="docs-too-large">{{ctx.Locale.Tr "repo.docs.download_only"}}</p>
+			{{else}}
+			<pre class="docs-text">{{.DocsText}}</pre>
+			{{end}}
+		</div>
+		{{end}}
+		<div class="docs-artifact-foot docs-narrow"><span>{{or $a.Title $a.Name}} · {{.DocsTypeName}} · {{FormatByteSize $rev.Size}} · {{DateUtils.TimeSince $rev.CreatedUnix}}</span></div>
+	</div>
+	{{template "repo/docs/artifact_modals" .}}
+</div>
+{{template "base/footer" .}}

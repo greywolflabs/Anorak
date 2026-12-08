@@ -1,0 +1,20 @@
+{{$code := .Permission.CanRead ctx.Consts.RepoUnitTypeCode}}
+<div class="pipelines-subnav" role="navigation" aria-label="{{ctx.Locale.Tr "repo.pipelines"}}">
+	{{if $code}}
+		<a class="{{if eq .PipelinesSub "files"}}on{{end}}" href="{{.RepoLink}}/pipelines"{{if eq .PipelinesSub "files"}} aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.pipelines_sub_files"}}</a>
+		{{if .IsAnorakPipelineRepo}}
+			<a class="{{if eq .PipelinesSub "used_by"}}on{{end}}" href="{{.RepoLink}}/pipelines/used-by"{{if eq .PipelinesSub "used_by"}} aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.pipelines_sub_used_by"}}{{if .PipelinesSubCount}}<span class="cnt">{{.PipelinesSubCount}}</span>{{end}}</a>
+		{{end}}
+	{{end}}
+	<a class="{{if eq .PipelinesSub "runs"}}on{{end}}" href="{{.RepoLink}}/pipelines/runs"{{if eq .PipelinesSub "runs"}} aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.pipelines_sub_runs"}}</a>
+	{{if and $code .PipelinesHasHistory}}
+		<a class="{{if eq .PipelinesSub "history"}}on{{end}}" href="{{.RepoLink}}/pipelines/history"{{if eq .PipelinesSub "history"}} aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.pipelines_sub_history"}}</a>
+	{{end}}
+	<span class="tw-flex-1"></span>
+	{{if and (eq .PipelinesSub "history") .StoreClone}}
+		<button type="button" class="pipelines-subnav-btn pipelines-subnav-plain" data-store-clone aria-expanded="false" aria-controls="pb-store-clone">{{ctx.Locale.Tr "repo.pipelines_store_clone"}}</button>
+		<a class="pipelines-subnav-btn pipelines-subnav-plain" href="{{.StoreClone.Export}}" download>{{ctx.Locale.Tr "repo.pipelines_versions_export"}}</a>
+	{{end}}
+	{{if and (eq .PipelinesSub "runs") (.Permission.CanRead ctx.Consts.RepoUnitTypeActions) (not .IsEmptyRepo)}}<a class="pipelines-subnav-btn pipelines-subnav-plain" href="{{.RepoLink}}/actions/job_queue">{{ctx.Locale.Tr "actions.job_queue.title"}}</a>{{end}}
+</div>
+{{template "repo/agents/ci_repo_notice" .}}

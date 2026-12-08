@@ -1,0 +1,99 @@
+{{if .CanWriteDocs}}
+<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/move" id="docs-move-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.docs.rename_move"}}</div>
+	<div class="content ui form">
+		<input type="hidden" name="id">
+		<div class="field tw-m-0">
+			<label for="docs-move-path">{{ctx.Locale.Tr "repo.docs.path"}}</label>
+			<div class="docs-path-input"><span>{{ctx.Locale.Tr "repo.docs"}} /</span><input id="docs-move-path" name="path" required></div>
+			<p class="help">{{ctx.Locale.Tr "repo.docs.move_help"}}</p>
+		</div>
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="submit" class="ui primary ok button">{{ctx.Locale.Tr "repo.docs.move"}}</button>
+	</div>
+</form>
+<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/delete" id="docs-delete-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.docs.delete_title" (HTMLFormat `<span class="%s"></span>` "docs-delete-name")}}</div>
+	<div class="content">
+		<input type="hidden" name="id">
+		{{ctx.Locale.Tr "repo.docs.delete_desc" (HTMLFormat `<b class="%s"></b>` "docs-delete-path")}}
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="submit" class="ui red basic ok button">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete"}}</button>
+	</div>
+</form>
+<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/move-folder" id="docs-move-folder-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.docs.move_folder"}}</div>
+	<div class="content ui form">
+		<input type="hidden" name="folder">
+		<div class="field tw-m-0">
+			<label for="docs-move-folder-to">{{ctx.Locale.Tr "repo.docs.path"}}</label>
+			<div class="docs-path-input"><span>{{ctx.Locale.Tr "repo.docs"}} /</span><input id="docs-move-folder-to" name="to" required></div>
+			<p class="help">{{ctx.Locale.Tr "repo.docs.move_help"}}</p>
+		</div>
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="submit" class="ui primary ok button">{{ctx.Locale.Tr "repo.docs.move"}}</button>
+	</div>
+</form>
+<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/delete-folder" id="docs-delete-folder-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.docs.delete_folder_title" (HTMLFormat `<span class="%s"></span>` "docs-delete-folder-name")}}</div>
+	<div class="content">
+		<input type="hidden" name="folder">
+		{{ctx.Locale.Tr "repo.docs.delete_folder_desc" (HTMLFormat `<span class="%s"></span>` "docs-delete-folder-count") (HTMLFormat `<b class="%s"></b>` "docs-delete-folder-path")}}
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="submit" class="ui red basic ok button">{{svg "octicon-trash"}} <span class="docs-delete-folder-button"></span></button>
+	</div>
+</form>
+<form class="ui small modal docs-modal" id="docs-new-folder-modal" data-docs-link="{{.DocsLink}}" data-folder="{{.DocsPath}}">
+	<div class="header">{{ctx.Locale.Tr "repo.docs.new_folder"}}</div>
+	<div class="content ui form">
+		<div class="field tw-m-0">
+			<label for="docs-new-folder-name">{{ctx.Locale.Tr "repo.docs.new_folder_name"}}</label>
+			<input id="docs-new-folder-name" name="name" required>
+			<p class="help">{{ctx.Locale.Tr "repo.docs.new_folder_help"}}</p>
+		</div>
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.docs.create"}}</button>
+	</div>
+</form>
+{{end}}
+{{if .DocsMountURL}}
+<div class="ui small modal docs-modal" id="docs-mount-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.docs.mount_title"}}</div>
+	<div class="content ui form">
+		<p>{{ctx.Locale.Tr "repo.docs.mount_desc"}}</p>
+		<div class="field">
+			<label for="docs-mount-drive">{{ctx.Locale.Tr "repo.docs.mount_this"}}</label>
+			<div class="ui action input">
+				<input id="docs-mount-drive" class="tw-font-mono" value="{{.DocsDriveMountURL}}" readonly>
+				<button type="button" class="ui basic label button" aria-label="{{ctx.Locale.Tr "copy"}}" data-clipboard-text="{{.DocsDriveMountURL}}">{{svg "octicon-copy" 14}}</button>
+			</div>
+		</div>
+		<div class="field">
+			<label for="docs-mount-all">{{ctx.Locale.Tr "repo.docs.mount_all"}}</label>
+			<div class="ui action input">
+				<input id="docs-mount-all" class="tw-font-mono" value="{{.DocsMountURL}}" readonly>
+				<button type="button" class="ui basic label button" aria-label="{{ctx.Locale.Tr "copy"}}" data-clipboard-text="{{.DocsMountURL}}">{{svg "octicon-copy" 14}}</button>
+			</div>
+		</div>
+		<ul class="tw-pl-5 tw-my-0">
+			<li>{{ctx.Locale.Tr "repo.docs.mount_windows"}}</li>
+			<li>{{ctx.Locale.Tr "repo.docs.mount_macos"}}</li>
+			<li>{{ctx.Locale.Tr "repo.docs.mount_linux"}}</li>
+		</ul>
+		<p class="tw-mt-3"><a href="{{ctx.AnorakUtils.DocsURL "drive/mount/"}}" target="_blank">{{ctx.Locale.Tr "repo.docs.mount_docs"}}</a></p>
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "repo.docs.upload_close"}}</button>
+	</div>
+</div>
+{{end}}

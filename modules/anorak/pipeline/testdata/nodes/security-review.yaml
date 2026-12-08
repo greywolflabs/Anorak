@@ -1,0 +1,33 @@
+name: Security review
+description: Reviews a pull request's changes for security problems and fails on one
+inputs:
+  pr:
+    description: The pull request to review
+    type: number
+    default: ${{ github.event.pull_request.number }}
+  focus:
+    description: What to look at first
+    type: text
+    default: authentication, secrets in code, injection, unsafe deserialisation
+  fail-on:
+    description: The lowest severity that fails the node
+    type: choice
+    options: [low, medium, high]
+    default: high
+runs:
+  using: anorak/agent@v1
+  with:
+    engine: claude
+    model: claude-opus-5-5
+    effort: high
+    tools: read_pull_request, read_diff
+    timeout: 20m
+    prompt: |
+      Review pull request #${{ inputs.pr }} of ${{ github.repository }} for security problems.
+      Look first at: ${{ inputs.focus }}.
+      Set verdict to fail if you find a problem of ${{ inputs.fail-on }} severity or worse, else pass.
+      Put each finding with its file and line in findings.
+    outputs: |
+      verdict: text
+      findings: text
+    fail-if: outputs.verdict == 'fail'

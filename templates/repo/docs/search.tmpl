@@ -1,0 +1,118 @@
+{{template "repo/docs/frame_head" .}}
+	<div class="{{if not .DrivePersonal}}ui container{{end}}" id="repo-docs">
+		{{if not .DrivePersonal}}{{template "base/alert" .}}{{end}}{{/* the settings frame shows it */}}
+		<div class="docs-bar">
+			{{template "repo/docs/crumbs" .}}
+			{{template "repo/docs/search_box" .}}
+		</div>
+		{{if .DocsSearchChips}}
+		<nav class="docs-chips" aria-label="{{ctx.Locale.Tr "repo.docs.search_in_label"}}">
+			{{range .DocsSearchChips}}
+			<a class="docs-chip{{if .On}} active{{end}}" href="{{.Link}}"{{if .On}} aria-current="page"{{end}}>{{if .Source}}{{template "repo/docs/source_icon" .Source}}{{end}}{{.Name}}</a>
+			{{end}}
+			{{if .DocsSearchMore}}
+			<details class="docs-kebab docs-chip-more">
+				<summary class="docs-chip{{if .DocsSearchMoreOn}} active{{end}}">{{ctx.Locale.Tr "repo.docs.search_more_sources"}} {{svg "octicon-triangle-down" 14}}</summary>
+				<div class="docs-menu" role="menu">
+					{{range .DocsSearchMore}}
+					<a role="menuitem" class="item{{if .On}} active{{end}}" href="{{.Link}}">{{template "repo/docs/source_icon" .Source}} {{.Name}}</a>
+					{{end}}
+				</div>
+			</details>
+			{{end}}
+		</nav>
+		{{end}}
+		{{if .DocsSearchLiveError}}
+		<div class="docs-textnote docs-fail">{{svg "octicon-alert"}}<span>{{.DocsSearchLiveError}}</span></div>
+		{{else if .DocsSearchNotReady}}
+		<div class="docs-textnote">{{svg "octicon-info"}}<span>{{ctx.Locale.Tr "repo.docs.search_not_ready"}}</span></div>
+		{{else if .DocsResultsTotal}}
+		<div class="docs-search-sum">{{if .DocsSearchChips}}{{if .DocsResultsAbout}}{{ctx.Locale.Tr "repo.docs.search_results_about" .DocsResultsTotal .DocsKeyword}}{{else}}{{ctx.Locale.TrN .DocsResultsTotal "repo.docs.search_results_1" "repo.docs.search_results_n" .DocsResultsTotal .DocsKeyword}}{{end}}{{else if .DocsResultsAbout}}{{ctx.Locale.Tr "repo.docs.search_found_about" .DocsResultsTotal .DocsKeyword}}{{else}}{{ctx.Locale.TrN .DocsResultsTotal "repo.docs.search_found_1" "repo.docs.search_found_n" .DocsResultsTotal .DocsKeyword}}{{end}}</div>
+		{{if not .DocsResults}}
+		<div class="docs-textnote">{{svg "octicon-info"}}<span>{{ctx.Locale.Tr "repo.docs.search_updating"}}</span></div>
+		{{else}}
+		<div class="docs-table">
+			{{range $r := .DocsResults}}
+			{{if $r.Live}}
+			<div class="docs-result docs-result-source">
+				<div class="docs-result-top">
+					<span class="docs-icon">{{template "repo/docs/source_icon" $r.Source}}</span>
+					<a href="{{$r.Link}}">{{$r.Live.Title}}</a>
+					<span class="docs-pill docs-pill-kind">{{$r.Source.Name}} · {{$r.Live.BookTitle}}</span>
+					<span class="docs-result-meta"><a class="docs-result-original" href="{{$r.Live.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{ctx.Locale.Tr "repo.docs.search_open_original"}} ↗</a></span>
+				</div>
+				<div class="docs-result-sub">{{$r.Source.Name}} · {{$r.Live.BookTitle}} · <a class="docs-result-original" href="{{$r.Live.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{ctx.Locale.Tr "repo.docs.search_open_original"}} ↗</a></div>
+				{{range $r.Snippets}}
+				<div class="docs-snip">
+					<span class="docs-snip-page docs-no-page"></span>
+					<span class="docs-snip-text">{{range .Parts}}{{if .Match}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>
+				</div>
+				{{end}}
+			</div>
+			{{else if $r.Page}}
+			<div class="docs-result docs-result-source">
+				<div class="docs-result-top">
+					<span class="docs-icon">{{template "repo/docs/source_icon" $r.Source}}</span>
+					<a href="{{$r.Link}}">{{or $r.Page.Title $r.Page.Path}}</a>
+					<span class="docs-pill docs-pill-kind">{{$r.Source.Name}}</span>
+					<span class="docs-result-meta">{{ctx.Locale.Tr "repo.docs.search_fetched" (DateUtils.TimeSince $r.Page.FetchedUnix)}} · <a class="docs-result-original" href="{{$r.Page.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{ctx.Locale.Tr "repo.docs.search_open_original"}} ↗</a></span>
+				</div>
+				<div class="docs-result-sub">{{$r.Source.Name}} · {{ctx.Locale.Tr "repo.docs.search_fetched" (DateUtils.TimeSince $r.Page.FetchedUnix)}} · <a class="docs-result-original" href="{{$r.Page.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{ctx.Locale.Tr "repo.docs.search_open_original"}} ↗</a></div>
+				{{range $r.Snippets}}
+				<div class="docs-snip">
+					<span class="docs-snip-page docs-no-page"></span>
+					<span class="docs-snip-text">{{range .Parts}}{{if .Match}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>
+				</div>
+				{{end}}
+				{{if $r.More}}<div class="docs-snip-more">{{ctx.Locale.TrN $r.More "repo.docs.search_more_passages_1" "repo.docs.search_more_passages_n" $r.More}}</div>{{end}}
+			</div>
+			{{else}}
+			<div class="docs-result">
+				<div class="docs-result-top">
+					<span class="docs-icon">{{template "repo/docs/icon" $r.Doc.MediaType}}</span>
+					{{if $r.Folder}}<span class="docs-result-folder">{{$r.Folder}}/</span>{{end}}<a href="{{$r.Link}}">{{$r.Doc.Name}}</a>
+					{{if and $r.NameMatch (not $r.Snippets)}}<span class="docs-namehit">{{ctx.Locale.Tr "repo.docs.search_name_matches"}}</span>{{end}}
+					<span class="docs-result-meta">{{FormatByteSize $r.Doc.Size}} · {{DateUtils.TimeSince $r.Doc.UpdatedUnix}} · {{if $r.Task}}<a class="docs-result-task" href="{{$r.TaskLink}}">{{ctx.Locale.Tr "repo.docs.search_artifact_of" $r.Task.Index $r.Task.Title}}</a>{{else}}{{$r.By.GetDisplayName}}{{end}}</span>
+				</div>
+				<div class="docs-result-sub">{{if $r.Task}}<a class="docs-result-task" href="{{$r.TaskLink}}">{{ctx.Locale.Tr "repo.docs.search_artifact_of" $r.Task.Index $r.Task.Title}}</a> · {{end}}{{if $r.Folder}}{{$r.Folder}} · {{end}}{{if and $r.NameMatch (not $r.Snippets)}}{{ctx.Locale.Tr "repo.docs.search_name_matches"}}{{else}}{{DateUtils.TimeSince $r.Doc.UpdatedUnix}}{{end}}</div>
+				{{range $r.Snippets}}
+				<div class="docs-snip">
+					{{if and $r.IsPDF .Page}}<a class="docs-snip-page" href="{{$r.Link}}#page={{.Page}}">{{ctx.Locale.Tr "repo.docs.search_page" .Page}}</a>{{else}}<span class="docs-snip-page docs-no-page"></span>{{end}}
+					<span class="docs-snip-text">{{range .Parts}}{{if .Match}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>
+				</div>
+				{{end}}
+				{{if $r.More}}<div class="docs-snip-more">{{if $r.IsPDF}}{{ctx.Locale.TrN $r.More "repo.docs.search_more_pages_1" "repo.docs.search_more_pages_n" $r.More}}{{else}}{{ctx.Locale.TrN $r.More "repo.docs.search_more_passages_1" "repo.docs.search_more_passages_n" $r.More}}{{end}}</div>{{end}}
+			</div>
+			{{end}}
+			{{end}}
+		</div>
+		{{end}}
+		{{template "base/paginate" .}}
+		{{else}}
+		<div class="docs-empty">
+			{{svg "octicon-search" 32}}
+			{{if .DocsSearchChips}}
+			<h3>{{ctx.Locale.Tr "repo.docs.search_nothing_any" .DocsKeyword}}</h3>
+			<p class="tw-m-0">{{ctx.Locale.Tr "repo.docs.search_nothing_desc_sources"}}</p>
+			{{else}}
+			<h3>{{ctx.Locale.Tr "repo.docs.search_nothing_title" .DocsKeyword}}</h3>
+			<p class="tw-m-0">{{ctx.Locale.Tr "repo.docs.search_nothing_desc"}}</p>
+			{{end}}
+		</div>
+		{{end}}
+		{{range .DocsSearchLive}}
+		<div class="docs-livenote">{{template "repo/docs/source_icon" .Source}}<span>{{ctx.Locale.Tr "repo.docs.search_not_searched_live" .Name .Link}}</span></div>
+		{{end}}
+		{{if and (not .DocsSearchNotReady) .DocsUnsearchableCount}}
+		<div class="docs-notsearched">{{svg "octicon-info"}}<span>
+			{{if and .DocsResults .DocsUnsearchable}}
+			{{ctx.Locale.Tr "repo.docs.search_not_searched"}}
+			{{range .DocsUnsearchable}}{{.Sep}}<a href="{{.Link}}">{{.Name}}</a> ({{if eq .State "none"}}{{ctx.Locale.Tr "repo.docs.text_none_label"}}{{else}}{{ctx.Locale.Tr "repo.docs.text_failed_label"}}{{end}}){{end}}.
+			{{ctx.Locale.TrN .DocsUnsearchableCount "repo.docs.search_by_name_1" "repo.docs.search_by_name_n"}}
+			{{else}}
+			{{ctx.Locale.TrN .DocsUnsearchableCount "repo.docs.search_not_searched_1" "repo.docs.search_not_searched_n" .DocsUnsearchableCount}}
+			{{end}}
+		</span></div>
+		{{end}}
+	</div>
+{{template "repo/docs/frame_foot" .}}

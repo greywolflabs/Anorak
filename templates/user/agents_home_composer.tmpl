@@ -1,0 +1,11 @@
+{{/* the prompt box: the full page renders it, a refresh only its repos, which the kept box takes (agents-home-composer.ts) */}}
+<div id="agents-home-composer"{{if not .HomeStartRepos}} class="tw-hidden"{{end}} data-live-keep data-repos="{{JsonUtils.EncodeToString .HomeStartRepos}}">
+{{if .HomeStartTexts}}
+<form class="agent-task-form agents-home-compose" data-action="{{if .HomeStartRepo}}{{.HomeStartRepo.Link}}/agents{{end}}" data-task-url="{{if .HomeStartRepo}}{{.HomeStartRepo.Link}}/agents/{{end}}"
+	data-texts="{{JsonUtils.EncodeToString .HomeStartTexts}}" data-start="{{JsonUtils.EncodeToString .HomeStart}}"{{if .HomeStartRepo}} data-repo-id="{{.HomeStartRepo.ID}}" data-repo="{{.HomeStartRepo.Name}}"{{end}}>
+	{{template "shared/anorak/task_prompt" (dict "Home" true "ID" "agents-home-text" "Label" (ctx.Locale.Tr "agents.home.start_label") "Placeholder" (ctx.Locale.Tr "agents.home.start_placeholder") "Issues" .HomeStartIssues "Repo" .HomeStartRepo "Repos" .HomeStartRepos)}}
+	<div class="agents-home-block agents-home-start-state tw-hidden" role="status"></div>
+	<div class="agent-task-new-error agents-home-block tw-hidden" role="alert"></div>
+</form>
+{{end}}
+</div>

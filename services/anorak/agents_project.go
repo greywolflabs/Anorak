@@ -1,0 +1,623 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package anorak
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/anorak/journal"
+	"gitea.dev/modules/anorak/memory"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/timeutil"
+)
+
+// errProjectedElsewhere rolls back a projection another process already made.
+var errProjectedElsewhere = errors.New("projected elsewhere")
+
+// applyEventState moves a task's projected state by one event. It is pure, so the write path can compute task.json
+// before it writes, and projection and rebuild give the same state.
+func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
+	decode := func(v any) error {
+		if err := json.Unmarshal(e.Data, v); err != nil {
+			return fmt.Errorf("%w: %s: %w", agent.ErrDamaged, e.Kind, err)
+		}
+		return nil
+	}
+	switch e.Kind {
+	case agent.KindPROpened, agent.KindIssueLinked, agent.KindIssueUnlinked, agent.KindIssueCreated, agent.KindTaskTakeover:
+		task.PullLinesSeq = e.Seq // the pull request's lines follow its links and its driver
+	}
+	switch e.Kind {
+	case agent.KindTaskCreated:
+		var d agent.TaskCreated
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.Title, task.BaseBranch = d.Title, d.BaseBranch
+		task.DriverID, task.CreatorID, task.Phase = d.DriverID, e.Actor.UserID, agent.PhasePlan
+		task.WorkspaceMode = d.WorkspaceMode.OrDefault()
+		task.Permissions = d.Permissions.Resolve(d.AllowAll)
+		setTaskAgent(task, d.Agent, agent.AIModel{Engine: d.Engine, Model: d.Model, Effort: d.Effort})
+		task.Reviewers, task.Reviews, task.AutoTitle = legacyCopies(d.Reviewers), d.Reviews, d.AutoTitle
+		if d.Origin != nil {
+			task.NodeRunID, task.Unlisted = d.Origin.RunID, d.Origin.Unlisted
+		}
+		if d.Mode == agent.PhaseBuild {
+			task.Phase, task.Branch, task.BranchSHA = agent.PhaseBuild, d.Branch, d.BranchSHA
+		}
+		if !validIssueLinks(d.Issues) {
+			return fmt.Errorf("%w: %s links at most %d issues, each once", agent.ErrDamaged, e.Kind, agent.MaxIssueLinks)
+		}
+	case agent.KindIssueLinked:
+		var d agent.IssueLink
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorUser || d.IssueID <= 0 {
+			return fmt.Errorf("%w: %s from a person names an issue", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindIssueCreated:
+		var d agent.IssueCreated
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || d.IssueID <= 0 || !agent.ValidMadeIssueKind(d.Kind) {
+			return fmt.Errorf("%w: %s from the system names an issue and the kind Anorak made it as", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindIssueUnlinked:
+		var d agent.IssueUnlinked
+		if err := decode(&d); err != nil {
+			return err
+		}
+		byUser := e.Actor.Type == agent.ActorUser && d.Reason == ""
+		bySystem := e.Actor.Type == agent.ActorSystem && e.Turn == "" && d.Reason == agent.IssueUnlinkTransferred
+		if d.IssueID <= 0 || !byUser && !bySystem {
+			return fmt.Errorf("%w: %s from a person, or from the system for a transfer, names an issue", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindTaskSettings:
+		var d agent.TaskSettings
+		if err := decode(&d); err != nil {
+			return err
+		}
+		setTaskAgent(task, d.Agent, agent.AIModel{Engine: d.Engine, Model: d.Model, Effort: d.Effort})
+		if d.Reviewers != nil {
+			task.Reviewers = legacyCopies(*d.Reviewers)
+		}
+		if d.Reviews != nil {
+			task.Reviews = *d.Reviews
+		}
+		if d.MCPAllowed != nil {
+			task.MCPAllowed = *d.MCPAllowed
+		}
+	case agent.KindMessageUser:
+		var d agent.MessageUser
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if d.Mode == agent.PhaseBuild {
+			task.Phase = agent.PhaseBuild
+			if d.Branch != "" && task.Branch == "" {
+				task.Branch, task.BranchSHA = d.Branch, d.BranchSHA
+			}
+		}
+	case agent.KindTurnStarted:
+		var d agent.TurnStarted
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.TurnID = e.Turn
+		if d.Mode == agent.PhaseNode && (e.Actor.Type != agent.ActorSystem || d.Node == nil) {
+			return fmt.Errorf("%w: %s of a node turn from the system names its node", agent.ErrDamaged, e.Kind)
+		}
+		if d.Mode != agent.PhaseReview && d.Mode != agent.PhaseNode && d.Fix == nil { // a turn of the person's ends the loop's stop
+			task.ReviewStalled = ""
+		}
+		if c := d.Identity.Agent; c != nil { // the task keeps the copy each of its agents last gave
+			switch {
+			case d.Mode == agent.PhaseNode || !c.Valid():
+				return fmt.Errorf("%w: %s copies an agent of its form, never in a node turn", agent.ErrDamaged, e.Kind)
+			case d.Mode != agent.PhaseReview:
+				setTaskAgent(task, c, c.AIModel)
+			case d.Review != nil && c.ID != 0 && d.Review.Index >= 0 && d.Review.Index < len(task.Reviewers) && task.Reviewers[d.Review.Index].ID == c.ID:
+				task.Reviewers = slices.Clone(task.Reviewers)
+				task.Reviewers[d.Review.Index] = *c
+			}
+		}
+	case agent.KindTurnCompleted:
+		var d agent.TurnCompleted
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if title := agent.ShortTitle(d.Title); title != "" && task.AutoTitle && !task.TurnReview {
+			task.Title, task.AutoTitle = title, false
+		}
+	case agent.KindTaskRenamed:
+		var d agent.TaskRenamed
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorUser && (e.Actor.Type != agent.ActorSystem || e.Turn != "") || agent.CleanLine(d.Title) == "" {
+			return fmt.Errorf("%w: %s from a person or the system names a title", agent.ErrDamaged, e.Kind)
+		}
+		task.Title, task.AutoTitle = d.Title, false
+		task.TitleLocked = task.TitleLocked || e.Actor.Type == agent.ActorUser
+	case agent.KindReviewFixes:
+		var d agent.ReviewFixes
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || d.Round < 1 || d.Round > agent.MaxReviewRounds ||
+			slices.ContainsFunc(d.Findings, func(f agent.FixFinding) bool { return f.Reviewer < 0 || f.Reviewer >= len(d.Reviews) }) {
+			return fmt.Errorf("%w: %s from the system names its round and its findings' reviews", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindUpstreamSent:
+		var d agent.UpstreamSent
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorUser || d.Number <= 0 || !shaRe.MatchString(d.SHA) {
+			return fmt.Errorf("%w: %s from a person names a pull request and a commit", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindCIPullMerged:
+		var d agent.CIPullMerged
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorUser || d.Repo == "" || d.Index <= 0 {
+			return fmt.Errorf("%w: %s from a person names a pipeline repo and a pull request", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindReviewStalled:
+		var d agent.ReviewStalled
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || d.Reason == "" {
+			return fmt.Errorf("%w: %s from the system names a reason", agent.ErrDamaged, e.Kind)
+		}
+		task.ReviewStalled = d.Reason
+	case agent.KindReviewRequested:
+		var d agent.ReviewRequested
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || !shaRe.MatchString(d.BaseSHA) || !shaRe.MatchString(d.HeadSHA) || !d.Reviewer.Valid() || d.Reviewer.Instructions != "" {
+			return fmt.Errorf("%w: %s from the system names a reviewer and a change", agent.ErrDamaged, e.Kind)
+		}
+		task.ReviewHead = d.HeadSHA
+	case agent.KindReviewCompleted:
+		if task.ReviewHead == "" {
+			return fmt.Errorf("%w: %s answers no review", agent.ErrDamaged, e.Kind)
+		}
+		task.ReviewedHead = task.ReviewHead
+	case agent.KindReviewSkipped:
+		var d agent.ReviewSkipped
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || d.Reason == "" {
+			return fmt.Errorf("%w: %s from the system names a reason", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindAttemptStarted:
+		var d agent.AttemptStarted
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.Generation = max(task.Generation, d.Gen)
+	case agent.KindApprovalRequested:
+		var d agent.ApprovalRequested
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.PendingApproval, task.PendingOptions = d.RequestID, joinDecisions(d.Options)
+	case agent.KindApprovalAnswered, agent.KindApprovalVoided:
+		task.PendingApproval, task.PendingOptions = "", ""
+	case agent.KindPlanRevised:
+		var d agent.PlanRevised
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.LatestRevision = d.Number
+	case agent.KindPlanApproved:
+		var d agent.PlanApproved
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.ApprovedRevision, task.Phase = d.Number, agent.PhaseBuild
+		if d.Branch != "" {
+			task.Branch, task.BranchSHA = d.Branch, d.BranchSHA
+		}
+	case agent.KindCheckpoint:
+		var d agent.Checkpoint
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.LastCheckpoint = d.SHA
+	case agent.KindTaskTakeover:
+		var d agent.TaskTakeover
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.DriverID, task.ReviewStalled, task.MCPAllowed = d.ToUserID, "", "" // the repo's MCP servers would run as the new driver
+		task.Permissions = d.Permissions.Resolve(d.AllowAll)
+	case agent.KindTaskClosed:
+		var d agent.TaskClosed
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if task.Archived {
+			return fmt.Errorf("%w: seq %d: an archived task takes no %s", agent.ErrDamaged, e.Seq, e.Kind)
+		}
+		task.Archived = d.Reason == agent.CloseArchived
+	case agent.KindTaskReopened:
+		task.Archived = false
+	case agent.KindPROpened:
+		var d agent.PROpened
+		if err := decode(&d); err != nil {
+			return err
+		}
+		task.PRIndex = d.Index
+	case agent.KindWorkspaceSaved:
+		var d agent.WorkspaceSaved
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || e.Attempt != "" || e.Gen != 0 || d.SavedID <= 0 || !d.Reason.Valid() {
+			return fmt.Errorf("%w: %s from the system names a save and its reason, and no turn", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindArtifactPublished:
+		var d agent.ArtifactPublished
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || e.Attempt != "" || e.Gen != 0 || d.DocID <= 0 || d.RevisionID <= 0 || d.Number < 1 || d.Path == "" {
+			return fmt.Errorf("%w: %s from the system names an artifact's revision, and no turn", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindArtifactDeleted:
+		var d agent.ArtifactDeleted
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorUser || e.Actor.UserID <= 0 || e.Turn != "" || e.Attempt != "" || e.Gen != 0 || d.DocID <= 0 || d.Path == "" {
+			return fmt.Errorf("%w: %s from a person names an artifact, and no turn", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindMemoryReviewed:
+		var d agent.MemoryReviewed
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || e.Attempt != "" || e.Gen != 0 || !memory.Note(d.Note).Valid() || !slices.Contains([]string{"add", "replace", "remove"}, d.Action) {
+			return fmt.Errorf("%w: %s from the system names a note and a change, and no turn", agent.ErrDamaged, e.Kind)
+		}
+	}
+	trigger, changes, err := agent.TriggerOf(e)
+	if err != nil {
+		return err
+	}
+	applyInboxEvent(task, e)
+	if changes {
+		was := task.Status
+		if task.Status, err = agent.Next(task.Status, trigger); err != nil {
+			return fmt.Errorf("%w: seq %d: %w", agent.ErrDamaged, e.Seq, err)
+		}
+		if task.Status != was {
+			task.StatusSince = timeutil.TimeStamp(e.Time.Unix())
+			switch {
+			case was == agent.StatusFailed:
+				task.FailReason = ""
+			case task.Status == agent.StatusFailed && e.Kind == agent.KindLeaseLost:
+				task.FailReason = "lease_lost" // the host stopped answering, with no turn.failed
+			}
+		}
+		if trigger.EndsLease() {
+			task.PendingApproval, task.PendingOptions = "", ""
+			clearActivity(task)
+		}
+	}
+	if e.Kind == agent.KindTaskStopped {
+		task.PendingStop = ""
+	}
+	task.HeadSeq = e.Seq
+	return nil
+}
+
+// validIssueLinks reports whether task.created links at most MaxIssueLinks issues, each named once.
+func validIssueLinks(links []agent.IssueLink) bool {
+	seen := make(map[int64]bool, len(links))
+	for _, l := range links {
+		if l.IssueID <= 0 || seen[l.IssueID] {
+			return false
+		}
+		seen[l.IssueID] = true
+	}
+	return len(links) <= agent.MaxIssueLinks
+}
+
+// linkIssue projects a link, skipping an issue that no longer exists, as a message's attachments are. It locks the
+// issue's row where the database has row locks, so the issue's deletion either waits for the link, which its
+// notification or its repo's deletion then removes, or comes first and leaves nothing to link.
+func linkIssue(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, e *agent.Envelope, l agent.IssueLink) error {
+	issue, has, err := lockedIssue(ctx, l.IssueID)
+	if err != nil || !has {
+		return err
+	}
+	return anorak_model.SetAgentIssueLink(ctx, &anorak_model.AgentIssueLink{
+		OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, IssueID: issue.ID, IssueRepoID: issue.RepoID, Closes: l.Closes, Seq: e.Seq,
+	})
+}
+
+// lockedIssue reads an issue, its row locked where the database has row locks, as linkIssue says why.
+func lockedIssue(ctx context.Context, id int64) (*issues_model.Issue, bool, error) {
+	sess := db.GetEngine(ctx).ID(id)
+	if setting.Database.Type.IsMySQL() || setting.Database.Type.IsPostgreSQL() {
+		sess = sess.ForUpdate()
+	}
+	issue := new(issues_model.Issue)
+	has, err := sess.NoAutoCondition().Get(issue)
+	return issue, has, err
+}
+
+// projectIssueCreated links the issue Anorak made as issue.linked would, and notes its marker, adding one on a rebuild
+// from refs. An issue that is gone is skipped.
+func projectIssueCreated(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, e *agent.Envelope, d agent.IssueCreated) error {
+	issue, has, err := lockedIssue(ctx, d.IssueID)
+	if err != nil || !has {
+		return err
+	}
+	if err := anorak_model.SetAgentIssueLink(ctx, &anorak_model.AgentIssueLink{
+		OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, IssueID: issue.ID, IssueRepoID: issue.RepoID, Closes: d.Closes, Seq: e.Seq,
+	}); err != nil {
+		return err
+	}
+	return anorak_model.NoteAgentMadeIssue(ctx, &anorak_model.AgentMadeIssue{
+		IssueID: issue.ID, IssueRepoID: issue.RepoID, TaskID: task.ID, TaskRepoID: repo.ID, TaskIndex: task.Index, Kind: d.Kind,
+	})
+}
+
+// joinDecisions are an approval request's answers as the task's row keeps them, each once.
+func joinDecisions(ds []agent.ApprovalDecision) string {
+	s := make([]string, 0, len(ds))
+	for _, d := range ds {
+		if !slices.Contains(s, string(d)) {
+			s = append(s, string(d))
+		}
+	}
+	return strings.Join(s, ",")
+}
+
+// metaOf is the task.json a journal commit carries for the task's state.
+func metaOf(task *anorak_model.AgentTask) journal.Meta {
+	return journal.Meta{
+		Index: task.Index, Title: task.Title, BaseBranch: task.BaseBranch, Branch: task.Branch, Phase: task.Phase,
+		Status: task.Status, DriverID: task.DriverID, ApprovedRevision: task.ApprovedRevision, HeadSeq: task.HeadSeq,
+	}
+}
+
+// projectCommit applies one journal commit in one transaction, conditioned on the projection being at the commit's
+// parent, so the projection only moves forward along the journal. A commit someone else projected is left alone.
+// A refs-only rebuild passes restoreLeases false: leases are operational state and never come back from the journal.
+func projectCommit(ctx context.Context, repo *repo_model.Repository, parent string, c *journal.Commit, restoreLeases bool) error {
+	err := db.WithTx(ctx, func(ctx context.Context) error {
+		task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, c.Meta.Index)
+		if err != nil {
+			return err
+		}
+		if !has {
+			if parent != "" {
+				return fmt.Errorf("%w: task %d has no projection to continue", agent.ErrDamaged, c.Meta.Index)
+			}
+			task = &anorak_model.AgentTask{OwnerID: repo.OwnerID, RepoID: repo.ID, Index: c.Meta.Index}
+			if err := db.Insert(ctx, task); err != nil {
+				return errProjectedElsewhere // another process inserted it first
+			}
+		} else if task.HeadCommit != parent {
+			return errProjectedElsewhere
+		} else if _, err := db.Exec(ctx, "UPDATE `anorak_agent_task` SET head_seq = head_seq WHERE id = ?", task.ID); err != nil {
+			// the task's row before its leases', turns' and events', as a repo's deletion and a host's retirement take
+			// them, so this never waits on them the other way round
+			return err
+		}
+		charges := map[string]int{}
+		for i := range c.Events {
+			e := &c.Events[i]
+			wasAuto := task.AutoTitle
+			if err := applyEventState(task, e); err != nil {
+				return err
+			}
+			if err := projectEventRows(ctx, repo, task, e, c.ID, restoreLeases, charges); err != nil {
+				return err
+			}
+			if err := projectTaskIssue(ctx, task, e, wasAuto, restoreLeases); err != nil {
+				return err
+			}
+		}
+		for turnID, n := range charges { // after the batch, since a turn's starting event can come before its turn.started
+			if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTurn)).Where("turn_id = ?", turnID).Incr("content_bytes", n).Update(map[string]any{}); err != nil {
+				return err
+			}
+		}
+		task.HeadCommit = c.ID
+		// only the columns the journal owns: a concurrent pending stop or publication must survive
+		update := db.GetEngine(ctx).ID(task.ID).Where("head_commit = ?", parent).Cols(projectedTaskCols...)
+		if !slices.ContainsFunc(c.Events, func(e agent.Envelope) bool { return e.Kind != agent.KindTaskRenamed }) {
+			update = update.NoAutoTime() // a rename alone keeps the task's place in the lists ordered by activity
+		}
+		n, err := update.Update(task)
+		if err == nil && n == 0 {
+			return errProjectedElsewhere
+		}
+		return err
+	})
+	if errors.Is(err, errProjectedElsewhere) {
+		return nil
+	}
+	return err
+}
+
+var projectedTaskCols = append([]string{
+	"title", "base_branch", "branch", "branch_sha", "phase", "status", "creator_id", "driver_id", "engine", "model", "effort", "agent", "workspace_mode",
+	"latest_revision", "approved_revision", "head_seq", "head_commit", "generation", "turn_id", "pending_approval", "pending_options",
+	"last_checkpoint", "pr_index", "archived", "reviewers", "reviews", "review_head", "reviewed_head", "review_stalled", "mcp_allowed",
+	"auto_title", "title_locked", "node_run_id", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits",
+}, inboxCols...)
+
+// projectEventRows writes the rows an event adds besides the task's own: the event index, plan revisions, turns,
+// attempts and the lease. A task.stopped clears the pending stop it was written for, and only that one.
+func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, e *agent.Envelope, commit string, restoreLeases bool, charges map[string]int) error {
+	row := &anorak_model.AgentEvent{
+		OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, Seq: e.Seq, TaskEvent: taskEventKey(task.ID, e.ID),
+		Kind: string(e.Kind), TurnID: e.Turn, Received: e.Received, Commit: commit,
+	}
+	if e.Client != nil {
+		row.ClientKey, row.ClientRequest = e.Client.Key, e.Client.Request
+	}
+	if err := db.Insert(ctx, row); err != nil {
+		return err
+	}
+	switch e.Kind {
+	case agent.KindTaskCreated:
+		var d agent.TaskCreated
+		_ = json.Unmarshal(e.Data, &d)
+		if err := linkMessageAttachments(ctx, repo, task, e, d.Attachments); err != nil {
+			return err
+		}
+		for _, l := range d.Issues {
+			if err := linkIssue(ctx, repo, task, e, l); err != nil {
+				return err
+			}
+		}
+	case agent.KindIssueLinked:
+		var d agent.IssueLink
+		_ = json.Unmarshal(e.Data, &d)
+		if err := linkIssue(ctx, repo, task, e, d); err != nil {
+			return err
+		}
+	case agent.KindIssueCreated:
+		var d agent.IssueCreated
+		_ = json.Unmarshal(e.Data, &d)
+		if err := projectIssueCreated(ctx, repo, task, e, d); err != nil {
+			return err
+		}
+	case agent.KindIssueUnlinked:
+		var d agent.IssueUnlinked
+		_ = json.Unmarshal(e.Data, &d)
+		if err := anorak_model.DeleteAgentIssueLink(ctx, task.ID, d.IssueID); err != nil {
+			return err
+		}
+	case agent.KindMessageUser:
+		var d agent.MessageUser
+		_ = json.Unmarshal(e.Data, &d)
+		if err := linkMessageAttachments(ctx, repo, task, e, d.Attachments); err != nil {
+			return err
+		}
+	case agent.KindTurnStarted:
+		var d agent.TurnStarted
+		_ = json.Unmarshal(e.Data, &d)
+		if err := db.Insert(ctx, &anorak_model.AgentTurn{OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, TurnID: e.Turn, Mode: d.Mode, Identity: d.Identity, Review: d.Review, Fix: d.Fix, Node: d.Node, Seq: e.Seq}); err != nil {
+			return err
+		}
+	case agent.KindCheckpoint:
+		var d agent.Checkpoint
+		_ = json.Unmarshal(e.Data, &d)
+		if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTurn)).Where("task_id = ? AND turn_id = ?", task.ID, e.Turn).Update(map[string]any{"checkpoint": d.SHA}); err != nil {
+			return err
+		}
+	case agent.KindReviewCompleted:
+		var d agent.ReviewCompleted
+		_ = json.Unmarshal(e.Data, &d)
+		if _, err := db.GetEngine(ctx).Where("task_id = ? AND turn_id = ?", task.ID, e.Turn).Cols("answer").Update(&anorak_model.AgentTurn{Answer: &d}); err != nil {
+			return err
+		}
+	case agent.KindNodeCompleted:
+		var d agent.NodeCompleted
+		_ = json.Unmarshal(e.Data, &d)
+		if _, err := db.GetEngine(ctx).Where("task_id = ? AND turn_id = ?", task.ID, e.Turn).Cols("outputs").Update(&anorak_model.AgentTurn{Outputs: d.Outputs}); err != nil {
+			return err
+		}
+	case agent.KindTaskRenamed:
+		if err := finishTitleJob(ctx, task.ID); err != nil {
+			return err
+		}
+	case agent.KindTurnCompleted:
+		var d agent.TurnCompleted
+		_ = json.Unmarshal(e.Data, &d)
+		if d.HeldTitle != "" {
+			if err := keepHeldTitle(ctx, task.ID, d.HeldTitle); err != nil {
+				return err
+			}
+		}
+	case agent.KindReviewDisputed:
+		if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTurn)).Where("task_id = ? AND turn_id = ?", task.ID, e.Turn).Incr("disputes").Update(map[string]any{}); err != nil {
+			return err
+		}
+	case agent.KindPlanRevised:
+		var d agent.PlanRevised
+		_ = json.Unmarshal(e.Data, &d)
+		if err := db.Insert(ctx, &anorak_model.AgentPlanRevision{
+			OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, Number: d.Number, RevisionID: d.RevisionID,
+			BasedOn: d.BasedOn, AuthorID: e.Actor.UserID, Text: d.Text, Seq: e.Seq,
+		}); err != nil {
+			return err
+		}
+	case agent.KindAttemptStarted:
+		var d agent.AttemptStarted
+		_ = json.Unmarshal(e.Data, &d)
+		if err := db.Insert(ctx, &anorak_model.AgentAttempt{
+			OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, TurnID: e.Turn, AttemptID: e.Attempt,
+			RunnerID: d.RunnerID, ConnectionID: d.ConnectionID, Gen: d.Gen, BaseSHA: d.BaseSHA, Seq: e.Seq,
+		}); err != nil {
+			return err
+		}
+		state := anorak_model.LeaseActive
+		if !restoreLeases {
+			state = anorak_model.LeaseEnded
+		}
+		lease := &anorak_model.AgentLease{
+			OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, AttemptID: e.Attempt, Gen: d.Gen, RunnerID: d.RunnerID,
+			State: state, ExpiresAt: d.ExpiresAt.UnixMilli(),
+		}
+		n, err := db.GetEngine(ctx).Where("task_id = ?", task.ID).AllCols().Update(lease)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			if err := db.Insert(ctx, lease); err != nil {
+				return err
+			}
+		}
+	}
+	if trigger, changes, _ := agent.TriggerOf(e); changes && trigger.EndsLease() {
+		if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentLease)).Where("task_id = ?", task.ID).
+			Update(map[string]any{"state": anorak_model.LeaseEnded}); err != nil {
+			return err
+		}
+	}
+	if e.Kind == agent.KindTaskStopped {
+		var d agent.TaskStopped
+		_ = json.Unmarshal(e.Data, &d)
+		if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTask)).Where("id = ? AND pending_stop = ?", task.ID, d.Reason).
+			Update(map[string]any{"pending_stop": ""}); err != nil {
+			return err
+		}
+	}
+	if e.Turn != "" && e.Kind != agent.KindTurnStarted {
+		charges[e.Turn] += agent.ContentBytes(e.Data)
+	}
+	return nil
+}
+
+// taskEventKey makes an event ID unique per task.
+func taskEventKey(taskID int64, eventID string) string {
+	return strconv.FormatInt(taskID, 10) + "/" + eventID
+}

@@ -1,0 +1,43 @@
+{{template "repo/docs/frame_head" .}}
+	<div class="{{if not .DrivePersonal}}ui container{{end}}" id="repo-docs" data-global-init="initRepoDocs">
+		{{if not .DrivePersonal}}{{template "base/alert" .}}{{end}}{{/* the settings frame shows it */}}
+		<div class="docs-bar">{{template "repo/docs/crumbs" .}}</div>
+		{{if .DocsTheirs}}
+		<div class="docs-conflict">
+			<div><b>{{svg "octicon-alert"}} {{ctx.Locale.Tr "repo.docs.conflict_title" .DocsTheirsBy.GetDisplayName (DateUtils.TimeSince .DocsTheirs.CreatedUnix) .DocsTheirs.Number .DocsBaseNumber}}</b></div>
+			<div>{{ctx.Locale.Tr "repo.docs.conflict_desc"}}</div>
+			<div class="docs-conflict-actions">
+				<a class="ui small button" href="{{.DocsTheirsLink}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "repo.docs.open_theirs"}}</a>
+				<button class="ui small button" type="submit" form="docs-edit-form" name="force_base" value="{{.DocsTheirs.ID}}">{{ctx.Locale.Tr "repo.docs.save_anyway"}}</button>
+			</div>
+		</div>
+		{{end}}
+		{{if .DocsExistingLink}}<p><a href="{{.DocsExistingLink}}">{{ctx.Locale.Tr "repo.docs.open_existing"}}</a></p>{{end}}
+		<form class="ui form docs-edit" id="docs-edit-form" method="post" action="{{.DocsLink}}/-/save">
+			{{if .DocsFile}}
+			<input type="hidden" name="id" value="{{.DocsFile.ID}}">
+			<input type="hidden" name="base_revision" value="{{.DocsBase}}">
+			<input type="hidden" name="doc_path" value="{{.DocsFile.Path}}">
+			{{else}}
+			<div class="field">
+				<label for="docs-edit-path">{{ctx.Locale.Tr "repo.docs.path"}}</label>
+				<div class="docs-path-input"><span>{{ctx.Locale.Tr "repo.docs"}} /</span><input id="docs-edit-path" name="path" value="{{.DocsNewPath}}" required autofocus></div>
+				<p class="help">{{ctx.Locale.Tr "repo.docs.path_help"}}</p>
+			</div>
+			{{end}}
+			<div class="field">
+				{{template "shared/combomarkdowneditor" (dict
+					"MarkdownEditorContext" .DocsEditor
+					"TextareaName" "content"
+					"TextareaContent" .DocsContent
+					"TextareaAriaLabel" (ctx.Locale.Tr "repo.docs.edit")
+				)}}
+			</div>
+			<div class="docs-edit-actions">
+				<button class="ui primary button" type="submit">{{ctx.Locale.Tr "repo.docs.save"}}</button>
+				<a class="ui button" href="{{if .DocsFile}}{{.DocsFile.Link}}{{else}}{{.DocsLink}}{{if .DocsPath}}/{{PathEscapeSegments .DocsPath}}{{end}}{{end}}">{{ctx.Locale.Tr "modal.cancel"}}</a>
+				<span class="docs-links-hint">{{ctx.Locale.Tr "repo.docs.links_hint" (HTMLFormat "<code>%s</code>" "[setup](local-setup.md)")}}</span>
+			</div>
+		</form>
+	</div>
+{{template "repo/docs/frame_foot" .}}

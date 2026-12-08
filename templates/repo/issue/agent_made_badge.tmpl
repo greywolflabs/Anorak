@@ -1,0 +1,5 @@
+{{if .TaskURL}}
+<a class="ui basic tiny label agent-made-issue" href="{{.TaskURL}}" data-tooltip-content="{{ctx.Locale.Tr "agents.made_issue_task"}}">{{svg "octicon-dependabot" 12}} {{ctx.Locale.Tr "agents.made_issue"}}</a>
+{{else}}
+<span class="ui basic tiny label agent-made-issue" data-tooltip-content="{{ctx.Locale.Tr "agents.made_issue_desc"}}">{{svg "octicon-dependabot" 12}} {{ctx.Locale.Tr "agents.made_issue"}}</span>
+{{end}}

@@ -1,0 +1,20 @@
+<div class="fl-fh">
+	<h2>{{ctx.Locale.Tr "actions.fleet"}}</h2>
+	<span class="tw-flex-1"></span>
+	<span class="fl-seg">
+		<a href="{{AppSubUrl}}/-/admin/actions/fleet"{{if not .PageIsAdminFleetEdit}} class="on" aria-current="page"{{end}}>{{ctx.Locale.Tr "actions.fleet.tab_status"}}</a>
+		<a href="{{AppSubUrl}}/-/admin/actions/fleet/edit"{{if .PageIsAdminFleetEdit}} class="on" aria-current="page"{{end}}>{{ctx.Locale.Tr "actions.fleet.tab_edit"}}</a>
+	</span>
+</div>
+{{with .FleetRepo}}
+	<div class="fl-strip">
+		<span class="fl-k">{{ctx.Locale.Tr "actions.fleet.repo"}}</span>
+		<span class="fl-dim tw-flex">{{svg "octicon-repo" 12}}</span>
+		<a class="fl-repo" href="{{.Link}}"><b>{{.FullName}}</b></a>
+		<span class="fl-faint">· {{.DefaultBranch}}</span>
+		{{if and $.PageIsAdminFleetEdit $.FleetEditCommit}}<span class="fl-faint">{{ctx.Locale.Tr "actions.fleet.at" (HTMLFormat `<a class="fl-sha" href="%s">%s</a>` (.CommitLink $.FleetEditCommit) $.FleetEditShort)}}</span>{{end}}
+		<span class="tw-flex-1"></span>
+		<button type="button" class="fl-btn fl-sm show-panel toggle" data-panel="#fleet-picker">{{ctx.Locale.Tr "actions.fleet.change"}}</button>
+	</div>
+	{{template "admin/fleet_picker" $}}
+{{end}}

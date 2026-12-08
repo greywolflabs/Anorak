@@ -1,0 +1,99 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipeline-builder-page">
+	{{template "repo/header" .}}
+	<div class="ui fluid container">
+		{{template "repo/pipelines/subnav" .}}
+		{{$node := .PipelineNode}}
+		<div class="pipeline-builder pb-ws pb-node-ws"{{if .NodeTest}} data-pb-side-open{{end}}>{{/* a test just asked for shows */}}
+			{{template "repo/pipelines/side_start" "pipelines-node-side"}}
+			{{template "repo/pipelines/file_list" .}}
+			{{template "repo/pipelines/list_handle"}}
+			<div class="pb-main">
+				<div class="pb-head">
+					<div class="pb-head-text">
+						{{template "repo/pipelines/show_list"}}
+						<div class="pb-crumbs">
+							<a class="pb-back" href="{{.PipelineSite.Link}}?{{.PipelineQuery}}&file={{QueryEscape .PipelineFile.Path}}">← {{.PipelineFile.Path}}</a>
+							<span class="pb-faint">/</span><h2 class="pb-title tw-font-mono">{{$node.ID}}</h2>
+							{{if $node.Kind}}
+								<span class="pb-kind pb-kind-{{or $node.Base $node.Kind}}">{{if eq (print $node.Kind) "custom"}}{{ctx.Locale.Tr (printf "repo.pipelines_editor_kind_custom_%s" (or $node.Base "node"))}}{{else}}{{ctx.Locale.Tr (printf "repo.pipelines_editor_kind_%s" $node.Kind)}}{{end}}{{if .NodeEngine}} · {{.NodeEngine}}{{end}}</span>
+							{{else}}
+								<span class="pb-kind tw-hidden" data-pb-draft-kind></span>
+							{{end}}
+						</div>
+					</div>
+					<div class="pb-acts">
+						<div class="pb-bar">
+							{{template "repo/pipelines/draft_switch" .}}
+							<div class="pb-seg" role="tablist" aria-label="{{$node.ID}}">
+								<button type="button" class="on" role="tab" id="pb-tab-form" aria-selected="true" data-pb-view="form">{{ctx.Locale.Tr "repo.pipelines_node_visual"}}</button>
+								<button type="button" role="tab" id="pb-tab-yaml" aria-selected="false" tabindex="-1" data-pb-view="yaml">{{ctx.Locale.Tr "repo.pipelines_node_edit_yaml"}}</button>
+							</div>
+							{{if .NodeTestable}}
+								<button type="button" class="pb-btn" data-pb-test="{{.NodeTestLink}}" data-ref-type="{{.PipelineRef.Type}}" data-ref="{{.PipelineRef.Name}}" data-commit="{{.PipelineRef.Commit}}" data-file="{{.PipelineFile.Path}}" data-node="{{$node.ID}}" data-run="{{.NodeTestSourceRun}}">▶ {{ctx.Locale.Tr "repo.pipelines_editor_test_node"}}</button>
+							{{else}}
+								{{$off := or .NodeTestOff (ctx.Locale.Tr "repo.pipelines_node_test_off_no_run")}}
+								<span data-tooltip-content="{{$off}}"><button type="button" class="pb-btn" disabled data-pb-test-off="{{$off}}">▶ {{ctx.Locale.Tr "repo.pipelines_editor_test_node"}}</button></span>
+							{{end}}
+						</div>
+						{{template "repo/pipelines/show_side" (ctx.Locale.Tr (Iif .NodeTest "repo.pipelines_side_show_test" "repo.pipelines_side_show_last_run"))}}
+					</div>
+				</div>
+				<div class="pb-sub pb-test-error" data-pb-test-error aria-live="polite"></div>
+				{{if and .NodeTest .NodeRunElsewhere}}<div class="pb-sub"><span>{{ctx.Locale.Tr "repo.pipelines_node_run_elsewhere" .NodeRunElsewhere .NodeRunNumber}}</span></div>{{end}}
+				<div id="pb-node-editor" role="tabpanel" aria-labelledby="pb-tab-form" data-editor="{{.NodeEditor}}"></div>
+				{{if .NodeRunsAs}}
+					<div class="pb-form pb-form-after">
+						<div class="pb-card pb-runs-as">
+							<div class="pb-card-h">{{ctx.Locale.Tr "repo.pipelines_node_runs_as"}}</div>
+							<div class="pb-card-b">
+								<div>{{ctx.Locale.Tr "repo.pipelines_node_runs_as_starter"}}</div>
+								<div>{{if .NodeWhenNoStarter}}{{ctx.Locale.Tr "repo.pipelines_node_runs_as_named" .NodeWhenNoStarter}}{{else}}<span class="pb-faint">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_none"}}</span>{{end}}</div>
+								{{if .NodePersonalMCP}}
+									<div class="pb-runs-as-mcp">
+										<div class="pb-lbl">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp"}}</div>
+										{{range .NodePersonalMCP}}
+											<div class="pb-row" data-mcp-server="{{.URL}}">
+												<b class="tw-font-mono">{{.Server}}</b>
+												<span class="tw-flex-1"></span>
+												{{if $.IsSigned}}
+													{{if eq .State "connected"}}<span class="pb-badge pb-badge-ok">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp_connected"}}</span>
+													{{else if eq .State "broken"}}<span class="pb-badge pb-badge-w">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp_broken"}}</span>
+													{{else}}<span class="pb-badge pb-badge-w">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp_none"}}</span>{{end}}
+													{{if ne .State "connected"}}
+														{{if .Connect}}<button type="button" class="pb-btn pb-bp" data-mcp-connect="{{.Connect}}" data-replace-header="{{ctx.Locale.Tr "agents.mcp.replace_header"}}">{{ctx.Locale.Tr "agents.mcp.connect"}}</button>
+														{{else}}<a class="pb-btn" href="{{AppSubUrl}}/user/settings/agents#mcp">{{ctx.Locale.Tr "agents.mcp.connect"}}</a>{{end}}
+													{{end}}
+												{{end}}
+											</div>
+										{{end}}
+									</div>
+								{{end}}
+								{{range .NodeRunAsHolders}}
+									<div class="pb-row">
+										{{ctx.AvatarUtils.Avatar .User 20}}<a href="{{.User.HomeLink}}">{{.User.GetDisplayName}}</a>
+										<span class="pb-faint">{{if .ThisVersion}}{{ctx.Locale.Tr "repo.pipelines_node_run_as_this_version"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_node_run_as_other_version"}}{{end}}</span>
+										<span class="tw-flex-1"></span>
+										{{if $.NodeRunAsCanRemove}}
+											<form method="post" action="{{$.NodeRunAsLink}}"><input type="hidden" name="remove" value="{{.User.ID}}"><button type="submit" class="pb-btn">{{ctx.Locale.Tr "repo.pipelines_node_run_as_remove"}}</button></form>
+										{{end}}
+									</div>
+								{{end}}
+								{{if .NodeRunAsCanOK}}
+									<form method="post" action="{{.NodeRunAsLink}}"><input type="hidden" name="commit" value="{{.NodeRunAsCommit}}"><button type="submit" class="pb-btn">{{ctx.Locale.Tr "repo.pipelines_node_run_as_me"}}</button></form>
+								{{end}}
+								<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_node_run_as_note"}}</div>
+								{{if .NodePersonalMCP}}<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp_note" .NodePersonalMCPNames}}</div>{{end}}
+							</div>
+						</div>
+					</div>
+				{{end}}
+				<div id="pb-save-slot"></div>
+				{{if .FilesEditor}}<div id="pb-files-app" data-files="{{.FilesEditor}}"></div>{{end}}
+			</div>
+			{{template "repo/pipelines/side_handle"}}
+			{{template "repo/pipelines/node_side" .}}
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

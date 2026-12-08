@@ -1,0 +1,65 @@
+{{$wf := .SelectedWorkflow}}
+<div class="pb-head">
+	<div class="pb-head-text">
+		{{template "repo/pipelines/show_list"}}
+		<h2 class="pb-title tw-font-mono">{{$wf.Name}} <span class="pb-tag">{{ctx.Locale.Tr "repo.pipelines_workflow_tag"}}</span></h2>
+		{{if not $wf.Missing}}
+			<div class="pb-hchips">
+				<span class="pb-hchip">{{ctx.Locale.Tr "repo.pipelines_workflow_own_events"}}</span>
+				{{if .TraceLive}}<span class="pb-hchip pb-live" id="pb-live"><i></i>{{ctx.Locale.Tr "repo.pipelines_builder_live" .WorkflowTraceRun.Index}}</span>{{end}}
+				{{with (or .WorkflowTraceRun $wf.LastRun)}}
+					<span class="pb-hchip">{{if $.TracePicked}}{{ctx.Locale.Tr "repo.pipelines_builder_run_picked"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}{{end}} <a href="{{$.RepoLink}}/actions/runs/{{.ID}}">#{{.Index}}</a> · {{ctx.Locale.Tr (printf "actions.status.%s" .Status.String)}} · {{DateUtils.TimeSince .Created}}</span>
+				{{end}}
+				{{with .TraceUnavailable}}<span class="pb-hchip">{{ctx.Locale.Tr "repo.pipelines_builder_trace_unavailable" .}}</span>{{end}}
+				{{if .Permission.CanRead ctx.Consts.RepoUnitTypeActions}}<a class="pb-hchip pb-back" href="{{$.RepoLink}}/pipelines/runs?file={{QueryEscape $wf.EntryName}}">{{ctx.Locale.Tr "repo.pipelines_workflow_all_runs"}}</a>{{end}}
+				{{if and (not $wf.View.TooLarge) (not .CanvasEditable)}}<span class="pb-hchip">{{ctx.Locale.Tr "repo.pipelines_builder_read_only"}}</span>{{end}}
+			</div>
+		{{end}}
+	</div>
+	<div class="pb-acts">
+		<div class="pb-bar">
+			{{if not $wf.Missing}}
+				{{if not $wf.View.TooLarge}}
+					<div class="pb-seg" role="tablist" aria-label="{{$wf.Name}}">
+						<button type="button" class="on" role="tab" id="pb-tab-graph" aria-controls="pipeline-graph" aria-selected="true" data-pb-view="graph">{{ctx.Locale.Tr "repo.pipelines_builder_graph"}}</button>
+						<button type="button" role="tab" id="pb-tab-yaml" aria-controls="pb-pane-yaml" aria-selected="false" tabindex="-1" data-pb-view="yaml">{{ctx.Locale.Tr "repo.pipelines_builder_yaml"}}</button>
+					</div>
+				{{end}}
+				{{if .TraceGraphJSON}}
+					{{$show := ctx.Locale.Tr (Iif .TracePicked "repo.pipelines_builder_show_run" "repo.pipelines_builder_show_last_run")}}
+					<button type="button" class="pb-btn" id="pb-trace-toggle" aria-pressed="false" data-show="{{$show}}" data-hide="{{ctx.Locale.Tr "repo.pipelines_builder_hide_run"}}"{{if or .TracePicked .TraceLive}} data-open{{end}}{{if .TraceLive}} data-live="{{.TraceLive}}" data-live-interval="{{.TraceLiveIntervalMs}}"{{end}}>{{$show}}</button>
+				{{end}}
+				{{with $wf.EditLink}}<a class="pb-btn" href="{{.}}">✎ {{ctx.Locale.Tr "repo.pipelines_workflow_edit_text"}}</a>{{end}}
+				{{if $wf.CanRun}}
+					<button type="button" class="pb-btn pb-bp show-modal" data-modal="#runWorkflowDispatchModal">▶ {{ctx.Locale.Tr "repo.pipelines_builder_run"}}</button>
+				{{else if $wf.RunNote}}
+					<span data-tooltip-content="{{$wf.RunNote}}"><button type="button" class="pb-btn pb-bp" disabled>▶ {{ctx.Locale.Tr "repo.pipelines_builder_run"}}</button></span>
+				{{end}}
+				{{$canToggle := .AllowDisableOrEnableWorkflow}}
+				{{if or $canToggle .WorkflowBadge}}
+					<div class="ui dropdown pb-btn pb-more-btn" aria-label="{{ctx.Locale.Tr "repo.pipelines_workflow_more"}}">
+						{{svg "octicon-kebab-horizontal" 14}}
+						<div class="left menu">
+							{{if $canToggle}}
+								<a class="item link-action" data-url="{{$.RepoLink}}/actions/{{if $wf.Disabled}}enable{{else}}disable{{end}}?workflow={{QueryEscape $wf.EntryName}}&from=pipelines{{with $.WorkflowFilesQuery}}&pipelines_query={{QueryEscape .}}{{end}}" data-tooltip-content="{{ctx.Locale.Tr "repo.pipelines_workflow_toggle_note"}}">{{if $wf.Disabled}}{{ctx.Locale.Tr "actions.workflow.enable"}}{{else}}{{ctx.Locale.Tr "actions.workflow.disable"}}{{end}}</a>
+							{{end}}
+							{{if .WorkflowBadge}}<div class="item show-modal" data-modal="#workflow-status-badge-modal">{{ctx.Locale.Tr "actions.workflow.create_status_badge"}}</div>{{end}}
+						</div>
+					</div>
+				{{end}}
+			{{end}}
+		</div>
+	</div>
+</div>
+{{if $wf.Missing}}
+	<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_workflow_missing" $wf.Name}}</div>
+{{else}}
+	{{if $wf.ErrMsg}}<div class="pb-wf-error">{{svg "octicon-alert" 14}} {{$wf.ErrMsg}}</div>{{end}}
+	{{if $wf.View.TooLarge}}
+		<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" $wf.Path}}</div>
+	{{else}}
+		{{template "repo/pipelines/graph_pane" .}}
+	{{end}}
+	{{if $wf.CanRun}}{{template "repo/actions/workflow_dispatch_modal" .}}{{end}}
+	{{if .WorkflowBadge}}{{template "repo/actions/workflow_badge_modal" .}}{{end}}
+{{end}}

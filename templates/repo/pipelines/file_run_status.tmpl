@@ -1,0 +1,1 @@
+{{if eq .SelectedRuns.Dot "wait"}}{{ctx.Locale.Tr "repo.pipelines_run_node_waiting"}}{{else}}{{ctx.Locale.Tr (printf "actions.status.%s" .SelectedRuns.LastRun.Status)}}{{end}}

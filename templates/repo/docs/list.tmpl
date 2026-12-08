@@ -1,0 +1,128 @@
+{{template "repo/docs/frame_head" .}}
+	<div class="{{if not .DrivePersonal}}ui container{{end}}" id="repo-docs" data-global-init="initRepoDocs"
+		{{if .CanWriteDocs}}
+		data-upload-url="{{.DocsLink}}/-/upload" data-folder="{{.DocsPath}}"
+		data-max-file-size="{{.DocsMaxFileSize}}" data-max-size="{{.DocsMaxSize}}" data-used="{{.DocsUsed}}"
+		data-text-uploading="{{ctx.Locale.Tr "repo.docs.uploading"}}"
+		data-text-upload-to="{{ctx.Locale.Tr "repo.docs.upload_to"}}"
+		data-text-folder="{{ctx.Locale.Tr "repo.docs.upload_folder"}}"
+		data-text-added="{{ctx.Locale.Tr "repo.docs.upload_added"}}"
+		data-text-replaced="{{ctx.Locale.Tr "repo.docs.upload_replaced"}}"
+		data-text-open="{{ctx.Locale.Tr "repo.docs.upload_open"}}"
+		data-text-replace="{{ctx.Locale.Tr "repo.docs.upload_replace"}}"
+		data-text-skip="{{ctx.Locale.Tr "repo.docs.upload_skip"}}"
+		data-text-skipped="{{ctx.Locale.Tr "repo.docs.upload_skipped"}}"
+		data-text-close="{{ctx.Locale.Tr "repo.docs.upload_close"}}"
+		data-text-more="{{ctx.Locale.Tr "repo.docs.upload_more"}}"
+		data-text-too-large="{{ctx.Locale.Tr "repo.docs.upload_too_large" (FormatByteSize .DocsMaxFileSize)}}"
+		data-text-quota="{{ctx.Locale.Tr "repo.docs.upload_quota"}}"
+		data-text-failed="{{ctx.Locale.Tr "repo.docs.upload_failed"}}"
+		data-text-drop="{{ctx.Locale.Tr "repo.docs.drop_here" (Iif .DocsPath (print .DocsPath "/") (ctx.Locale.Tr "repo.docs"))}}"
+		{{end}}>
+		{{if not .DrivePersonal}}{{template "base/alert" .}}{{end}}{{/* the settings frame shows it */}}
+		{{if .DocsArchived}}<div class="ui warning message">{{ctx.Locale.Tr "repo.docs.archived"}}</div>{{end}}
+		{{if and .DrivePersonal (not .DocsPath)}}<p>{{ctx.Locale.Tr "repo.docs.personal_desc"}}</p>{{end}}
+		{{with .DocsJustDeleted}}
+		<form class="docs-undo form-fetch-action" method="post" action="{{$.DocsLink}}/-/bin/restore">
+			<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="group" value="true">
+			{{svg "octicon-trash"}}<span>{{ctx.Locale.Tr "repo.docs.bin_moved" (HTMLFormat "<b>%s</b>" $.DocsJustDeletedName) $.DocsBinDays}}</span>
+			<span class="tw-flex-1"></span>
+			<button type="submit" class="ui tiny button">{{ctx.Locale.Tr "repo.docs.bin_undo"}}</button>
+		</form>
+		{{end}}
+		<div class="docs-bar">
+			{{template "repo/docs/switch" .}}
+			{{if .DocsPath}}{{template "repo/docs/crumbs" .}}{{else}}<span class="tw-flex-1"></span>{{end}}
+			{{if not .DocsNothing}}{{template "repo/docs/search_box" .}}{{end}}
+			{{if or .DocsMountURL (and .CanWriteDocs (not .DocsNothing))}}
+			<div class="docs-actions">
+				{{if .DocsMountURL}}<button type="button" class="ui button show-modal docs-wide" data-modal="#docs-mount-modal">{{svg "octicon-server"}} {{ctx.Locale.Tr "repo.docs.mount"}}</button>{{end}}
+				{{if and .CanWriteDocs (not .DocsNothing)}}
+				{{if .DocsPath}}
+				<details class="docs-kebab docs-folder-actions">
+					<summary aria-label="{{ctx.Locale.Tr "repo.docs.folder_actions"}}"><span class="docs-wide">{{ctx.Locale.Tr "repo.docs.folder_actions"}} {{svg "octicon-triangle-down" 14}}</span><span class="docs-narrow-inline">{{svg "octicon-kebab-horizontal"}}</span></summary>
+					<div class="docs-menu" role="menu">
+						<button type="button" role="menuitem" class="item show-modal" data-modal="#docs-move-folder-modal" data-modal-folder="{{.DocsPath}}" data-modal-to="{{.DocsPath}}">{{svg "octicon-arrow-right"}} {{ctx.Locale.Tr "repo.docs.move_folder"}}</button>
+						<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-delete-folder-modal" data-modal-folder="{{.DocsPath}}" data-modal-docs-delete-folder-name="{{.DocsFolderName}}" data-modal-docs-delete-folder-path="{{.DocsPath}}" data-modal-docs-delete-folder-count="{{.DocsFolderFiles}}" data-modal-docs-delete-folder-button="{{ctx.Locale.Tr "repo.docs.delete_files" .DocsFolderFiles}}">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete_folder"}}</button>
+					</div>
+				</details>
+				{{end}}
+				<button type="button" class="ui button show-modal docs-wide" data-modal="#docs-new-folder-modal">{{svg "octicon-file-directory-fill"}} {{ctx.Locale.Tr "repo.docs.new_folder"}}</button>
+				<a class="ui button" href="{{.DocsLink}}/-/new{{if .DocsPath}}?folder={{PathEscapeSegments .DocsPath}}{{end}}">{{svg "octicon-plus"}} {{ctx.Locale.Tr "repo.docs.new_doc"}}</a>
+				<button type="button" class="ui primary button docs-upload-button">{{svg "octicon-upload"}} {{ctx.Locale.Tr "repo.docs.upload"}}</button>
+				{{end}}
+			</div>
+			{{end}}
+		</div>
+		{{if .CanWriteDocs}}<input type="file" multiple class="docs-upload-input tw-hidden" aria-label="{{ctx.Locale.Tr "repo.docs.upload"}}">{{end}}
+		{{if .DocsNothing}}
+		<div class="docs-empty">
+			{{svg "octicon-file-directory-fill" 32}}
+			<h3>{{ctx.Locale.Tr "repo.docs.nothing_title"}}</h3>
+			{{if .CanWriteDocs}}
+			<p>{{ctx.Locale.Tr "repo.docs.nothing_desc" .DocsPath}}</p>
+			<div class="docs-empty-actions">
+				<button type="button" class="ui primary button docs-upload-button">{{svg "octicon-upload"}} {{ctx.Locale.Tr "repo.docs.upload_here"}}</button>
+				{{if .DocsNewName}}
+				<a class="ui button" href="{{.DocsLink}}/-/new?path={{PathEscapeSegments .DocsNewName}}">{{svg "octicon-plus"}} {{ctx.Locale.Tr "repo.docs.create_this"}}</a>
+				{{else}}
+				<a class="ui button" href="{{.DocsLink}}/-/new?folder={{PathEscapeSegments .DocsPath}}">{{svg "octicon-plus"}} {{ctx.Locale.Tr "repo.docs.new_doc_here"}}</a>
+				{{end}}
+			</div>
+			{{else}}
+			<p>{{ctx.Locale.Tr "repo.docs.nothing_reader" .DocsPath}}</p>
+			{{end}}
+		</div>
+		{{else if not (or .DocsFolders .DocsFiles)}}
+		<div class="docs-empty">
+			{{svg "octicon-file-directory" 32}}
+			<h3>{{ctx.Locale.Tr "repo.docs.empty_title"}}</h3>
+			<p>{{ctx.Locale.Tr "repo.docs.empty_desc"}}</p>
+		</div>
+		{{else}}
+		<div class="docs-table" role="table">
+			<div class="docs-row docs-head" role="row">
+				<span role="columnheader">{{ctx.Locale.Tr "repo.docs.col_name"}}</span><span role="columnheader">{{ctx.Locale.Tr "repo.docs.col_size"}}</span><span role="columnheader">{{ctx.Locale.Tr "repo.docs.col_changed"}}</span><span role="columnheader">{{ctx.Locale.Tr "repo.docs.col_by"}}</span><span></span>
+			</div>
+			{{range .DocsFolders}}
+			<div class="docs-row" role="row">
+				<span class="docs-name" role="cell">
+					<span class="docs-icon docs-folder-icon">{{svg "octicon-file-directory-fill"}}</span>
+					<span class="docs-name-text"><a href="{{.Link}}">{{.Name}}</a>
+						<span class="docs-sub">{{ctx.Locale.TrN .Files "repo.docs.files_1" "repo.docs.files_n" .Files}} · {{DateUtils.TimeSince .Updated}}</span></span>
+				</span>
+				<span class="docs-size" role="cell">{{ctx.Locale.TrN .Files "repo.docs.files_1" "repo.docs.files_n" .Files}}</span>
+				<span class="docs-time" role="cell">{{DateUtils.TimeSince .Updated}}</span>
+				<span class="docs-by" role="cell">{{ctx.AvatarUtils.Avatar .By 18}}{{.By.GetDisplayName}}</span>
+				<span role="cell">{{if $.CanWriteDocs}}{{template "repo/docs/folder_menu" dict "Path" .Path "Name" .Name "Files" .Files}}{{end}}</span>
+			</div>
+			{{end}}
+			{{range .DocsFiles}}
+			<div class="docs-row" role="row">
+				<span class="docs-name" role="cell">
+					<span class="docs-icon">{{template "repo/docs/icon" .MediaType}}</span>
+					<span class="docs-name-text"><span class="docs-name-line"><a href="{{.Link}}">{{.Name}}</a>{{template "repo/docs/text_label" .Text}}</span>
+						<span class="docs-sub">{{FormatByteSize .Size}} · {{DateUtils.TimeSince .UpdatedUnix}} · {{ctx.AvatarUtils.Avatar .By 14}} {{.By.GetDisplayName}}</span></span>
+				</span>
+				<span class="docs-size" role="cell">{{FormatByteSize .Size}}</span>
+				<span class="docs-time" role="cell">{{DateUtils.TimeSince .UpdatedUnix}}</span>
+				<span class="docs-by" role="cell">{{ctx.AvatarUtils.Avatar .By 18}}{{.By.GetDisplayName}}</span>
+				<span role="cell">{{template "repo/docs/file_menu" dict "File" . "Writer" $.CanWriteDocs}}</span>
+			</div>
+			{{end}}
+		</div>
+		{{end}}
+		{{if not .DocsNothing}}
+		<div class="docs-foot">
+			{{if gt .DocsMaxSize 0}}
+			<span><span class="docs-meter"><i style="width: {{Eval .DocsUsed "*" 100 "/" .DocsMaxSize}}%"></i></span>{{ctx.Locale.Tr "repo.docs.usage" (FormatByteSize .DocsUsed) (FormatByteSize .DocsMaxSize)}}{{if .DocsBinUsed}}{{ctx.Locale.Tr "repo.docs.usage_bin" (FormatByteSize .DocsBinUsed)}}{{end}}</span>
+			{{else}}
+			<span>{{ctx.Locale.Tr "repo.docs.usage_unlimited" (FormatByteSize .DocsUsed)}}{{if .DocsBinUsed}}{{ctx.Locale.Tr "repo.docs.usage_bin" (FormatByteSize .DocsBinUsed)}}{{end}}</span>
+			{{end}}
+			<span class="docs-dot">·</span><span>{{ctx.Locale.Tr "repo.docs.per_file" (FormatByteSize .DocsMaxFileSize)}}</span>
+			{{if .DocsAllowedNames}}<span class="docs-dot docs-wide">·</span><span class="docs-wide">{{.DocsAllowedNames}}</span>{{end}}
+		</div>
+		{{end}}
+	</div>
+	{{template "repo/docs/modals" .}}
+{{template "repo/docs/frame_foot" .}}

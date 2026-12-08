@@ -1,0 +1,2 @@
+{{if .Audio}}<audio class="docs-player" controls preload="metadata" src="{{.Src}}"></audio>{{else}}<video class="docs-player" controls preload="metadata" playsinline src="{{.Src}}"></video>{{end}}
+<p class="docs-player-error tw-hidden">{{svg "octicon-alert"}} {{ctx.Locale.Tr "repo.docs.media_error"}}</p>

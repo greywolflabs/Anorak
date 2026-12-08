@@ -1,0 +1,186 @@
+{{template "repo/settings/layout_head" (dict "pageClass" "repository settings agents")}}
+<div class="repo-setting-content">
+	{{if .AgentsEnabled}}
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.repo_host"}}</h4>
+	<div class="ui attached segment">
+		{{if .RepoRetiringHost}}
+		<div class="ui warning message">{{ctx.Locale.Tr "agents.repo_host_retiring" .RepoRetiringHost.Name}}</div>
+		{{end}}
+		{{if not .AgentsUnitEnabled}}
+		<div class="ui warning message">{{ctx.Locale.Tr "agents.repo_unit_off" (print .RepoLink "/settings")}}</div>
+		{{end}}
+		{{if .RepoAgentHost}}
+			{{if not .RepoAgentHost.Online}}
+			<div class="ui warning message">{{ctx.Locale.Tr "agents.repo_host_offline" .RepoAgentHost.Name}}</div>
+			{{end}}
+		{{else if not .RepoRetiringHost}}
+		<div class="ui message">{{ctx.Locale.Tr "agents.repo_not_set_up"}}</div>
+		{{end}}
+		<p>{{ctx.Locale.Tr "agents.repo_host_desc"}}</p>
+		{{if .UsableAgentHosts}}
+		<form class="ui form form-fetch-action" method="post" action="{{.AgentHostsLink}}/host">
+			<div class="field">
+				<label id="agent-host-label">{{ctx.Locale.Tr "agents.repo_host"}}</label>
+				<div class="ui selection dropdown" aria-labelledby="agent-host-label">
+					<input type="hidden" name="host_id" value="{{if .RepoAgentHost}}{{.RepoAgentHost.ID}}{{else}}0{{end}}">
+					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					<div class="default text">{{ctx.Locale.Tr "agents.repo_host_none"}}</div>
+					<div class="menu">
+						<div class="item" data-value="0">{{ctx.Locale.Tr "agents.repo_host_none"}}</div>
+						{{range .UsableAgentHosts}}
+						<div class="item" data-value="{{.ID}}">
+							<span class="flex-text-inline tw-gap-3">{{.Name}}
+								<span class="tw-text-text-light">{{.LevelName}}</span>
+								{{if .Online}}<span class="tw-text-green">{{ctx.Locale.Tr "agents.hosts.online"}}</span>{{else}}<span class="tw-text-text-light">{{ctx.Locale.Tr "agents.hosts.offline"}}</span>{{end}}
+							</span>
+						</div>
+						{{end}}
+					</div>
+				</div>
+			</div>
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+		</form>
+		{{else}}
+		<p>{{ctx.Locale.Tr "agents.repo_no_hosts"}}</p>
+		{{end}}
+	</div>
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.repo_workspace"}}</h4>
+	<div class="ui attached segment">
+		<p>{{ctx.Locale.Tr "agents.repo_workspace_desc"}} {{ctx.Locale.Tr "agents.repo_workspace_new_tasks"}}</p>
+		<form class="ui form form-fetch-action" method="post" action="{{.AgentHostsLink}}/workspace">
+			<div class="field">
+				<div class="ui radio checkbox">
+					<input type="radio" name="workspace_mode" value="worktree" id="workspace-worktree" {{if eq .RepoWorkspaceMode "worktree"}}checked{{end}}>
+					<label for="workspace-worktree">{{ctx.Locale.Tr "agents.repo_workspace_worktree"}}</label>
+					<p class="help">{{ctx.Locale.Tr "agents.repo_workspace_worktree_desc"}}</p>
+				</div>
+			</div>
+			<div class="field">
+				<div class="ui radio checkbox">
+					<input type="radio" name="workspace_mode" value="project" id="workspace-project" {{if eq .RepoWorkspaceMode "project"}}checked{{end}}>
+					<label for="workspace-project">{{ctx.Locale.Tr "agents.repo_workspace_project"}}</label>
+					<p class="help">{{ctx.Locale.Tr "agents.repo_workspace_project_desc"}}</p>
+				</div>
+			</div>
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+		</form>
+	</div>
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.repo_issues"}}</h4>
+	<div class="ui attached segment">
+		{{if .RepoIssuesOff}}
+		<div class="ui message">{{ctx.Locale.Tr (Iif (eq .RepoIssuesOff "external") "agents.repo_issues_external" "agents.repo_issues_off") (print .RepoLink "/settings")}}</div>
+		{{end}}
+		<form class="ui form form-fetch-action" method="post" action="{{.AgentHostsLink}}/issues">
+			<div class="field">
+				<div class="ui checkbox{{if .RepoIssuesOff}} disabled{{end}}">
+					<input type="checkbox" name="auto_issues" id="auto-issues" {{if and .RepoAutoIssues (not .RepoIssuesOff)}}checked{{end}} {{if .RepoIssuesOff}}disabled{{end}}>
+					<label for="auto-issues">{{ctx.Locale.Tr "agents.repo_auto_issues"}}</label>
+				</div>
+				<p class="help">{{ctx.Locale.Tr "agents.repo_auto_issues_desc"}}</p>
+			</div>
+			<button type="submit" class="ui primary button" {{if .RepoIssuesOff}}disabled{{end}}>{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+		</form>
+	</div>
+	{{if .RepoUpstream}}
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.upstream.title"}}</h4>
+	<div class="ui attached segment">
+		<p>{{ctx.Locale.Tr "agents.upstream.desc" (print "https://github.com/" .RepoUpstream.Owner "/" .RepoUpstream.Name) (print .RepoUpstream.Owner "/" .RepoUpstream.Name)}}</p>
+		{{if .RepoUpstream.Kind}}
+		<div class="ui message">
+			{{if eq .RepoUpstream.Kind "app"}}{{ctx.Locale.Tr "agents.upstream.app_set" .RepoUpstream.TokenLogin .RepoUpstream.AppID}}
+			{{else if eq .RepoUpstream.Kind "classic"}}{{ctx.Locale.Tr "agents.upstream.token_set_classic" .RepoUpstream.TokenHint .RepoUpstream.TokenLogin}}
+			{{else}}{{ctx.Locale.Tr "agents.upstream.token_set_fine_grained" .RepoUpstream.TokenHint .RepoUpstream.TokenLogin}}{{end}}
+			{{if .RepoUpstream.Fork}}{{ctx.Locale.Tr "agents.upstream.to_fork" .RepoUpstream.Fork}}{{end}}
+		</div>
+		{{end}}
+		<div class="flex-text-block tw-flex-wrap tw-mb-4">
+			<span class="tw-flex-1">
+				{{if .RepoUpstream.FetchError}}<span class="tw-text-red">{{ctx.Locale.Tr "agents.upstream.fetch_error" .RepoUpstream.FetchError}}</span>
+				{{else if .RepoUpstream.FetchedAt}}{{ctx.Locale.Tr "agents.upstream.fetched_at" (DateUtils.TimeSince .RepoUpstream.FetchedAt)}}
+				{{else}}{{ctx.Locale.Tr "agents.upstream.never_fetched"}}{{end}}
+			</span>
+			<form class="form-fetch-action" method="post" action="{{.AgentHostsLink}}/upstream/fetch">
+				<button type="submit" class="ui small basic button">{{svg "octicon-sync"}} {{ctx.Locale.Tr "agents.upstream.fetch_now"}}</button>
+			</form>
+		</div>
+		<form class="ui form form-fetch-action" method="post" action="{{.AgentHostsLink}}/upstream">
+			<h5>{{ctx.Locale.Tr "agents.upstream.with_token"}}</h5>
+			<div class="field">
+				<label for="upstream-token">{{ctx.Locale.Tr "agents.upstream.token"}}</label>
+				<input id="upstream-token" name="token" type="password" autocomplete="new-password" placeholder="github_pat_… / ghp_…">
+				<p class="help">{{ctx.Locale.Tr "agents.upstream.token_help"}}</p>
+			</div>
+			<h5>{{ctx.Locale.Tr "agents.upstream.with_app"}}</h5>
+			<p class="help">{{ctx.Locale.Tr "agents.upstream.app_help"}}</p>
+			<div class="field">
+				<label for="upstream-app-id">{{ctx.Locale.Tr "agents.upstream.app_id"}}</label>
+				<input id="upstream-app-id" name="app_id" type="number" min="1" inputmode="numeric">
+			</div>
+			<div class="field">
+				<label for="upstream-app-key">{{ctx.Locale.Tr "agents.upstream.app_key"}}</label>
+				<textarea id="upstream-app-key" name="app_key" rows="4" autocomplete="off" spellcheck="false" placeholder="-----BEGIN RSA PRIVATE KEY-----"></textarea>
+			</div>
+			<h5>{{ctx.Locale.Tr "agents.upstream.fork"}}</h5>
+			<div class="field">
+				<input id="upstream-fork" name="fork" value="{{.RepoUpstream.Fork}}" placeholder="owner/name" aria-label="{{ctx.Locale.Tr "agents.upstream.fork"}}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*/[A-Za-z0-9][A-Za-z0-9._\-]*">
+				<p class="help">{{ctx.Locale.Tr "agents.upstream.fork_help"}}</p>
+			</div>
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr (Iif .RepoUpstream.Kind "agents.upstream.replace" "agents.upstream.save")}}</button>
+		</form>
+		{{if .RepoUpstream.Kind}}
+		<form class="ui form form-fetch-action tw-mt-2" method="post" action="{{.AgentHostsLink}}/upstream/delete">
+			<button type="submit" class="ui red basic button">{{ctx.Locale.Tr "agents.upstream.remove"}}</button>
+		</form>
+		{{end}}
+	</div>
+	{{end}}
+	{{end}}
+	{{if .RepoDocSourcesOn}}
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.docs.sources.list_title"}}</h4>
+	<div class="ui attached segment docs-repo-sources">
+		<div class="flex-divided-list items-with-main">
+			{{range .RepoDocSources}}
+			<div class="item">
+				<div class="item-leading">{{template "repo/docs/source_icon" .Source}}</div>
+				<div class="item-main">
+					<div class="item-title">{{.Source.Name}}</div>
+					<div class="item-body">
+						{{if and .Live .Source.IsLive}}{{.Owner.Name}} · {{ctx.Locale.Tr "repo.docs.sources.kind_kiwix_short"}} · {{ctx.Locale.Tr "repo.docs.sources.searched_live"}}
+						{{else if .Live}}{{.Owner.Name}} · {{if .Source.IsGit}}{{ctx.Locale.Tr "repo.docs.sources.kind_git"}}{{else if .Source.HasLogin}}{{ctx.Locale.Tr "repo.docs.sources.kind_website_login"}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.kind_website"}}{{end}} · {{ctx.Locale.TrN .Source.Pages "repo.docs.sources.pages_1" "repo.docs.sources.pages_n" (ctx.Locale.PrettyNumber .Source.Pages)}}{{if .Source.LastFetchedUnix}} · {{ctx.Locale.Tr "repo.docs.search_fetched" (DateUtils.TimeSince .Source.LastFetchedUnix)}}{{end}}
+						{{else if .Owner}}<span class="tw-text-yellow">{{ctx.Locale.Tr "repo.docs.sources.repo_paused" .Owner.Name}}</span>{{end}}
+					</div>
+				</div>
+				<div class="item-trailing">
+					<form class="form-fetch-action" method="post" action="{{$.RepoLink}}/settings/agents/sources/unlink">
+						<input type="hidden" name="source_id" value="{{.Source.ID}}">
+						<button type="submit" class="ui tiny button">{{ctx.Locale.Tr "repo.docs.sources.unlink"}}</button>
+					</form>
+				</div>
+			</div>
+			{{else}}
+			<div class="item">{{ctx.Locale.Tr "repo.docs.sources.repo_none"}}</div>
+			{{end}}
+		</div>
+		<div class="divider"></div>
+		{{if .RepoDocSourcesCanLink}}
+		<form class="ui form form-fetch-action tw-flex tw-flex-wrap tw-items-center tw-gap-2" method="post" action="{{$.RepoLink}}/settings/agents/sources/link">
+			{{if .RepoDocSourcesLinkable}}
+			<select name="source_id" class="docs-repo-source-pick" aria-label="{{ctx.Locale.Tr "repo.docs.sources.link"}}">
+				{{range .RepoDocSourcesLinkable}}<option value="{{.ID}}">{{.Name}} ({{if .IsGit}}{{ctx.Locale.Tr "repo.docs.sources.kind_git"}}{{else if .IsLive}}{{ctx.Locale.Tr "repo.docs.sources.kind_kiwix"}}{{else if .HasLogin}}{{ctx.Locale.Tr "repo.docs.sources.kind_website_login"}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.kind_website"}}{{end}})</option>{{end}}
+			</select>
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.docs.sources.link"}}</button>
+			{{end}}
+			<span class="help tw-m-0">{{ctx.Locale.Tr "repo.docs.sources.link_own" (print AppSubUrl "/user/settings/sources")}}</span>
+		</form>
+		{{end}}
+		<div class="ui warning message">{{ctx.Locale.Tr "repo.docs.sources.link_warning"}}</div>
+	</div>
+	{{end}}
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.saved.title"}}</h4>
+	<div class="ui attached segment">
+		<p>{{ctx.Locale.Tr "agents.saved.desc"}}</p>
+		<a class="ui basic button" href="{{.RepoLink}}/agents/saved">{{svg "octicon-archive"}} {{ctx.Locale.Tr "agents.saved.open"}}</a>
+	</div>
+	{{template "shared/anorak/agent_hosts" .}}
+</div>
+{{template "repo/settings/layout_footer" .}}

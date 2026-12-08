@@ -1,0 +1,636 @@
+[
+ {
+  "name": "no call shows none",
+  "events": [
+   {
+    "kind": "task.created",
+    "seq": 1,
+    "data": {
+     "text": "hi"
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "a call shows once its turn completes",
+  "events": [
+   {
+    "kind": "turn.started",
+    "seq": 1,
+    "data": {}
+   },
+   {
+    "kind": "tool.call",
+    "seq": 2,
+    "data": {
+     "call_id": "c2",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes",
+       "No"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 3,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 2,
+   "replies": [
+    "Yes",
+    "No"
+   ]
+  }
+ },
+ {
+  "name": "not before its turn completes",
+  "events": [
+   {
+    "kind": "turn.started",
+    "seq": 1,
+    "data": {}
+   },
+   {
+    "kind": "tool.call",
+    "seq": 2,
+    "data": {
+     "call_id": "c2",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "the driver's message ends them",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   },
+   {
+    "kind": "message.user",
+    "seq": 3,
+    "data": {
+     "text": "Yes",
+     "mode": "plan"
+    }
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "either tool name",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "mcp__anorak__suggest_replies",
+     "input": {
+      "replies": [
+       "Go"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 1,
+   "replies": [
+    "Go"
+   ]
+  }
+ },
+ {
+  "name": "a later call without a list shows none",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   },
+   {
+    "kind": "message.user",
+    "seq": 3,
+    "data": {
+     "text": "more",
+     "mode": "plan"
+    }
+   },
+   {
+    "kind": "tool.call",
+    "seq": 4,
+    "data": {
+     "call_id": "c4",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": "oops"
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 5,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "entries are filtered, trimmed, deduplicated and capped",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       " a ",
+       "",
+       5,
+       "a",
+       "b",
+       "c",
+       "d"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 1,
+   "replies": [
+    "a",
+    "b",
+    "c"
+   ]
+  }
+ },
+ {
+  "name": "long entries are cut to 120 whole characters",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀😀"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 1,
+   "replies": [
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀"
+   ]
+  }
+ },
+ {
+  "name": "a retry ends them",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "attempt.started",
+    "seq": 2,
+    "data": {
+     "runner_id": 1,
+     "gen": 2
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 3,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "a review turn after keeps them",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   },
+   {
+    "kind": "turn.started",
+    "seq": 3,
+    "data": {
+     "mode": "review"
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 4,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 1,
+   "replies": [
+    "Yes"
+   ]
+  }
+ },
+ {
+  "name": "a failed turn shows none",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.failed",
+    "seq": 2,
+    "data": {
+     "reason": "boom",
+     "retryable": false
+    }
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "a takeover ends them",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   },
+   {
+    "kind": "task.takeover",
+    "seq": 3,
+    "data": {
+     "from_user_id": 1,
+     "to_user_id": 2
+    }
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "an empty list shows none but names its call",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": []
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 1,
+   "replies": []
+  }
+ },
+ {
+  "name": "a fix turn's suggestion counts too",
+  "events": [
+   {
+    "kind": "turn.started",
+    "seq": 1,
+    "data": {
+     "mode": "build",
+     "fix": {
+      "round": 1
+     }
+    }
+   },
+   {
+    "kind": "tool.call",
+    "seq": 2,
+    "data": {
+     "call_id": "c",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Ship it"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 3,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 2,
+   "replies": [
+    "Ship it"
+   ]
+  }
+ },
+ {
+  "name": "a rename keeps them",
+  "events": [
+   {
+    "kind": "tool.call",
+    "seq": 1,
+    "data": {
+     "call_id": "c1",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 2,
+    "data": {}
+   },
+   {
+    "kind": "task.renamed",
+    "seq": 3,
+    "data": {
+     "title": "Dark mode"
+    }
+   }
+  ],
+  "want": {
+   "seq": 1,
+   "replies": [
+    "Yes"
+   ]
+  }
+ },
+ {
+  "name": "a merged CI pull request suggests adding the trigger",
+  "events": [
+   {
+    "kind": "turn.completed",
+    "seq": 1,
+    "data": {}
+   },
+   {
+    "kind": "ci_pull.merged",
+    "seq": 2,
+    "data": {
+     "repo": "user2/repo1-ci",
+     "index": 3,
+     "url": "http://localhost/user2/repo1-ci/pulls/3"
+    }
+   }
+  ],
+  "want": {
+   "seq": 2,
+   "replies": [
+    "It's live: carry on"
+   ]
+  }
+ },
+ {
+  "name": "the driver's message after a CI merge ends it",
+  "events": [
+   {
+    "kind": "turn.completed",
+    "seq": 1,
+    "data": {}
+   },
+   {
+    "kind": "ci_pull.merged",
+    "seq": 2,
+    "data": {
+     "repo": "user2/repo1-ci",
+     "index": 3,
+     "url": "http://localhost/user2/repo1-ci/pulls/3"
+    }
+   },
+   {
+    "kind": "message.user",
+    "seq": 3,
+    "data": {
+     "text": "It's live: carry on"
+    }
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "closing the task after a CI merge ends it",
+  "events": [
+   {
+    "kind": "turn.completed",
+    "seq": 1,
+    "data": {}
+   },
+   {
+    "kind": "ci_pull.merged",
+    "seq": 2,
+    "data": {
+     "repo": "user2/repo1-ci",
+     "index": 3,
+     "url": "http://localhost/user2/repo1-ci/pulls/3"
+    }
+   },
+   {
+    "kind": "task.closed",
+    "seq": 3,
+    "data": {
+     "reason": "closed"
+    }
+   }
+  ],
+  "want": {
+   "seq": 0,
+   "replies": []
+  }
+ },
+ {
+  "name": "a later turn's suggestions replace the CI merge's",
+  "events": [
+   {
+    "kind": "ci_pull.merged",
+    "seq": 2,
+    "data": {
+     "repo": "user2/repo1-ci",
+     "index": 3,
+     "url": "http://localhost/user2/repo1-ci/pulls/3"
+    }
+   },
+   {
+    "kind": "turn.started",
+    "seq": 3,
+    "data": {}
+   },
+   {
+    "kind": "tool.call",
+    "seq": 4,
+    "data": {
+     "call_id": "c4",
+     "tool": "suggest_replies",
+     "input": {
+      "replies": [
+       "Yes"
+      ]
+     }
+    }
+   },
+   {
+    "kind": "turn.completed",
+    "seq": 5,
+    "data": {}
+   }
+  ],
+  "want": {
+   "seq": 4,
+   "replies": [
+    "Yes"
+   ]
+  }
+ }
+]

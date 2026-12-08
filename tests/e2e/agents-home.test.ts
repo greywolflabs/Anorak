@@ -1,0 +1,62 @@
+import {test, expect} from '@playwright/test';
+import {apiCreateRepo, apiUserHeaders, loginUser} from './utils.ts';
+import {canRunAgentHost as canRun, requireAgentHost, startAgentHost, stopAgentHost, timeoutFactor, type AgentHost} from './agents-host.ts';
+
+// Home's prompt box against a real agent host (./agents-host.ts): what it says, before sending, for a repo whose host
+// the doer isn't signed in to and for a repo with no host; and the workspace sidebar beside it.
+let host: AgentHost | undefined;
+
+test.beforeAll(async ({request}) => {
+  if (!requireAgentHost()) return;
+  test.setTimeout(90000 * timeoutFactor);
+  host = await startAgentHost(request, 'home');
+});
+
+test.afterAll(async () => {
+  test.setTimeout(60000 * timeoutFactor);
+  await stopAgentHost(host);
+});
+
+test('the prompt box says why a repo can\'t start a task yet, and sends nothing', async ({page, request}) => {
+  test.skip(!canRun, 'needs tmux and the agent host of tests/e2e/terminalhost, which `make test-e2e` builds on Linux'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+  const bare = `${host!.repo}-bare`;
+  await apiCreateRepo(request, {name: bare, headers: apiUserHeaders(host!.username)});
+  await loginUser(page, host!.username);
+  await page.goto('/');
+  const box = page.locator('.agents-home-compose');
+  const state = box.locator('.agents-home-start-state');
+  const pickRepo = async (name: string) => {
+    await box.getByLabel('Repository', {exact: true}).click();
+    await box.getByLabel('Filter repositories…').fill(name);
+    await box.locator('.agents-home-repo .item', {hasText: new RegExp(`^${host!.username}/${name}$`)}).click();
+  };
+
+  await pickRepo(host!.repo);
+  await expect(state).toContainText("You aren't signed in to an engine on this repository's agent host.");
+  await expect(state.getByRole('link', {name: 'Connect one'})).toHaveAttribute('href', '/user/settings/agents');
+  await box.getByLabel('Agent', {exact: true}).click(); // signed in to no engine, so no starter agents: only the way to add some
+  const manage = box.locator('.agent-pick .agent-menu-foot'); // an item of the menu, so its role is the menu's
+  await expect(manage).toBeVisible();
+  await expect(manage).toHaveAttribute('href', '/user/settings/agents');
+  await page.keyboard.press('Escape');
+
+  await pickRepo(bare);
+  await expect(state).toContainText('This repository has no agent host yet.');
+  await expect(state.getByRole('link', {name: 'Set one up'})).toHaveAttribute('href', `/${host!.username}/${bare}/settings/agents`);
+  const creates: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/agents')) creates.push(r.url());
+  });
+  await page.getByLabel('What an agent should do').fill('Add a retry');
+  await page.getByLabel('What an agent should do').press('Enter');
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0))); // past the submit's own tasks, whose request would show first
+  expect(creates).toEqual([]); // nothing was sent
+  await expect(state).toBeVisible();
+
+  const sidebar = page.locator('#agent-sidebar'); // Home is the workspace with no task open: the repos are in its sidebar
+  await expect(sidebar.getByRole('button', {name: new RegExp(`/${bare}$`)})).toBeVisible();
+  await page.getByLabel('What an agent should do').blur();
+  await sidebar.getByRole('link', {name: /New task/}).click();
+  await expect(page.getByLabel('What an agent should do')).toBeFocused(); // New task is the prompt box right there
+  expect(new URL(page.url()).pathname).toBe('/');
+});

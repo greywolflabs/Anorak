@@ -1,0 +1,9 @@
+{{if .AgentCIRepoNotice}}
+<div class="ui info message agent-ci-repo-notice flex-text-block tw-items-start">
+	<div class="tw-flex-1">{{ctx.Locale.Tr "agents.ci_repo_notice.text"}}</div>
+	<form action="{{AppSubUrl}}/user/settings/agents/ci-repo-notice" method="post">
+		<input type="hidden" name="redirect_to" value="{{.Link}}">
+		<button type="submit" class="ui mini basic button">{{ctx.Locale.Tr "agents.ci_repo_notice.dismiss"}}</button>
+	</form>
+</div>
+{{end}}

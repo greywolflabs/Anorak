@@ -1,0 +1,9 @@
+{{if .DrivePersonal}}
+{{template "user/settings/layout_head" (dict "ctxData" . "pageClass" "user settings docs")}}
+	<div class="user-setting-content">
+{{else}}
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository docs">
+	{{template "repo/header" .}}
+{{end}}
+{{if false}}{{/* closed by repo/docs/frame_foot */}}</div>{{end}}

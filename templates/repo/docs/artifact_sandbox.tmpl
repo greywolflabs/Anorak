@@ -1,0 +1,5 @@
+{{/* an HTML artifact in its sandbox: .Src serves it with the artifact page CSP, .Title names the frame */}}
+<div class="docs-view-body docs-artifact-sandbox">
+	<div class="docs-sandbox-note">{{svg "octicon-shield"}}<span>{{ctx.Locale.Tr "repo.docs.artifact_sandbox"}}</span></div>
+	<iframe sandbox="allow-scripts" src="{{.Src}}" title="{{.Title}}" referrerpolicy="no-referrer"></iframe>
+</div>

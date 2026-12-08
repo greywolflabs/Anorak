@@ -1,0 +1,39 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content user signin">
+	<div class="ui middle very relaxed page grid">
+		<div class="column tw-flex tw-flex-col tw-gap-4 tw-max-w-2xl tw-m-auto">
+			<div class="ui container fluid">
+				<h4 class="ui top attached header center">{{ctx.Locale.Tr "auth.invite_title"}}</h4>
+				<div class="ui attached segment">
+					{{if .InviteProblem}}
+						<p>{{.InviteProblem}}</p>
+					{{else}}
+					<form class="ui form" action="{{.Link}}" method="post">
+						{{template "base/alert" .}}
+						<p>{{ctx.Locale.Tr "auth.invite_desc" AppName}}</p>
+						<div class="required field {{if .Err_Email}}error{{end}}">
+							<label for="email">{{ctx.Locale.Tr "email"}}</label>
+							<input id="email" name="email" type="email" value="{{or .InviteEmail .email}}" maxlength="254" {{if .InviteEmail}}readonly{{else}}autofocus{{end}} required>
+						</div>
+						<div class="field {{if .Err_UserName}}error{{end}}">
+							<label for="user_name">{{ctx.Locale.Tr "username"}}</label>
+							<input id="user_name" name="user_name" type="text" value="{{.user_name}}" maxlength="40" {{if .InviteEmail}}autofocus{{end}}>
+							<p class="help">{{ctx.Locale.Tr "auth.invite_username_help"}}</p>
+						</div>
+						<div class="required field {{if .Err_Password}}error{{end}}">
+							<label for="password">{{ctx.Locale.Tr "password"}}</label>
+							<input id="password" name="password" type="password" value="{{.password}}" autocomplete="new-password" required>
+						</div>
+						<div class="required field {{if .Err_Password}}error{{end}}">
+							<label for="retype">{{ctx.Locale.Tr "re_type"}}</label>
+							<input id="retype" name="retype" type="password" value="{{.retype}}" autocomplete="new-password" required>
+						</div>
+						<button type="submit" class="ui primary button tw-w-full">{{ctx.Locale.Tr "auth.create_new_account"}}</button>
+					</form>
+					{{end}}
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

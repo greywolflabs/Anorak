@@ -1,0 +1,82 @@
+{{$site := .PipelineSite}}
+{{$ref := .PipelineRef}}
+{{$nodes := .CanvasEditable}}
+<aside class="pb-right" id="pb-side" {{if $nodes}}aria-label="{{ctx.Locale.Tr "repo.pipelines_side_label"}}"{{else}}aria-labelledby="pb-side-h"{{end}}>
+	<div class="pb-rtop">
+		<h2 class="pb-rtitle{{if $nodes}} tw-hidden{{end}}" id="pb-side-h">{{ctx.Locale.Tr "repo.pipelines_side_details"}}</h2>
+		{{if $nodes}}
+			<div class="pb-rtabs" role="tablist" aria-label="{{ctx.Locale.Tr "repo.pipelines_side_label"}}">
+				<button type="button" class="on" role="tab" id="pb-rtab-nodes" aria-controls="pb-add-nodes" aria-selected="true" data-pb-rtab="nodes">{{ctx.Locale.Tr "repo.pipelines_side_add_nodes"}}</button>
+				<button type="button" role="tab" id="pb-rtab-details" aria-controls="pb-details" aria-selected="false" tabindex="-1" data-pb-rtab="details">{{ctx.Locale.Tr "repo.pipelines_side_details"}}</button>
+			</div>
+		{{end}}
+		{{template "repo/pipelines/hide_side"}}
+	</div>
+	{{if $nodes}}<div class="pb-rpane" id="pb-add-nodes" role="tabpanel" aria-labelledby="pb-rtab-nodes" data-texts="{{JsonUtils.EncodeToString (dict
+		"filter" (ctx.Locale.Tr "repo.pipelines_canvas_filter_nodes")
+		"hint" (ctx.Locale.Tr "repo.pipelines_canvas_add_hint")
+		"frozen" (ctx.Locale.Tr "repo.pipelines_canvas_frozen")
+		"built_in" (ctx.Locale.Tr "repo.pipelines_canvas_built_in")
+		"yours" (ctx.Locale.Tr "repo.pipelines_canvas_your_nodes")
+		"blank" (ctx.Locale.Tr "repo.pipelines_canvas_blank")
+		"blank_agent" (ctx.Locale.Tr "repo.pipelines_canvas_blank_agent")
+		"blank_agent_desc" (ctx.Locale.Tr "repo.pipelines_canvas_blank_agent_desc")
+		"no_match" (ctx.Locale.Tr "repo.pipelines_canvas_no_match")
+		"no_nodes" (ctx.Locale.Tr "repo.pipelines_canvas_no_nodes_side")
+	)}}"></div>{{end}}{{/* PipelineCanvas.vue fills it */}}
+	<div class="pb-rpane{{if $nodes}} tw-hidden{{end}}" id="pb-details"{{if $nodes}} role="tabpanel" aria-labelledby="pb-rtab-details"{{end}}>
+		<section class="pb-rcard" aria-labelledby="pb-details-start">
+			{{if .PipelineFile.CalledBy}}
+				<h3 id="pb-details-start">{{svg "octicon-zap" 13}} {{ctx.Locale.Tr "repo.pipelines_builder_called_by"}}</h3>
+				{{range .PipelineFile.CalledBy}}<div class="pb-trig tw-font-mono">{{.}}</div>{{end}}
+			{{else}}
+				<h3 id="pb-details-start">{{svg "octicon-zap" 13}} {{ctx.Locale.Tr "repo.pipelines_builder_started_by"}}</h3>
+				{{range $t := .SelectedRuns.Triggers}}
+					<div class="pb-trig">
+						<a class="muted" href="{{$t.Repo.Link}}/pipelines/shared/{{$t.Trigger.ID}}">{{$t.Repo.FullName}}</a> › <b>{{$t.Trigger.Name}}</b>
+						{{if $t.Events}}<small>{{range $j, $e := $t.Events}}{{if $j}}, {{end}}{{ctx.Locale.Tr $e.DisplayName}}{{end}}</small>{{end}}
+					</div>
+				{{else}}
+					<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_details_no_trigger"}}</div>
+				{{end}}
+			{{end}}
+		</section>
+		<section class="pb-rcard" aria-labelledby="pb-details-run">
+			<h3 id="pb-details-run">{{svg "octicon-play" 13}} {{if .TracePicked}}{{ctx.Locale.Tr "repo.pipelines_builder_run_picked"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}{{end}}</h3>
+			{{with .SelectedRuns.LastRun}}
+				{{$link := print $.SelectedRuns.LastRunRepo.Link "/triggers/runs/" .ID}}
+				<div class="pb-runrow"><span class="pb-dot{{with $.SelectedRuns.Dot}} d-{{.}}{{end}}"></span><a href="{{$link}}"><b>#{{.ID}}</b></a> {{template "repo/pipelines/file_run_status" $}} · {{DateUtils.TimeSince .CreatedUnix}}</div>
+				{{if $.TraceGraphJSON}}<div class="pb-run-nodes" id="pb-run-nodes"></div>{{end}}
+				{{with $.TraceUnavailable}}<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_builder_trace_unavailable" .}}</div>{{end}}
+				<div class="pb-rlinks">
+					{{if $.TraceGraphJSON}}<button type="button" class="pb-lnk" id="pb-trace-show" aria-pressed="false" data-show="{{ctx.Locale.Tr "repo.pipelines_runs_show_on_graph"}}" data-hide="{{ctx.Locale.Tr "repo.pipelines_details_hide_from_graph"}}">{{ctx.Locale.Tr "repo.pipelines_runs_show_on_graph"}}</button> · {{end}}
+					<a class="pb-lnk" href="{{$link}}">{{ctx.Locale.Tr "repo.pipelines_details_open_run"}}</a>
+				</div>
+			{{else}}
+				<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_details_no_runs"}}</div>
+			{{end}}
+		</section>
+		<section class="pb-rcard" aria-labelledby="pb-details-file">
+			<h3 id="pb-details-file">{{svg "octicon-git-branch" 13}} {{ctx.Locale.Tr "repo.pipelines_details_file"}}</h3>
+			<div class="pb-rpath tw-font-mono">{{.PipelineFile.Path}}</div>
+			<div class="pb-rfaint">{{$site.Repo.FullName}} · {{if eq $ref.Type "commit"}}{{ShortSha $ref.Name}}{{else}}{{$ref.Name}}{{end}}</div>
+			{{if not .PipelineFile.Missing}}
+				{{$at := print $ref.Type "/" (PathEscapeSegments $ref.Name) "/" (PathEscapeSegments .PipelineFile.Path)}}
+				<div class="pb-rlinks"><a class="pb-lnk" href="{{with $.FileVersion}}{{.Link}}{{else}}{{$site.Repo.Link}}/commits/{{$at}}{{end}}">{{ctx.Locale.Tr "repo.pipelines_details_history"}}</a> · <a class="pb-lnk" href="{{$site.Repo.Link}}/src/{{$at}}">{{ctx.Locale.Tr "repo.pipelines_details_open_in_code"}}</a></div>
+			{{end}}
+		</section>
+	</div>
+	{{if $nodes}}
+		<script nonce="{{ctx.CspScriptNonce}}">{{/* the remembered tab before the first paint, as side_start.tmpl does the widths: side-width.ts's pipelinesSideTab */}}
+			if (window.localUserSettings.getString('pipelines-side-tab', 'nodes') === 'details') {
+				for (const tab of document.querySelectorAll('#pb-side [data-pb-rtab]')) {
+					const on = tab.getAttribute('data-pb-rtab') === 'details';
+					tab.classList.toggle('on', on);
+					tab.setAttribute('aria-selected', String(on));
+					tab.tabIndex = on ? 0 : -1;
+					document.querySelector(`#${tab.getAttribute('aria-controls')}`).classList.toggle('tw-hidden', !on);
+				}
+			}
+		</script>
+	{{end}}
+</aside>

@@ -1,0 +1,70 @@
+{{template "admin/layout_head" (dict "pageClass" "admin user")}}
+	<div class="admin-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "admin.invites"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "admin.invites.desc"}}</p>
+			{{if .NewInviteLink}}
+			<div class="ui positive message">
+				<p>{{ctx.Locale.Tr "admin.invites.copy_now"}}</p>
+				<div class="ui action input tw-w-full">
+					<input type="text" value="{{.NewInviteLink}}" readonly aria-label="{{ctx.Locale.Tr "admin.invites.link"}}">
+					<button type="button" class="ui basic label button" aria-label="{{ctx.Locale.Tr "copy"}}" data-clipboard-text="{{.NewInviteLink}}">
+						{{svg "octicon-copy" 14}}
+					</button>
+				</div>
+			</div>
+			{{end}}
+			<form class="ui form" action="{{AppSubUrl}}/-/admin/users/invites/new" method="post">
+				<div class="fields">
+					<div class="twelve wide field">
+						<label for="invite-email">{{ctx.Locale.Tr "admin.invites.email"}}</label>
+						<input id="invite-email" name="email" type="email" maxlength="254">
+					</div>
+					<div class="four wide required field">
+						<label for="invite-days">{{ctx.Locale.Tr "admin.invites.days"}}</label>
+						<input id="invite-days" name="days" type="number" min="1" max="30" value="7" required>
+					</div>
+				</div>
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "admin.invites.new"}}</button>
+			</form>
+		</div>
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "admin.invites.list"}} ({{len .Invites}})</h4>
+		<div class="ui attached table segment">
+			<table class="ui very basic table unstackable">
+				<thead>
+					<tr>
+						<th>{{ctx.Locale.Tr "admin.invites.created"}}</th>
+						<th>{{ctx.Locale.Tr "admin.invites.email_short"}}</th>
+						<th>{{ctx.Locale.Tr "admin.invites.expires"}}</th>
+						<th>{{ctx.Locale.Tr "admin.invites.state"}}</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					{{range .Invites}}
+					{{$state := .State}}
+					<tr>
+						<td>{{DateUtils.TimeSince .CreatedUnix}}{{with index $.InviteUsers .CreatorID}} · {{.Name}}{{end}}</td>
+						<td>{{or .Email "-"}}</td>
+						<td>{{DateUtils.AbsoluteShort .ExpiresUnix}}</td>
+						<td>
+							{{if eq $state "used"}}
+								{{with index $.InviteUsers .UsedByID}}{{ctx.Locale.Tr "admin.invites.used_by" .HomeLink .Name}}{{else}}{{ctx.Locale.Tr "admin.invites.state_used"}}{{end}}
+							{{else}}
+								{{ctx.Locale.Tr (printf "admin.invites.state_%s" $state)}}
+							{{end}}
+						</td>
+						<td class="tw-text-right">
+							{{if eq $state "open"}}
+							<button type="button" class="ui tiny basic red button link-action" data-url="{{AppSubUrl}}/-/admin/users/invites/{{.ID}}/revoke" data-modal-confirm="{{ctx.Locale.Tr "admin.invites.revoke_confirm"}}">{{ctx.Locale.Tr "admin.invites.revoke"}}</button>
+							{{end}}
+						</td>
+					</tr>
+					{{else}}
+					<tr><td colspan="5">{{ctx.Locale.Tr "admin.invites.none"}}</td></tr>
+					{{end}}
+				</tbody>
+			</table>
+		</div>
+	</div>
+{{template "admin/layout_footer" .}}

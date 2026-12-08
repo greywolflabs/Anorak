@@ -1,0 +1,93 @@
+# pipelines/dev-flow.yaml: Issue → plan → review → code → CI → review → merge
+name: dev-flow
+on: # started by the code repos' triggers
+  workflow_call:
+jobs:
+  plan:
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/agent@v1
+        with:
+          engine: claude
+          model: claude-opus-5-5
+          effort: high
+          prompt: |
+            Read issue ${{ github.event.issue.number }} and write a plan.
+            List the open questions for the driver.
+          tools: read_issue
+          outputs: |
+            plan: text
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+  plan-review:
+    needs: plan
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/agent@v1
+        with:
+          engine: codex
+          model: gpt-6.1-terra
+          effort: medium
+          prompt: |
+            Review this plan:
+            ${{ needs.plan.outputs.plan }}
+          tools: read_issue
+          outputs: |
+            verdict: text
+            notes: text
+          fail-if: outputs.verdict == 'changes'
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+  approve-plan:
+    needs: plan-review
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/approval@v1
+        with:
+          approvers: greywolflabs
+          timeout: 24h
+  code:
+    needs: approve-plan
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/agent@v1
+        with:
+          engine: claude
+          model: claude-opus-5-5
+          effort: high
+          prompt: |
+            Implement the approved plan on a new branch and open a draft PR.
+          tools: edit_files, push, open_pull_request
+          outputs: |
+            pr: number
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+  ci:
+    needs: code
+    uses: ./pipelines/build-test-deploy.yaml
+  pr-review:
+    needs: [code, ci]
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/agent@v1
+        with:
+          engine: codex
+          model: gpt-6.1-terra
+          effort: medium
+          prompt: |
+            Review PR #${{ needs.code.outputs.pr }}.
+          tools: read_diff, comment_on_pull_request
+          outputs: |
+            verdict: text
+          fail-if: outputs.verdict == 'changes'
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+  merge:
+    needs: pr-review
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/tool@v1
+        with:
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+          tool: merge_pull_request

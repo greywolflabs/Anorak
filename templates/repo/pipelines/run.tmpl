@@ -1,0 +1,51 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipelines">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		<h4 class="ui top attached header">{{.Title}}</h4>
+		<div class="ui attached segment">
+			<form class="ui form" action="{{.RunLink}}" method="post">
+				{{if .IsDebugRun}}<div class="ui warning message">{{ctx.Locale.Tr "repo.pipelines_debug_run_desc" .Trigger.Name}}</div>{{end}}
+				{{with or (index .FormErrors "") (index .FormErrors "ci_repo")}}<div class="ui negative message">{{.}}</div>{{end}}
+				{{with index .FormErrors "pipelines"}}<div class="ui negative message">{{.}}</div>{{end}}
+				<p>
+					{{if .CIRepo}}{{.CIRepo.Name}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_unknown_ci_repo"}}{{end}}
+					· <code>{{.Pipelines}}</code>
+					{{if not .Trigger.Enabled}}<span class="ui label">{{ctx.Locale.Tr "repo.settings.pipelines_disabled"}}</span>{{end}}
+				</p>
+
+				<div class="required field{{if index .FormErrors "code_ref"}} error{{end}}">
+					<label for="code_ref">{{ctx.Locale.Tr "repo.pipelines_run_code_ref"}}</label>
+					<select id="code_ref" name="code_ref" class="tw-max-w-96">
+						{{range .CodeRefs}}<option value="{{.}}"{{if eq . $.Opts.CodeRef}} selected{{end}}>{{.ShortName}}{{if .IsTag}} ({{ctx.Locale.Tr "repo.settings.pipelines_ref_type_tag"}}){{end}}</option>{{end}}
+					</select>
+					<div class="help">{{ctx.Locale.Tr "repo.pipelines_run_code_ref_helper"}}</div>
+					{{with index .FormErrors "code_ref"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+				</div>
+
+				<div class="required field{{if index .FormErrors "ci_ref"}} error{{end}}">
+					<label for="ci_ref">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref"}} ({{if .Trigger.CIRef}}{{ctx.Locale.Tr (printf "repo.settings.pipelines_ref_type_%s" .Trigger.CIRefType)}} {{.Trigger.CIRef}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_follows_default"}}{{end}})</label>
+					<select id="ci_ref" name="ci_ref" class="ui search dropdown tw-max-w-96">
+						{{range .CIRefs}}<option value="{{.}}"{{if eq . $.Opts.CIRef}} selected{{end}}>{{.}}</option>{{end}}
+					</select>
+					<div class="help">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref_helper"}}</div>
+					{{with index .FormErrors "ci_ref"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+				</div>
+
+				<div class="ui segment pipeline-params">
+					<div class="tw-mb-2"><strong>{{ctx.Locale.Tr "repo.settings.pipelines_params"}}</strong></div>
+					{{with index .FormErrors "params"}}<div class="ui negative message">{{.}}</div>{{end}}
+					{{if and .SourceResolved (not .ParamFields)}}<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_params_none"}}</div>{{end}}
+					{{if .ParamFields}}<div class="help tw-mb-2">{{ctx.Locale.Tr "repo.pipelines_run_params_helper"}}</div>{{end}}
+					{{template "repo/pipelines/param_fields" .}}
+				</div>
+
+				<button type="submit" class="ui primary button">{{if .IsDebugRun}}{{ctx.Locale.Tr "repo.pipelines_debug_run"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_run"}}{{end}}</button>
+				<a class="ui button" href="{{.UsePageLink}}">{{ctx.Locale.Tr "cancel"}}</a>
+			</form>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

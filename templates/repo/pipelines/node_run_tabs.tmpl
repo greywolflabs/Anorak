@@ -1,0 +1,21 @@
+{{/* a node run's Input, Output, Transcript and Log tabs: Run is its NodeRun, Input the JSON its Input tab shows */}}
+{{$run := .Run}}
+<div class="pb-seg" role="tablist" aria-label="{{.Label}}">
+	<button type="button" class="on" role="tab" aria-selected="true" data-pb-side="in">{{ctx.Locale.Tr "repo.pipelines_node_run_input"}}</button>
+	<button type="button" role="tab" aria-selected="false" tabindex="-1" data-pb-side="out">{{ctx.Locale.Tr "repo.pipelines_node_run_output"}}</button>
+	{{if $run.TaskLink}}<button type="button" role="tab" aria-selected="false" tabindex="-1" data-pb-side="transcript">{{ctx.Locale.Tr "repo.pipelines_node_run_transcript"}}</button>{{end}}
+	<button type="button" role="tab" aria-selected="false" tabindex="-1" data-pb-side="log">{{ctx.Locale.Tr "repo.pipelines_node_run_log"}}</button>
+</div>
+<div data-pb-side-pane="in"><pre class="pb-json">{{.Input}}</pre><div class="pb-note">{{.InputNote}}</div></div>
+<pre class="pb-json tw-hidden" data-pb-side-pane="out">{{$run.Output}}</pre>
+{{if $run.TaskLink}}
+	<div class="pb-transcript tw-hidden" data-pb-side-pane="transcript">
+		{{range $run.Transcript}}
+			<div class="pb-tr pb-tr-{{.Kind}}"><b>{{if eq .Kind "returned"}}{{ctx.Locale.Tr "repo.pipelines_node_run_returned"}}{{else}}{{.Name}}{{end}}</b>{{if .Text}} <span class="pb-faint">· {{.Text}}</span>{{end}}</div>
+		{{else}}
+			<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_node_run_transcript_empty"}}</div>
+		{{end}}
+		<a class="pb-note" href="{{$run.TaskLink}}">{{ctx.Locale.Tr "repo.pipelines_node_run_open_task"}}</a>
+	</div>
+{{end}}
+<pre class="pb-json tw-hidden" data-pb-side-pane="log">{{if $run.Log}}{{$run.Log}}{{else}}{{$run.LogNote}}{{end}}</pre>

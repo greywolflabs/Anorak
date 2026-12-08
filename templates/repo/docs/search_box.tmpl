@@ -1,0 +1,6 @@
+<form class="docs-search{{if .DocsKeyword}} docs-search-on{{end}}" method="get" action="{{.DocsLink}}/-/search" role="search">
+	{{svg "octicon-search"}}
+	{{if .DocsIn}}<input type="hidden" name="in" value="{{.DocsIn}}">{{end}}
+	<input type="search" name="q" value="{{.DocsKeyword}}" placeholder="{{ctx.Locale.Tr "repo.docs.search_placeholder"}}" aria-label="{{ctx.Locale.Tr "repo.docs.search_placeholder"}}">
+	{{if .DocsKeyword}}<a class="docs-search-clear" href="{{.DocsLink}}" aria-label="{{ctx.Locale.Tr "repo.docs.search_clear"}}">{{svg "octicon-x" 14}}</a>{{end}}
+</form>

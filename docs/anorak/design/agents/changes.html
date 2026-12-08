@@ -1,0 +1,275 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak task Changes panel mockup</title>
+<style>
+  /* the tokens of the agents mockup on the design/agents branch */
+  .mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--text:#e6e6ef;--dim:#9a9bb0;--faint:#6d6e84;--purple:#925beb;--green:#3fb950;--red:#f85149;--blue:#4e96cc;--amber:#d29922;
+    --add:rgba(63,185,80,.13);--del:rgba(248,81,73,.13);--addw:rgba(63,185,80,.38);--delw:rgba(248,81,73,.38);
+    font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);display:flex;flex-direction:column;gap:22px;max-width:1180px;padding:14px}
+  body{margin:0}
+  .mk *{box-sizing:border-box}
+  .cap{font:600 11px/1 system-ui;color:var(--dim);letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px 2px}
+  .note{color:var(--faint);margin:6px 2px 0;max-width:900px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .dim{color:var(--dim)} .faint{color:var(--faint)} .g{color:var(--green)} .r{color:var(--red)}
+  .row2{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+
+  /* the side column card */
+  .card{width:380px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;flex:none}
+  .card.wide{width:100%}
+  .head{display:flex;align-items:center;gap:6px;font:600 11px/1 system-ui;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)}
+  .head .vs{font-weight:400;text-transform:none;letter-spacing:0}
+  .sp{flex:1}
+  .ib{width:24px;height:24px;display:grid;place-items:center;border-radius:5px;color:var(--dim);border:1px solid transparent}
+  .ib:hover{background:var(--panel2)}
+  .ib.on{background:var(--panel2);border-color:var(--line);color:var(--text)}
+  .ib.off{opacity:.35}
+  .ib svg{width:14px;height:14px}
+  .tools{display:flex;align-items:center;gap:2px;margin:8px 0 6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  .tools .sum{font:500 12px/1 ui-monospace,SFMono-Regular,Consolas,monospace;margin-right:6px;white-space:nowrap}
+  .tools .seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:0 2px}
+  .tools .seg .ib{border:0;border-radius:0}
+  .tools .seg .ib.on{background:var(--panel2)}
+  .tools a{color:var(--blue);text-decoration:none;font-size:12px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+
+  /* the file rows */
+  .files{list-style:none;margin:0;padding:0}
+  .f{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:5px;cursor:pointer;white-space:nowrap}
+  .f:hover{background:var(--panel2)}
+  .f .chev{width:12px;color:var(--faint);flex:none;text-align:center;font-size:10px}
+  .f .st{width:14px;height:14px;border-radius:3px;border:1.5px solid;display:grid;place-items:center;font:700 10px/1 system-ui;flex:none}
+  .st.m{color:var(--blue);border-color:var(--blue)} .st.m::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--blue)}
+  .st.a{color:var(--green);border-color:var(--green)} .st.a::before{content:"+"}
+  .st.d{color:var(--red);border-color:var(--red)} .st.d::before{content:"−"}
+  .st.rn{color:var(--amber);border-color:var(--amber)} .st.rn::before{content:"→";font-size:9px}
+  .f .p{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .f .p .dir{color:var(--faint)}
+  .f .n{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;min-width:34px;text-align:right}
+  .f .copy{opacity:0;color:var(--faint);font-size:11px}
+  .f:hover .copy,.f.hov .copy{opacity:1}
+  .f.hov{background:var(--panel2)}
+  .f.open{position:sticky;top:0;background:var(--panel2);border-radius:5px 5px 0 0;z-index:1}
+  .dirrow{display:flex;align-items:center;gap:6px;padding:3px 4px;color:var(--dim);white-space:nowrap}
+  .dirrow .chev{width:12px;color:var(--faint);text-align:center;font-size:10px}
+  .ind1{padding-left:18px} .ind2{padding-left:32px}
+
+  /* a file's patch, unfolded under its row */
+  .patch{border:1px solid var(--line);border-top:0;border-radius:0 0 6px 6px;margin:0 0 6px;font:11.5px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;overflow:hidden}
+  .ln{display:grid;grid-template-columns:4ch 4ch 1.5ch minmax(0,1fr);column-gap:.8ch;padding:0 6px;white-space:pre}
+  .ln.wrap{white-space:pre-wrap;overflow-wrap:anywhere}
+  .ln span:nth-child(-n+2){color:var(--faint);text-align:right;user-select:none}
+  .ln span:nth-child(3){color:var(--faint);user-select:none}
+  .ln.add{background:var(--add)} .ln.add span:nth-child(3){color:var(--green)}
+  .ln.del{background:var(--del)} .ln.del span:nth-child(3){color:var(--red)}
+  .ln.hunk{display:block;background:rgba(78,150,204,.10);color:var(--dim)}
+  .more{display:flex;align-items:center;gap:6px;padding:1px 6px;background:rgba(78,150,204,.06);color:var(--blue);font-size:11px;cursor:pointer}
+  .addw{background:var(--addw);border-radius:2px} .delw{background:var(--delw);border-radius:2px}
+  .kw{color:#ff7b72} .str{color:#a5d6ff} .fn{color:#d2a8ff} .cm{color:#8b949e} .ty{color:#ffa657}
+
+  /* side by side */
+  .split{display:grid;grid-template-columns:1fr 1fr}
+  .split > div{min-width:0;overflow:hidden}
+  .split > div + div{border-left:1px solid var(--line)}
+  .sl{display:grid;grid-template-columns:4ch 1.5ch minmax(0,1fr);column-gap:.8ch;padding:0 6px;white-space:pre;min-height:1.55em}
+  .sl span:first-child{color:var(--faint);text-align:right;user-select:none}
+  .sl span:nth-child(2){user-select:none}
+  .sl.add{background:var(--add)} .sl.add span:nth-child(2){color:var(--green)}
+  .sl.del{background:var(--del)} .sl.del span:nth-child(2){color:var(--red)}
+  .sl.empty{background:repeating-linear-gradient(135deg,transparent 0 5px,rgba(255,255,255,.025) 5px 10px)}
+
+  /* wide layout: list beside the patches */
+  .wideframe{display:grid;grid-template-columns:260px minmax(0,1fr);gap:10px}
+  .tree{border-right:1px solid var(--line);padding-right:8px}
+  .stack .fh{display:flex;align-items:center;gap:6px;padding:5px 8px;background:var(--panel2);border:1px solid var(--line);border-radius:6px 6px 0 0;font:12px ui-monospace,SFMono-Regular,Consolas,monospace;position:sticky;top:0}
+  .stack .fh.closed{border-radius:6px;margin-bottom:6px}
+  .stack .patch{border-top:1px solid var(--line);border-top:0}
+
+  .legend{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;max-width:720px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+  .tip{position:relative}
+  .tip::after{content:attr(data-tip);position:absolute;top:28px;left:50%;transform:translateX(-50%);background:#000;color:#fff;border:1px solid var(--line);border-radius:4px;padding:2px 6px;font:11px system-ui;white-space:nowrap;z-index:3}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-expandall" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 5.5 8 2.5l3 3M5 10.5l3 3 3-3"/></symbol>
+  <symbol id="i-collapseall" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2.5 8 5.5l3-3M5 13.5l3-3 3 3"/></symbol>
+  <symbol id="i-unified" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M2 9.5h12"/></symbol>
+  <symbol id="i-split" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M8 2.5v11"/></symbol>
+  <symbol id="i-wrap" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4h12M2 8h10a2 2 0 0 1 0 4H9m0 0 1.5-1.5M9 12l1.5 1.5M2 12h4"/></symbol>
+  <symbol id="i-ws" viewBox="0 0 16 16" fill="currentColor"><path d="M6.5 2h6.5v1.3h-1.5V14h-1.3V3.3H8.8V14H7.5V8.6h-1a3.3 3.3 0 0 1 0-6.6z"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 2.5v9a1.5 1.5 0 0 0 1.5 1.5H7M3 6.5h4"/><rect x="8" y="4.8" width="6" height="3.4" rx=".8"/><rect x="8" y="11.3" width="6" height="3.4" rx=".8"/><rect x="1.5" y="1" width="3" height="2" rx=".5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 4h9M5 8h9M5 12h9"/><circle cx="2.3" cy="4" r=".6" fill="currentColor"/><circle cx="2.3" cy="8" r=".6" fill="currentColor"/><circle cx="2.3" cy="12" r=".6" fill="currentColor"/></symbol>
+  <symbol id="i-full" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></symbol>
+  <symbol id="i-normal" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9 2.5h4.5V7M13.5 2.5 7 9M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="12" height="12" rx="2"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></symbol>
+</svg>
+
+<div class="mk">
+
+  <div>
+    <div class="cap">Task page → side column → Changes, the way T3 Code shows a diff</div>
+    <p class="note" style="margin-top:0">One list of the changed files. Every file starts folded, so the whole list fits; click a file to unfold its changes right under it, click again to fold it. Any number can be open at once. The toolbar changes how every open file reads.</p>
+  </div>
+
+  <div class="row2">
+    <div>
+      <div class="cap">1 · Side column: all files folded (the new default)</div>
+      <div class="card">
+        <div class="head"><svg class="ib" style="border:0;width:14px;height:14px"><use href="#i-diff"/></svg>Changes <span class="vs">vs develop</span><span class="sp"></span><span class="ib"><svg><use href="#i-full"/></svg></span></div>
+        <div class="tools">
+          <span class="sum"><span class="g">+3,839</span> <span class="r">−64</span></span>
+          <span class="faint">16 files</span>
+          <span class="sp"></span>
+          <span class="ib"><svg><use href="#i-expandall"/></svg></span>
+          <span class="seg"><span class="ib on"><svg><use href="#i-unified"/></svg></span><span class="ib off"><svg><use href="#i-split"/></svg></span></span>
+          <span class="ib"><svg><use href="#i-wrap"/></svg></span>
+          <span class="ib"><svg><use href="#i-ws"/></svg></span>
+          <span class="ib"><svg><use href="#i-tree"/></svg></span>
+          <a href="#" title="Open full diff"><svg width="13" height="13"><use href="#i-ext"/></svg></a>
+        </div>
+        <ul class="files">
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">docs/anorak/</span>agents.md</span><span class="n g">+8</span><span class="n r">−7</span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">docs/site/src/content/docs/</span>agent-hosts.md</span><span class="n g">+4</span><span class="n r">−1</span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">docs/site/src/content/docs/</span>ai-workspace.md</span><span class="n g">+9</span><span class="n r">−1</span></li>
+          <li class="f"><span class="chev">▶</span><span class="st a"></span><span class="p"><span class="dir">modules/structs/</span>anorak_agent_settings.go</span><span class="n g">+113</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">routers/api/v1/</span>api.go</span><span class="n g">+17</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st a"></span><span class="p"><span class="dir">routers/api/v1/repo/</span>anorak_agent_settings.go</span><span class="n g">+458</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">routers/api/v1/swagger/</span>anorak_agents.go</span><span class="n g">+50</span><span class="n r"></span></li>
+          <li class="f hov"><span class="chev">▶</span><span class="st a"></span><span class="p"><span class="dir">routers/common/</span>anorak_memory.go</span><span class="copy" title="Copy path">⧉</span><span class="n g">+88</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">services/anorak/</span>agents_push.go</span><span class="n g">+18</span><span class="n r">−1</span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">services/anorak/</span>agents_push_test.go</span><span class="n g">+20</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st rn"></span><span class="p"><span class="dir">services/anorak/</span>agents_repo_defaults.go</span><span class="n g">+38</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">templates/swagger/</span>v1-openapi3.generated.json</span><span class="n g">+1.2k</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">templates/swagger/</span>v1-swagger.generated.json</span><span class="n g">+1.2k</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st d"></span><span class="p"><span class="dir">.github/workflows/</span>promote-to-production.yml</span><span class="n g"></span><span class="n r">−54</span></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">tests/integration/</span>anorak_agent_push_test.go</span><span class="n g">+7</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st a"></span><span class="p"><span class="dir">tests/integration/</span>api_anorak_agent_settings_test.go</span><span class="n g">+126</span><span class="n r"></span></li>
+        </ul>
+      </div>
+      <p class="note" style="max-width:380px">Folder dimmed, file name bright, so the name reads first. The square shows added (+), changed (●), deleted (−) or renamed (→). Hovering a row shows Copy path. Side by side is greyed out in the narrow column: it needs the wider panel.</p>
+    </div>
+
+    <div>
+      <div class="cap">2 · Side column: one file unfolded</div>
+      <div class="card">
+        <div class="head"><svg class="ib" style="border:0;width:14px;height:14px"><use href="#i-diff"/></svg>Changes <span class="vs">vs develop</span><span class="sp"></span><span class="ib"><svg><use href="#i-full"/></svg></span></div>
+        <div class="tools">
+          <span class="sum"><span class="g">+3,839</span> <span class="r">−64</span></span>
+          <span class="faint">16 files</span>
+          <span class="sp"></span>
+          <span class="ib"><svg><use href="#i-collapseall"/></svg></span>
+          <span class="seg"><span class="ib on"><svg><use href="#i-unified"/></svg></span><span class="ib off"><svg><use href="#i-split"/></svg></span></span>
+          <span class="ib on"><svg><use href="#i-wrap"/></svg></span>
+          <span class="ib"><svg><use href="#i-ws"/></svg></span>
+          <span class="ib"><svg><use href="#i-tree"/></svg></span>
+          <a href="#" title="Open full diff"><svg width="13" height="13"><use href="#i-ext"/></svg></a>
+        </div>
+        <ul class="files">
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">routers/api/v1/</span>api.go</span><span class="n g">+17</span><span class="n r"></span></li>
+          <li class="f open"><span class="chev">▼</span><span class="st m"></span><span class="p"><span class="dir">services/anorak/</span>agents_push.go</span><span class="n g">+18</span><span class="n r">−1</span></li>
+          <li><div class="patch">
+            <div class="ln hunk">@@ -21,10 +21,27 @@ var errPushRefused = agentErr(…)</div>
+            <div class="more">⋯ Show 20 lines above</div>
+            <div class="ln wrap"><span>21</span><span>21</span><span> </span><span><span class="cm">// agentTaskSecrets are the exact secrets a task injects,</span></span></div>
+            <div class="ln wrap"><span>22</span><span>22</span><span> </span><span><span class="cm">// registered with its sanitizer.</span></span></div>
+            <div class="ln wrap del"><span>23</span><span></span><span>−</span><span><span class="kw">var</span> agentTaskSecrets = <span class="kw">func</span>(ctx context.<span class="ty">Context</span>, task *<span class="ty">AgentTask</span>) ([]<span class="ty">string</span>, <span class="ty">error</span>) {</span></div>
+            <div class="ln wrap add"><span></span><span>23</span><span>+</span><span><span class="kw">var</span> agentTaskSecrets = <span class="kw">func</span>(ctx context.<span class="ty">Context</span>, task *<span class="ty">AgentTask</span>, <span class="addw">memory <span class="ty">bool</span></span>) ([]<span class="ty">string</span>, <span class="ty">error</span>) {</span></div>
+            <div class="ln wrap"><span>24</span><span>24</span><span> </span><span>	ids, err := anorak_model.<span class="fn">RecentAgentAttemptIDs</span>(ctx, task.ID, pushTokenSecrets)</span></div>
+            <div class="ln wrap add"><span></span><span>25</span><span>+</span><span>	<span class="kw">if</span> memory {</span></div>
+            <div class="ln wrap add"><span></span><span>26</span><span>+</span><span>		ids = <span class="fn">append</span>(ids, task.MemoryAttemptID)</span></div>
+            <div class="ln wrap add"><span></span><span>27</span><span>+</span><span>	}</span></div>
+            <div class="ln wrap"><span>25</span><span>28</span><span> </span><span>	secrets := <span class="fn">make</span>([]<span class="ty">string</span>, <span class="str">0</span>, <span class="fn">len</span>(ids))</span></div>
+            <div class="more">⋯ Show 14 more lines</div>
+          </div></li>
+          <li class="f"><span class="chev">▶</span><span class="st m"></span><span class="p"><span class="dir">services/anorak/</span>agents_push_test.go</span><span class="n g">+20</span><span class="n r"></span></li>
+          <li class="f"><span class="chev">▶</span><span class="st rn"></span><span class="p"><span class="dir">services/anorak/</span>agents_repo_defaults.go</span><span class="n g">+38</span><span class="n r"></span></li>
+        </ul>
+      </div>
+      <p class="note" style="max-width:380px">The open file's row sticks to the top while you scroll its changes, so folding it is always one click away. Wrap is on here (button lit). The changed words inside a line are marked brighter, and code is coloured. "Show lines" pulls in more of the file around a change.</p>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">3 · Wider panel (Expand, or full screen on a phone): folders and side by side</div>
+    <div class="card wide">
+      <div class="head"><svg class="ib" style="border:0;width:14px;height:14px"><use href="#i-diff"/></svg>Changes <span class="vs">vs develop</span><span class="sp"></span><span class="ib"><svg><use href="#i-normal"/></svg></span></div>
+      <div class="tools">
+        <span class="sum"><span class="g">+3,839</span> <span class="r">−64</span></span>
+        <span class="faint">16 files · 2 open</span>
+        <span class="sp"></span>
+        <span class="ib"><svg><use href="#i-collapseall"/></svg></span>
+        <span class="seg"><span class="ib"><svg><use href="#i-unified"/></svg></span><span class="ib on"><svg><use href="#i-split"/></svg></span></span>
+        <span class="ib"><svg><use href="#i-wrap"/></svg></span>
+        <span class="ib on"><svg><use href="#i-ws"/></svg></span>
+        <span class="ib on"><svg><use href="#i-list"/></svg></span>
+        <a href="#"><svg width="13" height="13"><use href="#i-ext"/></svg> Open full diff</a>
+      </div>
+      <div class="wideframe">
+        <div class="tree">
+          <div class="dirrow"><span class="chev">▼</span>docs</div>
+          <div class="f ind1"><span class="chev"></span><span class="st m"></span><span class="p">anorak/agents.md</span><span class="n g">+8</span><span class="n r">−7</span></div>
+          <div class="dirrow ind1"><span class="chev">▶</span>site/src/content/docs <span class="faint">· 2</span></div>
+          <div class="dirrow"><span class="chev">▼</span>routers</div>
+          <div class="dirrow ind1"><span class="chev">▼</span>api/v1</div>
+          <div class="f ind2"><span class="chev"></span><span class="st m"></span><span class="p">api.go</span><span class="n g">+17</span><span class="n r"></span></div>
+          <div class="f ind2"><span class="chev"></span><span class="st a"></span><span class="p">repo/anorak_agent_settings.go</span><span class="n g">+458</span><span class="n r"></span></div>
+          <div class="f ind1"><span class="chev"></span><span class="st a"></span><span class="p">common/anorak_memory.go</span><span class="n g">+88</span><span class="n r"></span></div>
+          <div class="dirrow"><span class="chev">▼</span>services/anorak</div>
+          <div class="f ind1 hov"><span class="chev"></span><span class="st m"></span><span class="p">agents_push.go</span><span class="n g">+18</span><span class="n r">−1</span></div>
+          <div class="f ind1"><span class="chev"></span><span class="st m"></span><span class="p">agents_push_test.go</span><span class="n g">+20</span><span class="n r"></span></div>
+          <div class="dirrow"><span class="chev">▶</span>templates/swagger <span class="faint">· 2</span></div>
+          <div class="dirrow"><span class="chev">▶</span>tests/integration <span class="faint">· 2</span></div>
+        </div>
+        <div class="stack">
+          <div class="fh closed"><span class="chev faint">▶</span><span class="st a" style="width:14px;height:14px;border-radius:3px;border:1.5px solid;display:grid;place-items:center;font:700 10px/1 system-ui"></span><span class="dir faint">routers/api/v1/</span>api.go<span class="sp"></span><span class="g">+17</span></div>
+          <div class="fh"><span class="chev faint">▼</span><span class="st m" style="width:14px;height:14px;border-radius:3px;border:1.5px solid;display:grid;place-items:center"></span><span class="faint">services/anorak/</span>agents_push.go<span class="sp"></span><span class="g">+18</span> <span class="r">−1</span></div>
+          <div class="patch">
+            <div class="ln hunk">@@ -21,10 +21,27 @@ var errPushRefused = agentErr(…)</div>
+            <div class="split">
+              <div>
+                <div class="sl"><span>21</span><span> </span><span><span class="cm">// agentTaskSecrets are the exact secrets a task injects,</span></span></div>
+                <div class="sl"><span>22</span><span> </span><span><span class="cm">// registered with its sanitizer.</span></span></div>
+                <div class="sl del"><span>23</span><span>−</span><span><span class="kw">var</span> agentTaskSecrets = <span class="kw">func</span>(ctx context.<span class="ty">Context</span>, task *<span class="ty">AgentTask</span>) ([]<span class="ty">string</span>, <span class="ty">error</span>) {</span></div>
+                <div class="sl"><span>24</span><span> </span><span>	ids, err := anorak_model.<span class="fn">RecentAgentAttemptIDs</span>(ctx, task.ID, n)</span></div>
+                <div class="sl empty"><span></span><span></span><span></span></div>
+                <div class="sl empty"><span></span><span></span><span></span></div>
+                <div class="sl empty"><span></span><span></span><span></span></div>
+                <div class="sl"><span>25</span><span> </span><span>	secrets := <span class="fn">make</span>([]<span class="ty">string</span>, <span class="str">0</span>, <span class="fn">len</span>(ids))</span></div>
+              </div>
+              <div>
+                <div class="sl"><span>21</span><span> </span><span><span class="cm">// agentTaskSecrets are the exact secrets a task injects,</span></span></div>
+                <div class="sl"><span>22</span><span> </span><span><span class="cm">// registered with its sanitizer.</span></span></div>
+                <div class="sl add"><span>23</span><span>+</span><span><span class="kw">var</span> agentTaskSecrets = <span class="kw">func</span>(ctx context.<span class="ty">Context</span>, task *<span class="ty">AgentTask</span>, <span class="addw">memory <span class="ty">bool</span></span>) ([]<span class="ty">string</span>, <span class="ty">error</span>) {</span></div>
+                <div class="sl"><span>24</span><span> </span><span>	ids, err := anorak_model.<span class="fn">RecentAgentAttemptIDs</span>(ctx, task.ID, n)</span></div>
+                <div class="sl add"><span>25</span><span>+</span><span>	<span class="kw">if</span> memory {</span></div>
+                <div class="sl add"><span>26</span><span>+</span><span>		ids = <span class="fn">append</span>(ids, task.MemoryAttemptID)</span></div>
+                <div class="sl add"><span>27</span><span>+</span><span>	}</span></div>
+                <div class="sl"><span>28</span><span> </span><span>	secrets := <span class="fn">make</span>([]<span class="ty">string</span>, <span class="str">0</span>, <span class="fn">len</span>(ids))</span></div>
+              </div>
+            </div>
+            <div class="more">⋯ Show 14 more lines</div>
+          </div>
+          <div class="fh"><span class="chev faint">▼</span><span class="st d" style="width:14px;height:14px;border-radius:3px;border:1.5px solid;display:grid;place-items:center;font:700 10px/1 system-ui"></span><span class="faint">.github/workflows/</span>promote-to-production.yml<span class="sp"></span><span class="r">−54</span></div>
+          <div class="patch" style="padding:10px 12px;color:var(--dim);font-family:system-ui">File deleted · 54 lines. <a href="#" style="color:var(--blue)">Show them</a></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">With room to spare, the list sits on the left as folders (the list button switches back to the flat list) and every file you open stacks on the right. Clicking a file in the list opens it and scrolls to it. Side by side puts the old file left, the new file right. A deleted file shows one line instead of a wall of red (the screenshot TJ sent): its lines open on request. Hide whitespace is on here, so lines that only changed indentation drop out.</p>
+  </div>
+
+  <div>
+    <div class="cap">The toolbar, left to right</div>
+    <div class="legend">
+      <span class="sum mono"><span class="g">+3,839</span> <span class="r">−64</span></span><span>Lines added and removed across the whole branch, then how many files changed.</span>
+      <span class="ib on"><svg><use href="#i-expandall"/></svg></span><span>Open all files / fold all files (the arrows flip once anything is open).</span>
+      <span class="seg" style="display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;width:max-content"><span class="ib on" style="border:0"><svg><use href="#i-unified"/></svg></span><span class="ib" style="border:0"><svg><use href="#i-split"/></svg></span></span><span>One column (old and new lines mixed) or side by side. Side by side needs the wider panel.</span>
+      <span class="ib on"><svg><use href="#i-wrap"/></svg></span><span>Wrap long lines instead of scrolling sideways (today's button, kept).</span>
+      <span class="ib on"><svg><use href="#i-ws"/></svg></span><span>Hide whitespace-only changes (indentation, trailing spaces).</span>
+      <span class="ib on"><svg><use href="#i-tree"/></svg></span><span>Show the files as folders, or as one flat list.</span>
+      <span class="ib on"><svg><use href="#i-ext"/></svg></span><span>Open full diff: the repo's compare page, as today.</span>
+      <span class="ib on"><svg><use href="#i-full"/></svg></span><span>Expand: widen the panel beside the chat, or full screen on a phone (today's button, kept).</span>
+    </div>
+    <p class="note">Every toggle is remembered for you in every task, like Wrap is today. Files you opened stay open when the agent pushes more work, and show the new changes.</p>
+  </div>
+
+</div>
+</body></html>

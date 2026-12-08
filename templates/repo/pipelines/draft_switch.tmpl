@@ -1,0 +1,11 @@
+{{with .PipelineDraftSwitch}}
+	<div class="pb-seg pb-draft-seg" role="group" aria-label="{{ctx.Locale.Tr "repo.pipelines_draft_switch"}}">
+		<a href="{{.ProductionLink}}"{{if .OnProduction}} class="on" aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.pipelines_draft_production"}}</a>
+		{{range .Choices}}
+			<a href="{{.Link}}"{{if .On}} class="on" aria-current="page"{{end}}{{if .Name}} title="{{.Name}}" data-testid="draft-switch-task"{{end}}><span class="pb-draft-name">{{or .Name (ctx.Locale.Tr "repo.pipelines_draft_yours")}}</span> <span class="pb-draft-dot">●</span></a>
+		{{end}}
+	</div>
+{{end}}
+{{with .PipelineVersionLine}}
+	<span class="pb-hchip" data-testid="version-line">{{ctx.Locale.Tr "repo.pipelines_version_line" .Number .Note}} · <a href="{{.ProductionLink}}">{{ctx.Locale.Tr "repo.pipelines_version_back"}}</a></span>
+{{end}}

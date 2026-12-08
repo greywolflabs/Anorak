@@ -1,0 +1,11 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository agents memory">
+	{{if not .ShowAgentWorkspace}}{{template "repo/header" .}}{{end}}
+	{{template "repo/agents/workspace_start" .}}
+		{{if .ShowAgentWorkspace}}<div class="agent-page-where">{{template "repo/agents/where" .}}</div>{{end}}
+		{{template "base/alert" .}}
+		<p>{{ctx.Locale.Tr "agents.memory.desc"}}</p>
+		{{template "shared/anorak/memory_notes" .}}
+	{{template "repo/agents/workspace_end" .}}
+</div>
+{{template "base/footer" .}}

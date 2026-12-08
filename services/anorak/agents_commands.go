@@ -1,0 +1,1244 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package anorak
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/anorak/journal"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
+)
+
+// The user operations of docs/anorak/agents.md ("Operations").
+const (
+	OpCreate      = "create"
+	OpMessage     = "message"
+	OpComment     = "comment"
+	OpEditPlan    = "edit_plan"
+	OpApprovePlan = "approve_plan"
+	OpAnswer      = "answer"
+	OpStop        = "stop"
+	OpResume      = "resume"
+	OpTakeover    = "takeover"
+	OpOpenPR      = "open_pr"
+	OpClose       = "close"
+	OpArchive     = "archive"
+	OpReopen      = "reopen"
+	OpSettings    = "settings"
+	OpRename      = "rename"
+	OpLinkIssue   = "link_issue"
+	OpUnlinkIssue = "unlink_issue"
+)
+
+// AgentCommand is one user operation and the values it acted on.
+type AgentCommand struct {
+	Op             string                 `json:"op"`
+	IdempotencyKey string                 `json:"-"`
+	AfterSeq       int64                  `json:"after_seq,omitzero"`
+	RevisionID     string                 `json:"revision_id,omitzero"`
+	RequestID      string                 `json:"request_id,omitzero"`
+	Decision       agent.ApprovalDecision `json:"decision,omitzero"`
+	DriverID       int64                  `json:"driver_id,omitzero"`
+	Text           string                 `json:"text,omitzero"`
+	Mode           agent.Phase            `json:"mode,omitzero"`
+	Title          string                 `json:"title,omitzero"`
+	AutoTitle      bool                   `json:"auto_title,omitzero"` // the title came from the instruction
+	BaseBranch     string                 `json:"base_branch,omitzero"`
+	Agent          int64                  `json:"agent,omitzero"`  // create and settings: the doer's agent the task runs as
+	Engine         string                 `json:"engine,omitzero"` // or a one-off pick of the engine and model
+	Model          string                 `json:"model,omitzero"`
+	Effort         string                 `json:"effort,omitzero"` // a node task's, from its pipeline: a person's one-off pick takes the engine's
+	PRIndex        int64                  `json:"pr_index,omitzero"`
+	Open           bool                   `json:"open,omitzero"`             // OpOpenPR records the task's standing pull request, which OpenTaskPull opened or found
+	Attachments    []string               `json:"attachments,omitzero"`      // UUIDs of the doer's uploads, sent with a create or message
+	Reviewers      *[]int64               `json:"reviewers,omitzero"`        // create and settings: the task's reviewers as agent IDs, when set
+	Reviews        *bool                  `json:"reviews,omitzero"`          // settings: whether they review each build turn, when set
+	MCPAllowed     *string                `json:"mcp_allowed,omitzero"`      // settings: the digest of the repo's MCP servers allowed, when set
+	Node           *NodeStart             `json:"node,omitzero"`             // create: a pipeline's agent node, never from a person's request
+	Pipeline       bool                   `json:"pipeline,omitzero"`         // the built-in runner drives a node task, never a person's request
+	IssueID        int64                  `json:"issue_id,omitzero"`         // link and unlink
+	Closes         bool                   `json:"closes,omitzero"`           // link: the pull request closes the issue on merge
+	Issues         []agent.IssueLink      `json:"issues,omitzero"`           // create: the issues the task starts linked to
+	TitleFromIssue bool                   `json:"title_from_issue,omitzero"` // create: the one issue linked names the task when every task reader reads it
+	PublicOnly     bool                   `json:"-"`                         // a public-only token's request, which reaches no private issue
+}
+
+// pipelineTaskRefusal refuses a person's command on a node task, which only its pipeline run drives.
+func pipelineTaskRefusal(task *anorak_model.AgentTask) error {
+	return agentErr(http.StatusConflict, "pipeline_task", "this task belongs to pipeline run #%d: cancel the run instead", task.NodeRunID)
+}
+
+// NodeStart is a node task's first turn and the pipeline run and job it runs for.
+type NodeStart struct {
+	Turn   agent.NodeTurn   `json:"turn"`
+	Origin agent.NodeOrigin `json:"origin"`
+}
+
+// AgentCommandResult is what a command answers, and what its receipt stores for a retry.
+type AgentCommandResult struct {
+	Index    int64        `json:"index"`
+	Seq      int64        `json:"seq"`
+	Status   agent.Status `json:"status"`
+	Replayed bool         `json:"replayed,omitzero"`
+	PRIndex  int64        `json:"pr_index,omitzero"` // the pull request Open pull request opened or recorded
+	Title    string       `json:"title,omitzero"`    // the title a rename left, as the journal keeps it
+}
+
+// receiptClaim is how long a running receipt belongs to its claimant before a retry may take it over.
+const receiptClaim = 60 * time.Second
+
+var (
+	errInProgress = agentErr(http.StatusConflict, "in_progress", "the first request with this key is still running")
+	errKeyReused  = agentErr(http.StatusConflict, "idempotency_key_reused", "the key was used for a different request")
+)
+
+// RunAgentCommand runs a user operation once per Idempotency-Key, through a command receipt and the write path.
+// index is 0 for a create.
+func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_model.Permission, repo *repo_model.Repository, index int64, cmd AgentCommand) (*AgentCommandResult, error) {
+	if doer == nil {
+		return nil, agentErr(http.StatusForbidden, "forbidden", "sign in first")
+	}
+	if !CanReadAgents(ctx, perm) {
+		return nil, errAgentsNotFound // checked before any receipt, so a lost access cannot replay a stored answer
+	}
+	if cmd.IdempotencyKey == "" {
+		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "an Idempotency-Key is required")
+	}
+	if (cmd.Op == OpCreate) != (index == 0) {
+		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "create needs no task, the rest need one")
+	}
+	scope := "create"
+	if index != 0 {
+		scope = strconv.FormatInt(index, 10)
+	}
+	canonical, err := json.MarshalDeterministic(cmd)
+	if err != nil {
+		return nil, err
+	}
+	key := commandKey(doer, repo, scope, cmd)
+	request := serverDigest(string(canonical))
+
+	receipt, replay, err := reserveReceipt(ctx, repo, key, request, index)
+	if err != nil {
+		return nil, err
+	}
+	if replay != nil {
+		if _, has, err := anorak_model.GetAgentTask(ctx, repo.ID, replay.Index); err != nil {
+			return nil, err
+		} else if !has { // deleted since
+			return nil, errAgentsNotFound
+		}
+		return replay, nil
+	}
+	if replay, err := lookupCommand(ctx, repo, receipt.TaskIndex, cmd.Op == OpCreate, key, request); err != nil || replay != nil {
+		if err != nil {
+			return nil, err
+		}
+		if cmd.Op == OpOpenPR || cmd.Op == OpRename {
+			if task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, receipt.TaskIndex); err != nil {
+				return nil, err
+			} else if has && cmd.Op == OpOpenPR {
+				replay.PRIndex = task.PRIndex
+			} else if has {
+				if replay.Title, err = renamedTitle(ctx, repo, task, replay.Seq, cmd.Title); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return finishReceipt(ctx, receipt, replay)
+	}
+
+	if startsBranch(ctx, repo, receipt.TaskIndex, cmd) {
+		if ok, err := CanRunAgents(ctx, doer, perm, repo); err == nil && ok {
+			fetchUpstreamIfStale(ctx, repo) // outside the repo's lock, before the branch is cut
+		}
+	}
+	result := &AgentCommandResult{Index: receipt.TaskIndex}
+	client := &agent.ClientRef{Key: key, Request: request}
+	hadBranch := false
+	written, err := appendAgentTask(ctx, repo, receipt.TaskIndex, func(task *anorak_model.AgentTask) (*writePlan, error) {
+		hadBranch = task != nil && task.Branch != ""
+		if task != nil {
+			replay, err := commandInJournal(ctx, repo, nil, task, key, request)
+			if err != nil {
+				return nil, err
+			}
+			if replay != nil {
+				*result = *replay
+				return &writePlan{done: true}, nil
+			}
+		}
+		events, err := planCommand(ctx, doer, perm, repo, task, receipt.TaskIndex, cmd)
+		if err != nil {
+			return nil, err
+		}
+		sanitizer, err := newTaskSanitizer(ctx, task)
+		if err != nil {
+			return nil, err
+		}
+		for i := range events {
+			if events[i].Data, _, err = sanitizer.SanitizeData(events[i].Data, false); err != nil {
+				return nil, agentErr(http.StatusRequestEntityTooLarge, "too_large", "%v", err)
+			}
+		}
+		events[0].Client = client
+		return &writePlan{events: events}, nil
+	})
+	if err != nil {
+		var refused *AgentError
+		if errors.As(err, &refused) && (refused.Status < http.StatusInternalServerError || refused == errAgentsBusy) {
+			if relErr := releaseReceipt(ctx, receipt, cmd.Op == OpCreate); relErr != nil {
+				return nil, relErr
+			}
+		}
+		return nil, err
+	}
+	if cmd.Op == OpOpenPR && written.task != nil {
+		result.PRIndex = written.task.PRIndex
+	}
+	if cmd.Op == OpRename && result.Replayed && written.task != nil { // found under the lock, written by a claimant since
+		if result.Title, err = renamedTitle(ctx, repo, written.task, result.Seq, cmd.Title); err != nil {
+			return nil, err
+		}
+	}
+	if !result.Replayed {
+		if written.committed == nil {
+			return nil, errAgentsBusy
+		}
+		// what this command's own commit left, not a later writer's
+		result.Seq, result.Status = written.committed.HeadSeq, written.committed.Status
+		if cmd.Op == OpRename {
+			result.Title = written.committed.Title
+		}
+		if cmd.Op == OpCreate && written.task != nil {
+			createTitleJob(ctx, written.task, written.committed.Title, cmd.AutoTitle, cmd.Text)
+		}
+		if !hadBranch && written.task != nil && written.task.Branch != "" { // this command assigned it
+			logAgentError("task branch", repo, written.task.Index, ensureTaskBranch(ctx, repo, written.task.Index))
+		}
+	}
+	if written.task != nil && needsPullLines(written.task) {
+		logAgentError("pull request lines", repo, written.task.Index, syncTaskPullLines(ctx, repo, written.task.Index))
+	}
+	return finishReceipt(ctx, receipt, result)
+}
+
+// commandKey is the doer's command's receipt key: its Idempotency-Key, scoped to the doer, the repo, the task (or
+// "create") and the operation.
+func commandKey(doer *user_model.User, repo *repo_model.Repository, scope string, cmd AgentCommand) string {
+	return serverDigest(strconv.FormatInt(doer.ID, 10), strconv.FormatInt(repo.ID, 10), scope, cmd.Op, cmd.IdempotencyKey)
+}
+
+// commandReceipted reports whether the doer's command on the task has a receipt, so it replays rather than acts again.
+func commandReceipted(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, index int64, cmd AgentCommand) (bool, error) {
+	return db.GetEngine(ctx).Where("client_key = ?", commandKey(doer, repo, strconv.FormatInt(index, 10), cmd)).Exist(new(anorak_model.AgentReceipt))
+}
+
+// releaseReceipt frees the key of a command refused before anything was written, unless another claimant took the
+// receipt over. A create's receipt stays, with its claim given up, because an earlier claimant may still write its
+// index, so a retry must take it over and target the same ref.
+func releaseReceipt(ctx context.Context, receipt *anorak_model.AgentReceipt, create bool) error {
+	sess := db.GetEngine(ctx).Table(receipt).Where("id = ? AND claim_token = ?", receipt.ID, receipt.ClaimToken)
+	var err error
+	if create {
+		_, err = sess.Update(map[string]any{"claimed_at": 0})
+	} else if _, err = sess.Delete(new(anorak_model.AgentReceipt)); err == nil {
+		publishStateHint(receipt.RepoID, receipt.TaskIndex)
+	}
+	return err
+}
+
+func newClaimToken() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// reserveReceipt reserves the command's key, takes over a receipt a crashed or stalled claimant left, or returns the
+// stored response of a finished one.
+func reserveReceipt(ctx context.Context, repo *repo_model.Repository, key, request string, index int64) (*anorak_model.AgentReceipt, *AgentCommandResult, error) {
+	if existing, has, err := db.Get[anorak_model.AgentReceipt](ctx, builder.Eq{"client_key": key}); err != nil || has {
+		if err != nil {
+			return nil, nil, err
+		}
+		return claimExisting(ctx, existing, request)
+	}
+	if index == 0 {
+		var err error
+		if index, err = anorak_model.NextAgentTaskIndex(ctx, repo.ID); err != nil {
+			return nil, nil, err
+		}
+	}
+	receipt := &anorak_model.AgentReceipt{
+		OwnerID: repo.OwnerID, RepoID: repo.ID, ClientKey: key, Request: request, State: anorak_model.ReceiptRunning,
+		ClaimToken: newClaimToken(), ClaimedAt: time.Now().UnixMilli(), TaskIndex: index,
+	}
+	if err := db.Insert(ctx, receipt); err != nil {
+		existing, has, getErr := db.Get[anorak_model.AgentReceipt](ctx, builder.Eq{"client_key": key})
+		if getErr != nil || !has {
+			return nil, nil, err
+		}
+		return claimExisting(ctx, existing, request)
+	}
+	return receipt, nil, nil
+}
+
+func claimExisting(ctx context.Context, receipt *anorak_model.AgentReceipt, request string) (*anorak_model.AgentReceipt, *AgentCommandResult, error) {
+	if receipt.Request != request {
+		return nil, nil, errKeyReused
+	}
+	if receipt.State == anorak_model.ReceiptDone {
+		var stored AgentCommandResult
+		if err := json.Unmarshal([]byte(receipt.Response), &stored); err != nil {
+			return nil, nil, err
+		}
+		stored.Replayed = true
+		return nil, &stored, nil
+	}
+	if time.Since(time.UnixMilli(receipt.ClaimedAt)) < receiptClaim {
+		return nil, nil, errInProgress
+	}
+	token, now := newClaimToken(), time.Now().UnixMilli()
+	n, err := db.GetEngine(ctx).Table(receipt).Where("id = ? AND claim_token = ?", receipt.ID, receipt.ClaimToken).
+		Update(map[string]any{"claim_token": token, "claimed_at": now})
+	if err != nil {
+		return nil, nil, err
+	}
+	if n == 0 {
+		return nil, nil, errInProgress // another retry took it over first
+	}
+	receipt.ClaimToken, receipt.ClaimedAt = token, now
+	return receipt, nil, nil
+}
+
+// lookupCommand finds a command the journal already holds: in its task, or for a create in any task of the repo,
+// after projecting every task ref the projection lacks. It runs for every reservation, so a written command is
+// recognized also after its receipt is gone.
+func lookupCommand(ctx context.Context, repo *repo_model.Repository, index int64, create bool, key, request string) (*AgentCommandResult, error) {
+	j, err := resolveAgentJournal(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	agentJournalStep("resolved")
+	if create {
+		if err := catchUpAgentTasksIn(ctx, repo, j); err != nil {
+			return nil, err
+		}
+		return commandInJournal(ctx, repo, j, nil, key, request)
+	}
+	task, _, err := catchUpTask(ctx, repo, j, index)
+	if err != nil || task == nil {
+		return nil, err
+	}
+	return commandInJournal(ctx, repo, j, task, key, request)
+}
+
+func commandInJournal(ctx context.Context, repo *repo_model.Repository, j *agentJournal, task *anorak_model.AgentTask, key, request string) (*AgentCommandResult, error) {
+	var taskID int64
+	if task != nil {
+		taskID = task.ID
+	}
+	e, has, err := anorak_model.FindAgentEventByClientKey(ctx, repo.ID, taskID, key)
+	if err != nil || !has {
+		return nil, err
+	}
+	if e.ClientRequest != request {
+		return nil, errKeyReused
+	}
+	if task == nil {
+		t, has, err := db.GetByID[anorak_model.AgentTask](ctx, e.TaskID)
+		if err != nil || !has {
+			return nil, err
+		}
+		task = t
+	}
+	if j == nil { // the write path's, under its agent lock, so it resolves where that write goes
+		if j, err = resolveAgentJournal(ctx, repo); err != nil {
+			return nil, err
+		}
+	}
+	return resultFromCommit(ctx, j, task.Index, e.Commit)
+}
+
+// renamedTitle is the title a committed rename at seq left, not what a later rename made of it.
+func renamedTitle(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, seq int64, asked string) (string, error) {
+	j, err := resolveAgentJournal(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	events, _, err := listAgentEventsUntil(ctx, j, task, seq-1, seq, 1)
+	if err != nil {
+		return "", err
+	}
+	var d agent.TaskRenamed
+	if len(events) == 1 && events[0].Kind == agent.KindTaskRenamed && json.Unmarshal(events[0].Data, &d) == nil {
+		return d.Title, nil
+	}
+	return agent.CleanLine(asked), nil // a no-op: the title already was the one asked for
+}
+
+// resultFromCommit rebuilds a written command's first answer from the journal commit that holds it: the commit's last
+// seq and the status it left, which is what the command answered when it ran.
+func resultFromCommit(ctx context.Context, j *agentJournal, index int64, commit string) (*AgentCommandResult, error) {
+	repo, err := j.facade(ctx)
+	if err != nil {
+		return nil, err
+	}
+	content, _, err := gitcmd.NewCommand("cat-file", "blob").AddDynamicArguments(commit + ":task.json").WithRepo(repo).RunStdBytes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var meta journal.Meta
+	if err := json.Unmarshal(content, &meta); err != nil {
+		return nil, err
+	}
+	return &AgentCommandResult{Index: index, Seq: meta.HeadSeq, Status: meta.Status, Replayed: true}, nil
+}
+
+// finishReceipt stores the response, conditioned on still holding the claim. A process that lost its claim answers
+// with the winner's stored response, or in_progress while the winner is still running.
+func finishReceipt(ctx context.Context, receipt *anorak_model.AgentReceipt, result *AgentCommandResult) (*AgentCommandResult, error) {
+	stored := *result
+	stored.Replayed = false
+	b, err := json.Marshal(stored)
+	if err != nil {
+		return nil, err
+	}
+	n, err := db.GetEngine(ctx).Table(receipt).Where("id = ? AND claim_token = ?", receipt.ID, receipt.ClaimToken).
+		Update(map[string]any{"state": anorak_model.ReceiptDone, "response": string(b), "done_unix": time.Now().Unix()})
+	if err != nil {
+		return nil, err
+	}
+	if n == 1 {
+		publishStateHint(receipt.RepoID, receipt.TaskIndex) // a running receipt hides the task's delete
+		return result, nil
+	}
+	current, has, err := db.GetByID[anorak_model.AgentReceipt](ctx, receipt.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !has || current.State != anorak_model.ReceiptDone {
+		return nil, errInProgress
+	}
+	var theirs AgentCommandResult
+	if err := json.Unmarshal([]byte(current.Response), &theirs); err != nil {
+		return nil, err
+	}
+	theirs.Replayed = true
+	return &theirs, nil
+}
+
+// planCommand validates a command against the task's current state and gives the events it writes. A command that
+// would change nothing writes command.noop, so every finished command is in the journal.
+func planCommand(ctx context.Context, doer *user_model.User, perm access_model.Permission, repo *repo_model.Repository, task *anorak_model.AgentTask, index int64, cmd AgentCommand) ([]agent.Envelope, error) {
+	user := agent.Actor{Type: agent.ActorUser, UserID: doer.ID}
+	system := agent.Actor{Type: agent.ActorSystem}
+	ev := func(kind agent.Kind, actor agent.Actor, data any) agent.Envelope {
+		b, _ := json.Marshal(data)
+		return agent.Envelope{Kind: kind, Actor: actor, Data: b}
+	}
+	refuse := func(code, msg string) error { return agentErr(http.StatusConflict, code, "%s", msg) }
+	stale := func(msg, field string, current any) error {
+		e := agentErr(http.StatusConflict, "stale", "%s", msg)
+		e.Current = map[string]any{field: current}
+		return e
+	}
+	forbidden := agentErr(http.StatusForbidden, "forbidden", "not allowed on this task")
+	canRun := func() error {
+		ok, err := CanRunAgents(ctx, doer, perm, repo)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return forbidden
+		}
+		return nil
+	}
+	isDriver := func() error {
+		if task.DriverID != doer.ID {
+			return forbidden
+		}
+		return canRun()
+	}
+	allowed := func(trigger agent.Trigger) error {
+		if _, err := agent.Next(task.Status, trigger); err != nil {
+			return refuse("invalid_transition", err.Error())
+		}
+		return nil
+	}
+	checkText := func() error {
+		if err := agent.CheckUserText(cmd.Text); err != nil {
+			return agentErr(http.StatusRequestEntityTooLarge, "too_large", "the text is over %d bytes", agent.MaxFieldBytes)
+		}
+		return nil
+	}
+	// the turn a command queues runs as the task's agent as it is now (a create picks it below), on its engine's login;
+	// a turn's driver is the doer for a create or takeover, else the task's driver
+	var coding agent.Copy
+	logins := map[int64]agent.Login{}
+	takeLogins := func(engine string) error {
+		for _, id := range []int64{doer.ID, cmp.Or(driverOf(task), doer.ID)} {
+			if _, done := logins[id]; !done {
+				login, err := driverLogin(ctx, repo, id, engine)
+				if err != nil {
+					return err
+				}
+				logins[id] = login
+			}
+		}
+		return nil
+	}
+	if task != nil {
+		var err error
+		if coding, err = currentCopy(ctx, task.DriverID, task.Agent); err != nil {
+			return nil, err
+		}
+		if err := takeLogins(coding.Engine); err != nil {
+			return nil, err
+		}
+	}
+	turnStart := func(mode agent.Phase, driverID int64) agent.Envelope {
+		e := ev(agent.KindTurnStarted, system, agent.TurnStarted{Mode: mode, Identity: turnIdentity(repo, coding, doer.ID, driverID, logins[driverID])})
+		e.Turn = newAgentID()
+		return e
+	}
+	voidApproval := func(reason string) []agent.Envelope {
+		if task.PendingApproval == "" {
+			return nil
+		}
+		return []agent.Envelope{ev(agent.KindApprovalVoided, system, agent.ApprovalVoided{RequestID: task.PendingApproval, Reason: reason})}
+	}
+	noop := func() []agent.Envelope {
+		return []agent.Envelope{ev(agent.KindCommandNoop, user, agent.CommandNoop{Operation: cmd.Op})}
+	}
+
+	if cmd.Op == OpCreate {
+		if task != nil {
+			return nil, refuse("exists", "the task already exists")
+		}
+		if err := canRun(); err != nil {
+			return nil, err
+		}
+		if err := checkText(); err != nil {
+			return nil, err
+		}
+		if cmd.Title == "" || cmd.BaseBranch == "" || cmd.Node != nil && cmd.Engine == "" {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a task needs a title, a base branch and an agent or engine")
+		}
+		first := cmp.Or(cmd.Mode, agent.PhasePlan)
+		if cmd.Node != nil {
+			if err := cmd.Node.Turn.Check(); err != nil || len(cmd.Attachments) > 0 || cmd.Mode != "" {
+				return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a node task needs a valid node and nothing a person sends: %v", err)
+			}
+			first = agent.PhaseNode
+		} else if !first.Valid() {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "mode must be plan or build")
+		}
+		var err error
+		if cmd.Node != nil { // a pipeline's node runs its YAML's engine, model and effort, with no person's instructions
+			coding, err = oneOffCopy(ctx, doer, cmd.Engine, cmd.Model)
+			coding.Effort = cmd.Effort
+		} else if picked, ok, pickErr := pickedCopy(ctx, doer, cmd); pickErr != nil || ok {
+			coding, err = picked, pickErr
+		} else {
+			coding, err = defaultCodingCopy(ctx, doer, repo)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := checkSettings(ctx, repo, doer.ID, coding.Engine, coding.Model, coding.Effort, true); err != nil {
+			return nil, err
+		}
+		if err := takeLogins(coding.Engine); err != nil {
+			return nil, err
+		}
+		if len(cmd.Issues) > agent.MaxIssueLinks {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a task links at most %d issues", agent.MaxIssueLinks)
+		}
+		title, autoTitle := cmd.Title, cmd.AutoTitle
+		for i, l := range cmd.Issues {
+			if slices.ContainsFunc(cmd.Issues[:i], func(o agent.IssueLink) bool { return o.IssueID == l.IssueID }) {
+				return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "each issue is linked once")
+			}
+			issue, err := LinkableIssue(ctx, doer, perm, repo, l.IssueID, cmd.PublicOnly)
+			if err != nil {
+				return nil, err
+			}
+			if cmd.TitleFromIssue && len(cmd.Issues) == 1 {
+				if open, err := OpenToTaskReaders(ctx, repo, issue); err != nil {
+					return nil, err
+				} else if open {
+					title, autoTitle = agent.TitleFromText(issue.Title, title), false
+				}
+			}
+		}
+		attachments, err := createAttachments(ctx, repo, doer, cmd.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		repoSetting, err := anorak_model.GetAgentRepoSetting(ctx, repo.ID)
+		if err != nil {
+			return nil, err
+		}
+		mode := repoSetting.WorkspaceMode.OrDefault()
+		perms, err := AgentPermissionsOf(ctx, doer)
+		if err != nil {
+			return nil, err
+		}
+		var reviewers []agent.Copy
+		switch {
+		case cmd.Node != nil: // no review loop, and nothing runs unasked but the node's own tools
+			perms[agent.GroupCommands] = agent.PermissionAsk
+		case cmd.Reviewers != nil:
+			reviewers, err = reviewerCopies(ctx, doer.ID, *cmd.Reviewers, nil)
+		default:
+			reviewers, err = defaultReviewerCopies(ctx, doer.ID, repo.ID)
+		}
+		if err != nil {
+			return nil, err
+		}
+		task = &anorak_model.AgentTask{
+			Index: index, Title: title, BaseBranch: cmd.BaseBranch, DriverID: doer.ID, Engine: coding.Engine, Model: coding.Model,
+			Effort: coding.Effort, Agent: coding, WorkspaceMode: mode,
+		}
+		created := agent.TaskCreated{
+			Title: title, BaseBranch: cmd.BaseBranch, Engine: coding.Engine, Model: coding.Model, DriverID: doer.ID, Text: cmd.Text,
+			WorkspaceMode: mode, AllowAll: perms[agent.GroupCommands] == agent.PermissionDo, Permissions: perms, Effort: coding.Effort, Agent: &coding, Reviewers: reviewers, Reviews: len(reviewers) > 0,
+			Attachments: attachments, AutoTitle: autoTitle, Issues: cmd.Issues,
+		}
+		if first == agent.PhaseBuild {
+			sanitizer, err := newTaskSanitizer(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			named := *task
+			named.Title = sanitizer.String(cmd.Title) // the branch is named from the title the journal keeps, never a secret it held
+			created.Mode = first
+			if created.Branch, created.BranchSHA, err = newTaskBranch(ctx, repo, &named); err != nil {
+				return nil, err
+			}
+		}
+		started := turnStart(first, doer.ID)
+		if cmd.Node != nil {
+			created.Origin = &cmd.Node.Origin
+			node := cmd.Node.Turn
+			d := agent.TurnStarted{Mode: first, Identity: turnIdentity(repo, coding, doer.ID, doer.ID, logins[doer.ID]), Node: &node}
+			d.Identity.Agent = nil
+			started.Data, _ = json.Marshal(d)
+		}
+		return startsTurn(ev(agent.KindTaskCreated, user, created), started), nil
+	}
+	if task == nil {
+		return nil, errAgentsNotFound
+	}
+	if task.NodeRunID != 0 && !cmd.Pipeline {
+		return nil, pipelineTaskRefusal(task)
+	}
+	if cmd.Op != OpStop && cmd.Op != OpClose && cmd.Op != OpArchive && !AgentsEligible(ctx, repo) {
+		return nil, agentErr(http.StatusForbidden, "not_eligible", "agents cannot run in this repository")
+	}
+
+	switch cmd.Op {
+	case OpComment:
+		if !CanReadAgents(ctx, perm) {
+			return nil, forbidden
+		}
+		if err := checkText(); err != nil {
+			return nil, err
+		}
+		return []agent.Envelope{ev(agent.KindComment, user, agent.Comment{Text: cmd.Text})}, nil
+
+	case OpMessage:
+		if err := isDriver(); err != nil {
+			return nil, err
+		}
+		if err := checkText(); err != nil {
+			return nil, err
+		}
+		if !cmd.Mode.Valid() {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "mode must be plan or build")
+		}
+		attachments, err := messageAttachments(ctx, repo, doer, cmd.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		if cmd.AfterSeq != task.HeadSeq {
+			return nil, stale("the task moved on since after_seq", "after_seq", task.HeadSeq)
+		}
+		reopens := task.Status == agent.StatusDone // a message to a completed task reopens it, as Reopen does, then runs
+		if reopens {
+			if _, err := agent.Next(agent.StatusIdle, agent.TriggerMessage); err != nil {
+				return nil, refuse("invalid_transition", err.Error())
+			}
+		} else if err := allowed(agent.TriggerMessage); err != nil {
+			return nil, err
+		}
+		message := agent.MessageUser{Text: cmd.Text, Mode: cmd.Mode, Attachments: attachments}
+		if cmd.Mode == agent.PhaseBuild && task.Branch == "" {
+			if message.Branch, message.BranchSHA, err = newTaskBranch(ctx, repo, task); err != nil {
+				return nil, err
+			}
+		}
+		batch := startsTurn(ev(agent.KindMessageUser, user, message), turnStart(cmd.Mode, task.DriverID))
+		if reopens {
+			batch = append([]agent.Envelope{ev(agent.KindTaskReopened, user, struct{}{})}, batch...)
+		}
+		return batch, nil
+
+	case OpEditPlan, OpApprovePlan:
+		if err := isDriver(); err != nil {
+			return nil, err
+		}
+		latest, has, err := anorak_model.GetAgentPlanRevision(ctx, task.ID, task.LatestRevision)
+		if err != nil {
+			return nil, err
+		}
+		if !has {
+			return nil, refuse("no_plan", "the task has no plan yet")
+		}
+		if latest.RevisionID != cmd.RevisionID {
+			return nil, stale("revision_id is not the latest plan revision", "revision_id", latest.RevisionID)
+		}
+		if cmd.Op == OpEditPlan {
+			if err := checkText(); err != nil {
+				return nil, err
+			}
+			if err := allowed(agent.TriggerPlanEdited); err != nil {
+				return nil, err
+			}
+			return []agent.Envelope{ev(agent.KindPlanRevised, user, agent.PlanRevised{RevisionID: newAgentID(), Number: latest.Number + 1, Text: cmd.Text, BasedOn: latest.RevisionID})}, nil
+		}
+		if err := allowed(agent.TriggerPlanApproved); err != nil {
+			return nil, err
+		}
+		if task.ApprovedRevision >= latest.Number {
+			return nil, refuse("already_approved", "the latest plan is approved already")
+		}
+		approved := agent.PlanApproved{RevisionID: latest.RevisionID, Number: latest.Number}
+		if task.Branch == "" {
+			if approved.Branch, approved.BranchSHA, err = newTaskBranch(ctx, repo, task); err != nil {
+				return nil, err
+			}
+		}
+		return startsTurn(ev(agent.KindPlanApproved, user, approved), turnStart(agent.PhaseBuild, task.DriverID)), nil
+
+	case OpAnswer:
+		if err := isDriver(); err != nil {
+			return nil, err
+		}
+		if task.PendingApproval == "" || cmd.RequestID != task.PendingApproval {
+			return nil, stale("request_id is not pending", "request_id", task.PendingApproval)
+		}
+		// a row projected before the answers were kept has none, and takes any
+		if !cmd.Decision.Valid() || task.PendingOptions != "" && !slices.Contains(strings.Split(task.PendingOptions, ","), string(cmd.Decision)) {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "the request doesn't offer that decision")
+		}
+		if err := allowed(agent.TriggerApprovalAnswered); err != nil {
+			return nil, err
+		}
+		return []agent.Envelope{ev(agent.KindApprovalAnswered, user, agent.ApprovalAnswered{RequestID: cmd.RequestID, Decision: cmd.Decision})}, nil
+
+	case OpStop, OpClose:
+		if task.DriverID != doer.ID && !perm.IsAdmin() {
+			return nil, forbidden
+		}
+		if cmd.Op == OpStop {
+			if !task.Status.IsActive() {
+				return noop(), nil
+			}
+			reason := "driver"
+			if task.DriverID != doer.ID {
+				reason = "admin"
+			}
+			return append(voidApproval("stopped"), ev(agent.KindTaskStopped, user, agent.TaskStopped{Reason: reason})), nil
+		}
+		if task.Status == agent.StatusDone {
+			return noop(), nil
+		}
+		return append(voidApproval("closed"), ev(agent.KindTaskClosed, user, agent.TaskClosed{Reason: "closed"})), nil
+
+	case OpArchive:
+		if task.DriverID != doer.ID && !perm.IsAdmin() {
+			return nil, forbidden
+		}
+		if task.Archived {
+			return noop(), nil
+		}
+		return append(voidApproval("closed"), ev(agent.KindTaskClosed, user, agent.TaskClosed{Reason: agent.CloseArchived})), nil
+
+	case OpReopen:
+		if task.DriverID != doer.ID && !perm.IsAdmin() {
+			return nil, forbidden
+		}
+		if task.Status != agent.StatusDone {
+			return noop(), nil
+		}
+		return []agent.Envelope{ev(agent.KindTaskReopened, user, struct{}{})}, nil
+
+	case OpResume:
+		if err := isDriver(); err != nil {
+			return nil, err
+		}
+		if cmd.AfterSeq != task.HeadSeq {
+			return nil, stale("the task moved on since after_seq", "after_seq", task.HeadSeq)
+		}
+		if err := allowed(agent.TriggerResumed); err != nil {
+			return nil, err
+		}
+		turn, has, err := anorak_model.GetAgentTurn(ctx, task.TurnID)
+		if err != nil {
+			return nil, err
+		}
+		if has && (turn.Mode == agent.PhaseReview || turn.Fix != nil) {
+			resume := resumeReview
+			if turn.Fix != nil {
+				resume = resumeFix
+			}
+			started, err := resume(ctx, repo, task, turn, doer.ID)
+			if err != nil {
+				return nil, err
+			}
+			return startsTurn(ev(agent.KindTaskResumed, user, struct{}{}), started), nil
+		}
+		mode := agent.PhasePlan // the turn it resumes runs again as it was asked for
+		if has && turn.Mode == agent.PhaseBuild {
+			mode = agent.PhaseBuild
+		}
+		return startsTurn(ev(agent.KindTaskResumed, user, struct{}{}), turnStart(mode, task.DriverID)), nil
+
+	case OpTakeover:
+		if task.DriverID == doer.ID {
+			return nil, refuse("already_driver", "you are driving this task")
+		}
+		if err := canRun(); err != nil {
+			return nil, err
+		}
+		if cmd.DriverID != task.DriverID {
+			return nil, stale("driver_id is not the current driver", "driver_id", task.DriverID)
+		}
+		if err := allowed(agent.TriggerTakeover); err != nil {
+			return nil, err
+		}
+		settings, err := takeoverSettings(ctx, repo, doer, task)
+		if err != nil {
+			return nil, err
+		}
+		if task.Status.IsActive() {
+			// the 30-second checkpoint wait needs the runner channel, so it arrives with issue 71
+			return nil, refuse("takeover_running", "a running task can be taken over once its runner can checkpoint first; stop it, then take over")
+		}
+		perms, err := AgentPermissionsOf(ctx, doer)
+		if err != nil {
+			return nil, err
+		}
+		takeover := agent.TaskTakeover{
+			FromUserID: task.DriverID, ToUserID: doer.ID, Checkpoint: agent.CheckpointNotNeeded,
+			AllowAll: perms[agent.GroupCommands] == agent.PermissionDo, Permissions: perms,
+		}
+		return []agent.Envelope{
+			ev(agent.KindTaskTakeover, user, takeover),
+			ev(agent.KindTaskSettings, user, *settings),
+		}, nil
+
+	case OpSettings:
+		if err := isDriver(); err != nil {
+			return nil, err
+		}
+		if task.Status == agent.StatusDone {
+			return nil, refuse("invalid_transition", "the task is closed")
+		}
+		picked, pickedNew, err := pickedCopy(ctx, doer, cmd)
+		if err != nil {
+			return nil, err
+		}
+		if !pickedNew || picked.ID != 0 && picked.ID == task.Agent.ID || picked.ID == 0 && task.Agent.ID == 0 && picked.AIModel == task.Agent.AIModel {
+			picked, pickedNew = task.Agent, false // the next turn takes the agent as it is then anyway
+		}
+		settings := agent.TaskSettings{Engine: picked.Engine, Model: picked.Model, Effort: picked.Effort, Agent: &picked}
+		same := !pickedNew
+		if cmd.MCPAllowed != nil && *cmd.MCPAllowed != task.MCPAllowed {
+			if *cmd.MCPAllowed != "" {
+				current, err := taskRepoMCP(ctx, repo, task)
+				if err != nil {
+					return nil, err
+				}
+				if current.Digest != *cmd.MCPAllowed {
+					return nil, refuse("stale", "the repo's MCP servers changed: look at them again")
+				}
+			}
+			settings.MCPAllowed, same = cmd.MCPAllowed, false
+		}
+		if cmd.Reviewers != nil {
+			list, err := reviewerCopies(ctx, doer.ID, *cmd.Reviewers, task.Reviewers)
+			if err != nil {
+				return nil, err
+			}
+			if !slices.EqualFunc(list, task.Reviewers, func(a, b agent.Copy) bool { return a.ID == b.ID && a.ID != 0 }) {
+				settings.Reviewers, same = &list, false
+			}
+		}
+		reviewers, reviews := task.Reviewers, task.Reviews
+		if settings.Reviewers != nil {
+			reviewers = *settings.Reviewers
+		}
+		if cmd.Reviews != nil {
+			if *cmd.Reviews && len(reviewers) == 0 {
+				return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "reviews need a reviewer")
+			}
+			reviews = *cmd.Reviews
+		}
+		reviews = reviews && len(reviewers) > 0 // no reviewers left, no reviews
+		if reviews != task.Reviews {
+			settings.Reviews, same = &reviews, false
+		}
+		if same {
+			return noop(), nil
+		}
+		if pickedNew {
+			if err := checkSettings(ctx, repo, doer.ID, picked.Engine, picked.Model, picked.Effort, picked.Engine != task.Engine); err != nil {
+				return nil, err
+			}
+		}
+		return []agent.Envelope{ev(agent.KindTaskSettings, user, settings)}, nil
+
+	case OpRename:
+		if err := isDriver(); err != nil {
+			return nil, err
+		}
+		title := agent.CleanLine(cmd.Title)
+		if title == "" || utf8.RuneCountInString(title) > agent.MaxTaskTitle {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a title is 1 to %d characters", agent.MaxTaskTitle)
+		}
+		if title == task.Title && task.TitleLocked && !task.AutoTitle { // the same text still records a first hand rename
+			return noop(), nil
+		}
+		return []agent.Envelope{ev(agent.KindTaskRenamed, user, agent.TaskRenamed{Title: title})}, nil
+
+	case OpOpenPR:
+		if openPullForbidden(task, doer, perm) != "" {
+			return nil, forbidden
+		}
+		if err := canRun(); err != nil {
+			return nil, err
+		}
+		if openPullNotReady(task) != "" {
+			return nil, refuse("not_ready", "a pull request needs a checkpoint in the build phase")
+		}
+		index := cmd.PRIndex
+		if cmd.Open {
+			standing, has, err := taskPull(ctx, repo, task)
+			if err != nil {
+				return nil, err
+			}
+			if !has || !pullStands(standing) {
+				return nil, refuse("not_ready", "the task has no pull request to record")
+			}
+			index = standing.Index
+		}
+		pr, err := issues_model.GetPullRequestByIndex(ctx, repo.ID, index)
+		if err != nil && !issues_model.IsErrPullRequestNotExist(err) {
+			return nil, err
+		}
+		if err != nil || pr.HeadRepoID != repo.ID || pr.HeadBranch != task.Branch || pr.BaseRepoID != repo.ID || pr.BaseBranch != task.BaseBranch || pr.Flow != issues_model.PullRequestFlowGithub {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "pr_index must be a pull request from the task branch to its base")
+		}
+		if err := pr.LoadIssue(ctx); err != nil {
+			return nil, err
+		}
+		if !pullStands(pr) {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "the pull request was closed unmerged")
+		}
+		if task.PRIndex == pr.Index {
+			return noop(), nil
+		}
+		if task.PRIndex != 0 {
+			if keeps, err := recordedKeeps(ctx, repo.ID, task.PRIndex, pr.Index); err != nil {
+				return nil, err
+			} else if keeps {
+				return nil, refuse("pull_exists", "the task has a pull request already")
+			}
+		}
+		return []agent.Envelope{ev(agent.KindPROpened, user, agent.PROpened{Index: pr.Index})}, nil
+
+	case OpLinkIssue, OpUnlinkIssue:
+		if err := canRun(); err != nil {
+			return nil, err
+		}
+		if _, err := LinkableIssue(ctx, doer, perm, repo, cmd.IssueID, cmd.PublicOnly); err != nil {
+			return nil, err
+		}
+		links, err := anorak_model.AgentIssueLinks(ctx, task.ID)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(links, func(l *anorak_model.AgentIssueLink) bool { return l.IssueID == cmd.IssueID })
+		if cmd.Op == OpUnlinkIssue {
+			if i < 0 {
+				return noop(), nil
+			}
+			return []agent.Envelope{ev(agent.KindIssueUnlinked, user, agent.IssueUnlinked{IssueID: cmd.IssueID})}, nil
+		}
+		if i >= 0 && links[i].Closes == cmd.Closes {
+			return noop(), nil
+		}
+		if i < 0 && len(links) >= agent.MaxIssueLinks {
+			return nil, agentErr(http.StatusConflict, "too_many", "a task links at most %d issues", agent.MaxIssueLinks)
+		}
+		return []agent.Envelope{ev(agent.KindIssueLinked, user, agent.IssueLink{IssueID: cmd.IssueID, Closes: cmd.Closes})}, nil
+	}
+	return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "unknown operation")
+}
+
+// ErrIssueNotLinkable refuses an issue LinkableIssue doesn't give, the same for every reason.
+var ErrIssueNotLinkable = agentErr(http.StatusUnprocessableEntity, "invalid", "issue_id must be an issue you can read")
+
+// LinkableIssue is the issue a person links or unlinks: one that exists, isn't a pull request, and whose repo's issues
+// the doer reads, and with a public-only token in a public repo of a public owner; perm is the doer's on repo, the
+// task's. The refusals read the same, so a private issue can't be told from a missing one.
+func LinkableIssue(ctx context.Context, doer *user_model.User, perm access_model.Permission, repo *repo_model.Repository, issueID int64, publicOnly bool) (*issues_model.Issue, error) {
+	refused := ErrIssueNotLinkable
+	issue, err := issues_model.GetIssueByID(ctx, issueID)
+	if issues_model.IsErrIssueNotExist(err) {
+		return nil, refused
+	} else if err != nil {
+		return nil, err
+	}
+	if issue.IsPull {
+		return nil, refused
+	}
+	if issue.RepoID != repo.ID || publicOnly {
+		if err := issue.LoadRepo(ctx); errors.Is(err, util.ErrNotExist) {
+			return nil, refused
+		} else if err != nil {
+			return nil, err
+		}
+		if perm, err = newViewerPerms(doer, publicOnly).of(ctx, issue.Repo); err != nil {
+			return nil, err
+		}
+	}
+	if !perm.CanRead(unit_model.TypeIssues) {
+		return nil, refused
+	}
+	return issue, nil
+}
+
+// startsTurn puts a turn's starting event and its turn.started in one batch, with the starting event charged to the turn.
+func startsTurn(start, turnStarted agent.Envelope) []agent.Envelope {
+	start.Turn = turnStarted.Turn
+	return []agent.Envelope{start, turnStarted}
+}
+
+// eligibleLogins lists the logins a user has engine connected with on the repo's host, where it supports them: the
+// placement rule, which dispatch applies too.
+func eligibleLogins(ctx context.Context, repo *repo_model.Repository, userID int64, engine string) ([]agent.Login, error) {
+	host, err := RepoAgentHost(ctx, repo)
+	if err != nil || host == nil {
+		return nil, err
+	}
+	var conns []*anorak_model.AgentConnection
+	if err := db.GetEngine(ctx).Where(builder.Eq{"owner_id": userID, "runner_id": host.ID, "engine": engine, "status": anorak_model.ConnectionConnected}).Find(&conns); err != nil {
+		return nil, err
+	}
+	var logins []agent.Login
+	for _, conn := range conns {
+		if host.Capabilities.Supports(engine, conn.Login) {
+			logins = append(logins, conn.Login)
+		}
+	}
+	return logins, nil
+}
+
+// checkRepoAgent refuses a task or takeover the repo's host can't run for the person: the repo has no host, the host
+// doesn't list them in its latest report, or they haven't connected the engine on it. A host that is offline still
+// lists them, so their task waits for it.
+func checkRepoAgent(ctx context.Context, repo *repo_model.Repository, userID int64, engine string) error {
+	code, err := repoStartCode(ctx, repo, userID)
+	if err != nil {
+		return err
+	}
+	switch code {
+	case StartNoHost:
+		return agentErr(http.StatusConflict, StartNoHost, "this repository has no agent host; a repository admin picks one in its Agents settings")
+	case StartNotMapped:
+		return agentErr(http.StatusConflict, StartNotMapped, "the agent host's admin needs to add you")
+	}
+	logins, err := eligibleLogins(ctx, repo, userID, engine)
+	if err != nil {
+		return err
+	}
+	if len(logins) == 0 {
+		e := agentErr(http.StatusConflict, "not_connected", "connect the engine on this repository's agent host first")
+		e.ConnectURL = setting.AppURL + "user/settings/agents"
+		return e
+	}
+	return nil
+}
+
+// checkSettings checks the requested effort against the host's model or engine capabilities.
+func checkSettings(ctx context.Context, repo *repo_model.Repository, userID int64, engine, model, effort string, newEngine bool) error {
+	if !agent.ValidModel(model) || !agent.ValidEffort(effort) {
+		return agentErr(http.StatusUnprocessableEntity, "invalid", "the model or the effort is not one")
+	}
+	if newEngine {
+		if err := checkRepoAgent(ctx, repo, userID, engine); err != nil {
+			return err
+		}
+	}
+	if effort == "" {
+		return nil
+	}
+	host, err := RepoAgentHost(ctx, repo)
+	if err != nil {
+		return err
+	} else if host == nil {
+		return agentErr(http.StatusConflict, "no_host", "this repository has no agent host; a repository admin picks one in its Agents settings")
+	}
+	for _, e := range host.Capabilities.Engines {
+		if e.Name != engine {
+			continue
+		}
+		efforts := e.Efforts
+		if i := slices.IndexFunc(e.Models, func(m agent.ModelInfo) bool {
+			return m.ID == model || model == "" && m.Default
+		}); i >= 0 {
+			efforts = e.Models[i].Efforts
+		}
+		if slices.Contains(efforts, effort) {
+			return nil
+		}
+		break
+	}
+	return agentErr(http.StatusUnprocessableEntity, "effort_unsupported", "effort %q is unavailable for the selected %s model on this agent host", effort, engine)
+}
+
+// takeoverSettings are the settings a takeover moves the task to, since the old driver's agents are theirs: a one-off
+// pick of the task's model while the new driver can run its engine, else of the first engine of the repo's host they
+// can, with its default model; and the new driver's first Reviewers, reviewing only when the task did and there are any.
+func takeoverSettings(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, task *anorak_model.AgentTask) (*agent.TaskSettings, error) {
+	engine, model := task.Engine, task.Model
+	err := checkRepoAgent(ctx, repo, doer.ID, task.Engine)
+	if ae, ok := errors.AsType[*AgentError](err); ok && ae.Code == "not_connected" {
+		engines, listErr := RepoAgentEngines(ctx, repo, doer)
+		if listErr != nil {
+			return nil, listErr
+		}
+		if i := slices.IndexFunc(engines, func(e RepoEngine) bool { return e.Connected }); i >= 0 {
+			engine, model, err = engines[i].Name, "", nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	coding, err := oneOffCopy(ctx, doer, engine, model)
+	if err != nil {
+		return nil, err
+	}
+	reviewers, err := firstReviewerCopies(ctx, doer.ID)
+	if err != nil {
+		return nil, err
+	}
+	reviews := task.Reviews && len(reviewers) > 0
+	return &agent.TaskSettings{Engine: coding.Engine, Model: coding.Model, Agent: &coding, Reviewers: &reviewers, Reviews: &reviews}, nil
+}
+
+// driverLogin is the login a user's turns on engine record: their subscription when they have it connected on the
+// repo's host, else an API key they have connected there. Without either the turn waits for one.
+func driverLogin(ctx context.Context, repo *repo_model.Repository, userID int64, engine string) (agent.Login, error) {
+	logins, err := eligibleLogins(ctx, repo, userID, engine)
+	if err != nil || len(logins) == 0 || slices.Contains(logins, agent.LoginSubscription) {
+		return agent.LoginSubscription, err
+	}
+	return logins[0], nil
+}
+
+func driverOf(task *anorak_model.AgentTask) int64 {
+	if task == nil {
+		return 0
+	}
+	return task.DriverID
+}
+
+// turnIdentity is the identity a turn records, worked out from server state when it starts.
+func turnIdentity(repo *repo_model.Repository, c agent.Copy, requesterID, driverID int64, login agent.Login) agent.TurnIdentity {
+	m := c.AIModel
+	snapshot := map[string]any{"engine": m.Engine, "model": m.Model}
+	if m.Effort != "" {
+		snapshot["effort"] = m.Effort
+	}
+	b, _ := json.MarshalDeterministic(snapshot)
+	sum := sha256.Sum256(b)
+	id := agent.TurnIdentity{
+		RequesterID: requesterID, DriverID: driverID, CredentialOwnerID: driverID,
+		Payer: agent.Payer{Type: agent.PayerUser, ID: driverID}, OwnerID: repo.OwnerID,
+		Engine: m.Engine, Login: login, ModelRequested: m.Model, EffortRequested: m.Effort,
+		Policy: agent.Policy{Hash: "sha256:" + hex.EncodeToString(sum[:]), Snapshot: snapshot}, Agent: &c,
+	}
+	if repo.Owner != nil && repo.Owner.IsOrganization() {
+		id.OrgID = repo.OwnerID
+	}
+	return id
+}
+
+// startsBranch reports whether the command may start the task's branch: a build-mode create, or a build message or a
+// plan approval while the task has none.
+func startsBranch(ctx context.Context, repo *repo_model.Repository, index int64, cmd AgentCommand) bool {
+	switch {
+	case cmd.Op == OpCreate:
+		return cmd.Mode == agent.PhaseBuild
+	case cmd.Op == OpApprovePlan || cmd.Op == OpMessage && cmd.Mode == agent.PhaseBuild:
+		task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, index)
+		return err == nil && has && task.Branch == "" && task.NodeRunID == 0 // a node task refuses it, so fetches nothing
+	}
+	return false
+}
+
+// newTaskBranch picks the first free task/<index>-<slug> name and the base branch's head, for the first build turn, or
+// the upstream's when the repo's is behind it.
+func newTaskBranch(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask) (string, string, error) {
+	gitRepo, err := git.OpenRepository(ctx, repo)
+	if err != nil {
+		return "", "", err
+	}
+	defer gitRepo.Close()
+	if !git.IsValidRefPattern(task.BaseBranch) {
+		return "", "", agentErr(http.StatusConflict, "no_base", "the base branch does not exist")
+	}
+	sha, err := gitRepo.GetBranchCommitID(ctx, task.BaseBranch)
+	if err != nil {
+		return "", "", agentErr(http.StatusConflict, "no_base", "the base branch does not exist")
+	}
+	if upstream, err := gitRepo.GetRefCommitID(ctx, agent.UpstreamRefPrefix+"heads/"+task.BaseBranch); err == nil && upstream != sha && isAncestor(ctx, repo, sha, upstream) {
+		sha = upstream
+	}
+	name := agent.TaskBranch(task.Index, task.Title)
+	for i := 2; gitRepo.IsBranchExist(ctx, name); i++ {
+		name = agent.TaskBranch(task.Index, task.Title) + "-" + strconv.Itoa(i)
+	}
+	return name, sha, nil
+}

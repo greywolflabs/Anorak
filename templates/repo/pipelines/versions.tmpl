@@ -1,0 +1,63 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipelines pipelines-versions-page">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		{{with .RestoreWaiting}}
+			<div class="pb-warn pb-row pb-restore-waiting" data-testid="restore-waiting">
+				<span class="tw-flex-1">{{ctx.Locale.Tr "repo.pipelines_versions_waiting" .Title}}</span>
+				<a class="pb-btn" href="{{.URL}}">{{ctx.Locale.Tr "repo.pipelines_editor_open_review"}}</a>
+				<button type="button" class="pb-btn" data-restore-take-back>{{ctx.Locale.Tr "repo.pipelines_editor_take_back"}}</button>
+			</div>
+		{{end}}
+		{{with .VersionsRestoreJSON}}<div id="pb-restore" class="pipelines-restore" data-restore="{{.}}"></div>{{end}}
+		<div class="pipelines-versions">
+			<div class="pb-vlist" data-versions>
+				{{range $v := .Versions}}
+					<div class="pb-vr{{if .Live}} now{{end}}" data-version="{{.Number}}">
+						<span class="pb-v">v{{.Number}}</span>
+						<div class="pb-vmain">
+							<b>{{.Note}}</b>
+							<small>
+								{{- $names := .Pipelines}}{{if $names}}{{range $i, $n := $names}}{{if lt $i 3}}{{if $i}}, {{end}}{{$n}}{{end}}{{end}}{{if gt (len $names) 3}} {{ctx.Locale.Tr "repo.pipelines_versions_more" (Eval (len $names) "-" 3)}}{{end}}{{else}}{{ctx.Locale.Tr "repo.pipelines_versions_no_pipelines"}}{{end}}
+								· {{if .Agent}}{{ctx.Locale.Tr "repo.pipelines_versions_agent_for" .Agent .ByName}}{{else}}{{.ByName}}{{end}}
+								· {{DateUtils.TimeSince .When}}
+								{{- if .ReviewedBy}} · {{ctx.Locale.Tr "repo.pipelines_versions_reviewed_by" (StringUtils.Join .ReviewedBy ", ")}}{{end -}}
+							</small>
+						</div>
+						<span class="pb-vacts">
+							{{if .Live}}<span class="pb-ftag pb-ftag-live">{{ctx.Locale.Tr "repo.pipelines_versions_live"}}</span>{{else}}<a class="pb-btn" href="{{.View}}">{{ctx.Locale.Tr "repo.pipelines_versions_view"}}</a>
+								{{- with $.VersionsRestore}} <button type="button" class="pb-btn" data-restore-version="{{$v.Commit}}" data-restore-number="{{$v.Number}}" data-restore-file="{{$.VersionsFile}}">{{if .CanPromote}}{{ctx.Locale.Tr "repo.pipelines_versions_restore"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_versions_ask_restore"}}{{end}}</button>{{end}}{{end}}
+							{{if not .Live}}<div class="ui dropdown pb-vmenu" aria-label="{{ctx.Locale.Tr "repo.pipelines_versions_menu" .Number}}">
+								<span class="pb-btn">{{svg "octicon-kebab-horizontal" 14}}</span>
+								<div class="left menu">
+									<a class="item" href="{{.Export}}" download>{{ctx.Locale.Tr "repo.pipelines_versions_export_version"}}</a>
+								</div>
+							</div>{{end}}
+						</span>
+					</div>
+				{{else}}
+					<div class="pb-vempty">{{if .VersionsFile}}{{ctx.Locale.Tr "repo.pipelines_versions_none_file"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_versions_none"}}{{end}}</div>
+				{{end}}
+			</div>
+			<div class="pb-vside">
+				{{template "repo/pipelines/store_clone" .StoreClone}}
+				{{if .VersionsPipelines}}
+					<form class="pb-vfilter" method="get" action="{{.RepoLink}}/pipelines/history">
+						<label class="pb-lbl" for="pb-vfilter">{{ctx.Locale.Tr "repo.pipelines_versions_filter"}}</label>
+						<select id="pb-vfilter" name="file" class="pb-in" data-versions-filter>
+							<option value="">{{ctx.Locale.Tr "repo.pipelines_versions_filter_all"}}</option>
+							{{range .VersionsPipelines}}<option value="{{.}}"{{if eq . $.VersionsFile}} selected{{end}}>{{.}}</option>{{end}}
+							{{if and .VersionsFile (not (SliceUtils.Contains .VersionsPipelines .VersionsFile))}}<option value="{{.VersionsFile}}" selected>{{.VersionsFile}}</option>{{end}}
+						</select>
+						<noscript><button class="pb-btn" type="submit">{{ctx.Locale.Tr "repo.pipelines_versions_filter_go"}}</button></noscript>
+					</form>
+				{{end}}
+				<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_versions_note"}}</div>
+			</div>
+		</div>
+		{{template "base/paginate" dict "Page" .Page}}
+	</div>
+</div>
+{{template "base/footer" .}}

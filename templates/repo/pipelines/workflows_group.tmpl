@@ -1,0 +1,30 @@
+{{if .ShowWorkflows}}
+	<div class="pb-sh">
+		<span>{{ctx.Locale.Tr "repo.pipelines_workflows_in_repo"}}</span>
+		{{if and .WorkflowRefLinkTemplate (not .Repository.IsEmpty)}}
+			{{template "repo/branch_dropdown" dict
+				"ContainerClasses" "pb-refpick"
+				"Repository" .Repository
+				"ShowTabBranches" true
+				"ShowTabTags" true
+				"CurrentRefType" .WorkflowRef.Type
+				"CurrentRefShortName" .WorkflowRef.Name
+				"RefLinkTemplate" .WorkflowRefLinkTemplate
+			}}
+		{{end}}
+	</div>
+	{{if and .MoveCard (not .PipelinesWelcome) (not .MoveCardOpen)}}{{template "repo/pipelines/move_card" (dict "Card" .MoveCard "RepoLink" .RepoLink "Compact" true)}}{{end}}
+	<div class="pb-wf-list">
+		{{range .WorkflowFiles}}
+			<a class="pb-f{{if or (and $.SelectedWorkflow (eq .EntryName $.SelectedWorkflow.Name)) (and $.ListWorkflow (eq .EntryName $.ListWorkflow))}} on{{end}}" href="{{.Link}}" data-filter="{{.Path}}" data-folder="" data-workflow="{{.EntryName}}">
+				<span class="pb-n"><span class="pb-dot{{if .Dot}} d-{{.Dot}}{{end}}"></span><span class="tw-font-mono{{if .Disabled}} pb-wf-off{{end}}">{{.EntryName}}</span></span>
+				{{if .ErrMsg}}<small class="pb-broken" data-tooltip-content="{{.ErrMsg}}">{{ctx.Locale.Tr "repo.pipelines_workflow_broken"}}</small>
+				{{else if .Disabled}}<small>{{ctx.Locale.Tr "repo.pipelines_workflow_disabled"}}</small>
+				{{else}}<small>{{$.WorkflowsDir}}{{if .Events}} · {{.Events}}{{end}}</small>{{end}}
+			</a>
+		{{else}}
+			<div class="pb-nsum">{{ctx.Locale.Tr "repo.pipelines_workflows_none"}}</div>
+		{{end}}
+	</div>
+	{{with .WorkflowNewLink}}<a class="pb-addl" href="{{.}}">{{ctx.Locale.Tr "repo.pipelines_workflow_new"}}</a>{{end}}
+{{end}}

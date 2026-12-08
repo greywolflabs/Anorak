@@ -1,0 +1,32 @@
+<div id="fleet-picker" class="fl-card fl-picker{{if .FleetRepo}} tw-hidden{{end}}">
+	<div class="fl-h">{{if .FleetRepo}}{{ctx.Locale.Tr "actions.fleet.repo"}}{{else}}{{ctx.Locale.Tr "actions.fleet.deploy.none_yet"}}{{end}}</div>
+	<div class="fl-b">
+		{{if .FleetRepo}}
+			<div class="fl-dim">{{ctx.Locale.Tr "actions.fleet.desc" (ctx.AnorakUtils.DocsURL "runner-templates/")}}</div>
+		{{else}}
+			<div class="fl-big">{{ctx.Locale.Tr "actions.fleet.deploy.none_yet_desc"}}</div>
+			{{if .AddRunners}}
+				<div class="fl-row"><button type="button" class="fl-btn fl-bp" data-add-runners>{{svg "octicon-container" 13}} {{ctx.Locale.Tr "actions.runners.add_runners"}}</button><span class="fl-dim">{{ctx.Locale.Tr "actions.fleet.deploy.none_yet_button"}}</span></div>
+				<div class="fl-or fl-dim">{{if .CIRepos}}{{ctx.Locale.Tr "actions.fleet.deploy.or_pick"}}{{else}}{{ctx.Locale.Tr "actions.fleet.deploy.or_make" (ctx.AnorakUtils.DocsURL "pipelines/repositories/#make-a-pipeline-repository")}}{{end}}</div>
+			{{end}}
+		{{end}}
+		{{if .FleetRepoGone}}
+			<div class="fl-red">{{ctx.Locale.Tr "actions.fleet.repo_gone"}}</div>
+		{{end}}
+		{{if .CIRepos}}
+			<form action="{{AppSubUrl}}/-/admin/actions/fleet" method="post">
+				<label class="fl-lbl" for="fleet-repo">{{ctx.Locale.Tr "actions.fleet.ci_repo"}}</label>
+				<div class="fl-row">
+					<select id="fleet-repo" name="repo_id" class="fl-in fl-select">
+						<option value="0">{{ctx.Locale.Tr "actions.fleet.repo_none"}}</option>
+						{{range .CIRepos}}<option value="{{.ID}}"{{if and $.FleetRepo (eq $.FleetRepo.ID .ID)}} selected{{end}}>{{.FullName}}</option>{{end}}
+					</select>
+					<button type="submit" class="fl-btn fl-bp">{{ctx.Locale.Tr "save"}}</button>
+				</div>
+			</form>
+			<div class="fl-pnote">{{ctx.Locale.Tr "actions.fleet.picker_note"}}</div>
+		{{else if not .AddRunners}}
+			<div>{{ctx.Locale.Tr "actions.fleet.no_ci_repos" (ctx.AnorakUtils.DocsURL "pipelines/repositories/#make-a-pipeline-repository")}}</div>
+		{{end}}
+	</div>
+</div>

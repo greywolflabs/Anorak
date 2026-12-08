@@ -1,0 +1,12 @@
+{{/* the Clone box: the pipeline repository's clone addresses as its Code button offers them, and its own page */}}
+<div class="pb-store-clone tw-hidden" id="pb-store-clone">
+	<b>{{ctx.Locale.Tr "repo.pipelines_clone_title"}}</b>
+	<div class="pb-store-clone-desc">{{ctx.Locale.Tr "repo.pipelines_clone_desc"}}</div>
+	{{if .SupportHTTPS}}
+		<div class="pb-store-url"><input class="tw-font-mono" value="{{.HTTPS}}" readonly aria-label="{{ctx.Locale.Tr "repo.pipelines_clone_https"}}"><button type="button" class="pb-stored-link" data-clipboard-text="{{.HTTPS}}">{{ctx.Locale.Tr "copy"}}</button></div>
+	{{end}}
+	{{if .SupportSSH}}
+		<div class="pb-store-url"><input class="tw-font-mono" value="{{.SSH}}" readonly aria-label="{{ctx.Locale.Tr "repo.pipelines_clone_ssh"}}"><button type="button" class="pb-stored-link" data-clipboard-text="{{.SSH}}">{{ctx.Locale.Tr "copy"}}</button></div>
+	{{end}}
+	<a class="pb-stored-link" href="{{.Link}}">{{ctx.Locale.Tr "repo.pipelines_clone_open"}}</a>
+</div>

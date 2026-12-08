@@ -1,0 +1,92 @@
+{{template "user/settings/layout_head" (dict "ctxData" . "pageClass" "user settings agents")}}
+	<div class="user-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.connections.title"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "agents.connections.desc"}}</p>
+			<div id="user-settings-agents"
+				data-hosts="{{JsonUtils.EncodeToString .AgentHosts}}"
+				data-connections-url="{{AppSubUrl}}/user/settings/agents/connections"
+				data-sign-in-url="{{AppSubUrl}}/user/settings/agents/login"
+				data-login-url="{{AppSubUrl}}/user/login?redirect_to={{QueryEscape .CurrentURL}}"
+				data-texts="{{JsonUtils.EncodeToString .AgentsTexts}}"
+				data-terminal-texts="{{JsonUtils.EncodeToString .AgentsTerminalTexts}}"
+				data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}"
+			>
+				<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
+			</div>
+			<p class="tw-text-text-light tw-mt-4 tw-mb-0">{{ctx.Locale.Tr "agents.connections.privacy"}}</p>
+		</div>
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.mcp.title"}}</h4>
+		<div class="ui attached segment">
+			<p class="tw-mt-0">{{ctx.Locale.Tr "agents.mcp.desc"}}</p>
+			<div id="user-settings-agent-mcp"
+				data-url="{{AppSubUrl}}/user/settings/agents/mcp"
+				data-connections="{{JsonUtils.EncodeToString .AgentsMCPConnections}}"
+				data-texts="{{JsonUtils.EncodeToString .AgentsMCPTexts}}"
+				data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}"
+			>
+				<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
+			</div>
+		</div>
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.profiles.title"}}</h4>
+		<div class="ui attached segment agent-profiles">
+			<p class="tw-text-text-light tw-mt-0">{{ctx.Locale.Tr "agents.profiles.desc"}}</p>
+			<div id="user-settings-agent-profiles"
+				data-url="{{AppSubUrl}}/user/settings/agents/profiles"
+				data-card="{{JsonUtils.EncodeToString .AgentProfilesCard}}"
+				data-engines="{{JsonUtils.EncodeToString .AgentsEngineNames}}"
+				data-connected="{{JsonUtils.EncodeToString .AgentsConnectedEngines}}"
+				data-choices="{{JsonUtils.EncodeToString .AgentModelChoices}}"
+				data-pick-texts="{{JsonUtils.EncodeToString .AgentModelTexts}}"
+				data-texts="{{JsonUtils.EncodeToString .AgentProfilesTexts}}"
+				data-limit="{{.AgentsListLimit}}"
+				data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}"
+			>
+				<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
+			</div>
+		</div>
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.repo_defaults.title"}}</h4>
+		<div class="ui attached segment agent-profiles">
+			<p class="tw-text-text-light tw-mt-0">{{ctx.Locale.Tr "agents.repo_defaults.desc"}}</p>
+			<div id="user-settings-agent-repos"
+				data-url="{{AppSubUrl}}/user/settings/agents/repos"
+				data-rows="{{JsonUtils.EncodeToString .AgentRepoDefaults}}"
+				data-card="{{JsonUtils.EncodeToString .AgentProfilesCard}}"
+				data-choices="{{JsonUtils.EncodeToString .AgentModelChoices}}"
+				data-pick-texts="{{JsonUtils.EncodeToString .AgentModelTexts}}"
+				data-texts="{{JsonUtils.EncodeToString .AgentRepoDefaultsTexts}}"
+				data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}"
+			>
+				<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
+			</div>
+		</div>
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.permissions.title"}}</h4>
+		<div class="ui attached segment agent-perms">
+			<form action="{{AppSubUrl}}/user/settings/agents/permissions" method="post">
+				<p class="tw-m-0 tw-text-text-light-2">{{ctx.Locale.Tr "agents.permissions.desc"}}</p>
+				<div class="agent-perms-rows">
+					{{range .AgentPermissionRows}}
+					<div class="agent-perms-row">
+						<div>
+							<b>{{ctx.Locale.Tr (printf "agents.permissions.group.%s" .Key)}}</b>{{if .Risky}}<span class="agent-perms-risky">{{ctx.Locale.Tr "agents.permissions.risky"}}</span>{{end}}
+							<div class="agent-perms-ex">{{ctx.Locale.Tr (printf "agents.permissions.ex.%s" .Key)}}</div>
+						</div>
+						<fieldset class="agent-perms-tri" aria-label="{{ctx.Locale.Tr (printf "agents.permissions.group.%s" .Key)}}">
+							{{$row := .}}
+							{{range $answer := $.AgentPermissionAnswers}}
+							<input id="agent-perm-{{$row.Key}}-{{$answer}}" type="radio" name="{{$row.Key}}" value="{{$answer}}" {{if eq $row.Answer $answer}}checked{{end}}>
+							<label for="agent-perm-{{$row.Key}}-{{$answer}}">{{ctx.Locale.Tr (printf "agents.permissions.%s" $answer)}}</label>
+							{{end}}
+						</fieldset>
+					</div>
+					{{end}}
+				</div>
+				<div class="agent-perms-note">{{svg "octicon-info" 16}}<div>{{ctx.Locale.Tr "agents.permissions.never_list"}}</div></div>
+				<div class="agent-perms-acts">
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "save"}}</button>
+					<span>{{ctx.Locale.Tr "agents.permissions.running"}}</span>
+				</div>
+			</form>
+		</div>
+	</div>
+{{template "user/settings/layout_footer" .}}

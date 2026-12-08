@@ -1,0 +1,24 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipeline-builder-page">
+	{{template "repo/header" .}}
+	<div class="ui fluid container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		<div class="pipeline-builder pb-ws">
+			{{template "repo/pipelines/side_start" ""}}
+			{{template "repo/pipelines/file_list" .}}
+			{{template "repo/pipelines/list_handle"}}
+			<div class="pb-main">
+				{{if .SelectedWorkflow}}
+					{{template "repo/pipelines/workflow_pane" .}}
+				{{else}}
+					{{template "repo/pipelines/show_list"}}
+					{{template "repo/pipelines/welcome" .}}
+				{{end}}
+				<div id="pb-save-slot"></div>
+				{{with .StoreFilesEditor}}<div id="pb-files-app" data-files="{{.}}"></div>{{end}}
+			</div>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -1,0 +1,48 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{if .IsSigned}}{{ctx.Locale.Tr "dashboard"}}{{else}}{{ctx.Locale.Tr "home_title"}}{{end}}" class="page-content home home-start">
+	<img class="home-wordmark" width="312" height="58" src="{{AssetUrlPrefix}}/img/wordmark.svg" alt="Anorak">
+	{{if ne AppName "Anorak"}}<div class="home-instance">{{AppName}}</div>{{end}}
+	<h1 class="tw-text-balance">{{ctx.Locale.Tr "startpage.app_desc"}}</h1>
+	<p class="home-sub tw-text-balance">{{ctx.Locale.Tr "startpage.app_sub"}}</p>
+	<div class="home-actions">
+		<a class="home-btn primary" rel="nofollow" href="{{AppSubUrl}}/user/login">{{svg "octicon-sign-in"}}{{ctx.Locale.Tr "sign_in"}}</a>
+		{{if .ShowRegistrationButton}}
+			<a class="home-btn" href="{{AppSubUrl}}/user/sign_up">{{svg "octicon-person"}}{{ctx.Locale.Tr "register"}}</a>
+		{{end}}
+		<a class="home-btn" target="_blank" rel="noopener noreferrer" href="{{ctx.AnorakUtils.DocsURL ""}}">{{svg "octicon-book"}}{{ctx.Locale.Tr "startpage.docs"}}</a>
+	</div>
+	<ol class="home-flow">
+		<li><span class="home-step"><i></i>{{ctx.Locale.Tr "startpage.flow_task"}}</span></li>
+		<li><span class="home-step"><i></i>{{ctx.Locale.Tr "startpage.flow_agent"}}</span></li>
+		<li><span class="home-step"><i></i>{{ctx.Locale.Tr "startpage.flow_review"}}</span></li>
+		<li><span class="home-step"><i></i>{{ctx.Locale.Tr "startpage.flow_pull"}}</span></li>
+		<li><span class="home-step done">{{svg "octicon-check" 14}}{{ctx.Locale.Tr "startpage.flow_pipeline"}}</span></li>
+	</ol>
+	<div class="home-cards">
+		<a class="home-card" target="_blank" rel="noopener noreferrer" href="{{ctx.AnorakUtils.DocsURL "ai-workspace/"}}">
+			<span class="home-card-icon">{{svg "octicon-hubot" 18}}</span>
+			<h2>{{ctx.Locale.Tr "startpage.agents"}}</h2>
+			<p>{{ctx.Locale.Tr "startpage.agents_desc"}}</p>
+			<span class="home-card-more">{{ctx.Locale.Tr "startpage.agents_more"}} →</span>
+		</a>
+		<a class="home-card" target="_blank" rel="noopener noreferrer" href="{{ctx.AnorakUtils.DocsURL "pipelines/"}}">
+			<span class="home-card-icon">{{svg "octicon-workflow" 18}}</span>
+			<h2>{{ctx.Locale.Tr "startpage.pipelines"}}</h2>
+			<p>{{ctx.Locale.Tr "startpage.pipelines_desc"}}</p>
+			<span class="home-card-more">{{ctx.Locale.Tr "startpage.pipelines_more"}} →</span>
+		</a>
+		<a class="home-card" target="_blank" rel="noopener noreferrer" href="{{ctx.AnorakUtils.DocsURL "drive/"}}">
+			<span class="home-card-icon">{{svg "octicon-file-directory" 18}}</span>
+			<h2>{{ctx.Locale.Tr "startpage.drive"}}</h2>
+			<p>{{ctx.Locale.Tr "startpage.drive_desc"}}</p>
+			<span class="home-card-more">{{ctx.Locale.Tr "startpage.drive_more"}} →</span>
+		</a>
+		<a class="home-card" target="_blank" rel="noopener noreferrer" href="{{ctx.AnorakUtils.DocsURL "agent-hosts/"}}">
+			<span class="home-card-icon">{{svg "octicon-server" 18}}</span>
+			<h2>{{ctx.Locale.Tr "startpage.hosts"}}</h2>
+			<p>{{ctx.Locale.Tr "startpage.hosts_desc"}}</p>
+			<span class="home-card-more">{{ctx.Locale.Tr "startpage.hosts_more"}} →</span>
+		</a>
+	</div>
+</div>
+{{template "base/footer" .}}

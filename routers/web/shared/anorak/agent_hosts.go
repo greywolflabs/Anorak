@@ -1,0 +1,494 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package anorak
+
+import (
+	gocontext "context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/httplib"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
+	shared_user "gitea.dev/routers/web/shared/user"
+	anorak_service "gitea.dev/services/anorak"
+	"gitea.dev/services/context"
+)
+
+const (
+	tplAdminAgentHosts templates.TplName = "admin/agents"
+	tplOrgAgentHosts   templates.TplName = "org/settings/agents"
+	tplRepoAgents      templates.TplName = "repo/settings/agents"
+	tplAdminAgentHost  templates.TplName = "admin/agent_host"
+	tplOrgAgentHost    templates.TplName = "org/settings/agent_host"
+	tplRepoAgentHost   templates.TplName = "repo/settings/agent_host"
+)
+
+// AgentsOn answers 404 while agents are off.
+func AgentsOn(ctx *context.Context) {
+	if !anorak_service.AgentsOn(ctx) {
+		ctx.NotFound(nil)
+	}
+}
+
+type hostsPage struct {
+	scope       anorak_model.HostScope
+	tpl         templates.TplName
+	link        string
+	title, desc string
+	hostTpl     templates.TplName
+}
+
+func getHostsPage(ctx *context.Context) (*hostsPage, error) {
+	switch {
+	case ctx.Data["PageIsRepoSettings"] == true:
+		return &hostsPage{
+			anorak_model.HostScope{Level: anorak_model.HostLevelRepo, RepoID: ctx.Repo.Repository.ID},
+			tplRepoAgents, ctx.Repo.RepoLink + "/settings/agents",
+			ctx.Locale.TrString("agents.hosts.repo"), ctx.Locale.TrString("agents.hosts.repo_desc"), tplRepoAgentHost,
+		}, nil
+	case ctx.Data["PageIsOrgSettings"] == true:
+		if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
+			return nil, err
+		}
+		return &hostsPage{
+			anorak_model.HostScope{Level: anorak_model.HostLevelOrg, OwnerID: ctx.Org.Organization.ID},
+			tplOrgAgentHosts, ctx.Org.OrgLink + "/settings/agents",
+			ctx.Locale.TrString("agents.hosts.org"), ctx.Locale.TrString("agents.hosts.org_desc"), tplOrgAgentHost,
+		}, nil
+	case ctx.Data["PageIsAdmin"] == true:
+		return &hostsPage{
+			anorak_model.HostScope{Level: anorak_model.HostLevelInstance},
+			tplAdminAgentHosts, setting.AppSubURL + "/-/admin/agents",
+			ctx.Locale.TrString("agents.hosts.instance"), ctx.Locale.TrString("agents.hosts.instance_desc"), tplAdminAgentHost,
+		}, nil
+	}
+	return nil, errors.New("this page has no agent host level")
+}
+
+// AgentHostRow is a host as the settings pages show it, with where its retirement stands while it retires.
+type AgentHostRow struct {
+	*anorak_model.AgentRunner
+	Online     bool
+	People     int
+	Engines    string
+	LevelName  string
+	Link       string
+	Retirement *anorak_service.AgentHostRetirementStatus
+}
+
+func levelName(ctx *context.Context, level anorak_model.HostLevel) string {
+	switch level {
+	case anorak_model.HostLevelInstance:
+		return ctx.Locale.TrString("agents.level.instance")
+	case anorak_model.HostLevelOrg:
+		return ctx.Locale.TrString("agents.level.org")
+	}
+	return ctx.Locale.TrString("agents.level.repo")
+}
+
+func hostRows(ctx *context.Context, hosts []*anorak_model.AgentRunner, people map[int64]int, link string) ([]*AgentHostRow, error) {
+	rows := make([]*AgentHostRow, 0, len(hosts))
+	for _, h := range hosts {
+		engines := make([]string, 0, len(h.Capabilities.Engines))
+		for _, e := range h.Capabilities.Engines {
+			engines = append(engines, e.Name)
+		}
+		row := &AgentHostRow{
+			AgentRunner: h, Online: anorak_service.AgentHostOnline(h), People: people[h.ID], Engines: strings.Join(engines, ", "), LevelName: levelName(ctx, h.Level),
+			Link: fmt.Sprintf("%s/hosts/%d", link, h.ID),
+		}
+		st, has, err := anorak_service.GetAgentHostRetirementStatus(ctx, h)
+		if err != nil {
+			return nil, err
+		}
+		if has {
+			row.Retirement = st
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
+	ctx.Data["Title"] = page.title
+	ctx.Data["PageIsAgentHosts"] = true
+	ctx.Data["AgentHostsTitle"], ctx.Data["AgentHostsDesc"] = page.title, page.desc
+	ctx.Data["AgentHostsLink"] = page.link
+	if newToken != "" {
+		ctx.Data["AgentHostRegisterCommand"] = "anorak agent-runner register --url " + httplib.GuessCurrentAppURL(ctx) + " --token " + newToken
+	}
+	hosts, err := anorak_service.ListAgentRunners(ctx, page.scope)
+	if err != nil {
+		ctx.ServerError("ListAgentRunners", err)
+		return
+	}
+	tokens, err := anorak_service.ListRunnerRegistrationTokens(ctx, page.scope)
+	if err != nil {
+		ctx.ServerError("ListRunnerRegistrationTokens", err)
+		return
+	}
+	ctx.Data["AgentHostTokens"] = tokens
+	listed := hosts
+	var usable []*anorak_model.AgentRunner
+	if page.scope.Level == anorak_model.HostLevelRepo {
+		if usable, err = anorak_service.UsableAgentHosts(ctx, ctx.Repo.Repository); err != nil {
+			ctx.ServerError("UsableAgentHosts", err)
+			return
+		}
+		listed = usable
+	}
+	people, err := anorak_service.AgentHostPeople(ctx, listed)
+	if err != nil {
+		ctx.ServerError("AgentHostPeople", err)
+		return
+	}
+	if ctx.Data["AgentHosts"], err = hostRows(ctx, hosts, people, page.link); err != nil {
+		ctx.ServerError("hostRows", err)
+		return
+	}
+	ctx.Data["AgentsEnabled"] = anorak_service.AgentsOn(ctx)
+	if page.scope.Level == anorak_model.HostLevelInstance {
+		if err := renderAgentSettings(ctx); err != nil {
+			ctx.ServerError("renderAgentSettings", err)
+			return
+		}
+		orphans, err := anorak_service.OrphanedAgentHosts(ctx)
+		if err != nil {
+			ctx.ServerError("OrphanedAgentHosts", err)
+			return
+		}
+		if ctx.Data["OrphanedAgentHosts"], err = hostRows(ctx, orphans, nil, page.link); err != nil {
+			ctx.ServerError("hostRows", err)
+			return
+		}
+	}
+	if page.scope.Level == anorak_model.HostLevelRepo {
+		ctx.Data["Title"] = ctx.Tr("repo.agents")
+		current, err := anorak_service.RepoAgentHost(ctx, ctx.Repo.Repository)
+		if err != nil {
+			ctx.ServerError("RepoAgentHost", err)
+			return
+		}
+		rows, err := hostRows(ctx, usable, people, page.link)
+		if err != nil {
+			ctx.ServerError("hostRows", err)
+			return
+		}
+		ctx.Data["UsableAgentHosts"] = rows
+		for _, r := range rows {
+			if current != nil && r.ID == current.ID {
+				ctx.Data["RepoAgentHost"] = r
+			}
+		}
+		ctx.Data["AgentsUnitEnabled"] = ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeAgents)
+		if err := repoDocSourcesData(ctx); err != nil {
+			ctx.ServerError("repoDocSourcesData", err)
+			return
+		}
+		setting, err := anorak_model.GetAgentRepoSetting(ctx, ctx.Repo.Repository.ID)
+		if err != nil {
+			ctx.ServerError("GetAgentRepoSetting", err)
+			return
+		}
+		ctx.Data["RepoWorkspaceMode"] = string(setting.WorkspaceMode.OrDefault())
+		ctx.Data["RepoAutoIssues"] = !setting.AutoIssuesOff
+		switch {
+		case ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeExternalTracker):
+			ctx.Data["RepoIssuesOff"] = "external"
+		case !ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeIssues):
+			ctx.Data["RepoIssuesOff"] = "off"
+		}
+		upstream, has, err := anorak_service.GetRepoUpstream(ctx, ctx.Repo.Repository)
+		if err != nil {
+			ctx.ServerError("GetRepoUpstream", err)
+			return
+		}
+		if has {
+			ctx.Data["RepoUpstream"] = upstream
+		}
+		instance, err := anorak_model.GetAgentInstance(ctx)
+		if err != nil {
+			ctx.ServerError("GetAgentInstance", err)
+			return
+		}
+		if hostID := setting.EffectiveHostID(instance); hostID != 0 { // the repo still has a retiring host, which it no longer uses
+			if host, err := anorak_service.GetAgentRunner(ctx, hostID); err == nil && !host.Active() {
+				ctx.Data["RepoRetiringHost"] = host
+			} else if err != nil && !isAgentErr(err) {
+				ctx.ServerError("GetAgentRunner", err)
+				return
+			}
+		}
+	}
+	ctx.HTML(http.StatusOK, page.tpl)
+}
+
+// getHost finds one of the page's hosts; site admins see any host, including one whose organization or repo is gone.
+func getHost(ctx *context.Context, page *hostsPage) (*anorak_model.AgentRunner, error) {
+	id := ctx.PathParamInt64("host_id")
+	if page.scope.Level == anorak_model.HostLevelInstance {
+		return anorak_service.GetAgentRunner(ctx, id)
+	}
+	return anorak_service.GetScopedAgentRunner(ctx, page.scope, id)
+}
+
+// AgentHost shows one host, and for a retiring one where its retirement stands, what is left of it and why, and the
+// way to forget it.
+func AgentHost(ctx *context.Context) {
+	page, err := getHostsPage(ctx)
+	if err != nil {
+		ctx.ServerError("getHostsPage", err)
+		return
+	}
+	host, err := getHost(ctx, page)
+	if isAgentErr(err) {
+		ctx.NotFound(nil)
+		return
+	}
+	if err != nil {
+		ctx.ServerError("getHost", err)
+		return
+	}
+	people, err := anorak_service.AgentHostPeople(ctx, []*anorak_model.AgentRunner{host})
+	if err != nil {
+		ctx.ServerError("AgentHostPeople", err)
+		return
+	}
+	rows, err := hostRows(ctx, []*anorak_model.AgentRunner{host}, people, page.link)
+	if err != nil {
+		ctx.ServerError("hostRows", err)
+		return
+	}
+	opts := db.ListOptions{Page: max(ctx.FormInt("page"), 1), PageSize: 50}
+	records, n, err := anorak_service.ListAgentHostRetirementRecords(ctx, host, opts)
+	if err != nil {
+		ctx.ServerError("ListAgentHostRetirementRecords", err)
+		return
+	}
+	if len(records) == 0 && n > 0 { // a page past the end, as records resolved since
+		ctx.Redirect(fmt.Sprintf("%s/hosts/%d?page=%d", page.link, host.ID, (n+int64(opts.PageSize)-1)/int64(opts.PageSize)))
+		return
+	}
+	var personIDs, repoIDs []int64
+	for _, r := range records {
+		personIDs, repoIDs = append(personIDs, r.Current().Person), append(repoIDs, r.Current().Repo)
+	}
+	persons, err := user_model.GetUsersMapByIDs(ctx, personIDs)
+	if err != nil {
+		ctx.ServerError("GetUsersMapByIDs", err)
+		return
+	}
+	repos, err := repo_model.GetRepositoriesMapByIDs(ctx, repoIDs)
+	if err != nil {
+		ctx.ServerError("GetRepositoriesMapByIDs", err)
+		return
+	}
+	ctx.Data["Title"] = host.Name
+	ctx.Data["PageIsAgentHosts"] = true
+	ctx.Data["AgentHostsLink"] = page.link
+	ctx.Data["AgentHost"] = rows[0]
+	ctx.Data["AgentHostRecords"] = records
+	ctx.Data["AgentHostPersons"], ctx.Data["AgentHostRepos"] = persons, repos
+	if st := rows[0].Retirement; st != nil {
+		ctx.Data["AgentHostLeft"] = st.Records - st.Resolved
+	}
+	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(n).PerPageLimit(opts.PageSize).CurPage(opts.Page).Build()
+	ctx.HTML(http.StatusOK, page.hostTpl)
+}
+
+// AgentHostForgetPost forgets a retiring host under the retirement the page showed, giving up what it still holds.
+func AgentHostForgetPost(ctx *context.Context) {
+	page, err := getHostsPage(ctx)
+	if err != nil {
+		ctx.ServerError("getHostsPage", err)
+		return
+	}
+	host, err := getHost(ctx, page)
+	if err == nil {
+		err = anorak_service.ForgetAgentHost(ctx, host, ctx.FormString("retirement_id"))
+	}
+	if agentErr, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+		ctx.Flash.Error(agentErr.Msg)
+		ctx.JSONRedirect(page.link)
+		return
+	}
+	if err != nil {
+		ctx.ServerError("ForgetAgentHost", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("agents.hosts.forgotten", host.Name))
+	ctx.JSONRedirect(page.link)
+}
+
+// AgentHosts shows a level's agent hosts and their registration tokens, and on a repo, the host picker.
+func AgentHosts(ctx *context.Context) {
+	page, err := getHostsPage(ctx)
+	if err != nil {
+		ctx.ServerError("getHostsPage", err)
+		return
+	}
+	renderHosts(ctx, page, "")
+}
+
+// AgentHostTokenPost creates a registration token and shows it on the page it answers, never in a redirect, a cookie
+// or a URL, since it is shown only once.
+func AgentHostTokenPost(ctx *context.Context) {
+	page, err := getHostsPage(ctx)
+	if err != nil {
+		ctx.ServerError("getHostsPage", err)
+		return
+	}
+	_, token, err := anorak_service.CreateRunnerRegistrationToken(ctx, page.scope)
+	if agentErr, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+		ctx.Flash.Error(agentErr.Msg, true)
+		renderHosts(ctx, page, "")
+		return
+	}
+	if err != nil {
+		ctx.ServerError("CreateRunnerRegistrationToken", err)
+		return
+	}
+	renderHosts(ctx, page, token)
+}
+
+// AgentHostTokenDeletePost revokes an unused registration token of the level.
+func AgentHostTokenDeletePost(ctx *context.Context) {
+	page, err := getHostsPage(ctx)
+	if err != nil {
+		ctx.ServerError("getHostsPage", err)
+		return
+	}
+	if err := anorak_service.RevokeRunnerRegistrationToken(ctx, page.scope, ctx.PathParamInt64("token_id")); err != nil && !isAgentErr(err) {
+		ctx.ServerError("RevokeRunnerRegistrationToken", err)
+		return
+	}
+	ctx.JSONRedirect(page.link)
+}
+
+// AgentHostDeletePost removes a host of the level, which retires it, and shows its retirement.
+func AgentHostDeletePost(ctx *context.Context) {
+	page, err := getHostsPage(ctx)
+	if err != nil {
+		ctx.ServerError("getHostsPage", err)
+		return
+	}
+	host, err := anorak_service.GetScopedAgentRunner(ctx, page.scope, ctx.PathParamInt64("host_id"))
+	if err == nil {
+		_, err = anorak_service.RetireAgentHost(ctx, host)
+	}
+	if agentErr, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+		ctx.Flash.Error(agentErr.Msg)
+		ctx.JSONRedirect(page.link)
+		return
+	}
+	if err != nil {
+		ctx.ServerError("RetireAgentHost", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("agents.hosts.removed", host.Name))
+	ctx.JSONRedirect(fmt.Sprintf("%s/hosts/%d", page.link, host.ID))
+}
+
+// RepoAgentHostPost picks the repo's host from the ones it may use, or none.
+func RepoAgentHostPost(ctx *context.Context) {
+	link := ctx.Repo.RepoLink + "/settings/agents"
+	err := anorak_service.SetRepoAgentHost(ctx, ctx.Repo.Repository, ctx.FormInt64("host_id"))
+	if agentErr, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+		ctx.Flash.Error(agentErr.Msg)
+		ctx.JSONRedirect(link)
+		return
+	}
+	if err != nil {
+		ctx.ServerError("SetRepoAgentHost", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	ctx.JSONRedirect(link)
+}
+
+// RepoAgentWorkspacePost sets where the repo's new tasks write code.
+func RepoAgentWorkspacePost(ctx *context.Context) {
+	link := ctx.Repo.RepoLink + "/settings/agents"
+	err := anorak_service.SetRepoWorkspaceMode(ctx, ctx.Repo.Repository, agent.WorkspaceMode(ctx.FormString("workspace_mode")))
+	if agentErr, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+		ctx.Flash.Error(agentErr.Msg)
+		ctx.JSONRedirect(link)
+		return
+	}
+	if err != nil {
+		ctx.ServerError("SetRepoWorkspaceMode", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	ctx.JSONRedirect(link)
+}
+
+// RepoAgentIssuesPost turns the repo's Create issues for tasks on or off.
+func RepoAgentIssuesPost(ctx *context.Context) {
+	if err := anorak_model.SetAgentRepoAutoIssues(ctx, ctx.Repo.Repository.ID, ctx.FormBool("auto_issues")); err != nil {
+		ctx.ServerError("SetAgentRepoAutoIssues", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings/agents")
+}
+
+// RepoAgentUpstreamPost checks and keeps how Anorak signs in to send the repo's work upstream.
+func RepoAgentUpstreamPost(ctx *context.Context) {
+	link := ctx.Repo.RepoLink + "/settings/agents"
+	err := anorak_service.SetRepoUpstreamAuth(ctx, ctx.Repo.Repository, anorak_service.UpstreamAuth{
+		Token: ctx.FormString("token"), AppID: ctx.FormInt64("app_id"), AppKey: ctx.FormString("app_key"), Fork: ctx.FormString("fork"),
+	})
+	if agentErr, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+		ctx.Flash.Error(agentErr.Msg)
+		ctx.JSONRedirect(link)
+		return
+	}
+	if err != nil {
+		ctx.ServerError("SetRepoUpstreamAuth", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("agents.upstream.saved"))
+	ctx.JSONRedirect(link)
+}
+
+// RepoAgentUpstreamFetchPost fetches the repo's upstream's branches now.
+func RepoAgentUpstreamFetchPost(ctx *context.Context) {
+	link := ctx.Repo.RepoLink + "/settings/agents"
+	// to its end even when the browser goes, so what it fetched is recorded
+	if err := anorak_service.FetchRepoUpstream(gocontext.WithoutCancel(ctx), ctx.Repo.Repository, 10*time.Minute); isAgentErr(err) {
+		agentErr, _ := errors.AsType[*anorak_service.AgentError](err)
+		ctx.Flash.Error(ctx.Tr("agents.upstream.fetch_failed", agentErr.Msg))
+	} else if err != nil {
+		ctx.Flash.Error(ctx.Tr("agents.upstream.fetch_failed", err.Error()))
+	} else {
+		ctx.Flash.Success(ctx.Tr("agents.upstream.fetched"))
+	}
+	ctx.JSONRedirect(link)
+}
+
+// RepoAgentUpstreamDeletePost forgets how Anorak signs in to the repo's upstream.
+func RepoAgentUpstreamDeletePost(ctx *context.Context) {
+	if err := anorak_service.RemoveRepoUpstreamAuth(ctx, ctx.Repo.Repository); err != nil {
+		ctx.ServerError("RemoveRepoUpstreamAuth", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("agents.upstream.removed"))
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings/agents")
+}
+
+func isAgentErr(err error) bool {
+	_, ok := errors.AsType[*anorak_service.AgentError](err)
+	return ok
+}

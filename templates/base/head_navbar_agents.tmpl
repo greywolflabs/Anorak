@@ -1,0 +1,2 @@
+{{/* the agents pill inside its navbar item (head_navbar_icons.tmpl), which the page asks for again (/user/agents/pill) */}}
+{{if .}}<a class="agents-pill agents-pill-{{.State}}" href="{{AppSubUrl}}/user/settings/agents" data-tooltip-content="{{.Title}}"><span class="agents-pill-dot" aria-hidden="true"></span><span class="tw-sr-only">{{ctx.Locale.Tr "agents.pill.label"}}: </span><span class="agents-pill-text">{{.Text}}</span><span class="tw-sr-only">: {{.Title}}</span></a>{{end}}

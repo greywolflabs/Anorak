@@ -1,0 +1,12 @@
+<div class="field pipeline-filter-list{{if .Error}} error{{end}}">
+	<label>{{.Label}}</label>
+	<div class="pipeline-filter-rows">
+		{{range .Values}}
+			{{template "repo/pipelines/filter_row" (dict "Name" $.Name "Value" . "Label" $.Label "DataList" $.DataList)}}
+		{{end}}
+	</div>
+	<template>{{template "repo/pipelines/filter_row" (dict "Name" .Name "Value" "" "Label" .Label "DataList" .DataList)}}</template>
+	<button type="button" class="ui tiny button pipeline-filter-add">{{svg "octicon-plus"}} {{ctx.Locale.Tr "repo.settings.pipelines_add_row"}}</button>
+	{{if .Error}}<div class="ui basic red pointing prompt label">{{.Error}}</div>{{end}}
+	<div class="help">{{.Helper}}</div>
+</div>

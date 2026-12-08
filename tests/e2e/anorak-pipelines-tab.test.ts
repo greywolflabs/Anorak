@@ -1,0 +1,113 @@
+import {env} from 'node:process';
+import {test, expect} from '@playwright/test';
+import type {Page} from '@playwright/test';
+import {apiCreateFiles, apiCreateRepo, apiDeleteRepo, apiHeaders, assertNoJsError, baseUrl, login, randomString} from './utils.ts';
+
+async function hideRun(page: Page) {
+  const hide = page.getByRole('button', {name: 'Hide run'});
+  if (await hide.isVisible()) await hide.click();
+}
+
+test('a CI repo\'s Pipelines tab draws its files, shows their details and opens a node', async ({page, request}) => {
+  const user = env.GITEA_TEST_E2E_USER;
+  const ci = `e2e-pipes-${randomString(6)}`;
+  const code = `e2e-pipes-code-${randomString(6)}`;
+  await apiCreateRepo(request, {name: ci});
+  await apiCreateRepo(request, {name: code});
+  await apiCreateFiles(request, user, ci, [
+    {path: 'pipelines/build.yaml', content: '# pipelines/build.yaml: Build and check\non: workflow_call\njobs:\n  build:\n    runs-on: pmox-runner\n    steps: [{run: make build}]\n  check:\n    needs: build\n    runs-on: pmox-runner\n    steps: [{run: make check}]\n'},
+  ]);
+  await apiCreateFiles(request, user, ci, [{path: 'pipelines/other.yaml', content: 'on: workflow_call\njobs: {}\n'}], {newBranch: 'next'});
+  await login(page);
+  await page.goto(`/${user}/${ci}/settings/pipelines`);
+  await page.locator('input[name="pipeline_repo"] + label').click();
+  await page.getByRole('button', {name: 'Update Settings'}).click();
+  await expect(page.locator('.flash-success')).toBeVisible();
+
+  const created = await request.post(`${baseUrl()}/api/v1/repos/${user}/${code}/pipelines`, {headers: apiHeaders(), data: {
+    name: 'deploy', source: {repo: `${user}/${ci}`, pipelines: 'pipelines/build.yaml'}, triggers: [{type: 'workflow_dispatch'}],
+  }});
+  expect(created.status()).toBe(201);
+
+  await page.goto(`/${user}/${ci}/pipelines`);
+  await expect(page.getByRole('link', {name: /build\.yaml/})).toHaveAttribute('title', 'Build and check');
+  await expect(page.locator('.pb-node', {hasText: 'check'})).toContainText('make check');
+  await page.getByRole('tab', {name: 'Details'}).click(); // beside Add nodes, for a file you can edit
+  const details = page.getByRole('tabpanel', {name: 'Details'});
+  await expect(details.locator('.pb-trig')).toContainText(`${user}/${code} › deploy`);
+  await expect(details).toContainText('No runs yet.');
+
+  const list = page.getByRole('complementary', {name: 'Files'});
+  const handle = page.getByRole('separator', {name: 'Resize the list'});
+  await handle.focus();
+  await handle.press('Enter');
+  await expect(list).toBeHidden();
+  await expect(page.getByRole('button', {name: 'Show list'})).toBeFocused();
+  await page.reload();
+  await expect(list).toBeHidden();
+  await page.getByRole('button', {name: 'Show list'}).click();
+  await expect(list).toBeVisible();
+  await expect(handle).toBeFocused();
+
+  await page.getByRole('tab', {name: 'Graph'}).press('ArrowRight');
+  await expect(page.getByRole('tab', {name: 'YAML'})).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', {name: 'YAML'})).toContainText('runs-on: pmox-runner');
+
+  await page.goto(`/${user}/${ci}/pipelines?ref_type=branch&ref=next`);
+  await expect(page.getByRole('link', {name: /other\.yaml/})).toBeVisible();
+
+  await page.goto(`/${user}/${ci}/pipelines`);
+  await page.locator('.pb-node', {hasText: 'check'}).click();
+  await expect(page.locator('.pb-chip')).toContainText('build');
+  await expect(list.locator('.pb-f.on')).toContainText('build.yaml'); // the node page keeps the list, its file open
+  await list.getByRole('link', {name: /build\.yaml/}).click();
+  await expect(page.locator('.pb-node', {hasText: 'check'})).toBeVisible();
+  await assertNoJsError(page);
+
+  await apiDeleteRepo(request, user, code);
+  await apiDeleteRepo(request, user, ci);
+});
+
+test('a workflow file opens in the editor, offering only CI nodes', async ({page, request}) => {
+  const user = env.GITEA_TEST_E2E_USER;
+  const repo = `e2e-wf-${randomString(6)}`;
+  await apiCreateRepo(request, {name: repo});
+  await apiCreateFiles(request, user, repo, [
+    {path: '.gitea/workflows/ci.yml', content: 'on: push\njobs:\n  build:\n    runs-on: pmox-runner\n    steps: [{run: make build}]\n'},
+    {path: '.gitea/workflows/lib.yml', content: 'on: workflow_call\njobs:\n  lint:\n    runs-on: pmox-runner\n    steps: [{run: make lint}]\n'},
+  ]);
+  await login(page);
+  await page.goto(`/${user}/${repo}/pipelines?workflow=ci.yml`);
+  await hideRun(page); // the push started a run, drawn live until hidden
+  await expect(page.locator('.pb-node', {hasText: 'build'})).toContainText('make build');
+  await page.getByRole('button', {name: '+ Add node'}).click();
+  await expect(page.getByRole('menuitem', {name: /Agent/})).toBeDisabled();
+  await expect(page.locator('.pb-pal-note')).toContainText('Agent nodes run in pipelines');
+  await page.getByRole('menuitem', {name: /Workflow/}).click();
+  await expect(page.locator('.pb-node', {hasText: 'workflow'})).toContainText('lib.yml');
+  await expect(page.getByRole('button', {name: 'Propose changes'})).toBeVisible();
+  await assertNoJsError(page);
+
+  await apiDeleteRepo(request, user, repo);
+});
+
+test('a workflow\'s Starts on card opens its on: as a form', async ({page, request}) => {
+  const user = env.GITEA_TEST_E2E_USER;
+  const repo = `e2e-on-${randomString(6)}`;
+  await apiCreateRepo(request, {name: repo});
+  await apiCreateFiles(request, user, repo, [
+    {path: '.gitea/workflows/ci.yml', content: 'on: push\njobs:\n  build:\n    runs-on: pmox-runner\n    steps: [{run: make build}]\n'},
+  ]);
+  await login(page);
+  await page.goto(`/${user}/${repo}/pipelines?workflow=ci.yml`);
+  await hideRun(page);
+  await page.locator('.pb-start', {hasText: 'Starts on'}).click();
+  await expect(page.locator('.pb-card[data-event="push"]')).toContainText('any branch');
+  await page.getByRole('textbox', {name: 'Push Branches'}).fill('main');
+  await page.getByRole('textbox', {name: 'Push Branches'}).press('Enter');
+  await expect(page.locator('.pb-side')).toContainText('branches: [main]');
+  await expect(page.getByRole('button', {name: 'Propose changes'})).toBeVisible();
+  await assertNoJsError(page);
+
+  await apiDeleteRepo(request, user, repo);
+});

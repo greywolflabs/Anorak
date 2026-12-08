@@ -1,0 +1,20 @@
+<aside class="agent-sidebar" id="agent-sidebar" aria-label="{{ctx.Locale.Tr "agents.sidebar.label"}}"
+	data-url="{{.AgentSidebar.Base}}/agents/sidebar?sel={{.AgentSidebarSel}}&at={{.AgentSidebar.At}}" {{if .AgentSidebar.Narrowed}}data-only {{end}}data-search-url="{{.AgentSidebar.Base}}/agents/sidebar/search"
+	data-rename="{{ctx.Locale.Tr "agents.task.rename"}}" data-rename-label="{{ctx.Locale.Tr "agents.task.rename_label"}}" data-rename-failed="{{ctx.Locale.Tr "agents.task.rename_failed"}}"
+	data-delete="{{ctx.Locale.Tr "agents.tasks.delete"}}" data-delete-header="{{ctx.Locale.Tr "agents.tasks.delete_header"}}" data-delete-body="{{ctx.Locale.Tr "agents.tasks.delete_body"}}" data-delete-branch="{{ctx.Locale.Tr "agents.tasks.delete_branch"}}"
+	data-delete-active="{{ctx.Locale.Tr "agents.tasks.delete_active"}}" data-delete-held="{{ctx.Locale.Tr "agents.tasks.delete_held"}}" data-delete-pull-open="{{ctx.Locale.Tr "agents.tasks.delete_pull_open"}}"
+	data-delete-branch-kept="{{ctx.Locale.Tr "agents.tasks.delete_branch_kept"}}" data-delete-failed="{{ctx.Locale.Tr "agents.tasks.delete_failed"}}"
+	data-pin="{{ctx.Locale.Tr "agents.task.pin"}}" data-unpin="{{ctx.Locale.Tr "agents.task.unpin"}}" data-complete="{{ctx.Locale.Tr "agents.chat.close"}}" data-archive="{{ctx.Locale.Tr "agents.chat.archive"}}" data-complete-header="{{ctx.Locale.Tr "agents.chat.close_header"}}" data-complete-body="{{ctx.Locale.Tr "agents.chat.close_body"}}" data-command-failed="{{ctx.Locale.Tr "agents.tasks.command_failed"}}"
+>
+	<div class="agent-sidebar-top">
+		<a class="agent-sidebar-new" href="{{.AgentSidebar.NewLink}}" data-all-href="{{.AgentSidebar.NewAllLink}}"{{if .PageIsAgentHome}} aria-current="page"{{end}}>{{svg "octicon-plus"}} <span class="tw-flex-1">{{ctx.Locale.Tr "agents.tasks.new"}}</span><kbd class="agent-sidebar-kbd" hidden></kbd></a>
+		<button type="button" class="btn interact-bg agent-sidebar-collapse" aria-controls="agent-sidebar" aria-label="{{ctx.Locale.Tr "agents.sidebar.collapse"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.sidebar.collapse"}}">{{svg "octicon-sidebar-expand"}}</button>{{/* octicons draw a right-hand panel, so the arrows read reversed here, as in the diff file tree */}}
+	</div>
+	<label class="agent-sidebar-search"{{if .AgentSidebar.Only}} data-all-url="{{.AgentSidebar.Only.Link}}/agents/all?driver=me"{{end}}>
+		{{svg "octicon-search" 14}}
+		<input type="search" placeholder="{{ctx.Locale.Tr "agents.sidebar.search"}}" aria-label="{{ctx.Locale.Tr "agents.sidebar.search"}}" autocomplete="off">
+	</label>
+	<div class="agent-sidebar-rows">{{template "repo/agents/sidebar_rows" .}}</div>
+	<div class="agent-sidebar-matches"></div>
+	<p class="agent-sidebar-no-match tw-hidden">{{ctx.Locale.Tr "agents.sidebar.no_match"}}</p>
+</aside>

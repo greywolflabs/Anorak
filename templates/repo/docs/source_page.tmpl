@@ -1,0 +1,33 @@
+{{template "repo/docs/frame_head" .}}
+	{{$p := .DocsSourcePage}}
+	<div class="{{if not .DrivePersonal}}ui container{{end}}" id="repo-docs">
+		{{if not .DrivePersonal}}{{template "base/alert" .}}{{end}}{{/* the settings frame shows it */}}
+		<div class="docs-bar">
+			{{template "repo/docs/crumbs" .}}
+			{{if $p}}
+			<div class="docs-actions">
+				<a class="ui button" href="{{$p.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{ctx.Locale.Tr "repo.docs.search_open_original"}} ↗</a>
+			</div>
+			{{end}}
+		</div>
+		{{if .DocsSourceLiveError}}
+		<div class="docs-textnote docs-fail">{{svg "octicon-alert"}}<span>{{.DocsSourceLiveError}}</span></div>
+		{{else}}
+		<div class="docs-view-head">
+			{{template "repo/docs/source_icon" .DocsSource}}
+			<span class="docs-view-meta">{{if $p.Fetched}}{{ctx.Locale.Tr "repo.docs.sources.fetched_from" (HTMLFormat `<span class="tw-font-mono">%s</span>` $p.URL) (DateUtils.TimeSince $p.Fetched)}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.read_live_from" $p.Book (HTMLFormat `<span class="tw-font-mono">%s</span>` $p.URL)}}{{end}}</span>
+		</div>
+		{{if eq $p.State "none"}}
+		<div class="docs-textnote">{{svg "octicon-info"}}<span>{{ctx.Locale.Tr "repo.docs.sources.page_text_none"}}</span></div>
+		{{else if eq $p.State "failed"}}
+		<div class="docs-textnote docs-fail">{{svg "octicon-alert"}}<span>{{ctx.Locale.Tr "repo.docs.sources.page_text_failed" (ctx.Locale.Tr (print "repo.docs.text_reason_" $p.Reason))}}</span></div>
+		{{else if $p.Cut}}
+		<div class="docs-textnote">{{svg "octicon-info"}}<span>{{ctx.Locale.Tr "repo.docs.sources.page_text_cut" (FormatByteSize .DocsMaxTextSize)}}</span></div>
+		{{end}}
+		<div class="docs-view-body docs-source-text">
+			<h2>{{.DocsSourceTitle}}</h2>
+			{{range .DocsSourceText}}<p>{{.}}</p>{{end}}
+		</div>
+		{{end}}
+	</div>
+{{template "repo/docs/frame_foot" .}}

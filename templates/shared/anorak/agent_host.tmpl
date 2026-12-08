@@ -1,0 +1,63 @@
+{{$host := .AgentHost}}
+<h4 class="ui top attached header">
+	<a href="{{.AgentHostsLink}}">{{ctx.Locale.Tr "agents.hosts.nav"}}</a> / {{$host.Name}}
+</h4>
+<div class="ui attached segment">
+	<div class="flex-text-block tw-flex-wrap tw-gap-6">
+		<div><div class="tw-text-text-light">{{ctx.Locale.Tr "agents.hosts.status"}}</div>{{template "shared/anorak/agent_host_status" $host}}</div>
+		<div><div class="tw-text-text-light">{{ctx.Locale.Tr "agents.hosts.level"}}</div>{{$host.LevelName}}</div>
+		<div><div class="tw-text-text-light">{{ctx.Locale.Tr "agents.hosts.people"}}</div>{{$host.People}}</div>
+		<div><div class="tw-text-text-light">{{ctx.Locale.Tr "agents.hosts.engines"}}</div>{{or $host.Engines "-"}}</div>
+		<div><div class="tw-text-text-light">{{ctx.Locale.Tr "agents.hosts.version"}}</div>{{or $host.Version "-"}}</div>
+		<div><div class="tw-text-text-light">{{ctx.Locale.Tr "agents.hosts.last_online"}}</div>{{if $host.LastOnlineUnix}}{{DateUtils.TimeSince $host.LastOnlineUnix}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</div>
+	</div>
+</div>
+{{with $host.Retirement}}
+<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.host.retirement"}}</h4>
+<div class="ui attached segment">
+	<p>{{ctx.Locale.Tr "agents.host.retiring_since" (DateUtils.TimeSince $host.RetiringUnix)}} {{ctx.Locale.Tr "agents.host.progress" .Resolved .Records}}</p>
+	{{if not $host.Online}}<div class="ui warning message">{{ctx.Locale.Tr "agents.host.offline"}}</div>{{end}}
+	{{if .WaitingFor}}
+	<p>{{ctx.Locale.Tr "agents.host.waiting_for"}}</p>
+	<ul>{{range .WaitingFor}}<li>{{ctx.Locale.Tr (print "agents.host.wait." .)}}</li>{{end}}</ul>
+	{{end}}
+</div>
+{{if $.AgentHostRecords}}
+<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.host.left"}}</h4>
+<div class="ui attached table segment">
+	<table class="ui very basic table unstackable">
+		<thead>
+			<tr>
+				<th>{{ctx.Locale.Tr "agents.host.person"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.repo"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.workspace"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.state"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.blocker"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.reported"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.save"}}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{{range $.AgentHostRecords}}{{$e := .Current}}
+			<tr>
+				<td>{{with index $.AgentHostPersons $e.Person}}{{.Name}}{{else}}{{ctx.Locale.Tr "agents.host.person_gone" $e.Person}}{{end}} <span class="tw-text-text-light tw-font-mono">{{$e.OSUser}}</span></td>
+				<td>{{with index $.AgentHostRepos $e.Repo}}{{.FullName}}{{else}}{{ctx.Locale.Tr "agents.host.repo_gone" $e.Repo}}{{end}}</td>
+				<td><span class="tw-font-mono">{{$e.Kind}}{{if $e.Task}} #{{$e.Task}}{{end}}</span> <span class="tw-text-text-light">{{ctx.Locale.Tr "agents.host.gen" $e.Gen}}</span>{{if $e.Quarantine}} <span class="ui basic label">{{ctx.Locale.Tr "agents.host.quarantine" $e.Quarantine}}</span>{{end}}</td>
+				<td>{{or $e.State "-"}}</td>
+				<td>{{with $e.Blocker}}<span class="tw-font-mono">{{.Code}}</span>{{if .Detail}} <span class="tw-text-text-light">{{.Detail}}</span>{{end}}{{else}}-{{end}}</td>
+				<td>{{if .ObservedUnix}}{{DateUtils.TimeSince .ObservedUnix}}{{else}}{{ctx.Locale.Tr "agents.host.not_reported"}}{{end}}</td>
+				<td>{{if .Save}}{{ctx.Locale.Tr (print "agents.host.save." .Save)}}{{else}}-{{end}}</td>
+			</tr>
+			{{end}}
+		</tbody>
+	</table>
+</div>
+{{end}}
+{{template "base/paginate" $}}
+<h4 class="ui top attached error header">{{ctx.Locale.Tr "agents.host.forget"}}</h4>
+<div class="ui attached error segment">
+	<p>{{ctx.Locale.Tr "agents.host.forget_desc"}}</p>
+	<button type="button" class="ui red button link-action" data-url="{{$.AgentHostsLink}}/hosts/{{$host.ID}}/forget?retirement_id={{$host.RetirementID}}"
+		data-modal-confirm="{{ctx.Locale.Tr "agents.host.forget_confirm" $host.Name $.AgentHostLeft .PendingSaves}}">{{ctx.Locale.Tr "agents.host.forget_button"}}</button>
+</div>
+{{end}}

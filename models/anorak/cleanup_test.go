@@ -1,0 +1,49 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package anorak
+
+import (
+	"testing"
+
+	"gitea.dev/models/db"
+	"gitea.dev/models/unittest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestDropPublishedPipelines(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	e := db.GetEngine(t.Context())
+	for _, q := range []string{
+		"CREATE TABLE branci_pipeline (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE branci_pipeline_version (id INTEGER PRIMARY KEY)",
+		"ALTER TABLE `branci_trigger` ADD COLUMN `pipeline_id` INTEGER NOT NULL DEFAULT 0",
+	} {
+		_, err := e.Exec(q)
+		require.NoError(t, err, q)
+	}
+	require.NoError(t, InsertTrigger(t.Context(), &Trigger{OwnerID: 2, RepoID: 1, Name: "old", CreatedBy: 2}))
+
+	for range 2 {
+		require.NoError(t, DropPublishedPipelines(t.Context()))
+	}
+	unittest.AssertCount(t, &Trigger{}, 0)
+	for _, table := range []string{"branci_pipeline", "branci_pipeline_version"} {
+		exists, err := e.IsTableExist(table)
+		require.NoError(t, err)
+		assert.False(t, exists, table)
+	}
+	sess, ok := e.(db.Session)
+	require.True(t, ok)
+	tables, err := sess.Engine().DBMetas()
+	require.NoError(t, err)
+	for _, table := range tables {
+		if table.Name == "branci_trigger" {
+			assert.Nil(t, table.GetColumn("pipeline_id"))
+			assert.NotNil(t, table.GetColumn("ci_repo_id"))
+			assert.NotEmpty(t, table.Indexes, "indexes are restored")
+		}
+	}
+}

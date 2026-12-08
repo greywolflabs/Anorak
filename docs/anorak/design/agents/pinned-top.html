@@ -1,0 +1,304 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak pinned top mockup</title>
+<style>
+  /* the tokens of the agents mockup on the design/agents branch */
+  .mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--text:#e6e6ef;--dim:#9a9bb0;--faint:#6d6e84;--purple:#925beb;--lilac:#b392f0;--green:#3fb950;--red:#f85149;--blue:#4e96cc;--amber:#d29922;
+    font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;gap:26px}
+  body{margin:0}
+  .mk *{box-sizing:border-box}
+  .cap{font:600 11px/1.3 system-ui;color:var(--muted-foreground,#6d6e84);letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px 2px}
+  .note{color:var(--muted-foreground,#6d6e84);margin:8px 2px 0;max-width:760px}
+  .note b{color:var(--foreground,inherit);font-weight:600}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .sp{flex:1}
+  svg.i{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+
+  /* a browser window, drawn at 1320 x 764 and shrunk to the room it gets; it scrolls like the real page */
+  .fit{width:100%;overflow:hidden;border-radius:10px;border:1px solid var(--line)}
+  .screen{width:1320px;height:764px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a3c50 transparent;background:var(--bg);color:var(--text)}
+  .nav{height:44px;display:flex;align-items:center;gap:22px;padding:0 16px;border-bottom:1px solid var(--line);font-weight:500;background:var(--bg)}
+  .nav .logo{font:800 18px/1 system-ui;color:var(--purple);transform:skewX(-8deg)}
+  .nav .ok{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--dim);font-weight:400}
+  .nav .av{width:22px;height:22px;border-radius:5px;background:linear-gradient(135deg,#555a7a,#2b2d40)}
+  .ws{display:grid;grid-template-columns:264px minmax(0,1fr);gap:16px;padding:14px 16px 0;align-items:start}
+
+  /* the task list, as it is today */
+  .sb{position:sticky;top:0;max-height:764px;overflow:hidden;display:flex;flex-direction:column;gap:2px}
+  .sb .top{display:flex;gap:4px}
+  .sb .new{flex:1;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;background:var(--panel2);font-weight:600}
+  .sb kbd{font:11px system-ui;color:var(--faint);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  .sb .col{width:34px;display:grid;place-items:center;color:var(--dim);border-radius:6px}
+  .sb .find{display:flex;align-items:center;gap:8px;padding:7px 10px;color:var(--faint)}
+  .sb .grp{display:flex;align-items:center;gap:6px;font:600 11px/1 system-ui;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:12px 10px 5px}
+  .sb .grp .n{letter-spacing:0;background:rgba(210,153,34,.16);color:var(--amber);border-radius:99px;padding:2px 6px;font-size:10px}
+  .it{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;white-space:nowrap}
+  .it.on{background:var(--panel2)}
+  .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .it .tag{font-size:12px;color:var(--faint);flex:none}
+  .it svg{color:var(--dim)}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .dot.a{background:var(--amber)} .dot.g{background:var(--green)} .dot.x{background:var(--faint)}
+  .repo{display:flex;align-items:center;gap:7px;padding:7px 10px 7px 6px;white-space:nowrap}
+  .repo .chev{width:12px;text-align:center;font-size:9px;color:var(--faint);flex:none}
+  .repo .own{color:var(--faint)}
+  .links{display:flex;flex-wrap:wrap;gap:4px;padding:2px 8px 6px 25px}
+  .links a{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+  .links a svg{width:12px;height:12px}
+  .more{padding:5px 10px 6px;color:var(--lilac);font-size:12px}
+  .chip{display:flex;align-items:center;gap:6px;margin:6px 0 0;padding:6px 10px;border:1px solid var(--purple);background:rgba(146,91,235,.12);border-radius:6px;font-size:12px}
+  .chip a{color:var(--lilac)}
+
+  /* the task */
+  .task{min-width:0}
+  .thead{min-height:92px;padding-top:14px;margin-top:-14px;background:var(--bg)}
+  .head{display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .head h1{font:600 20px/1.2 system-ui;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .head .btn{padding:5px 9px}
+  .pill{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:2px 7px;color:var(--text);white-space:nowrap}
+  .pill.turn{color:var(--blue);border-color:#2f5f8f}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 12px;color:var(--text);white-space:nowrap}
+  .crumb{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 14px;color:var(--dim);font-size:12px}
+  .crumb .where{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--purple);background:rgba(146,91,235,.10);border-radius:6px;padding:3px 8px;color:var(--text);font-weight:500}
+  .body{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+  .body > main{min-width:0}
+  .chat{display:flex;flex-direction:column;gap:12px}
+  .me{align-self:flex-end;max-width:85%;background:var(--panel2);border-radius:14px;padding:8px 14px}
+  .me p{margin:0 0 8px} .me p:last-child{margin:0}
+  .meta{align-self:flex-end;color:var(--dim);font-size:12px}
+  .work{color:var(--dim);padding-left:30px}
+  .rule{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:12px}
+  .rule::before,.rule::after{content:"";flex:1;border-top:1px solid var(--line)}
+  .rule a,.msg a{color:var(--blue)}
+  .msg{display:grid;grid-template-columns:22px 1fr;gap:8px}
+  .msg .star{width:22px;height:22px;border-radius:50%;background:rgba(78,150,204,.18);color:var(--blue);display:grid;place-items:center;font-size:12px}
+  .msg p{margin:0 0 8px} .msg ul{margin:0 0 8px;padding-left:18px} .msg li{margin-bottom:4px}
+  code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--panel2);border-radius:4px;padding:1px 5px}
+  .review{margin-left:30px;border-left:3px solid var(--green);background:var(--panel);border-radius:0 6px 6px 0;padding:10px 14px}
+  .review p{margin:6px 0 0}
+  .review .ok{background:var(--green);color:#0b1a0e;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:600}
+  .composer{position:sticky;bottom:0;z-index:5;margin-top:16px;padding:16px 0 8px;background:linear-gradient(to bottom,transparent,var(--bg) 16px)}
+  .box{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:12px 14px}
+  .box .ph{color:var(--faint);min-height:44px}
+  .box .bar{display:flex;align-items:center;gap:8px;font-size:12px}
+  .seg{display:inline-flex;flex:none;border:1px solid var(--line);border-radius:99px;overflow:hidden}
+  .seg span{padding:3px 10px;color:var(--dim)} .seg .on{background:var(--panel2);color:var(--text)}
+  .send{flex:none;width:28px;height:28px;border-radius:50%;background:#3a7fc4;display:grid;place-items:center}
+  .foot{margin:6px 0 0;text-align:center;color:var(--faint);font-size:12px}
+
+  /* the side column, as it is today */
+  .side{position:sticky;top:12px;max-height:740px;overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px}
+  .card .h{display:flex;align-items:center;gap:6px;font:600 11px/1 system-ui;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+  .card p{margin:0 0 4px} .card .d{color:var(--dim)} .card a{color:var(--blue)}
+  .card .f{display:flex;gap:6px;padding:1px 0} .card .f span:last-child{margin-left:auto;color:var(--red)}
+
+  /* the change: the top bar and the task's title rows stay put, and the two side lists start under them */
+  .pinned .nav{position:sticky;top:0;z-index:7}
+  .pinned .thead{position:sticky;top:44px;z-index:6}
+  .pinned .thead::after{content:"";position:absolute;inset:100% 0 auto;height:12px;background:linear-gradient(to bottom,var(--bg),transparent);pointer-events:none}
+  .pinned .sb{top:58px;max-height:706px}
+  .pinned .side{top:136px;max-height:616px}
+
+  /* a phone at real size */
+  .ups{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+  .phone{flex:none;width:360px;height:640px;overflow-y:auto;scrollbar-width:none;border:1px solid var(--line);border-radius:22px;background:var(--bg);color:var(--text)}
+  .phone .nav{position:sticky;top:0;z-index:7;gap:14px}
+  .phone .ptitle{position:sticky;top:44px;z-index:6;display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--bg);white-space:nowrap}
+  .phone .ptitle::after{content:"";position:absolute;inset:100% 0 auto;height:10px;background:linear-gradient(to bottom,var(--bg),transparent);pointer-events:none}
+  .phone .ptitle h1{font:600 16px/1.3 system-ui;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .phone .pin{padding:0 14px}
+  .phone .acts{display:flex;flex-wrap:wrap;gap:6px}
+  .phone .crumb{margin:8px 0 12px}
+  .phone .rv,.phone .foot{display:none}
+  .ups .note{flex:1;min-width:240px;margin-top:0}
+
+  .moves{display:grid;grid-template-columns:minmax(120px,230px) 1fr;gap:8px 16px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:16px;max-width:760px}
+  .moves span:nth-child(odd){color:var(--dim)}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="p-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="p-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></symbol>
+  <symbol id="p-side" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6.5 2.5v11"/></symbol>
+  <symbol id="p-repo" viewBox="0 0 16 16"><rect x="3" y="2" width="10" height="12" rx="1.5"/><path d="M6 2v9M3 11h10"/></symbol>
+  <symbol id="p-code" viewBox="0 0 16 16"><path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/></symbol>
+  <symbol id="p-issue" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1" fill="currentColor"/></symbol>
+  <symbol id="p-pr" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V7a2 2 0 0 0-2-2H8m0 0 1.5-1.5M8 5l1.5 1.5"/></symbol>
+  <symbol id="p-pipe" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="5" height="4" rx="1"/><rect x="9.5" y="9.5" width="5" height="4" rx="1"/><path d="M4 6.5v3a2 2 0 0 0 2 2h3.5"/></symbol>
+  <symbol id="p-drive" viewBox="0 0 16 16"><path d="M2 5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/></symbol>
+  <symbol id="p-book" viewBox="0 0 16 16"><path d="M8 4c-1.5-1-3.5-1.2-5.5-1v9c2-.2 4 0 5.5 1 1.5-1 3.5-1.2 5.5-1V3c-2-.2-4 0-5.5 1zM8 4v9"/></symbol>
+  <symbol id="p-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m5 6.5 2 1.5-2 1.5M8.5 10H11"/></symbol>
+  <symbol id="p-pin" viewBox="0 0 16 16"><path d="m9.5 2 4.5 4.5-2 .5-2.5 2.5.3 3L8 10.7 4 14.5M8 10.7 5.3 8l3-.2L10.8 5.3z"/></symbol>
+  <symbol id="p-link" viewBox="0 0 16 16"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.7.7M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.7-.7"/></symbol>
+  <symbol id="p-bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.7 14h2.6"/></symbol>
+  <symbol id="p-menu" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></symbol>
+</svg>
+
+<template id="t-chat">
+  <span class="meta"><b style="color:var(--text)">admin1</b> <span class="pill">Work</span> yesterday</span>
+  <div class="me"><p>Move this repository's workflows to pipelines in admin1/pipeline-repo.</p><p>Workflows in .github/workflows on the default branch:<br>- .github/workflows/promote-to-production.yml (name Promote to production; events workflow_dispatch)</p><p>Steps:<br>1. Write a pipeline file for each workflow that can move, and ask me to review and merge it. Stop there.<br>2. Once it has merged, add one trigger per moved workflow.<br>3. In this repository, remove only the workflows whose pipeline file merged, and ask me to open the task's pull request.</p></div>
+  <div class="work">▸ Worked for 1m 12s · 1 edit · 4 commands · 2 other tools</div>
+  <div class="msg"><span class="star">✦</span><div>
+    <p><b>Anorak</b> <span class="pill">Claude · medium</span></p>
+    <p>I wrote the pipeline file and opened a pull request in <code>admin1/pipeline-repo</code>. Nothing has run yet.</p>
+    <ul>
+      <li><b>Workflow:</b> <code>.github/workflows/promote-to-production.yml</code></li>
+      <li><b>Pipeline file:</b> <code>deploy-sentinel/promote-to-production.yml</code></li>
+      <li><b>Trigger name:</b> <code>promote-to-production</code></li>
+    </ul>
+    <p>One thing changed: a pipeline input can't be a pick-list, so <code>app</code> is now plain text and the first step checks it is one of the allowed names.</p>
+    <p>Please review and merge the pull request, then tell me.</p>
+  </div></div>
+  <div class="rule">Pipeline pull request opened <a>#16</a></div>
+  <span class="meta"><b style="color:var(--text)">admin1</b> <span class="pill">Work</span> 15 hours ago</span>
+  <div class="me">merged</div>
+  <div class="work">▸ Worked for 24s · 2 commands · 1 other tool</div>
+  <div class="msg"><span class="star">✦</span><div>
+    <p><b>Anorak</b> <span class="pill">Claude · medium</span></p>
+    <p>Pull request <a>#16</a> is merged, I checked. I added the Manual Trigger <code>promote-to-production</code>, switched off for now, and removed the old workflow file on this task's branch.</p>
+    <p>Open the task's pull request and merge it: the trigger turns on at that same commit, so nothing runs twice.</p>
+  </div></div>
+  <div class="rule">Pull request opened <a>#8</a></div>
+  <div class="msg"><span class="star">✦</span><div>
+    <p><b>Anorak</b> <span class="pill">Reviewer · Sonnet 5 · low</span></p>
+    <p>The deploy-sentinel branch diff is just the deletion of the workflow file (the pipeline file itself lives in pipeline-repo PR <a>#16</a>, already merged). This matches step 3's instruction. That happened correctly.</p>
+    <p>Let me check the pipeline-repo file content and the trigger config for correctness, since those are the substantive parts of this task even though they aren't in this diff.</p>
+  </div></div>
+  <div class="work">▸ Worked · 1 command</div>
+  <div class="msg"><span class="star">✦</span><div>
+    <p><b>Anorak</b> <span class="pill">Reviewer · Sonnet 5 · low</span></p>
+    <p>This matches correctly: workflow_dispatch → workflow_call, choice input converted to string with validation added, rest of jobs unchanged, no other workflows involved.</p>
+    <p>Everything lines up with the task instructions and the person's approvals at each step. The final PR body documents secrets/environment gaps correctly.</p>
+  </div></div>
+  <div class="work">▸ Worked · 1 other tool</div>
+  <div class="review"><b>Review by Sonnet 5 · low</b> <span class="ok">Signed off</span> <span style="color:var(--dim)">14 hours ago</span>
+    <p>The task-branch diff is exactly the removal of .github/workflows/promote-to-production.yml, matching step 3's instruction. The actual pipeline file in admin1/pipeline-repo (PR #16, merged) correctly converts workflow_dispatch to workflow_call and turns the choice-type `app` input into a string with an added validation check. The final PR's description accurately lists missing secrets and the required `production` environment. No bugs or missing pieces found.</p>
+  </div>
+  <div class="msg"><span class="star">✦</span><div>
+    <p><b>Anorak</b> <span class="pill">Reviewer · Sonnet 5 · low</span></p>
+    <p>Signed off. The branch correctly removes the moved workflow, and the pipeline file it now references correctly translates workflow_dispatch → workflow_call; the trigger and PR documentation are accurate and complete.</p>
+  </div></div>
+</template>
+
+<template id="t-composer">
+  <div class="box"><div class="ph">Reply to Anorak</div><div class="bar"><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="pill">Claude · medium ▾</span><span class="pill rv">Reviewers: 1</span><span class="sp"></span><span class="send">↑</span></div></div>
+  <p class="foot">Saved with this repo · visible to anyone who can read its code · Enter to send · 4% · 43k / 1M</p>
+</template>
+
+<template id="t-screen">
+  <div class="nav"><span class="logo">A</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span><span class="sp"></span><span class="ok"><span class="dot g"></span>Agents ok</span><span class="av"></span></div>
+  <div class="ws">
+    <aside class="sb">
+      <div class="top"><span class="new"><svg class="i"><use href="#p-plus"/></svg><span class="sp">New task</span><kbd>⌘K</kbd></span><span class="col"><svg class="i"><use href="#p-side"/></svg></span></div>
+      <div class="find"><svg class="i"><use href="#p-search"/></svg>Search tasks</div>
+      <div class="chip"><svg class="i"><use href="#p-repo"/></svg><span class="sp">Only deploy-sentinel</span><a>Show all ✕</a></div>
+      <div class="grp">Pinned</div>
+      <div class="it"><span class="dot a"></span><span class="t">Model identity question</span><svg class="i"><use href="#p-pin"/></svg><span class="tag">10d</span></div>
+      <div class="grp">Needs you <span class="n">1</span></div>
+      <div class="it"><span class="dot a"></span><span class="t">Pipeline triggers for example builds</span><span class="tag">8d</span></div>
+      <div class="grp">Ready to review</div>
+      <div class="it on"><span class="dot x"></span><span class="t">Move workflows to pipelines</span><span class="tag">14h</span></div>
+      <div class="grp">Recent</div>
+      <div class="it"><span class="dot g"></span><span class="t">prompt · build.yml</span><span class="pill" style="font-size:11px">pipeline</span><span class="tag">22h</span></div>
+      <div class="it"><span class="dot g"></span><span class="t">ascii cow and dog</span><span class="tag">8d</span></div>
+      <div class="it"><span class="dot g"></span><span class="t">Pipeline run check</span><span class="tag">9d</span></div>
+      <div class="it"><span class="dot g"></span><span class="t">daul planning</span><span class="tag">12d</span></div>
+      <div class="it"><span class="dot g"></span><span class="t">pipeline</span><span class="tag">13d</span></div>
+      <div class="it"><span class="dot g"></span><span class="t">readme update</span><span class="tag">14d</span></div>
+      <div class="more">All tasks in deploy-sentinel →</div>
+      <div class="grp">Repository</div>
+      <div class="repo"><span class="chev">▼</span><svg class="i" style="color:var(--dim)"><use href="#p-repo"/></svg><span><span class="own">admin1/</span>deploy-sentinel</span></div>
+      <div class="links">
+        <a><svg class="i"><use href="#p-code"/></svg>Code</a><a><svg class="i"><use href="#p-issue"/></svg>Issues</a><a><svg class="i"><use href="#p-pr"/></svg>Pulls</a><a><svg class="i"><use href="#p-pipe"/></svg>Pipelines</a><a><svg class="i"><use href="#p-drive"/></svg>Drive</a><a><svg class="i"><use href="#p-book"/></svg>Memory</a><a><svg class="i"><use href="#p-term"/></svg>Terminal</a>
+      </div>
+    </aside>
+
+    <div class="task">
+      <div class="thead">
+        <div class="head"><h1>Move workflows to pipelines</h1><span class="pill turn">Your turn</span><span class="sp"></span><span class="btn">Archive</span><span class="btn">✓ Complete</span><span class="btn">Delete</span></div>
+        <div class="crumb"><span class="where"><svg class="i"><use href="#p-repo"/></svg>admin1/deploy-sentinel</span><span class="mono">task/23-move-workflows-to-pipelines ← main</span><span>·</span><span>admin1 driving</span><span class="pill">Claude · claude-sonnet-5 · low effort · subscription</span></div>
+      </div>
+      <div class="body">
+        <main>
+          <div class="chat" data-from="t-chat"></div>
+          <div class="composer" data-from="t-composer"></div>
+        </main>
+        <aside class="side">
+          <div class="card"><div class="h"><svg class="i"><use href="#p-issue"/></svg>Linked issues</div><p class="d">No linked issues</p><span class="btn" style="padding:3px 9px;margin-top:4px"><svg class="i"><use href="#p-link"/></svg>Link issue</span></div>
+          <div class="card"><div class="h"><svg class="i"><use href="#p-pr"/></svg>Branch</div><p class="mono"><a>task/23-move-workflows-to-pipelines ← main</a></p><p class="d">1 ahead, 0 behind main · <a>Compare</a></p></div>
+          <div class="card"><div class="h">Commits</div><p>Move promote-to-production workflow to a…</p><p class="d"><a class="mono">fb13669cf8</a> · 14 hours ago · Work turn 4</p></div>
+          <div class="card"><div class="h">Changes <span style="font-weight:400;text-transform:none;letter-spacing:0">vs main</span></div><div class="f mono"><span>.github/workflows/promot…</span><span>−154</span></div><p class="d" style="margin-top:6px">File deleted · 154 lines. <a>Show them</a></p></div>
+          <div class="card"><div class="h"><svg class="i"><use href="#p-pr"/></svg>Pull request</div><p><a>#8 Move workflows to pipelines</a></p><p class="d">Open</p><p style="margin-top:6px">● No checks on the head yet <span class="mono d">fb13669cf8</span></p><p class="d" style="margin-top:6px">The task has its pull request.</p></div>
+          <div class="card"><div class="h"><svg class="i"><use href="#p-pipe"/></svg>Pipeline repository</div><p><a>admin1/pipeline-repo</a></p><p class="mono">deploy-sentinel/task/23-move-workflows-to-pipelines ← main</p><p class="d">The branch was deleted.</p><p><a>#16 Move deploy-sentinel's workflows to pipelines</a></p><p class="d">Merged</p></div>
+          <div class="card"><div class="h"><svg class="i"><use href="#p-book"/></svg>Context used <span style="font-weight:400;text-transform:none;letter-spacing:0">Turn 5 · 0 loaded</span></div></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</template>
+
+<div class="mk">
+
+  <div>
+    <div class="cap">Pinned top · the top bar and the task's title stay on screen</div>
+    <p class="note" style="margin-top:0">A task opens at the bottom of its chat, where the newest answer is. Today the top bar and the task's title row (with Archive, Complete and Delete) are at the very top of the page, so reaching them means scrolling back past every message. <b>After the change they never leave the screen</b>, the same way the reply box already stays at the bottom. Both drawings below are the same task at the same place in the chat, and both scroll: try them.</p>
+  </div>
+
+  <div>
+    <div class="cap">1 · Today · at the bottom of a long chat</div>
+    <div class="fit"><div class="screen" data-from="t-screen"></div></div>
+    <p class="note">No top bar, no title, no Archive / Complete / Delete. They are a whole chat away. The task list on the left, the cards on the right and the reply box already stay put.</p>
+  </div>
+
+  <div>
+    <div class="cap">2 · After · the same place in the chat</div>
+    <div class="fit"><div class="screen pinned" data-from="t-screen"></div></div>
+    <p class="note"><b>The top bar and the task's two title rows stay where they are; the chat scrolls underneath them</b> and fades out under the title, as it already fades out above the reply box. Nothing new to click and nothing to learn. The cost: the chat gets about 130px less height (the top bar plus the title rows). The task list starts under the top bar and the right-hand cards start under the title rows, so nothing hides behind anything.</p>
+  </div>
+
+  <div>
+    <div class="cap">3 · On a phone (real size)</div>
+    <div class="ups">
+      <div class="phone">
+        <div class="nav"><span class="logo">A</span><span class="sp"></span><svg class="i" style="width:17px;height:17px"><use href="#p-bell"/></svg><svg class="i" style="width:17px;height:17px"><use href="#p-menu"/></svg></div>
+        <div class="ptitle"><h1>Move workflows to pipelines</h1><span class="pill turn">Your turn</span></div>
+        <div class="pin">
+          <div class="acts"><span class="btn">Archive</span><span class="btn">✓ Complete</span><span class="btn">Delete</span></div>
+          <div class="crumb"><span class="where"><svg class="i"><use href="#p-repo"/></svg>admin1/deploy-sentinel</span><span class="mono">task/23-move-workflows-to-pipelines ← main</span></div>
+          <div class="chat" data-from="t-chat"></div>
+          <div class="composer" data-from="t-composer"></div>
+        </div>
+      </div>
+      <p class="note">A phone screen is short, so <b>only the top bar and one line with the task's name stay put</b>. The buttons and the repository line stay at the top of the chat and scroll with it, as today. The menu is always one tap away, and the name always says which task this is.</p>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">What stays put</div>
+    <div class="moves">
+      <span>Top bar</span><span>Stays on screen on every workspace page: a task, Home, All tasks.</span>
+      <span>Task name, status, Archive / Complete / Delete</span><span>Stay on screen under the top bar.</span>
+      <span>Repository, branch and model line</span><span>Stays on screen with the name (on a phone it scrolls with the chat).</span>
+      <span>Task list on the left</span><span>As today, now starting under the top bar.</span>
+      <span>Cards on the right</span><span>As today, now starting under the title rows.</span>
+      <span>Reply box</span><span>Unchanged: stays at the bottom.</span>
+      <span>The rest of the site (Code, Issues, Pull Requests…)</span><span>Unchanged: those pages scroll as they do today.</span>
+    </div>
+  </div>
+
+</div>
+<script>
+  const fill = (root) => {
+    for (const slot of root.querySelectorAll('[data-from]')) {
+      slot.append(document.getElementById(slot.dataset.from).content.cloneNode(true));
+      slot.removeAttribute('data-from');
+      fill(slot);
+    }
+  };
+  fill(document.body);
+  const fit = () => { for (const f of document.querySelectorAll('.fit')) f.firstElementChild.style.zoom = f.clientWidth / 1320; };
+  fit();
+  new ResizeObserver(fit).observe(document.body);
+  for (const s of document.querySelectorAll('.screen, .phone')) s.scrollTop = s.scrollHeight; /* open at the chat's end, as a task does */
+</script>
+</body></html>

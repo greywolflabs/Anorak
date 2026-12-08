@@ -1,0 +1,30 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository agents terminal">
+	{{if not .ShowAgentWorkspace}}{{template "repo/header" .}}{{end}}
+	{{template "repo/agents/workspace_start" .}}
+		{{if .ShowAgentWorkspace}}<div class="agent-page-where">{{template "repo/agents/where" .}}</div>{{end}}
+		<h4 class="ui top attached header flex-text-block">
+			{{svg "octicon-terminal"}} {{ctx.Locale.Tr "agents.terminal.title"}}
+			<span class="tw-font-normal tw-text-text-light">
+				·
+				{{with .AgentTerminalTask}}
+					{{if $.AgentTerminalWorktree}}{{ctx.Locale.Tr "agents.terminal.workspace_task" .Index .Title}}{{else}}{{ctx.Locale.Tr "agents.terminal.workspace_task_project" .Index .Title}}{{end}}
+				{{else}}
+					{{ctx.Locale.Tr "agents.terminal.workspace_project"}}
+				{{end}}
+			</span>
+		</h4>
+		<div class="ui attached segment tw-p-0">
+			<div id="repo-agent-terminal"
+				data-socket-url="{{.RepoLink}}/agents/terminal"
+				data-task="{{with .AgentTerminalTask}}{{.Index}}{{end}}"
+				data-sign-in-url="{{AppSubUrl}}/user/login?redirect_to={{QueryEscape .CurrentURL}}"
+				data-texts="{{JsonUtils.EncodeToString .AgentTerminalTexts}}"
+				data-load-failed="{{ctx.Locale.Tr "agents.terminal.load_failed"}}"
+			>
+				<noscript><div class="tw-p-4">{{ctx.Locale.Tr "agents.terminal.needs_js"}}</div></noscript>
+			</div>
+		</div>
+	{{template "repo/agents/workspace_end" .}}
+</div>
+{{template "base/footer" .}}

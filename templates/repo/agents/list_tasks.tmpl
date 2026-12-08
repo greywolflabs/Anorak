@@ -1,0 +1,75 @@
+{{if .AgentTasks}}
+<div class="ui segment flex-divided-list items-with-main" id="repo-agent-tasks"
+	data-delete="{{ctx.Locale.Tr "agents.tasks.delete"}}"
+	data-delete-header="{{ctx.Locale.Tr "agents.tasks.delete_header"}}"
+	data-delete-body="{{ctx.Locale.Tr "agents.tasks.delete_body"}}"
+	data-delete-active="{{ctx.Locale.Tr "agents.tasks.delete_active"}}"
+	data-delete-held="{{ctx.Locale.Tr "agents.tasks.delete_held"}}"
+	data-delete-pull-open="{{ctx.Locale.Tr "agents.tasks.delete_pull_open"}}"
+	data-delete-branch-kept="{{ctx.Locale.Tr "agents.tasks.delete_branch_kept"}}"
+	data-delete-branch="{{ctx.Locale.Tr "agents.tasks.delete_branch"}}"
+	data-delete-failed="{{ctx.Locale.Tr "agents.tasks.delete_failed"}}"
+	data-pin="{{ctx.Locale.Tr "agents.task.pin"}}" data-unpin="{{ctx.Locale.Tr "agents.task.unpin"}}" data-complete="{{ctx.Locale.Tr "agents.chat.close"}}" data-archive="{{ctx.Locale.Tr "agents.chat.archive"}}"
+	data-complete-header="{{ctx.Locale.Tr "agents.chat.close_header"}}"
+	data-complete-body="{{ctx.Locale.Tr "agents.chat.close_body"}}"
+	data-command-failed="{{ctx.Locale.Tr "agents.tasks.command_failed"}}"
+>
+	{{range .AgentTasks}}
+	<div class="item">
+		<div class="item-main">
+			<div class="item-header">
+				<div class="item-title">
+					{{$renames := and $.CanRunAgents (eq .DriverID $.SignedUserID) (not .NodeRunID)}}{{$deletable := and $.AgentTasksDeletable (index $.AgentTasksDeletable .Index)}}{{$manages := and $.AgentTasksManaged (index $.AgentTasksManaged .Index)}}{{$pinned := and $.AgentTasksPinned (index $.AgentTasksPinned .ID)}}
+					{{if $pinned}}<span class="tw-flex tw-text-text-light" role="img" aria-label="{{ctx.Locale.Tr "agents.task.pinned"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.task.pinned"}}">{{svg "octicon-pin" 14}}</span>{{end}}
+					<a class="tw-text-primary" href="{{$.RepoLink}}/agents/{{.Index}}"{{if $renames}} data-rename-url="{{$.RepoLink}}/agents/{{.Index}}/title" aria-keyshortcuts="F2"{{end}}{{if and $manages (ne .Status "done")}} data-close-url="{{$.RepoLink}}/agents/{{.Index}}/close"{{end}}{{if and $manages (not .Archived)}} data-archive-url="{{$.RepoLink}}/agents/{{.Index}}/archive"{{end}}{{if $deletable}} data-delete-url="{{$.RepoLink}}/agents/{{.Index}}/delete" data-branch="{{.Branch}}"{{end}}{{if $.IsSigned}}{{if $pinned}} data-unpin-url="{{$.RepoLink}}/agents/{{.Index}}/unpin"{{else}} data-pin-url="{{$.RepoLink}}/agents/{{.Index}}/pin"{{end}} aria-haspopup="menu"{{end}}>{{.Title}}</a>
+					<span class="ui small {{.StatusColor}} label">{{.StatusLabel}}</span>
+					{{if .NodeRunID}}<span class="ui small basic label">{{ctx.Locale.Tr "agents.tasks.pipeline"}}</span>{{end}}
+				</div>
+			</div>
+			<div class="item-body tw-text-text-light">
+				#{{.Index}} ·
+				{{if .Branch}}<span class="tw-font-mono">{{.Branch}}</span>{{else}}{{ctx.Locale.Tr "agents.tasks.no_branch"}}{{end}} ·
+				{{ctx.Locale.Tr "agents.tasks.driving" .Driver.GetDisplayName}} ·
+				{{if not .Agent.Name}}{{template "repo/agents/engine_name" .Engine}}{{else if .AgentDeleted}}{{ctx.Locale.Tr "agents.chat.agent_deleted" .Agent.Name}}{{else}}{{.Agent.Name}}{{end}} ·
+				{{DateUtils.TimeSince .UpdatedUnix}}
+			</div>
+		</div>
+		{{$manages := and $.AgentTasksManaged (index $.AgentTasksManaged .Index)}}
+		{{if or $manages $deletable}}
+		<div class="item-trailing">
+			{{if and $manages (not .Archived)}}
+			<button type="button" class="btn interact-bg tw-p-2 agent-task-archive" data-url="{{$.RepoLink}}/agents/{{.Index}}/archive"
+				data-tooltip-content="{{ctx.Locale.Tr "agents.chat.archive"}}" aria-label="{{ctx.Locale.Tr "agents.chat.archive"}}"
+			>{{svg "octicon-archive"}}</button>
+			{{end}}
+			{{if and $manages (ne .Status "done")}}
+			<button type="button" class="btn interact-bg tw-p-2 agent-task-complete" data-url="{{$.RepoLink}}/agents/{{.Index}}/close"
+				data-tooltip-content="{{ctx.Locale.Tr "agents.chat.close"}}" aria-label="{{ctx.Locale.Tr "agents.chat.close"}}"
+			>{{svg "octicon-check"}}</button>
+			{{else if and $manages $.AgentTasksReopenable}}
+			<button type="button" class="btn interact-bg tw-p-2 agent-task-reopen" data-url="{{$.RepoLink}}/agents/{{.Index}}/reopen"
+				data-tooltip-content="{{ctx.Locale.Tr "agents.chat.reopen"}}" aria-label="{{ctx.Locale.Tr "agents.chat.reopen"}}"
+			>{{svg "octicon-issue-reopened"}}</button>
+			{{end}}
+			{{if $deletable}}
+			<button type="button" class="btn interact-bg negative tw-p-2 agent-task-delete"
+				data-url="{{$.RepoLink}}/agents/{{.Index}}/delete" data-branch="{{.Branch}}"
+				data-tooltip-content="{{ctx.Locale.Tr "agents.tasks.delete"}}"
+				aria-label="{{ctx.Locale.Tr "agents.tasks.delete"}}"
+			>{{svg "octicon-trash"}}</button>
+			{{end}}
+		</div>
+		{{end}}
+	</div>
+	{{end}}
+</div>
+{{if .OlderBefore}}
+<div class="tw-mt-4 tw-text-center">
+	<a class="ui small basic button" href="{{.RepoLink}}/agents/all?{{if $.Keyword}}q={{QueryEscape $.Keyword}}&amp;{{end}}{{if .AgentTasksState}}state={{.AgentTasksState}}&amp;{{end}}{{if .AgentTasksMine}}driver=me&amp;{{end}}before={{.OlderBefore}}">{{ctx.Locale.Tr "agents.tasks.older"}}</a>
+</div>
+{{else}}
+<div class="tw-hidden" id="repo-agent-tasks-empty">{{template "repo/agents/list_empty" .}}</div>
+{{end}}
+{{else}}
+{{template "repo/agents/list_empty" .}}
+{{end}}

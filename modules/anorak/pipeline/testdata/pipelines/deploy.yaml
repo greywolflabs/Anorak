@@ -1,0 +1,14 @@
+# pipelines/deploy.yaml: Deploy to an environment; build-test-deploy calls it
+name: deploy
+on: # called by other pipeline files
+  workflow_call:
+    inputs:
+      environment: { type: string, default: production }
+jobs:
+  deploy:
+    runs-on: pmox-runner
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Deploy
+        run: ./deploy.sh ${{ inputs.environment }}

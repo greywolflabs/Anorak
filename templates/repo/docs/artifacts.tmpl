@@ -1,0 +1,56 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository docs">
+	{{template "repo/header" .}}
+	<div class="ui container" id="repo-docs" data-global-init="initRepoDocs">
+		{{template "base/alert" .}}
+		<div class="docs-bar docs-artifacts-bar">
+			{{template "repo/docs/switch" .}}
+			<span class="tw-flex-1"></span>
+			{{template "repo/docs/search_box" .}}
+		</div>
+		{{if not .DocsArtifactTasks}}
+		<div class="docs-empty">
+			{{svg "octicon-package" 32}}
+			<h3>{{ctx.Locale.Tr "repo.docs.artifacts_nothing_title"}}</h3>
+			<p class="tw-m-0">{{ctx.Locale.Tr "repo.docs.artifacts_nothing_desc"}}</p>
+		</div>
+		{{else}}
+		{{range $t := .DocsArtifactTasks}}
+		<div class="docs-task" id="task-{{$t.Index}}">
+			<div class="docs-task-head">
+				<span class="docs-spark docs-wide">{{svg "octicon-sparkle-fill"}}</span>
+				<a href="{{$t.Link}}">{{$t.Title}}</a><span class="docs-task-index">#{{$t.Index}}</span>
+				{{with $t.StatusKey}}<span class="docs-task-state docs-wide">{{ctx.Locale.Tr .}}</span>{{end}}
+				<span class="docs-task-meta docs-wide">{{ctx.AvatarUtils.Avatar $t.Driver 18}}{{$t.Driver.GetDisplayName}} · {{DateUtils.TimeSince $t.Updated}}</span>
+			</div>
+			{{range $a := $t.Artifacts}}
+			<div class="docs-artifact-row">
+				<span class="docs-name">
+					<span class="docs-icon">{{template "repo/docs/icon" $a.MediaType}}</span>
+					<span class="docs-name-text">
+						<span class="docs-name-line"><a href="{{$a.Link}}">{{or $a.Title $a.Name}}</a>{{if $a.Title}}<small class="docs-artifact-path docs-wide">{{$a.Path.String}}</small>{{end}}</span>
+						<span class="docs-sub">{{$a.TypeName}} · {{FormatByteSize $a.Size}}{{if gt $a.Revisions 1}} · {{ctx.Locale.Tr "repo.docs.artifact_rev" $a.Revisions}}{{end}}</span>
+					</span>
+				</span>
+				<span class="docs-size">{{$a.TypeName}}</span>
+				<span class="docs-size">{{FormatByteSize $a.Size}}</span>
+				<span class="docs-time">{{DateUtils.TimeSince $a.UpdatedUnix}}{{if gt $a.Revisions 1}} · {{ctx.Locale.Tr "repo.docs.artifact_rev" $a.Revisions}}{{end}}</span>
+				<span>{{template "repo/docs/artifact_menu" dict "Artifact" $a "Index" $t.Index "Writer" $.CanWriteDocs}}</span>
+			</div>
+			{{end}}
+		</div>
+		{{end}}
+		{{template "base/paginate" .}}
+		{{end}}
+		<div class="docs-foot">
+			{{if gt .DocsArtifactsMaxSize 0}}
+			<span><span class="docs-meter"><i style="width: {{Eval .DocsArtifactsUsed "*" 100 "/" .DocsArtifactsMaxSize}}%"></i></span>{{ctx.Locale.Tr "repo.docs.artifacts_usage" (FormatByteSize .DocsArtifactsUsed) (FormatByteSize .DocsArtifactsMaxSize)}}</span>
+			{{else}}
+			<span>{{ctx.Locale.Tr "repo.docs.artifacts_usage_unlimited" (FormatByteSize .DocsArtifactsUsed)}}</span>
+			{{end}}
+			<span class="docs-dot">·</span><span>{{ctx.Locale.Tr "repo.docs.artifacts_lifecycle"}}</span>
+		</div>
+	</div>
+	{{template "repo/docs/artifact_modals" .}}
+</div>
+{{template "base/footer" .}}

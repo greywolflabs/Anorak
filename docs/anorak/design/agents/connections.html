@@ -1,0 +1,155 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak Settings → Agents mockup</title>
+<style>
+  /* the tokens of the agents mockup on the design/agents branch */
+  .mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--text:#e6e6ef;--dim:#9a9bb0;--faint:#6d6e84;--purple:#925beb;--green:#3fb950;--amber:#d29922;--red:#f85149;--console:#191a1c;
+    font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);display:flex;flex-direction:column;gap:14px;max-width:880px}
+  .mk *{box-sizing:border-box}
+  .win{background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .cap{font:600 11px/1 system-ui;color:var(--dim);letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px 2px}
+  .note{color:var(--faint);margin:6px 2px 0}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .dim{color:var(--dim)} .faint{color:var(--faint)}
+  .settings{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;padding:12px 14px 14px}
+  .nav{border:1px solid var(--line);border-radius:8px;overflow:hidden;align-self:start}
+  .nav div{padding:6px 10px;color:var(--dim);border-top:1px solid var(--line)}
+  .nav div:first-child{border-top:0;color:var(--text);font-weight:600}
+  .nav .on{color:var(--text);background:var(--panel2);box-shadow:inset 2px 0 var(--purple)}
+  .head{padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;font-weight:600}
+  .seg{border:1px solid var(--line);border-radius:0 0 8px 8px;padding:10px 12px}
+  .host{display:flex;align-items:center;gap:8px;padding:6px 0;font-weight:600}
+  .label{border:1px solid var(--line);border-radius:4px;padding:0 5px;font:500 10.5px/16px system-ui;color:var(--dim)}
+  .eng{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+  .eng .t{flex:1;min-width:0}
+  .eng small{display:block;color:var(--faint);font-size:10.5px}
+  .ico{width:24px;height:24px;border-radius:5px;display:grid;place-items:center;font:700 11px/1 system-ui;color:#fff;flex:none}
+  .claude{background:#c96442}.codex{background:#3b3d4a}
+  .ok{color:var(--green)} .off{color:var(--faint)}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:6px;padding:4px 9px;font:500 12px/1 system-ui;white-space:nowrap}
+  .btn.primary{background:var(--purple);border-color:var(--purple);color:#fff}
+  .btn.danger{color:var(--red)}
+  .btn.disabled{opacity:.45}
+  .panel{margin-top:8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .ph{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .bar{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
+  .sp{flex:1}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .dot.g{background:var(--green)} .dot.i{background:var(--faint)}
+  .screen{background:var(--console);padding:8px 10px;min-height:120px;white-space:pre-wrap;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#f8f8f8}
+  .link{color:#4e96cc;text-decoration:underline}
+  .cur{background:#f8f8f8;color:var(--console)}
+  .privacy{color:var(--faint);margin:10px 0 0}
+</style></head>
+<body>
+<div class="mk">
+
+  <div>
+    <div class="cap">1 · Settings → Agents: the built-in host, Claude connected, Codex not yet</div>
+    <div class="win"><div class="settings">
+      <div class="nav"><div>User settings</div><div>Profile</div><div>Account</div><div>Appearance</div><div>Security</div><div>Applications</div><div class="on">Agents</div><div>SSH / GPG keys</div></div>
+      <div>
+        <div class="head">Agents</div>
+        <div class="seg">
+          <p style="margin:0 0 8px">Sign in to Claude and Codex on the agent hosts that run your agents. A sign-in is yours on that host: nobody else on it uses it.</p>
+          <div class="host">⛁ built-in <span class="label">Built-in</span></div>
+          <div class="eng">
+            <span class="ico claude">C</span>
+            <div class="t"><b>Claude</b> <span class="faint">2.1.323</span><small>Subscription · Max · checked 2 minutes ago</small></div>
+            <span class="ok">● Connected</span><span class="btn">Reconnect</span><span class="btn danger">Disconnect</span>
+          </div>
+          <div class="eng">
+            <span class="ico codex">X</span>
+            <div class="t"><b>Codex</b> <span class="faint">0.167.2</span></div>
+            <span class="off">● Not connected</span><span class="btn primary">Connect</span>
+          </div>
+          <p class="privacy">Signing in runs the engine's own program in a private terminal on the host. Anorak keeps only whether you're connected, never your credentials.</p>
+        </div>
+      </div>
+    </div></div>
+    <p class="note">Engine rows match the Plan with Anorak dropdown: the engine's tile, its name, the account and the connected state. Disconnect asks first, then runs the engine's sign-out the same way.</p>
+  </div>
+
+  <div>
+    <div class="cap">2 · Connecting Codex: the code shows only in your private terminal</div>
+    <div class="win"><div class="settings">
+      <div class="nav"><div>User settings</div><div>Profile</div><div class="on">Agents</div></div>
+      <div>
+        <div class="head">Agents</div>
+        <div class="seg">
+          <div class="host">⛁ built-in <span class="label">Built-in</span></div>
+          <div class="eng">
+            <span class="ico codex">X</span>
+            <div class="t"><b>Codex</b> <span class="faint">0.167.2</span></div>
+            <span class="off">● Not connected</span><span class="btn primary">Connect</span>
+          </div>
+          <div class="panel">
+            <div class="ph"><span class="sp">Signing in to Codex on built-in</span><span class="btn">✕ Close</span></div>
+            <div class="bar"><span class="dot g"></span><span>Connected</span><span class="sp"></span><span class="faint">Shift+Esc leaves the terminal</span><span class="btn">⟳ Start again</span></div>
+            <div class="screen">Follow these steps to sign in with ChatGPT using device code authorization:
+
+1. Open this link in your browser and sign in to your account
+   <span class="link">https://auth.openai.com/codex/device</span>
+
+2. Enter this one-time code <span class="faint">(expires in 15 minutes)</span>
+   WXYZ-1234
+<span class="cur"> </span></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <p class="note">The host runs the engine's own sign-in (<span class="mono">codex login --device-auth</span>, <span class="mono">claude auth login</span>) from a table of its own. Links open in a new tab; Claude's paste-back prompt takes the code right here. Closing the panel ends the program.</p>
+  </div>
+
+  <div>
+    <div class="cap">3 · The sign-in ended: the row updates by itself</div>
+    <div class="win"><div class="settings">
+      <div class="nav"><div>User settings</div><div class="on">Agents</div></div>
+      <div>
+        <div class="head">Agents</div>
+        <div class="seg">
+          <div class="host">⛁ built-in <span class="label">Built-in</span></div>
+          <div class="eng">
+            <span class="ico codex">X</span>
+            <div class="t"><b>Codex</b> <span class="faint">0.167.2</span><small>Subscription · checked just now</small></div>
+            <span class="ok">● Connected</span><span class="btn">Reconnect</span><span class="btn danger">Disconnect</span>
+          </div>
+          <div class="panel">
+            <div class="ph"><span class="sp">Signing in to Codex on built-in</span><span class="btn">✕ Close</span></div>
+            <div class="bar"><span class="dot i"></span><span>The sign-in program ended. This page updates once the host checks your sign-in.</span><span class="sp"></span><span class="btn">⟳ Start again</span></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <p class="note">The host checks that sign-in again as soon as the program ends and reports it at once; the page hears of the change live, and asks again a few seconds later in case it missed it.</p>
+  </div>
+
+  <div>
+    <div class="cap">4 · Hosts that can't sign you in, and none at all</div>
+    <div class="win"><div class="settings">
+      <div class="nav"><div>User settings</div><div class="on">Agents</div></div>
+      <div>
+        <div class="head">Agents</div>
+        <div class="seg">
+          <div class="host">⛁ build-box <span class="label">Offline</span></div>
+          <div class="eng">
+            <span class="ico claude">C</span>
+            <div class="t"><b>Claude</b> <span class="faint">2.1.300</span><small>Subscription · Pro · checked 3 hours ago</small></div>
+            <span class="ok">● Connected</span><span class="btn disabled">Reconnect</span><span class="btn danger disabled">Disconnect</span>
+          </div>
+          <div class="host" style="margin-top:10px">⛁ old-laptop</div>
+          <div class="faint" style="padding:4px 0">This host can't open sign-in terminals. Update it to sign in from here.</div>
+          <div class="eng">
+            <span class="ico claude">C</span>
+            <div class="t"><b>Claude</b> <span class="faint">2.1.200</span></div>
+            <span class="off">● Not connected</span><span class="btn primary disabled">Connect</span>
+          </div>
+        </div>
+        <div class="seg" style="margin-top:10px;border-radius:8px">
+          <span class="faint">No agent host runs agents for you yet. The built-in host runs the owner's agents; on a shared host, its admin adds you.</span>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+</div>
+</body></html>

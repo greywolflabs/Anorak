@@ -1,0 +1,77 @@
+{{template "repo/docs/frame_head" .}}
+	{{$f := .DocsFile}}
+	{{$latest := eq .DocsRevision.ID $f.LatestRevisionID}}
+	<div class="{{if not .DrivePersonal}}ui container{{end}}" id="repo-docs" data-global-init="initRepoDocs">
+		{{if not .DrivePersonal}}{{template "base/alert" .}}{{end}}{{/* the settings frame shows it */}}
+		<div class="docs-bar">
+			{{template "repo/docs/crumbs" .}}
+			<div class="docs-actions">
+				<a class="ui button docs-wide" href="{{$f.Link}}?history">{{svg "octicon-history"}} {{ctx.Locale.Tr "repo.docs.history"}}</a>
+				<a class="ui button" href="{{.DocsRawLink}}raw">{{svg "octicon-download"}} {{ctx.Locale.Tr "repo.docs.download"}}</a>
+				{{if and .CanWriteDocs .DocsIsText $latest}}
+				<a class="ui button docs-edit-button" href="{{$f.Link}}?edit">{{svg "octicon-pencil"}} {{ctx.Locale.Tr "repo.docs.edit"}}</a>
+				{{end}}
+				<details class="docs-kebab">
+					<summary class="ui button docs-kebab-button" aria-label="{{ctx.Locale.Tr "repo.docs.more"}}">{{svg "octicon-kebab-horizontal"}}</summary>
+					<div class="docs-menu" role="menu">
+						<div class="docs-sheet-title">{{$f.Name}} · {{FormatByteSize $f.Size}}</div>
+						<a role="menuitem" class="item docs-narrow" href="{{$f.Link}}?history">{{svg "octicon-history"}} {{ctx.Locale.Tr "repo.docs.history"}}</a>
+						{{if .CanWriteDocs}}
+						<button type="button" role="menuitem" class="item show-modal" data-modal="#docs-move-modal" data-modal-id="{{$f.ID}}" data-modal-path="{{$f.Path}}">{{svg "octicon-arrow-right"}} {{ctx.Locale.Tr "repo.docs.rename_move"}}</button>
+						<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-delete-modal" data-modal-id="{{$f.ID}}" data-modal-docs-delete-name="{{$f.Name}}" data-modal-docs-delete-path="{{$f.Path}}">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete"}}</button>
+						{{end}}
+					</div>
+				</details>
+			</div>
+		</div>
+		{{if not $latest}}
+		<div class="docs-revision-banner">
+			{{svg "octicon-history"}}
+			<span class="tw-flex-1">{{ctx.Locale.Tr "repo.docs.old_revision" .DocsRevision.Number $f.Revisions (DateUtils.TimeSince .DocsRevision.CreatedUnix) .DocsRevisionBy.GetDisplayName}}</span>
+			{{if and .CanWriteDocs (not .DocsArchived)}}
+			<form class="form-fetch-action" method="post" action="{{.DocsLink}}/-/restore">
+				<input type="hidden" name="id" value="{{$f.ID}}">
+				<input type="hidden" name="revision" value="{{.DocsRevision.ID}}">
+				<input type="hidden" name="base" value="{{$f.LatestRevisionID}}">
+				<button class="ui small button" type="submit" data-modal-confirm="{{ctx.Locale.Tr "repo.docs.restore_confirm" .DocsRevision.Number}}">{{ctx.Locale.Tr "repo.docs.restore"}}</button>
+			</form>
+			{{end}}
+			<a class="ui small button" href="{{$f.Link}}">{{ctx.Locale.Tr "repo.docs.back_to_latest"}}</a>
+		</div>
+		{{end}}
+		{{$t := .DocsTextState}}
+		{{if $t}}
+			{{if eq $t.State "none"}}
+			<div class="docs-textnote">{{svg "octicon-info"}}<span>{{if .DocsPDF}}{{ctx.Locale.Tr "repo.docs.text_none_pdf"}}{{else}}{{ctx.Locale.Tr "repo.docs.text_none_file"}}{{end}}</span></div>
+			{{else if eq $t.State "failed"}}
+			<div class="docs-textnote docs-fail">{{svg "octicon-alert"}}<span>{{ctx.Locale.Tr "repo.docs.text_failed" (ctx.Locale.Tr (print "repo.docs.text_reason_" $t.Error))}}{{if eq $t.Error "password"}} {{ctx.Locale.Tr "repo.docs.text_password_fix"}}{{end}}</span></div>
+			{{else if $t.Cut}}
+			<div class="docs-textnote">{{svg "octicon-info"}}<span>{{ctx.Locale.Tr "repo.docs.text_cut" (FormatByteSize .DocsMaxTextSize)}}</span></div>
+			{{end}}
+		{{else if .DocsTextReading}}
+		<div class="docs-textnote"><span class="docs-spin"></span><span>{{ctx.Locale.Tr "repo.docs.text_reading"}}</span></div>
+		{{end}}
+		<div class="docs-view-head">
+			{{if $latest}}{{ctx.AvatarUtils.Avatar $f.By 18}}<span class="docs-view-meta"><b>{{$f.By.GetDisplayName}}</b> <span class="docs-wide">{{ctx.Locale.Tr "repo.docs.edited" (DateUtils.TimeSince $f.UpdatedUnix) $f.Revisions .DocsTypeName (FormatByteSize $f.Size)}}</span><span class="docs-narrow-inline">{{ctx.Locale.Tr "repo.docs.edited_short" (DateUtils.TimeSince $f.UpdatedUnix) $f.Revisions}}</span></span>
+			{{else}}{{ctx.AvatarUtils.Avatar .DocsRevisionBy 18}}<span class="docs-view-meta"><b>{{.DocsRevisionBy.GetDisplayName}}</b> <span class="docs-wide">{{ctx.Locale.Tr "repo.docs.edited" (DateUtils.TimeSince .DocsRevision.CreatedUnix) .DocsRevision.Number .DocsTypeName (FormatByteSize .DocsRevision.Size)}}</span><span class="docs-narrow-inline">{{ctx.Locale.Tr "repo.docs.edited_short" (DateUtils.TimeSince .DocsRevision.CreatedUnix) .DocsRevision.Number}}</span></span>{{end}}
+		</div>
+		<div class="docs-view-body{{if .DocsMarkdown}} markup markdown{{end}}{{if or .DocsPDF .DocsImage .DocsAudio .DocsVideo}} docs-view-media{{end}}">
+			{{if .DocsTooLarge}}
+			<p class="docs-too-large">{{ctx.Locale.Tr "repo.docs.too_large"}}</p>
+			{{else if .DocsMarkdown}}
+			{{.DocsMarkdown}}
+			{{else if .DocsImage}}
+			<img src="{{.DocsRawLink}}inline" alt="{{$f.Name}}">
+			{{else if .DocsPDF}}
+			<div class="docs-pdf" data-pdf-url="{{.DocsRawLink}}inline"></div>
+			{{else if or .DocsAudio .DocsVideo}}
+			{{template "repo/docs/player" dict "Audio" .DocsAudio "Src" (print .DocsRawLink "inline")}}
+			{{else if .DocsDownloadOnly}}
+			<p class="docs-too-large">{{ctx.Locale.Tr "repo.docs.download_only"}}</p>
+			{{else}}
+			<pre class="docs-text">{{.DocsText}}</pre>
+			{{end}}
+		</div>
+	</div>
+	{{template "repo/docs/modals" .}}
+{{template "repo/docs/frame_foot" .}}

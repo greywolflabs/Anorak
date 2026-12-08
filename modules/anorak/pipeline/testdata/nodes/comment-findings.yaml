@@ -1,0 +1,17 @@
+name: Comment findings
+description: Puts a review's findings on the pull request as a comment
+inputs:
+  number:
+    description: The pull request
+    type: number
+    default: ${{ github.event.pull_request.number }}
+  findings:
+    description: The findings, in Markdown
+    type: text
+    required: true
+runs:
+  using: anorak/tool@v1
+  with:
+    tool: comment_on_pull_request
+    number: ${{ inputs.number }}
+    body: ${{ inputs.findings }}

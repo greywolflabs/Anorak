@@ -1,0 +1,1 @@
+{{range .Files}}<option value="{{.Path}}"{{if eq .Path $.Picked}} selected{{end}}>{{if .Broken}}{{ctx.Locale.Tr "repo.settings.pipelines_file_broken" .Path}}{{else}}{{.Path}}{{end}}</option>{{end}}

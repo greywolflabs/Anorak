@@ -1,0 +1,169 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package integration
+
+import (
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"testing"
+
+	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/optional"
+	"gitea.dev/modules/test"
+	anorak_service "gitea.dev/services/anorak"
+	"gitea.dev/tests"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestAnorakAgentHostPages registers hosts from the admin, org and repo settings pages, and picks the repo's host.
+func TestAnorakAgentHostPages(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	require.NoError(t, db.TruncateBeans(t.Context(), new(anorak_model.AgentRunner), new(anorak_model.AgentRunnerToken), new(anorak_model.AgentHostUser), new(anorak_model.AgentRepoSetting)))
+	admin, owner, outsider := loginUser(t, "user1"), loginUser(t, "user2"), loginUser(t, "user4")
+	const instancePage, orgPage, repoPage = "/-/admin/agents", "/org/org3/settings/agents", "/user2/repo1/settings/agents"
+
+	t.Run("Off", func(t *testing.T) { // the hosts stay in view, as retiring ones still finish; nothing registers
+		assert.Contains(t, admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String(), "Agents are switched off")
+		page := owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String()
+		assert.NotContains(t, page, "workspace-worktree", "no work controls")
+		assert.NotContains(t, page, "Create registration token")
+		owner.MakeRequest(t, NewRequest(t, "POST", repoPage+"/tokens"), http.StatusNotFound)
+	})
+	enableAnorakAgents(t, 1)
+
+	tokenRe := regexp.MustCompile(`--token (anorak-reg-[0-9A-Za-z_-]+)`)
+	register := func(session *TestSession, page string) int64 {
+		body := session.MakeRequest(t, NewRequest(t, "POST", page+"/tokens"), http.StatusOK).Body.String()
+		m := tokenRe.FindStringSubmatch(body)
+		require.Len(t, m, 2, "the page shows the registration command")
+		assert.NotContains(t, session.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String(), m[1], "the token is shown once")
+		resp, err := anorak_service.RegisterRunner(t.Context(), &agent.RegisterRequest{Token: m[1], Name: "host-" + page, Capabilities: agent.Capabilities{
+			Protocol: agent.ProtocolRange{Min: agent.ProtocolMin, Max: agent.ProtocolMax}, Sandbox: agent.SandboxUnixUser, MaxParallel: 1,
+		}})
+		require.NoError(t, err)
+		return resp.ID
+	}
+	instance, org, own := register(admin, instancePage), register(owner, orgPage), register(owner, repoPage)
+
+	outsider.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusForbidden)
+	outsider.MakeRequest(t, NewRequest(t, "GET", orgPage), http.StatusNotFound)
+	outsider.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusNotFound)
+	assert.Contains(t, admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String(), "host-"+instancePage)
+
+	// the picker offers the instance's host and the repo's own, not org3's, and refuses org3's
+	page := owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String()
+	assert.Contains(t, page, "Agents aren't set up")
+	for id, offered := range map[int64]bool{instance: true, own: true, org: false} {
+		assert.Equal(t, offered, regexp.MustCompile(fmt.Sprintf(`data-value="%d"`, id)).MatchString(page), "host %d", id)
+	}
+	owner.MakeRequest(t, NewRequestWithValues(t, "POST", repoPage+"/host", map[string]string{"host_id": strconv.FormatInt(org, 10)}), http.StatusOK)
+	setting, err := anorak_model.GetAgentRepoSetting(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Zero(t, setting.HostID)
+	owner.MakeRequest(t, NewRequestWithValues(t, "POST", repoPage+"/host", map[string]string{"host_id": strconv.FormatInt(instance, 10)}), http.StatusOK)
+	page = owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String()
+	assert.Regexp(t, fmt.Sprintf(`name="host_id" value="%d"`, instance), page)
+	assert.NotContains(t, page, "is offline", "registration was its first report")
+	_, err = db.GetEngine(t.Context()).ID(instance).Cols("users_unix").Update(&anorak_model.AgentRunner{})
+	require.NoError(t, err)
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), "is offline", "a host that stopped reporting")
+	_, err = db.GetEngine(t.Context()).ID(own).Cols("blocked_workspaces").Update(&anorak_model.AgentRunner{BlockedWorkspaces: 2})
+	require.NoError(t, err)
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), "2 workspaces need its admin")
+
+	// where agents work: a worktree per task until the owner picks the project folder, and nothing else
+	assert.Contains(t, page, `value="worktree" id="workspace-worktree" checked`)
+	owner.MakeRequest(t, NewRequestWithValues(t, "POST", repoPage+"/workspace", map[string]string{"workspace_mode": "project"}), http.StatusOK)
+	owner.MakeRequest(t, NewRequestWithValues(t, "POST", repoPage+"/workspace", map[string]string{"workspace_mode": "shared"}), http.StatusOK)
+	setting, err = anorak_model.GetAgentRepoSetting(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, agent.WorkspaceProject, setting.WorkspaceMode)
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), `value="project" id="workspace-project" checked`)
+	outsider.MakeRequest(t, NewRequestWithValues(t, "POST", repoPage+"/workspace", map[string]string{"workspace_mode": "worktree"}), http.StatusNotFound)
+
+	// a level's admin removes only its own hosts, which retires them
+	owner.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("%s/hosts/%d/delete", orgPage, instance)), http.StatusOK)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: instance}).Active())
+	admin.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("%s/hosts/%d/delete", instancePage, instance)), http.StatusOK)
+	assert.Equal(t, anorak_model.HostRetiring, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: instance}).State)
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), "is retiring and runs nothing more")
+}
+
+// TestAnorakRetiringHostPages shows a retiring host on its level's pages, also while agents are off: where its
+// retirement stands, what is left and why, the repo that still names it, and the site admin's list of those whose repo
+// is gone; and forgets it there only under the retirement the page showed.
+func TestAnorakRetiringHostPages(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	ctx := t.Context()
+	require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.AgentRunner), new(anorak_model.AgentRunnerToken), new(anorak_model.AgentHostUser), new(anorak_model.AgentRepoSetting)))
+	enableAnorakAgents(t, 1)
+	admin, owner, outsider := loginUser(t, "user1"), loginUser(t, "user2"), loginUser(t, "user4")
+	const repoPage, instancePage = "/user2/repo1/settings/agents", "/-/admin/agents"
+	_, token, err := anorak_service.CreateRunnerRegistrationToken(ctx, anorak_model.HostScope{Level: anorak_model.HostLevelRepo, RepoID: 1})
+	require.NoError(t, err)
+	reg, err := anorak_service.RegisterRunner(ctx, &agent.RegisterRequest{Token: token, Name: "old-laptop", Capabilities: agent.Capabilities{
+		Protocol: agent.ProtocolRange{Min: agent.ProtocolMin, Max: agent.ProtocolMax}, Sandbox: agent.SandboxUnixUser, MaxParallel: 1,
+		Extensions: []string{agent.ExtensionRetirementInventory},
+	}})
+	require.NoError(t, err)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, anorak_service.SetRepoAgentHost(ctx, repo, reg.ID))
+	host := unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: reg.ID})
+	hostPage := fmt.Sprintf("%s/hosts/%d", repoPage, reg.ID)
+	owner.MakeRequest(t, NewRequest(t, "POST", hostPage+"/forget?retirement_id=01a1eb52-d2a5-71c2-82d5-86848515dcf0"), http.StatusOK)
+	unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: reg.ID}) // an active host is never forgotten
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), "retiring: remove it first")
+	id, err := anorak_service.RetireAgentHost(ctx, host)
+	require.NoError(t, err)
+	entry := agent.InventoryEntry{
+		WorkspaceReport: agent.WorkspaceReport{Person: 2, OSUser: "anorak-user2", OSUID: 1002, Repo: 1, Kind: agent.WorkspaceBuild, Task: 3, Gen: 1},
+		State:           "ready", Blocker: &agent.Blocker{Code: agent.BlockerSpoolFull, Detail: "no <b>room</b> left"},
+	}
+	gone := agent.InventoryEntry{WorkspaceReport: agent.WorkspaceReport{Person: 999, OSUser: "anorak-gone", OSUID: 1999, Repo: 999, Kind: agent.WorkspaceProjectFolder, Gen: 2}, State: "ready"}
+	_, err = anorak_service.ReceiveRetirementPage(ctx, host, &agent.RetirementPage{Retirement: id, Records: []agent.InventoryEntry{entry, gone}})
+	require.NoError(t, err)
+
+	page := owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String()
+	assert.Contains(t, page, "is retiring and runs nothing more", "the repo still names it")
+	assert.NotContains(t, page, "Agents aren't set up", "which the retiring host's notice already says")
+	assert.Contains(t, page, "0 of 2 accounted for")
+	page = owner.MakeRequest(t, NewRequest(t, "GET", hostPage), http.StatusOK).Body.String()
+	for _, want := range []string{
+		"spool_full", "no &lt;b&gt;room&lt;/b&gt; left", "user2/repo1", "generation 1", "Deleted user 999", "Deleted repository 999",
+		"the host to register everything it holds", "Forget it now",
+	} {
+		assert.Contains(t, page, want)
+	}
+	assert.Equal(t, hostPage+"?page=1", owner.MakeRequest(t, NewRequest(t, "GET", hostPage+"?page=5"), http.StatusSeeOther).Header().Get("Location"), "a page past the end")
+	outsider.MakeRequest(t, NewRequest(t, "GET", hostPage), http.StatusNotFound)
+	outsider.MakeRequest(t, NewRequest(t, "POST", hostPage+"/forget?retirement_id="+id), http.StatusNotFound)
+	unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: reg.ID})
+
+	defer test.MockVariableValue(&anorak_model.AgentsINI, optional.Some(false))()
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", hostPage), http.StatusOK).Body.String(), "Forget it now", "also while agents are off")
+
+	// its repo gone, only site admins still see it, and forget it under the retirement the page showed
+	_, err = db.GetEngine(ctx).Table(new(anorak_model.AgentRunner)).ID(reg.ID).Update(map[string]any{"repo_id": 99999})
+	require.NoError(t, err)
+	page = admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String()
+	assert.Contains(t, page, "whose organization or repository is gone")
+	assert.Contains(t, page, "old-laptop")
+	adminHost := fmt.Sprintf("%s/hosts/%d", instancePage, reg.ID)
+	admin.MakeRequest(t, NewRequest(t, "GET", adminHost), http.StatusOK)
+	admin.MakeRequest(t, NewRequest(t, "POST", adminHost+"/forget?retirement_id=01a1eb52-d2a5-71c2-82d5-86848515dcf0"), http.StatusOK)
+	unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: reg.ID}) // a stale confirmation forgets nothing
+	admin.MakeRequest(t, NewRequest(t, "POST", adminHost+"/forget?retirement_id="+id), http.StatusOK)
+	unittest.AssertNotExistsBean(t, &anorak_model.AgentRunner{ID: reg.ID})
+	page = admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String()
+	assert.Contains(t, page, "Forgot agent host old-laptop.")
+	assert.NotContains(t, page, "whose organization or repository is gone")
+}

@@ -1,0 +1,11 @@
+{{template "admin/layout_head" (dict "pageClass" "admin actions")}}
+	<div class="admin-setting-content admin-fleet">
+		{{template "admin/fleet_header" .}}
+		{{if not .FleetRepo}}
+			{{template "admin/fleet_picker" .}}
+		{{end}}
+		{{template "admin/fleet_status" .}}
+		{{if .AddRunners}}<div class="admin-fleet" data-global-init="initAddRunners" data-add="{{.AddRunners}}"></div>{{end}}
+		{{if .FleetTry}}<div data-global-init="initAdminFleetTry" data-try="{{.FleetTry}}"></div>{{end}}
+	</div>
+{{template "admin/layout_footer" .}}

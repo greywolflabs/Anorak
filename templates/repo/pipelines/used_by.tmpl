@@ -1,0 +1,28 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipelines">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		{{if .PipelinesUsedBy}}
+			<div class="pipelines-list" data-used-by>
+				<div class="pipelines-list-desc">{{ctx.Locale.Tr "repo.pipelines_used_by_desc"}}</div>
+				{{range .PipelinesUsedBy}}
+					<div class="pipelines-trow">
+						<b>{{.Repo.FullName}}</b> › {{.Trigger.Name}}
+						{{range .Files}}<span class="pipelines-tag tw-font-mono">{{.}}</span>{{end}}
+						{{if .Trigger.Enabled}}<span class="pipelines-tag pipelines-tag-on">{{ctx.Locale.Tr "repo.settings.pipelines_enabled"}}</span>{{else}}<span class="pipelines-tag">{{ctx.Locale.Tr "repo.settings.pipelines_disabled"}}</span>{{end}}
+						<span class="tw-flex-1"></span>
+						<a class="pipelines-back" href="{{.Repo.Link}}/pipelines/shared/{{.Trigger.ID}}">{{ctx.Locale.Tr "repo.pipelines_used_by_open"}}</a>
+					</div>
+				{{end}}
+			</div>
+		{{else}}
+			<div class="pipelines-empty" data-used-by-empty>
+				<h3>{{ctx.Locale.Tr "repo.pipelines_used_by_none_title"}}</h3>
+				<div>{{ctx.Locale.Tr "repo.pipelines_used_by_none_desc" .Repository.FullName}}</div>
+			</div>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

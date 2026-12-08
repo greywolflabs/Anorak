@@ -1,0 +1,9 @@
+{{/* Restore for a file (.Group false) or a delete (.Group true): straight back, or when .Taken asking for .RestoreAs */}}
+{{- if .Taken -}}
+<button type="button" class="ui tiny button show-modal" data-modal="#docs-bin-restore-modal" data-modal-id="{{.ID}}" data-modal-group="{{.Group}}" data-modal-to="{{.RestoreAs}}" data-modal-docs-bin-restore-name="{{.Name}}">{{if .Group}}<span class="docs-wide">{{.Label}}</span><span class="docs-narrow-inline">{{ctx.Locale.Tr "repo.docs.restore"}}</span>{{else}}{{.Label}}{{end}}</button>
+{{- else -}}
+<form class="form-fetch-action tw-inline" method="post" action="{{.Link}}/-/bin/restore">
+	<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="back" value="bin">
+	<button type="submit" class="ui tiny button">{{if .Group}}<span class="docs-wide">{{.Label}}</span><span class="docs-narrow-inline">{{ctx.Locale.Tr "repo.docs.restore"}}</span>{{else}}{{.Label}}{{end}}</button>
+</form>
+{{- end -}}

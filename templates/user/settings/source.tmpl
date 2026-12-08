@@ -1,0 +1,99 @@
+{{template "user/settings/layout_head" (dict "ctxData" . "pageClass" "user settings sources")}}
+	{{$s := .DocSource}}
+	<div class="user-setting-content">
+		<h4 class="ui top attached header docs-source-head">
+			{{template "repo/docs/source_icon" $s.DocSource}}
+			<span class="tw-truncate">{{$s.Name}}</span>
+			<span class="docs-pill docs-pill-kind">{{$s.KindName}}</span>
+			<div class="ui right tw-flex tw-gap-2">
+				<button type="button" class="ui tiny button link-action" data-url="{{$s.Link}}/fetch">{{svg "octicon-sync" 14}} {{ctx.Locale.Tr "repo.docs.sources.fetch_now"}}</button>
+				<a class="ui tiny button" href="{{$s.Link}}/edit">{{svg "octicon-pencil" 14}} {{ctx.Locale.Tr "repo.docs.sources.edit"}}</a>
+				<button type="button" class="ui red tiny button link-action" data-url="{{$s.Link}}/delete" data-modal-confirm="{{ctx.Locale.Tr "repo.docs.sources.delete_confirm" $s.Name}}">{{svg "octicon-trash" 14}} {{ctx.Locale.Tr "repo.docs.sources.delete"}}</button>
+			</div>
+		</h4>
+		<div class="ui attached segment docs-source-facts">
+			<div>
+				<div class="help">{{ctx.Locale.Tr "repo.docs.sources.status"}}</div>
+				{{template "user/settings/source_state" $s}}
+			</div>
+			{{if $s.IsLive}}
+			<div>
+				<div class="help">{{ctx.Locale.Tr "repo.docs.sources.books"}}</div>
+				{{ctx.Locale.Tr "repo.docs.sources.books_of" $s.ChosenBooks $s.Pages}} · {{ctx.Locale.Tr "repo.docs.sources.searched_live"}}
+			</div>
+			{{else}}
+			{{if $s.IsGit}}
+			<div class="tw-min-w-0">
+				<div class="help">{{ctx.Locale.Tr "repo.docs.sources.branch_folder"}}</div>
+				<span class="tw-font-mono">{{or $s.Branch (ctx.Locale.Tr "repo.docs.sources.branch_default")}} · {{if $s.Folder}}{{$s.Folder}}/{{else}}{{ctx.Locale.Tr "repo.docs.sources.folder_all"}}{{end}}</span>
+			</div>
+			<div>
+				<div class="help">{{ctx.Locale.Tr "repo.docs.sources.commit"}}</div>
+				{{if $s.HeadCommit}}<span class="tw-font-mono">{{ShortSha $s.HeadCommit}}</span>{{else}}{{ctx.Locale.Tr "repo.docs.sources.commit_none"}}{{end}}
+			</div>
+			{{end}}
+			<div>
+				<div class="help">{{ctx.Locale.Tr "repo.docs.sources.pages"}}</div>
+				{{ctx.Locale.Tr "repo.docs.sources.pages_of_cap" (ctx.Locale.PrettyNumber $s.Pages) (ctx.Locale.PrettyNumber $s.PageCap)}}
+			</div>
+			{{end}}
+			<div>
+				<div class="help">{{if $s.IsLive}}{{ctx.Locale.Tr "repo.docs.sources.next_check"}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.next_fetch"}}{{end}}</div>
+				{{if eq $s.Refresh "manual"}}{{ctx.Locale.Tr "repo.docs.sources.next_manual"}}{{else if $s.NextSoon}}{{ctx.Locale.Tr "repo.docs.sources.next_soon"}}{{else if eq $s.Refresh "weekly"}}{{ctx.Locale.Tr "repo.docs.sources.next_weekly" (DateUtils.TimeSince $s.NextFetchUnix)}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.next_daily" (DateUtils.TimeSince $s.NextFetchUnix)}}{{end}}
+			</div>
+			<div class="tw-min-w-0">
+				<div class="help">{{ctx.Locale.Tr "repo.docs.sources.linked_to"}}</div>
+				{{range $i, $l := .DocSourceLinks}}{{if $i}} · {{end}}<a href="{{$l.Repo.Link}}">{{$l.Repo.FullName}}</a>{{if not $l.Live}} ({{ctx.Locale.Tr "repo.docs.sources.link_paused"}}){{end}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.linked_none"}}{{end}}
+			</div>
+		</div>
+		{{if $s.IsLive}}
+		<h4 class="ui top attached header docs-source-head">{{template "repo/docs/source_icon" $s.DocSource}} {{ctx.Locale.Tr "repo.docs.sources.books_title" $s.Name}}</h4>
+		<div class="ui attached segment">
+			{{if .DocSourceBooks}}
+			<form class="ui form form-fetch-action" method="post" action="{{$s.Link}}/books">
+				<p class="help">{{ctx.Locale.Tr "repo.docs.sources.books_help" .DocSourceBooksMax}}</p>
+				<div class="docs-source-books">
+					{{range .DocSourceBooks}}
+					<label><input type="checkbox" name="book" value="{{.Name}}"{{if .Chosen}} checked{{end}}> <span class="tw-truncate">{{.Title}}</span> <span class="help tw-m-0">({{ctx.Locale.PrettyNumber .Articles}})</span></label>
+					{{end}}
+				</div>
+				<div class="tw-flex tw-justify-end tw-mt-3"><button type="submit" class="ui primary button">{{ctx.Locale.Tr "save"}}</button></div>
+			</form>
+			{{else}}
+			<p>{{ctx.Locale.Tr "repo.docs.sources.books_none"}}</p>
+			{{end}}
+		</div>
+		{{else}}
+		<h4 class="ui top attached header">
+			{{ctx.Locale.Tr "repo.docs.sources.pages"}}
+			<div class="ui right">
+				<form class="ui form ignore-dirty" method="get" action="{{$s.Link}}" role="search">
+					<input class="docs-source-filter" type="search" name="q" value="{{.DocSourceFilter}}" placeholder="{{ctx.Locale.Tr "repo.docs.sources.filter"}}" aria-label="{{ctx.Locale.Tr "repo.docs.sources.filter"}}">
+				</form>
+			</div>
+		</h4>
+		<div class="ui attached segment">
+			<div class="flex-divided-list items-with-main docs-source-pages">
+				{{range .DocSourcePages}}
+				<div class="item">
+					<div class="item-main">
+						<div class="item-title">{{if $.DocSourcePersonalDrive}}<a href="{{$.DocSourcePageBase}}{{.ID}}">{{or .Title .Path}}</a>{{else}}{{or .Title .Path}}{{end}}</div>
+						<div class="item-body tw-font-mono tw-truncate">{{.Path}}</div>
+					</div>
+					<div class="item-trailing tw-flex-wrap">
+						{{if .FetchError}}<span class="docs-pill docs-pill-bad">{{ctx.Locale.Tr "repo.docs.sources.page_fetch_failed" .FetchError}}</span>{{end}}
+						{{if eq .State "text"}}<span class="docs-pill docs-pill-ok">{{ctx.Locale.Tr "repo.docs.sources.page_text"}}</span>
+						{{else if eq .State "failed"}}<span class="docs-pill">{{ctx.Locale.Tr "repo.docs.sources.page_failed" (ctx.Locale.Tr (print "repo.docs.text_reason_" .Error))}}</span>
+						{{else}}<span class="docs-pill">{{ctx.Locale.Tr "repo.docs.sources.page_none"}}</span>{{end}}
+						<span class="help tw-m-0">{{DateUtils.TimeSince .FetchedUnix}}</span>
+					</div>
+				</div>
+				{{else}}
+				<div class="item">{{if .DocSourceFilter}}{{ctx.Locale.Tr "repo.docs.sources.pages_none_filter"}}{{else}}{{ctx.Locale.Tr "repo.docs.sources.pages_none"}}{{end}}</div>
+				{{end}}
+			</div>
+			{{template "base/paginate" .}}
+		</div>
+		{{end}}
+	</div>
+{{template "user/settings/layout_footer" .}}

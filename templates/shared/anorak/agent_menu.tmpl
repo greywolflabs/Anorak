@@ -1,0 +1,6 @@
+{{/* the agent chip's menu: agent-chip.ts lists the agents before the divider and keeps the Default for tick to the chip's repo */}}
+<div class="menu agent-menu">
+	<div class="divider agent-menu-end"></div>
+	<div class="item agent-menu-default tw-hidden" data-value="default"><span class="agent-menu-cb" aria-hidden="true"></span><span class="agent-menu-default-text"></span></div>
+	<a class="item agent-menu-foot" data-value="manage" href="{{AppSubUrl}}/user/settings/agents">{{ctx.Locale.Tr "agents.new.manage_agents"}}</a>
+</div>

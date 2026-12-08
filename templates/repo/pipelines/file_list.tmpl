@@ -1,0 +1,95 @@
+{{/* the Files list, beside Files and the node, node file and MCP server pages: ListSite is the pipeline repo it shows, none
+   for a code repo with no readable one; ListFile, ListWorkflow, ListNodeFile and ListMCP the row that's open */}}
+{{$site := .ListSite}}
+{{$query := .ListQuery}}
+{{$newFile := and $site .FilesEditor (not .PipelineCIEmpty)}}
+<aside class="pb-files" id="pb-list" aria-label="{{ctx.Locale.Tr "repo.pipelines_list_label"}}">
+	{{template "repo/pipelines/list_top" $newFile}}
+	{{if not $site}}
+	<div class="pb-sh"><span>{{ctx.Locale.Tr "repo.pipelines_list_pipelines"}}</span></div>
+	<div class="pb-f pb-none"><small>{{ctx.Locale.Tr "repo.pipelines_none_yet"}}</small></div>
+	{{if and .PipelinesWelcome .PipelinesWelcome.CanNew}}<button class="pb-addl" type="button" data-pb-new-file disabled>{{ctx.Locale.Tr "repo.pipelines_new_pipeline"}}</button>{{end}}
+	{{template "repo/pipelines/shared_group" .}}
+	{{template "repo/pipelines/workflows_group" .}}
+	{{if .CIUnreadable}}<div class="pb-stored" data-pipelines-link>{{ctx.Locale.Tr "repo.pipelines_site_unreadable" .CIUnreadable}}</div>{{end}}
+	{{else}}
+	{{$refPicker := ""}}
+	{{if not .PipelineCIEmpty}}{{$refPicker = dict
+		"ContainerClasses" "pb-refpick"
+		"Repository" $site.Repo
+		"ShowTabBranches" true
+		"ShowTabTags" true
+		"CurrentRefType" .ListRef.Type
+		"CurrentRefShortName" .ListRef.Name
+		"RefLinkTemplate" (print $site.Link "/ref/{RefType}/{RefShortName}" (Iif $site.CI (print "?ci=" (QueryEscape $site.CI) (Iif .ListWorkflowQuery (print "&" .ListWorkflowQuery) "")) ""))
+	}}{{end}}
+	{{if $site.Code}}
+		<div class="pb-sh">
+			<span>{{ctx.Locale.Tr "repo.pipelines_list_pipelines"}}</span>
+			{{if not .PipelineCIEmpty}}{{template "repo/branch_dropdown" $refPicker}}{{end}}
+		</div>
+	{{end}}
+	{{if not .PipelineCIEmpty}}
+	{{if not $site.Code}}
+	<div class="pb-sh">
+		<span>{{ctx.Locale.Tr "repo.pipelines_builder_files"}}</span>
+		{{template "repo/branch_dropdown" $refPicker}}
+	</div>
+	{{end}}
+	<div class="pb-file-list">
+		{{range .PipelineFolders}}
+			{{if .Folder}}<div class="pb-folder" data-folder="{{.Folder}}">{{.Folder}}/</div>{{end}}
+			{{range .Files}}
+			<a class="pb-f{{if and $.ListFile (eq .Path $.ListFile)}} on{{end}}" href="{{$site.Link}}?{{$query}}&file={{QueryEscape .Path}}" data-filter="{{.Path}} {{.Name}}" data-folder="{{.Folder}}" data-path="{{.Path}}"{{with .Description}} title="{{.}}"{{end}}>
+				{{$dot := ""}}{{with index $.FileRuns .Path}}{{$dot = .Dot}}{{end}}
+				<span class="pb-n"><span class="pb-dot{{if $dot}} d-{{$dot}}{{end}}"></span><span class="tw-font-mono">{{.Base}}</span>{{with and $.DraftTags (index $.DraftTags .Path)}}<span class="pb-ftag pb-ftag-{{.}}" data-pb-draft-tag>{{ctx.Locale.Tr (printf "repo.pipelines_draft_tag_%s" .)}}</span>{{end}}</span>
+				{{if .Broken}}<small class="pb-broken">{{ctx.Locale.Tr "repo.pipelines_builder_broken"}}</small>{{else}}<small>{{index $.FileSubtitles .Path}}</small>{{end}}
+			</a>
+			{{end}}
+		{{end}}
+		{{range .DraftExtraRows}}
+			<a class="pb-f{{if $.DraftExtraRemoved}} pb-f-gone{{end}}" href="{{.Link}}" data-filter="{{.Path}}" data-draft-row>
+				<span class="pb-n"><span class="pb-dot"></span><span class="tw-font-mono" title="{{.Path}}">{{.Base}}</span><span class="pb-ftag pb-ftag-{{if $.DraftExtraRemoved}}removed{{else}}newdraft{{end}}" data-pb-draft-tag>{{ctx.Locale.Tr (Iif $.DraftExtraRemoved "repo.pipelines_draft_tag_removed" "repo.pipelines_draft_tag_newdraft")}}</span></span>
+			</a>
+		{{end}}
+	</div>
+	{{if .PipelineFiles.More}}<div class="pb-more">{{ctx.Locale.Tr "repo.pipelines_builder_more" .PipelineFiles.More}}</div>{{end}}
+	{{if and $site.Code $newFile}}<button class="pb-addl" type="button" data-pb-new-file disabled>{{ctx.Locale.Tr "repo.pipelines_new_pipeline"}}</button>{{end}}
+	{{if $site.Code}}
+		{{template "repo/pipelines/shared_group" .}}
+		{{template "repo/pipelines/workflows_group" .}}
+	{{end}}
+	{{if or .PipelineFiles.NodeFiles .FilesEditor}}
+		<div class="pb-sh pb-sh-nodes"><span>{{ctx.Locale.Tr "repo.pipelines_builder_nodes"}}</span></div>
+		<div class="pb-node-list">
+			{{range .NodeFileRows}}
+			<a class="pb-f{{if and $.ListNodeFile (eq .Path $.ListNodeFile)}} on{{end}}" href="{{.Link}}" data-filter="{{.Path}} {{.Title}}" data-node-path="{{.Path}}" title="{{.Path}}{{if .Description}}: {{.Description}}{{end}}">
+				<span class="pb-n"><span class="pb-dot pb-dot-{{if .Broken}}broken{{else}}{{.Kind}}{{end}}"></span><span class="tw-font-mono">{{.Name}}</span></span>
+				<small{{if .Broken}} class="pb-broken"{{end}}>{{.Text}}</small>
+			</a>
+			{{end}}
+		</div>
+		<div class="pb-nsum{{if not .NodeFilesSummary}} tw-hidden{{end}}">{{.NodeFilesSummary}}</div>
+	{{end}}
+	{{if or .MCPServerRows .FilesEditor}}
+		<div class="pb-sh pb-sh-nodes"><span>{{ctx.Locale.Tr "repo.pipelines_builder_mcp"}}</span></div>
+		<div class="pb-mcp-list">
+			{{range .MCPServerRows}}
+			<a class="pb-f{{if and $.ListMCP (eq .Path $.ListMCP)}} on{{end}}" href="{{.Link}}" data-filter="{{.Path}} {{.Description}}" data-mcp-path="{{.Path}}" title="{{.Path}}{{with .Problem}}: {{.}}{{end}}">
+				<span class="pb-n"><span class="pb-dot pb-dot-{{if .Problem}}broken{{else}}mcp{{end}}"></span><span class="tw-font-mono">{{.Name}}</span></span>
+				<small{{if .Problem}} class="pb-broken"{{end}}>{{.Text}}</small>
+			</a>
+			{{end}}
+		</div>
+		{{if .FilesEditor}}<div id="pb-mcp-add"></div>{{end}}
+	{{end}}
+	{{end}}
+	{{if not $site.Code}}{{template "repo/pipelines/workflows_group" .}}{{else if .PipelineCIEmpty}}{{template "repo/pipelines/shared_group" .}}{{template "repo/pipelines/workflows_group" .}}{{end}}
+	{{if .StoreFoot}}
+		<div class="pb-stored" data-store-foot>
+			{{ctx.Locale.Tr "repo.pipelines_store_foot"}} · <button type="button" class="pb-stored-link" data-store-clone aria-expanded="false" aria-controls="pb-store-clone">{{ctx.Locale.Tr "repo.pipelines_store_clone"}}</button> · <a class="pb-stored-link" href="{{.StoreFoot.Export}}" download>{{ctx.Locale.Tr "repo.pipelines_store_export"}}</a>
+			{{template "repo/pipelines/store_clone" .StoreFoot}}
+		</div>
+	{{else if $site.Code}}<div class="pb-stored">{{ctx.Locale.Tr "repo.pipelines_site_stored_in" $site.Repo.Link $site.Repo.FullName}}</div>{{end}}
+	{{end}}
+</aside>

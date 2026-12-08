@@ -1,0 +1,39 @@
+<div id="pipeline-graph" class="pb-canvas" data-pb-pane="graph" role="tabpanel" aria-labelledby="pb-tab-graph"
+	data-graph="{{.GraphFile.GraphJSON}}"
+	{{if .CanvasEditable}}data-editor="{{.CanvasEditor}}"{{end}}
+	data-node-link="{{.GraphNodeLink}}"
+	{{if .TraceGraphJSON}}data-trace-graph="{{.TraceGraphJSON}}" data-trace-statuses="{{.TraceStatuses}}" data-trace-node-link="{{.TraceNodeLink}}"{{end}}
+	data-texts="{{JsonUtils.EncodeToString (dict
+		"job" "Job" "workflow" "Workflow" "agent" "Agent" "prompt" "Prompt" "approval" "Approval" "tool" "Tool"
+		"calledBy" (ctx.Locale.Tr "repo.pipelines_builder_called_by")
+		"calledByOne" (ctx.Locale.Tr "repo.pipelines_builder_called_by_one")
+		"calledByMany" (ctx.Locale.Tr "repo.pipelines_builder_called_by_many")
+		"startsOn" (ctx.Locale.Tr "repo.pipelines_starts_on")
+		"startedBy" (ctx.Locale.Tr "repo.pipelines_builder_started_by")
+		"startedByOne" (ctx.Locale.Tr "repo.pipelines_builder_started_by_one")
+		"startedByMany" (ctx.Locale.Tr "repo.pipelines_builder_started_by_many")
+		"findings" (ctx.Locale.Tr "repo.pipelines_builder_findings")
+		"findingsOne" (ctx.Locale.Tr "repo.pipelines_builder_findings_one")
+		"coming" "coming"
+		"wire" (ctx.Locale.Tr "repo.pipelines_canvas_wire")
+		"remove_wire" (ctx.Locale.Tr "repo.pipelines_canvas_remove_wire")
+		"port" (ctx.Locale.Tr "repo.pipelines_canvas_port")
+		"first" (ctx.Locale.Tr "repo.pipelines_canvas_first")
+		"first_title" (ctx.Locale.Tr "repo.pipelines_canvas_first_title")
+		"moved" (ctx.Locale.Tr "repo.pipelines_canvas_moved")
+		"traceRunning" (ctx.Locale.Tr "repo.pipelines_builder_trace_running")
+		"traceWaiting" (ctx.Locale.Tr "repo.pipelines_builder_trace_waiting")
+		"traceNotStarted" (ctx.Locale.Tr "repo.pipelines_builder_trace_not_started")
+		"traceSkipped" (ctx.Locale.Tr "repo.pipelines_builder_trace_skipped")
+		"fleet_template" (ctx.Locale.Tr "repo.pipelines_fleet_template")
+		"fleet_restricted" (ctx.Locale.Tr "repo.pipelines_fleet_restricted")
+		"fleet_create" (ctx.Locale.Tr "repo.pipelines_fleet_create")
+		"fleet_pending" (ctx.Locale.Tr "repo.pipelines_fleet_pending")
+		"fleet_ask_admin" (ctx.Locale.Tr "repo.pipelines_fleet_ask_admin")
+		"fleet_idle" (ctx.Locale.Tr "repo.pipelines_fleet_idle")
+		"mark_changed" (ctx.Locale.Tr "repo.pipelines_draft_mark_changed")
+		"mark_new" (ctx.Locale.Tr "repo.pipelines_draft_mark_new")
+		"removed_one" (ctx.Locale.Tr "repo.pipelines_draft_removed_one")
+		"removed_many" (ctx.Locale.Tr "repo.pipelines_draft_removed_many")
+	)}}"></div>
+<pre id="pb-pane-yaml" class="pb-yaml chroma tw-hidden" data-pb-pane="yaml" role="tabpanel" aria-labelledby="pb-tab-yaml" tabindex="0">{{range .GraphFile.YAMLLines}}{{.}}{{end}}</pre>

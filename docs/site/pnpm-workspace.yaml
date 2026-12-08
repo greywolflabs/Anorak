@@ -1,0 +1,9 @@
+# Its own workspace, so the root's never takes the site in
+savePrefix: ''
+updateNotifier: false
+ignoreScripts: true
+minimumReleaseAge: 0
+verifyDepsBeforeRun: false
+overrides:
+  '@astrojs/compiler-rs': 0.5.2 # 0.5.3's compiler binding needs AVX, which the runners lack (exit 132)
+  pagefind: 1.5.2 # 1.6.0's binary needs AVX too

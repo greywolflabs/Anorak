@@ -1,0 +1,304 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak one workspace mockup</title>
+<style>
+  /* the tokens of the agents mockup on the design/agents branch */
+  .mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--text:#e6e6ef;--dim:#9a9bb0;--faint:#6d6e84;--purple:#925beb;--lilac:#b392f0;--green:#3fb950;--red:#f85149;--blue:#4e96cc;--amber:#d29922;
+    font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;gap:26px}
+  body{margin:0}
+  .mk *{box-sizing:border-box}
+  .cap{font:600 11px/1.3 system-ui;color:var(--muted-foreground,#6d6e84);letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px 2px}
+  .note{color:var(--muted-foreground,#6d6e84);margin:8px 2px 0;max-width:760px}
+  .note b{color:var(--foreground,inherit);font-weight:600}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .sp{flex:1}
+  svg.i{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+
+  /* a whole screen, drawn at 1320px and shrunk to the room it gets */
+  .fit{width:100%;overflow:hidden;border-radius:10px;border:1px solid var(--line)}
+  .screen{width:1320px;background:var(--bg);color:var(--text)}
+  .nav{height:44px;display:flex;align-items:center;gap:22px;padding:0 16px;border-bottom:1px solid var(--line);font-weight:500}
+  .nav .logo{font:800 18px/1 system-ui;color:var(--purple);transform:skewX(-8deg)}
+  .nav .ok{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--dim);font-weight:400}
+  .nav .av{width:22px;height:22px;border-radius:5px;background:linear-gradient(135deg,#555a7a,#2b2d40)}
+  .ws{display:grid;grid-template-columns:264px minmax(0,1fr) 330px;gap:16px;padding:14px 16px 16px;align-items:start}
+
+  /* the one sidebar */
+  .sb{width:264px;display:flex;flex-direction:column;gap:2px;background:var(--bg);color:var(--text)}
+  .sb.solo{width:286px;border:1px solid var(--line);border-radius:10px;padding:10px;flex:none}
+  .sb .top{display:flex;gap:4px}
+  .sb .new{flex:1;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;background:var(--panel2);font-weight:600}
+  .sb kbd{font:11px system-ui;color:var(--faint);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  .sb .col{width:34px;display:grid;place-items:center;color:var(--dim);border-radius:6px}
+  .sb .find{display:flex;align-items:center;gap:8px;padding:7px 10px;color:var(--faint)}
+  .sb .grp{display:flex;align-items:center;gap:6px;font:600 11px/1 system-ui;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:12px 10px 5px}
+  .sb .grp .n{letter-spacing:0;background:rgba(210,153,34,.16);color:var(--amber);border-radius:99px;padding:2px 6px;font-size:10px}
+  .it{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;white-space:nowrap}
+  .it.on{background:var(--panel2)}
+  .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .it .tag{font-size:12px;color:var(--faint);flex:none}
+  .it.two{align-items:flex-start} .it.two .dot{margin-top:6px} .it.two svg{margin-top:3px;color:var(--dim)}
+  .it.two .t span{display:block;overflow:hidden;text-overflow:ellipsis} .it.two .t span + span{font-size:12px;color:var(--faint)}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .dot.a{background:var(--amber)} .dot.g{background:var(--green)} .dot.b{background:var(--blue)} .dot.x{background:var(--faint)}
+  .repo{display:flex;align-items:center;gap:7px;padding:7px 10px 7px 6px;border-radius:6px;white-space:nowrap;color:var(--text)}
+  .repo .chev{width:12px;text-align:center;font-size:9px;color:var(--faint);flex:none}
+  .repo .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+  .repo .own{color:var(--faint);font-weight:400}
+  .repo .cnt{color:var(--amber);font-size:12px;font-weight:600}
+  .repo.hov{background:var(--panel)}
+  .links{display:flex;flex-wrap:wrap;gap:4px;padding:2px 8px 6px 25px}
+  .links a{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:2px 6px;text-decoration:none}
+  .links a svg{width:12px;height:12px}
+  .sub{padding-left:19px}
+  .sub .it{padding:6px 10px}
+  .more{padding:5px 10px 6px 29px;color:var(--lilac);font-size:12px}
+  .chip{display:flex;align-items:center;gap:6px;margin:6px 0 0;padding:6px 10px;border:1px solid var(--purple);background:rgba(146,91,235,.12);border-radius:6px;font-size:12px}
+  .chip .x{color:var(--dim)}
+  .chip a{color:var(--lilac);text-decoration:none}
+
+  /* the task in the middle */
+  .head{display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .head h1{font:600 20px/1.2 system-ui;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .head .btn{padding:5px 9px}
+  .ws > main{min-width:0}
+  .pill{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:2px 7px;color:var(--text);white-space:nowrap}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 12px;color:var(--text);white-space:nowrap}
+  .btn.pri{background:#3a7fc4;border-color:#3a7fc4;font-weight:600}
+  .btn.go{background:var(--purple);border-color:var(--purple);font-weight:600}
+  .crumb{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 14px;color:var(--dim);font-size:12px}
+  .crumb .where{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--purple);background:rgba(146,91,235,.10);border-radius:6px;padding:3px 8px;color:var(--text);font-weight:500}
+  .crumb a{color:var(--lilac);text-decoration:none}
+  .chat{display:flex;flex-direction:column;gap:12px}
+  .me{align-self:flex-end;max-width:80%;background:var(--panel2);border-radius:14px;padding:8px 14px}
+  .meta{align-self:flex-end;color:var(--dim);font-size:12px}
+  .work{color:var(--dim);padding-left:30px}
+  .rule{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:12px}
+  .rule::before,.rule::after{content:"";flex:1;border-top:1px solid var(--line)}
+  .rule a,.msg a{color:var(--blue);text-decoration:none}
+  .msg{display:grid;grid-template-columns:22px 1fr;gap:8px}
+  .msg .star{width:22px;height:22px;border-radius:50%;background:rgba(78,150,204,.18);color:var(--blue);display:grid;place-items:center;font-size:12px}
+  .msg p{margin:0 0 8px} .msg ul{margin:0 0 8px;padding-left:18px} .msg li{margin-bottom:4px}
+  code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--panel2);border-radius:4px;padding:1px 5px}
+  .ask{display:flex;align-items:center;gap:10px;border:1px solid #2f5f8f;background:rgba(78,150,204,.10);border-radius:8px;padding:12px 16px}
+  .sugg{display:flex;flex-wrap:wrap;gap:6px}
+  .sugg span{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 10px;color:var(--dim)}
+  .sugg b{font:11px system-ui;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-right:6px;color:var(--faint)}
+  .box{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:12px 14px}
+  .box .ph{color:var(--faint);min-height:44px}
+  .box .bar{display:flex;align-items:center;gap:8px;font-size:12px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .seg span{padding:3px 9px;color:var(--dim)} .seg .on{background:var(--panel2);color:var(--text)}
+  .send{width:28px;height:28px;border-radius:50%;background:#3a7fc4;display:grid;place-items:center}
+
+  /* the side column, as it is today */
+  .side{display:flex;flex-direction:column;gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px}
+  .card .h{display:flex;align-items:center;gap:6px;font:600 11px/1 system-ui;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+  .card p{margin:0 0 4px} .card .d{color:var(--dim)} .card a{color:var(--blue);text-decoration:none}
+  .card .f{display:flex;gap:6px;padding:1px 0} .card .f span:last-child{margin-left:auto;color:var(--green)}
+  .plain .h{padding:0 2px} .plain{background:none;border:0;padding:0 0 6px}
+  .plain .r{display:flex;gap:8px;align-items:center;padding:5px 2px;white-space:nowrap} .plain .r .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis} .plain .r .w{color:var(--faint)}
+
+  /* Home in the middle */
+  .home h1{font:600 21px/1.2 system-ui;margin:0 0 12px;display:flex;align-items:baseline;gap:10px}
+  .home h1 small{font:500 13px system-ui;color:var(--amber)} .home h1 small i{font-style:normal;color:var(--dim);font-weight:400}
+  .inbox h2{font:600 16px system-ui;margin:22px 0 8px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+  .inbox .g{font:600 11px/1 system-ui;letter-spacing:.08em;text-transform:uppercase;color:var(--amber);margin:14px 0 4px}
+  .inbox .g.q{color:var(--dim)}
+  .row{display:grid;grid-template-columns:8px 230px minmax(0,1fr) 110px 54px;gap:10px;align-items:center;padding:7px 8px;border-radius:6px;white-space:nowrap}
+  .row.on{background:var(--panel)}
+  .row b{overflow:hidden;text-overflow:ellipsis;font-weight:600} .row .s{overflow:hidden;text-overflow:ellipsis;color:var(--dim)} .row .w{color:var(--faint);font-size:12px} .row .w:last-child{text-align:right}
+
+  /* close-ups at real size */
+  .ups{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+  .ups > div{flex:none;width:300px}
+  .tabs{display:flex;gap:14px;align-items:center;background:var(--bg);color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px;white-space:nowrap;overflow:hidden}
+  .tabs .on{color:var(--text);font-weight:600;border-bottom:2px solid var(--purple);padding-bottom:2px}
+  .tabs .n{background:var(--panel2);border-radius:4px;padding:0 5px;margin-left:4px;font-weight:400}
+  .arrow{color:var(--muted-foreground,#6d6e84);font-size:12px;margin:0 0 6px 16px}
+  .moves{display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:8px 16px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:16px;max-width:760px}
+  .moves span:nth-child(odd){color:var(--dim)}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="w-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="w-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></symbol>
+  <symbol id="w-side" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6.5 2.5v11"/></symbol>
+  <symbol id="w-repo" viewBox="0 0 16 16"><rect x="3" y="2" width="10" height="12" rx="1.5"/><path d="M6 2v9M3 11h10"/></symbol>
+  <symbol id="w-code" viewBox="0 0 16 16"><path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/></symbol>
+  <symbol id="w-issue" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1" fill="currentColor"/></symbol>
+  <symbol id="w-pr" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V7a2 2 0 0 0-2-2H8m0 0 1.5-1.5M8 5l1.5 1.5"/></symbol>
+  <symbol id="w-pipe" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="5" height="4" rx="1"/><rect x="9.5" y="9.5" width="5" height="4" rx="1"/><path d="M4 6.5v3a2 2 0 0 0 2 2h3.5"/></symbol>
+  <symbol id="w-drive" viewBox="0 0 16 16"><path d="M2 5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/></symbol>
+  <symbol id="w-book" viewBox="0 0 16 16"><path d="M8 4c-1.5-1-3.5-1.2-5.5-1v9c2-.2 4 0 5.5 1 1.5-1 3.5-1.2 5.5-1V3c-2-.2-4 0-5.5 1zM8 4v9"/></symbol>
+  <symbol id="w-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m5 6.5 2 1.5-2 1.5M8.5 10H11"/></symbol>
+  <symbol id="w-pin" viewBox="0 0 16 16"><path d="m9.5 2 4.5 4.5-2 .5-2.5 2.5.3 3L8 10.7 4 14.5M8 10.7 5.3 8l3-.2L10.8 5.3z"/></symbol>
+  <symbol id="w-link" viewBox="0 0 16 16"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.7.7M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.7-.7"/></symbol>
+</svg>
+
+<div class="mk">
+
+  <div>
+    <div class="cap">One workspace · every task in every repository, in one place</div>
+    <p class="note" style="margin-top:0">The chat stops living inside each repository. One sidebar lists every task and every repository, the chat sits in the middle, the task's branch, changes and pull request stay on the right. A task still belongs to one repository, shown under its title.</p>
+  </div>
+
+  <div>
+    <div class="cap">1 · A task open (shrunk to fit; the sidebar is shown at real size further down)</div>
+    <div class="fit"><div class="screen">
+      <div class="nav"><span class="logo">A</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span><span class="sp"></span><span class="ok"><span class="dot g"></span>Agents ok</span><span class="av"></span></div>
+      <div class="ws">
+
+        <aside class="sb" id="sb-main">
+          <div class="top"><span class="new"><svg class="i"><use href="#w-plus"/></svg><span class="sp">New task</span><kbd>⌘K</kbd></span><span class="col"><svg class="i"><use href="#w-side"/></svg></span></div>
+          <div class="find"><svg class="i"><use href="#w-search"/></svg>Search tasks</div>
+
+          <div class="grp">Needs you <span class="n">3</span></div>
+          <div class="it two on"><span class="dot a"></span><span class="t"><span>Go build and deploy template</span><span>pipeline-repo · 7h</span></span></div>
+          <div class="it two"><span class="dot a"></span><span class="t"><span>Go app pipeline and trigger</span><span>example-go-app · 2d</span></span><svg class="i"><use href="#w-pin"/></svg></div>
+          <div class="it two"><span class="dot a"></span><span class="t"><span>Pipeline triggers for example builds</span><span>deploy-sentinel · last wk.</span></span></div>
+
+          <div class="grp">Ready to review</div>
+          <div class="it two"><span class="dot x"></span><span class="t"><span>Move workflows to pipelines</span><span>deploy-sentinel · PR #8 · 3h</span></span></div>
+
+          <div class="grp">Repositories</div>
+          <div class="repo"><span class="chev">▼</span><svg class="i" style="color:var(--dim)"><use href="#w-repo"/></svg><span class="t"><span class="own">admin1/</span>pipeline-repo</span><span class="cnt">1</span></div>
+          <div class="links">
+            <a><svg class="i"><use href="#w-code"/></svg>Code</a><a><svg class="i"><use href="#w-issue"/></svg>Issues</a><a><svg class="i"><use href="#w-pr"/></svg>Pulls</a><a><svg class="i"><use href="#w-pipe"/></svg>Pipelines</a><a><svg class="i"><use href="#w-drive"/></svg>Drive</a><a><svg class="i"><use href="#w-book"/></svg>Memory</a><a><svg class="i"><use href="#w-term"/></svg>Terminal</a>
+          </div>
+          <div class="sub">
+            <div class="it on"><span class="dot a"></span><span class="t">Go build and deploy template</span><span class="tag">7h</span></div>
+            <div class="it"><span class="dot g"></span><span class="t">Example pipeline names</span><span class="tag">7d</span></div>
+            <div class="it"><span class="dot g"></span><span class="t">Hello world file script</span><span class="tag">9d</span></div>
+          </div>
+          <div class="more">All tasks in pipeline-repo →</div>
+          <div class="repo"><span class="chev">▶</span><svg class="i" style="color:var(--dim)"><use href="#w-repo"/></svg><span class="t"><span class="own">admin1/</span>deploy-sentinel</span><span class="cnt">1</span></div>
+          <div class="repo"><span class="chev">▶</span><svg class="i" style="color:var(--dim)"><use href="#w-repo"/></svg><span class="t"><span class="own">admin1/</span>example-go-app</span><span class="cnt">1</span></div>
+          <div class="repo"><span class="chev">▶</span><svg class="i" style="color:var(--dim)"><use href="#w-repo"/></svg><span class="t"><span class="own">admin1/</span>regular-repo</span></div>
+          <div class="repo"><span class="chev">▶</span><svg class="i" style="color:var(--dim)"><use href="#w-repo"/></svg><span class="t"><span class="own">admin1/</span>regular-repo-ci</span></div>
+          <div class="more" style="padding-left:10px;display:flex;flex-wrap:wrap;gap:4px 12px;white-space:nowrap"><span>+ New repository</span><span>Import</span><span>Git dashboard</span></div>
+        </aside>
+
+        <main>
+          <div class="head"><h1>Go build and deploy template</h1><span class="pill">Your turn</span><span class="sp"></span><span class="btn">Archive</span><span class="btn">✓ Complete</span><span class="btn">Delete</span></div>
+          <div class="crumb"><span class="where"><svg class="i"><use href="#w-repo"/></svg>admin1/pipeline-repo</span><span class="mono">task/5-can-you-create-me-a-sample-runner-templa ← main</span><span>·</span><span>admin1 driving</span><span class="pill">Claude · claude-opus-5-5 · medium effort · subscription</span></div>
+          <div class="chat">
+            <span class="meta"><b style="color:var(--text)">admin1</b> <span class="pill">Work</span> 7 hours ago</span>
+            <div class="me">can you create me a sample runner template? 1 go container and 1 deploy container.</div>
+            <div class="work">▸ Worked for 35s · 1 edit · 2 commands · 1 other tool</div>
+            <div class="rule">Pull request opened <a>#17</a></div>
+            <div class="work">▸ Worked for 3s · 2 other tools · 1 checkpoint</div>
+            <div class="msg"><span class="star">✦</span><div>
+              <p><b>Anorak</b> <span class="pill">Claude · medium</span></p>
+              <p>I added the runner template as <code>examples/runner-template.yml</code> and opened PR <a>#17</a> to merge it into <code>main</code>. It hasn't run anywhere yet.</p>
+              <p>It has two jobs, each in its own container:</p>
+              <ul>
+                <li><b>Go container (<code>build</code>)</b>: runs in <code>golang:1.23</code>. It checks out the code, runs <code>go vet</code>, <code>go test</code> and <code>go build</code>, then saves the binary so the next job can pick it up.</li>
+                <li><b>Deploy container (<code>deploy</code>)</b>: runs in <code>alpine:3.20</code> after the build job finishes. It downloads the binary and copies it to the deploy host.</li>
+              </ul>
+              <p>The deploy job only runs on <code>main</code>, so a pull request builds and tests without deploying.</p>
+            </div></div>
+            <div class="ask"><span class="sp">Pull request #17 is merged. Complete this task?</span><span class="btn pri">Complete</span><span class="btn">Not now</span></div>
+            <div class="sugg"><span><b>1</b>Merged, close the task</span><span><b>2</b>Add a sample pipeline that uses them</span><span><b>3</b>Limit deploy to one repo with a secret</span></div>
+            <div class="box"><div class="ph">Reply to Anorak</div><div class="bar"><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="pill">Claude · medium ▾</span><span class="pill">Reviewers: 1</span><span class="sp"></span><span class="send">↑</span></div></div>
+          </div>
+        </main>
+
+        <aside class="side">
+          <div class="card"><div class="h"><svg class="i"><use href="#w-issue"/></svg>Linked issues</div><p class="d">No linked issues</p><span class="btn" style="padding:3px 9px;margin-top:4px"><svg class="i"><use href="#w-link"/></svg>Link issue</span></div>
+          <div class="card"><div class="h"><svg class="i"><use href="#w-pr"/></svg>Branch</div><p class="mono"><a>task/5-can-you-create-me-a-sample… ← main</a></p><p class="d">Merged through its pull request.</p></div>
+          <div class="card"><div class="h">Commits</div><p>ci(runners): move the template to runner templates under runners/</p><p class="d"><a class="mono">bb701555a2</a> · 7 hours ago · Work turn 3</p><p style="margin-top:8px">ci(examples): add a Go build + deploy container runner template</p><p class="d"><a class="mono">5536f8df64</a> · 7 hours ago · Work turn 1</p></div>
+          <div class="card"><div class="h">Changes <span style="font-weight:400;text-transform:none;letter-spacing:0">vs main</span></div><div class="f mono"><span>runners/fleet.yaml</span><span>+3</span></div><div class="f mono"><span>runners/templates/deploy.yaml</span><span>+13</span></div><div class="f mono"><span>runners/templates/go.yaml</span><span>+11</span></div></div>
+          <div class="card"><div class="h"><svg class="i"><use href="#w-pr"/></svg>Pull request</div><p><a>#17 ci(runners): add go and deploy runner templates</a></p><p class="d">Merged</p></div>
+        </aside>
+      </div>
+    </div></div>
+    <p class="note">No repository header, tab row or notice above the chat any more, so the answer gets the height of the screen. <b>The purple box under the title says which repository the task is in</b>; clicking it opens that repository. Chat, replies, composer and the right-hand cards are the ones you have today, untouched.</p>
+  </div>
+
+  <div>
+    <div class="cap">2 · The sidebar at real size</div>
+    <div class="ups">
+      <div>
+        <div class="sb solo" data-from="sb-main"></div>
+        <p class="note"><b>Everywhere you go, this is the same list.</b> On top: what needs you, across every repository, each row saying where it lives. Below: your repositories. Open one to get its tasks and one-click links to its Code, Issues, Pulls, Pipelines, Drive, Memory and Terminal. <b>A task that needs you shows in both places on purpose</b> (TJ, 2026-12-06): your next job is always on top, and a repository's own list stays complete. Pinned and Running keep their sections on top, as today, now across every repository.</p>
+      </div>
+      <div>
+        <div class="tabs"><span class="on">✦ AI<span class="n">1</span></span><span>Code</span><span>Drive</span><span>Issues</span><span>Pull Requests</span></div>
+        <div class="arrow">↓ clicking the AI tab in pipeline-repo opens this</div>
+        <div class="sb solo">
+          <div class="top"><span class="new"><svg class="i"><use href="#w-plus"/></svg><span class="sp">New task</span><kbd>⌘K</kbd></span><span class="col"><svg class="i"><use href="#w-side"/></svg></span></div>
+          <div class="find"><svg class="i"><use href="#w-search"/></svg>Search tasks</div>
+          <div class="chip"><svg class="i"><use href="#w-repo"/></svg><span class="sp">Only pipeline-repo</span><a>Show all ✕</a></div>
+          <div class="grp">Needs you <span class="n">1</span></div>
+          <div class="it"><span class="dot a"></span><span class="t">Go build and deploy template</span><span class="tag">7h</span></div>
+          <div class="grp">Recent</div>
+          <div class="it"><span class="dot g"></span><span class="t">Example pipeline names</span><span class="tag">7d</span></div>
+          <div class="it"><span class="dot g"></span><span class="t">Hello world file script</span><span class="tag">9d</span></div>
+          <div class="more" style="padding-left:10px">All tasks in pipeline-repo →</div>
+          <div class="grp">Repository</div>
+          <div class="repo"><span class="chev">▼</span><svg class="i" style="color:var(--dim)"><use href="#w-repo"/></svg><span class="t"><span class="own">admin1/</span>pipeline-repo</span></div>
+          <div class="links" style="padding-bottom:2px">
+            <a><svg class="i"><use href="#w-code"/></svg>Code</a><a><svg class="i"><use href="#w-issue"/></svg>Issues</a><a><svg class="i"><use href="#w-pr"/></svg>Pulls</a><a><svg class="i"><use href="#w-pipe"/></svg>Pipelines</a><a><svg class="i"><use href="#w-drive"/></svg>Drive</a><a><svg class="i"><use href="#w-book"/></svg>Memory</a><a><svg class="i"><use href="#w-term"/></svg>Terminal</a>
+          </div>
+        </div>
+        <p class="note"><b>The AI tab stays on every repository</b>, with its count. It opens the same workspace with the list narrowed to that repository, and New task already set to it. "Show all" brings every repository back. It is a door into the one workspace, not a second copy of it.</p>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">3 · Home is the same workspace with no task open</div>
+    <div class="fit"><div class="screen">
+      <div class="nav"><span class="logo">A</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span><span class="sp"></span><span class="ok"><span class="dot g"></span>Agents ok</span><span class="av"></span></div>
+      <div class="ws">
+        <aside class="sb" data-from="sb-main" data-idle></aside>
+        <main class="home">
+          <h1>Home <small>3 need you <i>· 1 to review</i></small></h1>
+          <div class="box"><div class="ph">Ask an agent to do something… (/ to focus)</div><div class="bar"><span class="pill">admin1/pipeline-repo ▾</span><span class="pill">Claude · medium ▾</span><span class="pill">Work ▾</span><span class="sp"></span><span class="btn go">Start task ⏎</span></div></div>
+          <div class="inbox">
+            <h2>Agent inbox</h2>
+            <div class="g">Needs you · 3</div>
+            <div class="row on"><span class="dot a"></span><b>Go build and deploy template</b><span class="s">PR #17 ready for you to merge; then close the task?</span><span class="w">pipeline-repo</span><span class="w">7h ago</span></div>
+            <div class="row"><span class="dot a"></span><b>Go app pipeline and trigger</b><span class="s">Asks: runner can't reach the proxy host; fix its network?</span><span class="w">example-go-app</span><span class="w">2d ago</span></div>
+            <div class="row"><span class="dot a"></span><b>Pipeline triggers for example builds</b><span class="s">I see docker-build now (pipeline #2). You created it…</span><span class="w">deploy-sentinel</span><span class="w">last wk.</span></div>
+            <div class="g q">Ready to review · 1</div>
+            <div class="row"><span class="dot x"></span><b>Move workflows to pipelines</b><span class="s"><span style="color:var(--lilac)">PR #8</span> · +0 <span style="color:var(--red)">−154</span></span><span class="w">deploy-sentinel</span><span class="w">3h ago</span></div>
+            <div class="g q">Quiet · 5</div>
+          </div>
+        </main>
+        <aside class="side">
+          <div class="card plain"><div class="h">Agent pull requests</div><div class="r"><svg class="i" style="color:var(--green)"><use href="#w-pr"/></svg><span class="t">Move workflows to pipelines</span><span class="w">#8</span></div></div>
+          <div class="card plain"><div class="h">Failing pipelines</div><div class="r"><span style="color:var(--red)">✕</span><span class="t">example-go-app · build-test on push</span><span class="w">yesterday</span></div><div class="r"><span style="color:var(--red)">✕</span><span class="t">example-go-app · example-go-app…</span><span class="w">2d ago</span></div></div>
+          <div class="card plain"><div class="h">Agent hosts</div><div class="r"><span class="dot g"></span><span class="t">Built-in host · Claude, Codex</span><span class="w" style="color:var(--lilac)">Sign-ins</span></div></div>
+        </aside>
+      </div>
+    </div></div>
+    <p class="note">Same sidebar, same three columns. The middle keeps the prompt box and the inbox with its one-line summaries, since the summary is what tells you what a task wants from you. <b>The Repositories list leaves the right column</b>: it is in the sidebar now, with New repository, Import and Git dashboard under it. Clicking a row opens the task in the middle; the sidebar stays where it is.</p>
+  </div>
+
+  <div>
+    <div class="cap">What moves where</div>
+    <div class="moves">
+      <span>Chat inside each repository</span><span>One workspace. The task's own page opens there; old task links keep working and land on it.</span>
+      <span>Each repository's task list</span><span>The one sidebar: Needs you on top for all repositories, each repository's tasks under its name.</span>
+      <span>Home</span><span>The workspace with no task open: prompt box and inbox in the middle.</span>
+      <span>Repositories list on Home</span><span>The sidebar, with New repository, Import and Git dashboard.</span>
+      <span>The pipeline repository notice</span><span>Off the chat. It shows on the pipeline repository's own pages.</span>
+      <span>The AI tab on a repository</span><span>Stays. Opens the workspace narrowed to that repository.</span>
+      <span>Memory, Terminal</span><span>Links under each repository in the sidebar (they belong to one repository).</span>
+      <span>A task belongs to one repository</span><span>Unchanged. Branch, changes and pull request work as today.</span>
+    </div>
+  </div>
+
+</div>
+<script>
+  for (const slot of document.querySelectorAll('[data-from]')) {
+    slot.innerHTML = document.getElementById(slot.dataset.from).innerHTML;
+    if ('idle' in slot.dataset) for (const el of slot.querySelectorAll('.it.on')) el.classList.remove('on');
+  }
+  const fit = () => { for (const f of document.querySelectorAll('.fit')) f.firstElementChild.style.zoom = f.clientWidth / 1320; };
+  fit();
+  new ResizeObserver(fit).observe(document.body);
+</script>
+</body></html>

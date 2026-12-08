@@ -1,0 +1,42 @@
+# pipelines/comments.yaml: comments and blank lines everywhere
+name: comments
+
+on:
+  workflow_call:
+
+jobs:
+  # builds the code
+  build:
+    runs-on: pmox-runner   # the big runner
+    steps:
+      # check out first
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          make build
+          make dist
+        # dist is optional
+
+  review:
+    needs: [build]   # only after build
+    runs-on: anorak
+    steps:
+      - uses: anorak/agent@v1
+        with:
+          engine: claude
+          prompt: >
+            Review ${{ needs.build.result }} and the diff.
+          outputs: |
+            verdict: pass | fail
+          fail-if: ${{ outputs.verdict == 'fail' }}
+
+  # ships it
+  ship:
+    needs:
+      - build
+      - review
+    if: needs.review.outputs.verdict == 'pass'
+    runs-on: pmox-runner
+    steps:
+      - run: ./ship.sh

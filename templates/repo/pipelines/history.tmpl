@@ -1,0 +1,47 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipelines">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/pipelines/subnav" .}}
+		<h4 class="ui top attached header">
+			{{ctx.Locale.Tr "repo.pipelines_history_title" .Trigger.Name}}
+			<div class="ui right">
+				<a class="ui tiny button" href="{{.UsePageLink}}">{{ctx.Locale.Tr "repo.pipelines_history_back"}}</a>
+			</div>
+		</h4>
+		<div class="ui attached segment">
+			<div class="flex-divided-list items-with-main pipeline-history">
+				{{range .Entries}}
+					<div class="item">
+						<div class="item-main">
+							<div class="item-title flex-text-inline">
+								{{ctx.AvatarUtils.Avatar .Doer 16}}{{.Doer.GetDisplayName}}
+								<span>{{ctx.Locale.Tr (printf "repo.pipelines_history_action_%s" .Entry.Action)}}</span>
+								{{if .Entry.RunID}}<a href="{{index $.RunLinks .Entry.RunID}}">#{{.Entry.RunID}}</a>{{end}}
+								{{if .Entry.AgentTask}}
+									{{if $.CanReadAgents}}<a href="{{$.RepoLink}}/agents/{{.Entry.AgentTask}}">{{ctx.Locale.Tr "repo.pipelines_history_via_task" .Entry.AgentTask}}</a>{{else}}<span class="text grey">{{ctx.Locale.Tr "repo.pipelines_history_via_task" .Entry.AgentTask}}</span>{{end}}
+								{{end}}
+							</div>
+							{{range .Changes}}
+								<div class="item-body flex-text-inline tw-flex-wrap">
+									<code>{{.Field}}</code>
+									{{if .Hidden}}<span class="text grey">{{ctx.Locale.Tr "repo.pipelines_history_value_hidden"}}</span>
+									{{else if .Before}}<span class="gt-ellipsis">{{.Before}}</span> → <span class="gt-ellipsis">{{.After}}</span>
+									{{else}}<span class="gt-ellipsis">{{.After}}</span>{{end}}
+								</div>
+							{{end}}
+						</div>
+						<div class="item-trailing text grey">{{DateUtils.TimeSince .Entry.CreatedUnix}}</div>
+					</div>
+				{{else}}
+					<div class="empty-placeholder">
+						{{svg "octicon-history" 48}}
+						<h2>{{ctx.Locale.Tr "repo.pipelines_history_none"}}</h2>
+					</div>
+				{{end}}
+			</div>
+			{{template "base/paginate" dict "Page" .Page}}
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

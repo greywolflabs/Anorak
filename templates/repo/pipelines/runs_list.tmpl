@@ -1,0 +1,38 @@
+<div class="pipelines-run-list" data-global-init="initActionRunsList" data-action-runs-refresh-link="{{.RefreshLink}}" data-action-runs-refresh-interval="{{.RefreshIntervalMs}}">
+	{{range .Runs}}
+		<div class="pipelines-rr" id="run-{{.Key}}" data-status="{{.Status}}" data-morph-whole>
+			<span class="pb-dot{{if eq .Status "success"}} d-ok{{else if eq .Status "running"}} d-run{{else if or (eq .Status "failure") (eq .Status "cancelled")}} d-fail{{else if eq .Status "waiting"}} d-wait{{end}}" data-tooltip-content="{{ctx.Locale.Tr (printf "actions.status.%s" .Status)}}"></span>
+			<div class="pipelines-rr-main">
+				<div class="pipelines-rr-line">
+				<a class="pipelines-rr-title gt-ellipsis" href="{{.Link}}">{{if .Why}}{{ctx.Locale.Tr "repo.pipelines_runs_didnt_start"}}{{else if .Title}}{{.Title}}{{else if .Workflow}}{{ctx.Locale.Tr "actions.runs.empty_commit_message"}}{{else}}{{.File}}{{end}}</a>
+				{{if .Draft}}<span class="pipelines-tag pipelines-tag-draft">{{ctx.Locale.Tr "repo.pipelines_draft_run_tag"}}</span>{{else if .Debug}}<span class="pipelines-tag">{{ctx.Locale.Tr "repo.pipelines_debug_run"}}</span>{{end}}
+				{{with .WaitReason}}<span data-tooltip-content="{{.}}">{{svg "octicon-alert" 12 "tw-text-red"}}</span>{{end}}
+				</div>
+				<small class="gt-ellipsis">#{{.Number}}{{if and .Event .RefLabel}} · {{ctx.Locale.Tr "repo.pipelines_runs_event_to" .Event .RefLabel}}{{else if or .Event .RefLabel}} · {{or .Event .RefLabel}}{{end}}{{with .StartedBy}} · {{.GetDisplayName}}{{end}}</small>
+			</div>
+			<div class="pipelines-rr-kind">
+				{{if .Workflow}}<span class="pipelines-kt pipelines-kt-wf">{{ctx.Locale.Tr "repo.pipelines_runs_kind_workflow"}}</span>{{else}}<span class="pipelines-kt pipelines-kt-tr">{{or .Tag (ctx.Locale.Tr "repo.pipelines_runs_kind_trigger")}}</span>{{end}}
+				<span class="tw-font-mono pipelines-rr-file gt-ellipsis"{{if .Why}} data-tooltip-content="{{.Why}}"{{end}}>{{if .Why}}{{.File}} · {{.Why}}{{else}}{{.File}}{{end}}</span>
+			</div>
+			<span class="pipelines-rr-dim">{{DateUtils.TimeSince .Created}}</span>
+			<span class="pipelines-rr-dim">{{if .Why}}—{{else if eq .Status "running" "waiting"}}{{ctx.Locale.Tr (printf "actions.status.%s" .Status)}}{{else}}{{.Duration}}{{end}}</span>
+			<div class="pipelines-rr-end">
+				{{with .GraphLink}}<a class="pb-btn" href="{{.}}">{{ctx.Locale.Tr "repo.pipelines_runs_show_on_graph"}}</a>{{end}}
+				{{if .ActionRun}}
+					<div class="ui dropdown jump pipelines-rr-more" aria-label="{{ctx.Locale.Tr "repo.pipelines_runs_more"}}">
+						{{svg "octicon-kebab-horizontal"}}
+						<div class="menu flex-items-menu">
+							<a class="item" href="{{.ActionRun.Link}}/workflow">{{svg "octicon-play"}}{{ctx.Locale.Tr "actions.runs.view_workflow_file"}}</a>
+							{{if .CanCancel}}<a class="item link-action" data-url="{{.ActionRun.Link}}/cancel">{{svg "octicon-x"}}{{ctx.Locale.Tr "actions.runs.cancel"}}</a>{{end}}
+							{{if .CanDelete}}<a class="item link-action negative" data-url="{{.ActionRun.Link}}/delete" data-modal-confirm="{{ctx.Locale.Tr "actions.runs.delete.description"}}">{{svg "octicon-trash"}}{{ctx.Locale.Tr "actions.runs.delete"}}</a>{{end}}
+						</div>
+					</div>
+				{{end}}
+			</div>
+		</div>
+	{{else}}
+		<div class="pipelines-runs-empty">
+			{{if .RunsTooDeep}}{{ctx.Locale.Tr "repo.pipelines_runs_too_deep"}}{{else if .IsFiltered}}{{ctx.Locale.Tr "repo.pipelines_runs_none_match"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_runs_none"}}{{end}}
+		</div>
+	{{end}}
+</div>

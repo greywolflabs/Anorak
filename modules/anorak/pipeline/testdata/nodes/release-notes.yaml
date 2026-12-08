@@ -1,0 +1,28 @@
+name: Release notes
+description: Writes release notes from a list of changes
+inputs:
+  changes:
+    description: The changes since the last release, one per line
+    type: text
+    required: true
+  version:
+    description: The version being released
+    default: ${{ github.ref_name }}
+  audience:
+    description: Who reads them
+    type: choice
+    options: [users, developers]
+    default: users
+runs:
+  using: anorak/prompt@v1
+  with:
+    engine: claude
+    model: claude-sonnet-5-5
+    effort: low
+    timeout: 5m
+    prompt: |
+      Write release notes for version ${{ inputs.version }} for ${{ inputs.audience }}, in Markdown,
+      grouped as Added, Changed and Fixed. The changes:
+      ${{ inputs.changes }}
+    outputs: |
+      notes: text

@@ -1,0 +1,33 @@
+{{$a := .View.Approval}}
+<div class="pb-card pb-approval pb-approval-{{$a.Status}}">
+	<div class="pb-card-h">
+		{{ctx.Locale.Tr "actions.runs.anorak_approval_title"}}
+		{{if eq $a.Status "waiting"}}<span class="pb-faint">{{ctx.Locale.Tr "actions.runs.anorak_approval_time_left"}} {{DateUtils.TimeSince $a.DeadlineUnix}}</span>
+		{{else if eq $a.Status "approved"}}<span>{{ctx.Locale.Tr "actions.runs.anorak_approval_approved" $a.DecidedByName}}</span>
+		{{else if eq $a.Status "rejected"}}<span>{{ctx.Locale.Tr "actions.runs.anorak_approval_rejected" $a.DecidedByName}}</span>
+		{{else if eq $a.Status "timed_out"}}<span>{{ctx.Locale.Tr "actions.runs.anorak_approval_timed_out"}}</span>
+		{{else if eq $a.Status "cancelled"}}<span>{{ctx.Locale.Tr "actions.runs.anorak_approval_cancelled"}}</span>
+		{{else}}<span>{{ctx.Locale.Tr "actions.runs.anorak_approval_unapprovable"}}</span>{{end}}
+	</div>
+	<div class="pb-card-b">
+		{{with .View.DraftOf}}<div class="pb-faint" data-testid="approval-draft-run">{{ctx.Locale.Tr "actions.runs.anorak_approval_draft_run" .}}</div>{{end}}
+		{{if $a.Message}}<div class="pb-approval-message">{{$a.Message}}</div>{{end}}
+		{{if eq $a.Status "unapprovable"}}<div class="pb-faint">{{$a.Reason}}</div>{{end}}
+		{{if $a.Comment}}<blockquote class="pb-approval-comment">{{$a.Comment}}</blockquote>{{end}}
+		{{if eq $a.Status "waiting"}}
+			<div class="pb-row">{{ctx.Locale.Tr "actions.runs.anorak_approval_who"}}: {{range .View.Approvers}}<span class="ui small basic label">{{.}}</span>{{end}}</div>
+			{{if .View.CanDecide}}
+				<form method="post" action="{{.Link}}" class="pb-approval-form">
+					<input type="hidden" name="redirect_to" value="{{.Back}}">
+					<textarea name="comment" rows="2" maxlength="1000" placeholder="{{ctx.Locale.Tr "actions.runs.anorak_approval_comment"}}" aria-label="{{ctx.Locale.Tr "actions.runs.anorak_approval_comment"}}"></textarea>
+					<div class="flex-text-block">
+						<button type="submit" name="decision" value="approve" class="ui small primary button">{{ctx.Locale.Tr "actions.runs.anorak_approval_approve"}}</button>
+						<button type="submit" name="decision" value="reject" class="ui small red basic button">{{ctx.Locale.Tr "actions.runs.anorak_approval_reject"}}</button>
+					</div>
+				</form>
+			{{else if .View.Why}}
+				<div class="pb-faint">{{.View.Why}}</div>
+			{{end}}
+		{{end}}
+	</div>
+</div>

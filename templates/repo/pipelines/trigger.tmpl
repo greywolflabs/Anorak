@@ -1,0 +1,302 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipelines">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/pipelines/subnav" .}}
+		{{template "base/alert" .}}
+		<h4 class="ui top attached header">{{.Title}}</h4>
+		<div class="ui attached segment">
+			<form class="ui form pipeline-trigger-form" action="{{.Link}}" method="post">
+				{{with index .FormErrors ""}}<div class="ui negative message">{{.}}</div>{{end}}
+
+				<input type="hidden" name="source_for" value="{{.SourceKey}}">
+				{{if .Trigger}}
+					<input type="hidden" name="version" value="{{.Opts.Version}}">
+				{{else}}
+					<input type="hidden" name="events_key" value="{{.EventsKey}}">
+					<input type="hidden" name="events_from" value="{{.EventsFrom}}">
+				{{end}}
+				<div class="required field{{if index .FormErrors "name"}} error{{end}}">
+					<label for="name">{{ctx.Locale.Tr "repo.settings.pipelines_name"}}</label>
+					<input id="name" name="name" value="{{.Opts.Name}}" maxlength="64" class="tw-max-w-96" required>
+					<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_name_helper"}}</div>
+					{{with index .FormErrors "name"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+				</div>
+
+				<div class="required field{{if index .FormErrors "ci_repo"}} error{{end}}">
+					<label for="ci_repo">{{ctx.Locale.Tr "repo.settings.pipelines_ci_repo"}}</label>
+					{{if .CIRepos}}
+						<select id="ci_repo" name="ci_repo" class="tw-max-w-96 pipeline-source-refresh">
+							<option value="">{{ctx.Locale.Tr "repo.settings.pipelines_select_ci_repo"}}</option>
+							{{if .CILinkedIDs}}
+								<optgroup label="{{ctx.Locale.Tr "repo.settings.pipelines_ci_repos_linked"}}">
+									{{range .CIRepos}}{{if SliceUtils.Contains $.CILinkedIDs .ID}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+								</optgroup>
+								<optgroup label="{{ctx.Locale.Tr "repo.settings.pipelines_ci_repos_other"}}">
+									{{range .CIRepos}}{{if not (SliceUtils.Contains $.CILinkedIDs .ID)}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+								</optgroup>
+							{{else}}
+								{{range .CIRepos}}<option value="{{.ID}}"{{if eq $.Opts.CIRepoID .ID}} selected{{end}}>{{.Name}}</option>{{end}}
+							{{end}}
+						</select>
+					{{else}}
+						<div class="ui message">{{ctx.Locale.Tr "repo.settings.pipelines_no_pipelines"}}</div>
+					{{end}}
+					{{with index .FormErrors "ci_repo"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+				</div>
+
+				<div class="required field">
+					<label for="ci_ref_type">{{ctx.Locale.Tr "repo.settings.pipelines_ref_type"}}</label>
+					<select id="ci_ref_type" name="ci_ref_type" class="tw-max-w-96 pipeline-source-refresh">
+						{{range .CIRefTypes}}<option value="{{.}}"{{if eq $.Opts.CIRefType .}} selected{{end}}>{{ctx.Locale.Tr (printf "repo.settings.pipelines_ref_type_%s" .)}}</option>{{end}}
+					</select>
+				</div>
+
+				<div class="required field{{if index .FormErrors "ci_ref"}} error{{end}}">
+					<label for="ci_ref">{{ctx.Locale.Tr "repo.settings.pipelines_ref"}}</label>
+					{{if .CIRefIsPattern}}
+						<datalist id="pipeline-ci-refs">{{range .CIRefs}}<option value="{{.}}"></option>{{end}}</datalist>
+						<input id="ci_ref" name="ci_ref" value="{{.Opts.CIRef}}" list="pipeline-ci-refs" class="tw-max-w-96" autocomplete="off" placeholder="v*">
+					{{else}}
+						<select id="ci_ref" name="ci_ref" class="tw-max-w-96 pipeline-source-refresh">
+							{{if and .CIRefIsBranch .CIRepoPicked}}
+								<option value=""{{if not .Opts.CIRef}} selected{{end}}>{{ctx.Locale.Tr "repo.settings.pipelines_ref_default_branch" .CIDefaultBranch}}</option>
+							{{else if not .Opts.CIRef}}
+								<option value="" selected>{{if .CIRefs}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_select"}}{{else if .CIRepoPicked}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_none"}}{{else}}{{ctx.Locale.Tr "repo.settings.pipelines_ref_pick_ci_repo"}}{{end}}</option>
+							{{end}}
+							{{range .CIRefs}}<option value="{{.}}"{{if eq . $.Opts.CIRef}} selected{{end}}>{{.}}</option>{{end}}
+						</select>
+					{{end}}
+					<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_ref_helper"}}</div>
+					{{with index .FormErrors "ci_ref"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+				</div>
+
+				<div class="field{{if index .FormErrors "pipelines"}} error{{end}}">
+					{{if .PipelineFilePicker}}
+						<label for="pipelines">{{ctx.Locale.Tr "repo.settings.pipelines_file"}}</label>
+						<select id="pipelines" name="pipelines" class="tw-max-w-96 pipeline-source-refresh">
+							{{if not .PipelineFilePicked}}<option value="{{.Opts.Pipelines}}" selected>{{ctx.Locale.Tr "repo.settings.pipelines_file_pick"}}</option>{{end}}
+							{{range .PipelineFolders}}
+								{{if .Folder}}
+									<optgroup label="{{.Folder}}/">{{template "repo/pipelines/trigger_file_options" dict "Files" .Files "Picked" $.Opts.Pipelines}}</optgroup>
+								{{else}}
+									{{template "repo/pipelines/trigger_file_options" dict "Files" .Files "Picked" $.Opts.Pipelines}}
+								{{end}}
+							{{end}}
+						</select>
+						<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_file_helper"}}</div>
+					{{else if .PipelineFileTyped}}
+						<label for="pipelines">{{ctx.Locale.Tr "repo.settings.pipelines_file"}}</label>
+						<input id="pipelines" name="pipelines" class="pipeline-source-refresh" value="{{.Opts.Pipelines}}" placeholder="team-a/build.yaml" autocomplete="off">
+						<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_file_typed_helper"}}</div>
+					{{else}}
+						<label for="pipelines">{{ctx.Locale.Tr "repo.settings.pipelines_file"}}</label>
+						<input id="pipelines" name="pipelines" value="{{.Opts.Pipelines}}" placeholder="main.yaml" autocomplete="off">
+						<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_file_path_helper"}}</div>
+					{{end}}
+					{{with index .FormErrors "pipelines"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+				</div>
+
+				<div class="ui segment pipeline-params">
+					<div class="tw-mb-2"><strong>{{ctx.Locale.Tr "repo.settings.pipelines_params"}}</strong></div>
+					{{with .ParamsNotice}}<div class="ui info message">{{.}}</div>{{end}}
+					{{with index .FormErrors "params"}}<div class="ui negative message">{{.}}</div>{{end}}
+					{{if not .SourceResolved}}
+						<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_params_select"}}</div>
+					{{else if not .ParamFields}}
+						<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_params_none"}}</div>
+					{{end}}
+					{{template "repo/pipelines/param_fields" .}}
+				</div>
+
+				<div class="field">
+					<div class="ui checkbox">
+						<input id="enabled" name="enabled" type="checkbox"{{if .Opts.Enabled}} checked{{end}}>
+						<label for="enabled">{{ctx.Locale.Tr "repo.settings.pipelines_enabled"}}</label>
+					</div>
+					<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_enabled_helper"}}</div>
+				</div>
+
+				<div class="field">
+					<div class="ui checkbox">
+						<input id="cancel_older" name="cancel_older" type="checkbox"{{if .Opts.CancelOlder}} checked{{end}}>
+						<label for="cancel_older">{{ctx.Locale.Tr "repo.settings.pipelines_cancel_older"}}</label>
+					</div>
+					<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_cancel_older_helper"}}</div>
+				</div>
+
+				<div class="required field{{if index .FormErrors "events"}} error{{end}}">
+					<label>{{ctx.Locale.Tr "repo.settings.pipelines_events"}}</label>
+					{{with .EventsNotice}}<div class="ui info message pipeline-events-notice">{{.}}</div>{{end}}
+					<div class="flex-text-block tw-flex-wrap">
+						{{range .EventCards}}
+							<button type="button" class="ui {{if .Selected}}primary{{else}}basic{{end}} button pipeline-event-toggle" data-event="{{.Type.Name}}" aria-pressed="{{.Selected}}">{{ctx.Locale.Tr .Type.DisplayName}}</button>
+						{{end}}
+					</div>
+					{{with index .FormErrors "events"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+				</div>
+
+				<datalist id="pipeline-branches">{{range .Branches}}<option value="{{.}}"></option>{{end}}</datalist>
+				<datalist id="pipeline-labels">{{range .Labels}}<option value="{{.}}"></option>{{end}}</datalist>
+				<datalist id="pipeline-package-types">{{range .PackageTypes}}<option value="{{.}}"></option>{{end}}</datalist>
+				<datalist id="pipeline-chain-triggers">{{range .ChainTriggers}}<option value="{{.}}"></option>{{end}}</datalist>
+				{{range $card := .EventCards}}
+					{{$name := $card.Type.Name}}
+					<div class="ui segment pipeline-event-card{{if not $card.Selected}} tw-hidden{{end}}" data-event="{{$name}}">
+						<input type="checkbox" class="tw-hidden" name="events" value="{{$name}}"{{if $card.Selected}} checked{{end}}>
+						<div class="flex-text-block tw-justify-between tw-mb-2">
+							<div>
+								<strong>{{ctx.Locale.Tr $card.Type.DisplayName}}</strong>
+								{{if not $card.Type.Active}}<span class="ui small orange basic label">{{ctx.Locale.Tr "repo.settings.pipelines_not_active"}}</span>{{end}}
+								<div class="help">{{ctx.Locale.Tr $card.Type.Description}}</div>
+							</div>
+							<button type="button" class="ui tiny basic button tw-shrink-0 pipeline-event-remove">{{svg "octicon-x"}} {{ctx.Locale.Tr "repo.settings.pipelines_remove_event"}}</button>
+						</div>
+						{{with index $.FormErrors $name}}<div class="ui negative message">{{.}}</div>{{end}}
+
+						{{if $card.HasFilter "activity_types"}}
+							{{$err := index $.FormErrors (printf "%s.activity_types" $name)}}
+							<div class="field{{if $err}} error{{end}}">
+								<label>{{ctx.Locale.Tr "repo.settings.pipelines_activity_types"}}</label>
+								<div class="flex-text-block tw-flex-wrap">
+									{{range $card.SelectableActivityTypes}}
+										<div class="ui checkbox">
+											<input id="{{$name}}-{{.}}" type="checkbox" name="{{$name}}.activity_types" value="{{.}}"{{if $card.HasActivityType .}} checked{{end}}>
+											<label for="{{$name}}-{{.}}">{{.}}</label>
+										</div>
+									{{end}}
+								</div>
+								{{with $card.InactiveActivityTypes}}
+									<div class="flex-text-block tw-flex-wrap tw-mt-2 pipeline-inactive-activity-types">
+										<span class="ui small orange basic label">{{ctx.Locale.Tr "repo.settings.pipelines_not_active"}}</span>
+										{{range .}}
+											<div class="ui disabled checkbox">
+												<input id="{{$name}}-{{.}}" type="checkbox" disabled>
+												<label for="{{$name}}-{{.}}">{{.}}</label>
+											</div>
+										{{end}}
+									</div>
+								{{end}}
+								{{if $err}}<div class="ui basic red pointing prompt label">{{$err}}</div>{{end}}
+							</div>
+						{{end}}
+
+						{{if $card.HasFilter "labels"}}
+							<div class="pipeline-labels-filter{{if not $card.FiltersLabels}} tw-hidden{{end}}">
+								{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.labels" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_labels") "Values" $card.Config.Labels "Error" (index $.FormErrors (printf "%s.labels" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_labels_helper") "DataList" "pipeline-labels")}}
+							</div>
+						{{end}}
+
+						{{if $card.HasFilter "review_states"}}
+							{{$err := index $.FormErrors (printf "%s.review_states" $name)}}
+							<div class="field{{if $err}} error{{end}}">
+								<label>{{ctx.Locale.Tr "repo.settings.pipelines_review_states"}}</label>
+								<div class="flex-text-block tw-flex-wrap">
+									{{range $card.ReviewStates}}
+										<div class="ui checkbox">
+											<input id="{{$name}}-{{.}}" type="checkbox" name="{{$name}}.review_states" value="{{.}}"{{if $card.HasReviewState .}} checked{{end}}>
+											<label for="{{$name}}-{{.}}">{{.}}</label>
+										</div>
+									{{end}}
+								</div>
+								<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_review_states_helper"}}</div>
+								{{if $err}}<div class="ui basic red pointing prompt label">{{$err}}</div>{{end}}
+							</div>
+						{{end}}
+
+						{{if $card.HasFilter "package_types"}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.package_types" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_package_types") "Values" $card.Config.PackageTypes "Error" (index $.FormErrors (printf "%s.package_types" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_package_types_helper") "DataList" "pipeline-package-types")}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.package_names" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_package_names") "Values" $card.Config.PackageNames "Error" (index $.FormErrors (printf "%s.package_names" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_package_names_helper"))}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.package_versions" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_package_versions") "Values" $card.Config.PackageVersions "Error" (index $.FormErrors (printf "%s.package_versions" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_package_versions_helper"))}}
+						{{end}}
+
+						{{if $card.HasFilter "drive_kinds"}}
+							{{$err := index $.FormErrors (printf "%s.drive_kinds" $name)}}
+							<div class="field{{if $err}} error{{end}}">
+								<label>{{ctx.Locale.Tr "repo.settings.pipelines_drive_kinds"}}</label>
+								<div class="flex-text-block tw-flex-wrap">
+									{{range $card.DriveKinds}}
+										<div class="ui checkbox">
+											<input id="{{$name}}-{{.}}" type="checkbox" name="{{$name}}.drive_kinds" value="{{.}}"{{if $card.HasDriveKind .}} checked{{end}}>
+											<label for="{{$name}}-{{.}}">{{ctx.Locale.Tr (printf "repo.settings.pipelines_drive_kind_%s" .)}}</label>
+										</div>
+									{{end}}
+								</div>
+								{{if $err}}<div class="ui basic red pointing prompt label">{{$err}}</div>{{end}}
+							</div>
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.paths" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_drive_paths") "Values" $card.Config.Paths "Error" (index $.FormErrors (printf "%s.paths" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_drive_paths_helper"))}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.media_types" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_media_types") "Values" $card.Config.MediaTypes "Error" (index $.FormErrors (printf "%s.media_types" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_media_types_helper"))}}
+						{{end}}
+
+						{{if $card.HasFilter "commands"}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.commands" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_commands") "Values" $card.Config.Commands "Error" (index $.FormErrors (printf "%s.commands" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_commands_helper"))}}
+						{{end}}
+
+						{{if $card.HasFilter "triggers"}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.triggers" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_chain_triggers") "Values" $card.Config.Triggers "Error" (index $.FormErrors (printf "%s.triggers" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_chain_triggers_helper") "DataList" "pipeline-chain-triggers")}}
+						{{end}}
+
+						{{if $card.HasFilter "event_types"}}
+							{{if $.Webhook}}{{template "repo/pipelines/webhook_url" $}}{{else}}
+								<div class="field">
+									<label>{{ctx.Locale.Tr "repo.settings.pipelines_webhook_url"}}</label>
+									<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_webhook_after_save"}}</div>
+								</div>
+							{{end}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.branches" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_branches") "Values" $card.Config.Branches "Error" (index $.FormErrors (printf "%s.branches" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_webhook_branches_helper" $.Repository.DefaultBranch) "DataList" "pipeline-branches")}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.event_types" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_event_types") "Values" $card.Config.EventTypes "Error" (index $.FormErrors (printf "%s.event_types" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_event_types_helper"))}}
+						{{end}}
+
+						{{if $card.HasFilter "results"}}
+							{{$err := index $.FormErrors (printf "%s.results" $name)}}
+							<div class="field{{if $err}} error{{end}}">
+								<label>{{ctx.Locale.Tr "repo.settings.pipelines_results"}}</label>
+								<div class="flex-text-block tw-flex-wrap">
+									{{range $card.Results}}
+										<div class="ui checkbox">
+											<input id="{{$name}}-{{.}}" type="checkbox" name="{{$name}}.results" value="{{.}}"{{if $card.HasResult .}} checked{{end}}>
+											<label for="{{$name}}-{{.}}">{{.}}</label>
+										</div>
+									{{end}}
+								</div>
+								<div class="help">{{ctx.Locale.Tr "repo.settings.pipelines_results_helper"}}</div>
+								{{if $err}}<div class="ui basic red pointing prompt label">{{$err}}</div>{{end}}
+							</div>
+						{{end}}
+
+						{{if $card.HasFilter "cron"}}
+							{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.cron" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_cron") "Values" $card.Config.Cron "Error" (index $.FormErrors (printf "%s.cron" $name)) "Helper" (ctx.Locale.Tr "repo.settings.pipelines_cron_helper"))}}
+						{{end}}
+
+						{{if and (not ($card.HasFilter "drive_kinds")) (not ($card.HasFilter "event_types")) (or ($card.HasFilter "branches") ($card.HasFilter "tags") ($card.HasFilter "paths"))}}
+							{{$branchesErr := index $.FormErrors (printf "%s.branches" $name)}}
+							{{$tagsErr := index $.FormErrors (printf "%s.tags" $name)}}
+							{{$pathsErr := index $.FormErrors (printf "%s.paths" $name)}}
+							<details{{if or $card.Config.Branches $card.Config.Tags $card.Config.Paths $branchesErr $tagsErr $pathsErr}} open{{end}}>
+								<summary>{{ctx.Locale.Tr "repo.settings.pipelines_advanced"}}</summary>
+								<div class="tw-mt-2">
+									{{$helper := ctx.Locale.Tr "repo.settings.pipelines_patterns_helper"}}
+									{{if $card.HasFilter "branches"}}
+										{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.branches" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_branches") "Values" $card.Config.Branches "Error" $branchesErr "Helper" $helper "DataList" "pipeline-branches")}}
+									{{end}}
+									{{if $card.HasFilter "tags"}}
+										{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.tags" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_tags") "Values" $card.Config.Tags "Error" $tagsErr "Helper" $helper)}}
+									{{end}}
+									{{if $card.HasFilter "paths"}}
+										{{template "repo/pipelines/filter_list" (dict "Name" (printf "%s.paths" $name) "Label" (ctx.Locale.Tr "repo.settings.pipelines_paths") "Values" $card.Config.Paths "Error" $pathsErr "Helper" $helper)}}
+									{{end}}
+								</div>
+							</details>
+						{{end}}
+					</div>
+				{{end}}
+
+				<div class="field">
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.pipelines_save_trigger"}}</button>
+					<a class="ui button" href="{{.FormCancel}}">{{ctx.Locale.Tr "cancel"}}</a>
+				</div>
+			</form>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

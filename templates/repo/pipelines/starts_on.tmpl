@@ -1,0 +1,32 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository pipeline-builder-page">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/pipelines/subnav" .}}
+		<div class="pipeline-builder pb-node-page">
+			<div class="pb-bar">
+				<a class="pb-back" href="{{.PipelineSite.Link}}?{{.PipelineQuery}}&file={{QueryEscape .PipelineFile.Path}}">← {{if .StartsOnPipeline}}{{.StartsOnPipeline}}{{else}}{{.PipelineFile.Base}}{{end}}</a>
+				{{if .StartsOnPipeline}}<b>{{ctx.Locale.Tr "repo.pipelines_starts_on"}}</b>{{else}}
+				<span class="pb-faint">/</span><b>{{ctx.Locale.Tr "repo.pipelines_starts_on"}}</b>
+				<span class="pb-kind pb-kind-start">{{ctx.Locale.Tr "repo.pipelines_starts_on_kind"}}</span>{{end}}
+				<span class="tw-flex-1"></span>
+				{{template "repo/pipelines/draft_switch" .}}
+				{{if not .PipelineFile.TooLarge}}
+					<div class="pb-seg" role="tablist" aria-label="{{ctx.Locale.Tr "repo.pipelines_starts_on"}}">
+						<button type="button" {{if .StartsOnVisual}}class="on" {{end}}role="tab" id="pb-tab-form" aria-selected="{{.StartsOnVisual}}"{{if not .StartsOnVisual}} tabindex="-1"{{end}} data-pb-view="form">{{ctx.Locale.Tr "repo.pipelines_starts_on_visual"}}</button>
+						<button type="button" {{if not .StartsOnVisual}}class="on" {{end}}role="tab" id="pb-tab-yaml" aria-selected="{{not .StartsOnVisual}}"{{if .StartsOnVisual}} tabindex="-1"{{end}} data-pb-view="yaml">{{ctx.Locale.Tr "repo.pipelines_node_edit_yaml"}}</button>
+					</div>
+				{{end}}
+				<span id="pb-starts-switch" class="pb-row"></span>
+			</div>
+			{{if .Webhook}}<div class="ui form tw-my-2">{{template "repo/pipelines/webhook_url" .}}</div>{{end}}
+			{{if .PipelineFile.TooLarge}}
+				<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" .PipelineFile.Path}}</div>
+			{{else}}
+				<div id="pb-starts-on" role="tabpanel" aria-labelledby="{{if .StartsOnVisual}}pb-tab-form{{else}}pb-tab-yaml{{end}}" data-editor="{{.StartsOnEditor}}"></div>
+			{{end}}
+			<div id="pb-save-slot"></div>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -1,0 +1,32 @@
+{{/* Shown by the service worker when a navigation can't reach the server. It's cached in the browser, so it must
+stand alone (no stylesheets, images or scripts) and hold nothing about the person who loaded it. */}}
+<!DOCTYPE html>
+<html lang="{{ctx.Locale.Lang}}">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	{{ctx.HeadMetaContentSecurityPolicy}}
+	<title>{{ctx.Locale.Tr "offline.title"}} - {{AppName}}</title>
+	<style>
+		body {margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; font-family: system-ui, sans-serif; text-align: center; background: #ffffff; color: #181c21;}
+		main {max-width: 22em;}
+		svg {width: 64px; height: 64px;}
+		h1 {font-size: 1.25em; margin: 1em 0 0.5em;}
+		p {margin: 0 0 1.5em; color: #30363b;}
+		a {display: inline-block; padding: 0.6em 1.4em; border-radius: 4px; background: #4183c4; color: #ffffff; text-decoration: none;}
+		@media (prefers-color-scheme: dark) {
+			body {background: #14151b; color: #e6e6ef;}
+			p {color: #c6c7d4;}
+		}
+	</style>
+</head>
+<body>
+	<main>
+		<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><path fill="#925beb" d="M4 56 26 8h14L18 56zm39-39 18 39H47l-5-11H24l5.5-12h7L35 30z"/></svg>
+		<h1>{{ctx.Locale.Tr "offline.title"}}</h1>
+		<p>{{ctx.Locale.Tr "offline.desc" AppName}}</p>
+		<a href="">{{ctx.Locale.Tr "retry"}}</a>
+	</main>
+</body>
+</html>

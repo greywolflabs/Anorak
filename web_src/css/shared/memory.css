@@ -1,0 +1,80 @@
+/* Memory pages: a note's Changes, values from the mockup TJ approved (one line per change; opened, new text over old) */
+.memory-change {
+  border-top: 1px solid var(--color-secondary);
+}
+
+.memory-change:first-child {
+  border-top: 0;
+}
+
+.memory-change > summary {
+  list-style: none;
+  cursor: pointer;
+  gap: 10px;
+  padding: 9px 2px;
+}
+
+.memory-change > summary::-webkit-details-marker {
+  display: none;
+}
+
+.memory-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--color-text-light-3);
+}
+
+.memory-dot.add {
+  background: var(--color-green);
+}
+
+.memory-dot.remove {
+  background: var(--color-red);
+}
+
+.memory-when {
+  font-size: 12px;
+  color: var(--color-text-light-3);
+  white-space: nowrap;
+}
+
+.memory-change-body {
+  padding: 0 2px 12px 18px;
+}
+
+.memory-added,
+.memory-removed {
+  font-size: 13px;
+  padding: 2px 0 2px 10px;
+  margin: 4px 0;
+  border-left: 2px solid;
+  white-space: pre-wrap;
+}
+
+.memory-added {
+  border-color: var(--color-green);
+}
+
+.memory-removed {
+  border-color: var(--color-red);
+  color: var(--color-text-light-3);
+  text-decoration: line-through;
+}
+
+.memory-link {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.memory-older {
+  display: inline-block;
+  padding-top: 8px;
+  font-size: 13px;
+}

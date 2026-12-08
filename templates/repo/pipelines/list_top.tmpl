@@ -1,0 +1,6 @@
+{{/* the list's top row: New pipeline when the viewer makes files here, else the filter; and the hide button */}}
+<div class="pb-ltop">
+	{{if .}}<button type="button" class="pb-newbtn" data-pb-new-file disabled>{{svg "octicon-plus" 16}}<span>{{ctx.Locale.Tr "repo.pipelines_new_pipeline_button"}}</span></button>{{else}}{{template "repo/pipelines/list_search"}}{{end}}
+	<button type="button" class="pb-iconbtn pb-hide-list" aria-controls="pb-list" aria-label="{{ctx.Locale.Tr "repo.pipelines_list_hide"}}" data-tooltip-content="{{ctx.Locale.Tr "repo.pipelines_list_hide"}}">{{svg "octicon-sidebar-expand" 16}}</button>{{/* octicons draw a right-hand panel, so the arrows read reversed here, as in the AI task list */}}
+</div>
+{{if .}}{{template "repo/pipelines/list_search"}}{{end}}

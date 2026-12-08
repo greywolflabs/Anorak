@@ -1,0 +1,63 @@
+{{template "admin/layout_head" (dict "pageClass" "admin agents")}}
+	<div class="admin-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.settings.title"}}</h4>
+		<div class="ui attached segment">
+			<form class="ui form" method="post" action="{{AppSubUrl}}/-/admin/agents/settings">
+				{{$locked := or .AgentsSetInINI .AgentsBlocked}}
+				<div class="field">
+					<div class="ui checkbox{{if $locked}} disabled{{end}}">
+						<input id="agents-enabled" name="enabled" type="checkbox"{{if .AgentsSwitchOn}} checked{{end}}{{if $locked}} disabled{{end}}>
+						<label for="agents-enabled">{{ctx.Locale.Tr "agents.settings.enabled"}}</label>
+					</div>
+					<p class="help">{{if .AgentsBlocked}}{{.AgentsBlocked}}{{else if .AgentsSetInINI}}{{ctx.Locale.Tr "agents.settings.enabled_ini"}}{{else}}{{ctx.Locale.Tr "agents.settings.enabled_desc"}}{{end}}</p>
+				</div>
+				<div class="grouped fields">
+					<label>{{ctx.Locale.Tr "agents.settings.policy"}}</label>
+					<div class="field">
+						<div class="ui radio checkbox{{if not .AgentOwnerName}} disabled{{end}}">
+							<input id="agents-policy-owner" type="radio" name="policy" value="owner"{{if eq .AgentPolicy "owner"}} checked{{end}}{{if not .AgentOwnerName}} disabled{{end}}>
+							<label for="agents-policy-owner">{{if .AgentOwnerName}}{{ctx.Locale.Tr "agents.settings.policy_owner" .AgentOwnerName}}{{else}}{{ctx.Locale.Tr "agents.settings.policy_owner_unset"}}{{end}}</label>
+						</div>
+					</div>
+					<div class="field">
+						<div class="ui radio checkbox">
+							<input id="agents-policy-writers" type="radio" name="policy" value="writers"{{if eq .AgentPolicy "writers"}} checked{{end}}>
+							<label for="agents-policy-writers">{{ctx.Locale.Tr "agents.settings.policy_writers"}}</label>
+						</div>
+					</div>
+					<p class="help">{{ctx.Locale.Tr "agents.settings.owner_help"}}</p>
+				</div>
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "agents.settings.update"}}</button>
+			</form>
+		</div>
+		{{template "shared/anorak/agent_hosts" .}}
+		{{if .OrphanedAgentHosts}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.hosts.orphaned"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "agents.hosts.orphaned_desc"}}</p>
+		</div>
+		<div class="ui attached table segment">
+			<table class="ui very basic table unstackable">
+				<thead>
+					<tr>
+						<th>{{ctx.Locale.Tr "agents.hosts.name"}}</th>
+						<th>{{ctx.Locale.Tr "agents.hosts.level"}}</th>
+						<th>{{ctx.Locale.Tr "agents.hosts.status"}}</th>
+						<th>{{ctx.Locale.Tr "agents.hosts.last_online"}}</th>
+					</tr>
+				</thead>
+				<tbody>
+					{{range .OrphanedAgentHosts}}
+					<tr>
+						<td><a href="{{.Link}}">{{.Name}}</a></td>
+						<td>{{.LevelName}}</td>
+						<td>{{template "shared/anorak/agent_host_status" .}}</td>
+						<td>{{if .LastOnlineUnix}}{{DateUtils.TimeSince .LastOnlineUnix}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</td>
+					</tr>
+					{{end}}
+				</tbody>
+			</table>
+		</div>
+		{{end}}
+	</div>
+{{template "admin/layout_footer" .}}

@@ -1,0 +1,45 @@
+# pipelines/nightly-deps.yaml: Bump dependencies every night and open a PR
+name: nightly-deps
+on: # started by the code repos' triggers
+  workflow_call:
+jobs:
+  bump:
+    runs-on: pmox-runner
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Bump
+        run: go get -u ./... && go mod tidy
+  test:
+    needs: bump
+    runs-on: pmox-runner
+    steps:
+      - name: Test
+        run: go test ./...
+  summarize:
+    needs: test
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/prompt@v1
+        with:
+          engine: claude
+          model: claude-opus-5-5
+          effort: low
+          prompt: |
+            Summarize what changed in go.sum in five bullets for a PR body.
+          outputs: |
+            body: text
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+  open-pr:
+    needs: summarize
+    runs-on: anorak # Anorak runs it, no runner
+    steps:
+      - uses: anorak/tool@v1
+        with:
+          runs-as: starter
+          when-no-starter: greywolflabs # needs greywolflabs's own OK
+          tool: open_pull_request
+          head: deps/nightly
+          title: Nightly dependency updates
+          body: ${{ needs.summarize.outputs.body }}

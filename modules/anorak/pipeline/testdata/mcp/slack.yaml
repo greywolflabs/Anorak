@@ -1,0 +1,4 @@
+url: https://mcp.example.com/slack/mcp
+description: Team Slack
+headers:
+  Authorization: Bearer ${{ secrets.SLACK_BOT_TOKEN }}

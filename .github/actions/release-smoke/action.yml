@@ -1,0 +1,47 @@
+name: release-smoke
+description: Try out a release's binaries (tools/release-smoke.sh), amd64 natively and arm64 under a pinned static QEMU
+
+inputs:
+  version:
+    description: The version the binaries report
+    required: true
+  dir:
+    description: The directory holding the release assets
+    default: dist/anorak
+
+runs:
+  using: composite
+  steps:
+    - name: The release's install.sh
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIR: ${{ inputs.dir }}
+      run: |
+        script=$DIR/install.sh
+        bash -n "$script"
+        [[ "$(grep -cxF "release_tag='v$VERSION'" "$script")" == 1 ]] || { echo "::error::install.sh isn't stamped v$VERSION once"; exit 1; }
+        # it installs its own release only, and says so before it asks for root
+        if out=$(bash "$script" --version v9.9.9 2>&1); then echo "::error::install.sh took another release's version"; exit 1; fi
+        [[ "$out" == *"installs v$VERSION only"* ]] || { echo "::error::install.sh refused v9.9.9 for another reason: $out"; exit 1; }
+    - shell: bash
+      run: if grep -qw avx /proc/cpuinfo; then echo "::notice::this runner has AVX"; else echo "::notice::this runner has no AVX"; fi
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIR: ${{ inputs.dir }}
+      run: tools/release-smoke.sh "$DIR/anorak-$VERSION-linux-amd64" "$VERSION"
+    - name: QEMU for the arm64 binary
+      shell: bash
+      run: |
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/qemu-aarch64-static" https://github.com/multiarch/qemu-user-static/releases/download/v7.2.0-1/qemu-aarch64-static
+        echo "dce64b2dc6b005485c7aa735a7ea39cb0006bf7e5badc28b324b2cd0c73d883f  $RUNNER_TEMP/qemu-aarch64-static" | sha256sum -c -
+        chmod +x "$RUNNER_TEMP/qemu-aarch64-static"
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIR: ${{ inputs.dir }}
+        RELEASE_SMOKE_EMULATOR: ${{ runner.temp }}/qemu-aarch64-static
+        RELEASE_SMOKE_EMULATOR_ARGS: -cpu cortex-a53 # an ARMv8.0 core: QEMU's default model has every newer feature
+        RELEASE_SMOKE_WAIT: "300"
+      run: tools/release-smoke.sh "$DIR/anorak-$VERSION-linux-arm64" "$VERSION"

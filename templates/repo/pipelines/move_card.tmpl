@@ -1,0 +1,74 @@
+{{/* the offer to move a code repo's workflow files into its pipeline store: Card is the page's MoveCard, Compact the
+   list's, Welcome the first-pipeline page's, else the whole card the Pipelines page opens with ?move=1 */}}
+{{$c := .Card}}
+{{$start := print .RepoLink "/triggers/move-workflows"}}
+{{$taskLink := ""}}{{if $c.Task}}{{$taskLink = print .RepoLink "/agents/" $c.Task.Index}}{{end}}
+{{if .Welcome}}
+<form method="post" action="{{$start}}" class="pb-card pb-welcome-card" id="move-workflows" data-move-workflows>
+	<input type="hidden" name="redirect_to" value="{{$c.Back}}">
+	<b>{{ctx.Locale.TrN $c.Count "repo.pipelines_welcome_move_1" "repo.pipelines_welcome_move_n" $c.Count}}</b>
+	<div class="pb-welcome-dim">{{ctx.Locale.TrN $c.Count "repo.pipelines_welcome_move_desc_1" "repo.pipelines_welcome_move_desc_n" (index $c.Files 0)}}</div>
+	<div class="pb-welcome-row">
+		{{if $c.Task}}
+			<span>{{ctx.Locale.Tr "repo.pipelines_move_running" $taskLink $c.Task.Index $c.Task.Title}}</span>
+		{{else if not $c.CanRun}}
+			<span class="pb-welcome-dim">{{ctx.Locale.Tr "repo.pipelines_move_cant_run"}}</span>
+		{{else if eq $c.Start "no_host"}}
+			<span class="pb-welcome-dim">{{ctx.Locale.Tr "repo.pipelines_move_no_host" $c.Link}}</span>
+		{{else if $c.Start}}
+			<span class="pb-welcome-dim">{{if eq $c.Start "not_connected"}}{{ctx.Locale.Tr "repo.pipelines_move_connect" $c.Link}}{{else}}{{ctx.Locale.Tr "repo.pipelines_move_no_engines"}}{{end}}</span>
+		{{else}}
+			<button type="submit" class="pb-btn">{{ctx.Locale.TrN $c.Count "repo.pipelines_welcome_move_button_1" "repo.pipelines_welcome_move_button_n"}}</button>
+		{{end}}
+		<button type="submit" class="pb-welcome-link" formaction="{{$start}}/dismiss">{{ctx.Locale.Tr "repo.pipelines_welcome_not_now"}}</button>
+	</div>
+</form>
+{{else if .Compact}}
+<div class="pipelines-move pipelines-move-mini" id="move-workflows" data-move-workflows>
+	<span>{{ctx.Locale.TrN $c.Count "repo.pipelines_move_mini_1" "repo.pipelines_move_mini_n" $c.Count}}</span>
+	<form method="post" action="{{$start}}" class="flex-text-block">
+		<input type="hidden" name="redirect_to" value="{{$c.Back}}">
+		{{if $c.Task}}
+			<a href="{{$taskLink}}">{{ctx.Locale.Tr "repo.pipelines_move_mini_running" $c.Task.Index}}</a>
+		{{else if and $c.CanRun (not $c.Start)}}
+			<button type="submit" class="pb-btn pb-bp pipelines-move-tiny">{{svg "octicon-sparkle-fill" 12}} {{ctx.Locale.Tr "repo.pipelines_move_mini_button"}}</button>
+		{{else}}
+			<a class="pb-btn pb-bp pipelines-move-tiny" href="{{.RepoLink}}/pipelines?move=1#move-workflows">{{svg "octicon-sparkle-fill" 12}} {{ctx.Locale.Tr "repo.pipelines_move_mini_button"}}</a>
+		{{end}}
+		<span class="tw-flex-1"></span>
+		<button type="submit" class="pipelines-move-link" formaction="{{$start}}/dismiss">{{ctx.Locale.Tr "repo.pipelines_move_dismiss"}}</button>
+	</form>
+</div>
+{{else}}
+<div class="pipelines-move" id="move-workflows" data-move-workflows>
+	<div class="pipelines-move-ic">{{svg "octicon-sparkle-fill" 15}}</div>
+	<form method="post" action="{{$start}}" class="pipelines-move-c">
+		<input type="hidden" name="redirect_to" value="{{$c.Back}}">
+		<h5>{{ctx.Locale.TrN $c.Count "repo.pipelines_move_found_1" "repo.pipelines_move_found_n" $c.Count $c.Dir}}</h5>
+		<p>{{ctx.Locale.TrN $c.Count "repo.pipelines_move_desc_1" "repo.pipelines_move_desc_n"}}</p>
+		<div class="pipelines-move-files">
+			{{range $c.Files}}<span class="pb-chip tw-font-mono">{{.}}</span>{{end}}
+			{{if $c.More}}<span class="pb-chip">{{ctx.Locale.Tr "repo.pipelines_move_more" $c.More}}</span>{{end}}
+		</div>
+		{{$dismiss := HTMLFormat `<span class="tw-flex-1"></span><button type="submit" class="pb-btn pipelines-move-tiny" formaction="%s/dismiss">%s</button>` $start (ctx.Locale.Tr "repo.pipelines_move_dismiss")}}
+		{{if $c.Task}}
+			<div class="pipelines-move-row"><span class="pb-dot d-run"></span><span>{{ctx.Locale.Tr "repo.pipelines_move_running" $taskLink $c.Task.Index $c.Task.Title}}</span>{{$dismiss}}</div>
+		{{else if not $c.CanRun}}
+			<div class="pipelines-move-row"><span class="pipelines-move-dim">{{ctx.Locale.Tr "repo.pipelines_move_cant_run"}}</span>{{$dismiss}}</div>
+		{{else if eq $c.Start "no_host"}}
+			<div class="pipelines-move-row"><span class="pipelines-move-dim">{{ctx.Locale.Tr "repo.pipelines_move_no_host" $c.Link}}</span>{{$dismiss}}</div>
+		{{else if $c.Start}}
+			<div class="pipelines-move-row">
+				<button type="button" class="pb-btn pb-bp" disabled>{{svg "octicon-sparkle-fill" 12}} {{ctx.Locale.Tr "repo.pipelines_move_button"}}</button>
+				<span class="pipelines-move-dim">{{if eq $c.Start "not_connected"}}{{ctx.Locale.Tr "repo.pipelines_move_connect" $c.Link}}{{else}}{{ctx.Locale.Tr "repo.pipelines_move_no_engines"}}{{end}}</span>
+				{{$dismiss}}
+			</div>
+		{{else}}
+			<div class="pipelines-move-row">
+				<button type="submit" class="pb-btn pb-bp">{{svg "octicon-sparkle-fill" 12}} {{ctx.Locale.Tr "repo.pipelines_move_button"}}</button>
+				{{$dismiss}}
+			</div>
+		{{end}}
+	</form>
+</div>
+{{end}}

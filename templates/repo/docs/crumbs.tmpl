@@ -1,0 +1,8 @@
+<nav class="docs-crumbs" aria-label="{{ctx.Locale.Tr "repo.docs"}}">
+	{{$last := Eval (len .DocsCrumbs) "-" 1}}
+	{{range $i, $c := .DocsCrumbs}}
+		{{if $i}}<span class="docs-crumb-sep">/</span>{{end}}
+		{{if and (eq $i $last) (not $.DocsCrumbSuffix)}}<span class="docs-crumb-current">{{$c.Name}}</span>{{else if $c.Link}}<a href="{{$c.Link}}">{{$c.Name}}</a>{{else}}<span>{{$c.Name}}</span>{{end}}
+	{{end}}
+	{{if .DocsCrumbSuffix}}<span class="docs-crumb-sep">/</span><span class="docs-crumb-current">{{.DocsCrumbSuffix}}</span>{{end}}
+</nav>

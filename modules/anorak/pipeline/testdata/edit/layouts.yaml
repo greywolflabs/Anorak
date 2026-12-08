@@ -1,0 +1,60 @@
+# pipelines/layouts.yaml: every layout the editor has to measure
+name: "layouts \"all\""   # double-quoted, with escapes
+on:
+  workflow_call:
+    inputs:
+      env: { type: string, default: 'it''s', required: false }
+x-defaults: &defaults
+  runs-on: pmox-runner
+  timeout-minutes: 10
+
+jobs:
+
+  # build comes first
+  build:
+    <<: *defaults
+    steps:
+      - run: make build   # trailing comment
+      - name: Multi
+        run: |
+          echo one
+            indented
+
+          echo after blank
+      - name: Folded
+        run: >-
+          folded
+          text
+      - {name: flow step, run: "echo {]"}
+      - name: plain
+          continued on the next line
+        run: echo é→ unicode
+  test:
+    needs: [build]
+    if: ${{ needs.build.result == 'success' }}
+    runs-on: &label pmox-runner
+    steps:
+      - run: go test
+        with: {a: 1, b: [x, "y"], c: , d}
+      - uses: !!str actions/checkout@v4
+      - run: |2
+           two extra
+          spaces
+  lint:
+    needs:
+      - build
+      - test
+    runs-on: *label
+    steps: [ {run: lint} ]  # flow list
+  keep:
+    runs-on: x
+    steps:
+      - run: |+
+          kept
+
+  empty:
+    runs-on: x
+    steps:
+      -
+        run: y
+    env:

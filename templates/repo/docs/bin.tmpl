@@ -1,0 +1,108 @@
+{{template "repo/docs/frame_head" .}}
+	<div class="{{if not .DrivePersonal}}ui container{{end}}" id="repo-docs" data-global-init="initRepoDocs">
+		{{if not .DrivePersonal}}{{template "base/alert" .}}{{end}}{{/* the settings frame shows it */}}
+		{{if .DocsArchived}}<div class="ui warning message">{{ctx.Locale.Tr "repo.docs.archived"}}</div>{{end}}
+		<div class="docs-bar">
+			{{template "repo/docs/switch" .}}
+			<span class="tw-flex-1"></span>
+			{{if and .CanWriteDocs .DocsBinGroups}}
+			<button type="button" class="ui red basic button show-modal" data-modal="#docs-bin-empty-modal">{{svg "octicon-trash"}} <span class="docs-wide">{{ctx.Locale.Tr "repo.docs.bin_empty"}}</span><span class="docs-narrow-inline">{{ctx.Locale.Tr "repo.docs.bin_empty_short"}}</span></button>
+			{{end}}
+		</div>
+		<p class="docs-bin-note">{{svg "octicon-info"}}<span class="docs-wide">{{ctx.Locale.Tr "repo.docs.bin_note" .DocsBinDays}}</span><span class="docs-narrow-inline">{{ctx.Locale.Tr "repo.docs.bin_note_short" .DocsBinDays}}</span></p>
+		{{if not .DocsBinGroups}}
+		<div class="docs-empty">
+			{{svg "octicon-trash" 32}}
+			<h3>{{ctx.Locale.Tr "repo.docs.bin_nothing_title"}}</h3>
+			<p class="tw-m-0">{{ctx.Locale.Tr "repo.docs.bin_nothing_desc" .DocsBinDays}}</p>
+		</div>
+		{{end}}
+		{{range $g := .DocsBinGroups}}
+		<div class="docs-bin-group">
+			{{if $g.Folder}}
+			<div class="docs-bin-head">
+				<span class="docs-icon docs-folder-icon">{{svg "octicon-file-directory-fill"}}</span>
+				<b class="docs-bin-folder">{{$g.Folder}}</b>
+				<span class="docs-bin-count docs-wide">{{ctx.Locale.TrN (len $g.Files) "repo.docs.bin_folder_1" "repo.docs.bin_folder_n" (len $g.Files)}}</span>
+				<span class="tw-flex-1 docs-narrow"></span>
+				<span class="docs-bin-meta docs-wide">{{template "repo/docs/bin_by" $g}} · {{DateUtils.TimeSince $g.Deleted}}</span>
+				{{if $.CanWriteDocs}}{{template "repo/docs/bin_restore" dict "ID" $g.ID "Group" true "Taken" $g.Taken "RestoreAs" $g.RestoreAs "Name" $g.Folder "Link" $.DocsLink "Label" (ctx.Locale.Tr "repo.docs.bin_restore_folder")}}{{end}}
+			</div>
+			<div class="docs-bin-sub docs-narrow">{{ctx.Locale.TrN (len $g.Files) "repo.docs.files_1" "repo.docs.files_n" (len $g.Files)}} · {{template "repo/docs/bin_by" $g}} · {{DateUtils.TimeSince $g.Deleted}} · <span class="{{if lt $g.DaysLeft 3}}docs-bin-soon{{end}}">{{ctx.Locale.TrN $g.DaysLeft "repo.docs.bin_left_1" "repo.docs.bin_left_n" $g.DaysLeft}}</span></div>
+			{{end}}
+			{{range $f := $g.Files}}
+			<div class="docs-bin-row{{if $g.Folder}} docs-bin-in-folder{{end}}">
+				<span class="docs-name">
+					<span class="docs-icon">{{template "repo/docs/icon" $f.MediaType}}</span>
+					<a class="docs-name-text" href="{{$f.RawLink}}">{{$f.Name}}</a>
+					<small class="docs-bin-from docs-wide">{{if $f.Folder}}{{$f.Folder}}{{else}}{{ctx.Locale.Tr "repo.docs.bin_top"}}{{end}}</small>
+				</span>
+				<span class="docs-by docs-wide">{{if not $g.Folder}}{{template "repo/docs/bin_by" $g}}{{end}}</span>
+				<span class="docs-time docs-wide">{{if not $g.Folder}}{{DateUtils.TimeSince $g.Deleted}}{{end}}</span>
+				<span class="docs-size docs-wide">{{FormatByteSize $f.Size}}</span>
+				<span class="docs-bin-left docs-wide{{if lt $f.DaysLeft 3}} docs-bin-soon{{end}}">{{ctx.Locale.TrN $f.DaysLeft "repo.docs.bin_left_1" "repo.docs.bin_left_n" $f.DaysLeft}}</span>
+				<span class="docs-bin-actions">
+					{{if $.CanWriteDocs}}{{template "repo/docs/bin_restore" dict "ID" $f.ID "Group" false "Taken" $f.Taken "RestoreAs" $f.RestoreAs "Name" $f.Name "Link" $.DocsLink "Label" (ctx.Locale.Tr "repo.docs.restore")}}{{end}}
+					<details class="docs-kebab">
+						<summary class="docs-kebab-toggle" aria-label="{{ctx.Locale.Tr "repo.docs.more"}}">{{svg "octicon-kebab-horizontal"}}</summary>
+						<div class="docs-menu" role="menu">
+							<div class="docs-sheet-title">{{$f.Name}} · {{FormatByteSize $f.Size}}</div>
+							<a role="menuitem" class="item" href="{{$f.RawLink}}">{{svg "octicon-download"}} {{ctx.Locale.Tr "repo.docs.download"}}</a>
+							{{if $.CanWriteDocs}}
+							<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-bin-delete-modal" data-modal-id="{{$f.ID}}" data-modal-docs-bin-delete-name="{{$f.Name}}">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.bin_delete"}}</button>
+							{{end}}
+						</div>
+					</details>
+				</span>
+				{{if not $g.Folder}}<span class="docs-bin-sub docs-narrow">{{template "repo/docs/bin_by" $g}} · {{DateUtils.TimeSince $g.Deleted}} · <span class="{{if lt $f.DaysLeft 3}}docs-bin-soon{{end}}">{{ctx.Locale.TrN $f.DaysLeft "repo.docs.bin_left_1" "repo.docs.bin_left_n" $f.DaysLeft}}</span></span>{{end}}
+			</div>
+			{{end}}
+		</div>
+		{{end}}
+		<div class="docs-foot">
+			{{if gt .DocsMaxSize 0}}
+			<span><span class="docs-meter"><i style="width: {{Eval .DocsUsed "*" 100 "/" .DocsMaxSize}}%"></i></span>{{ctx.Locale.Tr "repo.docs.usage" (FormatByteSize .DocsUsed) (FormatByteSize .DocsMaxSize)}}{{if .DocsBinUsed}}{{ctx.Locale.Tr "repo.docs.usage_bin" (FormatByteSize .DocsBinUsed)}}{{end}}</span>
+			{{else}}
+			<span>{{ctx.Locale.Tr "repo.docs.usage_unlimited" (FormatByteSize .DocsUsed)}}{{if .DocsBinUsed}}{{ctx.Locale.Tr "repo.docs.usage_bin" (FormatByteSize .DocsBinUsed)}}{{end}}</span>
+			{{end}}
+		</div>
+	</div>
+	{{if .CanWriteDocs}}
+	<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/bin/restore" id="docs-bin-restore-modal">
+		<div class="header">{{ctx.Locale.Tr "repo.docs.bin_restore_title" (HTMLFormat `<span class="%s"></span>` "docs-bin-restore-name")}}</div>
+		<div class="content ui form">
+			<input type="hidden" name="id"><input type="hidden" name="group"><input type="hidden" name="back" value="bin">
+			<p class="help tw-mt-0">{{ctx.Locale.Tr "repo.docs.bin_restore_taken"}}</p>
+			<div class="field tw-m-0">
+				<label for="docs-bin-restore-to">{{ctx.Locale.Tr "repo.docs.path"}}</label>
+				<div class="docs-path-input"><span>{{ctx.Locale.Tr "repo.docs"}} /</span><input id="docs-bin-restore-to" name="to" required></div>
+			</div>
+		</div>
+		<div class="actions">
+			<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+			<button type="submit" class="ui primary ok button">{{ctx.Locale.Tr "repo.docs.restore"}}</button>
+		</div>
+	</form>
+	<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/bin/delete" id="docs-bin-delete-modal">
+		<div class="header">{{ctx.Locale.Tr "repo.docs.bin_delete_title" (HTMLFormat `<span class="%s"></span>` "docs-bin-delete-name")}}</div>
+		<div class="content">
+			<input type="hidden" name="id">
+			<p class="help tw-m-0">{{ctx.Locale.Tr "repo.docs.bin_delete_desc"}}</p>
+		</div>
+		<div class="actions">
+			<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+			<button type="submit" class="ui red basic ok button">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.bin_delete"}}</button>
+		</div>
+	</form>
+	<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/bin/empty" id="docs-bin-empty-modal">
+		<div class="header">{{ctx.Locale.Tr "repo.docs.bin_empty_title"}}</div>
+		<div class="content">
+			<p class="help tw-m-0">{{ctx.Locale.TrN .DocsBinFiles "repo.docs.bin_empty_desc_1" "repo.docs.bin_empty_desc_n" .DocsBinFiles (FormatByteSize .DocsBinSize)}}</p>
+		</div>
+		<div class="actions">
+			<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+			<button type="submit" class="ui red basic ok button">{{svg "octicon-trash"}} {{ctx.Locale.TrN .DocsBinFiles "repo.docs.bin_empty_button_1" "repo.docs.bin_empty_button_n" .DocsBinFiles}}</button>
+		</div>
+	</form>
+	{{end}}
+{{template "repo/docs/frame_foot" .}}

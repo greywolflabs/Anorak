@@ -1,0 +1,6 @@
+{{if .AgentSidebarMatches}}
+<div class="agent-sidebar-group">
+	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.more_matches"}}</div>
+	{{range .AgentSidebarMatches}}{{template "repo/agents/sidebar_row" .}}{{end}}
+</div>
+{{end}}

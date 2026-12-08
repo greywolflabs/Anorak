@@ -1,0 +1,5 @@
+<nav class="docs-switch" aria-label="{{ctx.Locale.Tr "repo.docs"}}">
+	<a href="{{.DocsLink}}"{{if not (or .DocsArtifactsOn .DocsBinOn)}} class="active" aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.docs.files"}}</a>
+	{{if .DocsArtifactsShown}}<a href="{{.DocsLink}}/-/artifacts"{{if .DocsArtifactsOn}} class="active" aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.docs.artifacts"}}</a>{{end}}
+	<a href="{{.DocsLink}}/-/bin"{{if .DocsBinOn}} class="active" aria-current="page"{{end}}><span class="docs-wide">{{ctx.Locale.Tr "repo.docs.bin"}}</span><span class="docs-narrow-inline">{{ctx.Locale.Tr "repo.docs.bin_short"}}</span>{{if .DocsBinCount}} <span class="docs-switch-count">{{.DocsBinCount}}</span>{{end}}</a>
+</nav>
