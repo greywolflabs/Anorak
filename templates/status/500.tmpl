@@ -10,6 +10,7 @@
 <head>
 	{{ctx.HeadMetaContentSecurityPolicy}}
 	<meta name="viewport" content="width=device-width, initial-scale=1">
+	{{range ctx.CurrentWebTheme.BrowserColors}}<meta name="theme-color" content="{{.Color}}"{{if .Media}} media="{{.Media}}"{{end}}>{{end}}
 	<title>Internal Server Error - {{AppName}}</title>
 	<link rel="icon" href="{{AssetUrlPrefix}}/img/favicon.svg" type="image/svg+xml">
 	<link rel="alternate icon" href="{{AssetUrlPrefix}}/img/favicon.png" type="image/png">

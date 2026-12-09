@@ -5,8 +5,11 @@ package agent
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
+
+	"gitea.dev/modules/json"
 )
 
 // Reviews of a task's build turns by its reviewer models: after
@@ -85,6 +88,28 @@ func (r *ReviewCompleted) Check() error {
 		}
 	}
 	return nil
+}
+
+// leakedFindings is a submit_review call whose summary was closed with the wrong tag, so the model's tool-call markup and
+// its findings array ended up inside the summary.
+var leakedFindings = regexp.MustCompile(`(?s)\s*(?:</[A-Za-z_]+>)?\s*<parameter name="findings">\s*(\[.*\])\s*(?:</parameter>)?\s*$`)
+
+// LeakedMarkup reports whether the summary still ends in leaked findings, which RecoverFindings couldn't move.
+func (r *ReviewCompleted) LeakedMarkup() bool {
+	return leakedFindings.MatchString(r.Summary)
+}
+
+// RecoverFindings moves findings that leaked into the summary as tool-call markup back into Findings, when the review
+// has none of its own and the result has the contract's form.
+func (r *ReviewCompleted) RecoverFindings() {
+	m := leakedFindings.FindStringSubmatchIndex(r.Summary)
+	if m == nil || len(r.Findings) > 0 {
+		return
+	}
+	fixed := ReviewCompleted{Verdict: r.Verdict, Summary: strings.TrimSpace(r.Summary[:m[0]])}
+	if json.Unmarshal([]byte(r.Summary[m[2]:m[3]]), &fixed.Findings) == nil && fixed.Check() == nil {
+		*r = fixed
+	}
 }
 
 // ReviewFix is a fix turn's place in the loop: its round, and how many findings it was given.

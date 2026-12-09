@@ -963,8 +963,24 @@ const upstreamTimer = setInterval(() => {
   const u = upstream.value;
   if (u?.pr_number && (!u.pr_state || u.pr_state === 'open') && document.visibilityState === 'visible') readUpstream();
 }, 60_000);
+// a phone's keyboard covers the page instead of shrinking it, so the composer rises above it, Send included
+function liftComposer() {
+  const viewport = window.visualViewport!;
+  const box = composer.value!;
+  const covered = window.innerHeight - viewport.offsetTop - viewport.height;
+  box.style.bottom = box.contains(document.activeElement) && viewport.scale === 1 && covered > 0 ? `${covered}px` : '';
+}
+
+function dropComposer(e: FocusEvent) { // the keyboard closes with the focus, sometimes before the viewport says so
+  if (!composer.value!.contains(e.relatedTarget as Node | null)) composer.value!.style.removeProperty('bottom');
+}
+
 onMounted(() => {
   readUpstream();
+  if (touchScreen) {
+    window.visualViewport!.addEventListener('resize', liftComposer);
+    window.visualViewport!.addEventListener('scroll', liftComposer);
+  }
   feed.start();
   feed.watchState(props.state);
   gitFeed.start();
@@ -979,6 +995,10 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   clearInterval(upstreamTimer);
+  if (touchScreen) {
+    window.visualViewport!.removeEventListener('resize', liftComposer);
+    window.visualViewport!.removeEventListener('scroll', liftComposer);
+  }
   bodyObserver.disconnect();
   sizeObserver.disconnect();
   for (const name of sizeVars.values()) document.documentElement.style.removeProperty(name);
@@ -1184,10 +1204,10 @@ onBeforeUnmount(() => {
                   </li>
                 </ol>
               </div>
-              <div v-if="item.approvedBy" class="ui green basic label tw-mt-2">
+              <div v-if="item.approvedBy" class="ui green basic label tw-mt-2 tw-flex-wrap tw-whitespace-normal">
                 <SvgIcon name="octicon-check"/> {{ format(texts.plan_approved, userName(item.approvedBy)) }}
                 · <relative-time :datetime="item.approvedAt" prefix=""/>
-                <span v-if="item.branch" class="tw-font-mono">· {{ item.branch }}</span>
+                <span v-if="item.branch" class="tw-font-mono tw-break-anywhere">· {{ item.branch }}</span>
               </div>
               <div v-if="item.latest && may.drive && waitsOnDriver && editing !== item.revisionId" class="flex-text-block tw-mt-2">
                 <button v-if="!item.approvedBy" class="ui small primary button" type="button" :class="{loading: busy === 'approve'}" @click="approve(item.revisionId)"><SvgIcon name="octicon-check"/> {{ texts.approve }}</button>
@@ -1267,7 +1287,7 @@ onBeforeUnmount(() => {
         </div>
         <div ref="chatEnd" class="agent-chat-end"/>
 
-        <div ref="composer" class="agent-composer">
+        <div ref="composer" class="agent-composer" @focusin="liftComposer" @focusout="dropComposer">
           <div v-if="askCloseMerged" class="ui info message flex-text-block tw-mb-2" role="status">
             <span class="tw-flex-1">{{ format(texts.close_merged, mergedPull!.name) }}</span>
             <button class="ui small primary button" type="button" :class="{loading: busy === 'close'}" @click="closeMerged">{{ texts.close }}</button>
@@ -1981,5 +2001,16 @@ onBeforeUnmount(() => {
   margin: 6px 0 0;
   font-size: 12px;
   text-align: center;
+}
+
+@media (pointer: coarse) { /* at least 32px to tap */
+  .agent-work > summary,
+  .agent-step > summary {
+    padding-block: 6px;
+  }
+
+  .agent-pick {
+    height: 32px;
+  }
 }
 </style>

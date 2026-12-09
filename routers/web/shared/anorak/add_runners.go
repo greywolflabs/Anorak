@@ -4,8 +4,13 @@
 package anorak
 
 import (
+	"errors"
+	"runtime"
+
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/anorak/runners"
 	"gitea.dev/services/context"
 )
 
@@ -20,6 +25,14 @@ var addRunnersTexts = []string{
 	"more_settings", "reload", "cancel", "deploy_change", "deploy_one", "deploy_n", "stale", "deploying_one", "deploying_n",
 	"checked", "protected_opened", "protected_merge", "close", "open_pull", "made_repo", "saved", "removed",
 	"remove_failed", "apply_failed", "building", "starting", "ready_of", "first_start", "open_fleet",
+}
+
+// AddRunnersOff is why this machine can never run Add runners' runner containers, in the viewer's words, or ""
+func AddRunnersOff(ctx *context.Context) string {
+	if !errors.Is(runners.Check(), runners.ErrUnsupported) {
+		return ""
+	}
+	return ctx.Locale.TrString(util.Iif(runtime.GOOS == "darwin", "actions.runners.add_runners_off_macos", "actions.runners.add_runners_off_systemd"))
 }
 
 // AddRunnersData is what a page that opens the Add runners form gives it: where it reads and deploys, and its texts

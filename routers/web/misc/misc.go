@@ -34,6 +34,7 @@ func SiteManifest(w http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
 	absoluteAssetURL := strings.TrimSuffix(httplib.MakeAbsoluteURL(ctx, setting.StaticURLPrefix), "/")
 	appPath := setting.AppSubURL + "/"
+	background, navColor, maskable := manifestColors(webtheme.GuaranteeGetThemeMetaInfo(setting.UI.DefaultTheme).ColorScheme)
 	manifest := map[string]any{
 		"id":               appPath,
 		"scope":            appPath,
@@ -41,16 +42,24 @@ func SiteManifest(w http.ResponseWriter, req *http.Request) {
 		"short_name":       setting.AppName,
 		"start_url":        httplib.GuessCurrentAppURL(ctx),
 		"display":          "standalone",
-		"background_color": "#ffffff",
-		"theme_color":      webtheme.NavColorLight,
+		"background_color": background,
+		"theme_color":      navColor,
 		"icons": []map[string]string{
 			{"src": absoluteAssetURL + "/assets/img/logo-192.png", "type": "image/png", "sizes": "192x192"},
 			{"src": absoluteAssetURL + "/assets/img/logo.png", "type": "image/png", "sizes": "512x512"},
-			{"src": absoluteAssetURL + "/assets/img/logo-maskable.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable"},
+			{"src": absoluteAssetURL + "/assets/img/" + maskable, "type": "image/png", "sizes": "512x512", "purpose": "maskable"},
 			{"src": absoluteAssetURL + "/assets/img/logo.svg", "type": "image/svg+xml", "sizes": "any"},
 		},
 	}
 	_ = json.NewEncoder(w).Encode(manifest)
+}
+
+// manifestColors follows the default theme, Anorak's being dark: no white splash, nor a white square on it, before a dark app
+func manifestColors(colorScheme string) (background, navColor, maskableIcon string) {
+	if colorScheme == "dark" {
+		return webtheme.NavColorDark, webtheme.NavColorDark, "logo-maskable-dark.png"
+	}
+	return "#ffffff", webtheme.NavColorLight, "logo-maskable.png"
 }
 
 func SSHInfo(rw http.ResponseWriter, req *http.Request) {

@@ -83,22 +83,34 @@ func TestSigninWithRememberMe(t *testing.T) {
 	session.MakeRequest(t, req, http.StatusSeeOther)
 
 	c := session.GetRawCookie(setting.CookieRememberName)
-	assert.NotNil(t, c)
+	require.NotNil(t, c)
+	value, err := url.QueryUnescape(c.Value)
+	require.NoError(t, err)
+	tokenID, _, _ := strings.Cut(value, ":")
 
-	session = emptyTestSession(t)
+	// a closed phone app keeps only the remember cookie: its first page load signs it back in
+	withCookie := func(c *http.Cookie) *TestSession {
+		s := emptyTestSession(t)
+		s.jar.SetCookies(baseURL, []*http.Cookie{c})
+		return s
+	}
+	session = withCookie(c)
+	req = NewRequest(t, "GET", "/user/settings").SetHeader("Sec-Fetch-Dest", "image")
+	session.MakeRequest(t, req, http.StatusSeeOther) // only page loads restore, so avatars never race the rotation
+	session.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK)
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+	rotated := session.GetRawCookie(setting.CookieRememberName)
+	require.NotNil(t, rotated)
+	assert.NotEqual(t, c.Value, rotated.Value)
 
-	// Without session the settings page should not be reachable
-	req = NewRequest(t, "GET", "/user/settings")
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	// a tab loading at the same moment with the old cookie is not taken for a stolen token
+	withCookie(c).MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+	unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{ID: tokenID})
 
-	req = NewRequest(t, "GET", "/user/login")
-	// Set the remember me cookie for the login GET request
-	session.jar.SetCookies(baseURL, []*http.Cookie{c})
-	session.MakeRequest(t, req, http.StatusSeeOther)
-
-	// With session the settings page should be reachable
-	req = NewRequest(t, "GET", "/user/settings")
-	session.MakeRequest(t, req, http.StatusOK)
+	// signing out revokes the token, not only the cookie
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/logout"), http.StatusSeeOther)
+	unittest.AssertNotExistsBean(t, &auth_model.AuthToken{ID: tokenID})
+	withCookie(rotated).MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
 }
 
 func TestEnablePasswordSignInFormAndEnablePasskeyAuth(t *testing.T) {

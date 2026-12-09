@@ -467,7 +467,7 @@ func (e *DraftConflicts) Error() string {
 // choices names for it, "mine" or "production"; without a choice for each it answers DraftConflicts and changes nothing.
 func UpdateDraft(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch, head string, choices map[string]string) (string, error) {
 	if !git.DefaultFeatures().SupportGitMergeTree {
-		return "", &ProposalRefused{Message: "updating a draft needs git 2.38 or newer on the server"}
+		return "", &ProposalRefused{Message: "updating a draft needs git 2.40 or newer on the server"}
 	}
 	ref, err := doerDraft(ctx, repo, doer, branch)
 	if err != nil {

@@ -6,6 +6,7 @@
 package runnertest
 
 import (
+	"cmp"
 	"context"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ type Engine struct {
 	Resumable   bool  // Resume starts a session like Start
 	StopDelay   time.Duration
 	Efforts     []string // the reasoning efforts it says it takes
+	Version     string   // the version it says it is, "test" when empty
+	Models      []agent.ModelInfo
 	// StartCancelled gets a value when a blocked Start returns because its context ended
 	StartCancelled chan struct{}
 
@@ -35,7 +38,7 @@ type Engine struct {
 }
 
 func (e *Engine) Info() agent.EngineInfo {
-	return agent.EngineInfo{Name: e.Name, Version: "test", Logins: []agent.Login{e.Login}, Efforts: e.Efforts}
+	return agent.EngineInfo{Name: e.Name, Version: cmp.Or(e.Version, "test"), Logins: []agent.Login{e.Login}, Efforts: e.Efforts, Models: e.Models}
 }
 
 func (e *Engine) Start(ctx context.Context, turn *runner.Turn) (runner.Session, error) {

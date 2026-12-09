@@ -38,8 +38,8 @@ func AddRunnerContainer(ctx *context.APIContext) {
 	//     "$ref": "#/responses/notFound"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
-	if !anorak_runners.Enabled() {
-		ctx.APIErrorNotFound()
+	if err := anorak_runners.Check(); err != nil {
+		ctx.APIErrorNotFound(err.Error())
 		return
 	}
 	form := web.GetForm[*api.AddRunnerContainerOption](ctx)

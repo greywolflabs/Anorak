@@ -1,11 +1,11 @@
 {{/* Shown by the service worker when a navigation can't reach the server. It's cached in the browser, so it must
 stand alone (no stylesheets, images or scripts) and hold nothing about the person who loaded it. */}}
 <!DOCTYPE html>
-<html lang="{{ctx.Locale.Lang}}">
+<html lang="{{ctx.Locale.Lang}}"{{if .Dark}} class="dark"{{end}}>
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta name="color-scheme" content="light dark">
+	<meta name="color-scheme" content="{{if .Dark}}dark{{else}}light dark{{end}}">
 	{{ctx.HeadMetaContentSecurityPolicy}}
 	<title>{{ctx.Locale.Tr "offline.title"}} - {{AppName}}</title>
 	<style>
@@ -15,6 +15,8 @@ stand alone (no stylesheets, images or scripts) and hold nothing about the perso
 		h1 {font-size: 1.25em; margin: 1em 0 0.5em;}
 		p {margin: 0 0 1.5em; color: #30363b;}
 		a {display: inline-block; padding: 0.6em 1.4em; border-radius: 4px; background: #4183c4; color: #ffffff; text-decoration: none;}
+		html.dark body {background: #14151b; color: #e6e6ef;}
+		html.dark p {color: #c6c7d4;}
 		@media (prefers-color-scheme: dark) {
 			body {background: #14151b; color: #e6e6ef;}
 			p {color: #c6c7d4;}

@@ -1,7 +1,7 @@
 // Copyright 2026 GreyWolf Labs. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-//go:build linux
+//go:build linux || darwin
 
 package sandbox
 
@@ -39,7 +39,8 @@ func serveTestMCP() {
 		return text(strings.Join([]string{dir, os.Getenv("GREETING"), os.Getenv("HOME"), os.Getenv("TMPDIR")}, "\n")), err
 	})
 	s.AddTool(&mcp.Tool{Name: "spawn", InputSchema: object}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		cmd := exec.Command("setsid", "sleep", "300")
+		cmd := exec.Command("sleep", "300")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}

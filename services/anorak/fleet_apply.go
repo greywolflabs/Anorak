@@ -331,8 +331,8 @@ func applyFleetLocked(ctx context.Context, row *anorak_model.FleetApply, built m
 }
 
 func applyFleetTo(ctx context.Context, repo *repo_model.Repository, row *anorak_model.FleetApply, built map[string]*builtImage, retire map[int64]bool) error {
-	if !runners.Enabled() {
-		return runners.ErrNotEnabled
+	if err := runners.Check(); err != nil {
+		return err
 	}
 	if err := runners.CheckAddress(); err != nil {
 		return err

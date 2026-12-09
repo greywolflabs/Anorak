@@ -132,3 +132,21 @@ The docs are served by production's GitHub Pages: once the first promotion has m
 algorithm, GitHub's default: promote's pushes fail on a SHA-256 repository. This repository's CI builds the docs and
 checks their links, and publishes develop's docs as a preview on its own GitHub Pages address, which isn't the public
 site.
+
+## The homepage's recording
+
+The hero video on the homepage (`website/hero.mp4`, with `website/hero.jpg` as its still for people who ask for less
+motion) and its close-ups (`review-loop.png`, `canvas.png`, `agent-card.png`, `phone.png`) are captured from the
+product itself, so re-record them when the screens they show change, in the pull request that readies a release:
+
+```bash
+tools/homepage/record.sh
+```
+
+It runs on Linux with tmux and an NVIDIA GPU, from the repository's root. It builds what `make test-e2e` builds, starts
+a throwaway server and the end-to-end agent host, whose engine plays a fixed script (`homepage_test.go` in
+`tests/e2e/terminalhost`), so every take shows the same task: a sentence typed on Home, the plan, the change, a
+reviewer's Changes needed, the fix, Signed off, the pull request and the pipeline run it starts. Playwright drives it
+(`tools/homepage/capture.ts`) and takes the frames; ffmpeg decodes and encodes them on the GPU with NVENC, and the
+script stops rather than encode on the CPU, or when the video is over 4 MiB. It writes the files into `website/` and
+the chapter start times into the step buttons of `website/index.html`; commit them.

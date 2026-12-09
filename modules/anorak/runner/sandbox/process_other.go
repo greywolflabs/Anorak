@@ -1,17 +1,14 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-//go:build !linux
+//go:build !linux && !darwin
 
 package sandbox
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 )
-
-var errUnsupported = errors.New("the Unix-user sandbox needs Linux")
 
 type superviseOpts struct{ stop chan os.Signal }
 

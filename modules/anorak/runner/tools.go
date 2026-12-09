@@ -516,6 +516,8 @@ func suggestTool() Tool {
 	}
 }
 
+var errLeakedMarkup = errors.New("the summary holds tool-call markup: call submit_review again with plain text in summary and the findings as the findings array")
+
 var errReviewGiven = errors.New("you gave your review already: end your turn with a short summary")
 
 // submitReviewTool takes a review turn's answer, once, which the turn sends as its review.completed.
@@ -535,6 +537,9 @@ func submitReviewTool(answered bool, submit func(agent.ReviewCompleted)) Tool {
 			var review agent.ReviewCompleted
 			if err := json.Unmarshal(input, &review); err != nil {
 				return "", err
+			}
+			if review.RecoverFindings(); review.LeakedMarkup() {
+				return "", errLeakedMarkup
 			}
 			if err := review.Check(); err != nil {
 				return "", err

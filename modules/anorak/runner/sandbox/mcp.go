@@ -141,7 +141,7 @@ func (l layout) mcp(c *AdminConfig, osUser, id string, runnerPID int, stdin io.R
 		env = append(env, k+"="+start.Env[k])
 	}
 	// after the header's, so the sandbox's own win
-	env = append(env, "HOME="+l.home(), "USER="+osUser, "LOGNAME="+osUser, "PATH="+c.Path, "LANG=C.UTF-8", "TMPDIR="+dir)
+	env = append(env, "HOME="+l.home(), "USER="+osUser, "LOGNAME="+osUser, "PATH="+c.Path, utf8Env(), "TMPDIR="+dir)
 	cmd := exec.Command(program, start.Args...)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, stdout, os.Stderr
 	pipe, err := cmd.StdinPipe()

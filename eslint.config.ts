@@ -1221,6 +1221,10 @@ export default defineConfig([
     languageOptions: {globals: globals.nodeBuiltin},
   },
   {
+    files: ['tools/homepage/capture.ts'], // drives pages, so the functions it passes them use the browser's globals
+    languageOptions: {globals: {...globals.nodeBuiltin, ...globals.browser}},
+  },
+  {
     files: ['web_src/**/*'],
     languageOptions: {globals: {...globals.browser, ...globals.jquery}},
     rules: {

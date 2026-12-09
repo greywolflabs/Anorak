@@ -38,7 +38,7 @@ function initRepoIssueListCheckboxes() {
     const panels = document.querySelectorAll<HTMLElement>('#issue-filters, #issue-actions');
     const visiblePanel = Array.from(panels).find((el) => isElemVisible(el))!;
     const toolbarLeft = visiblePanel.querySelector('.issue-list-toolbar-left')!;
-    toolbarLeft.prepend(issueSelectAll);
+    toolbarLeft.prepend(issueSelectAll.closest('.issue-checkbox-target')!); // with the tap area around it
   };
 
   for (const el of issueCheckboxes) {

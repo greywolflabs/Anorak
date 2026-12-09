@@ -174,6 +174,13 @@ func newWebAuthMiddleware() *AuthMiddleware {
 		}
 
 		ar, err := common.AuthShared(ctx.Base, ctx.Session, group)
+		if err == nil && !isSessionless {
+			if ar.Doer == nil && auth.RestoreRememberedSignIn(ctx) {
+				ar, err = common.AuthShared(ctx.Base, ctx.Session, group) // the session now holds the user: same checks as any session
+			} else if ar.Doer != nil {
+				auth.RenewRememberedSignIn(ctx, ar.Doer.ID)
+			}
+		}
 		if err != nil {
 			log.Error("Failed to verify user: %v", err)
 			ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")

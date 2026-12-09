@@ -335,8 +335,8 @@ func CheckFleetProposal(ctx context.Context, in *FleetProposalInput) (*FleetProp
 		return c, nil
 	}
 	c.ApplyNotes = append(c.ApplyNotes, missing...)
-	if !runners.Enabled() {
-		c.ApplyNotes = append(c.ApplyNotes, runners.ErrNotEnabled.Error())
+	if err := runners.Check(); err != nil {
+		c.ApplyNotes = append(c.ApplyNotes, err.Error())
 	} else if capacity, err := runners.FleetCapacity(ctx, spec, nil); err == nil {
 		if capacity.Needs()&anorak_model.FleetNeedsLimits != 0 {
 			c.ApplyConfirms = append(c.ApplyConfirms, "this machine doesn't enforce runner limits")

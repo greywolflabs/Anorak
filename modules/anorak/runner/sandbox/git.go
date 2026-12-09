@@ -62,7 +62,7 @@ func (l layout) gitConfigFile() []byte {
 // env is the environment of everything the sandbox runs: nothing from the runner's. In ModeAccount the engines find
 // the account's own logins in its home; git still runs with the sandbox's config.
 func (l layout) env(c *AdminConfig, osUser, token string) []string {
-	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, "LANG=C.UTF-8"}
+	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, utf8Env()}
 	if !l.account {
 		env = append(env, "CLAUDE_CONFIG_DIR="+l.home()+"/.claude", "CODEX_HOME="+l.home()+"/.codex")
 	}
@@ -73,7 +73,7 @@ func (l layout) env(c *AdminConfig, osUser, token string) []string {
 // engineEnv is the environment of a turn's engines: env without its askpass, or in ModeAccount the account's own, with
 // its git config. Either way their git gets the lease's tokens from the sandbox's credential helper only.
 func (l layout) engineEnv(c *AdminConfig, osUser string, h *ExecHeader) []string {
-	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, "LANG=C.UTF-8", "GIT_TERMINAL_PROMPT=0"}
+	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, utf8Env(), "GIT_TERMINAL_PROMPT=0"}
 	if !l.account {
 		env = slices.DeleteFunc(l.env(c, osUser, ""), func(kv string) bool {
 			return strings.HasPrefix(kv, "GIT_ASKPASS=") || strings.HasPrefix(kv, "ANORAK_GIT_TOKEN=")

@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css';
 import SvgIcon from './SvgIcon.vue';
 import {TerminalConnection, type TerminalState} from '../features/agents/terminal-connection.ts';
 import {clearTerminal, openTerminalLink, signInHints, terminalLines} from '../features/agents/terminal-screen.ts';
+import {touchScreen} from '../features/agents/enter-sends.ts';
 
 const props = defineProps<{
   socketUrl: string,
@@ -99,6 +100,28 @@ function queueFit() {
   if (!fitFrame) fitFrame = requestAnimationFrame(fitScreen);
 }
 
+function fullScreenHeight() {
+  terminalScreen.value.style.removeProperty('height');
+  terminalScreen.value.style.removeProperty('min-height');
+}
+
+// a phone's keyboard covers the page instead of shrinking it, so the screen is cut to what stays above it, prompt included
+function onViewportResize() {
+  const viewport = window.visualViewport!;
+  const screen = terminalScreen.value;
+  if (!screen.contains(document.activeElement) || viewport.scale !== 1 || viewport.height > window.innerHeight * 0.8) {
+    fullScreenHeight();
+    return;
+  }
+  screen.style.height = `${Math.max(viewport.height - 60, 120)}px`; // under the 50px top bar, which scroll-padding-top keeps clear
+  screen.style.minHeight = '0';
+  screen.scrollIntoView({block: 'start'});
+}
+
+function onScreenFocusOut(e: FocusEvent) { // another field can keep the keyboard open, with no resize to follow
+  if (!terminalScreen.value.contains(e.relatedTarget as Node | null)) fullScreenHeight();
+}
+
 function reconnect() {
   focusOnAttach = true;
   conn.connect();
@@ -180,6 +203,10 @@ onMounted(async () => {
   fitScreen();
   observer = new ResizeObserver(queueFit);
   observer.observe(terminalScreen.value);
+  if (touchScreen) {
+    window.visualViewport!.addEventListener('resize', onViewportResize);
+    terminalScreen.value.addEventListener('focusout', onScreenFocusOut);
+  }
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
   window.addEventListener('online', onOnline);
@@ -193,6 +220,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pageshow', onPageShow);
   window.removeEventListener('online', onOnline);
   darkScheme.removeEventListener('change', onSchemeChange);
+  if (touchScreen) window.visualViewport!.removeEventListener('resize', onViewportResize);
   observer?.disconnect();
   if (fitFrame) cancelAnimationFrame(fitFrame);
   if (hintsFrame) cancelAnimationFrame(hintsFrame);

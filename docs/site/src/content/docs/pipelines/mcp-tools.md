@@ -166,10 +166,10 @@ A tool node calling one of its tools has the agent host start the program for th
 it started:
 
 - The agent host looks `command` up in the folders its admin config's `path` lists (by default `/usr/local/bin`,
-  `/usr/bin` and `/bin`), never in your shell's `PATH`. For `npx`, `uvx` and similar, install them on the agent host
+  `/usr/bin` and `/bin`, on macOS with Homebrew's `/opt/homebrew/bin` first), never in your shell's `PATH`. For `npx`, `uvx` and similar, install them on the agent host
   and add their folder to `path` if it isn't there.
-- The program runs in an empty folder of its own, removed afterwards, with `HOME`, `USER`, `PATH`, `LANG` and `TMPDIR`
-  from the agent host and the variables `env` sets. Its secrets reach it only in its environment, never on disk or in a
+- The program runs in an empty folder of its own, removed afterwards, with `HOME`, `USER`, `PATH`, `LANG` (`LC_CTYPE` on
+  macOS) and `TMPDIR` from the agent host and the variables `env` sets. Its secrets reach it only in its environment, never on disk or in a
   log, and the node's outputs and log hide them, also when the program prints them.
 - The agent host takes one program call at a time, besides its agent turns. When it's offline or busy, the node waits
   for it, up to 5 minutes, and its log says `Waiting for agent host <name>`; a host whose turns fill every slot picks the

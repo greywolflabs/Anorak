@@ -79,7 +79,7 @@ func (c *AdminConfig) launcherCommand(ctx context.Context, exe string, prefix []
 	argv := append(slices.Clone(prefix), args...)
 	if account, own := ownAccount(osUser); c.Mode == ModeAccount && own {
 		cmd := exec.CommandContext(ctx, exe, argv...) //nolint:forbidigo // as below
-		cmd.Env = []string{"HOME=" + account.HomeDir, "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, "LANG=C.UTF-8"}
+		cmd.Env = []string{"HOME=" + account.HomeDir, "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, utf8Env()}
 		return cmd
 	}
 	return exec.CommandContext(ctx, "sudo", append([]string{"-n", "-u", osUser, "--", exe}, argv...)...) //nolint:forbidigo // the runner imports none of the server's process wrappers; Cancel stops it gracefully

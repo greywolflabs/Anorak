@@ -8,6 +8,8 @@
 			{{if .AddRunners}}
 				<div class="fl-row"><button type="button" class="fl-btn fl-bp" data-add-runners>{{svg "octicon-container" 13}} {{ctx.Locale.Tr "actions.runners.add_runners"}}</button><span class="fl-dim">{{ctx.Locale.Tr "actions.fleet.deploy.none_yet_button"}}</span></div>
 				<div class="fl-or fl-dim">{{if .CIRepos}}{{ctx.Locale.Tr "actions.fleet.deploy.or_pick"}}{{else}}{{ctx.Locale.Tr "actions.fleet.deploy.or_make" (ctx.AnorakUtils.DocsURL "pipelines/repositories/#make-a-pipeline-repository")}}{{end}}</div>
+			{{else if .AddRunnersOff}}
+				<div class="fl-row">{{template "shared/actions/add_runners_off" dict "Off" .AddRunnersOff "Class" "fl-btn" "Size" 13}}<span class="fl-dim">{{.AddRunnersOff}}</span></div>
 			{{end}}
 		{{end}}
 		{{if .FleetRepoGone}}

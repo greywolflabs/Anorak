@@ -4,6 +4,7 @@ import {initTaskActions, renameTexts} from './agents/task-rename.ts';
 import {agentsSidebar, agentsSidebarRoom} from './side-width.ts';
 import {initDrawer, initSideResize} from './side-resize.ts';
 import {isMac, keySymbols} from '../utils.ts';
+import {touchScreen} from './agents/enter-sends.ts';
 
 const wideScreen = matchMedia('(min-width: 768px)'); // narrower, the list is a drawer, as in agents.css
 const composerSelector = '#agent-start-text, #agents-home-text'; // the AI tab's and Home's prompt boxes
@@ -211,8 +212,12 @@ export function initRepoAgentsSidebar() {
     return true;
   };
   const hint = newTask.querySelector<HTMLElement>('.agent-sidebar-kbd')!;
-  hint.textContent = isMac ? `${keySymbols.Mod}K` : `${keySymbols.Mod}+K`;
-  hint.hidden = false;
+  if (touchScreen) {
+    hint.remove(); // kbd's display beats [hidden]
+  } else {
+    hint.textContent = isMac ? `${keySymbols.Mod}K` : `${keySymbols.Mod}+K`;
+    hint.hidden = false;
+  }
   document.addEventListener('keydown', (e) => {
     if (e.isComposing || e.altKey || e.shiftKey || !(isMac ? e.metaKey : e.ctrlKey) || e.code !== 'KeyK') return;
     const target = e.target as HTMLElement;
@@ -271,7 +276,7 @@ export function initRepoAgentsSidebar() {
     resizingClass: 'sidebar-resizing', room: () => agentsSidebarRoom(workspace.clientWidth),
   });
   new ResizeObserver(size.apply).observe(workspace);
-  const drawer = initDrawer(sidebar, toggle, () => search);
+  const drawer = initDrawer(sidebar, toggle, () => (touchScreen ? null : search)); // on a phone the keyboard would cover the list
   toggle.addEventListener('click', () => { // on a wide screen it only shows while the list is hidden
     if (wideScreen.matches) {
       size.setCollapsed(false);

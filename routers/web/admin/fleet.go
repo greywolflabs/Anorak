@@ -52,6 +52,8 @@ func Fleet(ctx *context.Context) {
 	ctx.Data["FleetView"] = v
 	if runners.Enabled() {
 		ctx.Data["AddRunners"] = shared_anorak.AddRunnersData(ctx)
+	} else {
+		ctx.Data["AddRunnersOff"] = shared_anorak.AddRunnersOff(ctx)
 	}
 	ctx.Data["FleetRefreshMs"] = shared_actions.RefreshIntervalMs(s.Busy || n > 0)
 	ctx.Data["FleetRefreshLink"] = setting.AppSubURL + "/-/admin/actions/fleet?refresh=1"

@@ -49,9 +49,13 @@ func FleetEdit(ctx *context.Context) {
 	ctx.Data["CIRepos"] = repos
 	ctx.Data["FleetRepo"] = repo
 	ctx.Data["FleetRepoGone"] = gone
-	if repo != nil && repo.IsEmpty && runners.Enabled() { // a pull request needs a first commit, which Add runners makes
+	if off := shared_anorak.AddRunnersOff(ctx); repo != nil && repo.IsEmpty && (off != "" || runners.Enabled()) { // a pull request needs a first commit, which Add runners makes
 		ctx.Data["FleetRepoEmpty"] = true
-		ctx.Data["AddRunners"] = shared_anorak.AddRunnersData(ctx)
+		if off != "" {
+			ctx.Data["AddRunnersOff"] = off
+		} else {
+			ctx.Data["AddRunners"] = shared_anorak.AddRunnersData(ctx)
+		}
 		ctx.HTML(http.StatusOK, tplFleetEdit)
 		return
 	}

@@ -145,7 +145,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         <div v-if="!searching && !results.length" class="agent-issues-meta">{{ texts.issues_no_results }}</div>
       </div>
       <button
-        v-else class="ui mini basic button tw-mt-2" type="button" :class="{loading: busy}" :disabled="busy || full"
+        v-else class="ui mini basic button agent-issues-link tw-mt-2" type="button" :class="{loading: busy}" :disabled="busy || full"
         :title="full ? format(texts.issues_full, maxIssueLinks) : undefined" @click="openPicker"
       >
         <SvgIcon name="octicon-link" :size="14"/> {{ texts.issues_link }}
@@ -245,5 +245,11 @@ onBeforeUnmount(() => clearTimeout(timer));
 
 .agent-issues-results li.active {
   background: var(--color-hover);
+}
+
+@media (pointer: coarse) {
+  .ui.ui.ui.ui.mini.button.agent-issues-link { /* 32px to tap, over button.css's mini size */
+    min-height: 32px;
+  }
 }
 </style>

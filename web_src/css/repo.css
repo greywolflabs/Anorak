@@ -1168,6 +1168,12 @@
   padding: 4px; /* add some padding to make click area larger for the "item action ... ui dropdown" items */
 }
 
+@media (pointer: coarse) {
+  .comment-header-right > .item.action {
+    padding-inline: 8px; /* 32px wide to tap, modules/touch.css adding the height */
+  }
+}
+
 .comment-body {
   background: var(--color-box-body);
   border: none !important;

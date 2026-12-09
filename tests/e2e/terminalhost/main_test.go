@@ -34,13 +34,14 @@ import (
 )
 
 // hostConfig is what the test gives the host, in a file only it reads, named by ANORAK_E2E_HOST_CONFIG: the server,
-// a registration token, the person the host maps to the current account, and a short private folder for the
-// sandbox, whose tmux socket path must fit a Unix socket's.
+// a registration token, the person the host maps to the current account, a short private folder for the sandbox,
+// whose tmux socket path must fit a Unix socket's, and "homepage" as script for the homepage's recording.
 type hostConfig struct {
 	URL    string `json:"url"`
 	Token  string `json:"token"`
 	Person int64  `json:"person"`
 	Root   string `json:"root"`
+	Script string `json:"script,omitempty"`
 }
 
 func TestMain(*testing.M) {
@@ -106,10 +107,14 @@ func runHost() error {
 	if err != nil {
 		return err
 	}
-	engines := []runner.Engine{signInEngine{&runnertest.Engine{Name: "claude", Login: agent.LoginSubscription, Script: planningTurn, Efforts: []string{"low", "medium", "high"}}}}
+	engine, name := &runnertest.Engine{Name: "claude", Login: agent.LoginSubscription, Script: planningTurn, Efforts: []string{"low", "medium", "high"}}, "e2e"
+	if c.Script == "homepage" {
+		name = homepageEngine(engine)
+	}
+	engines := []runner.Engine{signInEngine{engine}}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	cfg, err := runner.RegisterRunner(ctx, c.URL, c.Token, "e2e", 1, engines, people)
+	cfg, err := runner.RegisterRunner(ctx, c.URL, c.Token, name, 1, engines, people)
 	if err != nil {
 		return err
 	}
@@ -181,12 +186,12 @@ func asked(conv []agent.Envelope) bool {
 
 // lastText is the text of the conversation's last event of one of kinds
 func lastText(conv []agent.Envelope, kinds ...agent.Kind) string {
-	for i := len(conv) - 1; i >= 0; i-- {
-		if slices.Contains(kinds, conv[i].Kind) {
+	for _, e := range slices.Backward(conv) {
+		if slices.Contains(kinds, e.Kind) {
 			var d struct {
 				Text string `json:"text"`
 			}
-			_ = json.Unmarshal(conv[i].Data, &d)
+			_ = json.Unmarshal(e.Data, &d)
 			return d.Text
 		}
 	}

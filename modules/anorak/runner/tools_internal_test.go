@@ -36,6 +36,25 @@ func TestSuggestTool(t *testing.T) {
 	}
 }
 
+// TestSubmitReviewTool recovers findings a model's malformed call left inside the summary, and asks again when they
+// can't be recovered.
+func TestSubmitReviewTool(t *testing.T) {
+	var got []agent.ReviewCompleted
+	call := func(input string) error {
+		_, err := submitReviewTool(false, func(r agent.ReviewCompleted) { got = append(got, r) }).Call(t.Context(), json.Value(input))
+		return err
+	}
+	leaked := `{"verdict":"changes_needed","summary":"Two problems.</summary>\n<parameter name=\"findings\">[{\"severity\":\"medium\",\"file\":\"runners/templates/go.yaml\",\"line\":4,\"text\":\"pin the version\"},{\"severity\":\"low\",\"text\":\"typo\"}]"}`
+	require.NoError(t, call(leaked))
+	assert.Equal(t, []agent.ReviewCompleted{{Verdict: agent.VerdictChangesNeeded, Summary: "Two problems.", Findings: []agent.ReviewFinding{
+		{Severity: "medium", File: "runners/templates/go.yaml", Line: 4, Text: "pin the version"}, {Severity: "low", Text: "typo"},
+	}}}, got)
+	assert.ErrorIs(t, call(`{"verdict":"changes_needed","summary":"Bad.</summary>\n<parameter name=\"findings\">[{\"severity\":\"critical\",\"text\":\"x\"}]"}`), errLeakedMarkup)
+	assert.Len(t, got, 1)
+	require.NoError(t, call(`{"verdict":"sign_off","summary":"The parser now handles <parameter name=\"findings\"> in a summary."}`))
+	assert.Len(t, got, 2)
+}
+
 func TestTitleTool(t *testing.T) {
 	var got string
 	call := func(input string) error {

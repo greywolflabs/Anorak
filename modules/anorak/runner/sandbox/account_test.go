@@ -7,6 +7,7 @@ package sandbox
 
 import (
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strings"
@@ -67,4 +68,13 @@ func TestAccountLookupCurrent(t *testing.T) {
 		assert.True(t, filepath.IsAbs(shell), "%s's shell %q", name, shell)
 		t.Logf("%s: uid %s, home %s, shell %s, terminals run %s", name, found.Uid, found.HomeDir, shell, loginShell(name))
 	}
+}
+
+// TestUTF8Env checks the programs' locale is one this system has, as perl warns otherwise
+func TestUTF8Env(t *testing.T) {
+	cmd := exec.Command("perl", "-e", "1")
+	cmd.Env = []string{"PATH=/usr/bin:/bin", utf8Env()}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err)
+	assert.Empty(t, string(out))
 }

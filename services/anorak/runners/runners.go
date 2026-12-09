@@ -18,6 +18,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -62,11 +63,26 @@ var (
 	ErrNotEnabled = util.NewInvalidArgumentErrorf("runner containers need the install's containers with Podman, in single-user mode")
 	ErrTooMany    = util.NewInvalidArgumentErrorf("at most %d runner containers", MaxManaged)
 	ErrLoopback   = util.NewInvalidArgumentErrorf("ROOT_URL points at this machine's loopback, which a container can't reach")
+	// ErrUnsupported is a machine systemd doesn't run, which can't run them at all; it unwraps as ErrNotEnabled
+	ErrUnsupported error = unsupportedError{}
 )
+
+type unsupportedError struct{}
+
+func (unsupportedError) Error() string {
+	if runtime.GOOS == "darwin" {
+		return "runner containers run on Linux only: they need systemd and rootless Podman, which macOS doesn't have"
+	}
+	return "runner containers need systemd running this machine, and it doesn't"
+}
+
+func (unsupportedError) Unwrap() error { return ErrNotEnabled }
 
 var (
 	// ConfigPath is the install's note that containers are on (tools/install.sh)
 	ConfigPath = "/etc/anorak/containers.json"
+	// SystemdDir is there when systemd runs the machine (sd_booted), whose user manager runs the containers
+	SystemdDir = "/run/systemd/system"
 	// Exec runs the account's systemctl and podman; tests swap it
 	Exec Commands = execCommands{}
 	// CurrentAccount is the account Anorak runs as; tests swap it
@@ -138,18 +154,33 @@ func (a Account) run(ctx context.Context, name string, args ...string) (string, 
 	return out, nil
 }
 
-// Enabled reports whether runner containers may be added: the install notes containers with Podman, in single-user
-// mode. Read each time, as a later install run changes it without restarting the server.
-func Enabled() bool {
+// Check says why runner containers can't be added: ErrUnsupported where systemd doesn't run the machine, ErrNotEnabled
+// unless the install notes containers with Podman, in single-user mode. Read each time, as a later install run changes
+// it without restarting the server.
+func Check() error {
+	if !systemdRuns() {
+		return ErrUnsupported
+	}
 	data, err := os.ReadFile(ConfigPath)
 	if err != nil {
-		return false
+		return ErrNotEnabled
 	}
 	var c struct {
 		Mode   string `json:"mode"`
 		Engine string `json:"engine"`
 	}
-	return json.Unmarshal(data, &c) == nil && c.Engine == "podman" && c.Mode == "single"
+	if json.Unmarshal(data, &c) != nil || c.Engine != "podman" || c.Mode != "single" {
+		return ErrNotEnabled
+	}
+	return nil
+}
+
+// Enabled reports whether runner containers may be added
+func Enabled() bool { return Check() == nil }
+
+func systemdRuns() bool {
+	fi, err := os.Stat(SystemdDir)
+	return err == nil && fi.IsDir()
 }
 
 // IsManaged reports whether a runner is one of these, by its name, which Add sets before anything else
@@ -228,8 +259,8 @@ func labelNames(labels []string) ([]string, error) {
 // state file, so no registration token goes into a container. It starts in the background, its first start pulling
 // the image.
 func Add(ctx context.Context, labels []string) (*actions_model.ActionRunner, error) {
-	if !Enabled() {
-		return nil, ErrNotEnabled
+	if err := Check(); err != nil {
+		return nil, err
 	}
 	if err := CheckAddress(); err != nil {
 		return nil, err
@@ -403,14 +434,18 @@ func FenceOldContainers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	runs := systemdRuns()
 	for _, r := range rows {
 		state := acc.stateDir(r.Name)
-		if cur, _ := os.ReadFile(filepath.Join(state, "config.yaml")); string(cur) == containerConfig {
+		if cur, _ := os.ReadFile(filepath.Join(state, "config.yaml")); runs && string(cur) == containerConfig {
 			continue
 		}
 		r.GenerateAndFillToken() // never written down: the old token is dead, the runner fetches nothing
 		if err := actions_model.UpdateRunner(ctx, r, "token_hash", "token_salt"); err != nil {
 			return fmt.Errorf("runner container %s: %w", r.Name, err)
+		}
+		if !runs { // a row restored from another machine, whose container can't run here to take a token
+			continue
 		}
 		// the marker first: without it the config would end the fence and Reconcile would hand out no token
 		if err := writeFile(restartMarker(acc, r.Name), nil); err != nil {
@@ -485,7 +520,26 @@ func Delete(ctx context.Context, r *actions_model.ActionRunner) error {
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if !systemdRuns() {
+		return forget(ctx, acc, r)
+	}
 	return remove(ctx, acc, r)
+}
+
+// forget deletes a runner container where systemd doesn't run the machine, so none of it runs here: what is left of
+// its files, its token among them, and its row
+func forget(ctx context.Context, acc Account, r *actions_model.ActionRunner) error {
+	key := r.Name
+	for _, f := range []string{acc.stateDir(key), acc.unitFile(key) + ".new", acc.unitFile(key), acc.deleting(key)} {
+		if err := os.RemoveAll(f); err != nil {
+			return err
+		}
+	}
+	if err := actions_model.DeleteRunner(ctx, r.ID); err != nil && !errors.Is(err, util.ErrNotExist) {
+		return err
+	}
+	log.Info("runner container %s removed: systemd doesn't run this machine, so it had no container here", key)
+	return nil
 }
 
 // remove takes a runner container apart, each step done when there is nothing left to do, so a run cut short is
@@ -545,6 +599,9 @@ func exitCode(err error, code int) bool {
 
 // State is the unit's state and the result of its last run, as systemd reports them
 func State(ctx context.Context, r *actions_model.ActionRunner) string {
+	if !systemdRuns() {
+		return ErrUnsupported.Error()
+	}
 	acc, err := CurrentAccount()
 	if err != nil {
 		return err.Error()
@@ -570,6 +627,9 @@ func Reconcile(ctx context.Context) {
 	}
 	files, _ := filepath.Glob(filepath.Join(acc.unitDir(), keyPrefix+"*.container"))
 	if rows, err := managed(ctx); err != nil || len(rows) == 0 && len(files) == 0 {
+		return
+	} else if !systemdRuns() {
+		log.Info("runner containers: systemd doesn't run this machine, so the %d restored here can't run: delete them on the Runners page", len(rows))
 		return
 	}
 	// at boot the server can start before the account's user manager, which the cleanup needs

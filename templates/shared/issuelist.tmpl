@@ -7,7 +7,7 @@
 				{{/* using some tw helpers is the only way to align the checkbox */}}
 				<div class="flex-text-inline tw-mt-[3px]">
 					{{if $.CanWriteIssuesOrPulls}}
-						<input type="checkbox" autocomplete="off" class="issue-checkbox tw-mr-[14px]" data-issue-id="{{.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{.Title}}">
+						<label class="issue-checkbox-target flex-text-inline tw-mr-[14px]"><input type="checkbox" autocomplete="off" class="issue-checkbox" data-issue-id="{{.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{.Title}}"></label>
 					{{end}}
 					{{template "shared/issueicon" .}}
 				</div>

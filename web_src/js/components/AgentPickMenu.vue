@@ -8,7 +8,7 @@ export type PickGroup = {label: string, options: PickOption[]};
 
 // a picker of listed values only, in groups, that typing filters, as RepoBranchTagSelector.vue's menu
 const props = defineProps<{groups: PickGroup[], value: string, label: string, filterPlaceholder: string, noneText: string, disabled?: boolean, buttonClass?: string, downward?: boolean, showHint?: boolean}>();
-const pillClass = 'tw-inline-flex tw-items-center tw-gap-1 tw-max-w-[14rem] tw-h-[28px] tw-px-[10px] tw-text-13 tw-text-text tw-bg-transparent tw-border tw-border-solid tw-border-secondary tw-rounded-full tw-cursor-pointer disabled:tw-opacity-[var(--opacity-disabled)] disabled:tw-cursor-default';
+const pillClass = 'agent-pick-pill tw-inline-flex tw-items-center tw-gap-1 tw-max-w-[14rem] tw-px-[10px] tw-text-13 tw-text-text tw-bg-transparent tw-border tw-border-solid tw-border-secondary tw-rounded-full tw-cursor-pointer disabled:tw-opacity-[var(--opacity-disabled)] disabled:tw-cursor-default';
 const emit = defineEmits<{pick: [value: string]}>();
 
 const id = useId();
@@ -125,3 +125,15 @@ onBeforeUnmount(() => document.body.removeEventListener('click', onBodyClick));
     </div>
   </div>
 </template>
+
+<style scoped>
+.agent-pick-pill {
+  height: 28px;
+}
+
+@media (pointer: coarse) {
+  .agent-pick-pill {
+    height: 32px; /* to tap */
+  }
+}
+</style>

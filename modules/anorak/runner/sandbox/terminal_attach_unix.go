@@ -1,7 +1,7 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-//go:build linux
+//go:build linux || darwin
 
 package sandbox
 
@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -22,32 +21,6 @@ import (
 
 	"golang.org/x/sys/unix"
 )
-
-// openPTY opens a pseudo-terminal of rows by cols: its master, non-blocking so that closing it ends a read or write
-// in progress, and its slave, which the program the launcher starts takes as its controlling terminal.
-func openPTY(rows, cols uint16) (master, slave *os.File, err error) {
-	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	n, err := unix.IoctlGetUint32(fd, unix.TIOCGPTN)
-	if err == nil {
-		err = unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0)
-	}
-	if err == nil {
-		err = unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols})
-	}
-	if err != nil {
-		_ = unix.Close(fd)
-		return nil, nil, err
-	}
-	master = os.NewFile(uintptr(fd), "ptmx")
-	if slave, err = os.OpenFile("/dev/pts/"+strconv.FormatUint(uint64(n), 10), os.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0); err != nil {
-		master.Close()
-		return nil, nil, err
-	}
-	return master, slave, nil
-}
 
 func resizePTY(master *os.File, rows, cols uint16) error {
 	conn, err := master.SyscallConn()
@@ -154,7 +127,7 @@ func (l layout) terminalAttach(ctx context.Context, c *AdminConfig, osUser strin
 		";", "kill-window", "-t", "="+session+":placeholder")
 	cmd.Dir, cmd.Env = l.home(), l.terminalEnv(c, osUser, "xterm-256color", "")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Pdeathsig: syscall.SIGKILL}
+	cmd.SysProcAttr = killedWithLauncher(&syscall.SysProcAttr{Setsid: true, Setctty: true})
 	err = cmd.Start()
 	slave.Close()
 	if err != nil {
@@ -173,7 +146,7 @@ func (l layout) terminalAttach(ctx context.Context, c *AdminConfig, osUser strin
 // the launcher's standard input and output, out, behind bounded queues each way. It says ready once the program drew on
 // the terminal, and closed, last, with why and the program's exit status, when it ends: its input ends, it is told to
 // stop, the program exits, limit fires, or a side falls behind. end asks the program to end, and with kill makes it,
-// after stopGrace.
+// after stopGrace, only while it hasn't exited: once reaped, its PID may be another's.
 func pumpTerminal(cmd *exec.Cmd, master, out *os.File, stdin io.Reader, stop <-chan os.Signal, limit <-chan time.Time, end func(kill bool)) error {
 	exited := make(chan struct{})
 	go func() {
@@ -304,12 +277,16 @@ func pumpTerminal(cmd *exec.Cmd, master, out *os.File, stdin io.Reader, stop <-c
 	case <-limit:
 		reason = agent.TerminalEnded
 	}
-	end(false)
 	select {
 	case <-exited:
-	case <-time.After(stopGrace):
-		end(true)
-		<-exited
+	default:
+		end(false)
+		select {
+		case <-exited:
+		case <-time.After(stopGrace):
+			end(true)
+			<-exited
+		}
 	}
 	shortenWrites()
 	select { // what the terminal still had for the other side, then nothing more from it

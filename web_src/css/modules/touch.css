@@ -1,0 +1,22 @@
+/* on touch screens small icons get an invisible tap area around them, at least 32px, without moving anything */
+@media (pointer: coarse) {
+  .issue-checkbox-target,
+  .btn.interact-fg[data-clipboard-text],
+  .comment-header-right > .item.action,
+  .bottom-reactions > .select-reaction {
+    position: relative;
+  }
+
+  .issue-checkbox-target::after,
+  .btn.interact-fg[data-clipboard-text]::after,
+  .comment-header-right > .item.action::after,
+  .bottom-reactions > .select-reaction::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+
+  .comment-header-right > .item.action::after { /* neighbours sit 6px apart, so the areas mustn't overlap */
+    inset: -10px -3px;
+  }
+}

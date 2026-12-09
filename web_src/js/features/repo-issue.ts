@@ -199,6 +199,11 @@ export async function handleReply(el: HTMLElement) {
 }
 
 export function initRepoPullRequestReview() {
+  const tabs = document.querySelector<HTMLElement>('.pull.tabular.menu');
+  const active = tabs?.querySelector<HTMLElement>('.item.active');
+  if (tabs && active && active.offsetLeft + active.offsetWidth > tabs.clientWidth) {
+    tabs.scrollLeft = active.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2; // a phone shows only the first tabs
+  }
   const currentHash = window.location.hash;
   if (currentHash.startsWith('#issuecomment-') || currentHash.startsWith('#pullrequestreview-')) {
     const commentDiv = document.querySelector(currentHash);

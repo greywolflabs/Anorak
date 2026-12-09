@@ -39,6 +39,8 @@
 						</div>
 						{{if and .NoneApplied .Empty $.AddRunners}}
 							<div class="fl-row"><button type="button" class="fl-btn fl-bp" data-add-runners>{{svg "octicon-container" 13}} {{ctx.Locale.Tr "actions.runners.add_runners"}}</button><span class="fl-dim">{{ctx.Locale.Tr "actions.fleet.deploy.no_templates"}}</span></div>
+						{{else if and .NoneApplied .Empty $.AddRunnersOff}}
+							<div class="fl-row">{{template "shared/actions/add_runners_off" dict "Off" $.AddRunnersOff "Class" "fl-btn" "Size" 13}}<span class="fl-dim">{{$.AddRunnersOff}}</span></div>
 						{{end}}
 						{{if .Changes}}
 							<div class="fl-chg">
@@ -56,7 +58,7 @@
 							<div>{{ctx.Locale.Tr "actions.fleet.cant_apply"}}</div>
 							<pre class="fl-prob fl-gates">{{.Gates}}</pre>
 						{{else if .Off}}
-							<div>{{ctx.Locale.Tr "actions.fleet.containers_off" (ctx.AnorakUtils.DocsURL "install-and-upgrade/#containers-for-actions-runners")}}</div>
+							<div>{{if .Unsupported}}{{ctx.Locale.Tr "actions.fleet.containers_unsupported"}}{{else}}{{ctx.Locale.Tr "actions.fleet.containers_off" (ctx.AnorakUtils.DocsURL "install-and-upgrade/#containers-for-actions-runners")}}{{end}}</div>
 						{{else if .Unknown}}
 							<div>{{ctx.Locale.Tr "actions.fleet.machine_unknown"}}</div>
 						{{end}}

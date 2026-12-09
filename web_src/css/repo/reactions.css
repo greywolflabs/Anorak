@@ -69,3 +69,13 @@
 .bottom-reactions:hover .select-reaction {
   visibility: visible;
 }
+
+@media (pointer: coarse) {
+  .bottom-reactions .ui.label { /* a label clips anything outside it, so it grows to a finger's size itself */
+    padding: 8px 10px;
+  }
+
+  .bottom-reactions .select-reaction:not(.active) { /* shown on hover above, which a finger can't do */
+    visibility: visible;
+  }
+}

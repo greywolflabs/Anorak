@@ -44,6 +44,7 @@ type FleetStatus struct {
 	Repo           *repo_model.Repository
 	RepoGone       bool
 	ContainersOn   bool
+	Unsupported    bool                // systemd doesn't run this machine, so runner containers never can
 	Head           *FleetHeadStatus    // nil without a repo
 	Applied        *FleetAppliedStatus // nil before the first apply
 	Last           *FleetLastStatus    // the newest apply when it isn't applied: building, waiting, refused, skipped
@@ -113,7 +114,8 @@ type FleetImageStatus struct {
 
 // FleetStatusOf collects the fleet's status. It reads runners/ at the head once and runs a bounded set of queries.
 func FleetStatusOf(ctx context.Context) (*FleetStatus, error) {
-	s := &FleetStatus{ContainersOn: runners.Enabled()}
+	off := runners.Check()
+	s := &FleetStatus{ContainersOn: off == nil, Unsupported: errors.Is(off, runners.ErrUnsupported)}
 	var err error
 	if s.Repo, s.RepoGone, err = FleetRepo(ctx); err != nil {
 		return nil, err

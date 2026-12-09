@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/services/context"
+	"gitea.dev/services/webtheme"
 )
 
 const tplOffline templates.TplName = "offline"
@@ -71,5 +72,6 @@ func ServiceWorker(w http.ResponseWriter, req *http.Request) {
 // the browser keeps it.
 func Offline(ctx *context.Context) {
 	ctx.Resp.Header().Set("Cache-Control", "no-store")
+	ctx.Data["Dark"] = webtheme.GuaranteeGetThemeMetaInfo(setting.UI.DefaultTheme).ColorScheme == "dark" // like the app around it
 	ctx.HTML(http.StatusOK, tplOffline)
 }

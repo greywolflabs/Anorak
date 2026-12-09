@@ -231,17 +231,15 @@ ad hoc when it links them, and installing must leave that signature as it is.
 **Sockets.** A Unix socket's path takes at most 107 bytes on Linux and 103 on macOS. The only one Anorak makes is a
 person's tmux socket, `run/terminal/tmux.sock` in their sandbox, which for the account is `~/.anorak`: 31 bytes after
 the home, so a home of up to 72 bytes fits on macOS, and every `/Users/<account>` does, as account names have at most
-32 characters. The host refuses a longer one and says what to shorten; macOS terminals
- keep that check. Anything that makes a socket checks it the
-same way, against `unix.RawSockaddrUnix`, whose size is the system's. A socket an admin chooses, as
+32 characters. The host refuses a longer one and says what to shorten, on both systems. Anything that makes a socket
+checks it the same way, against `unix.RawSockaddrUnix`, whose size is the system's. A socket an admin chooses, as
 `HTTP_ADDR` with `PROTOCOL=http+unix`, must fit too.
 
 **Accounts.** Everything about an account, its UID, groups and home, comes from Go's `os/user`, which reads
 `/etc/passwd` and `/etc/group` on Linux in release builds (no cgo) and asks the system's library, so Directory
 Services, on macOS, also without cgo; builds never use the `osusergo` tag, which would make macOS read `/etc/passwd`,
 where only its system accounts are. The login shell a terminal runs, which `os/user` doesn't give, comes from
-`/etc/passwd` on Linux and, for the terminals macOS gets in issue 598,
-from `dscl /Search -read /Users/<account> UserShell`; either way the terminal
+`/etc/passwd` on Linux and from `dscl /Search -read /Users/<account> UserShell` on macOS; either way the terminal
 runs it only when `/etc/shells` lists it, and `/bin/sh` otherwise. An account name the sandbox maps is lowercase
 letters, digits, `_`, `-` and `.`, not first, at most 32 characters, so `first.last` accounts work. `install.sh`
 looks accounts up with `getent`, which macOS lacks: the macOS installer uses `dscl` or `id`.
@@ -252,6 +250,34 @@ state, and both refuse another system's backup before they stop anything (a stat
 nightly dump is the copy that moves between machines: since the paths are the same, a Linux dump is meant to be put
 back on macOS, and the other way, as the dump docs describe, with `RUN_USER` set to the new machine's account. The
 macOS installer's checks try that on the macOS test machine before the user docs say so.
+
+**Terminals and sign-ins.** macOS hosts have terminals and sign-in terminals as Linux hosts do
+. tmux 3.2 or later comes from Homebrew: the sandbox config's
+`tmux` is `/opt/homebrew/bin/tmux` on Apple silicon, and its `path` has `/opt/homebrew/bin`, before the system's
+folders, for git and the engines too; the macOS installer
+installs them and writes both. Claude Code keeps its sign-in in the account's login Keychain on macOS, which a host
+started from a Terminal window reaches; a launchd job runs outside that login session, so the macOS installer's checks
+confirm that a sign-in made through Anorak is kept, and read back by turns, under its job. Codex keeps
+`~/.codex/auth.json` on both systems.
+
+**Runner containers.** They run as Quadlet units under the account's systemd user manager, so where systemd doesn't run
+the machine (`/run/systemd/system` is missing: macOS, WSL without systemd, a container) `runners.Check` answers
+`ErrUnsupported`, a kind of `ErrNotEnabled`, whatever `containers.json` says. Add, the fleet's apply, deploy and trials
+refuse with its words (the containers API with a 404 that says it), and site admins see Add runners greyed out with the
+reason. Startup changes nothing there: no fleet pass, no wait for a user manager, and a runner container row a restored
+dump brought gets a new token nobody holds, so a container still running on the old machine fetches no job; Delete
+takes the row and whatever is left of its files, with no `systemctl` or `podman`. Whether systemd's user manager is up
+is a separate question, answered as on Linux today (Reconcile waits for it after a boot).
+
+**What macOS lacks besides.** The agent host gives programs `LC_CTYPE=UTF-8` there, as macOS has no `C.UTF-8` locale,
+and its `path` defaults to `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`. Multi-user mode isn't supported on macOS,
+and would need more: every macOS account belongs to `staff`, `everyone` and `localaccounts`, which the launcher's
+own-group check refuses; git resolves a sandbox root under `/var` or `/tmp` to `/private/...`, which the workspace check
+refuses; a config placed directly in `/etc`, a link to `/private/etc`, is refused (`/etc/anorak` works). The server's git
+must be 2.40 or later for draft updates (`merge-tree --merge-base`), which Apple's `/usr/bin/git` (2.39) isn't: the
+macOS installer puts Homebrew's first.
+
+**A turn's processes.** macOS has no subreaper, so the agent host follows a turn's processes, and a terminal's or a sign-in's, through the process table and ends them before it lets the workspace go. What that can miss, and how an admin finds what a killed launcher left running, is in [agents.md](agents.md#the-sandbox) (Processes on macOS); the macOS install docs repeat it for users.
 
 ## The test node
 

@@ -62,12 +62,17 @@
   .get { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 100%; }
   .systems { font-family: var(--mono); font-size: 13px; color: var(--muted); }
   .demo { width: 100%; max-width: 1080px; margin-top: 32px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg-2); box-shadow: 0 40px 120px -30px rgba(146,91,235,.45); }
-  .demo .chrome { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .demo .chrome { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--line); }
   .demo .chrome i { width: 11px; height: 11px; border-radius: 50%; background: var(--line-2); }
+  .demo .play { appearance: none; margin-left: auto; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+  .demo .play:hover { background: var(--card); color: var(--text); }
+  .demo .play .i-play, .demo.playing .play .i-pause { display: block; }
+  .demo .play .i-pause, .demo.playing .play .i-play { display: none; }
   .demo .stage { position: relative; aspect-ratio: 16 / 10; background: var(--bg); }
-  .demo .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transition: opacity .5s; }
-  .demo .stage img.on { opacity: 1; }
-  .demo .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+  .demo .stage img, .demo .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .demo .stage video { opacity: 0; transition: opacity .3s; }
+  .demo.shown .stage video { opacity: 1; }
+  .demo .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); }
   .demo .steps button { appearance: none; background: transparent; border: 0; border-top: 2px solid transparent; color: var(--muted); min-height: 56px; padding: 12px 8px; font-family: var(--sans); font-size: 14px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
   .demo .steps button[aria-pressed="true"] { border-top-color: var(--accent); color: var(--text); }
   .demo .steps .mono { font-size: 12px; font-weight: 500; }
@@ -79,7 +84,6 @@
   h2 { margin: 0 0 16px; font-family: var(--head); font-weight: 700; font-size: clamp(28px, 3.4vw, 42px); line-height: 1.15; letter-spacing: -0.02em; }
   .sub { margin: 0; font-size: 18px; color: var(--muted); }
   h3 { margin: 0; font-size: 17px; font-weight: 600; }
-  .muted { color: var(--muted); }
   .chip { border-radius: 10px; background: var(--chip); color: var(--accent); display: grid; place-items: center; }
 
   .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; margin-top: 48px; }
@@ -102,64 +106,15 @@
   .checks li { display: flex; gap: 12px; align-items: flex-start; }
   .checks svg { flex: 0 0 auto; margin-top: 4px; }
 
-  .loop { display: flex; flex-direction: column; gap: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 20px; box-shadow: 0 30px 80px -30px rgba(0,0,0,.8); }
-  .review { border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; }
-  .review .head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  .review .verdict { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 5px; }
-  .review .when { font-size: 14px; color: var(--muted); }
-  .review.changes { background: #1F1A14; border: 1px solid #7A4A1E; }
-  .review.changes .verdict { background: #F2A65C; color: #2A1503; }
-  .review.signed { background: #141F18; border: 1px solid #2F5E40; }
-  .review.signed .verdict { background: #5FD38A; color: #0E1F14; }
-  .finding { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
-  .finding .sev { font-family: var(--mono); font-size: 12px; color: #F2A65C; border: 1px solid #7A4A1E; border-radius: 5px; padding: 1px 7px; }
-  .finding .file { font-family: var(--mono); font-size: 13px; color: var(--muted); }
-  .finding > span:last-child { flex: 1 1 260px; }
-  .fix { display: flex; gap: 12px; align-items: flex-start; padding: 6px 4px; font-size: 15px; }
-  .fix .avatar { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; background: #1D2A45; color: #7FB0FF; display: grid; place-items: center; }
-  .fix > div { min-width: 0; }
-  .fix .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 5px; padding: 1px 7px; }
-  .fix .head + div { margin-top: 2px; }
-  .loop .note { padding: 0 4px; font-size: 13px; color: var(--muted); }
-
-  .graph { margin-top: 48px; background-color: var(--deep); background-image: radial-gradient(#2E2F42 1px, transparent 1px); background-size: 20px 20px; border: 1px solid var(--line); border-radius: 14px; padding: 32px 24px; overflow-x: auto; }
-  .canvas { position: relative; width: 1048px; height: 352px; margin: 0 auto; }
-  .canvas > svg { position: absolute; inset: 0; overflow: visible; }
-  .node { position: absolute; top: 24px; width: 176px; height: 76px; padding: 12px; display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; font-size: 12px; line-height: 18px; color: var(--muted); }
-  .node svg { flex: 0 0 auto; }
-  .node b { font-family: var(--mono); font-size: 14px; color: var(--text); }
-  .node.trigger { background: var(--bg-2); border: 1px dashed #4A4B62; }
-  .node.trigger b { font-family: var(--sans); }
-  .node.agent { background: #221C35; border-color: #925BEB; box-shadow: 0 0 0 4px rgba(146,91,235,.18), 0 12px 40px -8px rgba(146,91,235,.55); color: #D9C6FF; }
-  .node.agent b { color: #FFFFFF; }
-  .agent-card { position: absolute; left: 284px; top: 140px; width: 480px; height: 188px; padding: 20px 24px; background: #1B1727; border: 1px solid #5B3FA0; border-radius: 12px; font-size: 14px; line-height: 24px; color: var(--muted); }
-  .agent-card b { color: #D9C6FF; }
-  .agent-card b:first-child { color: var(--text); }
-  .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; font-size: 13px; color: var(--muted); }
-  .legend span { display: inline-flex; align-items: center; gap: 8px; }
-  .legend i { width: 10px; height: 10px; border-radius: 3px; }
+  .graph { margin-top: 48px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; }
+  .graph .shot { flex: 1 1 360px; min-width: 0; max-width: 604px; }
   .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 32px; }
   .facts h3 { margin: 0 0 6px; }
   .facts p { margin: 0; font-size: 15px; color: var(--muted); }
 
   .phone-wrap { flex: 1 1 320px; min-width: 0; display: flex; justify-content: center; }
   .phone { width: 280px; padding: 10px; border-radius: 36px; border: 1px solid var(--line-2); background: var(--card); box-shadow: 0 30px 80px -30px rgba(146,91,235,.5); }
-  .phone .screen { aspect-ratio: 9 / 19; border-radius: 26px; background: var(--bg); overflow: hidden; display: flex; flex-direction: column; font-size: 13px; line-height: 1.45; text-align: left; }
-  .screen .top { display: flex; align-items: center; gap: 8px; padding: 22px 16px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-  .screen .top b { color: var(--text); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .screen .chat { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; padding: 14px 12px 18px; }
-  .screen .you { align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 14px; background: var(--line); }
-  .screen .who { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-weight: 600; }
-  .screen .who .avatar { width: 18px; height: 18px; border-radius: 50%; background: #1D2A45; color: #7FB0FF; display: grid; place-items: center; }
-  .screen .tag { font-size: 10px; padding: 0 5px; font-weight: 500; }
-  .screen .ask { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid #9B5BD6; border-radius: 10px; background: #211A2C; }
-  .screen .ask .eyebrow { font-size: 10px; margin: 0; color: #C58AF0; }
-  .screen .ask b { font-size: 13px; }
-  .nowrap { white-space: nowrap; }
-  .screen .ask .muted { font-size: 12px; }
-  .screen .ask .acts { display: flex; gap: 8px; margin-top: 6px; }
-  .screen .ask .acts span { flex: 1; padding: 7px 0; border-radius: 6px; color: #FFFFFF; font-weight: 600; text-align: center; }
+  .phone .screen { display: block; width: 100%; height: auto; aspect-ratio: 9 / 19; object-fit: cover; object-position: top; border-radius: 26px; background: var(--bg); }
 
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px; margin-top: 48px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 26px; }
@@ -195,9 +150,13 @@
     .js .menu-open .site-nav a { padding: 12px 4px; }
     .js .menu-open .site-nav .nav-install { margin: 8px 0 0; justify-content: center; }
   }
-  html:not(.js) .copy, html:not(.js) .demo .steps { display: none; }
+  @media (max-width: 767.98px) {
+    .demo .steps button { padding: 10px 4px; font-size: 13px; line-height: 1.25; }
+    .demo .steps .mono { display: none; }
+  }
+  html:not(.js) .copy, html:not(.js) .demo .steps, html:not(.js) .demo .play, .demo.failed .steps, .demo.failed .play { display: none; }
   @media (prefers-reduced-motion: reduce) {
-    .demo .stage img { transition: none; }
+    .demo .stage video { transition: none; }
   }
 </style>
 <script>document.documentElement.classList.add('js')</script>
@@ -262,18 +221,23 @@
     </div>
 
     <div class="demo" role="group" aria-label="Anorak at work, step by step">
-      <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="chrome">
+        <i></i><i></i><i></i>
+        <button type="button" class="play" aria-label="Pause the video">
+          <svg class="i-pause" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
+          <svg class="i-play" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"></path></svg>
+        </button>
+      </div>
       <div class="stage">
-        <img class="on" src="home.png" width="1280" height="1100" alt="Home: the box where you ask an agent to do something, above the agent inbox">
-        <img aria-hidden="true" src="plan-ready.png" width="1280" height="860" alt="A task where the agent has a two-step plan ready, with a Work on this plan button">
-        <img aria-hidden="true" src="work-turn.png" width="1280" height="1320" alt="The same task after the work: the change, two reviewer agents signed off, and an Open pull request button">
-        <img aria-hidden="true" src="pull-request.png" width="1280" height="1000" alt="An open pull request that can be merged">
+        <img src="hero.jpg" width="1920" height="1200" alt="A task in Anorak: a reviewer agent asked for a change, the agent fixed it, and the reviewer signed off">
+        <video muted loop playsinline preload="none" aria-hidden="true"><source src="hero.mp4" type="video/mp4"></video>
       </div>
       <div class="steps">
-        <button type="button" aria-pressed="true"><span class="mono">01</span><span>Ask</span></button>
-        <button type="button" aria-pressed="false"><span class="mono">02</span><span>Plan</span></button>
-        <button type="button" aria-pressed="false"><span class="mono">03</span><span>Work and review</span></button>
-        <button type="button" aria-pressed="false"><span class="mono">04</span><span>Pull request</span></button>
+        <button type="button" aria-pressed="false" data-at="0.0"><span class="mono">01</span><span>Ask</span></button>
+        <button type="button" aria-pressed="false" data-at="2.9"><span class="mono">02</span><span>Plan</span></button>
+        <button type="button" aria-pressed="true" data-at="5.2"><span class="mono">03</span><span>Work and review</span></button>
+        <button type="button" aria-pressed="false" data-at="12.0"><span class="mono">04</span><span>Pull request</span></button>
+        <button type="button" aria-pressed="false" data-at="15.9"><span class="mono">05</span><span>Pipeline</span></button>
       </div>
     </div>
   </div>
@@ -341,21 +305,7 @@
 <section id="reviewers" class="panel" data-stack style="z-index: 2; background: var(--bg-2)">
   <div class="wrap split">
     <figure>
-      <div class="loop">
-        <div class="review changes">
-          <div class="head"><b>Review by Security reviewer</b><span class="verdict">Changes needed</span><span class="when">now</span></div>
-          <div class="finding"><span class="sev">Medium</span><span class="file">src/theme.ts</span><span>The saved theme is written into the page without escaping.</span></div>
-        </div>
-        <div class="note">Sent the review's findings back to the coding model (round 1 of 2).</div>
-        <div class="fix">
-          <span class="avatar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"></path></svg></span>
-          <div><div class="head"><b>Anorak</b><span class="tag">Claude</span></div><div>Escaped the saved theme before it reaches the page. The tests pass.</div></div>
-        </div>
-        <div class="review signed">
-          <div class="head"><b>Review by Security reviewer</b><span class="verdict">Signed off</span><span class="when">now</span></div>
-          <div>The theme is escaped before it reaches the page, so nothing is left to fix.</div>
-        </div>
-      </div>
+      <img class="shot" src="review-loop.png" width="634" height="487" loading="lazy" alt="A reviewer agent's review marked Changes needed with a Medium finding, the coding agent's fix, and the reviewer's second review marked Signed off">
       <figcaption>A reviewer asks for changes, the agent fixes them, and the reviewer checks again.</figcaption>
     </figure>
     <div class="text">
@@ -378,27 +328,8 @@
     <p class="sub" style="max-width: 720px">Draw a pipeline on a canvas. Next to your build and test jobs, add an agent that reads the change, a person who approves, and a tool that merges.</p>
 
     <div class="graph">
-      <div class="canvas">
-        <svg aria-hidden="true" width="1048" height="352" viewBox="0 0 1048 352" fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <defs><marker id="arrow" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#8C8AA3"></path></marker></defs>
-          <g stroke="#8C8AA3" stroke-width="2" marker-end="url(#arrow)"><path d="M176 62H213"></path><path d="M394 62H431"></path><path d="M612 62H649"></path><path d="M830 62H867"></path></g>
-          <path d="M524 100V140" stroke="#925BEB" stroke-width="2" stroke-dasharray="4 5"></path>
-        </svg>
-        <div class="node trigger" style="left: 0"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2A2B38"></rect><path d="M17 7 9 18h6l-1 7 8-11h-6l1-7z" fill="none" stroke="#ECEBF3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>Starts on</b><br>Pull request</span></div>
-        <div class="node" style="left: 218px"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1D2A45"></rect><path d="M9 10h14v12H9zM12.5 14l2.5 2-2.5 2M16.5 18h3" fill="none" stroke="#7FB0FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>build</b><br>Job</span></div>
-        <div class="node agent" style="left: 436px"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#3A2A63"></rect><path d="M15 8l1.7 4.6L21.3 14.3l-4.6 1.7L15 20.6l-1.7-4.6L8.7 14.3l4.6-1.7L15 8zM22 19v4M20 21h4" fill="none" stroke="#D9C6FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>review</b><br>Agent · Claude</span></div>
-        <div class="node" style="left: 654px"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#3B2E14"></rect><circle cx="14" cy="13" r="3" fill="none" stroke="#F2BE5C" stroke-width="1.8"></circle><path d="M8.5 23a5.5 5.5 0 0 1 11 0M19.5 15.5l1.8 1.8 3.2-3.4" fill="none" stroke="#F2BE5C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>approve</b><br>Approval</span></div>
-        <div class="node" style="left: 872px"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#153322"></rect><circle cx="21" cy="21" r="2.4" fill="none" stroke="#5FD38A" stroke-width="1.8"></circle><circle cx="11" cy="11" r="2.4" fill="none" stroke="#5FD38A" stroke-width="1.8"></circle><path d="M11 23.5v-10a7.5 7.5 0 0 0 7.5 7.5" fill="none" stroke="#5FD38A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><b>merge</b><br>Tool</span></div>
-        <div class="agent-card"><b>The agent node</b><br><b>Engine</b> Claude<br><b>Prompt</b> Review this change for security problems.<br><b>Tools it may use</b> read the diff, comment<br><b>Returns</b> verdict, summary<br><b>Fail the node if</b> verdict is block</div>
-      </div>
-    </div>
-
-    <div class="legend">
-      <span><i style="background: #7FB0FF"></i>Job</span>
-      <span><i style="background: #925BEB"></i>Agent</span>
-      <span><i style="background: #3CC4B0"></i>Prompt</span>
-      <span><i style="background: #F2BE5C"></i>Approval</span>
-      <span><i style="background: #5FD38A"></i>Tool</span>
+      <img class="shot" src="canvas.png" width="604" height="558" loading="lazy" alt="A pipeline on the canvas, started by a pull request: the review agent node done, the approve node waiting for a person, the merge tool node not started yet">
+      <img class="shot" src="agent-card.png" width="604" height="280" loading="lazy" alt="The review agent node's card: engine Claude, the prompt Review this change for security problems, and the tools it may use">
     </div>
 
     <div class="facts" style="margin-top: 56px">
@@ -424,22 +355,7 @@
     </div>
     <div class="phone-wrap">
       <div class="phone">
-        <div class="screen" role="img" aria-label="Anorak on a phone: the agent asks before deleting a repository, with Allow once and Deny buttons">
-          <div class="top"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg><b>Remove the old copy of the site</b></div>
-          <div class="chat">
-            <div class="you">Remove the old copy of the site</div>
-            <div>
-              <div class="who"><span class="avatar"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"></path></svg></span>Anorak<span class="tag">Claude</span></div>
-              <div>The old site has moved to alex/website, so I'll delete alex/old-site as you asked.</div>
-            </div>
-            <div class="ask">
-              <div class="eyebrow">Your agent asks</div>
-              <b>Delete repository <span class="nowrap">alex/old-site</span></b>
-              <span class="muted">Delete and move · it can't be undone</span>
-              <div class="acts"><span style="background: #3E7FD1">Allow once</span><span style="background: #CF4A4A">Deny</span></div>
-            </div>
-          </div>
-        </div>
+        <img class="screen" src="phone.png" width="390" height="844" loading="lazy" alt="Anorak installed on a phone: the agent asks before deleting the repository alex/old-site, with Allow once and Deny">
       </div>
     </div>
   </div>
@@ -576,31 +492,52 @@
   const wide = matchMedia('(min-width: 768px)');
   const header = document.querySelector('.site-header');
 
-  // the hero demo moves on by itself until someone picks a step, and never for people who ask for less motion
+  // the hero's recording plays by itself and loops, never for people who ask for less motion, who see the still
+  // under it until they press play or pick a step; it pauses while it's off screen, and the still stays if it fails
   const demo = document.querySelector('.demo');
-  const shots = demo.querySelectorAll('.stage img');
-  const steps = demo.querySelectorAll('.steps button');
-  let current = 0, timer = 0, picked = false;
-  const show = (i) => {
-    current = i;
-    shots.forEach((s, n) => {
-      s.classList.toggle('on', n === i);
-      if (n === i) s.removeAttribute('aria-hidden'); else s.setAttribute('aria-hidden', 'true');
-    });
+  const video = demo.querySelector('video');
+  const toggle = demo.querySelector('.play');
+  const steps = [...demo.querySelectorAll('.steps button')];
+  const starts = steps.map((b) => Number(b.dataset.at));
+  let wanted = !reduce.matches, seen = true;
+  const mark = () => {
+    const i = starts.findLastIndex((t) => video.currentTime >= t - 0.05);
     steps.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
   };
-  const pause = () => clearInterval(timer);
-  const play = () => {
-    pause();
-    if (!picked && !reduce.matches) timer = setInterval(() => show((current + 1) % shots.length), 3400);
+  const sync = () => {
+    toggle.setAttribute('aria-label', wanted ? 'Pause the video' : 'Play the video');
+    demo.classList.toggle('playing', wanted);
+    if (wanted && seen) {
+      video.preload = 'auto';
+      video.play().catch((e) => {
+        if (e.name === 'NotSupportedError') fail();
+        else if (e.name === 'NotAllowedError') { wanted = false; sync(); } // blocked, as in an iPhone's Low Power Mode: the still stays and Play starts it
+      });
+    } else {
+      video.pause();
+    }
   };
-  steps.forEach((b, i) => b.addEventListener('click', () => { picked = true; pause(); show(i); }));
-  demo.addEventListener('mouseenter', pause);
-  demo.addEventListener('mouseleave', play);
-  demo.addEventListener('focusin', pause);
-  demo.addEventListener('focusout', play);
-  reduce.addEventListener('change', play);
-  play();
+  const fail = () => {
+    wanted = false;
+    demo.classList.remove('shown', 'playing');
+    demo.classList.add('failed');
+    video.remove();
+  };
+  video.querySelector('source').addEventListener('error', fail);
+  video.addEventListener('error', fail);
+  video.addEventListener('playing', () => demo.classList.add('shown'));
+  video.addEventListener('seeked', () => demo.classList.add('shown'));
+  video.addEventListener('timeupdate', mark);
+  toggle.addEventListener('click', () => { wanted = !wanted; sync(); });
+  steps.forEach((b, i) => b.addEventListener('click', () => {
+    video.preload = 'auto';
+    video.currentTime = starts[i];
+    mark();
+    sync();
+  }));
+  reduce.addEventListener('change', () => { wanted = !reduce.matches; sync(); });
+  new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; sync(); }).observe(video);
+  sync();
 
   document.querySelectorAll('.copy').forEach((button) => {
     const code = button.parentElement.querySelector('code');

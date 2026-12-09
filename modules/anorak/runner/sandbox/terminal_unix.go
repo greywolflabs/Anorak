@@ -1,7 +1,7 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-//go:build linux
+//go:build linux || darwin
 
 package sandbox
 
@@ -96,7 +96,7 @@ func (l layout) terminalWorkspace(repo int64, window string) (string, error) {
 // askpass or anything of the runner's; in ModeAccount the account's own, with its git config and logins. term and
 // shell are the window's, empty for the server.
 func (l layout) terminalEnv(c *AdminConfig, osUser, term, shell string) []string {
-	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, "LANG=C.UTF-8"}
+	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, utf8Env()}
 	if !l.account {
 		env = append(env, "CLAUDE_CONFIG_DIR="+l.home()+"/.claude", "CODEX_HOME="+l.home()+"/.codex",
 			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+l.gitconfig(), "GIT_LFS_SKIP_SMUDGE=1")
@@ -438,6 +438,3 @@ func (l layout) waitTerminalExec(execID string) (string, error) {
 	}
 	return state, err
 }
-
-// shellOf is replaced in tests, which pick the shell whose profile they write.
-var shellOf = loginShell

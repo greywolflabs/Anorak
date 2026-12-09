@@ -23,6 +23,10 @@ rules its runners follow.
 The quickest way to runners: **Site Administration → Actions → Runners → Add runners** opens a form, and Deploy starts
 them. Nothing to set up first.
 
+Add runners needs Linux with systemd, which runs the runner containers with rootless Podman. On macOS, or on a machine
+systemd doesn't run (WSL without systemd, or Anorak in a container), the button is greyed out and says why, and so is
+the Fleet page's. Register runners on another machine instead, as [Runners](/pipelines/runs/#runners) describes.
+
 1. **Kind**: **Ubuntu** takes `ubuntu-latest` and `ubuntu-24.04` jobs on Gitea's Ubuntu 24.04 runner image, **Ubuntu
    22.04** takes `ubuntu-22.04` jobs, and **Custom image** runs the image you name with the labels you give it. Once the
    fleet has templates, the form lists them first, with **+ New kind** after them; picking one changes it.

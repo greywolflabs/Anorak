@@ -25,17 +25,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pushTo commits a new file on the served repository's branch, as another driver would, and returns the commit.
-func pushTo(t *testing.T, bare, branch, file string) string {
-	clone := t.TempDir()
-	sh(t, clone, "git", "clone", "--quiet", "--branch", branch, bare, ".")
-	require.NoError(t, os.WriteFile(filepath.Join(clone, file), []byte(file), 0o644))
-	sh(t, clone, "git", "add", file)
-	sh(t, clone, "git", "commit", "--quiet", "-m", file)
-	sh(t, clone, "git", "push", "--quiet", "origin", branch)
-	return sh(t, clone, "git", "rev-parse", "HEAD")
-}
-
 func buildKey(t *testing.T, kind agent.WorkspaceKind, task int64) Key {
 	me, err := user.Current()
 	require.NoError(t, err)

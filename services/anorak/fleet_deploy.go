@@ -157,8 +157,8 @@ func DeployFleet(ctx context.Context, in *FleetDeployInput) (*FleetDeployResult,
 	if in.Doer == nil || !in.Doer.IsAdmin {
 		return nil, util.ErrPermissionDenied
 	}
-	if !runners.Enabled() {
-		return nil, runners.ErrNotEnabled
+	if err := runners.Check(); err != nil {
+		return nil, err
 	}
 	if err := runners.CheckAddress(); err != nil {
 		return nil, err

@@ -137,8 +137,8 @@ func StartFleetTrial(ctx context.Context, doer *user_model.User, opts FleetTrial
 	if doer == nil || !doer.IsAdmin {
 		return nil, errTrialNotAdmin
 	}
-	if !runners.Enabled() {
-		return nil, runners.ErrNotEnabled
+	if err := runners.Check(); err != nil {
+		return nil, err
 	}
 	repo, fleet, head, err := trialSource(ctx, opts.Branch)
 	if err != nil {

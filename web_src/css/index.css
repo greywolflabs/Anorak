@@ -35,6 +35,7 @@
 @import "./modules/codeeditor.css";
 @import "./modules/chroma.css";
 @import "./modules/charescape.css";
+@import "./modules/touch.css";
 
 @import "./shared/flex-list.css";
 @import "./shared/settings.css";

@@ -157,6 +157,10 @@ reference at `/api/swagger` on your server):
   and the buttons on the Actions run pages it started act on the whole pipeline run: Re-run starts a new one.
 - **Agents in every repository.** Every repository has the **Agents** unit, new ones and old ones alike. A repository
   admin can turn it off under **Settings → Repository**.
+- **[Staying signed in](/phone-app/#staying-signed-in).** A browser or phone stays signed in until it goes 7 days
+  without opening Anorak (Gitea: 31 days, signed back in only from the sign-in page). **Remember This
+  Device** starts ticked, and signing in with another site or a passkey remembers the device too. Signing out cancels
+  the device's remembered sign-in on the server as well.
 - **Sign-up is off** on an install made by the install script. People join with an invite link.
 - **No update checker.** Anorak doesn't ask Gitea's servers for new versions.
 - **Dark theme.** New accounts, and pages for people who aren't signed in, use the dark theme by default. Pick

@@ -52,10 +52,11 @@ func (f *fakeRunnerExec) called(call string) bool {
 	return slices.Contains(f.calls, call)
 }
 
-// TestRunnerContainers checks the runners pages' Add runners: the form on the admin page, a link to it for site admins
+// TestAnorakRunnerContainers checks the runners pages' Add runners: the form on the admin page, a link to it for site admins
 // elsewhere, none for others or without the install's containers, and no one-click Add any more; the API still adds a
-// runner container. A bulk or API delete takes them apart.
-func TestRunnerContainers(t *testing.T) {
+// runner container. A bulk or API delete takes them apart. Where systemd doesn't run the machine, Add runners says why
+// it's off and a restored runner container goes without systemctl.
+func TestAnorakRunnerContainers(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	ctx := t.Context()
 	require.NoError(t, db.DeleteAllRecords("action_runner"))
@@ -111,4 +112,29 @@ func TestRunnerContainers(t *testing.T) {
 	MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/admin/actions/runners/%d", apiRunner.ID)).AddTokenAuth(token), http.StatusNoContent)
 	unittest.AssertNotExistsBean(t, &actions_model.ActionRunner{ID: apiRunner.ID})
 	assert.NoFileExists(t, unitFile(apiRunner.Name))
+
+	require.NoError(t, os.Remove(conf)) // as on macOS, whose install writes none
+	defer test.MockVariableValue(&anorak_runners.SystemdDir, filepath.Join(home, "no-systemd"))()
+	read := 0
+	defer test.MockVariableValue(&anorak_runners.Machine, func(string) (float64, int64, error) { read++; return 4, 8 * 1024 * 1024 * 1024, nil })()
+	off := "Runner containers need systemd running this machine"
+	resp = admin.MakeRequest(t, NewRequest(t, "GET", adminURL), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), off)
+	assert.NotContains(t, resp.Body.String(), "data-add-runners", "nothing opens the form")
+	resp = admin.MakeRequest(t, NewRequest(t, "GET", repoURL), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), off)
+	assert.NotContains(t, resp.Body.String(), adminURL+"?add=1")
+	resp = admin.MakeRequest(t, NewRequest(t, "GET", "/-/admin/actions/fleet"), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), off, "the Fleet page's Add runners too")
+	assert.Zero(t, read, "which reads no capacity")
+	req = NewRequestWithJSON(t, "POST", "/api/v1/admin/actions/runners/containers", &api.AddRunnerContainerOption{}).AddTokenAuth(token)
+	assert.Contains(t, MakeRequest(t, req, http.StatusNotFound).Body.String(), "runner containers need systemd")
+	restored := &actions_model.ActionRunner{Name: anorak_model.RunnerContainerPrefix + "ba9876543210", TokenHash: "r", UUID: "r"}
+	require.NoError(t, actions_model.CreateRunner(ctx, restored))
+	resp = admin.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%d", adminURL, restored.ID)), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), off)
+	assert.NotContains(t, resp.Body.String(), "journalctl")
+	MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/admin/actions/runners/%d", restored.ID)).AddTokenAuth(token), http.StatusNoContent)
+	unittest.AssertNotExistsBean(t, &actions_model.ActionRunner{ID: restored.ID})
+	assert.False(t, fake.called("systemctl --user stop "+restored.Name+".service"))
 }

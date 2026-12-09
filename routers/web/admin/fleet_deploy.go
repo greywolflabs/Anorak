@@ -18,8 +18,8 @@ import (
 
 // FleetDeploy answers what the Add runners form opens with
 func FleetDeploy(ctx *context.Context) {
-	if !runners.Enabled() {
-		ctx.NotFound(nil)
+	if err := runners.Check(); err != nil {
+		ctx.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
 	form, err := anorak_service.ReadFleetDeployForm(ctx, ctx.Doer)
@@ -36,8 +36,8 @@ func FleetDeploy(ctx *context.Context) {
 // FleetDeployPost checks the Add runners form or deploys it: 422 answers a refused deploy with what stops it, 409 a
 // fleet that changed since the form opened
 func FleetDeployPost(ctx *context.Context) {
-	if !runners.Enabled() {
-		ctx.NotFound(nil)
+	if err := runners.Check(); err != nil {
+		ctx.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
 	var form api.FleetDeployOption

@@ -29,6 +29,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	SystemdDir = os.TempDir() // the machine's own init doesn't decide the tests
 	unittest.MainTest(m)
 }
 
@@ -259,4 +260,56 @@ func TestAddAndDelete(t *testing.T) {
 	require.NoError(t, os.WriteFile(conf, []byte(`{"mode":"single","engine":"podman"}`), 0o644))
 	_, err = Add(ctx, nil)
 	require.ErrorIs(t, err, ErrLoopback)
+}
+
+// TestUnsupported checks a machine systemd doesn't run: nothing is added or run, and a runner container restored from
+// another machine is fenced and goes without systemctl
+func TestUnsupported(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	home := t.TempDir()
+	conf := filepath.Join(t.TempDir(), "containers.json")
+	require.NoError(t, os.WriteFile(conf, []byte(`{"mode":"single","engine":"podman"}`), 0o644))
+	fake := &fakeExec{}
+	acc := Account{UID: "1000", Name: "me", Home: home}
+	defer test.MockVariableValue(&ConfigPath, conf)()
+	defer test.MockVariableValue(&SystemdDir, filepath.Join(home, "no-systemd"))()
+	defer test.MockVariableValue[Commands](&Exec, fake)()
+	defer test.MockVariableValue(&CurrentAccount, func() (Account, error) { return acc, nil })()
+	defer test.MockVariableValue(&Controllers, func(string) ([]string, error) {
+		t.Error("the user session is read")
+		return nil, nil
+	})()
+	defer test.MockVariableValue(&setting.AppURL, "https://anorak.example/")()
+
+	require.ErrorIs(t, Check(), ErrUnsupported, "whatever the install noted")
+	require.NoError(t, os.Remove(conf))
+	require.ErrorIs(t, Check(), ErrUnsupported, "or without a note, as on macOS")
+	assert.ErrorIs(t, Check(), ErrNotEnabled, "answered as containers being off")
+	assert.ErrorIs(t, Check(), util.ErrInvalidArgument)
+	assert.False(t, Enabled())
+	_, err := Add(ctx, nil)
+	require.ErrorIs(t, err, ErrUnsupported)
+	require.NoError(t, FleetPass(ctx))
+
+	r := &actions_model.ActionRunner{Name: keyPrefix + "0123456789ab", UUID: "restored", AgentLabels: []string{"ubuntu-latest"}}
+	r.GenerateAndFillToken()
+	require.NoError(t, actions_model.CreateRunner(ctx, r))
+	require.NoError(t, os.MkdirAll(acc.stateDir(r.Name), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(acc.stateDir(r.Name), "config.yaml"), []byte(containerConfig), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(acc.stateDir(r.Name), ".runner"), []byte(`{"token":"restored"}`), 0o600))
+	require.NoError(t, os.MkdirAll(acc.unitDir(), 0o700))
+	require.NoError(t, os.WriteFile(acc.unitFile(r.Name), []byte("[Container]\n"), 0o600))
+
+	require.NoError(t, FenceOldContainers(ctx))
+	fenced := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: r.ID})
+	assert.NotEqual(t, r.TokenHash, fenced.TokenHash, "a restored token fetches no job, even with today's config")
+	assert.NoFileExists(t, restartMarker(acc, r.Name), "nothing here takes a new one")
+	Reconcile(ctx)
+	assert.Contains(t, State(ctx, fenced), "systemd")
+	require.NoError(t, Delete(ctx, fenced))
+	unittest.AssertNotExistsBean(t, &actions_model.ActionRunner{ID: r.ID})
+	assert.NoDirExists(t, acc.stateDir(r.Name), "its token file goes too")
+	assert.NoFileExists(t, acc.unitFile(r.Name))
+	assert.Empty(t, fake.calls, "no systemctl or podman")
 }

@@ -1,7 +1,7 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-//go:build linux
+//go:build linux || darwin
 
 package sandbox
 
@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"gitea.dev/modules/anorak/agent"
-
-	"golang.org/x/sys/unix"
 )
 
 // engineLoginLimit bounds a sign-in terminal: a device code lasts 15 minutes.
@@ -25,10 +23,11 @@ var engineLoginLimit = 15 * time.Minute
 
 // engineLogin runs the engine's own sign-in, or sign-out, as the person's OS user on a pseudo-terminal of rows by cols:
 // in their home, with the engine's environment and no git credential, as their turns run the engine, so the sign-in
-// lands where those look, and no browser on the host, as its link shows in the terminal. It carries the terminal as
-// terminal-attach does, and ends the program when the attachment ends, after engineLoginLimit, when the launcher is
-// told to stop or its parent or the runner goes; the launcher is a subreaper, and every process the program started
-// ends with it, also one that left its session.
+// lands where those look, and with BROWSER=true, so an engine that honours it opens no browser on the host, as its link
+// shows in the terminal. It carries the terminal as terminal-attach does, and ends the program when the attachment
+// ends, after engineLoginLimit, when the launcher is told to stop or its parent or the runner goes; every process the
+// program started ends with it, also one that left its session, which a Linux launcher inherits as a subreaper and a
+// macOS one follows through the process table.
 func (l layout) engineLogin(c *AdminConfig, osUser string, runnerPID int, args []string, rows, cols int, stdin io.Reader, stdout io.Writer) error {
 	if len(args) != 2 {
 		return errors.New("engine-login needs an engine and an action")
@@ -47,16 +46,7 @@ func (l layout) engineLogin(c *AdminConfig, osUser string, runnerPID int, args [
 	broken := make(chan os.Signal, 1)
 	signal.Notify(broken, syscall.SIGPIPE)
 	defer signal.Stop(broken)
-	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		return err
-	}
-	if err := unix.Prctl(unix.PR_SET_PDEATHSIG, uintptr(syscall.SIGTERM), 0, 0, 0); err != nil {
-		return err
-	}
-	if os.Getppid() == 1 {
-		return errors.New("the launcher's parent is gone")
-	}
-	if err := watchRunner(runnerPID, stop); err != nil {
+	if err := watchLauncher(runnerPID, stop); err != nil {
 		return err
 	}
 	select {
@@ -79,13 +69,12 @@ func (l layout) engineLogin(c *AdminConfig, osUser string, runnerPID int, args [
 	cmd := exec.Command(program, argv...)
 	cmd.Dir, cmd.Env = l.home(), append(l.engineEnv(c, osUser, &ExecHeader{}), "TERM=xterm-256color", "BROWSER=true")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Pdeathsig: syscall.SIGKILL}
-	err = cmd.Start()
+	t, err := startTree(cmd, &syscall.SysProcAttr{Setsid: true, Setctty: true})
 	slave.Close()
 	if err != nil {
 		return err
 	}
-	defer endDescendants(cmd.Process.Pid) // once it was reaped: what it left, also outside its group
+	defer t.end() // once it was reaped: what it left, also outside its group
 	limit := time.NewTimer(engineLoginLimit)
 	defer limit.Stop()
 	return pumpTerminal(cmd, master, out, stdin, stop, limit.C, func(kill bool) {

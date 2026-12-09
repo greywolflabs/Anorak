@@ -12,6 +12,9 @@ import (
 	"strings"
 )
 
+// shellOf is replaced in tests, which pick the shell whose profile they write.
+var shellOf = loginShell
+
 // loginShell is the shell the person's OS user logs in with, from the system's user database, when /etc/shells lists
 // it and it isn't one that refuses logins, or else /bin/sh.
 func loginShell(osUser string) string {

@@ -15,4 +15,7 @@ const (
 	KeySignInMethod = "signInMethod"
 
 	SignInMethodOAuth2 = "oauth2"
+
+	// KeyRememberRenewedUnix is when this session last pushed out its remember-me token's expiry.
+	KeyRememberRenewedUnix = "rememberRenewedUnix"
 )

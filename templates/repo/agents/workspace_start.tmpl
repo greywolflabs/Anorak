@@ -1,6 +1,7 @@
 {{if .ShowAgentWorkspace}}
 <div class="ui fluid container agent-workspace">{{/* every AI page as wide as the task page, so the list never moves */}}
 	{{template "repo/agents/sidebar" .}}
+	<div class="agent-sidebar-scrim" aria-hidden="true"></div>
 	<div class="agent-sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="agent-sidebar" aria-label="{{ctx.Locale.Tr "agents.sidebar.resize"}}" aria-valuemin="200" aria-valuemax="560" aria-valuenow="260"></div>
 	<script nonce="{{ctx.CspScriptNonce}}">{{/* before the first paint, so the list doesn't jump; repo-agents-sidebar.ts does the rest */}}
 		const agentWorkspace = document.currentScript.parentElement;

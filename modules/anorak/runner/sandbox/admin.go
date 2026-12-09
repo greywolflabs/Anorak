@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,7 +116,7 @@ func LoadAdminConfig(path string) (*AdminConfig, error) {
 		}
 	}
 	if c.Path == "" {
-		c.Path = "/usr/local/bin:/usr/bin:/bin"
+		c.Path = defaultPath()
 	}
 	if c.Mode == ModeAccount {
 		for _, osUser := range c.Users {
@@ -260,4 +261,20 @@ func (l layout) realDirs(path string) error {
 		}
 	}
 	return nil
+}
+
+// defaultPath is the programs' path when the config names none; macOS keeps Homebrew's in /opt/homebrew/bin
+func defaultPath() string {
+	if runtime.GOOS == "darwin" {
+		return "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+	}
+	return "/usr/local/bin:/usr/bin:/bin"
+}
+
+// utf8Env gives programs UTF-8 text with C's messages and order; macOS has no C.UTF-8 locale, only a UTF-8 LC_CTYPE
+func utf8Env() string {
+	if runtime.GOOS == "darwin" {
+		return "LC_CTYPE=UTF-8"
+	}
+	return "LANG=C.UTF-8"
 }

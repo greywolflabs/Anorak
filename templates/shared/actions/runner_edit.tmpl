@@ -39,7 +39,7 @@
 				{{if .ContainerRunnerState}}
 				<div class="field tw-inline-block tw-mr-4">
 					<label>{{ctx.Locale.Tr "actions.runners.container"}}</label>
-					<span data-tooltip-content="{{ctx.Locale.Tr "actions.runners.container_log" .Runner.Name}}">{{.ContainerRunnerState}}</span>
+					{{if .ContainerRunnerOff}}<span>{{.ContainerRunnerState}}</span>{{else}}<span data-tooltip-content="{{ctx.Locale.Tr "actions.runners.container_log" .Runner.Name}}">{{.ContainerRunnerState}}</span>{{end}}
 				</div>
 				{{end}}
 			</div>
@@ -108,7 +108,7 @@
 		</div>
 		<div class="content">
 			<p>{{ctx.Locale.Tr "actions.runners.delete_runner_notice"}}</p>
-			{{if .ContainerRunnerState}}<p>{{ctx.Locale.Tr "actions.runners.container_delete_notice"}}</p>{{end}}
+			{{if and .ContainerRunnerState (not .ContainerRunnerOff)}}<p>{{ctx.Locale.Tr "actions.runners.container_delete_notice"}}</p>{{end}}
 		</div>
 		{{template "base/modal_actions_confirm" .}}
 	</div>

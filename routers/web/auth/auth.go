@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/auth"
@@ -76,10 +77,12 @@ func prepareCommonAuthPageData(ctx *context.Context, opt CommonAuthOptions) {
 }
 
 // autoSignIn reads cookie and try to auto-login.
-func autoSignIn(ctx *context.Context) (bool, error) {
+func autoSignIn(ctx *context.Context) (_ bool, retErr error) {
 	keepRememberCookie := false
 	defer func() {
-		if !keepRememberCookie {
+		// a database hiccup must not cost a device its sign-in; only a bad token clears the cookie
+		operational := retErr != nil && !errors.Is(retErr, auth_service.ErrAuthTokenInvalidHash)
+		if !keepRememberCookie && !operational {
 			ctx.DeleteSiteCookie(setting.CookieRememberName)
 		}
 	}()
@@ -89,7 +92,9 @@ func autoSignIn(ctx *context.Context) (bool, error) {
 	}
 
 	t, err := auth_service.CheckAuthToken(ctx, ctx.GetSiteCookie(setting.CookieRememberName))
-	if err != nil {
+	rotatedElsewhere := errors.Is(err, auth_service.ErrAuthTokenRotationConflict)
+	keepRememberCookie = rotatedElsewhere // a late response must not clear the cookie another request just set
+	if err != nil && !rotatedElsewhere {
 		switch err {
 		case auth_service.ErrAuthTokenInvalidFormat, auth_service.ErrAuthTokenExpired:
 			return false, nil
@@ -112,24 +117,26 @@ func autoSignIn(ctx *context.Context) (bool, error) {
 		return false, fmt.Errorf("HasTwoFactorOrWebAuthn: %w", err)
 	}
 
-	nt, token, err := auth_service.RegenerateAuthToken(ctx, t)
-	if errors.Is(err, auth_service.ErrAuthTokenRotationConflict) {
-		keepRememberCookie = true // A late response must not clear the winner's cookie.
-		return false, nil
+	if !rotatedElsewhere {
+		nt, token, err := auth_service.RegenerateAuthToken(ctx, t)
+		rotatedElsewhere = errors.Is(err, auth_service.ErrAuthTokenRotationConflict)
+		keepRememberCookie = rotatedElsewhere
+		if errors.Is(err, auth_service.ErrAuthTokenExpired) {
+			return false, nil
+		}
+		if err != nil && !rotatedElsewhere {
+			return false, err
+		}
+		if !rotatedElsewhere {
+			ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
+		}
 	}
-	if errors.Is(err, auth_service.ErrAuthTokenExpired) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-
-	ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
 	keepRememberCookie = true
 
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
+		session.KeyRememberRenewedUnix:  time.Now().Unix(),
 	}); err != nil {
 		return false, fmt.Errorf("unable to updateSession: %w", err)
 	}
@@ -378,15 +385,69 @@ func handleSignIn(ctx *context.Context, u *user_model.User, remember bool) {
 	redirectAfterAuth(ctx)
 }
 
-func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
-	if remember {
-		nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, u.ID)
-		if err != nil {
-			ctx.ServerError("CreateAuthTokenForUserID", err)
-			return
-		}
+// rememberDevice keeps this browser signed in across restarts until it goes LOGIN_REMEMBER_DAYS without a visit.
+func rememberDevice(ctx *context.Context, uid int64) bool {
+	nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, uid)
+	if err != nil {
+		ctx.ServerError("CreateAuthTokenForUserID", err)
+		return false
+	}
+	ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
+	return true
+}
 
-		ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
+// isPageLoad leaves avatars, scripts and fetches out, so they never race a page load's token rotation; old browsers
+// send no Sec-Fetch-Dest.
+func isPageLoad(req *http.Request) bool {
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return false
+	}
+	dest := req.Header.Get("Sec-Fetch-Dest")
+	return dest == "" || dest == "document"
+}
+
+// RestoreRememberedSignIn signs a remembered device back in on any page, not only the sign-in page, so an installed
+// phone app whose session cookie went with the closed app opens signed in.
+func RestoreRememberedSignIn(ctx *context.Context) bool {
+	if !isPageLoad(ctx.Req) || ctx.GetSiteCookie(setting.CookieRememberName) == "" {
+		return false
+	}
+	ok, err := autoSignIn(ctx)
+	if errors.Is(err, auth_service.ErrAuthTokenInvalidHash) {
+		ctx.Flash.Error(ctx.Tr("auth.remember_me.compromised"), true)
+	} else if err != nil {
+		log.Error("Restoring a remembered sign-in: %v", err)
+	}
+	return ok && err == nil
+}
+
+// RenewRememberedSignIn pushes the device's remember-me token out again, at most daily, while the session is used.
+func RenewRememberedSignIn(ctx *context.Context, uid int64) {
+	value := ctx.GetSiteCookie(setting.CookieRememberName)
+	if value == "" {
+		return
+	}
+	if sessUID, _ := ctx.Session.Get(session.KeyUID).(int64); sessUID != uid {
+		return // signed in by another method, whose user the cookie may not belong to
+	}
+	now := time.Now().Unix()
+	if last, _ := ctx.Session.Get(session.KeyRememberRenewedUnix).(int64); now-last < 24*60*60 {
+		return
+	}
+	_ = ctx.Session.Set(session.KeyRememberRenewedUnix, now)
+	extended, err := auth_service.ExtendAuthToken(ctx, value)
+	if err != nil {
+		log.Error("Extending a remember-me token: %v", err)
+		return
+	}
+	if extended {
+		ctx.SetSiteCookie(setting.CookieRememberName, value, setting.LogInRememberDays*timeutil.Day)
+	}
+}
+
+func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
+	if remember && !rememberDevice(ctx, u.ID) {
+		return
 	}
 
 	userHasTwoFactorAuth, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
@@ -397,6 +458,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 
 	auth_service.ClearSessionKeysForSignIn(ctx.Session)
 	if err := regenerateSession(ctx, map[string]any{
+		session.KeyRememberRenewedUnix:  time.Now().Unix(),
 		session.KeyUID:                  u.ID,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 	}); err != nil {
@@ -457,6 +519,9 @@ func oauth2IdentityMatchesUser(gothUser *goth.User, u *user_model.User) bool {
 
 // HandleSignOut resets the session and sets the cookies
 func HandleSignOut(ctx *context.Context) {
+	if err := auth_service.DeleteAuthToken(ctx, ctx.GetSiteCookie(setting.CookieRememberName)); err != nil {
+		log.Error("Revoking the remember-me token: %v", err)
+	}
 	_ = ctx.Session.Flush()
 	_ = ctx.Session.Destroy(ctx.Resp, ctx.Req)
 	ctx.DeleteSiteCookie(setting.CookieRememberName)
@@ -593,7 +658,7 @@ func SignUpPost(ctx *context.Context) {
 	}
 
 	ctx.Flash.Success(ctx.Tr("auth.sign_up_successful"))
-	handleSignIn(ctx, u, false)
+	handleSignIn(ctx, u, true)
 }
 
 // checkNewPassword checks a new password and its retype, rendering tpl with the error when they don't pass
@@ -665,7 +730,6 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 				if !oauth2IdentityMatchesUser(&possibleLinkAccountData.GothUser, user) {
 					break // name or email came from the sign-up form, report the conflict instead of linking
 				}
-				// TODO: probably we should respect 'remember' user's choice...
 				oauth2LinkAccount(ctx, user, possibleLinkAccountData, true)
 				return false // user is already created here, all redirects are handled
 			case setting.OAuth2AccountLinkingLogin:
@@ -911,7 +975,10 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 
 	log.Trace("User activated: %s", user.Name)
 
-	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
+	if !rememberDevice(ctx, user.ID) {
+		return
+	}
+	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID, session.KeyRememberRenewedUnix: time.Now().Unix()}); err != nil {
 		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
 		ctx.ServerError("ActivateUserEmail", err)
 		return

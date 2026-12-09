@@ -1,14 +1,14 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-//go:build linux
+//go:build linux || darwin
 
 package sandbox
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +28,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 )
 
 // findTmux is tmux 3.2 or later, or "" where there is none, unless ANORAK_TERMINAL_TEST_REQUIRED says there must be,
@@ -55,22 +56,12 @@ func tmuxForTest(t *testing.T) string {
 	return path
 }
 
-// running counts the processes whose command line is exactly args.
-func running(t *testing.T, args ...string) int {
-	t.Helper()
-	want := []byte(strings.Join(args, "\x00") + "\x00")
-	entries, err := os.ReadDir("/proc")
-	require.NoError(t, err)
-	n := 0
-	for _, e := range entries {
-		if _, err := strconv.Atoi(e.Name()); err != nil {
-			continue
-		}
-		if cmdline, err := os.ReadFile("/proc/" + e.Name() + "/cmdline"); err == nil && bytes.Equal(cmdline, want) {
-			n++
-		}
-	}
-	return n
+// TestTerminalSocketLength refuses a sandbox whose tmux socket path this system can't take, saying what to shorten.
+func TestTerminalSocketLength(t *testing.T) {
+	limit := len(unix.RawSockaddrUnix{}.Path) // 108 bytes on Linux, 104 on macOS, with the NUL
+	l := layout{root: "/" + strings.Repeat("r", limit)}
+	err := l.terminalServer(t.Context(), &AdminConfig{Tmux: "/usr/bin/tmux"}, "nobody", os.Getpid(), io.Discard)
+	require.ErrorContains(t, err, fmt.Sprintf("this system takes under %d: give the account a shorter home", limit))
 }
 
 // TestTerminalWindows starts a person's terminal server, makes a workspace's window once however often it's asked,
@@ -114,7 +105,7 @@ func TestTerminalWindows(t *testing.T) {
 
 	// a child, one in a session of its own, one ignoring hangups, and one whose parent exited at once
 	secs := 7000000 + os.Getpid()%100000*10
-	kinds := []string{"", "setsid ", "nohup ", "("}
+	kinds := []string{"", setsidCommand + " ", "nohup ", "("}
 	cmd := ""
 	for i, kind := range kinds {
 		line := fmt.Sprintf("%ssleep %d >/dev/null 2>&1 &", kind, secs+i)
@@ -143,7 +134,9 @@ func TestTerminalWindows(t *testing.T) {
 	shell, err := strconv.Atoi(tmuxOut("display-message", "-p", "-t", next, "#{pane_pid}"))
 	require.NoError(t, err)
 	u.StopTerminals()
-	assert.ErrorIs(t, syscall.Kill(shell, 0), syscall.ESRCH, "the shell's launcher ends with the server")
+	// on macOS launchd reaps it, a moment later
+	assert.Eventually(t, func() bool { return errors.Is(syscall.Kill(shell, 0), syscall.ESRCH) }, 5*time.Second, 10*time.Millisecond,
+		"the shell's launcher ends with the server")
 	state, err := l.terminalExecState(execID)
 	require.NoError(t, err)
 	assert.Equal(t, "done", state, "having confirmed its processes gone")
@@ -581,17 +574,16 @@ func TestEngineLoginLimit(t *testing.T) {
 	}
 	b, err := os.ReadFile(filepath.Join(c.layout(c.Users["2"]).home(), "stubborn"))
 	require.NoError(t, err)
-	pid := strings.TrimSpace(string(b))
-	require.Eventually(t, func() bool {
-		_, err := os.Stat("/proc/" + pid)
-		return errors.Is(err, os.ErrNotExist)
-	}, 5*time.Second, 20*time.Millisecond, "the process that left its session is gone too")
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }, 5*time.Second, 20*time.Millisecond,
+		"the process that left its session is gone too")
 }
 
 // stubbornLogin is an engine's sign-in that starts a process which leaves its session and ignores being asked to end,
 // writing its process ID to stubborn in the home, and then waits.
 const stubbornLogin = `#!/bin/sh
-setsid sh -c 'trap "" TERM; echo $$ > stubborn; exec sleep 300' &
+` + setsidCommand + ` sh -c 'trap "" TERM; echo $$ > stubborn; exec sleep 300' &
 while [ ! -s stubborn ]; do sleep 0.01; done
 echo waiting
 read x
@@ -626,14 +618,13 @@ func TestEngineLoginRunnerGone(t *testing.T) {
 	}, 10*time.Second, 10*time.Millisecond)
 	b, err := os.ReadFile(filepath.Join(home, "stubborn"))
 	require.NoError(t, err)
-	pid := strings.TrimSpace(string(b))
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	require.NoError(t, err)
 
 	out.Close() // the runner's end of the frames goes with it
 	require.NoError(t, standIn.Process.Kill())
 	_ = standIn.Wait()
 	_ = cmd.Wait()
-	require.Eventually(t, func() bool {
-		_, err := os.Stat("/proc/" + pid)
-		return errors.Is(err, os.ErrNotExist)
-	}, 5*time.Second, 20*time.Millisecond, "the process that left its session is gone too")
+	require.Eventually(t, func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }, 5*time.Second, 20*time.Millisecond,
+		"the process that left its session is gone too")
 }

@@ -50,6 +50,13 @@ func UpdateAuthTokenByID(ctx context.Context, t *AuthToken, oldHash string) (boo
 	return affected == 1, err
 }
 
+// ExtendAuthToken moves the expiry of a token that is still live and still has hash.
+func ExtendAuthToken(ctx context.Context, id, hash string, expires timeutil.TimeStamp) (bool, error) {
+	affected, err := db.GetEngine(ctx).ID(id).Where(builder.Eq{"token_hash": hash}.And(builder.Gte{"expires_unix": timeutil.TimeStampNow()})).
+		Cols("expires_unix").Update(&AuthToken{ExpiresUnix: expires})
+	return affected == 1, err
+}
+
 func DeleteAuthTokenByID(ctx context.Context, id string) error {
 	_, err := db.GetEngine(ctx).ID(id).Delete(&AuthToken{})
 	return err

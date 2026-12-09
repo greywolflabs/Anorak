@@ -60,6 +60,16 @@ body:has(.agent-workspace) #navbar {
     overflow-y: auto;
   }
 
+  body:has(.agent-workspace) #navbar.navbar-menu-open .navbar-right > .item.ui.dropdown {
+    flex-wrap: wrap;
+  }
+
+  body:has(.agent-workspace) #navbar.navbar-menu-open .navbar-right > .item.ui.dropdown > .menu { /* in the menu's flow, as that scroll would clip it otherwise */
+    position: static;
+    width: 100%;
+    margin-top: 8px;
+  }
+
   .agent-workspace .agent-task-head { /* a phone keeps only the name on screen; the buttons and where it is scroll away */
     display: contents;
   }
@@ -81,11 +91,11 @@ body:has(.agent-workspace) #navbar {
     text-overflow: ellipsis;
   }
 
-  .agent-workspace .agent-task-heading::after {
+  .agent-workspace .agent-task-heading::after { /* tall enough that the buttons fade out under the name instead of showing cut */
     content: "";
     position: absolute;
     inset: 100% 0 auto;
-    height: 10px;
+    height: 24px;
     background: linear-gradient(var(--color-body), transparent);
     pointer-events: none;
   }
@@ -119,6 +129,10 @@ body:has(.agent-workspace) #navbar {
   max-height: calc(100vh - var(--agent-navbar-height) - 14px);
   overflow-y: auto;
   padding: 0 4px 14px 0; /* the handle adds 8px before its line */
+}
+
+.agent-sidebar-scrim {
+  display: none;
 }
 
 .agent-sidebar-resize { /* the list's right border, dragged or keyed to resize it */
@@ -665,6 +679,17 @@ button.agent-sidebar-repo:hover {
 .agent-seg button.active {
   background: var(--color-active);
   color: var(--color-text);
+}
+
+@media (pointer: coarse) { /* at least 32px to tap */
+  .agent-seg button {
+    min-height: 32px;
+  }
+
+  .agent-composer-icon.agent-composer-icon { /* over .agent-composer-icon, which comes later */
+    width: 32px;
+    height: 32px;
+  }
 }
 
 .agent-send {
@@ -1338,6 +1363,14 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 
   .agent-sidebar.open {
     display: flex;
+  }
+
+  .agent-sidebar.open + .agent-sidebar-scrim { /* the page dims behind the drawer; a tap on it only closes the drawer */
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 99;
+    background: var(--color-overlay-backdrop);
   }
 
   .agent-sidebar-toggle.ui.button {
@@ -2032,7 +2065,13 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
     white-space: nowrap;
   }
   .agents-pill {
+    position: relative;
     padding: 4px;
+  }
+  .agents-pill::before { /* a finger-sized target around the dot */
+    content: "";
+    position: absolute;
+    inset: -14px;
   }
 }
 

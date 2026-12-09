@@ -67,6 +67,7 @@ type fleetHeadView struct {
 	Line        *fleetLineView // the newest apply's state, when it's of the head
 	Gates       string
 	Off         bool // runner containers are off here
+	Unsupported bool // and this machine can't run them
 	Unknown     bool // the machine couldn't be read
 	Apply       *fleetApplyView
 }
@@ -374,7 +375,7 @@ func newFleetHeadView(l translation.Locale, s *anorak_service.FleetStatus) *flee
 	case len(h.Check.Gates) > 0:
 		v.Gates = strings.Join(h.Check.Gates, "\n")
 	case !s.ContainersOn:
-		v.Off = true
+		v.Off, v.Unsupported = true, s.Unsupported
 	case h.Check.Err != nil:
 		v.Unknown = true
 	default:

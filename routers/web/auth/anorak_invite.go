@@ -167,5 +167,5 @@ func InvitePost(ctx *context.Context) {
 		return
 	}
 	ctx.Flash.Success(ctx.Tr("auth.sign_up_successful"))
-	handleSignIn(ctx, u, false)
+	handleSignIn(ctx, u, true)
 }

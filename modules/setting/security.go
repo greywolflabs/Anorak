@@ -163,7 +163,7 @@ func loadPasswordRulesFrom(sec ConfigSection) {
 
 func loadSecurityFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("security")
-	LogInRememberDays = sec.Key("LOGIN_REMEMBER_DAYS").MustInt(31)
+	LogInRememberDays = sec.Key("LOGIN_REMEMBER_DAYS").MustInt(7)
 	SecretKey = loadSecret(sec, "SECRET_KEY_URI", "SECRET_KEY")
 	if SecretKey == "" {
 		// FIXME: https://github.com/go-gitea/gitea/issues/16832

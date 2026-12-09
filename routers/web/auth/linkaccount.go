@@ -259,7 +259,7 @@ func LinkAccountPostRegister(ctx *context.Context) {
 		return
 	}
 
-	handleSignIn(ctx, u, false)
+	handleSignIn(ctx, u, true)
 }
 
 func completePendingLinks(ctx *context.Context, user *user_model.User) error {

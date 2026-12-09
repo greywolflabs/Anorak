@@ -199,4 +199,16 @@ function state(row: ContextRow): string {
   background: transparent;
   border: 1px solid var(--color-text-light-3);
 }
+
+@media (pointer: coarse) { /* 32px to tap, the head taking the card's padding so nothing moves */
+  .agent-ctx-top {
+    min-height: 32px;
+    margin-block: -6px;
+  }
+
+  .agent-ctx-more > summary,
+  .agent-ctx-row > a {
+    padding-block: 6px;
+  }
+}
 </style>

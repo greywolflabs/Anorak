@@ -9,6 +9,8 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -127,4 +129,34 @@ func TestRegenerateRevokedAuthToken(t *testing.T) {
 	require.ErrorIs(t, err, ErrAuthTokenExpired)
 	require.Nil(t, rotated)
 	require.Empty(t, token)
+}
+
+func TestExtendAndDeleteAuthToken(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.LogInRememberDays, 7)()
+	timeutil.MockSet(time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC))
+	defer timeutil.MockUnset()
+	at, token, err := CreateAuthTokenForUserID(t.Context(), 2)
+	require.NoError(t, err)
+	value := at.ID + ":" + token
+
+	timeutil.MockSet(time.Date(2023, 1, 3, 0, 0, 0, 0, time.UTC))
+	extended, err := ExtendAuthToken(t.Context(), value)
+	require.NoError(t, err)
+	require.True(t, extended)
+	current := unittest.AssertExistsAndLoadBean(t, &auth_model.AuthToken{ID: at.ID})
+	assert.Equal(t, timeutil.TimeStampNow().AddDuration(time.Duration(setting.LogInRememberDays*24)*time.Hour), current.ExpiresUnix)
+	assert.Equal(t, at.TokenHash, current.TokenHash) // the cookie stays the same
+
+	extended, err = ExtendAuthToken(t.Context(), at.ID+":wrong")
+	require.NoError(t, err)
+	assert.False(t, extended)
+
+	timeutil.MockSet(time.Date(2023, 3, 1, 0, 0, 0, 0, time.UTC))
+	extended, err = ExtendAuthToken(t.Context(), value)
+	require.NoError(t, err)
+	assert.False(t, extended, "an expired token stays expired")
+
+	require.NoError(t, DeleteAuthToken(t.Context(), at.ID+":rotated-away"))
+	unittest.AssertNotExistsBean(t, &auth_model.AuthToken{ID: at.ID})
 }

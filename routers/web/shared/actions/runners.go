@@ -170,6 +170,8 @@ func Runners(ctx *context.Context) {
 		} else {
 			ctx.Data["AddRunnersLink"] = setting.AppSubURL + "/-/admin/actions/runners?add=1"
 		}
+	} else if ctx.Doer.IsAdmin {
+		ctx.Data["AddRunnersOff"] = shared_anorak.AddRunnersOff(ctx)
 	}
 	managedRunners := map[int64]bool{}
 	for _, r := range runners {
@@ -231,7 +233,11 @@ func RunnersEdit(ctx *context.Context) {
 
 	ctx.Data["Runner"] = runner
 	if anorak_runners.IsManaged(runner) {
-		ctx.Data["ContainerRunnerState"] = anorak_runners.State(ctx, runner)
+		if off := shared_anorak.AddRunnersOff(ctx); off != "" {
+			ctx.Data["ContainerRunnerState"], ctx.Data["ContainerRunnerOff"] = off, true
+		} else {
+			ctx.Data["ContainerRunnerState"] = anorak_runners.State(ctx, runner)
+		}
 	}
 
 	opts := actions_model.FindTaskOptions{

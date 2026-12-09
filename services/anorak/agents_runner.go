@@ -656,6 +656,7 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		if st.turn.Mode != agent.PhaseReview || st.out.answer != nil {
 			return nil, errors.New("a review turn answers once, and only a review turn does")
 		}
+		d.RecoverFindings() // from a host whose runner predates the repair
 		if err := d.Check(); err != nil {
 			return nil, err
 		}
