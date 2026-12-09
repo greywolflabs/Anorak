@@ -180,10 +180,10 @@ it asks you on a card first.</p>
 it started:</p>
 <ul>
 <li>The agent host looks <code dir="auto">command</code> up in the folders its admin config’s <code dir="auto">path</code> lists (by default <code dir="auto">/usr/local/bin</code>,
-<code dir="auto">/usr/bin</code> and <code dir="auto">/bin</code>), never in your shell’s <code dir="auto">PATH</code>. For <code dir="auto">npx</code>, <code dir="auto">uvx</code> and similar, install them on the agent host
+<code dir="auto">/usr/bin</code> and <code dir="auto">/bin</code>, on macOS with Homebrew’s <code dir="auto">/opt/homebrew/bin</code> first), never in your shell’s <code dir="auto">PATH</code>. For <code dir="auto">npx</code>, <code dir="auto">uvx</code> and similar, install them on the agent host
 and add their folder to <code dir="auto">path</code> if it isn’t there.</li>
-<li>The program runs in an empty folder of its own, removed afterwards, with <code dir="auto">HOME</code>, <code dir="auto">USER</code>, <code dir="auto">PATH</code>, <code dir="auto">LANG</code> and <code dir="auto">TMPDIR</code>
-from the agent host and the variables <code dir="auto">env</code> sets. Its secrets reach it only in its environment, never on disk or in a
+<li>The program runs in an empty folder of its own, removed afterwards, with <code dir="auto">HOME</code>, <code dir="auto">USER</code>, <code dir="auto">PATH</code>, <code dir="auto">LANG</code> (<code dir="auto">LC_CTYPE</code> on
+macOS) and <code dir="auto">TMPDIR</code> from the agent host and the variables <code dir="auto">env</code> sets. Its secrets reach it only in its environment, never on disk or in a
 log, and the node’s outputs and log hide them, also when the program prints them.</li>
 <li>The agent host takes one program call at a time, besides its agent turns. When it’s offline or busy, the node waits
 for it, up to 5 minutes, and its log says <code dir="auto">Waiting for agent host &lt;name&gt;</code>; a host whose turns fill every slot picks the
