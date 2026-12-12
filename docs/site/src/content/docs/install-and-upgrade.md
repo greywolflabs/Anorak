@@ -69,7 +69,7 @@ To read the script before running it, or to install another release, download it
 and check it. Each release carries its own `install.sh`, which installs only that release:
 
 ```bash
-version=v0.2.0-beta.9   # the release to install
+version=v0.2.0-beta.14   # the release to install
 mkdir -p ~/anorak-"$version" && cd ~/anorak-"$version"
 wget -q https://github.com/greywolflabs/Anorak/releases/download/"$version"/{install.sh,SHA256SUMS}
 grep '  install.sh$' SHA256SUMS | sha256sum -c -

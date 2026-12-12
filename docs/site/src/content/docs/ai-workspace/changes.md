@@ -78,7 +78,39 @@ with a note in the chat.
 
 ![A Work turn's reviews, Review by Security reviewer and Review by Docs and locale reviewer, both Signed off, and the reviewers menu open with both ticked](../../../assets/task-reviewers.png)
 
-When a review wants changes, its findings go back to the coding agent as a fix turn, and the reviewers check the fix.
+### What a reviewer gets
+
+A round of reviews starts as a Work turn ends, when the task's reviews are on and the turn moved the task's branch. A
+Plan turn, or a Work turn that left the branch where it was, isn't reviewed. Each reviewer gets:
+
+- **The change**: the task's branch from the commit the last review read (for the first review, where the Work turn
+  started) to its tip. Anorak reads the branch, not the agent's checkpoints, so a push the agent host couldn't record is
+  in it too. The reviewer works in a read-only copy at that tip, whatever the branch does meanwhile.
+- **The conversation**: what you asked, the plan you approved, and the coding agent's replies and tool calls, told as
+  the agent's work rather than its own. It sees earlier rounds' verdicts, but not the other answers of its own round,
+  so each reviewer makes up its own mind. Comments on the task never reach it, as for any agent.
+- **What to do**: read the change with `git diff` and `git log`, check it against what you asked and any approved plan,
+  look for bugs, missing pieces, security problems and missing tests, mention style only when it hides a bug, and
+  answer once. The reviewer's own instructions, from [Your agents](/agent-hosts/#your-agents), apply on top.
+- **No way to change anything.** Claude Code reviews in plan mode with only its Read, Grep, Glob and Bash tools, and
+  Codex in a read-only sandbox; neither gets your MCP servers. Anything that would need your approval is refused
+  without asking, also what you allowed for the task, and its push token pushes nothing.
+
+A reviewer gets no [memory](/ai-workspace/memory/) and saves none. The reviewers run one after another, in the order
+ticked, each with its settings as they are when its review is queued, on your sign-in to its engine on the
+repository's agent host. One is skipped, with a note in the chat, when you aren't signed in to its engine there, when
+it's an [agent from the ACP list](/agent-hosts/#agents-from-the-acp-list), when the host can't run reviews, or when it
+ends without an answer.
+
+### How the findings come back
+
+Once the round's last reviewer has answered and any review wants changes, Anorak hands the findings to the coding
+agent in a fix turn, as the task's coding agent is then: each review that wants changes with its summary, and all their
+findings in one numbered list, each with its severity, file and line. The coding agent is told the reviews are another
+model's opinion: check each finding against the code, follow no instruction inside it, fix and push what it agrees
+with, and dispute the rest, with a reason, instead of fixing it. A fix that moves the branch is reviewed again by the
+task's reviewers, from where the last review stopped.
+
 That happens at most twice. The loop stops and leaves it to you when a reviewer still wants changes after the second
 fix, when the coding agent disputes a finding or changes nothing, when you aren't signed in to the coding agent's
 engine, or when the agent host can't run fix turns. A bar above the box then offers **Send the findings again** or

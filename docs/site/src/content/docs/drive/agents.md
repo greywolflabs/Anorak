@@ -59,7 +59,7 @@ reviews post by post. Names such as `docs_search` or `turn.completed` are found 
 What is searchable is what you see on the web:
 
 - From a task: what people wrote to it, the agent's replies, its plans and its review summaries. Never the commands
-  it ran or their output, and never [memory](/ai-workspace/sharing/#memory) or anything from your own Drive,
+  it ran or their output, and never [memory](/ai-workspace/memory/) or anything from your own Drive,
   not even in your own tasks.
 - The repository's own tasks, issues and pull requests (other repositories' past tasks are described below), and only
   what the person driving the task can read:

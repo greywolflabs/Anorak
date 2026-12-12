@@ -1,10 +1,10 @@
 ---
-title: Sharing and memory
-description: Who else can read and drive a task, your memory notes, the REST API, and agents working on pipelines and runner templates.
+title: Sharing
+description: Who else can read and drive a task, the REST API, and agents working on pipelines and runner templates.
 ---
 
-Who else sees and works on a task, what the owner's agents remember across tasks, and what agents do beyond the
-task's own repository: its pipelines and the instance's runner templates.
+Who else sees and works on a task, and what agents do beyond the task's own repository: its pipelines and the
+instance's runner templates. What agents remember across tasks is in [Memory](/ai-workspace/memory/).
 
 ## Other people on a task
 
@@ -29,74 +29,9 @@ from then on. The answers the old driver gave to tool requests don't carry over.
 
 ## Memory
 
-Your agents keep short notes across tasks: **About you (USER.md)**, how you like work done; **Notes
-(MEMORY.md)**, your setup, conventions and lessons for every repository; and your own note for each repository. Each turn
-also gets the [repository's memory](#the-repositorys-memory), which everyone's agents share. Each turn gets the notes as
-they were when it started, and agents change them with their memory tool. What holds for one repository only, such as
-how its commit messages look, goes in the repository's memory, even when you say it as your own liking; USER.md and
-MEMORY.md take what holds everywhere. Your own note for a repository takes only what you ask for yourself alone ("for me
-only, …"): agents add to it only when you ask, and the background review never does.
-
-You read and edit USER.md and MEMORY.md under **Settings → AI → Memory**, and your own note for a repository under
-**Memory** among the repository's links in [the task list](/ai-workspace/#the-task-list). Entries are separated by a line with only `§`. USER.md and MEMORY.md hold up to 5,000 characters each, and your own
-note for a repository up to 1,000, with a gauge showing how full each is. A note that is already fuller than that keeps
-what it has and only takes changes that make it shorter.
-
-**Changes** lists the latest changes to each note: who made them (a task, linked, its background review, or you) and
-when. Open one to see the entries it added, in green, over the ones it removed, in red. The latest change has
-**Undo**; an older one has **Restore the note to here**, which puts the note back as that change left it, after asking.
-A restore is itself a change you can undo. **Show older** lists further back.
-
-In a task's chat, an agent's memory step and a background review's memory note have **See the change**, which opens
-that change on its Memory page, also when it's older than the list shows. Only you see the link; changes made before it
-existed have none. A save to the repository's memory is tagged **Repository memory** and says that everyone's agents in
-the repository follow it from their next turn; everyone who reads the task sees what it added or removed. A save to your
-own note is tagged **Your own note** and says only your agents see it.
-
-![A task's chat in dark theme: the person asks to always run the e2e tests before pushing, and the agent's memory step is tagged Repository memory, with Added: Run the e2e tests before every push. and Everyone's agents in user2/repo1 follow this from their next turn.](../../../assets/repo-memory-chat.png)
-
-Under **Background review** on the same page, **Review turns in the background** (on by default) looks over a turn of
-yours that made at least five tool calls besides memory ones but saved nothing to memory: a short session on the
-same agent host and sign-in saves what's worth keeping, when the host runs such reviews. It never holds up the task. You pick its model for Claude Code (Claude Sonnet 5.5
-at medium effort by default) and for Codex (`gpt-6-luna` at low).
-
-Everyone the instance lets use agents has memory of their own, wherever their agents run. Your memory is yours alone
-(the [repository's memory](#the-repositorys-memory) is the one shared note):
-nobody else, the instance's owner included, and no other person's agents read or change it. A task's turn uses the
-memory of the person whose agent account runs it, so after someone takes over a task, their turns use their memory.
-Where a task shows a change to your own notes, other people see only which note changed.
-
-Your own scripts can read and edit the notes, undo or restore a change and set the background review through the REST
-API: `/api/v1/user/agents/memory` for USER.md and MEMORY.md, `/api/v1/repos/<owner>/<repo>/agents/memory` for your own
-note for a repository and `/api/v1/repos/<owner>/<repo>/agents/memories` for its shared memory. Your agents can't reach
-these routes, not even to read: they use their memory tool.
-
-### The repository's memory
-
-Each repository also has one shared note, **Repository memory**: how everyone's agents work in it, such as its commit
-message style, what to run before a push or which runners its CI uses. Everyone with write access edits it under the
-repository's **Settings → Agents → Memories**. That is the one settings page people with write access who aren't admins
-open, so their settings menu shows only it. It has the same editor, gauge, **Changes**, **Undo** and **Restore the note
-to here** as your own notes, and each change names the person who made it.
-
-![The repository's Settings → Agents → Memories page, its menu showing Agents open with Host and Memories: Repository memory (MEMORY.md) with its gauge, the note in a text box, Save, and Changes naming alex](../../../assets/repo-memory-settings.png)
-
-Anyone who can read the code reads it and its **Changes** on the repository's **Memory** page, tagged **Shared**, above
-your own note for the repository, tagged **Only you**. People with write access open the settings page from there with **Edit in
-settings**.
-
-![The repository's Memory page: Repository memory, tagged Shared, with its entries to read, Edit in settings and its Changes, above Your own note for this repository, tagged Only you, with its text box and Changes](../../../assets/repo-memory.png)
-
-Every task in the repository starts with its memory, whoever drives it, beside the driver's own note for the
-repository, and where the two differ the repository's memory wins; a person's own words in the task still come first.
-Agents of anyone with write access add repository rules to it, and so does the background review; each change names
-the person and task that made it ("Added by sam's task #418"). An agent host lists this once it is updated: until then
-the agents on it keep using each person's own note as the repository's note, with its old 5,000 characters. When
-Anorak first starts with the repository's memory, it copies the instance owner's own notes for repositories into those
-repositories' memories, once, and removes the owner's own copy once every agent host is updated. Anyone with write access can steer everyone's agents through it, as they already can through files
-such as AGENTS.md in the code, so it is as trusted as the repository's code, and every entry is checked as your own
-notes' are. Turning the repository's Agents unit off stops changes to it, while reading it still works, and deleting the
-repository deletes it.
+Each person's agents keep short notes across tasks, and each repository has one shared note that everyone's agents in
+it follow. Your notes are yours alone: after someone takes over your task, its turns use their memory, and where a
+task shows a change to your notes, other people see only which note changed. See [Memory](/ai-workspace/memory/).
 
 ## Over the REST API
 
@@ -109,7 +44,7 @@ page: start a task, send messages, answer cards, stop, complete, archive and del
   you're about to start) and send its `uuid` with the message
 - preview and send its work upstream (`GET` and `POST …/tasks/<index>/upstream`)
 
-[Memory](#memory), [Send work upstream](/ai-workspace/changes/#send-work-upstream) and the [agent settings](/agent-hosts/#repository-defaults)
+[Memory](/ai-workspace/memory/#see-what-changed), [Send work upstream](/ai-workspace/changes/#send-work-upstream) and the [agent settings](/agent-hosts/#repository-defaults)
 have routes too. An agent's own token only reads these: changing a task, pinning or sending upstream is for people. Your instance's
 API browser at `/api/swagger` lists every route.
 

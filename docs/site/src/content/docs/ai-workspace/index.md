@@ -15,7 +15,7 @@ On a single-user install, only the owner starts tasks: the built-in agent host r
 
 ## AI pages
 
-A repository's AI pages are a task, its [terminal](/terminal/), its [memory](/ai-workspace/sharing/#the-repositorys-memory) with your own note of it, its
+A repository's AI pages are a task, its [terminal](/terminal/), its [memory](/ai-workspace/memory/#the-repositorys-memory) with your own note of it, its
 [saved work](/ai-workspace/changes/#saved-work) and **All tasks**. When you can run the repository's agents they look
 like Home:
 
@@ -52,7 +52,7 @@ run agents, then your repositories.
   under its title which repository it's in and how long ago it changed, in short: **now**, **5m**, **3h**, **2d**,
   **1y**, as on Home; hover over it to see what it waits for.
 - **Repositories** lists the ones Home lists, the ones with tasks that need you first, each with how many need you,
-  then those where you have saved work or a [memory](/ai-workspace/sharing/#memory) note but can no longer run agents
+  then those where you have saved work or a [memory](/ai-workspace/memory/) note but can no longer run agents
   (archived, agents switched off, or you lost write access). Those show only the links you can still open, such as
   **Code**, **Saved work** and **Memory**, no tasks and no **Terminal**, and can't be picked for a new task.
   Click one to open it: links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (the shared one and yours), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open (you can [pick other links](#set-up-a-repository)), its latest tasks and

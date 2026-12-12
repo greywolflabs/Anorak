@@ -24,7 +24,7 @@ export default defineConfig({
           items: [
             {
               label: 'AI workspace',
-              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/sharing'}, {slug: 'ai-workspace/activity'}],
+              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/sharing'}, {slug: 'ai-workspace/memory'}, {slug: 'ai-workspace/activity'}],
             },
             {slug: 'agent-permissions'},
             {slug: 'agent-hosts'},
