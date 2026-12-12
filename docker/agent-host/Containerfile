@@ -1,0 +1,42 @@
+# A person's own agent host on a multi-user install: the
+# server's `anorak agent-runner run`, in the sandbox's account mode, for that one person as `agent`, with their engines,
+# logins and workspaces in the volume on /home/agent. The start contract is in docs/anorak/agents.md, A person's container.
+#
+#   make agent-host-image
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+ARG TARGETARCH
+ARG TEA_VERSION=0.16.0
+
+LABEL org.opencontainers.image.title="Anorak agent host" \
+      org.opencontainers.image.description="A person's own Anorak agent host on a multi-user install" \
+      org.opencontainers.image.source="https://github.com/greywolflabs/Anorak" \
+      org.opencontainers.image.licenses="MIT" \
+      sh.anorak.agent-host.contract="1"
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      bubblewrap build-essential ca-certificates curl git golang-go jq less nodejs npm procps python3 python3-pip \
+      python3-venv ripgrep tini tmux unzip xz-utils \
+ && rm -rf /var/lib/apt/lists/*
+
+# tea, which agents open pull requests with, checked against the sums tools/install.sh pins
+RUN case "$TARGETARCH" in \
+      amd64) sum=9c142c8a0b31485eea2387031c1c404f12b7141075eb4ffbd7ced49441590636 ;; \
+      arm64) sum=0e14a036322eeb1fc55e266acafeb8490e523ed99f9232034ae74861e2339879 ;; \
+      *) echo "no tea for $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL --proto '=https' "https://dl.gitea.com/tea/$TEA_VERSION/tea-$TEA_VERSION-linux-$TARGETARCH" -o /usr/local/bin/tea \
+ && echo "$sum  /usr/local/bin/tea" | sha256sum -c --quiet \
+ && chmod 0755 /usr/local/bin/tea
+
+# the account the person's agents run as; Podman copies its empty home into a new volume, owner and mode included
+RUN groupadd --gid 1000 agent \
+ && useradd --uid 1000 --gid agent --home-dir /home/agent --create-home --shell /bin/bash agent \
+ && chmod 0700 /home/agent \
+ && install -d -o root -g root -m 0755 /etc/anorak /usr/local/lib/anorak
+
+COPY --chmod=0755 entrypoint.sh /usr/local/lib/anorak/agent-host-entrypoint
+
+WORKDIR /home/agent
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/lib/anorak/agent-host-entrypoint"]

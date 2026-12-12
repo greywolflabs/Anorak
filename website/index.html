@@ -273,10 +273,10 @@
       </div>
       <div class="steps">
         <button type="button" aria-pressed="false" data-at="0.0"><span class="mono">01</span><span>Ask</span></button>
-        <button type="button" aria-pressed="false" data-at="2.9"><span class="mono">02</span><span>Plan</span></button>
-        <button type="button" aria-pressed="true" data-at="5.2"><span class="mono">03</span><span>Work and review</span></button>
-        <button type="button" aria-pressed="false" data-at="12.0"><span class="mono">04</span><span>Pull request</span></button>
-        <button type="button" aria-pressed="false" data-at="15.9"><span class="mono">05</span><span>Pipeline</span></button>
+        <button type="button" aria-pressed="false" data-at="2.9"><span class="mono">02</span><span>Work</span></button>
+        <button type="button" aria-pressed="false" data-at="4.9"><span class="mono">03</span><span>Review</span></button>
+        <button type="button" aria-pressed="true" data-at="7.8"><span class="mono">04</span><span>Fix</span></button>
+        <button type="button" aria-pressed="false" data-at="11.6"><span class="mono">05</span><span>Merge</span></button>
       </div>
     </div>
   </div>
@@ -335,7 +335,7 @@
       </ul>
     </div>
     <figure>
-      <img class="shot" src="ask-permission.png" width="640" height="400" loading="lazy" alt="The agent asks before deleting a repository, with Allow once and Deny buttons">
+      <img class="shot" src="ask-permission.png" width="656" height="351" loading="lazy" alt="The agent asks before deleting a repository, with Allow once and Deny buttons">
       <figcaption>By default, the agent asks before risky work, like deleting a repository.</figcaption>
     </figure>
   </div>
@@ -367,12 +367,12 @@
     <p class="sub" style="max-width: 720px">Draw a pipeline on a canvas. Next to your build and test jobs, add an agent that reads the change, a person who approves, and a tool that merges.</p>
 
     <div class="graph">
-      <img class="shot" src="canvas.png" width="604" height="558" loading="lazy" alt="A pipeline on the canvas, started by a pull request: the review agent node done, the approve node waiting for a person, the merge tool node not started yet">
-      <img class="shot" src="agent-card.png" width="604" height="280" loading="lazy" alt="The review agent node's card: engine Claude, the prompt Review this change for security problems, and the tools it may use">
+      <img class="shot" src="canvas.png" width="604" height="550" loading="lazy" alt="A pipeline on the canvas, started by a pull request: the check agent node done, the approve node waiting for a person, the merge tool node not started yet">
+      <img class="shot" src="agent-card.png" width="604" height="280" loading="lazy" alt="The check agent node's card: engine Claude, the prompt Check that the change has tests, and write a one-line release note, and the tools it may use">
     </div>
 
     <div class="facts" style="margin-top: 56px">
-      <div><h3>Agents are a step</h3><p>An agent node runs Claude or Codex with a prompt and the tools you list, and later jobs read what it returns.</p></div>
+      <div><h3>Agents are a step</h3><p>An agent node runs Claude Code, Codex, OpenCode, Gemini CLI or Antigravity with a prompt and the tools you list, and later jobs read what it returns.</p></div>
       <div><h3>People are a step</h3><p>An approval node waits for a named person or team to approve or reject.</p></div>
       <div><h3>Try it before it's live</h3><p>Save a draft, try it, then promote it. Any earlier version can be restored from History.</p></div>
       <div><h3>Write it once</h3><p>Pipelines live next to your code, not inside it, and can be shared across repositories.</p></div>
@@ -386,7 +386,7 @@
     <div class="text">
       <div class="eyebrow">Away from your desk</div>
       <h2>Answer your agent from your phone.</h2>
-      <p class="sub">Anorak installs as an app from the browser, on Android and iPhone, with no separate app to download.</p>
+      <p class="sub">Anorak installs as an app from the browser, on Android and iPhone, with no separate app to download. Your Anorak just needs HTTPS.</p>
       <ul class="checks">
         <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>One install covers Android and iPhone</span></li>
         <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>An unread count on the app's icon, where the phone supports it</span></li>
@@ -448,12 +448,12 @@
       <div>
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="8" rx="2"></rect><rect x="2" y="13" width="20" height="8" rx="2"></rect><path d="M6 7h.01M6 17h.01"></path></svg>
         <h3>Self-hosted</h3>
-        <p>On your own Linux machine, Windows PC or Mac. Everything runs as your own account.</p>
+        <p>On your own Linux machine, Windows 11 PC or Apple silicon Mac. Everything runs as your own account.</p>
       </div>
       <div>
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"></circle><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"></path></svg>
-        <h3>Your own Claude or Codex</h3>
-        <p>Agents use your own Claude or ChatGPT subscription, or an API key, signed in as you.</p>
+        <h3>Your own AI</h3>
+        <p>Claude Code, Codex, OpenCode, Gemini CLI or Antigravity, signed in as you with your own subscription or key, or a model server you run.</p>
       </div>
       <div>
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
@@ -496,13 +496,13 @@
       <div class="others"><span class="label">Show only:</span><button type="button" data-pick="linux" aria-pressed="false">Linux</button><button type="button" data-pick="windows" aria-pressed="false">Windows</button><button type="button" data-pick="macos" aria-pressed="false">macOS</button><span aria-hidden="true">·</span><a href="https://docs.anorak.sh/install-and-upgrade/#pick-your-system">Install guide</a></div>
     </div>
     <div class="systems-cards">
-      <div class="card"><h3>Linux</h3><ul><li>Debian 13, Ubuntu 24.04 or 26.04</li><li>amd64 or arm64, with systemd</li><li>Runner containers included</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-linux">Install on Linux →</a></div>
-      <div class="card"><h3>Windows</h3><ul><li>Windows 11, through WSL2</li><li>First <code>wsl --install -d Ubuntu-24.04</code>, then the Linux line in Ubuntu</li><li>Runner containers included</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-windows-wsl2">Install on Windows →</a></div>
+      <div class="card"><h3>Linux</h3><ul><li>Debian 13, Ubuntu 24.04 or 26.04</li><li>amd64 or arm64, with systemd</li><li>Runner containers, on by default</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-linux">Install on Linux →</a></div>
+      <div class="card"><h3>Windows</h3><ul><li>Windows 11, through WSL2</li><li>First <code>wsl --install -d Ubuntu-24.04</code>, then the Linux line in Ubuntu</li><li>Runner containers, on by default</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-windows-wsl2">Install on Windows →</a></div>
       <div class="card"><h3>macOS</h3><ul><li>macOS 13 or later</li><li>Apple silicon (M1 or later)</li><li>Git and tmux from Homebrew</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-macos">Install on macOS →</a></div>
     </div>
     <div class="cards">
       <div class="card"><div class="mono">01</div><h3>Run it</h3><p>The script sets up Anorak, its agent host and its services.</p></div>
-      <div class="card"><div class="mono">02</div><h3>Sign in</h3><p>Connect your Claude or Codex.</p></div>
+      <div class="card"><div class="mono">02</div><h3>Sign in</h3><p>Connect Claude, Codex, OpenCode, Gemini CLI or Antigravity.</p></div>
       <div class="card"><div class="mono">03</div><h3>Start your first task</h3><p>Ask for a change, then review the pull request.</p></div>
     </div>
     <div class="btn-row">

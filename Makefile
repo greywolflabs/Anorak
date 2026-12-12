@@ -537,6 +537,12 @@ release-anorak: frontend ## build Anorak's release assets into dist/anorak, ANOR
 	rm -rf $(DIST)/anorak
 	$(GO) run build/anorak-release.go -tag "$(ANORAK_RELEASE_TAG)" -out $(DIST)/anorak
 
+# A person's agent host on a multi-user install: docs/anorak/agents.md, A person's container
+AGENT_HOST_IMAGE ?= anorak-agent-host:dev
+.PHONY: agent-host-image
+agent-host-image: ## build the personal agent host's container image, AGENT_HOST_IMAGE=name:tag
+	$(CONTAINER_RUNTIME) build -f docker/agent-host/Containerfile -t $(AGENT_HOST_IMAGE) docker/agent-host
+
 .PHONY: release-binaries
 release-binaries: | $(DIST_DIRS)
 	@$(RELEASE_ENV) ./tools/build-release.sh

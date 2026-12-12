@@ -108,7 +108,8 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
    there never reaches the lab's runners. Links to this repository become production's, except links to its issues
    and pull requests, which go (a sentence that needs one keeps "issue N" as plain text); the run fails if any other
    reference to it, or anything matching the private patterns, is left.
-3. **Commits** the copy on production's `main`, one commit per release, or the first commit of an empty repository.
+3. **Commits** the copy on production's `main`, one commit per release, or the first commit of an empty repository,
+   in the name of the admin who started the run, as are the commits of the two sites in step 6.
 4. **Builds** the release's assets again from the copy, since the binary and `install.sh` name the repository they come
    from, tries them out as CI does, builds the docs site from the copy, checking its links as CI does, checks that each
    page of the homepage in `website/` has every file it links to, and scans all three the same way. It then works out what step 6
@@ -148,8 +149,9 @@ site.
 ## The homepage's recording
 
 The hero video on the homepage (`website/hero.mp4`, with `website/hero.jpg` as its still for people who ask for less
-motion) and its close-ups (`review-loop.png`, `canvas.png`, `agent-card.png`, `phone.png`) are captured from the
-product itself, so re-record them when the screens they show change, in the pull request that readies a release:
+motion) and its close-ups (`review-loop.png`, `canvas.png`, `agent-card.png`, `ask-permission.png`, `phone.png`) are
+captured from the product itself, so re-record them when the screens they show change, in the pull request that
+readies a release:
 
 ```bash
 tools/homepage/record.sh
@@ -157,8 +159,9 @@ tools/homepage/record.sh
 
 It runs on Linux with tmux and an NVIDIA GPU, from the repository's root. It builds what `make test-e2e` builds, starts
 a throwaway server and the end-to-end agent host, whose engine plays a fixed script (`homepage_test.go` in
-`tests/e2e/terminalhost`), so every take shows the same task: a sentence typed on Home, the plan, the change, a
-reviewer's Changes needed, the fix, Signed off, the pull request and the pipeline run it starts. Playwright drives it
-(`tools/homepage/capture.ts`) and takes the frames; ffmpeg decodes and encodes them on the GPU with NVENC, and the
+`tests/e2e/terminalhost`), so every take shows the same task: a sentence typed on Home, the change, a reviewer's
+Changes needed, the fix, Signed off, and the pipeline the pull request starts: an agent node checks it, the take
+clicks Approve on its approval node, and a tool node merges it. Playwright drives it (`tools/homepage/capture.ts`)
+and takes the frames; ffmpeg decodes and encodes them on the GPU with NVENC, and the
 script stops rather than encode on the CPU, or when the video is over 4 MiB. It writes the files into `website/` and
 the chapter start times into the step buttons of `website/index.html`; commit them.

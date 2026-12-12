@@ -236,7 +236,8 @@ The by-hand check on the macOS test VM is in [release-checks.md](release-checks.
 
 `--mode single` is the only mode for now: `--mode multi` stops the install until multi-user lands
 . A single-user install's agents run as the account, so it needs
-no containers; they are for Actions runners. A first interactive install asks whether to set them up (default yes), and
+no containers; they are for Actions runners. Multi-user will also run each person's agent host in a container from
+the agent host image (`make agent-host-image`, docs/anorak/agents.md, A person's container), which no install uses yet. A first interactive install asks whether to set them up (default yes), and
 a `--non-interactive` one sets them up only with `--containers`. A later run keeps what was chosen; `--containers` turns
 them on, and `--no-containers` stops using them, leaving what was set up for them as it is. With containers on, every
 run does this before anything of Anorak's changes:

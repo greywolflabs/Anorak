@@ -277,7 +277,7 @@ func reviewTurn(s *runnertest.Session) {
 	s.Event(agent.KindTurnCompleted, agent.TurnCompleted{})
 }
 
-// nodeTurn returns a pipeline agent node's outputs: a passing verdict and a summary, or a value of each other type
+// nodeTurn returns a pipeline agent node's outputs: a passing verdict and a release note, or a value of each other type
 func nodeTurn(s *runnertest.Session) {
 	out := map[string]any{}
 	for _, o := range s.Turn.Lease.Node.Outputs {
@@ -285,7 +285,7 @@ func nodeTurn(s *runnertest.Session) {
 		case o.Name == "verdict":
 			out[o.Name] = "pass"
 		case o.Type == agent.OutputText:
-			out[o.Name] = "The theme is read back only as light or dark and set as text, so nothing from storage reaches the page as HTML."
+			out[o.Name] = "Settings has a dark mode toggle that remembers your choice."
 		case o.Type == agent.OutputBoolean:
 			out[o.Name] = true
 		case o.Type == agent.OutputNumber:
@@ -303,7 +303,7 @@ func nodeTurn(s *runnertest.Session) {
 			_, _ = tool.Call(context.Background(), b)
 		}
 	}
-	s.Event(agent.KindMessageAgent, agent.MessageAgent{Text: "No security problems in this change."})
+	s.Event(agent.KindMessageAgent, agent.MessageAgent{Text: "The change has tests: src/theme.test.ts covers the saved theme."})
 	s.Event(agent.KindTurnCompleted, agent.TurnCompleted{})
 }
 

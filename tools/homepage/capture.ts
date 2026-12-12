@@ -9,7 +9,8 @@ import {terminalShows} from '../../tests/e2e/agents-host.ts';
 
 // The homepage's recording and close-ups, taken by record.sh against a throwaway server: real Anorak with a real agent
 // host, whose engine plays the homepage script of tests/e2e/terminalhost, so every release records the same take.
-// Writes to HOMEPAGE_OUT: frames/ and take.json for the recording, still.jpg, review-loop.png, pipeline.png, phone.png.
+// Writes to HOMEPAGE_OUT: frames/ and take.json for the recording, still.jpg, review-loop.png, canvas.png, agent-card.png,
+// ask-permission.png and phone.png.
 
 const out = env.HOMEPAGE_OUT!;
 const scale = Number(env.HOMEPAGE_SCALE) || 1.5; // the recording's size over the 1280x800 page it shows
@@ -30,25 +31,25 @@ const seedFiles: Record<string, string> = {
   'src/settings.test.ts': `import {expect, test} from 'vitest';\nimport {settingsPage} from './settings.ts';\n\ntest('renders the heading', () => {\n  const root = document.createElement('main');\n  settingsPage(root);\n  expect(root.querySelector('h1')!.textContent).toBe('Settings');\n});\n\ntest('renders the display name', () => {\n  const root = document.createElement('main');\n  settingsPage(root);\n  expect(root.querySelector('input[name="name"]')).not.toBeNull();\n});\n\ntest('renders the notifications box', () => {\n  const root = document.createElement('main');\n  settingsPage(root);\n  expect(root.querySelector<HTMLInputElement>('input[name="email"]')!.type).toBe('checkbox');\n});\n`,
 };
 
-// the pipeline the pull request starts: an agent reviews it, alex approves, and a tool merges it
+// the pipeline the pull request starts: an agent checks it, alex approves, and a tool merges it
 const pipelineFile = `on:
   pull_request:
     types: [opened, synchronize]
 jobs:
-  review:
+  check:
     runs-on: anorak
     steps:
       - uses: anorak/agent@v1
         with:
           engine: claude
-          prompt: Review this change for security problems.
+          prompt: Check that the change has tests, and write a one-line release note.
           tools: read_diff, comment_on_pull_request
           outputs: |
             verdict: text
-            summary: text
+            note: text
           fail-if: outputs.verdict == 'block'
   approve:
-    needs: review
+    needs: check
     runs-on: anorak
     steps:
       - uses: anorak/approval@v1
@@ -128,7 +129,7 @@ async function seed(page: Page, request: APIRequestContext) {
   await makeRepo(request, code, 'The team\'s web app: dashboard and account settings', seedFiles);
   await makeRepo(request, 'website', 'The public site', {'README.md': '# website\n\nThe public site, built with Astro.\n'});
   await makeRepo(request, 'old-site', 'The old site, before it moved to alex/website', {'README.md': '# old-site\n\nMoved to alex/website.\n'});
-  await makeRepo(request, ci, 'Pipelines for alex/webapp', {'README.md': '# webapp-ci\n\nThe pipelines of alex/webapp.\n', 'pipelines/review.yaml': pipelineFile});
+  await makeRepo(request, ci, 'Pipelines for alex/webapp', {'README.md': '# webapp-ci\n\nThe pipelines of alex/webapp.\n', 'pipelines/merge.yaml': pipelineFile});
 
   await loginUser(page, user);
   await page.goto(`/${user}/${ci}/settings/pipelines`); // a pipeline repository, whose pipeline webapp uses
@@ -136,7 +137,7 @@ async function seed(page: Page, request: APIRequestContext) {
   await page.locator('form', {has: page.locator('input[name="pipeline_repo"]')}).getByRole('button', {name: 'Update Settings'}).click();
   await expect(page.locator('.flash-success')).toBeVisible();
   await ok(request.post(api(`/repos/${user}/${code}/pipelines`), {headers, data: {
-    name: 'review', source: {repo: `${user}/${ci}`, pipelines: 'pipelines/review.yaml'}, triggers: [{type: 'pull_request'}],
+    name: 'merge', source: {repo: `${user}/${ci}`, pipelines: 'pipelines/merge.yaml'}, triggers: [{type: 'pull_request'}],
   }}), 'use the pipeline');
 
   const make = async (name: string, model: string, effort: string, instructions: string) =>
@@ -164,6 +165,16 @@ async function seed(page: Page, request: APIRequestContext) {
   await ok(page.request.post('/user/settings/agents/repos', {headers: {'X-Csrf-Token': csrf, 'Content-Type': 'application/json'},
     data: {rows: [{repo_id: repoID, coding_agent: coder, reviewers_mode: 'only', reviewers: [security]}]}}), 'repository default');
   return host;
+}
+
+// homeCompose opens Home with webapp picked in its task box
+async function homeCompose(page: Page) {
+  await page.goto('/');
+  const box = page.locator('.agents-home-compose');
+  await box.getByLabel('Repository', {exact: true}).click();
+  await box.getByLabel('Filter repositories…').fill(code);
+  await box.locator('.agents-home-repo .item', {hasText: new RegExp(`^${user}/${code}$`)}).click();
+  return box;
 }
 
 // Recorder keeps the page's screencast frames with their times, and the stretches the take leaves out
@@ -267,20 +278,20 @@ async function hold(page: Page, ms: number) {
 test('homepage recording and close-ups', async ({page, browser, request}) => {
   mkdirSync(out, {recursive: true});
   const host = await seed(page, request);
-  const debug = async (name: string) => { if (env.HOMEPAGE_DEBUG) await page.screenshot({path: join(out, `debug-${name}.png`)}); };
+  const debug = async (at: Page, name: string) => { if (env.HOMEPAGE_DEBUG) await at.screenshot({path: join(out, `debug-${name}.png`)}); };
   try {
+    // close-ups at twice the page's pixels, from a page of their own
+    const sharp = await browser.newContext({viewport: {width: 1280, height: 1000}, deviceScaleFactor: 2, colorScheme: 'dark', locale: 'en-US', timezoneId: 'UTC'});
+    const sharpPage = await sharp.newPage();
+    await loginUser(sharpPage, user);
+
     // the take, in its own page at the recording's size
     const rec = await browser.newContext({viewport: {width: 1280 * scale, height: 800 * scale}, colorScheme: 'dark', locale: 'en-US', timezoneId: 'UTC'});
     const take = await rec.newPage();
     await loginUser(take, user);
     await zoomed(take);
     await showPointer(take);
-    await take.goto('/');
-    const box = take.locator('.agents-home-compose');
-    await box.getByLabel('Repository', {exact: true}).click();
-    await box.getByLabel('Filter repositories…').fill(code);
-    await box.locator('.agents-home-repo .item', {hasText: new RegExp(`^${user}/${code}$`)}).click();
-    await box.getByRole('group', {name: 'How the first turn runs'}).getByRole('button', {name: 'Plan'}).click();
+    const box = await homeCompose(take);
     await take.mouse.move(640 * scale, 700 * scale);
     await hold(take, 600);
 
@@ -296,64 +307,76 @@ test('homepage recording and close-ups', async ({page, browser, request}) => {
       await expect(take.locator('.agent-chat').getByText(sentence)).toBeVisible();
     });
 
-    r.chapter('Plan');
+    r.chapter('Work');
     const chat = take.locator('.agent-chat');
-    const plan = chat.locator('.agent-plan');
-    await r.wait(() => expect(plan).toContainText('Test that the choice is remembered'));
-    await hold(take, 1100);
-    await click(take, plan.getByRole('button', {name: 'Work on this plan'}));
-
-    r.chapter('Work and review');
     await r.wait(() => expect(chat.getByText('the choice is kept for the next visit')).toBeVisible());
-    await hold(take, 900);
+    await hold(take, 1300);
+
+    r.chapter('Review');
     const changes = chat.locator('.agent-review', {hasText: 'Changes needed'});
     await r.wait(() => expect(changes).toBeVisible());
-    await hold(take, 1400);
+    await hold(take, 2200);
+
+    r.chapter('Fix');
     await r.wait(() => expect(chat.getByText('Only light and dark are read back')).toBeVisible());
-    await hold(take, 700);
+    await hold(take, 900);
     const signed = chat.locator('.agent-review', {hasText: 'Signed off'});
     await r.wait(() => expect(signed).toBeVisible());
     await hold(take, 400);
     await take.screenshot({path: join(out, 'still.jpg'), type: 'jpeg', quality: 88});
-    await hold(take, 600);
-    await debug('signed');
+    await hold(take, 900);
+    await debug(take, 'signed');
 
-    r.chapter('Pull request');
+    r.chapter('Merge');
     const taskUrl = take.url();
     const side = take.locator('.agent-git');
     await click(take, side.getByRole('button', {name: 'Open pull request'}));
-    const pull = side.locator(`a[href*="/${user}/${code}/pulls/"]`).first(); // the task's pull request
-    await r.wait(() => expect(pull).toBeVisible());
-    await hold(take, 600);
-    await click(take, pull);
+    const run = take.getByRole('group', {name: 'Pipeline runs'}).getByRole('link', {name: /^merge #\d+/}); // the run the pull request started
+    await r.wait(() => expect(run).toBeVisible());
+    await hold(take, 700);
+    await click(take, run);
+    const waiting = take.getByRole('link', {name: /^approve waiting/});
     await r.jump(async () => {
-      await take.waitForURL(/\/pulls\/\d+$/);
-      await expect(take.getByText(sentence).first()).toBeVisible();
+      await take.waitForURL(/\/runs\/\d+/);
+      await expect(waiting).toBeVisible();
+      await shotCanvas(sharpPage, request); // the run on the canvas, waiting for its approval
+    });
+    await hold(take, 1200);
+    await debug(take, 'run-waiting');
+    await click(take, waiting);
+    const approval = take.getByRole('button', {name: 'Approve', exact: true});
+    await r.jump(async () => {
+      await expect(approval).toBeVisible();
+      await hold(take, 300);
+    });
+    await hold(take, 700);
+    await debug(take, 'approval');
+    await click(take, approval);
+    await hold(take, 700);
+    await click(take, take.getByRole('link', {name: 'Summary', exact: true}));
+    await r.jump(async () => {
+      await take.waitForURL(/\/runs\/\d+$/);
+      await hold(take, 300);
+    });
+    await r.wait(() => expect(take.getByText('Success', {exact: true})).toBeVisible({timeout: 60000})); // merged by the tool node
+    await hold(take, 1600);
+    await debug(take, 'run-done');
+    const pulls = await ok(request.get(api(`/repos/${user}/${code}/pulls?state=all`), {headers: apiUserHeaders(user)}), 'pulls');
+    await r.jump(async () => {
+      await take.goto(`/${user}/${code}/pulls/${pulls[0].number}`);
+      await expect(take.locator('.issue-title-meta').getByText('Merged', {exact: true})).toBeVisible();
       await hold(take, 500);
     });
-    await hold(take, 1500);
-
-    r.chapter('Pipeline');
-    const runs = await ok(request.get(api(`/repos/${user}/${code}/actions/runs`), {headers: apiUserHeaders(user)}), 'runs');
-    await r.jump(async () => {
-      await take.goto(`/${user}/${code}/actions/runs/${runs.workflow_runs[0].run_number}`);
-      await hold(take, 500);
-    });
-    await r.wait(() => expect(take.getByRole('link', {name: /^approve waiting/})).toBeVisible());
-    await hold(take, 2600);
+    await hold(take, 2400);
     await r.finish();
-    await debug('run');
+    await debug(take, 'merged');
     await rec.close();
 
-    // close-ups at twice the page's pixels: the review loop, the canvas with the agent node's card, the phone
-    const sharp = await browser.newContext({viewport: {width: 1280, height: 1000}, deviceScaleFactor: 2, colorScheme: 'dark', locale: 'en-US', timezoneId: 'UTC'});
-    const shot = await sharp.newPage();
-    await loginUser(shot, user);
-    await shot.goto(taskUrl);
-    await shotReviewLoop(shot);
-    await shotCanvas(shot);
+    // the other close-ups: the review loop, the agent asking before it deletes a repository, the phone
+    await sharpPage.goto(taskUrl);
+    await shotReviewLoop(sharpPage);
+    await shotAsk(sharpPage, browser);
     await sharp.close();
-    await shotPhone(browser);
   } finally {
     host.proc.kill('SIGTERM');
     await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -373,8 +396,11 @@ async function shotReviewLoop(page: Page) {
 }
 
 // the pipeline's graph with its live run, and the agent node's card from its own page
-async function shotCanvas(page: Page) {
-  await page.goto(`/${user}/${ci}/pipelines?file=pipelines/review.yaml`);
+async function shotCanvas(page: Page, request: APIRequestContext) {
+  const runs = await ok(request.get(api(`/repos/${user}/${code}/actions/runs`), {headers: apiUserHeaders(user)}), 'runs');
+  await page.goto(`/${user}/${code}/actions/runs/${runs.workflow_runs[0].run_number}`);
+  await expect(page.getByRole('link', {name: /^approve waiting/})).toBeVisible();
+  await page.goto(`/${user}/${ci}/pipelines?file=pipelines/merge.yaml`);
   const gotIt = page.getByRole('button', {name: 'Got it'});
   if (await gotIt.isVisible()) await gotIt.click();
   const graph = page.locator('#pipeline-graph');
@@ -383,8 +409,8 @@ async function shotCanvas(page: Page) {
   await page.mouse.move(0, 0);
   await graph.screenshot({path: join(out, 'canvas.png'), animations: 'disabled'});
 
-  await page.goto(`/${user}/${ci}/pipelines/pipelines/review.yaml/review`);
-  await expect(page.getByRole('textbox', {name: 'Prompt'})).toHaveValue('Review this change for security problems.');
+  await page.goto(`/${user}/${ci}/pipelines/pipelines/merge.yaml/check`);
+  await expect(page.getByRole('textbox', {name: 'Prompt'})).toHaveValue('Check that the change has tests, and write a one-line release note.');
   const card = page.locator('.pb-card', {has: page.locator('.pb-card-h', {hasText: /^Agent$/})});
   const tools = card.getByRole('button', {name: '+ Tool'}); // under the tools the node lists
   await card.scrollIntoViewIfNeeded();
@@ -393,18 +419,31 @@ async function shotCanvas(page: Page) {
   await page.screenshot({path: join(out, 'agent-card.png'), animations: 'disabled', clip: {x: a.x, y: a.y, width: a.width, height: b.y + b.height + 6 - a.y}});
 }
 
-// the phone: the installed app shows the page without the browser's bars, so a phone-sized page is what it shows
-async function shotPhone(browser: Browser) {
+// the agent asking before it deletes a repository, on a computer and on a phone: the installed app shows the page
+// without the browser's bars, so a phone-sized page is what it shows
+async function shotAsk(page: Page, browser: Browser) {
+  const box = await homeCompose(page);
+  await page.getByLabel('What an agent should do').fill('Remove the old copy of the site');
+  await box.getByRole('button', {name: 'Start task'}).click();
+  await page.waitForURL(/\/agents\/\d+$/);
+  const asks = page.getByRole('group', {name: 'Your agent asks'});
+  await expect(asks).toContainText('alex/old-site');
+  const says = page.locator('.agent-chat').getByText('The old site has moved').first(); // from the agent's message down
+  await says.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(500);
+  const chat = (await page.locator('.agent-chat').boundingBox())!, a = (await says.boundingBox())!, b = (await asks.boundingBox())!;
+  await page.screenshot({path: join(out, 'ask-permission.png'), animations: 'disabled',
+    clip: {x: chat.x, y: a.y - 36, width: b.x + b.width + 16 - chat.x, height: b.y + b.height - a.y + 52}});
+
   const phone = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
     colorScheme: 'dark', locale: 'en-US', timezoneId: 'UTC'});
-  const page = await phone.newPage();
-  await loginUser(page, user);
-  await page.goto(`/${user}/${code}/agents`);
-  await page.getByLabel('Describe a task or ask a question').fill('Remove the old copy of the site');
-  await page.getByRole('button', {name: 'Start task'}).click();
-  await page.waitForURL(/\/agents\/\d+$/);
-  await expect(page.getByRole('group', {name: 'Your agent asks'})).toContainText('alex/old-site');
-  await page.waitForTimeout(500);
-  await page.screenshot({path: join(out, 'phone.png'), animations: 'disabled'});
+  const small = await phone.newPage();
+  await loginUser(small, user);
+  await small.goto(page.url());
+  await expect(small.getByRole('group', {name: 'Your agent asks'})).toContainText('alex/old-site');
+  await small.locator('.agent-chat').getByText('Anorak', {exact: true}).first().evaluate((e) => e.scrollIntoView({block: 'start'}));
+  await small.waitForTimeout(500);
+  await small.screenshot({path: join(out, 'phone.png'), animations: 'disabled'});
   await phone.close();
 }

@@ -32,5 +32,5 @@ size=$(stat -c %s "$out/hero.mp4")
 ((size <= max_size)) || { echo "hero.mp4 is $size bytes, over the $max_size cap" >&2; exit 1; }
 cp "$out/hero.mp4" website/hero.mp4
 cp "$out/still.jpg" website/hero.jpg
-cp "$out/review-loop.png" "$out/canvas.png" "$out/agent-card.png" "$out/phone.png" website/
+cp "$out/review-loop.png" "$out/canvas.png" "$out/agent-card.png" "$out/ask-permission.png" "$out/phone.png" website/
 echo "website/hero.mp4 is $size bytes"
