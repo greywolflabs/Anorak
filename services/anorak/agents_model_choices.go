@@ -7,9 +7,12 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 )
 
 type ModelChoice struct {
@@ -19,14 +22,47 @@ type ModelChoice struct {
 	Default bool     `json:"default,omitzero"`
 }
 
-// EngineChoices are an engine's models in the pickers; Efforts are for its default model when none is marked one.
+// EngineChoices are an engine's models in the pickers, and after them those of the model servers it runs on; Efforts
+// are for its default model when none is marked one.
 type EngineChoices struct {
 	Name    string        `json:"name"`
 	Models  []ModelChoice `json:"models"`
 	Efforts []string      `json:"efforts"`
+	Groups  []ModelGroup  `json:"groups,omitzero"`
 }
 
-var fallbackModels = map[string][]string{"claude": {"opus", "sonnet", "haiku"}} // aliases every version takes; Codex has none every account does
+// ModelGroup is a model server's models, which take no effort: the person's own server's, then the admin's. One that
+// didn't answer its last check keeps them, greyed out.
+type ModelGroup struct {
+	Server  string             `json:"server"`
+	Source  string             `json:"source"`
+	Answers bool               `json:"answers"`
+	Checked timeutil.TimeStamp `json:"checked"`
+	Models  []ModelChoice      `json:"models"`
+}
+
+// addGroups adds groups to the choices' own, merging those of one server name and source: the models of each once,
+// answering when one of them does.
+func addGroups(c *EngineChoices, groups []ModelGroup) {
+	for _, g := range groups {
+		i := slices.IndexFunc(c.Groups, func(o ModelGroup) bool { return strings.EqualFold(o.Server, g.Server) && o.Source == g.Source })
+		if i < 0 {
+			g.Models = slices.Clone(g.Models)
+			c.Groups = append(c.Groups, g)
+			continue
+		}
+		o := &c.Groups[i]
+		o.Answers, o.Checked = o.Answers || g.Answers, max(o.Checked, g.Checked)
+		for _, m := range g.Models {
+			if !slices.ContainsFunc(o.Models, func(x ModelChoice) bool { return x.ID == m.ID }) {
+				o.Models = append(o.Models, m)
+			}
+		}
+	}
+	slices.SortStableFunc(c.Groups, func(a, b ModelGroup) int {
+		return cmp.Compare(util.Iif(a.Source == agent.ServerOwn, 0, 1), util.Iif(b.Source == agent.ServerOwn, 0, 1))
+	})
+}
 
 // ModelChoicesOf merges hosts' engines: each model once, as the first host lists it, and all their efforts.
 func ModelChoicesOf(engines []agent.EngineInfo) []EngineChoices {
@@ -63,7 +99,8 @@ func ModelChoicesOf(engines []agent.EngineInfo) []EngineChoices {
 
 func fallbackChoices(engine string, efforts []string) EngineChoices {
 	c := EngineChoices{Name: engine, Models: []ModelChoice{}, Efforts: append([]string{}, efforts...)}
-	for _, id := range fallbackModels[engine] {
+	e, _ := agent.EngineByName(engine)
+	for _, id := range e.FallbackModels {
 		c.Models = append(c.Models, ModelChoice{ID: id, Name: id, Efforts: append([]string{}, efforts...)})
 	}
 	return c
@@ -77,7 +114,8 @@ func ChoicesFor(choices []EngineChoices, engine string) EngineChoices {
 	return fallbackChoices(engine, nil)
 }
 
-// UserModelChoices are the choices of all the hosts the doer may sign in on.
+// UserModelChoices are the choices of all the hosts the doer may sign in on, with the model servers they may run on
+// there, a group per server name and source.
 func UserModelChoices(ctx context.Context, doer *user_model.User) ([]EngineChoices, error) {
 	hosts, err := signInHosts(ctx, doer)
 	if err != nil {
@@ -87,5 +125,15 @@ func UserModelChoices(ctx context.Context, doer *user_model.User) ([]EngineChoic
 	for _, h := range hosts {
 		engines = append(engines, h.Capabilities.Engines...)
 	}
-	return ModelChoicesOf(engines), nil
+	choices := ModelChoicesOf(engines)
+	for _, h := range hosts {
+		servers, err := hostModelServers(ctx, h, doer.ID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range choices {
+			addGroups(&choices[i], serverGroups(h, servers, choices[i].Name))
+		}
+	}
+	return choices, nil
 }

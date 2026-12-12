@@ -56,10 +56,18 @@ type RepositoryStruct struct {
 	GitGuideRemoteName *config.Option[string]
 }
 
+// AnorakDriveStruct is the site's Drive limits set in Site Administration; 0 (unset) takes [anorak.docs]'s.
+type AnorakDriveStruct struct {
+	MaxFileSize     *config.Option[int64]
+	MaxDocsSize     *config.Option[int64]
+	MaxPersonalSize *config.Option[int64]
+}
+
 type ConfigStruct struct {
-	Picture    *PictureStruct
-	Repository *RepositoryStruct
-	Instance   *InstanceStruct
+	Picture     *PictureStruct
+	Repository  *RepositoryStruct
+	Instance    *InstanceStruct
+	AnorakDrive *AnorakDriveStruct
 }
 
 var (
@@ -81,6 +89,11 @@ func initDefaultConfig() {
 		Instance: &InstanceStruct{
 			WebBanner:       config.NewOption[WebBannerType]("instance.web_banner"),
 			MaintenanceMode: config.NewOption[MaintenanceModeType]("instance.maintenance_mode"),
+		},
+		AnorakDrive: &AnorakDriveStruct{
+			MaxFileSize:     config.NewOption[int64]("anorak_drive.max_file_size").WithDefaultFunc(func() int64 { return AnorakDocs.MaxFileSize }).WithEmptyAsDefault(),
+			MaxDocsSize:     config.NewOption[int64]("anorak_drive.max_docs_size").WithDefaultFunc(func() int64 { return AnorakDocs.MaxDocsSize }).WithEmptyAsDefault(),
+			MaxPersonalSize: config.NewOption[int64]("anorak_drive.max_personal_size").WithDefaultFunc(func() int64 { return AnorakDocs.MaxPersonalSize }).WithEmptyAsDefault(),
 		},
 	}
 }

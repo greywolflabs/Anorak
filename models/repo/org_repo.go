@@ -49,7 +49,7 @@ func (opts *SearchTeamRepoOptions) toCond() builder.Cond {
 		cond = cond.And(builder.Eq{"is_private": false})
 	}
 	if opts.HideOwnStores {
-		cond = cond.And(NotOwnStoreCond())
+		cond = cond.And(NotHiddenRepoCond())
 	}
 	return cond
 }

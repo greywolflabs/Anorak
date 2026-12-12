@@ -341,10 +341,6 @@ func Appearance(ctx *context.Context) {
 	ctx.Data["IsCommentTypeGroupChecked"] = func(commentTypeGroup string) bool {
 		return forms.IsUserHiddenCommentTypeGroupChecked(commentTypeGroup, hiddenCommentTypes)
 	}
-	if !repoLanding(ctx) {
-		return
-	}
-
 	ctx.HTML(http.StatusOK, tplSettingsAppearance)
 }
 

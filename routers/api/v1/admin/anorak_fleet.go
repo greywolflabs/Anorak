@@ -73,7 +73,7 @@ func ApplyFleet(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	} else if repo == nil || gone {
-		ctx.APIErrorNotFound("no fleet repository is picked")
+		ctx.APIErrorNotFound("the instance has no fleet repository yet")
 		return
 	}
 	confirmed := 0
@@ -104,7 +104,7 @@ func DeployFleet(ctx *context.APIContext) {
 	// ---
 	// summary: Deploy runners of one runner template, as the Add runners form does
 	// description: Writes the template and its count in runners/ of the fleet repository as one commit by you on its
-	//   default branch, after making a private fleet repository of yours when there is none, and applies that commit.
+	//   default branch, after making the hidden fleet repository (yours, fleet-<hex>) when there is none, and applies that commit.
 	//   A default branch that takes no direct commit gets a pull request instead. With check, answers what a deploy
 	//   would do and writes nothing.
 	// consumes:

@@ -98,8 +98,8 @@ func (l layout) terminalWorkspace(repo int64, window string) (string, error) {
 func (l layout) terminalEnv(c *AdminConfig, osUser, term, shell string) []string {
 	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, utf8Env()}
 	if !l.account {
-		env = append(env, "CLAUDE_CONFIG_DIR="+l.home()+"/.claude", "CODEX_HOME="+l.home()+"/.codex",
-			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+l.gitconfig(), "GIT_LFS_SKIP_SMUDGE=1")
+		env = append(env, l.engineHomes()...)
+		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+l.gitconfig(), "GIT_LFS_SKIP_SMUDGE=1")
 	} else {
 		for _, key := range []string{"TMUX", "TMUX_PANE"} { // so a profile that starts tmux sees it runs in one
 			if v := os.Getenv(key); v != "" {

@@ -19,6 +19,13 @@ func ToAPIFleetStatus(ctx context.Context, s *FleetStatus, doer *user_model.User
 	out := &api.FleetStatus{RepositoryGone: s.RepoGone, ContainersOn: s.ContainersOn, CapacityAbsent: s.CapacityAbsent, Busy: s.Busy}
 	if s.Repo != nil {
 		out.Repository = &api.FleetRepository{ID: s.Repo.ID, FullName: s.Repo.FullName(), HTMLURL: s.Repo.HTMLURL(ctx)}
+		cl := s.Repo.CloneLink(ctx, doer)
+		if cl.SupportHTTPS {
+			out.Repository.CloneURL = cl.HTTPS
+		}
+		if cl.SupportSSH {
+			out.Repository.SSHURL = cl.SSH
+		}
 	}
 	if h := s.Head; h != nil {
 		out.Head = &api.FleetHeadStatus{

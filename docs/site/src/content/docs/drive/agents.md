@@ -91,7 +91,7 @@ deleted. Closing, archiving and reopening the task keep them.
 the newest change first, twenty tasks a page: its title (which opens the task), a **Completed** or **Archived** label
 when it's closed, who drives it, and its artifacts with their type, size, last change and revision. You see the
 artifacts of the tasks you can read: anyone who can read the code sees them while agents are on, and a pipeline's tasks
-need **Actions** access too, as on the AI tab.
+need **Actions** access too, as in task lists.
 
 ![The Drive's Artifacts view with three tasks and their artifacts](../../../assets/docs-artifacts.png)
 

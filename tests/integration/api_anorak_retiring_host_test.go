@@ -168,7 +168,11 @@ func TestAPIAnorakRetirementStatus(t *testing.T) {
 	assert.EqualValues(t, 2, recs[0].Task)
 	require.NotNil(t, recs[0].Blocker, "as its heartbeat last reported it, not as registered")
 	assert.Equal(t, "spool_full", recs[0].Blocker.Code)
+	assert.Empty(t, recs[0].Blocker.Detail, "the host's own words are for site admins")
 	assert.NotNil(t, recs[0].ObservedAt)
+	recs = *DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/admin/agents/hosts/%d/retirement/records", creds.ID)).AddTokenAuth(adminToken), http.StatusOK), &[]api.AgentRunnerRetirementRecord{})
+	require.Len(t, recs, 1)
+	assert.Equal(t, "no room", recs[0].Blocker.Detail)
 
 	MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/admin/agents/hosts/%d", creds.ID)).AddTokenAuth(adminToken), http.StatusOK)
 	orphaned := func() []api.AgentRunner {

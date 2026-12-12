@@ -1,5 +1,6 @@
 import {createApp} from 'vue';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
+import {initStoreClone} from './repo-pipelines-builder.ts';
 import {GET, POST} from '../modules/fetch.ts';
 import {svg} from '../svg.ts';
 import {activePageTimerRefresh, createElementFromHTML, morphElementWithProtection} from '../utils/dom.ts';
@@ -155,6 +156,11 @@ async function initAdminFleetEditor(el: HTMLElement) {
   createApp(FleetEditor, {data: JSON.parse(el.getAttribute('data-editor')!)}).mount(el);
 }
 
+async function initAdminFleetHistory(el: HTMLElement) {
+  const {default: FleetRestore} = await import('../components/FleetRestore.vue');
+  createApp(FleetRestore, {data: JSON.parse(el.getAttribute('data-restore')!)}).mount(el);
+}
+
 // initAddRunners mounts the Add runners form, which a button with data-add-runners opens, and ?add=1 once
 async function initAddRunners(el: HTMLElement) {
   const {default: AddRunnersDialog} = await import('../components/AddRunnersDialog.vue');
@@ -173,6 +179,8 @@ async function initAddRunners(el: HTMLElement) {
 export function initAdminFleetPage() {
   registerGlobalInitFunc('initAddRunners', initAddRunners);
   registerGlobalInitFunc('initAdminFleet', initAdminFleet);
+  registerGlobalInitFunc('initFleetClone', initStoreClone);
   registerGlobalInitFunc('initAdminFleetEditor', initAdminFleetEditor);
+  registerGlobalInitFunc('initAdminFleetHistory', initAdminFleetHistory);
   registerGlobalInitFunc('initAdminFleetTry', initAdminFleetTry);
 }

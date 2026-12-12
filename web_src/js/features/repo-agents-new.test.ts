@@ -3,6 +3,7 @@ import {initGiteaFomantic} from '../modules/fomantic.ts';
 import {GET, POST} from '../modules/fetch.ts';
 import {applyAreYouSure, shouldTriggerAreYouSure} from '../modules/are-you-sure.ts';
 import {initRepoAgentTaskNew} from './repo-agents-new.ts';
+import {initAgentChip} from './agents/agent-chip.ts';
 
 vi.mock('../modules/fetch.ts', () => ({GET: vi.fn(), POST: vi.fn()}));
 
@@ -17,7 +18,7 @@ afterEach(() => {
   window.history.replaceState(null, '', window.location.pathname + window.location.search);
 });
 
-// the workspace's composer, its task page a hash so that opening it keeps the test's page
+// Home's composer, its task page a hash so that opening it keeps the test's page
 function composer(attach = false) {
   document.body.innerHTML = `<form class="agent-task-form" data-action="/o/r/agents" data-task-url="#task-" data-texts='{"failed":"Failed","invalid":"Invalid","attach_failed":"%[1]s failed","attach_remove":"Remove %[1]s"}'
     ${attach ? 'data-attach-url="/o/r/agents/attachments" data-max-files="5"' : ''}>
@@ -50,9 +51,8 @@ function addFile(form: HTMLFormElement, name: string) {
 }
 
 test('the agent the chip picks, the mode and the branch never ask before leaving, only an instruction does', () => {
-  const start = {agents: [{id: 7, name: 'Go backend', engine: 'claude', model: '', effort: ''}], engines: [{name: 'claude', connected: true, models: [], efforts: []}], repo: 'o/r', default_agent: 0};
-  document.body.innerHTML = `<form class="agent-task-form" data-action="/o/r/agents" data-task-url="#task-" data-texts='{"signed_in":"signed in","default_model":"default model","default_for":"Default for %[1]s"}'
-    data-agent-start='${JSON.stringify(start)}'>
+  const start = {agents: [{id: 7, name: 'Go backend', engine: 'claude', model: '', effort: '', model_server: '', model_server_source: ''}], engines: [{name: 'claude', connected: true, signed_in: true, models: [], efforts: []}], repo: 'o/r', default_agent: 0};
+  document.body.innerHTML = `<form class="agent-task-form" data-action="/o/r/agents" data-task-url="#task-" data-texts='{"signed_in":"signed in","default_model":"default model","default_for":"Default for %[1]s"}'>
     <textarea name="text" data-enter-sends autofocus></textarea>
     <div class="ui dropdown agent-pick"><input type="hidden" name="agent" value=""><div class="text">Agent</div>
       <div class="menu agent-menu"><div class="divider agent-menu-end"></div><div class="item agent-menu-default tw-hidden" data-value="default"><span class="agent-menu-cb"></span><span class="agent-menu-default-text"></span></div><a class="item agent-menu-foot" data-value="manage" href="/user/settings/agents">Manage agents…</a></div></div>
@@ -65,6 +65,7 @@ test('the agent the chip picks, the mode and the branch never ask before leaving
   const form = document.querySelector('form')!;
   applyAreYouSure(form); // the page's guard takes the form before the chip picks
   initRepoAgentTaskNew();
+  initAgentChip(form.querySelector('.agent-pick')!, JSON.parse(form.getAttribute('data-texts')!)).apply(start.agents, start.engines, false, {repo: start.repo, default_agent: start.default_agent, url: '/o/r/agents/default'}); // as Home's script picks per repo
   expect(form.querySelector<HTMLInputElement>('input[name=agent]')!.value).toBe('7');
   const text = form.querySelector('textarea')!;
   text.dispatchEvent(new KeyboardEvent('keyup', {key: 'Shift', bubbles: true})); // a key in the focused, empty box

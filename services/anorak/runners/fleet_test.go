@@ -4,6 +4,7 @@
 package runners
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -132,6 +133,25 @@ func TestFleetPass(t *testing.T) {
 		again, _ := slotsOf()
 		assert.Len(t, again, 3, "a second pass makes nothing twice")
 		assert.Zero(t, countCalls(fake.calls, "start --no-block"))
+	})
+
+	t.Run("takes a new address", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Protocol, setting.HTTP)()
+		defer test.MockVariableValue(&setting.HTTPAddr, "0.0.0.0")()
+		defer test.MockVariableValue(&setting.HTTPPort, "3000")()
+		defer test.MockVariableValue(&routeIP, func() (net.IP, error) { return net.IPv4(172, 22, 0, 9), nil })()
+		pass()
+		d := slot("deploy", 0)
+		var reg registration
+		data, err := os.ReadFile(filepath.Join(acc.stateDir(d.Key), ".runner"))
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(data, &reg))
+		assert.Equal(t, "http://172.22.0.9:3000/", reg.Address, "for its next start, as WSL's can change with a boot")
+		assert.Zero(t, countCalls(fake.calls, "systemctl --user stop"), "without a stop that could end a job")
+		defer test.MockVariableValue(&setting.AppURL, "http://localhost:3000/")()
+		u, err := JobURL(ctx, d.RunnerID)
+		require.NoError(t, err)
+		assert.Equal(t, "http://172.22.0.9:3000/", u, "its jobs fetch there on a loopback ROOT_URL")
 	})
 
 	t.Run("Reconcile leaves fleet runners alone", func(t *testing.T) {

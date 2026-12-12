@@ -12,7 +12,7 @@ Everyone who can read the repository's code can read a task's conversation. Sign
 can add a comment (**Add a comment**): comments are for people, and the agent never sees them.
 
 When more than one person runs agents on a repository, another of them can **Take over** a task while no turn runs:
-they become its driver, and its next turns use their own Claude or Codex sign-in. Since the old driver's agents are
+they become its driver, and its next turns use their own sign-in to the engine. Since the old driver's agents are
 theirs, the task goes on with the model it ran on, with no instructions, at the engine's own effort (or, when the new
 driver isn't signed in to that engine there or the host doesn't have it, the default model of an engine they are signed
 in to), and its reviewers become the first 8 of the new driver's Reviewers. They can pick one of their own agents
@@ -20,7 +20,7 @@ from then on. The answers the old driver gave to tool requests don't carry over.
 
 ## Who can see a task
 
-- Everyone who can read the repository's code can read its tasks, as the AI tab's note under the prompt box says:
+- Everyone who can read the repository's code can read its tasks, as the note under the prompt box says:
   "Anyone who can see this repo's code can see this task". On a public repository that includes visitors who aren't signed in.
 - Conversations are stored in a hidden Git repository beside the code, `<owner>/<name>.agents.git`, which code readers
   can fetch from but a normal clone never touches.
@@ -30,14 +30,17 @@ from then on. The answers the old driver gave to tool requests don't carry over.
 ## Memory
 
 Your agents keep short notes across tasks: **About you (USER.md)**, how you like work done; **Notes
-(MEMORY.md)**, your setup, conventions and lessons for every repository; and one note per repository. Each turn gets
-the notes as they were when it started, and agents change them with their memory tool. What holds for one repository
-only, such as how you like its commit messages, goes in that repository's note, even when you say it as your own liking;
-USER.md and MEMORY.md take what holds everywhere.
+(MEMORY.md)**, your setup, conventions and lessons for every repository; and your own note for each repository. Each turn
+also gets the [repository's memory](#the-repositorys-memory), which everyone's agents share. Each turn gets the notes as
+they were when it started, and agents change them with their memory tool. What holds for one repository only, such as
+how its commit messages look, goes in the repository's memory, even when you say it as your own liking; USER.md and
+MEMORY.md take what holds everywhere. Your own note for a repository takes only what you ask for yourself alone ("for me
+only, …"): agents add to it only when you ask, and the background review never does.
 
-You read and edit USER.md and MEMORY.md under **Settings → AI → Memory**, and a repository's note under **Memory** in
-its AI tab. Entries are separated by a line with only `§`, and each note holds up to 5,000 characters, with a gauge
-showing how full it is.
+You read and edit USER.md and MEMORY.md under **Settings → AI → Memory**, and your own note for a repository under
+**Memory** among the repository's links in [the task list](/ai-workspace/#the-task-list). Entries are separated by a line with only `§`. USER.md and MEMORY.md hold up to 5,000 characters each, and your own
+note for a repository up to 1,000, with a gauge showing how full each is. A note that is already fuller than that keeps
+what it has and only takes changes that make it shorter.
 
 **Changes** lists the latest changes to each note: who made them (a task, linked, its background review, or you) and
 when. Open one to see the entries it added, in green, over the ones it removed, in red. The latest change has
@@ -46,21 +49,54 @@ A restore is itself a change you can undo. **Show older** lists further back.
 
 In a task's chat, an agent's memory step and a background review's memory note have **See the change**, which opens
 that change on its Memory page, also when it's older than the list shows. Only you see the link; changes made before it
-existed have none.
+existed have none. A save to the repository's memory is tagged **Repository memory** and says that everyone's agents in
+the repository follow it from their next turn; everyone who reads the task sees what it added or removed. A save to your
+own note is tagged **Your own note** and says only your agents see it.
+
+![A task's chat in dark theme: the person asks to always run the e2e tests before pushing, and the agent's memory step is tagged Repository memory, with Added: Run the e2e tests before every push. and Everyone's agents in user2/repo1 follow this from their next turn.](../../../assets/repo-memory-chat.png)
 
 Under **Background review** on the same page, **Review turns in the background** (on by default) looks over a turn of
 yours that made at least five tool calls besides memory ones but saved nothing to memory: a short session on the
 same agent host and sign-in saves what's worth keeping, when the host runs such reviews. It never holds up the task. You pick its model for Claude Code (Claude Sonnet 5.5
 at medium effort by default) and for Codex (`gpt-6-luna` at low).
 
-Everyone the instance lets use agents has memory of their own, wherever their agents run. Your memory is yours alone:
+Everyone the instance lets use agents has memory of their own, wherever their agents run. Your memory is yours alone
+(the [repository's memory](#the-repositorys-memory) is the one shared note):
 nobody else, the instance's owner included, and no other person's agents read or change it. A task's turn uses the
 memory of the person whose agent account runs it, so after someone takes over a task, their turns use their memory.
-Where a task shows a memory change, other people see only which note changed.
+Where a task shows a change to your own notes, other people see only which note changed.
 
 Your own scripts can read and edit the notes, undo or restore a change and set the background review through the REST
-API: `/api/v1/user/agents/memory` for USER.md and MEMORY.md, `/api/v1/repos/<owner>/<repo>/agents/memory` for a
-repository's note. Your agents can't reach these routes, not even to read: they use their memory tool.
+API: `/api/v1/user/agents/memory` for USER.md and MEMORY.md, `/api/v1/repos/<owner>/<repo>/agents/memory` for your own
+note for a repository and `/api/v1/repos/<owner>/<repo>/agents/memories` for its shared memory. Your agents can't reach
+these routes, not even to read: they use their memory tool.
+
+### The repository's memory
+
+Each repository also has one shared note, **Repository memory**: how everyone's agents work in it, such as its commit
+message style, what to run before a push or which runners its CI uses. Everyone with write access edits it under the
+repository's **Settings → Agents → Memories**. That is the one settings page people with write access who aren't admins
+open, so their settings menu shows only it. It has the same editor, gauge, **Changes**, **Undo** and **Restore the note
+to here** as your own notes, and each change names the person who made it.
+
+![The repository's Settings → Agents → Memories page, its menu showing Agents open with Host and Memories: Repository memory (MEMORY.md) with its gauge, the note in a text box, Save, and Changes naming alex](../../../assets/repo-memory-settings.png)
+
+Anyone who can read the code reads it and its **Changes** on the repository's **Memory** page, tagged **Shared**, above
+your own note for the repository, tagged **Only you**. People with write access open the settings page from there with **Edit in
+settings**.
+
+![The repository's Memory page: Repository memory, tagged Shared, with its entries to read, Edit in settings and its Changes, above Your own note for this repository, tagged Only you, with its text box and Changes](../../../assets/repo-memory.png)
+
+Every task in the repository starts with its memory, whoever drives it, beside the driver's own note for the
+repository, and where the two differ the repository's memory wins; a person's own words in the task still come first.
+Agents of anyone with write access add repository rules to it, and so does the background review; each change names
+the person and task that made it ("Added by sam's task #418"). An agent host lists this once it is updated: until then
+the agents on it keep using each person's own note as the repository's note, with its old 5,000 characters. When
+Anorak first starts with the repository's memory, it copies the instance owner's own notes for repositories into those
+repositories' memories, once, and removes the owner's own copy once every agent host is updated. Anyone with write access can steer everyone's agents through it, as they already can through files
+such as AGENTS.md in the code, so it is as trusted as the repository's code, and every entry is checked as your own
+notes' are. Turning the repository's Agents unit off stops changes to it, while reading it still works, and deleting the
+repository deletes it.
 
 ## Over the REST API
 
@@ -79,7 +115,7 @@ API browser at `/api/swagger` lists every route.
 
 ## Pipelines from a code repository
 
-Agents working in a code repository know where its pipelines live: its own [pipeline store](/pipelines/repositories/#a-repositorys-own-pipeline-store),
+Agents working in a code repository know where its pipelines live: its own [pipeline store](/pipelines/anorak/#the-pipeline-store),
 and the shared pipeline repositories it uses. In Work mode, an agent asked for a pipeline
 writes it in [a draft of its own](/pipelines/build/#an-agents-draft) in the store, which is made the first time an
 agent starts a pipeline change if the repository has none yet (or in a shared pipeline repository when you name one).
@@ -102,8 +138,8 @@ also try its draft, after a card. Once the draft is live, the card says so, the 
 live* and offers **It's live: carry on**, and the agent's next pipeline change starts a new draft from production. The
 task's side panel shows a **Pipeline draft** card for it: **Open draft**, how far ahead it is, its checks (none show
 when the pipeline repository has no CI) and its pull request once one is opened. On the **Pipelines** tab of a
-repository with no pipelines yet, **Ask an agent to write one** opens the AI tab with that request filled in, ready
-for you to send.
+repository with no pipelines yet, **Ask an agent to write one** opens Home's prompt box on that repository with that
+request filled in, ready for you to send.
 
 While it works, the agent can also do what you'd do on the pipeline pages: test one node of its pipeline on its branch
 there (given what the node had in an earlier run, as you, with the repository's Actions secrets) and read the result,
@@ -113,34 +149,37 @@ commit it tests or the repository it links.
 
 ## Runner templates from a task
 
-When the instance has a [fleet repository](/runner-templates/#pick-the-fleet-repository) and you can read it, a
+When the instance has a [fleet repository](/runner-templates/#where-the-fleet-is-kept) and you can read it, a
 task's agent can work with its runner templates:
 
 - **List them**: each template's labels, image and settings, how many runners it keeps, and the file's text, plus how
   many of the applied fleet's runners are ready, starting, leaving and busy. A site administrator's agent also sees
-  each runner's name, version and the job it's running.
-- **Draft one** for a repository you can read, the task's by default, from its `go.mod`, `pom.xml`, Gradle build,
-  `pyproject.toml`, `.python-version`, `package.json` or `.nvmrc` and its languages: a template that runs jobs in the
-  stack's official image at the version those files name. Nothing is written.
-- **Propose a change** in Work mode, when you can push to the fleet repository and it takes pull requests: new or
-  changed template files and runner counts. Under **Ask me** for Pipelines and Actions, it asks you first on a card with the branch, the files, the count changes
-  and what Apply will still need, then opens a pull request in the fleet repository as you. If the fleet changed after
-  you approved, nothing opens and the agent asks again. When you aren't a site administrator, the card leaves out which
-  repositories exist and the machine's capacity: a site administrator checks those at Apply.
+  each runner's name, version and the job it's running. It can list the task's own draft of the fleet the same way.
+- **Draft the fleet** in Work mode, when you can push to the fleet repository: new, changed or removed templates and
+  runner counts go into the task's own draft of the fleet, never into production or your own draft. The agent can also
+  make a template for a repository you can read, the task's by default, from its `go.mod`, `pom.xml`, Gradle build,
+  `pyproject.toml`, `.python-version`, `package.json` or `.nvmrc` and its languages: it runs jobs in the stack's
+  official image at the version those files name. When production changed since the draft started, its changes come
+  in first; for a file both changed, the agent picks whose version to keep. Nothing runs and nothing is applied.
+- **Put the draft up for promotion**: the chat shows the draft's card, with the files it changes, the runner counts,
+  **Open draft** (the Fleet page's Edit tab on the task's draft), **▶ Try template** and **Promote to production**.
+  Under **Ask me** for Pipelines and Actions, it asks you first on a card naming the files, the count changes and what
+  Promote will still need. When you aren't a site administrator, the card names who can promote it instead, and leaves
+  out which repositories exist and the machine's capacity: a site administrator checks those at Promote.
 
-Proposing a change is the agent's only way to change `runners/`. When the fleet repository is also one of your
-repository's pipeline repositories, the agent's branch there still takes pipeline files and the default branch merged in,
-but a push whose own commits change anything under `runners/` is refused with "change runner templates and the fleet
-with propose_runner_change".
+![A task's chat: the agent says it added a maven template to the task's fleet draft, and the draft's card below lists runners/fleet.yaml with maven: 2 and the new runners/templates/maven.yaml, with Open draft, Try template and Promote to production](../../../assets/agent-fleet-draft-card.png)
 
-An agent never merges, approves or applies a fleet change, and its token can't: a site administrator merges it, which
-applies it, or approves it with **Apply** after someone else's merge, as [Apply the
-fleet](/runner-templates/#apply-the-fleet) describes. You can also make the change yourself in [the
+**Promote to production** is one click when nothing needs confirming; otherwise it opens the Promote dialog on the Edit
+tab, as [Drafts and Promote](/runner-templates/#drafts-and-promote) describes. The card acts only while the draft is
+what it shows: when the agent changes the draft afterwards, it puts it up again on a new card.
+
+The task's draft is the agent's only way to change `runners/`: its token can't push there, and it never promotes,
+merges, approves or applies a fleet change. You can also change the draft yourself, or make your own in [the
 editor](/runner-templates/#edit-the-fleet).
 
 When a job fails, the agent reading the run sees the job's `runs-on` labels and, as a hint from the end of its log,
-the commands its shell couldn't find. It can then suggest adding them to the template with those labels and propose
-that.
+the commands its shell couldn't find. It can then add them to the template with those labels in its draft and put it
+up for promotion.
 
 ## In a pipeline repository
 

@@ -89,7 +89,7 @@
 			</button>
 
 			{{if .AgentWorkspaceOn}}
-			<a class="ui compact button agent-ask-button" href="{{.RepoLink}}/agents?branch={{QueryEscape .BranchName}}{{if .TreePath}}&amp;path={{QueryEscape .TreePath}}{{end}}">
+			<a class="ui compact button agent-ask-button" href="{{AppSubUrl}}/?repo={{.Repository.FullName}}&amp;branch={{QueryEscape .BranchName}}{{if .TreePath}}&amp;path={{QueryEscape .TreePath}}{{end}}">
 				{{svg "octicon-sparkle-fill"}}{{ctx.Locale.Tr "agents.workspace.ask"}}
 			</a>
 			{{end}}

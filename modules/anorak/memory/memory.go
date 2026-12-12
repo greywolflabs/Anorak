@@ -14,23 +14,36 @@ import (
 	"unicode/utf8"
 )
 
-// Note is one of the owner's notes.
+// Note is one of the owner's notes, or a repo's shared one.
 type Note string
 
 const (
 	NoteUser   Note = "user"   // USER.md: the owner's profile and how they like work done, for every repo
 	NoteMemory Note = "memory" // MEMORY.md: global notes, for every repo
-	NoteRepo   Note = "repo"   // a repo's MEMORY.md: its decisions, quirks and work in progress
+	NoteRepo   Note = "repo"   // the repo's own MEMORY.md, in its store: how everyone works in it
+	NoteMine   Note = "mine"   // the owner's own note of a repo, repos/<repo id>.md in their store
 )
+
+// LegacyLimit is every note's size before a person's own note of a repo took 1,000, which an older agent host's saves of
+// it keep.
+const LegacyLimit = 5000
 
 // Limit is a note's size in characters.
 func (n Note) Limit() int {
-	return 5000
+	if n == NoteMine {
+		return 1000
+	}
+	return LegacyLimit
 }
 
 // Valid reports whether n is a note.
 func (n Note) Valid() bool {
-	return n == NoteUser || n == NoteMemory || n == NoteRepo
+	return n == NoteUser || n == NoteMemory || n == NoteRepo || n == NoteMine
+}
+
+// OfRepo reports whether the note is a repo's, which a repo ID names.
+func (n Note) OfRepo() bool {
+	return n == NoteRepo || n == NoteMine
 }
 
 // Separator is the line between two entries.
@@ -67,10 +80,10 @@ func Size(entries []string) int {
 	return n
 }
 
-// Gauge is a note's usage, as the agent and the owner see it: "MEMORY 67% — 3,350/5,000".
-func Gauge(name string, n Note, entries []string) string {
+// Gauge is a note's usage within limit, as the agent and the owner see it: "MEMORY 67% — 3,350/5,000".
+func Gauge(name string, limit int, entries []string) string {
 	size := Size(entries)
-	return fmt.Sprintf("%s %d%% — %s/%s", name, size*100/n.Limit(), thousands(size), thousands(n.Limit()))
+	return fmt.Sprintf("%s %d%% — %s/%s", name, size*100/limit, thousands(size), thousands(limit))
 }
 
 func thousands(n int) string {
@@ -101,9 +114,9 @@ var (
 )
 
 // Apply changes a note's entries: add appends content unless an entry is already the same, replace puts content in
-// place of the one entry containing match, and remove drops it. The result must fit the note's limit, so a note over
-// it, as an owner's edit or a lower limit can leave it, takes only changes that shrink it.
-func Apply(n Note, entries []string, action Action, content, match string) ([]string, error) {
+// place of the one entry containing match, and remove drops it. The result must fit limit, so a note over it, as an
+// owner's edit or a lower limit can leave it, takes only changes that shrink it.
+func Apply(limit int, entries []string, action Action, content, match string) ([]string, error) {
 	content, match = strings.TrimSpace(content), strings.TrimSpace(match)
 	switch parts := Entries(content); {
 	case len(parts) > 1:
@@ -145,7 +158,7 @@ func Apply(n Note, entries []string, action Action, content, match string) ([]st
 	default:
 		return nil, ErrAction
 	}
-	if size := Size(out); size > n.Limit() && size > Size(entries) {
+	if size := Size(out); size > limit && size >= Size(entries) && Join(out) != Join(entries) { // over its limit, a note only shrinks
 		return nil, ErrFull
 	}
 	return out, nil

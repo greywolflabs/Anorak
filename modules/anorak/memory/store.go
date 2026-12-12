@@ -23,12 +23,13 @@ import (
 )
 
 // The owner's store is a bare git repo holding their notes on one branch, every change a commit: USER.md, MEMORY.md
-// and repos/<repo id>.md. It records its owner's ID and a random incarnation in its git config, so nothing else at
-// its path is ever taken for it.
+// and repos/<repo id>.md. A repo's store holds its shared MEMORY.md the same way. Each records its owner's or repo's
+// ID and a random incarnation in its git config, so nothing else at its path is ever taken for it.
 
 const (
 	branch         = "refs/heads/main"
 	ownerKey       = "anorak.memoryowner"
+	repoKey        = "anorak.memoryrepo"
 	incarnationKey = "anorak.incarnation"
 	reposDir       = "repos"
 )
@@ -39,12 +40,12 @@ var ErrCollision = errors.New("the memory store's path holds something else")
 // ErrMoved is a write whose base isn't the store's head any more: someone changed the notes meanwhile.
 var ErrMoved = errors.New("the notes changed meanwhile")
 
-// File is the store's path of a note: the repo's for NoteRepo.
+// File is the store's path of a note: the repo's for NoteMine, and MEMORY.md of the repo's own store for NoteRepo.
 func File(n Note, repoID int64) string {
 	switch n {
 	case NoteUser:
 		return "USER.md"
-	case NoteMemory:
+	case NoteMemory, NoteRepo:
 		return "MEMORY.md"
 	}
 	return reposDir + "/" + strconv.FormatInt(repoID, 10) + ".md"
@@ -53,10 +54,19 @@ func File(n Note, repoID int64) string {
 // CreateStore makes the owner's store unless it is there already. The caller holds the owner's memory lock, which
 // keeps the path from appearing between the check and the rename.
 func CreateStore(ctx context.Context, store git.RepositoryFacade, ownerID int64) error {
+	return create(ctx, store, ownerKey, ownerID)
+}
+
+// CreateRepoStore makes the repo's store unless it is there already, under the repo's memory lock.
+func CreateRepoStore(ctx context.Context, store git.RepositoryFacade, repoID int64) error {
+	return create(ctx, store, repoKey, repoID)
+}
+
+func create(ctx context.Context, store git.RepositoryFacade, key string, id int64) error {
 	path := gitrepo.RepoLocalPath(store)
 	switch info, err := os.Lstat(path); {
 	case err == nil && info.IsDir():
-		return owned(ctx, store, ownerID)
+		return owned(ctx, store, key, id)
 	case err == nil:
 		return ErrCollision // never through a link
 	case !errors.Is(err, fs.ErrNotExist):
@@ -74,7 +84,7 @@ func CreateStore(ctx context.Context, store git.RepositoryFacade, ownerID int64)
 		return err
 	}
 	staged := gitrepo.RepositoryUnmanaged(temp)
-	for key, value := range map[string]string{ownerKey: strconv.FormatInt(ownerID, 10), incarnationKey: rand.Text()} {
+	for key, value := range map[string]string{key: strconv.FormatInt(id, 10), incarnationKey: rand.Text()} {
 		if _, _, err := gitcmd.NewCommand("config", "--local").AddDynamicArguments(key, value).WithRepo(staged).RunStdString(ctx); err != nil {
 			return err
 		}
@@ -92,6 +102,30 @@ func Head(ctx context.Context, store git.RepositoryFacade) (string, error) {
 		return "", nil
 	}
 	return strings.TrimSpace(stdout), err
+}
+
+// RepoNotes are the IDs of the repos the store holds a note of at its head, none for a store without one.
+func RepoNotes(ctx context.Context, store git.RepositoryFacade) ([]int64, error) {
+	if _, err := os.Lstat(gitrepo.RepoLocalPath(store)); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	stdout, _, err := gitcmd.NewCommand("ls-tree", "-r", "-z", "--name-only").AddDynamicArguments(branch).AddDashesAndList(reposDir + "/").WithRepo(store).RunStdString(ctx)
+	if err != nil {
+		if head, headErr := Head(ctx, store); headErr == nil && head == "" {
+			return nil, nil // made, before its first change
+		}
+		return nil, err
+	}
+	var ids []int64
+	for name := range strings.SplitSeq(stdout, "\x00") {
+		file, ok := strings.CutPrefix(name, reposDir+"/")
+		if id, err := strconv.ParseInt(strings.TrimSuffix(file, ".md"), 10, 64); ok && strings.HasSuffix(file, ".md") && err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 // Read is the files at commit, empty for a file it doesn't hold or an empty commit.
@@ -227,9 +261,9 @@ func mktree(ctx context.Context, store git.RepositoryFacade, entries map[string]
 	return strings.TrimSpace(stdout), err
 }
 
-// owned refuses a store path that doesn't hold the owner's store.
-func owned(ctx context.Context, store git.RepositoryFacade, ownerID int64) error {
-	if owner, err := configGet(ctx, store, ownerKey); err != nil || owner != strconv.FormatInt(ownerID, 10) {
+// owned refuses a store path that doesn't hold the store of the owner, or repo, key and id name.
+func owned(ctx context.Context, store git.RepositoryFacade, key string, id int64) error {
+	if got, err := configGet(ctx, store, key); err != nil || got != strconv.FormatInt(id, 10) {
 		return ErrCollision
 	}
 	return nil
@@ -275,6 +309,37 @@ func LockKey(ownerID int64) string {
 	return "anorak_memory_" + strconv.FormatInt(ownerID, 10)
 }
 
+// RepoStoreOf is the repo's store, by its ID beside the owners' stores.
+func RepoStoreOf(repoID int64) git.RepositoryFacade {
+	id := strconv.FormatInt(repoID, 10)
+	return gitrepo.RepositoryManaged("anorak-memory-repo-"+id, filepath.Join(".anorak-memory", reposDir, id+".git"))
+}
+
+// RepoLockKey is the lock over the repo's store, which every read-modify-write of it and its removal hold.
+func RepoLockKey(repoID int64) string {
+	return "anorak_memory_repo_" + strconv.FormatInt(repoID, 10)
+}
+
+// RemoveRepoStore removes the repo's store, as when the repo is deleted: the caller has removed its row first, so
+// a change waiting on the lock finds the repo gone and makes no store again.
+func RemoveRepoStore(ctx context.Context, repoID int64) error {
+	release, err := globallock.Lock(ctx, RepoLockKey(repoID))
+	if err != nil {
+		return err
+	}
+	defer release()
+	store := RepoStoreOf(repoID)
+	if _, err := os.Lstat(gitrepo.RepoLocalPath(store)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := owned(ctx, store, repoKey, repoID); err != nil {
+		return err
+	}
+	return os.RemoveAll(gitrepo.RepoLocalPath(store))
+}
+
 // RemoveFile removes a file from the owner's store, if the store has it, as when its repo is deleted. The store's
 // history keeps it, as git keeps what it once held.
 func RemoveFile(ctx context.Context, ownerID int64, file, message string, sig *git.Signature) error {
@@ -289,7 +354,7 @@ func RemoveFile(ctx context.Context, ownerID int64, file, message string, sig *g
 		return err
 	}
 	defer release()
-	if err := owned(ctx, store, ownerID); err != nil {
+	if err := owned(ctx, store, ownerKey, ownerID); err != nil {
 		return err
 	}
 	head, err := Head(ctx, store)
@@ -316,7 +381,7 @@ func RemoveStore(ctx context.Context, ownerID int64) error {
 	} else if err != nil {
 		return err
 	}
-	if err := owned(ctx, store, ownerID); err != nil {
+	if err := owned(ctx, store, ownerKey, ownerID); err != nil {
 		return err
 	}
 	return os.RemoveAll(gitrepo.RepoLocalPath(store))
@@ -327,7 +392,7 @@ type FileChange struct {
 	Commit  string
 	Parent  string // empty for the store's first commit
 	When    time.Time
-	Message string
+	Message string // the whole message: its subject, and its trailers
 }
 
 // Log is the latest changes of a file at head, newest first, at most limit.
@@ -335,22 +400,28 @@ func Log(ctx context.Context, store git.RepositoryFacade, head, file string, lim
 	if head == "" {
 		return nil, nil
 	}
-	stdout, _, err := gitcmd.NewCommand("log", "--format=%H%x00%P%x00%ct%x00%s").AddOptionFormat("--max-count=%d", limit).
+	stdout, _, err := gitcmd.NewCommand("log", logFormat).AddOptionFormat("--max-count=%d", limit).
 		AddDynamicArguments(head).AddDashesAndList(file).WithRepo(store).RunStdString(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return logRecords(stdout), nil
+}
+
+const logFormat = "--format=%H%x00%P%x00%ct%x00%B%x1e"
+
+func logRecords(stdout string) []FileChange {
 	var changes []FileChange
-	for line := range strings.SplitSeq(strings.TrimSpace(stdout), "\n") {
-		parts := strings.SplitN(line, "\x00", 4)
+	for record := range strings.SplitSeq(stdout, "\x1e") {
+		parts := strings.SplitN(strings.TrimSpace(record), "\x00", 4)
 		if len(parts) != 4 {
 			continue
 		}
 		unix, _ := strconv.ParseInt(parts[2], 10, 64)
 		parent, _, _ := strings.Cut(parts[1], " ")
-		changes = append(changes, FileChange{Commit: parts[0], Parent: parent, When: time.Unix(unix, 0), Message: parts[3]})
+		changes = append(changes, FileChange{Commit: parts[0], Parent: parent, When: time.Unix(unix, 0), Message: strings.TrimSpace(parts[3])})
 	}
-	return changes, nil
+	return changes
 }
 
 // Versions is the file as each change left it and as it was before, by commit, in one git process. A commit that

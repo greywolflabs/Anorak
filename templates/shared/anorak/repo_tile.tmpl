@@ -1,0 +1,4 @@
+{{- /* a repo's colour and icon as the doer picked them; Fallback is the place's own icon until an icon is picked */ -}}
+{{- $fallback := or .Fallback "octicon-repo"}}{{$icon := .Mark.Octicon $fallback -}}
+<span class="repo-tile repo-c-{{.Mark.ColorName}}{{if .Big}} big{{end}}" aria-hidden="true" data-color="{{.Mark.ColorName}}" data-pick="{{.Mark.Octicon ""}}" data-fallback="{{$fallback}}">{{svg $icon (Iif .Big 14 11)}}</span>
+{{- /* end */ -}}

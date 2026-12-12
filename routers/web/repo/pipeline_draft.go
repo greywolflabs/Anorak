@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 	shared_anorak "gitea.dev/routers/web/shared/anorak"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
@@ -375,6 +376,23 @@ func (s *pipelineSite) draftShown(ctx *context.Context, ref anorak_service.Pipel
 	return d
 }
 
+// draftRunsBranch is the branch of the doer's draft the page is on, their own or an agent task's, whose tries it lists;
+// "" on production or anywhere else.
+func (s *pipelineSite) draftRunsBranch(ctx *context.Context, ref anorak_service.PipelineRef) string {
+	if ref.Type != "branch" || ref.Name == s.Repo.DefaultBranch {
+		return ""
+	}
+	d, _, err := s.draftOn(ctx, ref)
+	if err != nil {
+		log.Error("draft of %s in %s: %v", ctx.Doer.Name, s.Repo.FullName(), err)
+		return ""
+	}
+	if d == nil || !d.Exists() || d.Branch != ref.Name {
+		return ""
+	}
+	return d.Branch
+}
+
 // draftMarks marks a pipeline file's content against where the doer's draft left production. A file production doesn't
 // have gets none: the list tags it as new as a whole.
 func draftMarks(ctx *context.Context, site *pipelineSite, d *anorak_service.Draft, file string, content []byte) *anorak_service.DraftMarks {
@@ -517,4 +535,62 @@ func setDraftGraphLink(ctx *context.Context, pr *issues_model.PullRequest) {
 		return
 	}
 	ctx.Data["AnorakDraftGraph"] = repo.Link() + "/pipelines?" + refQuery("branch", pr.HeadBranch).Encode()
+}
+
+// draftRunRow is one of the doer's other tries, listed under the one on the graph.
+type draftRunRow struct {
+	Run    *anorak_model.Run
+	Dot    string
+	Status string
+	On     string // the branch, tag or pull request it ran on
+	Link   string // Show: the draft's page with this run on the graph
+}
+
+// setDraftRuns fills Last run on one of the doer's drafts with their tries of file from it: the picked one (run=) or
+// the newest on top, the other shown ones listed under it. Production's runs don't show there.
+func setDraftRuns(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, file, branch string, production *anorak_service.PipelineFileRuns) (*anorak_service.PipelineFileRuns, bool) {
+	shown, err := anorak_service.ListDraftRuns(ctx, ctx.Doer, site.Repo, site.Code, file, branch)
+	if err != nil {
+		ctx.ServerError("ListDraftRuns", err)
+		return nil, false
+	}
+	top := &anorak_service.PipelineFileRuns{}
+	if id := ctx.FormInt64("run"); id != 0 {
+		picked, err := anorak_service.PickedDraftRun(ctx, ctx.Doer, site.Repo, site.Code, file, branch, id)
+		if errors.Is(err, util.ErrNotExist) {
+			ctx.NotFound(nil)
+			return nil, false
+		} else if err != nil {
+			ctx.ServerError("PickedDraftRun", err)
+			return nil, false
+		}
+		top = picked
+		ctx.Data["TracePicked"] = true
+	} else if len(shown) > 0 {
+		top = shown[0]
+	}
+	top.Triggers = production.Triggers
+	rows := make([]draftRunRow, 0, len(shown))
+	for _, fr := range shown {
+		if top.LastRun != nil && fr.LastRun.ID == top.LastRun.ID {
+			continue
+		}
+		if len(rows) == anorak_service.DraftRunsShown-1 { // a pick older than the newest shown ones takes a row
+			break
+		}
+		status := ctx.Locale.TrString("actions.status." + string(fr.LastRun.Status))
+		if fr.Dot == "wait" {
+			status = ctx.Locale.TrString("repo.pipelines_run_node_waiting")
+		}
+		q := site.RefValues(ref.Type, ref.Name)
+		q.Set("file", file)
+		q.Set("run", strconv.FormatInt(fr.LastRun.ID, 10))
+		rows = append(rows, draftRunRow{Run: fr.LastRun, Dot: fr.Dot, Status: status, On: pipelineRefLabel(git.RefName(fr.LastRun.Ref)), Link: site.Page("", q)})
+	}
+	ctx.Data["DraftRunsPage"], ctx.Data["DraftRuns"] = true, rows
+	ctx.Data["DraftRunsOther"] = top.LastRun != nil && len(shown) > 0 && shown[0].LastRun.ID != top.LastRun.ID // an older one was picked
+	if top.LastRun != nil {
+		ctx.Data["TraceDraftOn"] = pipelineRefLabel(git.RefName(top.LastRun.Ref))
+	}
+	return top, true
 }

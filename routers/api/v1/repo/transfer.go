@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 
+	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -117,6 +118,8 @@ func Transfer(ctx *context.APIContext) {
 			ctx.APIError(http.StatusForbidden, err.Error())
 		case errors.Is(err, user_model.ErrBlockedUser):
 			ctx.APIError(http.StatusForbidden, err.Error())
+		case isFleetRepoLocked(err):
+			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 		default:
 			ctx.APIErrorInternal(err)
 		}
@@ -168,6 +171,8 @@ func AcceptTransfer(ctx *context.APIContext) {
 			ctx.APIError(http.StatusForbidden, err.Error())
 		case repo_service.IsRepositoryLimitReached(err):
 			ctx.APIError(http.StatusForbidden, err.Error())
+		case isFleetRepoLocked(err):
+			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 		default:
 			ctx.APIErrorInternal(err)
 		}
@@ -175,6 +180,12 @@ func AcceptTransfer(ctx *context.APIContext) {
 	}
 
 	ctx.JSON(http.StatusAccepted, convert.ToRepo(ctx, ctx.Repo.Repository, ctx.Repo.Permission))
+}
+
+// isFleetRepoLocked is a transfer the instance's fleet repo refuses while it is the fleet's
+func isFleetRepoLocked(err error) bool {
+	_, ok := errors.AsType[anorak_model.ErrFleetRepoLocked](err)
+	return ok
 }
 
 // RejectTransfer reject a repo transfer

@@ -69,14 +69,17 @@ func toAgentHost(ctx std_context.Context, r *anorak_model.AgentRunner) (*api.Age
 	return out, nil
 }
 
-func toRetirementRecord(r *anorak_service.AgentHostRetirementRecord) *api.AgentRunnerRetirementRecord {
+func toRetirementRecord(r *anorak_service.AgentHostRetirementRecord, details bool) *api.AgentRunnerRetirementRecord {
 	e := r.Current()
 	out := &api.AgentRunnerRetirementRecord{
 		PersonID: e.Person, OSUser: e.OSUser, RepoID: e.Repo, Kind: string(e.Kind), Task: e.Task, Gen: e.Gen, Quarantine: e.Quarantine,
 		State: e.State, Save: string(r.Save),
 	}
 	if b := e.Blocker; b != nil {
-		out.Blocker = &api.AgentBlocker{Code: string(b.Code), Detail: b.Detail, Since: time.Unix(b.Since, 0)}
+		out.Blocker = &api.AgentBlocker{Code: string(b.Code), Since: time.Unix(b.Since, 0)}
+		if details { // the host's own words may hold paths and other people's IDs
+			out.Blocker.Detail = b.Detail
+		}
 	}
 	if r.ObservedUnix > 0 {
 		at := r.ObservedUnix.AsTime()
@@ -129,7 +132,7 @@ func ListAgentHostRetirementRecords(ctx *context.APIContext, get HostGetter) {
 	}
 	out := make([]*api.AgentRunnerRetirementRecord, 0, len(recs))
 	for _, r := range recs {
-		out = append(out, toRetirementRecord(r))
+		out = append(out, toRetirementRecord(r, ctx.Doer.IsAdmin))
 	}
 	ctx.SetTotalCountHeader(n)
 	ctx.JSON(http.StatusOK, out)

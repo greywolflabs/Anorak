@@ -91,7 +91,7 @@ func (r *Runner) intake(ctx context.Context, sent *agent.HeartbeatRequest, cfg *
 		}
 	}
 	for i := range cfg.Save {
-		note(idOf(cfg.Save[i].Subject, ""), answer{save: &cfg.Save[i]}, cfg.Save[i].Operation)
+		note(idOf(cfg.Save[i].Subject, cfg.Save[i].Quarantine), answer{save: &cfg.Save[i]}, cfg.Save[i].Operation)
 	}
 	for i := range cfg.Remove {
 		rm := &cfg.Remove[i]
@@ -125,7 +125,7 @@ func (r *Runner) intake(ctx context.Context, sent *agent.HeartbeatRequest, cfg *
 	}
 	r.removeWorkspaces(ctx, cleanup)
 	for _, o := range bind {
-		if err := r.saves.instruct(ctx, SaveInstruction{Subject: o.Subject, Reason: o.Reason, Operation: o.Operation}, o.Token, *cfg.SaveLimits); err != nil {
+		if err := r.saves.instruct(ctx, SaveInstruction{Subject: o.Subject, Quarantine: o.Quarantine, Reason: o.Reason, Operation: o.Operation}, o.Token, *cfg.SaveLimits); err != nil {
 			r.log.Warn("bind a save", "person", o.Subject.Person, "repo", o.Subject.Repo, "kind", o.Subject.Kind, "task", o.Subject.Task,
 				"gen", o.Subject.Gen, "operation", o.Operation, "err", err)
 		}
@@ -142,8 +142,11 @@ func (r *Runner) logAnswer(msg string, id entryID, a answer) {
 }
 
 // validOrder is a save the host can bind: a valid subject and reason, its operation and token, and the server's limits.
+// Only a cleared save is of a quarantined folder, or of a mirror no one could be told of.
 func validOrder(o agent.SaveOrder, limits *agent.SaveLimits) bool {
-	return agent.ValidSaveSubject(o.Subject) && o.Reason.Valid() && agent.ValidOperation(o.Operation) && o.Token != "" &&
+	cleared := o.Reason == agent.SaveCleared
+	subject := agent.ValidSaveSubject(o.Subject) || cleared && agent.ValidClearedSubject(o.Subject)
+	return subject && (o.Quarantine == "" || cleared) && o.Reason.Valid() && agent.ValidOperation(o.Operation) && o.Token != "" &&
 		limits != nil && limits.MaxSize > 0 && limits.MaxObjectSize > 0
 }
 
@@ -168,7 +171,7 @@ func keptRemoval(rm agent.WorkspaceRemoval) bool {
 	case agent.RemovalSaved:
 		bundle := d != nil && !d.Empty && d.SavedID > 0 && sha256Hex.MatchString(d.Checksum)
 		empty := d != nil && d.Empty && d.SavedID == 0 && d.Checksum == ""
-		return rm.Quarantine == "" && agent.ValidOperation(rm.Operation) && (bundle || empty) && d.Operation == rm.Operation
+		return agent.ValidOperation(rm.Operation) && (bundle || empty) && d.Operation == rm.Operation
 	case agent.RemovalRepoDeleted:
 		return (rm.Kind == agent.WorkspaceMirror || rm.Quarantine != "") && rm.Operation == "" && rm.Disposition == nil
 	}

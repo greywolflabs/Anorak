@@ -15,5 +15,10 @@
 		<a class="{{if .PageIsRecentCommits}}active{{end}} item" href="{{.RepoLink}}/activity/recent-commits">
 			{{ctx.Locale.Tr "repo.activity.navbar.recent_commits"}}
 		</a>
+		{{if .CanReadAgents}}
+			<a class="{{if .PageIsAgentHours}}active{{end}} item" href="{{.RepoLink}}/activity/agents">
+				{{ctx.Locale.Tr "repo.activity.navbar.agents"}}<span class="agent-hours-new">{{ctx.Locale.Tr "agents.hours.new"}}</span>
+			</a>
+		{{end}}
 	{{end}}
 </div>

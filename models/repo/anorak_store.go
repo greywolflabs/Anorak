@@ -7,24 +7,24 @@ import (
 	"context"
 
 	"gitea.dev/models/db"
+	"gitea.dev/models/repo/hiddenrepo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 
 	"xorm.io/builder"
 )
 
-// ownStoreIDs selects the IDs of repositories that are another repository's own pipeline store (models/anorak keeps
-// created_for_repo_id only on those), named by table since models/anorak imports this package.
-func ownStoreIDs() *builder.Builder {
-	return builder.Select("repo_id").From("branci_pipeline_repo").Where(builder.Neq{"created_for_repo_id": 0})
+// NotHiddenRepoCond leaves own pipeline stores and the fleet repo out of a list of repositories.
+func NotHiddenRepoCond() builder.Cond {
+	return hiddenrepo.NotIn("`repository`.id")
 }
 
-// NotOwnStoreCond leaves own pipeline stores out of a list of repositories.
-func NotOwnStoreCond() builder.Cond {
-	return builder.NotIn("`repository`.id", ownStoreIDs())
+// IsHiddenRepo reports whether the repo is left out of every list and count: an own store or the fleet's
+func IsHiddenRepo(ctx context.Context, repoID int64) (bool, error) {
+	return db.GetEngine(ctx).Table("repository").Where(builder.Eq{"id": repoID}.And(hiddenrepo.In("id"))).Exist()
 }
 
-// CanCreateRepoIn is doer.CanCreateRepoIn, with the owner's own pipeline stores left out of its repository count, so
+// CanCreateRepoIn is doer.CanCreateRepoIn, with the owner's hidden repositories left out of its repository count, so
 // they never count against a limit.
 func CanCreateRepoIn(ctx context.Context, doer, owner *user_model.User) bool {
 	if doer.CanCreateRepoIn(owner) {
@@ -33,9 +33,9 @@ func CanCreateRepoIn(ctx context.Context, doer, owner *user_model.User) bool {
 	if doer.ID <= 0 || owner.ID <= 0 {
 		return false
 	}
-	n, err := db.GetEngine(ctx).Table("repository").Where(builder.Eq{"owner_id": owner.ID}.And(builder.In("id", ownStoreIDs()))).Count()
+	n, err := db.GetEngine(ctx).Table("repository").Where(builder.Eq{"owner_id": owner.ID}.And(hiddenrepo.In("id"))).Count()
 	if err != nil {
-		log.Error("count the own stores of %s: %v", owner.Name, err)
+		log.Error("count the hidden repositories of %s: %v", owner.Name, err)
 		return false
 	}
 	if n == 0 {

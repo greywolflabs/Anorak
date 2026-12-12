@@ -1,0 +1,2 @@
+{{/* the crumb's file name is easy to miss as the way back to the graph */}}
+<a class="pb-btn" href="{{.PipelineSite.Link}}?{{.PipelineQuery}}&file={{QueryEscape .PipelineFile.Path}}" data-testid="back-to-graph">← {{if and .PipelineDraftSwitch (not .PipelineDraftSwitch.OnProduction)}}{{ctx.Locale.Tr "repo.pipelines_back_to_draft"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_back_to_pipeline"}}{{end}}</a>

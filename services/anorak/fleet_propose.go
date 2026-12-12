@@ -24,7 +24,6 @@ import (
 	"gitea.dev/modules/anorak/runnerfleet"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/util"
-	"gitea.dev/services/anorak/runners"
 )
 
 var fleetNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`) // runnerfleet's template names
@@ -34,25 +33,16 @@ const (
 	maxFleetEditOps       = 100
 )
 
-// FleetProposalInput is a Fleet page draft: the fleet repo and default branch it was opened against, its files with
-// the blobs they started from, and for the real call the dialog's branch and title.
-type FleetProposalInput struct {
+// fleetPullInput is fleet files to open as a pull request into the fleet repo's default branch, for a deploy whose
+// default branch takes no direct commit: the head they were read at, their blobs there, the new branch and title.
+type fleetPullInput struct {
 	Doer      *user_model.User
 	RepoID    int64
 	Branch    string
 	Files     []ProposalFile // create, update or delete of runners/fleet.yaml and runners/templates/<name>.yaml
 	NewBranch string
 	Title     string
-	Agent     bool   // proposed by the doer's agent, which the pull request's body says
-	Commit    string // the default branch's head the proposal was approved on, when it must still be the head
-}
-
-// FleetProposalCheck is what the Save dialog opens with: what Apply would still refuse or ask comes as notes, which
-// don't stop the pull request
-type FleetProposalCheck struct {
-	ProposalCheck
-	ApplyNotes    []string `json:"apply_notes"`
-	ApplyConfirms []string `json:"apply_confirms"` // what Apply would ask to confirm, so a merge waits for it
+	Commit    string // the default branch's head the files were read at, which must still be the head
 }
 
 type fleetProposal struct {
@@ -75,7 +65,7 @@ func fleetFilePath(p string) (template string, ok bool) {
 	return name, fleetNameRE.MatchString(name)
 }
 
-func prepareFleetProposal(ctx context.Context, in *FleetProposalInput) (*fleetProposal, error) {
+func prepareFleetProposal(ctx context.Context, in *fleetPullInput) (*fleetProposal, error) {
 	repo, gone, err := FleetRepo(ctx)
 	if err != nil {
 		return nil, err
@@ -98,27 +88,10 @@ func prepareFleetProposal(ctx context.Context, in *FleetProposalInput) (*fleetPr
 		return nil, &ProposalRefused{Message: "pull requests are off in this repository"}
 	case repo.IsEmpty:
 		return nil, &ProposalRefused{Message: "the fleet repository has no commits yet: push a first commit to its default branch"}
-	case len(in.Files) == 0:
-		return nil, &ProposalFieldError{Field: "content", Message: "there is nothing to propose"}
-	case len(in.Files) > maxFleetProposalFiles:
-		return nil, &ChangesetError{Message: fmt.Sprintf("the changes hold over %d files", maxFleetProposalFiles)}
 	}
-	seen := map[string]bool{}
-	for _, f := range in.Files {
-		_, isFleetFile := fleetFilePath(f.Path)
-		switch {
-		case seen[f.Path]:
-			return nil, &ChangesetError{Message: f.Path + " is in the changes twice"}
-		case !isFleetFile:
-			return nil, &ChangesetError{Message: f.Path + " isn't runners/fleet.yaml or runners/templates/<name>.yaml"}
-		case f.Op != "create" && f.Op != "update" && f.Op != "delete" || f.From != "":
-			return nil, &ChangesetError{Message: f.Path + ": the Fleet page creates, updates and deletes files"}
-		case len(f.Content) > runnerfleet.MaxFileSize:
-			return nil, &ProposalFieldError{Field: "content", Message: f.Path + " is over 64 KiB"}
-		}
-		seen[f.Path] = true
+	if err := checkFleetFiles(in.Files, "propose"); err != nil {
+		return nil, err
 	}
-
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
 	if err != nil {
 		return nil, err
@@ -128,39 +101,13 @@ func prepareFleetProposal(ctx context.Context, in *FleetProposalInput) (*fleetPr
 	if err != nil {
 		return nil, err
 	}
-	p := &fleetProposal{repo: repo, commit: commit.ID.String(), old: map[string][]byte{}}
+	p := &fleetProposal{repo: repo, commit: commit.ID.String()}
 	if in.Commit != "" && p.commit != in.Commit {
 		return nil, fleetMoved(repo)
 	}
-	for _, f := range in.Files {
-		te, err := commit.GetTreeEntryByPath(ctx, gitRepo, f.Path)
-		if err != nil && !git.IsErrNotExist(err) {
-			return nil, err
-		}
-		exists := err == nil
-		switch {
-		case f.Op == "create" && exists:
-			return nil, &ProposalStale{File: f.Path, Message: "a file or folder at this path now exists on " + repo.DefaultBranch}
-		case f.Op == "create":
-			continue
-		case !exists || entryKind(te) != runnerfleet.EntryFile:
-			return nil, &ProposalStale{File: f.Path, Message: f.Path + " was removed from " + repo.DefaultBranch}
-		case te.ID.String() != f.Blob:
-			return nil, &ProposalStale{File: f.Path, Message: ErrProposalStale.Error()}
-		}
-		old, err := te.Blob(gitRepo).GetBlobBytes(ctx, runnerfleet.MaxFileSize+1)
-		if err != nil {
-			return nil, err
-		}
-		if f.Op == "update" && bytes.Equal(old, f.Content) {
-			return nil, &ProposalFieldError{Field: "content", Message: "there is nothing to propose in " + f.Path + ": the draft is the file as it is"}
-		}
-		p.old[f.Path] = old
+	if p.files, p.old, err = fleetChangeset(ctx, gitRepo, commit, repo.DefaultBranch, in.Files, false); err != nil {
+		return nil, err
 	}
-	p.files = slices.Clone(in.Files)
-	slices.SortStableFunc(p.files, func(a, b ProposalFile) int {
-		return cmp.Or(cmp.Compare(opOrder[a.Op], opOrder[b.Op]), cmp.Compare(a.Path, b.Path))
-	})
 	entries, err := fleetEntries(ctx, gitRepo, commit)
 	if problems, ok := errors.AsType[runnerfleet.Errors](err); ok {
 		return nil, &ProposalInvalid{Findings: fleetFindings(problems)}
@@ -179,6 +126,74 @@ func prepareFleetProposal(ctx context.Context, in *FleetProposalInput) (*fleetPr
 	}
 	p.fleet = fleet
 	return p, nil
+}
+
+// checkFleetFiles checks a changeset of the Fleet page's files, before anything is read: verb is what it is for
+func checkFleetFiles(files []ProposalFile, verb string) error {
+	switch {
+	case len(files) == 0:
+		return &ProposalFieldError{Field: "content", Message: "there is nothing to " + verb}
+	case len(files) > maxFleetProposalFiles:
+		return &ChangesetError{Message: fmt.Sprintf("the changes hold over %d files", maxFleetProposalFiles)}
+	}
+	seen := map[string]bool{}
+	for _, f := range files {
+		_, isFleetFile := fleetFilePath(f.Path)
+		switch {
+		case seen[f.Path]:
+			return &ChangesetError{Message: f.Path + " is in the changes twice"}
+		case !isFleetFile:
+			return &ChangesetError{Message: f.Path + " isn't runners/fleet.yaml or runners/templates/<name>.yaml"}
+		case f.Op != "create" && f.Op != "update" && f.Op != "delete" || f.From != "":
+			return &ChangesetError{Message: f.Path + ": the Fleet page creates, updates and deletes files"}
+		case len(f.Content) > runnerfleet.MaxFileSize:
+			return &ProposalFieldError{Field: "content", Message: f.Path + " is over 64 KiB"}
+		}
+		seen[f.Path] = true
+	}
+	return nil
+}
+
+// fleetChangeset checks each file against branch's commit: a new path free, a changed or deleted file the blob it
+// started from. A file left as it is refuses it, or with dropSame is left out. The files come back in write order, with
+// the old text of each.
+func fleetChangeset(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, branch string, files []ProposalFile, dropSame bool) ([]ProposalFile, map[string][]byte, error) {
+	old := map[string][]byte{}
+	out := make([]ProposalFile, 0, len(files))
+	for _, f := range files {
+		te, err := commit.GetTreeEntryByPath(ctx, gitRepo, f.Path)
+		if err != nil && !git.IsErrNotExist(err) {
+			return nil, nil, err
+		}
+		exists := err == nil
+		switch {
+		case f.Op == "create" && exists:
+			return nil, nil, &ProposalStale{File: f.Path, Message: "a file or folder at this path now exists on " + branch}
+		case f.Op == "create":
+			out = append(out, f)
+			continue
+		case !exists || entryKind(te) != runnerfleet.EntryFile:
+			return nil, nil, &ProposalStale{File: f.Path, Message: f.Path + " was removed from " + branch}
+		case te.ID.String() != f.Blob:
+			return nil, nil, &ProposalStale{File: f.Path, Message: ErrProposalStale.Error()}
+		}
+		text, err := te.Blob(gitRepo).GetBlobBytes(ctx, runnerfleet.MaxFileSize+1)
+		if err != nil {
+			return nil, nil, err
+		}
+		if f.Op == "update" && bytes.Equal(text, f.Content) {
+			if dropSame {
+				continue
+			}
+			return nil, nil, &ProposalFieldError{Field: "content", Message: "there is nothing to propose in " + f.Path + ": the draft is the file as it is"}
+		}
+		old[f.Path] = text
+		out = append(out, f)
+	}
+	slices.SortStableFunc(out, func(a, b ProposalFile) int {
+		return cmp.Or(cmp.Compare(opOrder[a.Op], opOrder[b.Op]), cmp.Compare(a.Path, b.Path))
+	})
+	return out, old, nil
 }
 
 func errFleetTargetStale() error {
@@ -302,56 +317,9 @@ func readFleetFile(ctx context.Context, repo *repo_model.Repository, commitSHA, 
 	return te.Blob(gitRepo).GetBlobBytes(ctx, runnerfleet.MaxFileSize+1)
 }
 
-// CheckFleetProposal checks a Fleet page draft and answers what the Save dialog suggests and notes. Nothing is written.
-func CheckFleetProposal(ctx context.Context, in *FleetProposalInput) (*FleetProposalCheck, error) {
-	p, err := prepareFleetProposal(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	title, slugName := fleetSuggestion(p.files, p.old)
-	c := &FleetProposalCheck{ProposalCheck: ProposalCheck{Title: title}, ApplyNotes: []string{}, ApplyConfirms: []string{}}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, p.repo)
-	if err != nil {
-		return nil, err
-	}
-	defer closer.Close()
-	if c.Branch, err = freeBranch(ctx, p.repo, gitRepo, "fleet/"+slugName); err != nil {
-		return nil, err
-	}
-	for _, f := range in.Files {
-		c.Files = append(c.Files, ProposalFileCheck{Path: f.Path, Op: f.Op, Changed: []string{}, Triggers: []ProposalTrigger{}})
-	}
-	gates, err := FleetGates(ctx, p.fleet, p.repo)
-	if err != nil {
-		return nil, err
-	}
-	spec, _, missing, err := FleetSpec(ctx, p.fleet, nil)
-	if err != nil {
-		return nil, err
-	}
-	c.ApplyNotes = append(c.ApplyNotes, gates...)
-	if !in.Doer.IsAdmin { // which repositories exist and how big this machine is are a site administrator's to see
-		c.ApplyNotes = append(c.ApplyNotes, "a site administrator checks repositories and capacity at Apply")
-		return c, nil
-	}
-	c.ApplyNotes = append(c.ApplyNotes, missing...)
-	if err := runners.Check(); err != nil {
-		c.ApplyNotes = append(c.ApplyNotes, err.Error())
-	} else if capacity, err := runners.FleetCapacity(ctx, spec, nil); err == nil {
-		if capacity.Needs()&anorak_model.FleetNeedsLimits != 0 {
-			c.ApplyConfirms = append(c.ApplyConfirms, "this machine doesn't enforce runner limits")
-		}
-		if capacity.Needs()&anorak_model.FleetNeedsCapacity != 0 {
-			c.ApplyConfirms = append(c.ApplyConfirms, fmt.Sprintf("at its peak the fleet would take %s CPUs and %s, and this machine has %s CPUs and %s",
-				fmtCPUs(capacity.PeakCPUs), fmtGiB(capacity.PeakMemory), fmtCPUs(capacity.CPUs), fmtGiB(capacity.Memory)))
-		}
-	}
-	return c, nil
-}
-
-// ProposeFleet writes a Fleet page draft as one commit by the person on a new branch from the fleet repository's
-// default branch and opens a pull request from it. What was written is read and validated again at its commit.
-func ProposeFleet(ctx context.Context, in *FleetProposalInput) (*ProposalPull, error) {
+// openFleetPull writes the files as one commit by the person on a new branch from the fleet repository's default branch
+// and opens a pull request from it. What was written is read and validated again at its commit.
+func openFleetPull(ctx context.Context, in *fleetPullInput) (*ProposalPull, error) {
 	title, err := proposalTitleOf(in.Title, false)
 	if err != nil {
 		return nil, err
@@ -368,11 +336,11 @@ func ProposeFleet(ctx context.Context, in *FleetProposalInput) (*ProposalPull, e
 		return validateFleetAt(ctx, p.repo, head)
 	}
 	target := func(ctx context.Context) error { return checkFleetTarget(ctx, p.repo.ID, p.repo.DefaultBranch) }
-	return writeProposal(ctx, pin, title, p.commit, p.files, readFleetFile, revalidate, target, fleetProposalBody(p.files, p.old, in.Agent))
+	return writeProposal(ctx, pin, title, p.commit, p.files, readFleetFile, revalidate, target, fleetProposalBody(p.files, p.old, false))
 }
 
 func fleetMoved(repo *repo_model.Repository) error {
-	return &ProposalStale{File: runnerfleet.Dir, Message: repo.DefaultBranch + " moved on since the proposal was approved"}
+	return &ProposalStale{File: runnerfleet.Dir, Message: repo.DefaultBranch + " moved on since the files were read"}
 }
 
 // fleetTouch is how a draft changes one template

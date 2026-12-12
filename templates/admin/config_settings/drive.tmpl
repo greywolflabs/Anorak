@@ -1,0 +1,28 @@
+{{$l := .DriveLimits}}
+<h4 class="ui top attached header">
+	{{ctx.Locale.Tr "repo.docs"}}
+</h4>
+<div class="ui attached segment">
+	<form class="ui form" method="post" action="{{AppSubUrl}}/-/admin/config/drive">
+		<p class="help">{{ctx.Locale.Tr "admin.config.drive_help"}}</p>
+		<div class="field{{if eq $l.Err "file"}} error{{end}}">
+			<label for="drive-file">{{ctx.Locale.Tr "admin.config.drive_file"}}</label>
+			<input id="drive-file" name="file" value="{{$l.File}}" placeholder="{{$l.FileFallback}}" maxlength="32">
+		</div>
+		<div class="field{{if eq $l.Err "space"}} error{{end}}">
+			<label for="drive-space">{{ctx.Locale.Tr "admin.config.drive_space"}}</label>
+			<input id="drive-space" name="space" value="{{$l.Space}}" placeholder="{{$l.SpaceFallback}}" maxlength="32">
+		</div>
+		<div class="field{{if eq $l.Err "personal"}} error{{end}}">
+			<label for="drive-personal">{{ctx.Locale.Tr "admin.config.drive_personal"}}</label>
+			{{if $l.PersonalOn}}
+				<input id="drive-personal" name="personal" value="{{$l.Personal}}" placeholder="{{$l.PersonalFallback}}" maxlength="32">
+			{{else}}
+				<input id="drive-personal" disabled placeholder="{{ctx.Locale.Tr "admin.config.drive_personal_off"}}">
+			{{end}}
+		</div>
+		<div class="field">
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "save"}}</button>
+		</div>
+	</form>
+</div>

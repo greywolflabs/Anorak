@@ -13,6 +13,6 @@ test('fork a repository', async ({page, request}) => {
   await page.goto(`/${upstream}/${repoName}/fork`);
 
   await page.getByRole('button', {name: 'Fork Repository'}).click();
-  await page.waitForURL(new RegExp(`/${env.GITEA_TEST_E2E_USER}/${repoName}(/agents)?$`)); // a fork they may run agents in opens on AI
+  await page.waitForURL(new RegExp(`/${env.GITEA_TEST_E2E_USER}/${repoName}$`)); // on Code, also where they may run agents
   await expect(page.getByRole('link', {name: `${upstream}/${repoName}`})).toBeVisible();
 });

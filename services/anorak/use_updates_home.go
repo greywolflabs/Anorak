@@ -17,7 +17,6 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
-	websocket_service "gitea.dev/services/websocket"
 )
 
 // HomeUpdate is an Ask me offer as Needs you shows it, on Home and in the AI sidebar.
@@ -101,7 +100,7 @@ func DismissUseUpdate(ctx context.Context, doer *user_model.User, repo *repo_mod
 	if err := anorak_model.DismissPipelineUpdate(ctx, triggerID, doer.ID, offers[i].ToCommit); err != nil {
 		return err
 	}
-	websocket_service.PublishAgentTasks(doer.ID)
+	publishAgentTasks(doer.ID)
 	return nil
 }
 
@@ -129,5 +128,5 @@ func publishUpdateOffer(ctx context.Context, t *anorak_model.Trigger) {
 			ids = append(ids, id)
 		}
 	}
-	websocket_service.PublishAgentTasks(ids...)
+	publishAgentTasks(ids...)
 }

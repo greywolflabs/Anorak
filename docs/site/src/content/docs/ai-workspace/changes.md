@@ -105,6 +105,9 @@ Repository admins can also set up the sign-in, remove it and fetch now through t
 ## Saved work
 
 When the folder a task worked in is removed while it still holds work, for example because the repository moved to
-another agent host or the host was removed, the host saves that work on the server first. **Saved work**, at the
-bottom of the AI tab's task list once there is some, lists it with **Download**, which gives you a Git bundle. You see your own saved
-work; repository admins see everyone's.
+another agent host, the host was removed, or the host's admin [cleared a blocked folder](/agent-hosts/#clear-a-blocked-folder),
+the host saves that work on the server first. **Saved work**, among the
+repository's links in [the task list](/ai-workspace/#the-task-list) once there is some, lists it with **Download**, which
+gives you a Git bundle. You see your own saved work; repository admins see everyone's. The repository stays in your task
+list for it when you can no longer run its agents, and someone who can't use agents at all any more still finds it at
+`/owner/repo/agents/saved` while they can read the code.

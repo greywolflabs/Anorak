@@ -104,12 +104,25 @@ func TestRetirementInventory(t *testing.T) {
 	require.ErrorIs(t, err, errSaveNoEvidence, "a late heartbeat starts no save of a record accounted for as gone")
 	onlyQuarantined := agent.WorkspaceReport{Person: 2, OSUser: "anorak-u2", OSUID: 1002, Repo: 1, Kind: agent.WorkspaceBuild, Task: 1, Gen: 6}
 	lost := agent.InventoryEntry{WorkspaceReport: onlyQuarantined, Quarantine: "1-build-1-6", Blocker: &agent.Blocker{Code: agent.BlockerQuarantined}}
-	_, err = page(2, false, lost)
+	clearedQ := agent.InventoryEntry{WorkspaceReport: agent.WorkspaceReport{Person: 2, OSUser: "anorak-u2", OSUID: 1002, Repo: 1, Kind: agent.WorkspaceBuild, Task: 1, Gen: 7}, Quarantine: "1-build-1-7", Blocker: &agent.Blocker{Code: agent.BlockerQuarantined}}
+	_, err = page(2, false, lost, clearedQ)
 	require.NoError(t, err)
 	_, err = AcknowledgeRetirementRemovals(f.ctx, runner, &agent.RetirementRemovals{Retirement: id, Removals: []agent.RetirementRemoval{{Subject: lost.Identity(), Basis: agent.BasisConfirmedAbsent, ProgramsGone: true, RelaysGone: true}}})
 	require.NoError(t, err)
 	_, err = EnsureAgentSave(f.ctx, runner, onlyQuarantined, agent.SaveRetired, nil)
 	require.ErrorIs(t, err, errSaveNoEvidence, "nor of a workspace whose quarantine was accounted for")
+	// a quarantined folder a clear saved goes on that save's receipt, the quarantine being part of the save's key
+	clearedQ.Clear = &agent.ClearRequest{Attempt: 1}
+	qsave, err := ensureAgentSave(f.ctx, runner, clearedQ, agent.SaveCleared, nil, nil)
+	require.NoError(t, err)
+	_, err = AcknowledgeRetirementRemovals(f.ctx, runner, &agent.RetirementRemovals{Retirement: id, Removals: []agent.RetirementRemoval{{Subject: clearedQ.Identity(), Basis: agent.BasisConfirmedAbsent, ProgramsGone: true, RelaysGone: true}}})
+	assertAgentErr(t, err, "retirement_unresolved") // nor gone unsaved while its save is pending
+	_, err = db.GetEngine(f.ctx).Table(new(anorak_model.AgentSave)).ID(qsave.ID).Update(map[string]any{"state": anorak_model.SaveComplete, "checksum": "c0ffee"})
+	require.NoError(t, err)
+	_, err = AcknowledgeRetirementRemovals(f.ctx, runner, &agent.RetirementRemovals{Retirement: id, Removals: []agent.RetirementRemoval{
+		{Subject: clearedQ.Identity(), Basis: agent.BasisSaved, Disposition: &agent.SaveReceipt{Operation: qsave.Operation, SavedID: qsave.ID, Checksum: "c0ffee"}, ProgramsGone: true, RelaysGone: true},
+	}})
+	require.NoError(t, err)
 	unregistered := ws
 	unregistered.Gen = 8
 	_, err = removed(gone(unregistered, agent.BasisConfirmedAbsent, nil))

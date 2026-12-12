@@ -3,7 +3,7 @@
 	<span class="agent-dot agent-dot-{{.Dot}}" aria-hidden="true"></span>
 	<span class="agent-sidebar-title">
 		<span class="agent-sidebar-hit-top"><span class="agent-sidebar-name gt-ellipsis">{{.Title}}</span><span class="agent-sidebar-tag">{{.Age}}</span></span>
-		<span class="agent-sidebar-where gt-ellipsis">{{if .Where}}{{.Where}} · {{end}}{{if .Driver}}{{.Driver}} · {{end}}<span class="agent-sidebar-hit-status-{{.Dot}}">{{.Status}}</span></span>
+		<span class="agent-sidebar-where gt-ellipsis">{{if .Where}}{{template "shared/anorak/repo_square" (dict "Mark" .Mark "Name" .Where)}}{{.Where}} · {{end}}{{if .Driver}}{{.Driver}} · {{end}}<span class="agent-sidebar-hit-status-{{.Dot}}">{{.Status}}</span></span>
 		{{if .Snippet}}<span class="agent-sidebar-snippet">{{if .Said}}<span class="agent-sidebar-said">{{.Said}}</span> {{end}}{{range .Snippet}}{{if .Match}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>{{end}}
 	</span>
 </a>

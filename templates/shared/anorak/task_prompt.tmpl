@@ -1,5 +1,5 @@
-{{/* the box that starts a task on Home and on a repository's AI page, alike but for the "where" chip: Home picks the
-repository, the AI page the branch. Home shows + once the picked repository's agent host takes files (agents-home-composer.ts) */}}
+{{/* Home's box that starts a task; its script fills the branch chip per picked repository and shows + once its agent host
+takes files (agents-home-composer.ts) */}}
 <div class="agent-composer agent-prompt">
 	<label for="{{.ID}}" class="tw-sr-only">{{.Label}}</label>
 	<div class="agent-uploads" role="group" aria-label="{{ctx.Locale.Tr "agents.chat.attachments"}}"></div>
@@ -7,30 +7,25 @@ repository, the AI page the branch. Home shows + once the picked repository's ag
 	<input type="hidden" name="issues" value="{{.Issues}}" autocomplete="off">
 	<textarea id="{{.ID}}" class="agent-prompt-text" name="text" rows="2" required data-enter-sends{{if .Autofocus}} autofocus{{end}} placeholder="{{.Placeholder}}">{{.Prefill}}</textarea>
 	<div class="agent-prompt-row">
-		{{if or .Home .Attach}}
-		<button class="agent-composer-icon agent-attach{{if not .Attach}} tw-hidden{{end}}" type="button" aria-label="{{ctx.Locale.Tr "agents.chat.attach"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.chat.attach"}}">{{svg "octicon-plus"}}</button>
-		<input class="agent-attach-input" type="file" multiple hidden{{if .Attach}} accept="{{.Attach.Accept}}"{{end}}>
+		<button class="agent-composer-icon agent-attach tw-hidden" type="button" aria-label="{{ctx.Locale.Tr "agents.chat.attach"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.chat.attach"}}">{{svg "octicon-plus"}}</button>
+		<input class="agent-attach-input" type="file" multiple hidden>
 		<input type="hidden" name="attachments" value="" autocomplete="off">
-		{{end}}
 		<span class="agent-composer-issue-slot"></span>
-		{{if .Home}}
-		<input type="hidden" name="base_branch" value="{{if .Repo}}{{.Repo.Branch}}{{end}}" class="ays-ignore">
 		<div class="ui dropdown custom agent-prompt-chip agents-home-repo ays-ignore" aria-label="{{ctx.Locale.Tr "agents.home.start_repo"}}">
 			<input type="hidden" name="repo" value="{{if .Repo}}{{.Repo.ID}}{{end}}">
-			{{svg "octicon-repo" 14}}
-			<div class="text">{{if .Repo}}{{.Repo.Name}}{{end}}</div>
+			<span class="agents-home-repo-tile">{{with .Repo}}{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}{{end}}</span>
+			<div class="text">{{if .Repo}}{{.Repo.Short}}{{end}}</div>
 			<span class="agent-prompt-caret" aria-hidden="true">▾</span>
 			<div class="menu">
 				<div class="ui search input">
 					<input name="repo_filter" placeholder="{{ctx.Locale.Tr "agents.home.start_filter"}}" aria-label="{{ctx.Locale.Tr "agents.home.start_filter"}}">
 				</div>
 				<div class="scrolling menu agents-home-repo-items">
-					{{range .Repos}}<div class="item" data-value="{{.ID}}"><span class="gt-ellipsis">{{.Name}}</span>{{if .Note}}<small>{{.Note}}</small>{{end}}</div>{{end}}
+					{{range .Repos}}<div class="item" data-value="{{.ID}}" data-text="{{.Short}}">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}<span class="gt-ellipsis">{{.Name}}</span>{{if .Note}}<small>{{.Note}}</small>{{end}}</div>{{end}}
 				</div>
 			</div>
 		</div>
-		{{else}}
-		<div class="ui dropdown agent-prompt-chip agent-prompt-branch ays-ignore" aria-label="{{ctx.Locale.Tr "agents.new.base_branch"}}">
+		<div class="ui dropdown custom agent-prompt-chip agent-prompt-branch ays-ignore" aria-label="{{ctx.Locale.Tr "agents.new.base_branch"}}">
 			<input type="hidden" name="base_branch" value="{{.Branch}}">
 			{{svg "octicon-git-branch" 14}}
 			<div class="text">{{.Branch}}</div>
@@ -39,12 +34,12 @@ repository, the AI page the branch. Home shows + once the picked repository's ag
 				<div class="ui search input">
 					<input name="branch_filter" placeholder="{{ctx.Locale.Tr "agents.workspace.filter_branch"}}" aria-label="{{ctx.Locale.Tr "agents.workspace.filter_branch"}}">
 				</div>
-				<div class="scrolling menu">
+				<div class="scrolling menu agent-prompt-branch-items">
 					{{range .Branches}}<div class="item" data-value="{{.}}"><span class="gt-ellipsis">{{.}}</span></div>{{end}}
 				</div>
 			</div>
 		</div>
-		{{end}}
+		<span class="agent-prompt-break" aria-hidden="true"></span>
 		<div class="ui dropdown custom agent-prompt-chip agent-pick ays-ignore" aria-label="{{ctx.Locale.Tr "agents.new.agent"}}">
 			<input type="hidden" name="agent" value="">
 			<div class="text">{{ctx.Locale.Tr "agents.new.agent"}}</div>

@@ -29,7 +29,20 @@ const (
 	// MaxSaveRefs and MaxSaveTasks bound what a manifest lists.
 	MaxSaveRefs  = 4096
 	MaxSaveTasks = 4096
+	// MaxClearedSaveRefs, MaxClearedSaveTasks and MaxClearedManifestBytes bound a save the host's admin asked for by
+	// clearing what was blocked, such as a mirror used by more tasks than other saves name.
+	MaxClearedSaveRefs      = 65536
+	MaxClearedSaveTasks     = 65536
+	MaxClearedManifestBytes = 16 * 1024 * 1024
 )
+
+// SaveBounds are how many refs and tasks a save of a reason may name.
+func SaveBounds(reason SaveReason) (refs, tasks int) {
+	if reason == SaveCleared {
+		return MaxClearedSaveRefs, MaxClearedSaveTasks
+	}
+	return MaxSaveRefs, MaxSaveTasks
+}
 
 var operationRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$`)
 
@@ -46,10 +59,11 @@ const (
 	SaveTransferred SaveReason = "transferred" // a transfer left this host not serving the repo
 	SaveRemapped    SaveReason = "remapped"    // the record's OS user is no longer the person's mapping
 	SaveRetired     SaveReason = "retired"     // the host is retiring
+	SaveCleared     SaveReason = "cleared"     // the host's admin cleared what was blocked, saving it first
 )
 
 func (r SaveReason) Valid() bool {
-	return slices.Contains([]SaveReason{SaveRemoved, SaveMoved, SaveTransferred, SaveRemapped, SaveRetired}, r)
+	return slices.Contains([]SaveReason{SaveRemoved, SaveMoved, SaveTransferred, SaveRemapped, SaveRetired, SaveCleared}, r)
 }
 
 // SavePhase is where a bound save stands, which the host reports as its inventory entry's state. It is kept apart
@@ -115,6 +129,15 @@ func ValidSaveSubject(r WorkspaceReport) bool {
 		(noTask || r.Kind == WorkspaceBuild || r.Kind == WorkspacePlan) && noTask == (r.Task == 0) && r.Task >= 0
 }
 
+// ValidClearedSubject checks a workspace, mirror or quarantined folder its host's admin cleared: as ValidSaveSubject,
+// except that a mirror whose records don't agree on whose it is has no person, and maybe no UID (-1).
+func ValidClearedSubject(r WorkspaceReport) bool {
+	if r.Person == 0 && r.Kind == WorkspaceMirror && r.OSUID >= -1 {
+		r.Person, r.OSUID = 1, max(r.OSUID, 0)
+	}
+	return ValidSaveSubject(r)
+}
+
 // SaveManifestVersion is the manifest format this build writes and reads.
 const SaveManifestVersion = 1
 
@@ -125,6 +148,9 @@ const (
 	SnapshotHead      SnapshotRole = "head"      // the commit the folder was at
 	SnapshotStaged    SnapshotRole = "staged"    // the index
 	SnapshotUntracked SnapshotRole = "untracked" // untracked files git doesn't ignore
+	// SnapshotFiles, first of a quarantined folder's roles, is a snapshot whose own tree holds every file of the folder
+	// under files/ and its kept git metadata under admin/; the roles after it name its parents.
+	SnapshotFiles SnapshotRole = "files"
 )
 
 // SaveManifest describes a saved bundle: what was saved and how to read it back.
@@ -143,6 +169,9 @@ type SaveManifest struct {
 type SaveSnapshot struct {
 	Commit string         `json:"commit"`
 	Roles  []SnapshotRole `json:"roles"`
+	// Missing are the parents a quarantined folder's snapshot couldn't have: a HEAD or index whose objects aren't on
+	// the host.
+	Missing []SnapshotRole `json:"missing,omitzero"`
 }
 
 type SavedRef struct {
@@ -190,7 +219,7 @@ type SavedWorkMetadata struct {
 }
 
 // MaxSavedWorkMetadataBytes bounds a fetched save's metadata part, a manifest and its summary.
-const MaxSavedWorkMetadataBytes = 2 * 1024 * 1024
+const MaxSavedWorkMetadataBytes = MaxClearedManifestBytes + 1024*1024
 
 // SaveTasks is the body of a save's tasks call: the tasks the host knows used what it saves, frozen before it exports.
 type SaveTasks struct {
@@ -218,6 +247,12 @@ func validSavedRefName(name string) bool {
 
 // Validate checks a manifest for a save of the given kind.
 func (m *SaveManifest) Validate(kind WorkspaceKind) error {
+	return m.ValidateFor(kind, SaveRemoved)
+}
+
+// ValidateFor checks a manifest for a save of the given kind and reason, within that reason's bounds.
+func (m *SaveManifest) ValidateFor(kind WorkspaceKind, reason SaveReason) error {
+	maxRefs, maxTasks := SaveBounds(reason)
 	if m.Version != SaveManifestVersion {
 		return fmt.Errorf("manifest version %d, want %d", m.Version, SaveManifestVersion)
 	}
@@ -227,8 +262,8 @@ func (m *SaveManifest) Validate(kind WorkspaceKind) error {
 	if m.Head != "" && !validObjectID(m.Head) || m.Branch != "" && !validSavedRefName("refs/heads/"+m.Branch) {
 		return errors.New("an invalid head or branch")
 	}
-	if len(m.Refs) == 0 || len(m.Refs) > MaxSaveRefs {
-		return fmt.Errorf("1 to %d refs", MaxSaveRefs)
+	if len(m.Refs) == 0 || len(m.Refs) > maxRefs {
+		return fmt.Errorf("1 to %d refs", maxRefs)
 	}
 	names := map[string]bool{}
 	shas := map[string]bool{}
@@ -239,28 +274,37 @@ func (m *SaveManifest) Validate(kind WorkspaceKind) error {
 		names[r.Name], shas[r.SHA] = true, true
 	}
 	if s := m.Snapshot; s != nil {
-		if kind == WorkspaceMirror || !shas[s.Commit] || len(s.Roles) == 0 || len(s.Roles) > 3 || s.Roles[0] != SnapshotHead {
-			return errors.New("a snapshot is a folder's, one of the refs, and its first parent is its head")
+		files := len(s.Roles) > 0 && s.Roles[0] == SnapshotFiles
+		if kind == WorkspaceMirror || !shas[s.Commit] || len(s.Roles) == 0 || len(s.Roles) > 3 || s.Roles[0] != SnapshotHead && !files {
+			return errors.New("a snapshot is a folder's, one of the refs, and its first parent is its head, or its first role files")
 		}
 		for i, role := range s.Roles {
-			if role != SnapshotHead && role != SnapshotStaged && role != SnapshotUntracked || slices.Index(s.Roles, role) != i {
+			known := role == SnapshotHead || role == SnapshotStaged || role == SnapshotUntracked && !files || role == SnapshotFiles && i == 0
+			if !known || slices.Index(s.Roles, role) != i {
 				return fmt.Errorf("an invalid snapshot role %q", role)
 			}
 		}
+		for i, role := range s.Missing {
+			if !files || role != SnapshotHead && role != SnapshotStaged || slices.Contains(s.Roles, role) || slices.Index(s.Missing, role) != i {
+				return fmt.Errorf("an invalid missing snapshot role %q", role)
+			}
+		}
 	}
-	if len(m.Tasks) > MaxSaveTasks {
-		return fmt.Errorf("at most %d tasks", MaxSaveTasks)
+	if len(m.Tasks) > maxTasks {
+		return fmt.Errorf("at most %d tasks", maxTasks)
 	}
-	for i, t := range m.Tasks {
-		if t <= 0 || slices.Index(m.Tasks, t) != i {
+	seen := make(map[int64]bool, len(m.Tasks))
+	for _, t := range m.Tasks {
+		if t <= 0 || seen[t] {
 			return fmt.Errorf("an invalid or repeated task %d", t)
 		}
+		seen[t] = true
 	}
 	return nil
 }
 
-// MaxBundleHeaderBytes bounds a bundle's header, which lists at most MaxSaveRefs refs.
-const MaxBundleHeaderBytes = 2 * 1024 * 1024
+// MaxBundleHeaderBytes bounds a bundle's header, which lists at most MaxClearedSaveRefs refs.
+const MaxBundleHeaderBytes = 16 * 1024 * 1024
 
 // ReadBundleHeader reads a git bundle's header from r, up to the blank line before its pack, never more than
 // MaxBundleHeaderBytes, and returns the refs it lists, its object format and the header's length, where the pack

@@ -24,10 +24,10 @@ func TestLoadAnorakDocsFrom(t *testing.T) {
 	}
 
 	require.NoError(t, load(""))
-	assert.EqualValues(t, 100*1024*1024, AnorakDocs.MaxFileSize)
-	assert.EqualValues(t, 1024*1024*1024, AnorakDocs.MaxDocsSize)
+	assert.EqualValues(t, 1024*1024*1024, AnorakDocs.MaxFileSize)
+	assert.EqualValues(t, 10*1024*1024*1024, AnorakDocs.MaxDocsSize)
 	assert.EqualValues(t, 1024*1024*1024, AnorakDocs.MaxArtifactsSize)
-	assert.EqualValues(t, 1024*1024*1024, AnorakDocs.MaxPersonalSize)
+	assert.EqualValues(t, 10*1024*1024*1024, AnorakDocs.MaxPersonalSize)
 	assert.Equal(t, 10, AnorakDocs.MaxRevisions)
 	assert.Equal(t, 30, AnorakDocs.BinDays)
 	assert.Empty(t, AnorakDocs.AllowedTypes, "the Drive takes any file")

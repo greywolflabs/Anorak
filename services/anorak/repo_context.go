@@ -129,22 +129,20 @@ var repoContextRank = map[string]int{"instructions": 0, "skill": 1, "mcp": 2, "s
 // repoContextFile is the file at the path, when it is one of the engines' context files.
 func repoContextFile(p string) (RepoContextFile, bool) {
 	base, parts := path.Base(p), strings.Split(p, "/")
-	switch {
-	case len(parts) == 4 && base == "SKILL.md" && (parts[0] == ".claude" || parts[0] == ".agents" || parts[0] == ".codex") && parts[1] == "skills":
-		engine := "codex"
-		if parts[0] == ".claude" {
-			engine = "claude"
+	for _, e := range agent.Engines() {
+		f := e.RepoFiles
+		switch {
+		case len(parts) == 4 && base == "SKILL.md" && slices.Contains(f.SkillDirs, parts[0]) && parts[1] == "skills":
+			return RepoContextFile{Path: path.Dir(p), Kind: "skill", Engine: e.Name}, true
+		case p == f.MCP:
+			return RepoContextFile{Path: p, Kind: "mcp", Engine: e.Name}, true
+		case p == f.Settings:
+			return RepoContextFile{Path: p, Kind: "settings", Engine: e.Name}, true
+		case f.Instructions != "" && base == f.Instructions, f.RulesDir != "" && strings.HasPrefix(p, f.RulesDir) && strings.HasSuffix(p, ".md"):
+			return RepoContextFile{Path: p, Kind: "instructions", Engine: e.Name}, true
 		}
-		return RepoContextFile{Path: path.Dir(p), Kind: "skill", Engine: engine}, true
-	case p == ".mcp.json":
-		return RepoContextFile{Path: p, Kind: "mcp", Engine: "claude"}, true
-	case p == ".claude/settings.json":
-		return RepoContextFile{Path: p, Kind: "settings", Engine: "claude"}, true
-	case p == ".codex/config.toml":
-		return RepoContextFile{Path: p, Kind: "settings", Engine: "codex"}, true
-	case base == "CLAUDE.md", strings.HasPrefix(p, ".claude/rules/") && strings.HasSuffix(p, ".md"):
-		return RepoContextFile{Path: p, Kind: "instructions", Engine: "claude"}, true
-	case base == "AGENTS.md", base == "AGENTS.override.md":
+	}
+	if base == "AGENTS.md" || base == "AGENTS.override.md" {
 		return RepoContextFile{Path: p, Kind: "instructions", Engine: "both"}, true // Claude Code reads it where no CLAUDE.md is
 	}
 	return RepoContextFile{}, false

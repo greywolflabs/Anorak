@@ -153,6 +153,11 @@ func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private b
 }
 
 func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
+	if !private {
+		if err := anorak_model.CheckFleetRepoChange(ctx, repo.ID, "made public"); err != nil {
+			return err
+		}
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		repo.IsPrivate = private
 		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_private"); err != nil {
@@ -276,6 +281,11 @@ func CheckDaemonExportOK(ctx context.Context, repo *repo_model.Repository) error
 
 // updateRepository updates a repository with db context
 func updateRepository(ctx context.Context, repo *repo_model.Repository, visibilityChanged bool) (err error) {
+	if visibilityChanged && !repo.IsPrivate {
+		if err := anorak_model.CheckFleetRepoChange(ctx, repo.ID, "made public"); err != nil {
+			return err
+		}
+	}
 	repo.LowerName = strings.ToLower(repo.Name)
 
 	e := db.GetEngine(ctx)

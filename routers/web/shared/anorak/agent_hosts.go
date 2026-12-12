@@ -13,7 +13,6 @@ import (
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
-	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
@@ -199,6 +198,9 @@ func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
 			ctx.ServerError("renderPersonHosts", err)
 			return
 		}
+		if ctx.Data["AgentsEnabled"] == true {
+			ctx.Data["ACPAgentsURL"], ctx.Data["ACPTexts"] = ACPAgentsURL(), ACPTexts(ctx)
+		}
 	}
 	if page.scope.Level == anorak_model.HostLevelRepo {
 		ctx.Data["Title"] = ctx.Tr("repo.agents")
@@ -272,8 +274,8 @@ func getHost(ctx *context.Context, page *hostsPage) (*anorak_model.AgentRunner, 
 	return anorak_service.GetScopedAgentRunner(ctx, page.scope, id)
 }
 
-// AgentHost shows one host, and for a retiring one where its retirement stands, what is left of it and why, and the
-// way to forget it.
+// AgentHost shows one host, what it last listed as needing its admin, and for a retiring one where its retirement
+// stands, what is left of it and why, and the way to forget it.
 func AgentHost(ctx *context.Context) {
 	page, err := getHostsPage(ctx)
 	if err != nil {
@@ -313,14 +315,13 @@ func AgentHost(ctx *context.Context) {
 	for _, r := range records {
 		personIDs, repoIDs = append(personIDs, r.Current().Person), append(repoIDs, r.Current().Repo)
 	}
-	persons, err := user_model.GetUsersMapByIDs(ctx, personIDs)
+	persons, repos, err := anorak_service.AgentHostNames(ctx, host, ctx.Doer.IsAdmin, personIDs, repoIDs)
 	if err != nil {
-		ctx.ServerError("GetUsersMapByIDs", err)
+		ctx.ServerError("AgentHostNames", err)
 		return
 	}
-	repos, err := repo_model.GetRepositoriesMapByIDs(ctx, repoIDs)
-	if err != nil {
-		ctx.ServerError("GetRepositoriesMapByIDs", err)
+	if ctx.Data["AgentHostBlockers"], err = anorak_service.AgentHostBlockers(ctx, host, ctx.Doer.IsAdmin); err != nil {
+		ctx.ServerError("AgentHostBlockers", err)
 		return
 	}
 	ctx.Data["Title"] = host.Name
@@ -329,8 +330,13 @@ func AgentHost(ctx *context.Context) {
 	ctx.Data["AgentHost"] = rows[0]
 	ctx.Data["AgentHostRecords"] = records
 	ctx.Data["AgentHostPersons"], ctx.Data["AgentHostRepos"] = persons, repos
+	ctx.Data["AgentHostDetails"] = ctx.Doer.IsAdmin // a blocker's own words may hold paths and other people's IDs
 	if st := rows[0].Retirement; st != nil {
 		ctx.Data["AgentHostLeft"] = st.Records - st.Resolved
+	}
+	if err := renderAdminModelServer(ctx, page, host); err != nil {
+		ctx.ServerError("renderAdminModelServer", err)
+		return
 	}
 	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(n).PerPageLimit(opts.PageSize).CurPage(opts.Page).Build()
 	ctx.HTML(http.StatusOK, page.hostTpl)

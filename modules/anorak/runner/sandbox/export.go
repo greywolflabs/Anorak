@@ -22,22 +22,27 @@ import (
 	"gitea.dev/modules/json"
 )
 
-// ExportRequest names the workspace, or with Kind mirror the person's mirror of the repo, whose work export writes.
+// ExportRequest names the workspace, with Kind mirror the person's mirror of the repo, or with Quarantine a
+// quarantined folder, whose work export writes.
 type ExportRequest struct {
-	Repo    int64               `json:"repo"`
-	Kind    agent.WorkspaceKind `json:"kind"`
-	Task    int64               `json:"task,omitempty"`
-	Gen     int64               `json:"gen"`
-	Message string              `json:"message,omitempty"` // a workspace snapshot's commit message
-	Tasks   []int64             `json:"tasks,omitempty"`   // the record's tasks, which the manifest names
+	Repo       int64               `json:"repo"`
+	Kind       agent.WorkspaceKind `json:"kind"`
+	Task       int64               `json:"task,omitempty"`
+	Gen        int64               `json:"gen"`
+	Quarantine string              `json:"quarantine,omitempty"`
+	Cleared    bool                `json:"cleared,omitempty"` // a cleared save's, which holds more
+	Message    string              `json:"message,omitempty"` // a workspace snapshot's commit message
+	Tasks      []int64             `json:"tasks,omitempty"`   // the record's tasks, which the manifest names
 }
 
 // ExportFrame is the first line export writes. With Manifest set, the bundle follows it; otherwise there is nothing
-// to save, too much to save in one bundle, or the folder failed validation and was quarantined.
+// to save, too much to save in one bundle, something a cleared save can't hold, or the folder failed validation and
+// was quarantined.
 type ExportFrame struct {
 	Manifest    *agent.SaveManifest `json:"manifest,omitempty"`
 	Empty       bool                `json:"empty,omitempty"`
 	TooMany     string              `json:"too_many,omitempty"`
+	Failed      string              `json:"failed,omitempty"`
 	Quarantined *Damaged            `json:"quarantined,omitempty"`
 }
 
@@ -137,8 +142,13 @@ func (l layout) export(ctx context.Context, c *AdminConfig, osUser string, uid i
 		!mirrorKind && !project && req.Kind != agent.WorkspaceBuild && req.Kind != agent.WorkspacePlan {
 		return errors.New("export needs a repository, a workspace or mirror, and its generation")
 	}
+	if req.Quarantine != "" && (mirrorKind || !req.Cleared) {
+		return errors.New("only a cleared save exports a quarantined folder, which is no mirror")
+	}
 	mirror := l.mirror(req.Repo)
-	if err := l.owned(uid, mirror); err != nil {
+	if err := l.owned(uid, mirror); errors.Is(err, errNotOwned) && req.Cleared {
+		return writeFrame(stdout, &ExportFrame{Failed: fmt.Sprintf("the mirror isn't %s's, uid %d: bring back the account its files belong to", osUser, uid)})
+	} else if err != nil {
 		return err
 	}
 	if err := writePrivate(filepath.Join(mirror, "config"), []byte(keptMirrorConfig(mirror)), 0o600); err != nil {
@@ -166,7 +176,16 @@ func (l layout) export(ctx context.Context, c *AdminConfig, osUser string, uid i
 	}()
 
 	var frame ExportFrame
-	if mirrorKind {
+	if req.Quarantine != "" {
+		m, failed, err := l.exportFolder(ctx, env, mirror, uid, req, git)
+		if err != nil {
+			return err
+		}
+		if failed != "" {
+			return writeFrame(stdout, &ExportFrame{Failed: failed})
+		}
+		frame.Manifest = m
+	} else if mirrorKind {
 		refs, err := l.mirrorRefs(ctx, env, mirror, git)
 		if err != nil {
 			return err
@@ -215,34 +234,40 @@ func (l layout) export(ctx context.Context, c *AdminConfig, osUser string, uid i
 		}
 	}
 	m := frame.Manifest
+	reason, manifestBytes := agent.SaveRemoved, agent.MaxSaveManifestBytes
+	if req.Cleared {
+		reason, manifestBytes = agent.SaveCleared, agent.MaxClearedManifestBytes
+	}
+	maxRefs, maxTasks := agent.SaveBounds(reason)
 	switch {
 	case m == nil || len(m.Refs) == 0:
 		return writeFrame(stdout, &ExportFrame{Empty: true})
-	case len(m.Refs) > agent.MaxSaveRefs:
-		return writeFrame(stdout, &ExportFrame{TooMany: fmt.Sprintf("%d refs, more than the %d a save holds", len(m.Refs), agent.MaxSaveRefs)})
-	case len(req.Tasks) > agent.MaxSaveTasks:
-		return writeFrame(stdout, &ExportFrame{TooMany: fmt.Sprintf("%d tasks, more than the %d a save names", len(req.Tasks), agent.MaxSaveTasks)})
+	case len(m.Refs) > maxRefs:
+		return writeFrame(stdout, &ExportFrame{TooMany: fmt.Sprintf("%d refs, more than the %d a save holds", len(m.Refs), maxRefs)})
+	case len(req.Tasks) > maxTasks:
+		return writeFrame(stdout, &ExportFrame{TooMany: fmt.Sprintf("%d tasks, more than the %d a save names", len(req.Tasks), maxTasks)})
 	}
 	m.Tasks = req.Tasks
 	header := len("# v3 git bundle\n@object-format=sha256\n\n")
 	for _, r := range m.Refs {
 		header += len(r.SHA) + 1 + len(r.Name) + 1
 	}
-	if b, err := json.Marshal(m); err != nil || len(b) > agent.MaxSaveManifestBytes || header > agent.MaxBundleHeaderBytes {
+	if b, err := json.Marshal(m); err != nil || len(b) > manifestBytes || header > agent.MaxBundleHeaderBytes {
 		return writeFrame(stdout, &ExportFrame{TooMany: "the refs' names and tasks are longer than a save's manifest or bundle header holds"})
 	}
 	if err := writeFrame(stdout, &frame); err != nil {
 		return err
 	}
-	args := make([]string, 0, 2*len(agent.BundleCreateConfig)+3+len(m.Refs))
+	args := make([]string, 0, 2*len(agent.BundleCreateConfig)+5)
 	for _, kv := range agent.BundleCreateConfig {
 		args = append(args, "-c", kv)
 	}
-	args = append(args, "--git-dir="+mirror, "bundle", "create", "--quiet", "-")
+	var refs strings.Builder
 	for _, r := range m.Refs {
-		args = append(args, r.Name)
+		refs.WriteString(r.Name + "\n")
 	}
-	return l.gitStream(ctx, env, mirror, stdout, args...)
+	args = append(args, "--git-dir="+mirror, "bundle", "create", "--quiet", "-", "--stdin") // a cleared save's names outgrow an argument list
+	return l.gitStream(ctx, env, mirror, strings.NewReader(refs.String()), stdout, args...)
 }
 
 func writeFrame(w io.Writer, frame *ExportFrame) error {
@@ -332,13 +357,13 @@ func (l layout) dropTempRefs(git func(...string) (string, error)) error {
 }
 
 // gitStream runs one git command with the sandbox's config and environment, writing its output to w as it comes.
-func (l layout) gitStream(ctx context.Context, env []string, dir string, w io.Writer, args ...string) error {
+func (l layout) gitStream(ctx context.Context, env []string, dir string, r io.Reader, w io.Writer, args ...string) error {
 	full := make([]string, 0, 2*len(l.gitConfig())+len(args))
 	for _, kv := range l.gitConfig() {
 		full = append(full, "-c", kv[0]+"="+kv[1])
 	}
 	cmd := exec.CommandContext(ctx, "git", append(full, args...)...) //nolint:forbidigo // the runner imports none of the server's process wrappers
-	cmd.Dir, cmd.Env, cmd.Stdout = dir, env, w
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout = dir, env, r, w
 	var errOut strings.Builder
 	cmd.Stderr = &errOut
 	if err := cmd.Run(); err != nil {
@@ -350,22 +375,9 @@ func (l layout) gitStream(ctx context.Context, env []string, dir string, w io.Wr
 // remove deletes exactly what the request names, as the OS user the record names, after checking it and the
 // directories on the way are that account's own. It never follows a symlink.
 func (l layout) remove(uid int, req *RemoveRequest) error {
-	if req.Repo <= 0 {
-		return errors.New("remove needs a repository")
-	}
-	var path string
-	switch {
-	case req.Quarantine != "":
-		if !quarantineName.MatchString(req.Quarantine) || !strings.HasPrefix(req.Quarantine, strconv.FormatInt(req.Repo, 10)+"-") {
-			return fmt.Errorf("no quarantined folder %q of repository %d", req.Quarantine, req.Repo)
-		}
-		path = filepath.Join(l.root, "worktrees", ".damaged", req.Quarantine)
-	case req.Kind == agent.WorkspaceMirror && req.Task == 0:
-		path = l.mirror(req.Repo)
-	case (req.Kind == agent.WorkspaceProjectFolder) == (req.Task == 0) && (req.Kind == agent.WorkspaceBuild || req.Kind == agent.WorkspacePlan || req.Kind == agent.WorkspaceProjectFolder):
-		path = l.workspace(req.Repo, req.Kind, req.Task)
-	default:
-		return errors.New("remove needs a workspace, a mirror or a quarantined folder")
+	path, err := l.recordPath(req)
+	if err != nil {
+		return fmt.Errorf("remove: %w", err)
 	}
 	exists, err := l.ownedExisting(uid, path)
 	if err != nil {
@@ -374,8 +386,17 @@ func (l layout) remove(uid int, req *RemoveRequest) error {
 	if err := l.removeDriveOf(path); err != nil {
 		return err
 	}
+	var admin string // a quarantined folder's kept git metadata goes with it, after it, so a retry still finds it
+	if req.Quarantine != "" {
+		admin = (&folder{l: l, mirror: l.mirror(req.Repo), dir: path, owner: &uid}).adminOf()
+	}
 	if exists {
 		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+	}
+	if admin != "" {
+		if err := os.RemoveAll(admin); err != nil {
 			return err
 		}
 	}

@@ -6,7 +6,10 @@
 // is decoded; the protocol's schema comes from `codex app-server generate-json-schema --experimental`.
 package codex
 
-import "gitea.dev/modules/json"
+import (
+	"gitea.dev/modules/anorak/runner/jsonrpc"
+	"gitea.dev/modules/json"
+)
 
 // Methods the runner sends.
 const (
@@ -37,6 +40,7 @@ const (
 	NotifyTurnCompleted    = "turn/completed"
 	NotifySettings         = "thread/settings/updated"
 	NotifyRequestResolved  = "serverRequest/resolved"
+	NotifyError            = "error"
 	RequestCommandApproval = "item/commandExecution/requestApproval"
 	RequestFileApproval    = "item/fileChange/requestApproval"
 	RequestPermissions     = "item/permissions/requestApproval"
@@ -53,18 +57,10 @@ const (
 )
 
 // Notification is a notification the server sent.
-type Notification struct {
-	Method string
-	Params json.Value
-}
+type Notification = jsonrpc.Notification
 
 // RPCError is a JSON-RPC error answer.
-type RPCError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-func (e *RPCError) Error() string { return "codex refused the request: " + e.Message }
+type RPCError = jsonrpc.Error
 
 type InitializeParams struct {
 	ClientInfo   ClientInfo   `json:"clientInfo"`
@@ -374,17 +370,6 @@ type Skill struct {
 	Scope    string  `json:"scope"` // user, repo, system or admin
 	Enabled  bool    `json:"enabled"`
 	PluginID *string `json:"pluginId"`
-}
-
-// wire format
-
-type message struct {
-	JSONRPC string     `json:"jsonrpc,omitzero"`
-	ID      json.Value `json:"id,omitzero"`
-	Method  string     `json:"method,omitzero"`
-	Params  json.Value `json:"params,omitzero"`
-	Result  json.Value `json:"result,omitzero"`
-	Error   *RPCError  `json:"error,omitzero"`
 }
 
 type ModelListParams struct {

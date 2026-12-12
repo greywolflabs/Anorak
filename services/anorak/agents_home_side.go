@@ -157,7 +157,7 @@ func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*rep
 		reason := PausedNoHost
 		if host != nil {
 			id := turn.Identity
-			key := fmt.Sprint(repo.ID, "/", id.DriverID, "/", id.CredentialOwnerID, "/", id.Engine, "/", id.Login, "/", turn.Mode, "/", turn.Fix != nil)
+			key := fmt.Sprint(repo.ID, "/", id.DriverID, "/", id.CredentialOwnerID, "/", id.Engine, "/", id.Login, "/", id.ModelServer, "/", id.ModelServerSource, "/", turn.Mode, "/", turn.Fix != nil)
 			var known bool
 			if reason, known = placed[key]; !known || id.DriverID != task.DriverID {
 				var err error
@@ -258,7 +258,7 @@ type failingKey struct {
 	name string
 }
 
-// failingActions is the newest failure of each workflow with no later success, as the AI tab's suggestions read one.
+// failingActions is the newest failure of each workflow with no later success, as the prompt box's suggestions read one.
 func failingActions(ctx context.Context, repos []*repo_model.Repository, since timeutil.TimeStamp) ([]*FailingRun, error) {
 	if len(repos) == 0 {
 		return nil, nil

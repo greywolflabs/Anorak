@@ -17,24 +17,24 @@ import (
 
 const tplSettingsNotifications templates.TplName = "user/settings/notifications"
 
-// Notifications render user's notifications settings
+// Notifications render user's notifications settings: push to phones and browsers always, email when mail is on
 func Notifications(ctx *context.Context) {
-	if !setting.Service.EnableNotifyMail {
-		ctx.NotFound(nil)
-		return
-	}
-
 	ctx.Data["Title"] = ctx.Tr("notifications")
 	ctx.Data["PageIsSettingsNotifications"] = true
-	ctx.Data["EmailNotificationsPreference"] = ctx.Doer.EmailNotificationsPreference
 
-	actionsEmailPref, err := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyEmailNotificationGiteaActions, user_model.SettingEmailNotificationGiteaActionsFailureOnly)
-	if err != nil {
-		ctx.ServerError("GetUserSetting", err)
+	if setting.Service.EnableNotifyMail {
+		ctx.Data["EmailNotificationsPreference"] = ctx.Doer.EmailNotificationsPreference
+		actionsEmailPref, err := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyEmailNotificationGiteaActions, user_model.SettingEmailNotificationGiteaActionsFailureOnly)
+		if err != nil {
+			ctx.ServerError("GetUserSetting", err)
+			return
+		}
+		ctx.Data["ActionsEmailNotificationsPreference"] = actionsEmailPref
+	}
+
+	if !pushCtxData(ctx) {
 		return
 	}
-	ctx.Data["ActionsEmailNotificationsPreference"] = actionsEmailPref
-
 	ctx.HTML(http.StatusOK, tplSettingsNotifications)
 }
 

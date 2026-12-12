@@ -56,8 +56,8 @@ func TestAnorakFleetDeploy(t *testing.T) {
 		admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 		t.Cleanup(func() {
 			ctx := context.Background()
-			if repo, err := repo_model.GetRepositoryByName(ctx, admin.ID, "fleet"); err == nil {
-				require.NoError(t, repo_service.DeleteRepositoryDirectly(ctx, repo.ID))
+			if id, err := anorak_model.GetFleetRepoID(ctx, 0); err == nil && id != 0 {
+				require.NoError(t, repo_service.DeleteRepositoryDirectly(ctx, id))
 			}
 			require.NoError(t, anorak_model.SetFleetRepoID(ctx, 0, 0))
 			require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.FleetLabel), new(anorak_model.FleetApply), new(anorak_model.FleetSlot)))
@@ -84,7 +84,7 @@ func TestAnorakFleetDeploy(t *testing.T) {
 		loginUser(t, "user2").MakeRequest(t, NewRequestWithJSON(t, "POST", "/-/admin/actions/fleet/deploy", &api.FleetDeployOption{}), http.StatusForbidden)
 
 		f := form()
-		assert.Equal(t, "user1/fleet", f.Repo)
+		assert.Equal(t, "user1/fleet-…", f.Repo, "named when made")
 		assert.True(t, f.NewRepo)
 		ubuntu := f.Presets[0].Fields
 		first := &api.FleetDeployOption{Name: "ubuntu", Labels: ubuntu.Labels, From: ubuntu.From, CPU: ubuntu.CPU, Memory: ubuntu.Memory, Lifetime: ubuntu.Lifetime, Count: 2, Check: true}
@@ -96,26 +96,34 @@ func TestAnorakFleetDeploy(t *testing.T) {
 		res = deploy(first, http.StatusOK)
 		assert.True(t, res.Ready(), "%+v", res)
 		assert.InDelta(t, 4.0, res.Capacity.PeakCPUs, 0.001, "the container leaving isn't counted")
-		unittest.AssertNotExistsBean(t, &repo_model.Repository{OwnerID: admin.ID, LowerName: "fleet"})
+		assert.Zero(t, unittest.GetCount(t, &repo_model.Repository{OwnerID: admin.ID}, "lower_name LIKE 'fleet-%'"), "a check makes nothing")
 
 		first.Check = false
 		res = deploy(first, http.StatusOK)
 		assert.Equal(t, "applied", res.Applied, res.ApplyError)
 		assert.Equal(t, []string{container.Name}, res.Removed)
-		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: admin.ID, LowerName: "fleet"})
-		assert.True(t, repo.IsPrivate)
-		fleetRepo, _, err := anorak_service.FleetRepo(ctx)
+		repo, _, err := anorak_service.FleetRepo(ctx)
 		require.NoError(t, err)
-		assert.Equal(t, repo.ID, fleetRepo.ID)
+		require.NotNil(t, repo)
+		assert.Regexp(t, `^fleet-[0-9a-f]{6}$`, repo.Name)
+		assert.Equal(t, admin.ID, repo.OwnerID)
+		assert.True(t, repo.IsPrivate)
+		assert.Equal(t, repo.FullName(), res.Repo)
+		is, err := anorak_model.IsPipelineRepo(ctx, repo.ID)
+		require.NoError(t, err)
+		assert.False(t, is, "not a pipeline repository")
 		readToken := getUserToken(t, "user1", auth_model.AccessTokenScopeReadRepository)
 		read := func(path string) string {
-			return MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user1/fleet/raw/"+path).AddTokenAuth(readToken), http.StatusOK).Body.String()
+			return MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/"+repo.FullName()+"/raw/"+path).AddTokenAuth(readToken), http.StatusOK).Body.String()
 		}
 		assert.Equal(t, "ubuntu: 2\n", read("runners/fleet.yaml"))
 		assert.Contains(t, read("runners/templates/ubuntu.yaml"), "lifetime: long-lived")
 		applied, err := anorak_model.LatestFleetApply(ctx, 0, anorak_model.FleetApplyApplied)
 		require.NoError(t, err)
 		assert.Equal(t, res.Commit, applied.CommitSHA)
+		v, err := anorak_service.VersionAt(ctx, repo, res.Commit)
+		require.NoError(t, err)
+		assert.False(t, v.Pushed, "History doesn't call Add runners' commit pushed with git")
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunner{ID: container.ID})
 
 		f = form()
@@ -142,7 +150,7 @@ func TestAnorakFleetDeploy(t *testing.T) {
 
 		// a protected default branch gets a pull request
 		token := getUserToken(t, "user1", auth_model.AccessTokenScopeWriteRepository)
-		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user1/fleet/branch_protections", &api.CreateBranchProtectionOption{RuleName: repo.DefaultBranch}).AddTokenAuth(token), http.StatusCreated)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/"+repo.FullName()+"/branch_protections", &api.CreateBranchProtectionOption{RuleName: repo.DefaultBranch}).AddTokenAuth(token), http.StatusCreated)
 		res = deploy(&api.FleetDeployOption{RepoID: f.RepoID, Head: f.Head, Template: "ubuntu", Count: 3, Check: true}, http.StatusOK)
 		assert.True(t, res.Protected)
 		res = deploy(&api.FleetDeployOption{RepoID: f.RepoID, Head: f.Head, Template: "ubuntu", Count: 3}, http.StatusOK)
@@ -157,7 +165,7 @@ func TestAnorakFleetDeploy(t *testing.T) {
 		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/admin/actions/fleet/deploy", &api.FleetDeployOption{RepoID: f.RepoID, Head: f.Head, Template: "ubuntu", Count: 2, Check: true}).AddTokenAuth(adminToken), http.StatusOK)
 		var out api.FleetDeployResult
 		DecodeJSON(t, resp, &out)
-		assert.Equal(t, "user1/fleet", out.Repository)
+		assert.Equal(t, repo.FullName(), out.Repository)
 		assert.True(t, out.Protected)
 	})
 }

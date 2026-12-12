@@ -198,6 +198,7 @@ type PackageSearchOptions struct {
 	IsInternal      optional.Option[bool]
 	HasFileWithName string                // only results are found which are associated with a file with the specific name
 	HasFiles        optional.Option[bool] // only results are found which have associated files
+	HideFleetImages bool                  // leaves out the runner fleet's images, which only site admins see
 	Sort            VersionSort
 	Paginator       db.Paginator
 }
@@ -221,6 +222,9 @@ func (opts *PackageSearchOptions) ToConds() builder.Cond {
 	}
 	if opts.PackageID != 0 {
 		cond = cond.And(builder.Eq{"package.id": opts.PackageID})
+	}
+	if opts.HideFleetImages {
+		cond = cond.And(NotFleetImagesCond())
 	}
 	if opts.Name.Value != "" {
 		if opts.Name.ExactMatch {

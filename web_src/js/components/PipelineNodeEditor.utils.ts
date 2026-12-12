@@ -1,3 +1,5 @@
+import type {ModelGroup} from '../features/agents/model-choices.ts';
+
 // A pipeline file's draft, shared by its pages until it's proposed.
 export type Draft = {
   original: string; // the file as the draft started from it, '' for a new file
@@ -351,7 +353,7 @@ export function mcpConnectForm(h: MCPConnectHint): Record<string, string> {
 
 // mcpToolLabel is an MCP tool as the pickers name it after its server: its title, else its name with spaces.
 export const mcpToolLabel = (name: string, title?: string) => title || name.slice(name.indexOf('.') + 1).replaceAll('_', ' ');
-export type NodeModels = Record<string, {models: {id: string; name: string; efforts: string[]; default?: boolean}[]; efforts: string[]}>;
+export type NodeModels = Record<string, {models: {id: string; name: string; efforts: string[]; default?: boolean}[]; efforts: string[]; groups?: ModelGroup[]}>;
 export type EditOps = Record<string, unknown>[];
 // EditFn queues ops built when they reach the queue's front; field is where a refusal shows
 export type EditFn = (build: EditOps | (() => EditOps), field?: string, structural?: boolean, need?: string, changes?: number) => Promise<void>;

@@ -6,6 +6,7 @@ package anorak
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -434,6 +435,60 @@ func PickedPipelineRun(ctx context.Context, doer *user_model.User, ciRepo, codeR
 	if run.CIRepoID != ciRepo.ID || run.PipelinePath != file || run.Debug && !run.Draft || codeRepo != nil && run.RepoID != codeRepo.ID {
 		return nil, util.ErrNotExist
 	}
+	return visibleRun(ctx, doer, run)
+}
+
+// PickedDraftRun is PickedPipelineRun for a page on one of doer's drafts: only their own tries of the file from that
+// draft branch.
+func PickedDraftRun(ctx context.Context, doer *user_model.User, ciRepo, codeRepo *repo_model.Repository, file, branch string, id int64) (*PipelineFileRuns, error) {
+	fr, err := PickedPipelineRun(ctx, doer, ciRepo, codeRepo, file, id)
+	if err != nil {
+		return nil, err
+	}
+	if run := fr.LastRun; !run.Draft || run.TriggerUserID != doer.ID || run.DraftBranch != branch {
+		return nil, util.ErrNotExist
+	}
+	return fr, nil
+}
+
+// DraftRunsShown is how many draft runs a draft's page lists: the one on the graph and five other tries.
+const DraftRunsShown = 6
+
+// ListDraftRuns is doer's newest tries of ciRepo's file from their draft at branch that they may still see, newest
+// first, at most DraftRunsShown; codeRepo narrows them to its own on a code repo's page.
+func ListDraftRuns(ctx context.Context, doer *user_model.User, ciRepo, codeRepo *repo_model.Repository, file, branch string) ([]*PipelineFileRuns, error) {
+	const page, pages = 20, 5 // a run in a repo they can no longer read is skipped, so read past it, within bounds
+	var codeRepoID int64
+	if codeRepo != nil {
+		codeRepoID = codeRepo.ID
+	}
+	shown := make([]*PipelineFileRuns, 0, DraftRunsShown)
+	for p := range pages {
+		runs, err := anorak_model.DraftRunsOf(ctx, doer.ID, ciRepo.ID, codeRepoID, file, branch, p*page, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, run := range runs {
+			fr, err := visibleRun(ctx, doer, run)
+			if errors.Is(err, util.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			if shown = append(shown, fr); len(shown) == DraftRunsShown {
+				return shown, nil
+			}
+		}
+		if len(runs) < page {
+			break
+		}
+	}
+	return shown, nil
+}
+
+// visibleRun is run as doer may see it, with its code repo and its dot; util.ErrNotExist when they can't read that
+// repo's code.
+func visibleRun(ctx context.Context, doer *user_model.User, run *anorak_model.Run) (*PipelineFileRuns, error) {
 	repo, err := repo_model.GetRepositoryByID(ctx, run.RepoID)
 	if repo_model.IsErrRepoNotExist(err) {
 		return nil, util.ErrNotExist

@@ -3,17 +3,21 @@ title: AI workspace and tasks
 description: Start a task in a repository, plan it or let the agent work, answer its questions, review its work and turn it into a pull request.
 ---
 
-Each repository's **AI** tab is where you work with agents. You describe what you want, and an agent plans it with you
-or does the work on a branch of its own. Each piece of work is a **task**: a conversation you guide, saved with the
-repository.
+[Home](/getting-started/#2-home) is where you work with agents. You describe what you want, and an agent plans it with
+you or does the work on a branch of its own. Each piece of work is a **task**: a conversation you guide, saved with the
+repository it works in.
+
+**AI** in the top bar of every page opens Home, with your tasks of every repository; from inside a repository it opens
+Home with that repository picked. Repositories have no AI tab: they open on their code.
 
 On a single-user install, only the owner starts tasks: the built-in agent host runs only the owner's agents (see
 [Agent hosts and connections](/agent-hosts/)). Everyone who can read a repository's code can read its tasks.
 
-## The AI tab
+## AI pages
 
-Opening a repository whose agents you can run takes you to its AI tab, unless you set **Settings → Appearance → Open
-repositories on** to Code:
+A repository's AI pages are a task, its [terminal](/terminal/), its [memory](/ai-workspace/sharing/#the-repositorys-memory) with your own note of it, its
+[saved work](/ai-workspace/changes/#saved-work) and **All tasks**. When you can run the repository's agents they look
+like Home:
 
 - the page has no repository header, so the work gets the whole height of the screen. A purple box names the
   repository: under the title of a task, with its branch, who drives it and its AI, and at the top of the other AI
@@ -21,26 +25,25 @@ repositories on** to Code:
 - the top bar and a task's title, with its buttons and that purple box, stay on screen while the chat scrolls under
   them, as the reply box stays at the bottom, so you never scroll back up a long chat to reach them. On a phone only the
   top bar and the task's name stay
-- the middle asks "What should we work on?", with a box to describe a task or ask a question
-- the list on the left is [your one list](#the-task-list) of tasks and repositories, narrowed to this repository, with
+- the list on the left is [your one list](#the-task-list) of tasks and repositories, with this repository open, with
   **New task** (Ctrl+K, or ⌘K on a Mac) and a search box
 - drag the line on the right of that list to make it wider or narrower (or focus it and use the arrow keys);
   double-click the line to put it back to its usual width. The hide button beside **New task**, or pulling the line far
   to the left, hides the list, and **Tasks** at the top of the page shows it again. Your browser remembers both
 
-Under the box, suggestions offer a start from an open issue (**Issue #…**), a pull request (**PR #…**), a failing
-CI run (**CI**) or a question about the repository (**Ask**). Clicking one fills the box in and switches it to Plan;
-it doesn't send.
+Someone who can read a repository's code but can't run its agents sees these pages under the repository's header, with
+a menu of the ones they can open: **Tasks** (the task list), **Saved work** and **Memory**. They reach a task from the
+pull request or issue it links, or from that list.
 
-In the code view, **Ask Anorak** opens the AI tab on the branch you're looking at. In a folder or a file it fills in
-"About `path`: " and switches to Plan.
+An old link to a repository's AI page (`/owner/repo/agents`) still works: it opens Home with the repository picked when
+you can run its agents, carrying over the branch, file, pipeline or issue it named, and the task list otherwise.
 
 ## The task list
 
 The list on the left of every AI page, and of Home, is the same everywhere: your tasks of every repository where you can
 run agents, then your repositories.
 
-![The task list: two pinned tasks, one of them saying your turn, Needs you counting three with it, one to review and one running, each naming its repository, then the repositories with webapp open on its links and latest tasks, among them a failed task that no longer needs you](../../../assets/task-list.png)
+![The task list: two pinned tasks, one of them saying your turn, Needs you counting three with it, one to review and one running, each naming its repository after a small square of its colour, then the repositories, each with its colour and icon (notes still grey), with webapp open on its links, ending in a +, and latest tasks, among them a failed task that no longer needs you](../../../assets/task-list.png)
 
 - On top are **Pinned** (the ones you [pinned](#pin-a-task), also other people's), **Needs you** with how many (the
   same tasks as Home's **Needs you**: the agent asked you something, wants a plan approved or a tool allowed, its
@@ -48,59 +51,100 @@ run agents, then your repositories.
   about; the count includes pinned ones, so it matches Home), **Ready to review** (your tasks with an open pull request to look at, as on Home) and **Running**. Each task says
   under its title which repository it's in and how long ago it changed, in short: **now**, **5m**, **3h**, **2d**,
   **1y**, as on Home; hover over it to see what it waits for.
-- **Repositories** lists the ones Home lists, the ones with tasks that need you first, each with how many need you.
-  Click one to open it: links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (yours), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open, its latest tasks and
+- **Repositories** lists the ones Home lists, the ones with tasks that need you first, each with how many need you,
+  then those where you have saved work or a [memory](/ai-workspace/sharing/#memory) note but can no longer run agents
+  (archived, agents switched off, or you lost write access). Those show only the links you can still open, such as
+  **Code**, **Saved work** and **Memory**, no tasks and no **Terminal**, and can't be picked for a new task.
+  Click one to open it: links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (the shared one and yours), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open (you can [pick other links](#set-up-a-repository)), its latest tasks and
   **All tasks in <repository> →**. The repository of the page you're on is open already (on Home, none is). Anorak remembers which ones
   you opened or closed until you sign out. Under the list are **New repository**, **Import** and **Git dashboard**.
 - A task that needs you shows both on top and under its repository, so your next job is always first and a
   repository's own list stays complete. A task that asks you nothing, like a finished chat or a failure older than
-  three days, shows only under its repository (and in **Recent**). The count on a repository and on its **AI** tab
-  counts the same tasks and updates as **Needs you**.
-- Opening a repository's **AI** tab narrows the list to that repository. Under the search box, a purple box names the
-  repository with **Show all** beside it and the links you can open below (Code, Issues, Pulls, Pipelines, Drive, Memory,
-  Terminal, the page you're on marked), so they're always in view. Then come its pinned, waiting, review and running
-  tasks, **Recent** (its 10 latest other tasks: finished ones and those that ask nothing) and **All tasks in
-  <repository> →**. **Show all**, or going to Home, brings every repository back. A task of another repository, opened
-  from the full list, keeps the full list.
-- On Home the list is never narrowed and no task is open; **New task** there is Home's prompt box.
+  three days, shows only under its repository. The count on a repository counts the same tasks and updates as
+  **Needs you**; the count on **AI** in the top bar adds up every repository's.
+- The list is always the same, with every repository: on a repository's AI pages that repository is open, with the page
+  you're on marked among its links. On Home no task is open; **New task** there is Home's prompt box.
 - Typing in the search box filters the listed tasks by title at once, and after a moment also lists **More matches**:
-  your other tasks with that word, of every repository, or of the narrowed one. In a narrowed list, Enter opens **All
-  tasks** with the search.
+  your other tasks with that word, of every repository.
 - From two letters on, **In conversations** under them lists the tasks where those words were said: what people wrote,
   the agent's replies, plans and review summaries, never tool calls or anything kept private. It finds other people's
   tasks too, in the repositories you can read tasks in (the ones Home lists, your 50 most active when there are more),
   and never a pipeline's tasks. Each one shows its repository, whose task it is when it isn't yours, its status, how
   long ago it changed and two lines of the matching message with your words marked and who said them. Yours come first
-  among equally good matches; the first four show, **Show N more** adds the rest. In a narrowed list it searches that
-  repository only, and **Search every repository** under the results widens it, as **Show all** does.
+  among equally good matches; the first four show, **Show N more** adds the rest.
 - Clicking one opens the task at that message: earlier turns load until it's on screen, outlined. A find bar over the
   chat says which match it is of how many in that task, **↑** and **↓** (or Enter and Shift+Enter) go to the others, and
   Esc or **✕** closes it. The list keeps your search and its results, so you can try the next one.
 - The list updates by itself as tasks change, in any repository.
 
+### Set up a repository
+
+Each repository you open in the list ends its links with a **+** (dashed edge). Click it, or the repository's icon
+in the list, to give that repository a colour and an icon and choose which links it shows, for you alone.
+
+![The setup popup of webapp, open next to the + at the end of its links in the task list: Color with eight round swatches, blue picked, and Icon with twelve icons, the rocket picked, above Links with Code, Issues, Pulls, Pipelines, Drive, Memory and Terminal ticked, then Projects, Releases, Packages, Activity and Settings unticked, and Copy links to all and Reset at the bottom](../../../assets/repo-setup.png)
+
+- **Color** offers eight colours and **Icon** twelve icons. A click saves at once and everything on the page that
+  shows the repository changes with it: its tile in the list, the small square before its name on each task, in
+  search results and in Home's inbox, the repository picker in Home's prompt box, the box naming the repository on its
+  AI pages, and the icon beside its name at the top of its own pages (unless the repository has an uploaded picture,
+  which stays). The arrow keys move through each part too.
+- Until you pick, a repository is grey with the plain repository icon (a pipeline repository, a fork or a mirror keeps
+  its own icon at the top of its pages and in its box). Nobody else sees your colours and icons; each person picks
+  their own. The colour is always next to the repository's name, never instead of it, and never on a task's status dot.
+- Tick or untick a link and the list changes at once; there is no Save button. You can untick all of them.
+- Today's links are ticked to start with, so nothing changes until you pick. **Projects**, **Releases**, **Packages**,
+  **Activity**, **Wiki** and **Settings** can be added. The order stays the same whatever you tick.
+- Only links you can open are offered, and only for parts the repository has: no **Issues** where issues are off,
+  **Settings** only if you administer the repository, **Terminal** only where you can run agents.
+- Your choice is kept for you and that repository only, on every browser and on your phone.
+- **Copy links to all** gives every repository in your list, and every one you get later, the links ticked here; it
+  copies links only, never the colour or icon. **Reset** puts this repository back to grey, the plain icon and the
+  links Anorak starts with.
+- Esc or a click outside closes it. On a phone it works the same inside the slide-out list.
+
 ## Start a task
 
-The box under "What should we work on?" is the same as Home's prompt box. One row under what you type holds, in
-order: **+** for files, the issue button, the branch, the agent, then **Work** / **Plan** and **Start task**.
+Start a task from Home's prompt box: **AI** in the top bar opens Home, and from inside a repository it opens with that
+repository picked. One row under what you type holds, in order: **+** for files, the issue button, the repository, the
+branch, the agent, then **Work** / **Plan** and **Start task**. On a phone it wraps onto two rows: **+**, the issue
+button, the repository and the branch on the first, the agent, **Work** / **Plan** and **Start task** on the second.
 
 1. Describe the task, or ask your question.
-2. Pick the agent the task runs as, from your [coding agents](/agent-hosts/#your-agents), grouped by engine.
+2. Pick the repository. The box starts on the one you came from, else on the repository of your latest task.
+3. Pick the agent the task runs as, from your [coding agents](/agent-hosts/#your-agents), grouped by engine.
    It starts on your [default for the repository](/agent-hosts/#repository-defaults), else on your first coding
    agent, as long as you're signed in to its engine on the repository's agent host; otherwise on the first one whose
    engine you are. One whose engine you aren't signed in to is greyed out and can't be picked. **Default for
    <repository>** makes the picked agent your default here, and the task takes your reviewers for the repository too.
    **Manage agents…** opens your agents in settings. To run a model with no instructions instead, pick it on the task
    page once the task has started.
-3. Pick the base branch the work starts from, in the branch chip. It's the default branch unless you change it.
-4. Pick **Work** or **Plan**:
+4. Pick the base branch the work starts from, in the branch chip, which lists the repository's branches with a filter
+   box. It's the default branch unless you change it; picking another repository puts it back on that one's default.
+5. Pick **Work** or **Plan**:
    - **Work** (the default) has the agent change the code on a branch of its own.
    - **Plan** has it read the code, answer and propose a plan, changing nothing.
-5. Optionally link issues the task works on, from any repository you can read, at most 10: the issue button by **+**
+6. Optionally link issues the task works on, from any repository you can read, at most 10: the issue button by **+**
    searches them, and each one picked shows as a chip whose **Closes** toggle (or **Refs** when off) says whether the
    task's pull request closes it on merge. When you mention an issue such as `#12` in what you write, a **Link #12?** chip
    offers to link it; mentioning one never links it by itself.
-6. Press **Start task** or `Enter`. **+** attaches files, when the repository's agent host takes them; you can also
+7. Press **Start task** or `Enter`. **+** attaches files, when the repository's agent host takes them; you can also
    drop or paste them into the box.
+
+Under the box, a line says who can see the task: "Anyone who can see this repo's code can see this task". Under it,
+suggestions for the picked repository offer a start from its newest open issue (**Issue #…**), pull request
+(**PR #…**), a failing CI run on its default branch (**CI**) or a question about the repository (**Ask**), each only
+when you can read it. Clicking one fills the box in and switches it to Plan; it doesn't send. They change with the
+picked repository and make way while the box holds text.
+
+Other pages open Home's box filled in:
+
+- **Ask Anorak** in the code view picks the repository and the branch you're looking at. In a folder or a file it fills
+  in "About `path`: " and switches to Plan.
+- **Start a task** on an issue links the issue and picks its repository (see [From an issue](#from-an-issue)).
+- **Ask an agent to write one**, on the **Pipelines** tab of a repository with no pipelines yet, fills in a request for
+  its first pipeline and switches to Plan.
+- **New task** in the task list, on a repository's tasks and other AI pages, picks that repository.
 
 With exactly one issue linked, the task is named after that issue when everyone who can read the task can read the issue too. Otherwise the first line of what you wrote becomes the task's title for now. Within seconds, the agent host turns it into a short
 title of a few words with a quick call of the task's engine on your subscription (Haiku for a Claude task, `gpt-6-luna` at low effort for a Codex task);
@@ -108,13 +152,13 @@ when it can't, the agent names the task by the end of its first turn instead. Ol
 first message get such a title once, in the background. A title you typed yourself is never changed, except on an
 older task where it was the same as the first line of your message, which can't be told apart. The task opens and the agent starts as soon as the host takes the turn.
 
-![The AI tab of a new repository, asking what to work on](../../../assets/ai-tab.png)
+![Home with a new repository picked in the prompt box, on its default branch, with suggestions under it](../../../assets/home-repo.png)
 
 ### From an issue
 
 An issue's sidebar has an **Agent tasks** section while agents are on, when there's a linked task you can read or you can use agents. It lists the tasks linked to the issue that you can read, newest first: each one's status, title, driver, and its repository when that isn't the issue's. Tasks in repositories you can't read stay hidden. Agents being off in the issue's repository doesn't hide tasks in other repositories.
 
-- **Start a task** opens a composer with the issue already linked. If you can run agents in the issue's repository and it has code, that's its AI tab. Otherwise it's your Home prompt box, where you pick the repository.
+- **Start a task** opens Home's prompt box with the issue already linked, and the issue's repository picked when you can run agents there and it has code. Otherwise you pick the repository.
 - **Link a task** searches open tasks by title in the repositories where you can run agents (ones you own, collaborate on or reach through a team, or any for a site administrator). Yours come first, then the rest. Each list looks at the 200 most recently changed matches, so for an older task, type more of its title. Picking one links the issue to it, set to close on merge. The task page's [**Linked issues**](/ai-workspace/linked-issues/#the-linked-issues-card) card changes or removes the link.
 
 The list updates by itself when you link a task or come back to the page.
@@ -157,6 +201,9 @@ to run a tool**, with the command or change:
 - **Always for this task** runs that same command, or that kind of file change, without asking again in this task.
 - **Allow all tools** lets every tool run without asking for the rest of the task.
 - **Deny** refuses it, and the agent carries on without it.
+
+If the agent gives up on the tool while the card waits, the card turns into **Cancelled: the agent gave the call up**,
+the task goes back to working, and anything the agent asks next comes on a new card.
 
 A change to the repository's pipelines asks with only **Allow once** and **Deny**, whatever you allowed before, while
 **Pipelines and Actions** is set to **Ask me** (see [What agents may do](/agent-permissions/)). These answers

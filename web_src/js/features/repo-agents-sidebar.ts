@@ -5,14 +5,15 @@ import {agentsSidebar, agentsSidebarRoom} from './side-width.ts';
 import {initDrawer, initSideResize} from './side-resize.ts';
 import {isMac, keySymbols} from '../utils.ts';
 import {touchScreen} from './agents/enter-sends.ts';
+import {initRepoSetup, markTile, repoMarkEvent, type RepoMark} from './agents/repo-setup.ts';
 
 const wideScreen = matchMedia('(min-width: 768px)'); // narrower, the list is a drawer, as in agents.css
-const composerSelector = '#agent-start-text, #agents-home-text'; // the AI tab's and Home's prompt boxes
+const composerSelector = '#agents-home-text'; // Home's prompt box
 
 // The AI workspace's sidebar (templates/repo/agents/sidebar.tmpl), the doer's tasks and repos: its rows follow the
 // tasks live, rename in place and delete from their menu, a repo opens to its parts and tasks, the search box filters
-// the rows by title and asks for the doer's other matches and the tasks where the words were said, its handle resizes
-// or hides it, and on narrow screens it opens as a drawer.
+// the rows by title and asks for the doer's other matches and the tasks where the words were said, a repo's "+" sets up
+// its links, its handle resizes or hides it, and on narrow screens it opens as a drawer.
 export function initRepoAgentsSidebar() {
   const sidebar = document.querySelector<HTMLElement>('#agent-sidebar');
   if (!sidebar) return;
@@ -20,9 +21,6 @@ export function initRepoAgentsSidebar() {
   const matches = sidebar.querySelector<HTMLElement>('.agent-sidebar-matches')!;
   const search = sidebar.querySelector<HTMLInputElement>('.agent-sidebar-search input')!;
   const noMatch = sidebar.querySelector<HTMLElement>('.agent-sidebar-no-match')!;
-  let narrowed = sidebar.hasAttribute('data-only'); // the list holds the page's repo alone
-  const withScope = (url: string) => (narrowed ? `${url}&only=1` : url);
-
   const hitsShown = () => matches.querySelectorAll('.agent-sidebar-hit:not(.agent-sidebar-folded)').length;
   const showMoreLabel = (history: HTMLElement) => { // how many hits are left to show
     const more = history.querySelector<HTMLButtonElement>('.agent-sidebar-more-hits');
@@ -123,7 +121,6 @@ export function initRepoAgentsSidebar() {
     const url = new URL(sidebar.getAttribute('data-search-url')!, window.location.href);
     url.searchParams.set('q', search.value.trim());
     url.searchParams.set('skip', more.getAttribute('data-next')!);
-    if (narrowed) url.searchParams.set('only', '1');
     const seq = searchSeq;
     try {
       const resp = await GET(url.href);
@@ -138,7 +135,7 @@ export function initRepoAgentsSidebar() {
       return false;
     }
   };
-  const askServer = () => { // the doer's tasks of every repo, or the narrowed one, past those the list holds, and those found by what was said
+  const askServer = () => { // the doer's tasks of every repo past those the list holds, and those found by what was said
     clearTimeout(searchTimer);
     searching?.abort();
     const query = search.value.trim();
@@ -150,7 +147,6 @@ export function initRepoAgentsSidebar() {
     searchTimer = setTimeout(async () => {
       const url = new URL(sidebar.getAttribute('data-search-url')!, window.location.href);
       url.searchParams.set('q', query);
-      if (narrowed) url.searchParams.set('only', '1');
       searching = new AbortController();
       try {
         const resp = await GET(url.href, {signal: searching.signal});
@@ -175,22 +171,11 @@ export function initRepoAgentsSidebar() {
     filter();
     askServer();
   });
-  search.addEventListener('keydown', (e) => { // Enter in one repo's list searches all its tasks; every repo's list shows its matches already
-    if (!narrowed || e.key !== 'Enter' || e.isComposing || !search.value.trim()) return;
-    e.preventDefault();
-    const url = new URL(search.closest('[data-all-url]')!.getAttribute('data-all-url')!, window.location.href);
-    url.searchParams.set('q', search.value.trim());
-    window.location.assign(url.href);
-  });
   matches.addEventListener('click', async (e) => {
     const target = e.target as Element;
     const hit = target.closest<HTMLAnchorElement>('.agent-sidebar-hit');
     if (hit) {
       keep({q: search.value.trim(), shown: hitsShown(), path: hit.getAttribute('data-task')!});
-      return;
-    }
-    if (target.closest('.agent-sidebar-history-all')) {
-      rows.querySelector<HTMLButtonElement>('.agent-sidebar-show-all')?.click();
       return;
     }
     const more = target.closest<HTMLButtonElement>('.agent-sidebar-more-hits');
@@ -229,27 +214,31 @@ export function initRepoAgentsSidebar() {
     if (newTask.getAttribute('aria-current') !== 'page' || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (focusComposer()) e.preventDefault();
   });
-  const refresh = liveFragment(rows, () => withScope(sidebar.getAttribute('data-url')!), ['agent-tasks'], filter); // a refresh drops the filter's classes
+  let setupMorphed = () => {};
+  const refresh = liveFragment(rows, () => sidebar.getAttribute('data-url')!, ['agent-tasks'], () => { // a refresh drops the filter's classes
+    filter();
+    setupMorphed();
+  });
+  setupMorphed = initRepoSetup(sidebar, rows, refresh);
+  window.addEventListener(repoMarkEvent, (e) => { // the box naming the page's repo, outside every refresh, takes a new colour or icon
+    const mark = (e as CustomEvent<RepoMark>).detail;
+    for (const box of document.querySelectorAll('.agent-where[data-repo-id]')) {
+      const tile = box.querySelector('.repo-tile');
+      if (tile && box.getAttribute('data-repo-id') === mark.repo) markTile(tile, mark);
+    }
+  });
   rows.addEventListener('click', async (e) => {
-    const showAll = (e.target as Element).closest<HTMLButtonElement>('.agent-sidebar-show-all');
-    const repo = (e.target as Element).closest<HTMLButtonElement>('button.agent-sidebar-repo');
-    if (showAll) {
-      showAll.disabled = true;
-      if (!(await POST(showAll.getAttribute('data-url')!)).ok) {
-        showAll.disabled = false;
-        return;
-      }
-      narrowed = false;
-      newTask.href = newTask.getAttribute('data-all-href')!;
-      await refresh(true);
-      askServer();
-    } else if (repo) {
+    const target = e.target as Element;
+    const line = target.closest<HTMLElement>('.agent-sidebar-repo-line');
+    if (line && !target.closest('.agent-sidebar-repo-tile')) { // the tile opens the popup instead
+      const repo = line.querySelector<HTMLButtonElement>('button.agent-sidebar-repo')!;
       const open = repo.getAttribute('aria-expanded') !== 'true';
       repo.setAttribute('aria-expanded', String(open));
-      repo.querySelector('.agent-sidebar-chev')!.textContent = open ? '▼' : '▶';
+      line.querySelector('.agent-sidebar-chev')!.textContent = open ? '▼' : '▶';
       if (!open) { // what it showed goes at once; an opened one shows with the refresh
-        for (const el of repo.parentElement!.querySelectorAll(':scope > :not(.agent-sidebar-repo)')) el.remove();
+        for (const el of line.parentElement!.querySelectorAll(':scope > :not(.agent-sidebar-repo-line)')) el.remove();
       }
+      if (repo.hasAttribute('data-forced')) sidebar.setAttribute('data-url', sidebar.getAttribute('data-url')!.replace('&opened=1', '')); // by hand from here on, as every other repo
       const body = new URLSearchParams({open: String(open)});
       if ((await POST(repo.getAttribute('data-open-url')!, {data: body})).ok) await refresh(true);
     }

@@ -24,11 +24,13 @@ const (
 	FleetApplyRefused  = "refused"
 	FleetApplySkipped  = "skipped"  // a merge whose commit was no longer the head, or an approval a newer one replaced
 	FleetApplyBuilding = "building" // approved, its images being built; applied once they are
+	FleetApplyMerging  = "merging"  // a promote's pull request about to merge into BaseSHA, recorded before it merges
 )
 
 const (
-	FleetHowMerge = "merge"
-	FleetHowApply = "apply"
+	FleetHowMerge   = "merge"
+	FleetHowApply   = "apply"
+	FleetHowPromote = "promote" // a Promote or Restore on the Fleet page, which merges and applies in one
 )
 
 // What an apply needs confirmed
@@ -44,6 +46,8 @@ type FleetApply struct {
 	OwnerID     int64              `xorm:"INDEX NOT NULL DEFAULT 0"`
 	RepoID      int64              `xorm:"NOT NULL DEFAULT 0"`
 	CommitSHA   string             `xorm:"VARCHAR(64) NOT NULL"`
+	PullID      int64              `xorm:"INDEX NOT NULL DEFAULT 0"` // a promote's pull request
+	BaseSHA     string             `xorm:"VARCHAR(64)"`              // the default branch's head a promote merges onto
 	DoerID      int64              `xorm:"NOT NULL DEFAULT 0"`
 	How         string             `xorm:"VARCHAR(8) NOT NULL"`
 	State       string             `xorm:"VARCHAR(8) INDEX NOT NULL"`
@@ -207,9 +211,26 @@ func GetFleetApply(ctx context.Context, id int64) (*FleetApply, error) {
 	return a, nil
 }
 
-// NewerFleetApplyExists reports an apply recorded after id, in any state
+// NewerFleetApplyExists reports an apply recorded after id, in any state but merging, which may still fail
 func NewerFleetApplyExists(ctx context.Context, ownerID, id int64) (bool, error) {
-	return db.GetEngine(ctx).Where("owner_id = ? AND id > ?", ownerID, id).Exist(new(FleetApply))
+	return db.GetEngine(ctx).Where("owner_id = ? AND id > ? AND state <> ?", ownerID, id, FleetApplyMerging).Exist(new(FleetApply))
+}
+
+// GetMergingFleetApply is the promote row waiting for pull request pullID to merge, nil for none
+func GetMergingFleetApply(ctx context.Context, pullID int64) (*FleetApply, error) {
+	a := &FleetApply{}
+	has, err := db.GetEngine(ctx).Where("pull_id = ? AND state = ?", pullID, FleetApplyMerging).Get(a)
+	if err != nil || !has {
+		return nil, err
+	}
+	return a, nil
+}
+
+// MergedFleetApply records a promote's merge commit on its merging row, now pending; false when the row isn't merging
+func MergedFleetApply(ctx context.Context, a *FleetApply, commit string) (bool, error) {
+	a.CommitSHA, a.State = commit, FleetApplyPending
+	n, err := db.GetEngine(ctx).ID(a.ID).Where("state = ?", FleetApplyMerging).Cols("commit_sha", "state").Update(a)
+	return n > 0, err
 }
 
 // LatestFleetApplies are the owner's newest n applies in state

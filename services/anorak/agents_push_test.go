@@ -43,6 +43,9 @@ func TestAgentFleetWriteRefused(t *testing.T) {
 		refused      bool
 	}{
 		{"POST", "/api/v1/admin/actions/fleet/apply", true},
+		{"PUT", "/api/v1/admin/actions/fleet/draft", true},
+		{"POST", "/api/v1/admin/actions/fleet/promote", true},
+		{"POST", "/api/v1/admin/actions/fleet/restore", true},
 		{"POST", "/api/v1/repos/Alex/CI/pulls", false},
 		{"PATCH", "/api/v1/repos/alex/ci/pulls/3", false},
 		{"POST", "/api/v1/repos/alex/ci/issues/3/comments", false},
@@ -98,6 +101,7 @@ func TestAgentMemoryPath(t *testing.T) {
 		"/api/v1/user/agents/memory/user/undo":             true,
 		"/api/v1/repos/Alex/WebApp/agents/memory":          true,
 		"/api/v1/repos/alex/webapp/agents/memory/restore":  true,
+		"/api/v1/repos/alex/webapp/agents/memories/undo":   true,
 		"/api/v1/user/agents/lists":                        false,
 		"/api/v1/repos/alex/webapp/agents/tasks/3":         false,
 		"/api/v1/repos/alex/memory/agents/tasks":           false,

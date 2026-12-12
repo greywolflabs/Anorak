@@ -19,7 +19,7 @@ import (
 	"gitea.dev/services/context"
 )
 
-// A repository's agent settings and its memory note over the API, with their pages' checks (docs/anorak/agents.md,
+// A repository's agent settings and its memory notes over the API, with their pages' checks (docs/anorak/agents.md,
 // "Agent hosts", "Upstream" and "Memory").
 
 func repoMemoryOwner(ctx *context.APIContext) bool {
@@ -30,13 +30,13 @@ func repoMemoryOwner(ctx *context.APIContext) bool {
 	return ok
 }
 
-// GetAgentRepoMemory gets the repository's memory note with its latest changes
+// GetAgentRepoMemory gets your own note of the repository with its latest changes
 func GetAgentRepoMemory(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/agents/memory repository repoGetAgentMemory
 	// ---
-	// summary: Get the repository's memory note with its latest changes
+	// summary: Get your own note of the repository with its latest changes
 	// description: Your own note of a repository whose code you read; an account without agent memory gets 404, and
-	//   an agent's token 403.
+	//   an agent's token 403. The repository's shared note is at /repos/{owner}/{repo}/agents/memories.
 	// produces:
 	// - application/json
 	// parameters:
@@ -68,26 +68,25 @@ func GetAgentRepoMemory(ctx *context.APIContext) {
 	if !repoMemoryOwner(ctx) {
 		return
 	}
-	if err := common.WriteAgentMemory(ctx.Base, ctx.Doer, ctx.Repo.Repository.ID, memory.NoteRepo); err != nil {
+	if err := common.WriteAgentMemory(ctx.Base, ctx.Doer, ctx.Repo.Repository.ID, memory.NoteMine); err != nil {
 		ctx.APIErrorInternal(err)
 	}
 }
 
-func changeRepoMemory(ctx *context.APIContext, op string) {
-	if !repoMemoryOwner(ctx) {
+func changeRepoMemory(ctx *context.APIContext, n memory.Note, op string) {
+	if n == memory.NoteMine && !repoMemoryOwner(ctx) {
 		return
 	}
-	id := ctx.Repo.Repository.ID
-	if err := common.ChangeAgentMemory(ctx.Base, ctx.Doer, memory.NoteRepo, id, op, memory.NoteRepo); err != nil {
+	if err := common.ChangeAgentMemory(ctx.Base, ctx.Doer, n, ctx.Repo.Repository.ID, op, n); err != nil {
 		ctx.APIErrorInternal(err)
 	}
 }
 
-// EditAgentRepoMemory replaces the repository's memory note
+// EditAgentRepoMemory replaces your own note of the repository
 func EditAgentRepoMemory(ctx *context.APIContext) {
 	// swagger:operation PUT /repos/{owner}/{repo}/agents/memory repository repoEditAgentMemory
 	// ---
-	// summary: Replace the repository's memory note
+	// summary: Replace your own note of the repository
 	// description: As PUT /user/agents/memory/{note} does for USER.md and MEMORY.md.
 	// consumes:
 	// - application/json
@@ -119,14 +118,14 @@ func EditAgentRepoMemory(ctx *context.APIContext) {
 	//     "$ref": "#/responses/AgentError"
 	//   "422":
 	//     "$ref": "#/responses/AgentError"
-	changeRepoMemory(ctx, "")
+	changeRepoMemory(ctx, memory.NoteMine, "")
 }
 
-// UndoAgentRepoMemoryChange undoes one of the latest changes of the repository's memory note
+// UndoAgentRepoMemoryChange undoes one of the latest changes of your own note of the repository
 func UndoAgentRepoMemoryChange(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/agents/memory/undo repository repoUndoAgentMemoryChange
 	// ---
-	// summary: Undo one of the latest 20 changes of the repository's memory note
+	// summary: Undo one of the latest 20 changes of your own note of the repository
 	// consumes:
 	// - application/json
 	// produces:
@@ -157,14 +156,14 @@ func UndoAgentRepoMemoryChange(ctx *context.APIContext) {
 	//     "$ref": "#/responses/AgentError"
 	//   "422":
 	//     "$ref": "#/responses/AgentError"
-	changeRepoMemory(ctx, "undo")
+	changeRepoMemory(ctx, memory.NoteMine, "undo")
 }
 
-// RestoreAgentRepoMemoryChange puts the repository's memory note back as one of its changes left it
+// RestoreAgentRepoMemoryChange puts your own note of the repository back as one of its changes left it
 func RestoreAgentRepoMemoryChange(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/agents/memory/restore repository repoRestoreAgentMemoryChange
 	// ---
-	// summary: Put the repository's memory note back as one of its changes left it
+	// summary: Put your own note of the repository back as one of its changes left it
 	// consumes:
 	// - application/json
 	// produces:
@@ -195,7 +194,162 @@ func RestoreAgentRepoMemoryChange(ctx *context.APIContext) {
 	//     "$ref": "#/responses/AgentError"
 	//   "422":
 	//     "$ref": "#/responses/AgentError"
-	changeRepoMemory(ctx, "restore")
+	changeRepoMemory(ctx, memory.NoteMine, "restore")
+}
+
+// GetAgentRepoMemories gets the repository's shared memory note with its latest changes
+func GetAgentRepoMemories(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/agents/memories repository repoGetAgentMemories
+	// ---
+	// summary: Get the repository's shared memory note with its latest changes
+	// description: Anyone who reads the repository's code reads it; an agent's token gets 403.
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: older
+	//   in: query
+	//   description: repo, to list up to 100 changes rather than 20
+	//   type: string
+	// - name: change
+	//   in: query
+	//   description: a commit to list among the note's changes, also when it is older than the list
+	//   type: string
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentMemory"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	if err := common.WriteAgentMemory(ctx.Base, ctx.Doer, ctx.Repo.Repository.ID, memory.NoteRepo); err != nil {
+		ctx.APIErrorInternal(err)
+	}
+}
+
+// EditAgentRepoMemories replaces the repository's shared memory note
+func EditAgentRepoMemories(ctx *context.APIContext) {
+	// swagger:operation PUT /repos/{owner}/{repo}/agents/memories repository repoEditAgentMemories
+	// ---
+	// summary: Replace the repository's shared memory note
+	// description: Needs write access to the code and the repository's Agents unit on, or answers 404; otherwise as
+	//   PUT /user/agents/memory/{note}.
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/AgentMemoryNoteOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentMemory"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	changeRepoMemory(ctx, memory.NoteRepo, "")
+}
+
+// UndoAgentRepoMemoriesChange undoes one of the latest changes of the repository's shared memory note
+func UndoAgentRepoMemoriesChange(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/agents/memories/undo repository repoUndoAgentMemoriesChange
+	// ---
+	// summary: Undo one of the latest 20 changes of the repository's shared memory note
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/AgentMemoryChangeOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentMemory"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	changeRepoMemory(ctx, memory.NoteRepo, "undo")
+}
+
+// RestoreAgentRepoMemoriesChange puts the repository's shared memory note back as one of its changes left it
+func RestoreAgentRepoMemoriesChange(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/agents/memories/restore repository repoRestoreAgentMemoriesChange
+	// ---
+	// summary: Put the repository's shared memory note back as one of its changes left it
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/AgentMemoryChangeOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentMemory"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	changeRepoMemory(ctx, memory.NoteRepo, "restore")
 }
 
 func writeAgentRepoWorkspace(ctx *context.APIContext) {

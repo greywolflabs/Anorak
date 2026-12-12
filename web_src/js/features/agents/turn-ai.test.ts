@@ -6,7 +6,7 @@ const started = (seq: number, turn: string, model: string) => ev(seq, 'turn.star
 
 test('the latest turn: what it asked for, then what the engine reported, and its context window', () => {
   const first = [started(1, 't1', 'opus'), ev(2, 'turn.completed', 't1', {claims: {model_reported: 'claude-opus-5-5', context_window: {used_tokens: 120_000, window_tokens: 200_000}}})];
-  expect(latestTurnAI(first, null)).toEqual({turn: 't1', agent: 0, engine: 'claude', model: 'claude-opus-5-5', login: 'subscription', effort: 'high', running: false, context: {used: 120_000, window: 200_000}});
+  expect(latestTurnAI(first, null)).toEqual({turn: 't1', agent: 0, engine: 'claude', model: 'claude-opus-5-5', login: 'subscription', effort: 'high', server: '', running: false, context: {used: 120_000, window: 200_000}});
 
   const second = [...first, started(3, 't2', 'opus')];
   expect(latestTurnAI(second, null)?.context, 'none yet').toBeNull();

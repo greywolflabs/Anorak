@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"gitea.dev/modules/anorak/runner"
 	"gitea.dev/modules/anorak/runner/runnertest"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 	repo_router "gitea.dev/routers/web/repo"
@@ -203,6 +205,10 @@ func TestAnorakSignInTerminal(t *testing.T) {
 		require.NotNil(t, hosts[0].Engines[0].Connection)
 		assert.Equal(t, "max", hosts[0].Engines[0].Connection.Account)
 		assert.Empty(t, connections(loginUser(t, "user4"), http.StatusOK), "a host that doesn't map them")
+		assert.Empty(t, hosts[0].ModelServers)
+		check := NewRequestWithValues(t, "POST", "/user/settings/agents/model-servers/check", map[string]string{"host": strconv.FormatInt(cfg.ID, 10), "url": "http://localhost:11434"})
+		assert.Equal(t, "host", DecodeJSON(t, user2.MakeRequest(t, check, http.StatusConflict), &api.AgentError{}).Error, "a host that checks no model servers")
+		user2.MakeRequest(t, NewRequest(t, "GET", "/user/settings/agents/model-servers/checks/1"), http.StatusNotFound)
 		MakeRequest(t, NewRequest(t, "GET", "/user/settings/agents/connections"), http.StatusSeeOther) // to sign in
 		settingsLink := `href="` + setting.AppSubURL + `/user/settings/agents"`
 		assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user/settings/agents"), http.StatusOK).Body.String(), settingsLink)

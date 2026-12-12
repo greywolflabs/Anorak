@@ -5,7 +5,6 @@ package anorak
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,9 +30,8 @@ import (
 const maxFleetToolText = 96 * 1024
 
 var (
-	errNoFleet         = agentErr(http.StatusNotFound, "not_found", "no fleet repository is picked: a site administrator picks it in Site Administration → Actions → Fleet")
+	errNoFleet         = agentErr(http.StatusNotFound, "not_found", "the instance has no fleet yet: a site administrator sets it up in Site Administration → Actions → Fleet")
 	errFleetUnreadable = agentErr(http.StatusForbidden, "refused", "you can't read the instance's fleet repository")
-	errFleetMoved      = agentErr(http.StatusConflict, "conflict", "the fleet changed since you approved: ask again")
 )
 
 // fleetTextsOpen reports whether the fleet tools of a task in taskRepo answer the fleet's file texts, the templates'
@@ -41,9 +39,9 @@ var (
 // taskRepo reads. Any driver who reads the fleet repo gets them for now.
 var fleetTextsOpen = func(_ context.Context, _, _ *repo_model.Repository) bool { return true }
 
-// leaseFleetFlags says which runner template tools a turn's lease offers: the reads when a fleet repo is picked and
-// the driver reads it, proposals in a build turn of a driver who may open a pull request there
-func leaseFleetFlags(ctx context.Context, driverID int64, mode agent.Phase) (templates, changes bool, _ error) {
+// leaseFleetFlags says which runner template tools a turn's lease offers: the reads when there is a fleet and the
+// driver reads it, the task's fleet draft in a build turn of a driver who may write the fleet repo
+func leaseFleetFlags(ctx context.Context, driverID int64, mode agent.Phase) (templates, drafts bool, _ error) {
 	if mode != agent.PhasePlan && mode != agent.PhaseBuild {
 		return false, false, nil
 	}
@@ -62,8 +60,8 @@ func leaseFleetFlags(ctx context.Context, driverID int64, mode agent.Phase) (tem
 		return false, false, err
 	}
 	templates = perm.CanRead(unit_model.TypeCode)
-	changes = templates && mode == agent.PhaseBuild && perm.CanWrite(unit_model.TypeCode) && !repo.IsArchived && repo.UnitEnabled(ctx, unit_model.TypePullRequests)
-	return templates, changes, nil
+	drafts = templates && mode == agent.PhaseBuild && perm.CanWrite(unit_model.TypeCode) && !repo.IsArchived
+	return templates, drafts, nil
 }
 
 // fleetForDriver is the instance's fleet repo, which the driver reads; an answer to one who can't doesn't name it
@@ -86,16 +84,16 @@ func fleetForDriver(ctx context.Context, d *leaseDriver) (*repo_model.Repository
 
 func readFleetForTool(ctx context.Context) (*FleetEditor, error) {
 	e, err := ReadFleetEditor(ctx)
-	if errors.Is(err, util.ErrNotExist) {
+	if err == nil && e.RepoID == 0 {
 		return nil, errNoFleet
 	}
 	return e, err
 }
 
-// AgentLeaseRunnerTemplates answers list_runner_templates: the templates at the fleet repo's head, one with its text
-// when template names it, and the applied fleet's runner counts, with each runner's name and job for a site
-// administrator's agent
-func AgentLeaseRunnerTemplates(ctx context.Context, runner *anorak_model.AgentRunner, attemptID string, gen int64, template string) (*agent.RunnerFleet, error) {
+// AgentLeaseRunnerTemplates answers list_runner_templates: the templates in production, or with draft at the task's
+// fleet draft, one with its text when template names it, and the applied fleet's runner counts, with each runner's
+// name and job for a site administrator's agent
+func AgentLeaseRunnerTemplates(ctx context.Context, runner *anorak_model.AgentRunner, attemptID string, gen int64, template string, draft bool) (*agent.RunnerFleet, error) {
 	if template != "" && !fleetNameRE.MatchString(template) {
 		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "template is a template's name, like go")
 	}
@@ -111,11 +109,38 @@ func AgentLeaseRunnerTemplates(ctx context.Context, runner *anorak_model.AgentRu
 	if err != nil {
 		return nil, err
 	}
-	e, err := readFleetForTool(ctx)
-	if err != nil {
+	var fd *FleetDraft
+	if draft {
+		if fd, err = taskFleetDraft(ctx, d, fleet); err != nil {
+			return nil, err
+		}
+	}
+	var e *FleetEditor
+	if fd != nil {
+		e = fd.Editor
+	} else if e, err = readFleetForTool(ctx); err != nil {
 		return nil, err
 	}
-	out := fleetToolView(ctx, s, e, d.driver.IsAdmin, fleetTextsOpen(ctx, d.repo, fleet), template)
+	open := fleetTextsOpen(ctx, d.repo, fleet)
+	out := fleetToolView(ctx, s, e, d.driver.IsAdmin, open, template)
+	switch {
+	case fd != nil:
+		out.Draft = &agent.RunnerFleetDraft{Branch: fd.Draft.Branch, Head: e.Commit, Behind: fd.Draft.ProductionMoved(), Changes: []agent.RunnerChangeFile{}}
+		for _, c := range fd.Draft.Changes {
+			out.Draft.Changes = append(out.Draft.Changes, agent.RunnerChangeFile{Path: c.Path, Op: c.Op})
+		}
+		if out.Problems, err = fleetProblemsAt(ctx, fleet, e.Commit); err != nil {
+			return nil, err
+		}
+		if !open {
+			for i := range out.Problems {
+				out.Problems[i].Field, out.Problems[i].Message = "", ""
+			}
+		}
+		out.Changes = []agent.RunnerFleetChange{} // Status's changes are production's
+	case draft:
+		out.Note = strings.TrimPrefix(out.Note+"; this task has no fleet draft yet, so this is production: write one with draft_runner_template", "; ")
+	}
 	if template != "" && len(out.Templates) == 0 {
 		return nil, agentErr(http.StatusNotFound, "not_found", "there is no template %s in %s on %s", template, runnerfleet.TemplatesDir, e.Branch)
 	}
@@ -206,21 +231,18 @@ func fleetToolView(ctx context.Context, s *FleetStatus, e *FleetEditor, admin, o
 	return out
 }
 
-// AgentLeaseDraftRunnerTemplate answers draft_runner_template: a template for a repo the driver reads, the task's by
-// default, from its root files at the task's branch (else the default branch) and its languages. Nothing is written.
-func AgentLeaseDraftRunnerTemplate(ctx context.Context, runner *anorak_model.AgentRunner, attemptID string, gen int64, repoName, stack, name string) (*agent.RunnerTemplateDraft, error) {
-	d, err := leaseTurnDriver(ctx, runner, attemptID, gen)
-	if err != nil {
-		return nil, err
-	}
+// makeRunnerTemplate makes a template for a repo the driver reads, the task's by default, from its root files at the
+// task's branch (else the default branch) and its languages, with notes for a name or label the draft's files have
+func makeRunnerTemplate(ctx context.Context, d *leaseDriver, repoName, stack, name string, files []FleetEditorFile) (*agent.RunnerTemplateDraft, error) {
 	repo, branch := d.repo, d.task.Branch
+	var err error
 	if repoName != "" && !strings.EqualFold(repoName, d.repo.FullName()) {
 		if repo, err = readableRepo(ctx, d.driver, repoName); err != nil {
 			return nil, err
 		}
 		branch = ""
 	}
-	files, ref, err := draftFiles(ctx, repo, branch)
+	root, ref, err := draftFiles(ctx, repo, branch)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +256,7 @@ func AgentLeaseDraftRunnerTemplate(ctx context.Context, runner *anorak_model.Age
 			langs = append(langs, runnerfleet.LangShare{Language: s.Language, Percent: float64(s.Percentage)})
 		}
 	}
-	dr, err := runnerfleet.DraftTemplate(files, langs, stack, name)
+	dr, err := runnerfleet.DraftTemplate(root, langs, stack, name)
 	if err != nil {
 		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "%s", err.Error())
 	}
@@ -245,27 +267,13 @@ func AgentLeaseDraftRunnerTemplate(ctx context.Context, runner *anorak_model.Age
 	for _, a := range dr.Alternatives {
 		out.Alternatives = append(out.Alternatives, agent.RunnerDraftAlternative{Stack: a.Stack, From: a.From})
 	}
-	fleet, err := fleetForDriver(ctx, d)
-	if _, refused := errors.AsType[*AgentError](err); refused {
-		return out, nil
-	} else if err != nil {
-		return nil, err
-	}
-	if !fleetTextsOpen(ctx, d.repo, fleet) {
-		return out, nil
-	}
-	e, err := readFleetForTool(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range e.Files {
+	for _, f := range files {
 		tpl, _ := fleetFilePath(f.Path)
 		switch {
 		case tpl == "":
-		case tpl == dr.Name:
-			out.Notes = append(out.Notes, dr.Name+" exists in the fleet: change it with propose_runner_change, or give another name")
+		case tpl == dr.Name: // the caller refuses to write it over
 		case f.Form != nil && slices.Contains(f.Form.Labels, dr.Name):
-			out.Notes = append(out.Notes, fmt.Sprintf("the label %s is taken by the %s template: give another name", dr.Name, tpl))
+			out.Notes = append(out.Notes, fmt.Sprintf("the label %s is also the %s template's: give the made one another name, or change one of them", dr.Name, tpl))
 		}
 	}
 	return out, nil
@@ -344,177 +352,75 @@ func draftFiles(ctx context.Context, repo *repo_model.Repository, branch string)
 	return files, ref, nil
 }
 
-// AgentLeaseProposeRunnerChange checks (check) or opens, as the driver, a pull request of a runner change in the fleet
-// repo. The real call carries what its card showed: it opens exactly that, from the head the card read, or nothing.
-func AgentLeaseProposeRunnerChange(ctx context.Context, runner *anorak_model.AgentRunner, attemptID string, gen int64, in *agent.RunnerChange, check bool) (*agent.RunnerChangeCheck, *agent.RunnerChangePull, error) {
-	d, err := leaseTurnDriver(ctx, runner, attemptID, gen)
-	if err != nil {
-		return nil, nil, err
-	}
-	if d.turn.Mode.ReadOnly() {
-		return nil, nil, agentErr(http.StatusForbidden, "refused", "this turn changes nothing: runner changes are proposed only in build turns")
-	}
-	fleet, err := fleetForDriver(ctx, d)
-	if err != nil {
-		return nil, nil, err
-	}
-	open := fleetTextsOpen(ctx, d.repo, fleet)
-	if !check && (in.Expect == nil || in.NewBranch == "" || in.Title == "") {
-		return nil, nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a proposal needs the branch, title and expect its card showed")
-	}
-	if !check {
-		if err := checkLeaseTool(ctx, d, attemptID, "propose_runner_change"); err != nil {
-			return nil, nil, err
-		}
-	}
-	e, err := readFleetForTool(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	if e.Refused != "" && len(e.Files) == 0 && e.Commit == "" {
-		return nil, nil, agentErr(http.StatusForbidden, "refused", "%s", e.Refused)
-	}
-	if !check && e.Commit != in.Expect.Commit {
-		return nil, nil, errFleetMoved
-	}
-	files, err := runnerChangeFiles(in, e.Files)
-	if err != nil {
-		return nil, nil, agentErr(http.StatusUnprocessableEntity, "invalid", "%s", err.Error())
-	}
-	pin := &FleetProposalInput{Doer: d.driver, RepoID: e.RepoID, Branch: e.Branch, Files: files, Agent: true}
-	if check {
-		c, err := CheckFleetProposal(ctx, pin)
-		if err != nil {
-			return nil, nil, fleetProposalErr(err, open, true)
-		}
-		out := &agent.RunnerChangeCheck{
-			Repo: e.Repo, BaseBranch: e.Branch, Branch: c.Branch, Title: cmp.Or(strings.TrimSpace(in.Title), c.Title),
-			Files: []agent.RunnerChangeFile{}, Counts: runnerChangeCounts(files, e.Files), ApplyNotes: c.ApplyNotes, ApplyConfirms: c.ApplyConfirms,
-			Expect: agent.RunnerChangeExpect{Commit: e.Commit, Blobs: map[string]string{}},
-		}
-		if !open && len(out.ApplyNotes) > 0 {
-			out.ApplyNotes = []string{"a site administrator checks the fleet at Apply"}
-		}
-		for _, f := range files {
-			out.Files = append(out.Files, agent.RunnerChangeFile{Path: f.Path, Op: f.Op})
-			if f.Blob != "" {
-				out.Expect.Blobs[f.Path] = f.Blob
-			}
-		}
-		return out, nil, nil
-	}
-	blobs := 0
-	for _, f := range files {
-		if f.Blob != "" {
-			blobs++
-		}
-		if f.Blob != in.Expect.Blobs[f.Path] {
-			return nil, nil, errFleetMoved
-		}
-	}
-	if blobs != len(in.Expect.Blobs) {
-		return nil, nil, errFleetMoved
-	}
-	pin.NewBranch, pin.Title, pin.Commit = in.NewBranch, in.Title, in.Expect.Commit
-	pr, err := ProposeFleet(ctx, pin)
-	if err != nil {
-		return nil, nil, fleetProposalErr(err, open, false)
-	}
-	return nil, &agent.RunnerChangePull{Repo: e.Repo, Number: pr.Number, URL: pr.URL}, nil
-}
-
-// runnerChangeFiles turns a runner change into the fleet files it writes, from the head's: a template text creates or
-// updates its file, null deletes it with its count, and counts are set in fleet.yaml keeping its comments and order
-func runnerChangeFiles(in *agent.RunnerChange, head []FleetEditorFile) ([]ProposalFile, error) {
-	if len(in.Templates)+len(in.Counts) == 0 {
-		return nil, errors.New("give templates or counts to change")
-	}
+// runnerChangeFiles turns templates and counts into the fleet files they write, from the head's: a template text
+// creates or updates its file, null deletes it with its count, and counts are set in fleet.yaml keeping its comments
+// and order
+func runnerChangeFiles(templates map[string]*string, counts map[string]int, head []FleetEditorFile) ([]ProposalFile, error) {
 	byPath := map[string]FleetEditorFile{}
 	for _, f := range head {
 		byPath[f.Path] = f
 	}
-	fleetFile, hasFleet := byPath[runnerfleet.FleetFile]
-	counts := []byte(fleetFile.Content)
+	fleetYAML, hasFleet := byPath[runnerfleet.FleetFile]
+	text := []byte(fleetYAML.Content)
 	var files []ProposalFile
 	var err error
-	for _, name := range slices.Sorted(maps.Keys(in.Templates)) {
+	for _, name := range slices.Sorted(maps.Keys(templates)) {
 		p := runnerfleet.TemplatesDir + "/" + name + ".yaml"
 		if tpl, ok := fleetFilePath(p); !ok || tpl == "" {
 			return nil, fmt.Errorf("%q isn't a template name: a lowercase letter, then lowercase letters, digits or dashes, up to 31 characters", name)
 		}
 		cur, exists := byPath[p]
-		text := in.Templates[name]
+		body := templates[name]
 		switch {
-		case text == nil && !exists:
+		case body == nil && !exists:
 			return nil, fmt.Errorf("there is no template %s to remove", name)
-		case text == nil:
-			if _, counted := in.Counts[name]; counted {
+		case body == nil:
+			if _, counted := counts[name]; counted {
 				return nil, fmt.Errorf("%s is removed, so it takes no count", name)
 			}
 			files = append(files, ProposalFile{Path: p, Op: "delete", Blob: cur.Blob})
-			if counts, err = pipeline.RemoveFleetCount(counts, name); err != nil {
+			if text, err = pipeline.RemoveFleetCount(text, name); err != nil {
 				return nil, err
 			}
 		case exists:
-			files = append(files, ProposalFile{Path: p, Op: "update", Content: []byte(*text), Blob: cur.Blob})
+			files = append(files, ProposalFile{Path: p, Op: "update", Content: []byte(*body), Blob: cur.Blob})
 		default:
-			files = append(files, ProposalFile{Path: p, Op: "create", Content: []byte(*text)})
+			files = append(files, ProposalFile{Path: p, Op: "create", Content: []byte(*body)})
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(in.Counts)) {
-		n := in.Counts[name]
+	for _, name := range slices.Sorted(maps.Keys(counts)) {
+		n := counts[name]
 		switch {
 		case !fleetNameRE.MatchString(name):
 			return nil, fmt.Errorf("%q isn't a template name", name)
 		case n < 0 || n > runnerfleet.MaxPerTemplate:
 			return nil, fmt.Errorf("%s's count is 0 to %d", name, runnerfleet.MaxPerTemplate)
 		}
-		if counts, err = pipeline.SetFleetCount(counts, name, n); err != nil {
+		if text, err = pipeline.SetFleetCount(text, name, n); err != nil {
 			return nil, err
 		}
 	}
 	switch {
-	case bytes.Equal(counts, []byte(fleetFile.Content)):
+	case bytes.Equal(text, []byte(fleetYAML.Content)):
 	case hasFleet:
-		files = append(files, ProposalFile{Path: runnerfleet.FleetFile, Op: "update", Content: counts, Blob: fleetFile.Blob})
+		files = append(files, ProposalFile{Path: runnerfleet.FleetFile, Op: "update", Content: text, Blob: fleetYAML.Blob})
 	default:
-		files = append(files, ProposalFile{Path: runnerfleet.FleetFile, Op: "create", Content: counts})
+		files = append(files, ProposalFile{Path: runnerfleet.FleetFile, Op: "create", Content: text})
 	}
 	return files, nil
 }
 
-// runnerChangeCounts says how a change moves fleet.yaml's counts, like "go 2 → 5"
-func runnerChangeCounts(files []ProposalFile, head []FleetEditorFile) []string {
-	old := map[string][]byte{}
-	for _, f := range head {
-		if f.Path == runnerfleet.FleetFile {
-			old[f.Path] = []byte(f.Content)
-		}
-	}
-	out := []string{}
-	for _, t := range fleetTouches(files, old) {
-		if t.counted {
-			out = append(out, fmt.Sprintf("%s %d → %d", t.name, t.from, t.to))
-		}
-	}
-	return out
-}
-
-// fleetProposalErr is a fleet proposal's refusal for the agent: validation findings as file:line field: message
-// lines it can fix when open, and a moved head as one to ask again for
-func fleetProposalErr(err error, open, check bool) error {
+// fleetDraftErr is a fleet draft's refusal for the agent: validation findings as file:line field: message lines it
+// can fix when open
+func fleetDraftErr(err error, open bool) error {
 	var field *ProposalFieldError
 	var refused *ProposalRefused
 	var invalid *ProposalInvalid
-	var stale *ProposalStale
 	var changeset *ChangesetError
+	var gates FleetRefused
 	switch {
 	case errors.Is(err, util.ErrNotExist):
 		return errNoFleet
-	case errors.As(err, &stale) && check:
-		return agentErr(http.StatusConflict, "conflict", "%s", stale.Error())
-	case errors.As(err, &stale):
-		return errFleetMoved
 	case errors.As(err, &invalid) && !open:
 		return agentErr(http.StatusUnprocessableEntity, "invalid", "the fleet files don't validate (%d problems)", len(invalid.Findings))
 	case errors.As(err, &invalid):
@@ -530,6 +436,8 @@ func fleetProposalErr(err error, open, check bool) error {
 			lines = append(lines, line+": "+f.Message)
 		}
 		return agentErr(http.StatusUnprocessableEntity, "invalid", "the fleet files don't validate:\n%s", strings.Join(lines, "\n"))
+	case errors.As(err, &gates):
+		return agentErr(http.StatusUnprocessableEntity, "refused", "Promote would refuse the fleet draft: %s", strings.Join(gates.Problems, "; "))
 	case errors.As(err, &refused):
 		return agentErr(http.StatusForbidden, "refused", "%s", refused.Message)
 	case errors.As(err, &field):

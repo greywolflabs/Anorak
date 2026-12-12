@@ -1,15 +1,6 @@
 {{template "admin/layout_head" (dict "pageClass" "admin actions")}}
 	<div class="admin-setting-content admin-fleet">
 		{{template "admin/fleet_header" .}}
-		{{if and .FleetRepoEmpty .AddRunnersOff}}
-			<div class="fl-card"><div class="fl-b"><div class="fl-row">{{template "shared/actions/add_runners_off" dict "Off" .AddRunnersOff "Class" "fl-btn" "Size" 13}}<span class="fl-dim">{{.AddRunnersOff}}</span></div></div></div>
-		{{else if .FleetRepoEmpty}}
-			<div class="admin-fleet" data-global-init="initAddRunners" data-add="{{.AddRunners}}"></div>
-			<div class="fl-card"><div class="fl-b"><div class="fl-row"><button type="button" class="fl-btn fl-bp" data-add-runners>{{svg "octicon-container" 13}} {{ctx.Locale.Tr "actions.runners.add_runners"}}</button><span class="fl-dim">{{ctx.Locale.Tr "actions.fleet.deploy.empty_repo"}}</span></div></div></div>
-		{{else if .FleetEditor}}
-			<div id="fleet-editor" data-global-init="initAdminFleetEditor" data-editor="{{.FleetEditor}}"></div>
-		{{else}}
-			<div class="fl-card"><div class="fl-b">{{ctx.Locale.Tr "actions.fleet.editor.pick_first" (print AppSubUrl "/-/admin/actions/fleet")}}</div></div>
-		{{end}}
+		<div id="fleet-editor" data-global-init="initAdminFleetEditor" data-editor="{{.FleetEditor}}"></div>
 	</div>
 {{template "admin/layout_footer" .}}

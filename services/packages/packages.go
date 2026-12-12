@@ -511,6 +511,17 @@ func RemovePackageVersionByNameAndVersion(ctx context.Context, doer *user_model.
 	return RemovePackageVersion(ctx, doer, pv)
 }
 
+// FleetImageGuard, set by services/anorak, runs remove of a version of the runner fleet's image package (nil: all of
+// them) under the fleet's lock, unless the fleet still uses one
+var FleetImageGuard func(ctx context.Context, p *packages_model.Package, pv *packages_model.PackageVersion, remove func(context.Context) error) error
+
+func guardFleetImages(ctx context.Context, p *packages_model.Package, pv *packages_model.PackageVersion, remove func(context.Context) error) error {
+	if FleetImageGuard == nil || !packages_model.IsFleetImagePackage(p) {
+		return remove(ctx)
+	}
+	return FleetImageGuard(ctx, p, pv, remove)
+}
+
 // RemovePackageVersion deletes the package version and all associated files
 func RemovePackageVersion(ctx context.Context, doer *user_model.User, pv *packages_model.PackageVersion) error {
 	pd, err := packages_model.GetPackageDescriptor(ctx, pv)
@@ -522,9 +533,11 @@ func RemovePackageVersion(ctx context.Context, doer *user_model.User, pv *packag
 	}
 	// HINT: PACKAGE-DEFER-STORAGE-DELETE: Blobs are not deleted immediately, instead they are deleted by the cleanup_packages cron task.
 	// If there are no more versions for the package, the same task removes that as well.
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		log.Trace("Deleting package: %v", pv.ID)
-		return DeletePackageVersionAndReferences(ctx, pv)
+	if err := guardFleetImages(ctx, pd.Package, pv, func(ctx context.Context) error {
+		return db.WithTx(ctx, func(ctx context.Context) error {
+			log.Trace("Deleting package: %v", pv.ID)
+			return DeletePackageVersionAndReferences(ctx, pv)
+		})
 	}); err != nil {
 		return err
 	}
@@ -683,7 +696,7 @@ func RemovePackage(ctx context.Context, doer *user_model.User, p *packages_model
 	}
 
 	// HINT: PACKAGE-DEFER-STORAGE-DELETE: Blobs are not deleted immediately, instead they are deleted by cleanup_packages cron task.
-	err = db.WithTx(ctx, func(ctx context.Context) error {
+	remove := func(ctx context.Context) error {
 		err := packages_model.DeletePropertiesByPackageID(ctx, packages_model.PropertyTypePackage, p.ID)
 		if err != nil {
 			return err
@@ -706,7 +719,8 @@ func RemovePackage(ctx context.Context, doer *user_model.User, p *packages_model
 		}
 
 		return packages_model.DeletePackageByID(ctx, p.ID)
-	})
+	}
+	err = guardFleetImages(ctx, p, nil, func(ctx context.Context) error { return db.WithTx(ctx, remove) })
 	if err != nil {
 		return err
 	}

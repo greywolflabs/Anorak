@@ -9,11 +9,19 @@
 				data-sign-in-url="{{AppSubUrl}}/user/settings/agents/login"
 				data-login-url="{{AppSubUrl}}/user/login?redirect_to={{QueryEscape .CurrentURL}}"
 				data-texts="{{JsonUtils.EncodeToString .AgentsTexts}}"
+				data-server-texts="{{JsonUtils.EncodeToString .AgentsServerTexts}}"
+				data-servers-url="{{AppSubUrl}}/user/settings/agents/model-servers"
 				data-terminal-texts="{{JsonUtils.EncodeToString .AgentsTerminalTexts}}"
 				data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}"
 			>
 				<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
 			</div>
+			{{if .ACPAddURL}}
+			<div class="flex-text-block tw-flex-wrap tw-mt-4">
+				<a class="ui small basic button" href="{{.ACPAddURL}}">{{svg "octicon-plus"}} {{ctx.Locale.Tr "agents.acp.add"}}</a>
+				<span class="tw-text-text-light">{{ctx.Locale.Tr "agents.connections.acp_add_help"}}</span>
+			</div>
+			{{end}}
 			<p class="tw-text-text-light tw-mt-4 tw-mb-0">{{ctx.Locale.Tr "agents.connections.privacy"}}</p>
 		</div>
 		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.mcp.title"}}</h4>

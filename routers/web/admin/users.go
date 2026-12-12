@@ -28,6 +28,7 @@ import (
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/web/explore"
 	user_setting "gitea.dev/routers/web/user/setting"
+	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/audit"
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
@@ -366,10 +367,59 @@ func editUserCommon(ctx *context.Context) {
 	ctx.Data["DisableGravatar"] = setting.Config().Picture.DisableGravatar.Value(ctx)
 }
 
+// userDriveLimits fills the form of the person's own Drive limits, for someone who has a personal Drive.
+func userDriveLimits(ctx *context.Context, u *user_model.User) {
+	if !u.IsIndividual() || setting.AnorakDocs.MaxPersonalSize == 0 {
+		return
+	}
+	limits, err := anorak_service.PersonDriveOverrideFields(ctx, u)
+	if err != nil {
+		ctx.ServerError("PersonDriveOverrideFields", err)
+		return
+	}
+	ctx.Data["DriveLimits"] = limits
+}
+
+// UserDrivePost saves a site admin's override of the person's own Drive limits.
+func UserDrivePost(ctx *context.Context) {
+	editUserCommon(ctx)
+	u := prepareUserInfo(ctx)
+	if ctx.Written() {
+		return
+	}
+	if !u.IsIndividual() || setting.AnorakDocs.MaxPersonalSize == 0 {
+		ctx.NotFound(nil)
+		return
+	}
+	err := anorak_service.SetDriveOverride(ctx, anorak_service.PersonalDrive(u), ctx.FormString("drive_file"), ctx.FormString("drive_space"), ctx.Doer)
+	var bad *anorak_service.DriveSizeError
+	switch {
+	case errors.As(err, &bad):
+		l, err := anorak_service.PersonDriveOverrideFields(ctx, u)
+		if err != nil {
+			ctx.ServerError("PersonDriveOverrideFields", err)
+			return
+		}
+		l.Typed(ctx.FormString("drive_file"), ctx.FormString("drive_space"), bad)
+		ctx.Data["DriveLimits"] = l
+		ctx.Flash.Error(ctx.Tr("admin.config.drive_bad_size", bad.Value), true)
+		ctx.HTML(http.StatusOK, tplUserEdit)
+		return
+	case err != nil:
+		ctx.ServerError("SetDriveOverride", err)
+		return
+	default:
+		ctx.Flash.Success(ctx.Tr("admin.users.update_profile_success"))
+	}
+	ctx.Redirect(setting.AppSubURL + "/-/admin/users/" + url.PathEscape(ctx.PathParam("userid")) + "/edit")
+}
+
 // EditUser show editing user page
 func EditUser(ctx *context.Context) {
 	editUserCommon(ctx)
-	prepareUserInfo(ctx)
+	if u := prepareUserInfo(ctx); u != nil {
+		userDriveLimits(ctx, u)
+	}
 	if ctx.Written() {
 		return
 	}
@@ -381,6 +431,9 @@ func EditUser(ctx *context.Context) {
 func EditUserPost(ctx *context.Context) {
 	editUserCommon(ctx)
 	u := prepareUserInfo(ctx)
+	if u != nil {
+		userDriveLimits(ctx, u)
+	}
 	if ctx.Written() {
 		return
 	}

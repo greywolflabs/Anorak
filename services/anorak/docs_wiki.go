@@ -158,6 +158,19 @@ type wikiRepo struct {
 	existing []string // the lowercase paths of the Drive's files before the run
 	record   wikiConvertRecord
 	safe     bool // convert with every link to the wiki, as a page is first written
+	limits   *DriveLimits
+}
+
+// driveLimits are the Drive's limits, read once per run.
+func (w *wikiRepo) driveLimits(ctx context.Context) (DriveLimits, error) {
+	if w.limits == nil {
+		l, err := GetDriveLimits(ctx, RepoDrive(w.repo), docs.KindDoc)
+		if err != nil {
+			return l, err
+		}
+		w.limits = &l
+	}
+	return *w.limits, nil
 }
 
 // lands tells whether links to it go to the Drive.
@@ -402,7 +415,11 @@ func (w *wikiRepo) place(ctx context.Context) error {
 		}
 	}
 
-	limit := setting.AnorakDocs.MaxDocsSize
+	limits, err := w.driveLimits(ctx)
+	if err != nil {
+		return err
+	}
+	limit := limits.Space
 	if limit < 0 {
 		return nil
 	}
@@ -422,7 +439,7 @@ func (w *wikiRepo) place(ctx context.Context) error {
 			continue
 		}
 		if used+it.size > limit {
-			it.state, it.reason = wikiSkipped, "no room left in the repository's Drive ([anorak.docs] MAX_DOCS_SIZE)"
+			it.state, it.reason = wikiSkipped, "no room left in the repository's Drive, which holds "+util.FormatByteSize(limit)
 			continue
 		}
 		used += it.size
@@ -477,10 +494,20 @@ func wikiFolders(paths []string) container.Set[string] {
 	return folders
 }
 
+// wikiMaxPageSize bounds a page, whose whole text the import keeps until it lands.
+const wikiMaxPageSize = 100 * 1024 * 1024
+
 // readItem reads a page, or hashes a file, and checks it with the Drive's own rules.
 func (w *wikiRepo) readItem(ctx context.Context, it *wikiItem) error {
-	if it.size > setting.AnorakDocs.MaxFileSize {
-		it.state, it.reason = wikiSkipped, "larger than [anorak.docs] MAX_FILE_SIZE"
+	limits, err := w.driveLimits(ctx)
+	if err != nil {
+		return err
+	}
+	if it.size > limits.File {
+		it.state, it.reason = wikiSkipped, "larger than "+util.FormatByteSize(limits.File)+", the Drive's limit per file"
+		return nil
+	} else if it.page && it.size > wikiMaxPageSize {
+		it.state, it.reason = wikiSkipped, "a page larger than 100 MiB"
 		return nil
 	}
 	r, err := it.entry.Blob(w.gitRepo).DataAsync(ctx)
@@ -899,6 +926,11 @@ func (w *wikiRepo) check(ctx context.Context, mode WikiConvertMode) error {
 		rev, f, err := OpenDocRevision(ctx, doc, doc.LatestRevisionID)
 		if err != nil {
 			return err
+		}
+		if rev.SHA256 != it.contentSHA() { // before reading: a file put there since may be far larger than a page
+			f.Close()
+			w.checked = append(w.checked, doc.Path().String()+" differs from the wiki's")
+			continue
 		}
 		hash, content := sha256.New(), &bytes.Buffer{}
 		_, err = io.Copy(io.MultiWriter(hash, util.Iif[io.Writer](it.page, content, io.Discard)), f)

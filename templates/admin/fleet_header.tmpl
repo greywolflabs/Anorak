@@ -1,20 +1,44 @@
-<div class="fl-fh">
-	<h2>{{ctx.Locale.Tr "actions.fleet"}}</h2>
+<div class="fl-fh"{{if .PageIsAdminFleetHistory}} data-global-init="initFleetClone"{{end}}>
+	<h2>{{if .PageIsAdminFleetHistory}}{{ctx.Locale.Tr "actions.fleet.history.title"}}{{else}}{{ctx.Locale.Tr "actions.fleet"}}{{end}}</h2>
 	<span class="tw-flex-1"></span>
+	{{if and .PageIsAdminFleetHistory .FleetRepo}}
+		<button type="button" class="fl-btn fl-sm" data-store-clone aria-expanded="false" aria-controls="pb-store-clone">{{svg "octicon-copy" 12}} {{ctx.Locale.Tr "actions.fleet.clone"}} {{svg "octicon-triangle-down" 12}}</button>
+		{{template "repo/pipelines/store_clone" .FleetClone}}
+	{{end}}
+	{{if and .PageIsAdminFleetEdit .FleetDraftSwitch}}
+		<span class="fl-seg" role="group" aria-label="{{ctx.Locale.Tr "actions.fleet.draft_switch"}}" data-fleet-switch>
+			<a href="{{.FleetDraftSwitch.ProductionLink}}"{{if .FleetDraftSwitch.OnProduction}} class="on" aria-current="page"{{end}}>{{ctx.Locale.Tr "actions.fleet.draft_production"}}</a>
+			{{range .FleetDraftSwitch.Choices}}
+				<a href="{{.Link}}"{{if .On}} class="on" aria-current="page"{{end}}{{if .Name}} title="{{.Name}}" data-testid="fleet-switch-task"{{end}}><span class="fl-draft-name">{{or .Name (ctx.Locale.Tr "actions.fleet.draft_yours")}}</span> <span class="fl-draft-dot">●</span></a>
+			{{end}}
+		</span>
+	{{end}}
 	<span class="fl-seg">
-		<a href="{{AppSubUrl}}/-/admin/actions/fleet"{{if not .PageIsAdminFleetEdit}} class="on" aria-current="page"{{end}}>{{ctx.Locale.Tr "actions.fleet.tab_status"}}</a>
+		<a href="{{AppSubUrl}}/-/admin/actions/fleet"{{if not (or .PageIsAdminFleetEdit .PageIsAdminFleetHistory)}} class="on" aria-current="page"{{end}}>{{ctx.Locale.Tr "actions.fleet.tab_status"}}</a>
 		<a href="{{AppSubUrl}}/-/admin/actions/fleet/edit"{{if .PageIsAdminFleetEdit}} class="on" aria-current="page"{{end}}>{{ctx.Locale.Tr "actions.fleet.tab_edit"}}</a>
 	</span>
 </div>
-{{with .FleetRepo}}
-	<div class="fl-strip">
+{{if .PageIsAdminFleetHistory}}
+{{else if and .FleetMoved (not .PageIsAdminFleetEdit)}}
+	<form class="fl-moved" method="post" action="{{AppSubUrl}}/-/admin/actions/fleet/moved/dismiss">
+		{{.CsrfTokenHtml}}
+		<span class="fl-dot fl-d-ok"></span><span class="tw-flex-1">{{.FleetMoved}}</span>
+		<button type="submit" class="fl-x" aria-label="{{ctx.Locale.Tr "actions.fleet.dismiss"}}">{{svg "octicon-x" 14}}</button>
+	</form>
+{{else if and .FleetMoveFailed (not .PageIsAdminFleetEdit)}}
+	<div class="fl-moved fl-moved-failed"><span class="fl-dot fl-d-fail"></span><span>{{.FleetMoveFailed}}</span></div>
+{{end}}
+{{if not .PageIsAdminFleetHistory}}{{with .FleetRepo}}
+	<div class="fl-strip" data-global-init="initFleetClone">
 		<span class="fl-k">{{ctx.Locale.Tr "actions.fleet.repo"}}</span>
-		<span class="fl-dim tw-flex">{{svg "octicon-repo" 12}}</span>
-		<a class="fl-repo" href="{{.Link}}"><b>{{.FullName}}</b></a>
-		<span class="fl-faint">· {{.DefaultBranch}}</span>
+		<span class="fl-dim tw-flex">{{svg (Iif .IsPrivate "octicon-lock" "octicon-repo") 12}}</span>
+		<a class="fl-repo tw-font-mono" href="{{.Link}}">{{.FullName}}</a>
+		{{if $.FleetRepoHidden}}<span class="fl-tag">{{ctx.Locale.Tr "actions.fleet.repo_hidden"}}</span>{{end}}
+		{{if $.FleetVersion}}<span class="fl-faint">{{ctx.Locale.Tr "actions.fleet.production_version" $.FleetVersion.Number}}</span>{{end}}
 		{{if and $.PageIsAdminFleetEdit $.FleetEditCommit}}<span class="fl-faint">{{ctx.Locale.Tr "actions.fleet.at" (HTMLFormat `<a class="fl-sha" href="%s">%s</a>` (.CommitLink $.FleetEditCommit) $.FleetEditShort)}}</span>{{end}}
 		<span class="tw-flex-1"></span>
-		<button type="button" class="fl-btn fl-sm show-panel toggle" data-panel="#fleet-picker">{{ctx.Locale.Tr "actions.fleet.change"}}</button>
+		{{if $.FleetVersion}}<a class="fl-btn fl-sm" href="{{AppSubUrl}}/-/admin/actions/fleet/history" data-testid="fleet-history-link">{{svg "octicon-history" 12}} {{ctx.Locale.Tr "actions.fleet.history"}}</a>{{end}}
+		<button type="button" class="fl-btn fl-sm fl-clone" data-store-clone aria-expanded="false" aria-controls="pb-store-clone">{{svg "octicon-copy" 12}} {{ctx.Locale.Tr "actions.fleet.clone"}} {{svg "octicon-triangle-down" 12}}</button>
+		{{template "repo/pipelines/store_clone" $.FleetClone}}
 	</div>
-	{{template "admin/fleet_picker" $}}
-{{end}}
+{{end}}{{end}}

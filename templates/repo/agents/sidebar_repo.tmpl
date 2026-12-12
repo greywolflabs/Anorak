@@ -1,12 +1,17 @@
-<div class="agent-sidebar-repo-group">
-	<button type="button" class="agent-sidebar-repo interact-bg" aria-expanded="{{.Open}}" data-open-url="{{.Repo.Link}}/agents/sidebar/open">
-		<span class="agent-sidebar-chev" aria-hidden="true">{{if .Open}}▼{{else}}▶{{end}}</span>{{svg "octicon-repo" 14}}
-		<span class="agent-sidebar-repo-name gt-ellipsis"><span class="agent-sidebar-owner">{{.Repo.OwnerName}}/</span>{{.Repo.Name}}</span>
-		{{if .NeedsYou}}<span class="agent-sidebar-count" data-tooltip-content="{{ctx.Locale.Tr "agents.sidebar.needs_you_count" .NeedsYou}}">{{.NeedsYou}}</span>{{end}}
-	</button>
+<div class="agent-sidebar-repo-group" data-repo="{{.Repo.ID}}">
+	{{$setup := ctx.Locale.Tr "agents.sidebar.setup" .Repo.Name}}
+	<div class="agent-sidebar-repo-line">{{/* a click outside the tile, the chevron's too, opens or closes the group */}}
+		<span class="agent-sidebar-chev" aria-hidden="true">{{if .Open}}▼{{else}}▶{{end}}</span>
+		<button type="button" class="agent-sidebar-repo-tile" aria-label="{{$setup}}" data-tooltip-content="{{$setup}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="agent-setup" data-repo="{{.Repo.ID}}" data-setup-url="{{.Repo.Link}}/agents/sidebar/setup">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}</button>
+		<button type="button" class="agent-sidebar-repo" aria-expanded="{{.Open}}"{{if .Forced}} data-forced{{end}} data-open-url="{{.Repo.Link}}/agents/sidebar/open">
+			<span class="agent-sidebar-repo-name gt-ellipsis"><span class="agent-sidebar-owner">{{.Repo.OwnerName}}/</span>{{.Repo.Name}}</span>
+			{{if .NeedsYou}}<span class="agent-sidebar-count" data-tooltip-content="{{ctx.Locale.Tr "agents.sidebar.needs_you_count" .NeedsYou}}">{{.NeedsYou}}</span>{{end}}
+		</button>
+	</div>
 	{{if .Open}}
 	<div class="agent-sidebar-links">
 		{{range .Links}}<a href="{{.Link}}"{{if .Active}} class="active" aria-current="page"{{end}}>{{svg .Icon 12}}{{ctx.Locale.Tr .Text}}</a>{{end}}
+		<button type="button" class="agent-sidebar-setup" aria-label="{{$setup}}" data-tooltip-content="{{$setup}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="agent-setup" data-repo="{{.Repo.ID}}" data-setup-url="{{.Repo.Link}}/agents/sidebar/setup">{{svg "octicon-plus" 12}}</button>
 	</div>
 	{{if .Tasks}}<div class="agent-sidebar-sub">{{range .Tasks}}{{template "repo/agents/sidebar_row" .}}{{end}}</div>{{end}}
 	<a class="agent-sidebar-more" href="{{.Repo.Link}}/agents/all?driver=me">{{ctx.Locale.Tr "agents.sidebar.all_in" .Repo.Name}}</a>

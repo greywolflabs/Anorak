@@ -99,6 +99,7 @@ const (
 	TriggerAttemptStarted    Trigger = "attempt_started"
 	TriggerApprovalRequested Trigger = "approval_requested"
 	TriggerApprovalAnswered  Trigger = "approval_answered"
+	TriggerApprovalWithdrawn Trigger = "approval_withdrawn"
 	TriggerTurnPlanReady     Trigger = "turn_plan_ready"
 	TriggerTurnIdle          Trigger = "turn_idle"
 	TriggerTurnFailed        Trigger = "turn_failed"
@@ -130,6 +131,7 @@ var transitions = map[Trigger]struct {
 	TriggerAttemptStarted:    {[]Status{StatusQueued}, new(StatusRunning)},
 	TriggerApprovalRequested: {[]Status{StatusRunning}, new(StatusNeedsYou)},
 	TriggerApprovalAnswered:  {[]Status{StatusNeedsYou}, new(StatusRunning)},
+	TriggerApprovalWithdrawn: {[]Status{StatusNeedsYou, StatusRunning}, new(StatusRunning)}, // running: the driver's answer came first
 	TriggerTurnPlanReady:     {[]Status{StatusRunning}, new(StatusPlanReady)},
 	TriggerTurnIdle:          {[]Status{StatusRunning}, new(StatusIdle)},
 	TriggerTurnFailed:        {[]Status{StatusQueued, StatusRunning, StatusNeedsYou}, new(StatusFailed)}, // from queued when a turn cannot be dispatched

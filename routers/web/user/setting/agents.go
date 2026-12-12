@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 
-	anorak_model "gitea.dev/models/anorak"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/setting"
@@ -25,40 +24,9 @@ const tplSettingsAgents templates.TplName = "user/settings/agents"
 var agentsTexts = []string{
 	"connect", "reconnect", "disconnect", "connected", "not_connected", "subscription", "api_key", "checked",
 	"builtin", "unnamed", "offline", "no_sign_in", "no_engines", "sign_in_to", "sign_out_of", "close",
-	"disconnect_header", "disconnect_body", "no_hosts", "connect_label", "reconnect_label", "disconnect_label",
-}
-
-// repoLanding fills the Appearance page's choice of where repos open, for whom may use agents.
-func repoLanding(ctx *context.Context) bool {
-	if on, _ := ctx.Data["EnableAgentConnections"].(bool); !on {
-		return true
-	}
-	code, err := anorak_model.RepoLandingIsCode(ctx, ctx.Doer.ID)
-	if err != nil {
-		ctx.ServerError("RepoLandingIsCode", err)
-		return false
-	}
-	ctx.Data["RepoLandingCode"] = code
-	return true
-}
-
-// RepoLandingPost saves where the repos whose agents the doer may run open: on AI or on Code.
-func RepoLandingPost(ctx *context.Context) {
-	if !mayConnectAgents(ctx) {
-		return
-	}
-	v := ctx.FormString("repo_landing")
-	if v != anorak_model.RepoLandingAI && v != anorak_model.RepoLandingCode {
-		ctx.Flash.Error(ctx.Tr("invalid_data", util.EllipsisDisplayString(v, 40))) // the flash is a cookie
-		ctx.Redirect(setting.AppSubURL + "/user/settings/appearance")
-		return
-	}
-	if err := user_model.SetUserSetting(ctx, ctx.Doer.ID, anorak_model.SettingRepoLanding, v); err != nil {
-		ctx.ServerError("SetUserSetting", err)
-		return
-	}
-	ctx.Flash.Success(ctx.Tr("settings.saved_successfully"))
-	ctx.Redirect(setting.AppSubURL + "/user/settings/appearance")
+	"disconnect_header", "disconnect_body", "no_hosts", "connect_label", "reconnect_label", "disconnect_label", "missing", "too_old", "needs_setup", "unsupported_cpu",
+	"from_list", "signed_in", "not_signed_in", "work_only", "not_available", "blocked", "installing", "install_failed", "no_download",
+	"terminal_sign_in",
 }
 
 // mayConnectAgents answers for the doer who may not use agents as for a page that isn't there.
@@ -81,6 +49,10 @@ func Agents(ctx *context.Context) {
 	if !mayConnectAgents(ctx) {
 		return
 	}
+	if err := anorak_service.QueueOwnModelServerChecks(ctx, ctx.Doer); err != nil {
+		ctx.ServerError("QueueOwnModelServerChecks", err)
+		return
+	}
 	hosts, err := anorak_service.AgentConnections(ctx, ctx.Doer)
 	if err != nil {
 		ctx.ServerError("AgentConnections", err)
@@ -94,6 +66,10 @@ func Agents(ctx *context.Context) {
 	ctx.Data["PageIsSettingsAgents"] = true
 	ctx.Data["AgentHosts"] = hosts
 	ctx.Data["AgentsTexts"] = texts
+	ctx.Data["AgentsServerTexts"] = shared_anorak.ModelServerTexts(ctx)
+	if ctx.Doer.IsAdmin && anorak_service.AgentsOn(ctx) {
+		ctx.Data["ACPAddURL"] = shared_anorak.ACPAgentsURL() + "/add?from=settings"
+	}
 	perms, err := anorak_service.AgentPermissionsOf(ctx, ctx.Doer)
 	if err != nil {
 		ctx.ServerError("AgentPermissionsOf", err)

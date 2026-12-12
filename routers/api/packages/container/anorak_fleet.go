@@ -30,15 +30,12 @@ func init() {
 
 type fleetImages struct{}
 
-func (fleetImages) Import(ctx context.Context, owner, creator *user_model.User, tag, archive string, check func(context.Context) error) (_ string, err error) {
+func (fleetImages) Import(ctx context.Context, owner, creator *user_model.User, tag, archive string) (_ string, err error) {
 	img, err := anorak_service.ReadFleetArchive(archive)
 	if err != nil {
 		return "", err
 	}
 	manifestDigest := string(img.ManifestDesc.Digest)
-	if err := check(ctx); err != nil { // before any blob is written: the upload version serves blobs by digest too
-		return "", err
-	}
 	before, err := uploadDigests(ctx, owner.ID)
 	if err != nil {
 		return "", err
@@ -87,9 +84,6 @@ func (fleetImages) Import(ctx context.Context, owner, creator *user_model.User, 
 		return "", err
 	}
 	defer releaser()
-	if err := check(ctx); err != nil { // visibility changed during the upload
-		return "", err
-	}
 	switch held, err := taggedManifest(ctx, owner.ID, tag); {
 	case err != nil:
 		return "", err

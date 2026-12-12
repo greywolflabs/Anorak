@@ -30,6 +30,9 @@ func setPipelineRepo(ctx context.Context, repo *repo_model.Repository, on bool, 
 		return err
 	}
 	if on {
+		if err := anorak_model.CheckFleetRepoChange(ctx, repo.ID, "made a pipeline repository"); err != nil {
+			return err
+		}
 		err = anorak_model.MarkPipelineRepoFor(ctx, repo, createdFor)
 	} else {
 		err = anorak_model.UnmarkPipelineRepo(ctx, repo.ID)

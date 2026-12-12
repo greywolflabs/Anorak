@@ -80,8 +80,8 @@ func cleanupExpiredUploadedBlobs(ctx context.Context, olderThan time.Duration) e
 }
 
 func ShouldBeSkipped(ctx context.Context, pcr *packages_model.PackageCleanupRule, p *packages_model.Package, pv *packages_model.PackageVersion) (bool, error) {
-	// Always skip the "latest" tag
-	if pv.LowerVersion == "latest" {
+	// Always skip the "latest" tag, and the runner fleet's images, which the fleet removes itself
+	if pv.LowerVersion == "latest" || packages_model.IsFleetImagePackage(p) {
 		return true, nil
 	}
 

@@ -29,9 +29,6 @@ func openPTY(rows, cols uint16) (master, slave *os.File, err error) {
 			err = errno
 		}
 	}
-	if err == nil {
-		err = unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols})
-	}
 	if err != nil {
 		_ = unix.Close(fd)
 		return nil, nil, err
@@ -39,6 +36,12 @@ func openPTY(rows, cols uint16) (master, slave *os.File, err error) {
 	master = os.NewFile(uintptr(fd), "ptmx")
 	path, _, _ := bytes.Cut(name[:], []byte{0})
 	if slave, err = os.OpenFile(string(path), os.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0); err != nil {
+		master.Close()
+		return nil, nil, err
+	}
+	// macOS refuses a size, ENOTTY, until the slave is open; fd, as master.Fd() would make the master blocking
+	if err = unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols}); err != nil {
+		slave.Close()
 		master.Close()
 		return nil, nil, err
 	}

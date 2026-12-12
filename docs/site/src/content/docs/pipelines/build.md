@@ -50,7 +50,7 @@ can change:
   added to the YAML by hand or by an agent, goes to the first free spot below the others. The node page's **Edit in
   YAML** leaves the line out and keeps it when you save.
 
-Changes on the canvas join the same unsaved changes as the node pages, with the same bar under the graph, and
+Changes on the canvas join the same unsaved changes as the node pages, with the same bar above the graph, and
 **YAML** shows the file with them.
 
 ## Pipeline files
@@ -71,7 +71,7 @@ at first: a push to the repository's default branch, and pull requests opened, p
 (every night at 02:00), **A new issue**, **Only by hand** or **Nothing yet**. The answer is written into the new file's
 `on:` ([what starts it](/pipelines/starts/#in-the-file)), which you can change afterwards, and goes live when you
 promote. A copy keeps the copied file's `on:`, and node and server files aren't asked. In a shared pipeline
-repository, nothing runs a new file until a code repository [uses it](/pipelines/repositories/#use-a-shared-pipeline), another file calls it, or it
+repository, nothing runs a new file until a code repository [uses it](/pipelines/shared/#use-a-shared-pipeline), another file calls it, or it
 [runs in its own repository](/pipelines/repositories/#run-a-pipeline-in-its-own-repository).
 
 Renaming a file changes the `uses:` of every workflow node that calls it, in the same changes. Deleting a file is
@@ -131,14 +131,19 @@ production, your draft or a branch, its cards are a form:
 - **Edit in YAML** shows just this node's YAML. Change it and go back to **Visual**: the form keeps your changes, and
   anything the form doesn't show stays as YAML. Renaming the node there isn't possible: rename it on the canvas.
 
-Each change shows the bar at the bottom: *N unsaved changes* (*in M files* once more than one file changed),
+Each change shows the bar at the top, under the node's name: *N unsaved changes* (*in M files* once more than one file changed),
 **Discard** and, in a pipeline repository you can change, **Save draft** (see [Your draft](#your-draft)); on other
 branches and for workflow files, **Propose changes**. Changes touch only the lines they're about; comments and the
 order of the file stay. They stay in your browser tab, across the files and nodes, until you save, discard or
 propose them; Discard drops all of them, and closing the tab or leaving the Pipelines tab with unsaved changes asks
 first. People who can read the code but not change it edit the same way and propose [through a
 fork](#propose-from-a-fork); signed-out visitors, people who can't fork it, archived repositories and pages of a tag or
-commit show the same form read-only, saying why. **▶ Test this node** runs the node on its own: see below.
+commit show the same form read-only, in an amber **Read-only** box that says why. On a tag or commit, its button opens
+the node where you can change it: **Edit in your draft** when you have one, else **Edit the current version**, on the
+default branch. A node opened from one of [your draft runs](#try-a-draft) that you've changed in your draft since shows
+the version that ran, saying *This is mine as it ran in draft run #14. You've changed it in your draft since.*
+**← Back to draft** beside **Production / Your draft** (**← Back to pipeline** on production or a branch) goes back to
+the pipeline's graph, as the file name at the top left does; the **Starts on** page has it too. **▶ Test this node** runs the node on its own: see below.
 
 ## Your draft
 
@@ -146,13 +151,14 @@ In a pipeline repository whose code you can change (a repository's own store, or
 changes go into a draft kept on the server, one per person, so they survive a closed tab and wait for you on another
 device. Nobody else sees your draft on their pages.
 
-- **Save draft** in the bar under the graph saves all your unsaved changes, in every file you changed, in one click.
+- **Save draft** in the bar above the graph saves all your unsaved changes, in every file you changed, in one click.
   The first save makes your draft from production as it is then; each save is one commit by you. A draft may be
-  unfinished: a node with a missing field or a wire to nothing saves, and the page lists its problems as before.
+  unfinished: a node with a missing field or a wire to nothing saves, and the page lists its problems.
   Saving starts nothing and leaves every [Run as OK](/pipelines/nodes/#who-an-agent-node-runs-as) where it is.
 - With a draft, the Pipelines tab opens on it. **Production / Your draft** above the graph switches which one the page
   shows. Editing on Production goes into your draft: the page switches to Your draft with your change. A file your
-  draft already changes is read-only on Production, with **Open your draft**. Someone else's draft, opened from its
+  draft already changes is read-only on Production, with **Open your draft** (**Edit in your draft** on a node's page).
+  Someone else's draft, opened from its
   address, is read-only.
 - The bar says where you are: *N unsaved changes* with **Discard**, [**▶ Save and try**](#try-a-draft) and **Save draft**
   while you edit; *Draft · saved 1 minute ago · N changes not in production* with [**▶ Try draft**](#try-a-draft),
@@ -183,15 +189,23 @@ Underneath, your draft is the branch `drafts/<your user ID>` in the pipeline rep
 
 ## Try a draft
 
-**▶ Try draft** in the bar under the graph runs the whole pipeline as your saved draft has it, once, on a branch, tag
+**▶ Try draft** in the bar above the graph runs the whole pipeline as your saved draft has it, once, on a branch, tag
 or open pull request of the code repository, before anything goes live. It's how a feature branch that needs a new
 build step gets checked with it, and how a new pipeline gets checked before its first promote. With unsaved changes
 the button reads **▶ Save and try**: it saves them to your draft first.
 
 - **The dialog:** **Pipeline** when your draft changes more than one (the page's pipeline first), **Run in** for a
-  [shared pipeline repository](/pipelines/repositories/#use-a-shared-pipeline) (the repositories that use it), **Run it on** (a branch, the default
+  [shared pipeline repository](/pipelines/repositories/) (the repositories that use it), **Run it on** (a branch, the default
   first, a tag, or an open pull request between branches of the repository; a fork's can't be picked), the pipeline's
-  inputs, and **Try**. The page then draws the run on the graph live, with the chip *Draft run · on feature/x*.
+  inputs, and **Try**. The page then draws the run live on the graph you edit, with the chip *Draft run #14 · on
+  feature/x*: you can keep changing the draft while it runs (see [run results](#the-list-and-the-graph)).
+- **Your draft runs:** on [Your draft](#your-draft), **Details** lists your tries of the pipeline from that draft in
+  place of production's last run, and keeps them after a reload: the newest on top with its nodes, then up to five
+  **Earlier tries**, each with its result, what it ran on and when. **Show** puts one on the graph and on top of the
+  card. A node's page on your draft shows the newest try under **Last run**. Production's **Last run** never lists
+  them.
+
+  ![Your draft runs in Details on Your draft: draft run #14 with its nodes, and two earlier tries with Show](../../../assets/pipelines-draft-runs.png)
 - **As whom:** as you, with the code repository's runners and secrets, as a run by hand gets. Agent nodes act as you
   and never with anyone's [Run as OK](/pipelines/nodes/#who-an-agent-node-runs-as); a node whose `when-no-starter:` names someone else
   fails with *A draft run acts only as you, and this node is set to act as them*. Approval nodes wait for their
@@ -291,13 +305,12 @@ repository, everyone who can change its code saves drafts and promotes.
   other rules stay. An agent asked to promote its draft meets the same rule: when a review is needed it leaves
   promoting to you, on the draft's card, which asks for the review.
 - The store's **Settings → Collaborators** says *Access follows owner/name*, with a link, in place of its forms. Adding a
-  collaborator or a team to a store, on the web or over the API, is refused; ones added before it became a store are
-  kept but count for nothing.
+  collaborator or a team to a store, on the web or over the API, is refused.
 - People the owner blocked, restricted users and anonymous visitors of a public repository get on its store exactly
   what they get on the repository.
 - Deploy keys added to the store under its **Settings → Deploy Keys** keep working as set, also with write access: only
-  admins can add them. A key added before the repository became a store, or by someone who is no longer an admin, stays
-  until an admin removes it, so look there now and then.
+  admins can add them. A key added by someone who is no longer an admin stays until an admin removes it, so look there
+  now and then.
 
 ## History and roll back
 
@@ -384,23 +397,34 @@ form of the pipeline when you may run it by hand. **YAML** shows the file itself
 page.
 
 **Show last run** draws that run on the graph, as the file was at the run's own commit: each card gets its status
-badge, and under its name how long it took, *running · 0:41*, or *not started*. **Hide run** goes back. **Show on graph**
-under **Last run** in Details does the same. A file whose
-last run is still going opens with it drawn and **Live · run #N** among the chips: the badges, the times and the nodes
+badge, and under its name how long it took, *running · 0:41*, or *not started*. **Hide run** goes back. Where you can
+edit the file, the button reads **Show run results** (**Hide run results**) and puts the badges on the graph you edit,
+which stays editable: a card you've changed since the run is tagged *edited since run*, as its result is about the old
+version, and a card added since gets no status. A card with a status opens its node with that run; on your draft, one
+you've changed since opens at the version that ran, read-only, with **Edit in your draft**. When that can't be told, as
+for a workflow whose folder has moved since, it draws the version that ran instead. **Show on graph** under **Last
+run** in Details does the same.
+
+![Run results on the graph of Your draft while draft run #7 runs: build passed, test running, deploy tagged edited since run, notify added since without a status](../../../assets/pipelines-run-results.png)
+
+A file whose last run is still going opens with it drawn and **Live · run #N** among the chips: the badges, the times and the nodes
 in Details move as the jobs finish, until the run ends. A chip then says *Run #N · started 2 minutes ago* (on a code
 repository, for its own runs) or *Run #N from owner/repo · 2 minutes ago* (on a pipeline repository). **Show on graph** on
 [Runs](/pipelines/runs/) opens the file the same way with that run drawn, live too while it runs, and Details then shows that run. A card then opens that job's page with a **Last run** panel: its status and
 time, one line per matrix job, and, if you can read the code repository's Actions, **Input** (the commit and what the
 jobs it needs returned, as they recorded it), **Output** (what it returned) and **Log** (its last lines). An agent
 node also has **Transcript**: the tools its agent called, what it said and what it returned, with a link to its task.
-Clicking a card without the trace shows the same panel for the file's last run.
+Clicking a card without the trace shows the same panel for the file's last run. While the node runs, the panel updates
+by itself every 2 seconds, with *running for 1m12s* in its head (*Starting…* until the run's jobs exist), keeping the tab
+you picked and following the end of the log. It leaves an approval card you're filling in alone, and stops once the node
+is done.
+
+![A node's page on Your draft while draft run #7 runs it: Last run #7 with running for 2m21s, its Input, and The log updates by itself while the node runs](../../../assets/pipelines-node-live.png)
 
 Uses and runs come only from code repositories you can read, so the page never shows names, counts or statuses
 from one you can't. On a code repository's tab they come only from that repository: **Last run**, the dots and
 **▶ Run** leave other repositories that run the same file out. Renaming or deleting the file still warns of
 every repository that uses it. A run stays in **Last run** after what started it is changed or removed. Debug runs don't count.
-
-![The Pipelines list of a shared pipeline repository, with release.yaml open as a graph](../../../assets/pipelines-tab.png)
 
 The tab lists the first 200 files; a file past that still opens by its address. A file that has problems, such as a
 `needs:` that names no job, shows them above the graph.
@@ -420,19 +444,19 @@ file that has a problem is red and says *has a problem*. **+ Add server** under 
 
 A code repository's list ends with *Stored in git · Clone · Export* for its store: **Clone** opens the same box as on
 [History](#history-and-roll-back), and **Export** downloads production as a .zip (see
-[Stored in git](/pipelines/#stored-in-git)).
+[The pipeline store](/pipelines/anorak/#the-pipeline-store)).
 
 Every page you open from a code repository's list (a node, a node file, a last run) stays on the code repository:
 the store's own pages open the code repository's. Unsaved changes belong to the store, so changes started on one page
 carry on in the other.
 
 When the code repository has no pipelines yet, the list shows *Build this repo's first pipeline*, with **+ New pipeline** and,
-for people who can run the repository's agents, **Ask an agent to write one**, which opens a new task with the request
-filled in. The list says *None yet* under **Pipelines**, with **+ New pipeline**, above the repository's own workflows, which
-no longer open by themselves. **Create** in the New pipeline dialog makes the repository's
-[pipeline store](/pipelines/repositories/#a-repositorys-own-pipeline-store) and opens the builder on the new file; cancelling makes nothing.
+for people who can run the repository's agents, **Ask an agent to write one**, which opens Home's prompt box with the request
+filled in. The list says *None yet* under **Pipelines**, with **+ New pipeline**, above the repository's own workflows.
+**Create** in the New pipeline dialog makes the repository's
+[pipeline store](/pipelines/anorak/#the-pipeline-store) and opens the builder on the new file; cancelling makes nothing.
 People who can't change the code see *No pipelines yet*. If the store is one you can't read, the list's last line
-names it. See [Your first pipeline](/pipelines/#your-first-pipeline).
+names it. See [Your first pipeline](/pipelines/anorak/#your-first-pipeline).
 
 ## Test a node
 
@@ -464,10 +488,7 @@ checks: `POST /api/v1/repos/<owner>/<repo>/pipelines/node-tests` on the reposito
 from: a pipeline run, or for a workflow file its Actions run), and `kind` `upto` with `step` (1 is the first) to run up
 to a step. `GET .../pipelines/node-tests/<id>` reads one of your tests: its status, its jobs and the failed jobs' last
 log lines.
-Jobs of [workflow files](/pipelines/#workflows-in-the-code) can be tested too, pinned to the workflow run their **Last run**
-panel shows: the run's commit, event and inputs, and what the jobs it needs gave. It runs as you in the repository, and
-takes changing its code **and** running its Actions, which is what it takes to push an edited workflow and run it
-anyway. A test of a fork's pull request run gets no secrets and a read-only token, as that run did.
+Jobs of [workflow files](/pipelines/workflows/#test-a-job) can be tested too.
 
 **Run up to here**, in a job step's **⋯** menu, is the same test of the job that stops after that step: the steps
 before it and the step itself run, the ones after it don't. The panel shows it as **Test up to step N**. It takes the
@@ -531,4 +552,4 @@ request uses it, and the message then names it; the fork stays.
 
 The page stays read-only, saying why, when you can't propose through a fork: pull requests are off in the repository,
 its owner blocked you, your fork of it is archived or a mirror, or you have as many repositories as you may and no
-fork yet. The same works for a code repository's own workflow files.
+fork yet. The same works for a code repository's own [workflow files](/pipelines/workflows/#edit-a-workflow).

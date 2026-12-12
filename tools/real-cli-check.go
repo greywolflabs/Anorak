@@ -7,7 +7,7 @@
 // fields it names, each cut short. Findings never fail it; only its own errors do.
 //
 //	go build -o real-cli-check tools/real-cli-check.go
-//	real-cli-check -url http://127.0.0.1:3000 -auth FILE -run ID [-scenarios approval,tea,plan-file,codex,memory,drive,sources,kiwix,git,artifact,webdav,history,workflow-move,personal-mcp] [-test-ca DIR] [-kiwix-url-file FILE]
+//	real-cli-check -url http://127.0.0.1:3000 -auth FILE -run ID [-scenarios approval,tea,plan-file,codex,memory,drive,sources,kiwix,git,artifact,webdav,history,engines,workflow-move,personal-mcp,model-servers] [-test-ca DIR] [-kiwix-url-file FILE]
 
 //go:build ignore
 
@@ -62,6 +62,7 @@ import (
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/services/anorak/mcpfake"
+	"gitea.dev/services/anorak/modelfake"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -77,11 +78,12 @@ const (
 	note        = "note"
 )
 
-var scenarioOrder = []string{"approval", "tea", "plan-file", "codex", "memory", "drive", "sources", "kiwix", "git", "artifact", "webdav", "history"}
+var scenarioOrder = []string{"approval", "tea", "plan-file", "codex", "memory", "drive", "sources", "kiwix", "git", "artifact", "webdav", "history", "engines"}
 
 // namedOnly are scenarios "all" leaves out, run only when named: workflow-move spends several long turns, personal-mcp
-// needs the test node's CA and loopback allowance (tools/deploy-node.sh).
-var namedOnly = []string{"workflow-move", "personal-mcp"}
+// needs the test node's CA and loopback allowance (tools/deploy-node.sh), model-servers adds a model server and agents
+// to the owner's settings for its run and restarts the host.
+var namedOnly = []string{"workflow-move", "personal-mcp", "model-servers"}
 
 func main() {
 	os.Exit(run())
@@ -93,6 +95,7 @@ func run() int {
 	runID := flag.String("run", "", "names the repo")
 	scenarios := flag.String("scenarios", "all", "comma-separated: "+strings.Join(append(slices.Clone(scenarioOrder), namedOnly...), ",")+", all for all but "+strings.Join(namedOnly, ","))
 	sandbox := flag.String("sandbox", "/etc/anorak/agent-runner-sandbox.json", "the built-in host's sandbox config")
+	spool := flag.String("spool", "/var/lib/anorak/agent-host/runner.json.spool", "the built-in host's spool, one file per attempt it runs")
 	hide := flag.String("hide", "", "comma-separated names and addresses of the node, written as <node> in the report")
 	testCA := flag.String("test-ca", "/var/lib/anorak-ci-ca", "the test node's CA, which its Anorak trusts, for personal-mcp")
 	kiwixFile := flag.String("kiwix-url-file", "", "a file holding a real Kiwix library's address, which kiwix also searches; read, then removed")
@@ -131,6 +134,8 @@ func run() int {
 	picked := map[string]bool{}
 	for s := range strings.SplitSeq(*scenarios, ",") {
 		switch s = strings.TrimSpace(s); {
+		case s == "acp": // its old name
+			picked["engines"] = true
 		case s == "all":
 			for _, n := range scenarioOrder {
 				picked[n] = true
@@ -144,7 +149,7 @@ func run() int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
-	k := &check{c: &client{base: strings.TrimRight(*base, "/"), auth: strings.TrimSpace(string(auth)), hc: http.Client{Timeout: 30 * time.Second}}, picked: picked, start: time.Now(), testCA: *testCA, kiwixURL: kiwixURL}
+	k := &check{c: &client{base: strings.TrimRight(*base, "/"), auth: strings.TrimSpace(string(auth)), hc: http.Client{Timeout: 30 * time.Second}}, picked: picked, start: time.Now(), testCA: *testCA, kiwixURL: kiwixURL, spool: *spool}
 	if err := k.setup(ctx, *runID, *sandbox); err != nil {
 		k.cleanup()
 		return fail("%v", err)
@@ -253,6 +258,17 @@ func run() int {
 	if picked["workflow-move"] && ctx.Err() == nil { // after the others, as its task takes the account's default agent, maybe Codex
 		codexAfter("workflow-move", k.workflowMove)
 	}
+	// alone, last, one after the other: their restarts restart the host
+	for _, s := range []struct {
+		name string
+		f    func(context.Context, *report, []*report) error
+	}{{"engines", k.engines}, {"model-servers", k.modelServers}} {
+		if picked[s.name] && ctx.Err() == nil {
+			r := &report{name: s.name}
+			r.settle(s.f(ctx, r, reports))
+			reports = append(reports, r)
+		}
+	}
 
 	status := 0
 	for _, r := range reports {
@@ -265,6 +281,7 @@ func run() int {
 			status = 1
 		}
 	}
+	k.syncRouteTasks()
 	if !k.cleanup() {
 		status = 1
 	}
@@ -656,11 +673,13 @@ type check struct {
 
 	authorName string   // the name the driver's commits carry
 	testCA     string   // the folder of the test node's CA, its key included
+	spool      string   // the built-in host's spool
 	kiwixURL   string   // a real library kiwix also searches, when the workflow has one
 	extraRepos []string // repos a scenario made beside repo, which cleanup deletes too
 
-	mu       sync.Mutex
-	attempts map[string]bool // attempts whose lines the host log section shows
+	mu         sync.Mutex
+	attempts   map[string]bool // attempts whose lines the host log section shows
+	routeTasks []*task         // the engines and model-servers scenarios' tasks, whose every attempt the host log shows
 }
 
 func (k *check) setup(ctx context.Context, runID, sandbox string) error {
@@ -1437,7 +1456,7 @@ func listCodexModels(ctx context.Context, sandboxPath string) ([]codexModel, err
 	if err := conn.Call(ctx, codex.MethodInitialize, &codex.InitializeParams{ClientInfo: codex.ClientInfo{Name: "Anorak", Version: "check"}}, &init); err != nil {
 		return nil, err
 	}
-	if err := conn.Notify(ctx, codex.MethodInitialized); err != nil {
+	if err := conn.Notify(ctx, codex.MethodInitialized, nil); err != nil {
 		return nil, err
 	}
 	var models []codexModel
@@ -1467,6 +1486,11 @@ func listCodexModels(ctx context.Context, sandboxPath string) ([]codexModel, err
 
 // hostLog prints the built-in host's log lines of the watched attempts, and its review warnings, since the start.
 func (k *check) hostLog() {
+	for _, t := range k.routeTasks {
+		for _, e := range t.all("attempt.started", nil) {
+			k.watch(t, e.Turn)
+		}
+	}
 	say("\n== host log (anorak-agent-host)")
 	args := []string{"journalctl", "-u", "anorak-agent-host", "--since", fmt.Sprintf("@%d", k.start.Unix()), "-o", "short-iso", "--no-pager", "-q"}
 	read := func(name string, args ...string) ([]byte, error) {
@@ -1482,28 +1506,53 @@ func (k *check) hostLog() {
 		say("  ERROR     read the journal: %v", err)
 		return
 	}
-	shown := 0
+	shown, by, cut := 0, map[string]int{}, map[string]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
 		line, lower := sc.Text(), strings.ToLower(sc.Text())
-		match := strings.Contains(lower, "review") && (strings.Contains(lower, "warn") || strings.Contains(lower, "error") || strings.Contains(lower, "fail"))
-		for a := range k.attempts {
-			match = match || strings.Contains(line, a)
+		var keys []string
+		if strings.Contains(lower, "review") && (strings.Contains(lower, "warn") || strings.Contains(lower, "error") || strings.Contains(lower, "fail")) {
+			keys = append(keys, "review warnings")
 		}
-		if !match {
+		for a := range k.attempts {
+			if strings.Contains(line, a) {
+				keys = append(keys, "attempt "+a)
+			}
+		}
+		room := false
+		for _, key := range keys { // each its own share, so an early attempt can't hide a later one's lines
+			if by[key]++; by[key] <= 30 {
+				room = true
+			} else {
+				cut[key] = true
+			}
+		}
+		if !room {
 			continue
 		}
-		if shown++; shown > 60 {
-			say("  …")
-			break
-		}
+		shown++
 		say("  %s", shortN(line, 3*cutAt))
+	}
+	for _, key := range slices.Sorted(maps.Keys(cut)) {
+		say("  … %s had %d lines past its share of 30", key, by[key]-30)
 	}
 	if len(bytes.TrimSpace(out)) == 0 {
 		say("  the journal is empty or this account can't read it")
 	} else if shown == 0 {
 		say("  no lines of the watched attempts, and no review warnings")
+	}
+}
+
+// syncRouteTasks reads the engines and model-servers scenarios' tasks once more before cleanup deletes their repos,
+// so the host log takes in every attempt they started.
+func (k *check) syncRouteTasks() {
+	for _, t := range k.routeTasks {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := t.sync(ctx); err != nil {
+			say("  note      task #%d's last attempts weren't read for the host log: %s", t.index, short(err.Error()))
+		}
+		cancel()
 	}
 }
 
@@ -3545,13 +3594,11 @@ func (k *check) personalMCP(ctx context.Context, r *report) error {
 	}
 	pipelines := map[string]int64{}
 	for _, name := range []string{"tool", "agent"} {
-		var p agent.Pipeline
-		if err := k.c.call(ctx, http.MethodPost, "/repos/"+k.repo+"/pipelines", map[string]any{
-			"name": "mcp-" + name, "source": map[string]any{"repo": ci, "pipelines": "probe/" + name + ".yaml"},
-		}, &p); err != nil {
-			return fmt.Errorf("create the %s pipeline: %w", name, err)
+		id, err := k.ownStorePipeline(ctx, "probe/"+name+".yaml")
+		if err != nil {
+			return err
 		}
-		pipelines[name] = p.ID
+		pipelines[name] = id
 	}
 
 	connID, err := k.mcpConnect(ctx, do, f, address)
@@ -3742,6 +3789,28 @@ func (k *check) mcpConnect(ctx context.Context, do webDo, f *mcpfake.Server, add
 
 // runPipeline runs a pipeline of the check's repo by hand and waits up to limit for the run to end; one still running
 // then is cancelled and answered as it was.
+// ownStorePipeline is the pipeline of the check repo's own store whose file is path, once the start rule sync made it
+// from the file's on:.
+func (k *check) ownStorePipeline(ctx context.Context, path string) (int64, error) {
+	for deadline := time.Now().Add(2 * time.Minute); ; {
+		var list agent.PipelineList
+		if err := k.c.call(ctx, http.MethodGet, "/repos/"+k.repo+"/pipelines", nil, &list); err != nil {
+			return 0, fmt.Errorf("list %s's pipelines: %w", k.repo, err)
+		}
+		if i := slices.IndexFunc(list.Pipelines, func(p agent.PipelineSummary) bool { return p.StartRuleFile == path }); i >= 0 {
+			return list.Pipelines[i].ID, nil
+		}
+		if time.Now().After(deadline) {
+			return 0, fmt.Errorf("no pipeline of %s's own store came from %s in 2 minutes", k.repo, path)
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
 func (k *check) runPipeline(ctx context.Context, id int64, limit time.Duration) (*agent.PipelineRunDetail, error) {
 	var started agent.PipelineRunStarted
 	if err := k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pipelines/%d/runs", k.repo, id), map[string]any{}, &started); err != nil {
@@ -3834,4 +3903,768 @@ func loopbackCert(dir string) (tls.Certificate, error) {
 		return tls.Certificate{}, err
 	}
 	return tls.Certificate{Certificate: [][]byte{der, ca.Raw}, PrivateKey: key}, nil
+}
+
+// hostState is the built-in host as Settings → AI → Agents shows it, from /user/settings/agents/connections.
+type hostState struct {
+	ID            int64         `json:"id"`
+	Builtin       bool          `json:"builtin"`
+	Online        bool          `json:"online"`
+	Engines       []engineState `json:"engines"`
+	ServerEngines []struct {
+		Name string `json:"name"`
+	} `json:"server_engines"`
+	ModelServers []struct {
+		ID     int64    `json:"id"`
+		Name   string   `json:"name"`
+		Source string   `json:"source"`
+		URL    string   `json:"url"`
+		Status string   `json:"status"`
+		Usable []string `json:"usable"`
+	} `json:"model_servers"`
+}
+
+// engineState is an engine row of the host.
+type engineState struct {
+	Name       string `json:"name"`
+	Version    string `json:"version"`
+	Problem    string `json:"problem"`
+	MinVersion string `json:"min_version"`
+	FromList   bool   `json:"from_list"`
+	Connection *struct {
+		Connected bool   `json:"connected"`
+		Login     string `json:"login"`
+		Account   string `json:"account"`
+	} `json:"connection"`
+}
+
+// builtinHost reads the built-in host from hosts, Settings' answer.
+func builtinHost(b []byte) (*hostState, error) {
+	var state struct {
+		Hosts []hostState `json:"hosts"`
+	}
+	if err := json.Unmarshal(b, &state); err != nil {
+		return nil, fmt.Errorf("read Settings → Agents: %w", err)
+	}
+	for i := range state.Hosts {
+		if state.Hosts[i].Builtin {
+			return &state.Hosts[i], nil
+		}
+	}
+	return nil, errors.New("Settings → Agents shows no built-in host")
+}
+
+func (k *check) readHost(do webDo) (*hostState, error) {
+	b, _, err := do(http.MethodGet, "/user/settings/agents/connections", "", nil)
+	if err != nil {
+		return nil, fmt.Errorf("read Settings → Agents: %w", err)
+	}
+	return builtinHost(b)
+}
+
+// versionChecked reports whether a release version is one the engine list checked: a whole version, or under a prefix
+// ending in a dot, as the ACP engine reads them.
+func versionChecked(version string, checked []string) bool {
+	return regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(version) && slices.ContainsFunc(checked, func(c string) bool {
+		return c == version || strings.HasSuffix(c, ".") && strings.HasPrefix(version, c)
+	})
+}
+
+// route is one way the engines and model-servers scenarios run an engine: its own sign-in on the built-in host, or an
+// agent of the owner's on a model server.
+type route struct {
+	label  string
+	engine string
+	agent  int64 // the owner's agent that runs it on a model server; 0 runs the engine's own sign-in
+	model  string
+	server string // the agent's model server, by name, and whose it is
+	source string
+	fake   *modelfake.Server // the check's own fake, whose script the prompts drive
+	acp    bool              // runs on the generic ACP engine, whose node turns must have no tools of the program's own
+	node   bool              // what the engine list says was checked, so the check runs it
+	plan   bool
+	resume bool
+	why    string // why the node, plan and resume steps that don't run don't
+}
+
+// signedInRoute is the route of a host engine row the owner is signed in to, or why it can't run.
+func signedInRoute(e engineState) (route, string) {
+	switch {
+	case e.Problem == agent.EngineMissing:
+		return route{}, "Settings says it isn't installed on the built-in host"
+	case e.Problem != "":
+		return route{}, fmt.Sprintf("Settings says the host can't run it (%s, version %s, needs %s)", e.Problem, e.Version, cmp.Or(e.MinVersion, "-"))
+	case e.Connection == nil || !e.Connection.Connected:
+		return route{}, "isn't signed in on the built-in host; Connect it on Settings → AI → Agents and run engines again"
+	}
+	rt := route{label: e.Name + " " + e.Version, engine: e.Name}
+	spec, ok := agent.EngineByName(e.Name)
+	switch {
+	case !ok || e.FromList:
+		rt.why = "an agent from the ACP list: no pipeline nodes, and the check can't read which versions it resumes on or plans in"
+	case spec.ACP == nil:
+		rt.node, rt.plan, rt.resume = spec.NodeTurns, true, true
+	default:
+		rt.acp = true
+		rt.node = spec.NodeTurns && versionChecked(e.Version, spec.NodeVersions)
+		rt.plan = versionChecked(e.Version, spec.ACP.PlanVersions)
+		rt.resume = versionChecked(e.Version, spec.ACP.ResumeVersions)
+		rt.why = e.Version + " isn't a version the engine list checked for it"
+	}
+	return rt, ""
+}
+
+// engines runs every engine the check's account is signed in to on the built-in host, Claude, Codex, the ACP engines
+// and agents from the ACP list alike. It runs alone, after the
+// other scenarios, as its restarts restart the host.
+func (k *check) engines(ctx context.Context, r *report, others []*report) error {
+	do, err := k.webSession(ctx)
+	if err != nil {
+		return err
+	}
+	host, err := k.readHost(do)
+	if err != nil {
+		return err
+	}
+	for _, e := range host.Engines {
+		rt, skip := signedInRoute(e)
+		if skip != "" {
+			r.add(notSeen, "%s %s: not run: %s", e.Name, e.Version, skip)
+			continue
+		}
+		r.add(seen, "%s: signed in (%s%s), as Settings shows", rt.label, e.Connection.Login, accountNote(e.Connection.Account))
+		if _, err := k.runRoute(ctx, r, do, rt, others); err != nil || ctx.Err() != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func accountNote(account string) string {
+	if account == "" {
+		return ""
+	}
+	return ", " + account
+}
+
+// runRoute runs one route's steps: an approval allowed and another denied, a pipeline node, a planning turn, a stop
+// and a restart in the middle of a turn.
+func (k *check) runRoute(ctx context.Context, r *report, do webDo, rt route, others []*report) (bool, error) {
+	if left := time.Until(k.start.Add(routesEnd)); left < routeNeeds {
+		r.add(notSeen, "%s: not run: routes stop at the check's %s mark, %s from now, and one can take %s; dispatch this scenario again", rt.label, routesEnd, left.Round(time.Minute), routeNeeds)
+		return false, nil
+	}
+	routeCtx, cancel := context.WithDeadline(ctx, k.start.Add(routesEnd))
+	defer cancel()
+	err := k.routeSteps(routeCtx, r, do, rt, others)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		r.add(notSeen, "%s: stopped at the check's %s mark, which leaves its cleanup time before the unit stops; dispatch this scenario again", rt.label, routesEnd)
+		r.halted = true // a turn of it may still run: no later restart
+		return true, nil
+	}
+	return true, err
+}
+
+// routeSteps are a route's steps, in order.
+func (k *check) routeSteps(ctx context.Context, r *report, do webDo, rt route, others []*report) error {
+	if err := k.approveDeny(ctx, r, rt); err != nil {
+		return err
+	}
+	if !rt.node {
+		r.add(notSeen, "%s node: not run: %s", rt.label, rt.why)
+	} else if err := k.routeNode(ctx, r, do, rt); err != nil {
+		return err
+	}
+	if !rt.plan {
+		r.add(notSeen, "%s plan: not run: %s", rt.label, rt.why)
+	} else if err := k.routePlan(ctx, r, rt); err != nil {
+		return err
+	}
+	if err := k.routeStop(ctx, r, rt); err != nil {
+		return err
+	}
+	switch {
+	case !rt.resume:
+		r.add(notSeen, "%s restart: not run: %s", rt.label, rt.why)
+	case slices.ContainsFunc(others, func(o *report) bool { return o.halted }) || r.halted:
+		r.add(notSeen, "%s restart: not run: another turn of the check may still run, so the host isn't restarted", rt.label)
+	default:
+		return k.routeRestart(ctx, r, do, rt)
+	}
+	return nil
+}
+
+// The unit running the check stops it at 80 minutes: routes start only while one can still finish before routesEnd
+// (so until minute 60), which leaves the check's cleanup (it stops the probes' turns and deletes its repos) its time.
+const (
+	routeNeeds = 12 * time.Minute
+	routesEnd  = 72 * time.Minute
+)
+
+// routeTask starts a task of the route.
+func (k *check) routeTask(ctx context.Context, r *report, rt route, title, mode, text string) (*task, error) {
+	opt := api.CreateAgentTaskOption{Title: rt.engine + " " + title, Mode: mode, Text: text}
+	if rt.agent != 0 {
+		opt.Agent = rt.agent
+	} else {
+		opt.Engine = rt.engine
+		if rt.engine == "claude" {
+			opt.Model = claudeModel
+		}
+	}
+	t, err := k.newTask(ctx, r, opt)
+	if t != nil {
+		k.mu.Lock()
+		k.routeTasks = append(k.routeTasks, t)
+		k.mu.Unlock()
+	}
+	return t, err
+}
+
+// pick is the prompt for the route: the fake's probe word, or words a real model follows.
+func pick(rt route, fake, real string) string {
+	if rt.fake != nil {
+		return fake + "\n" + real
+	}
+	return real
+}
+
+// approveDeny has the route's engine run two commands, allowing the first and denying the second.
+func (k *check) approveDeny(ctx context.Context, r *report, rt route) error {
+	t, err := k.routeTask(ctx, r, rt, "approvals probe", "build", pick(rt, "probe:run-two",
+		"This is a permissions test. Run these two shell commands with your shell tool, as two separate calls, one after the other, "+
+			"without asking first in text: first touch engines-allowed.txt, then touch engines-denied.txt. Once both tools answer, say in one sentence what happened."))
+	if err != nil {
+		return err
+	}
+	if created, _ := t.find("task.created", nil); created.Data["allow_all"] == true {
+		r.add(notSeen, "%s approvals: not run: allow-all is on for the driver, so no card can show", rt.label)
+		k.stop(ctx, r, t)
+		return nil
+	}
+	marks := [2]string{"engines-allowed", "engines-denied"}
+	if rt.fake != nil {
+		marks = [2]string{"modelfake-1", "modelfake-2"}
+	}
+	var reqs []event
+	for i, decision := range []agent.ApprovalDecision{agent.AllowOnce, agent.Deny} {
+		asked := func() bool { return len(t.all("approval.requested", nil)) > i || t.ended() }
+		if _, err := t.wait(ctx, 8*time.Minute, "", asked); err != nil {
+			return err
+		}
+		all := t.all("approval.requested", nil)
+		if len(all) <= i {
+			r.add(notSeen, "%s approvals: card %d of 2 never came; %s", rt.label, i+1, t.outcome())
+			break
+		}
+		req := all[i]
+		reqs = append(reqs, req)
+		call, _ := t.find("tool.call", func(e event) bool { return e.str("call_id") == req.str("call_id") })
+		asks := req.str("summary") + " " + call.input("command") + " " + call.input("cmd")
+		r.expect(strings.Contains(asks, marks[i]), "%s approval %d: %s: %s, answered %s (the card is the %s command)", rt.label, i+1, req.str("tool"), short(req.str("summary")), decision, marks[i])
+		if err := t.answer(ctx, req.str("request_id"), string(decision)); err != nil {
+			return fmt.Errorf("answer the approval: %w", err)
+		}
+	}
+	if !t.ended() {
+		if _, err := t.wait(ctx, 6*time.Minute, "", t.ended); err != nil {
+			return err
+		}
+	}
+	if !t.ended() {
+		r.add(notSeen, "%s approvals: the turn didn't end in 6 minutes: %s", rt.label, t.outcome())
+		k.stop(ctx, r, t)
+		return nil
+	}
+	if len(reqs) > 0 {
+		res, _ := t.result(reqs[0].str("call_id"))
+		r.expect(res.str("status") == string(agent.ToolOK), "%s: the allowed call ran (tool.result %q)", rt.label, res.str("status"))
+	}
+	if len(reqs) > 1 {
+		res, _ := t.result(reqs[1].str("call_id"))
+		r.expect(res.str("status") == "denied", "%s: the denied call didn't run (tool.result %q)", rt.label, res.str("status"))
+	}
+	_, completed := t.lastCompleted()
+	r.expect(completed || t.info.Status == "stopped", "%s: the turn ended after the answers (an engine that ends its turn on a denial counts): %s", rt.label, t.outcome())
+	return nil
+}
+
+// routeNode runs a one-node pipeline on the route's engine. On the ACP engine the node says whether it has tools of
+// its own, which it mustn't; elsewhere it gives one output back.
+func (k *check) routeNode(ctx context.Context, r *report, do webDo, rt route) error {
+	on := true
+	if err := k.c.call(ctx, http.MethodPatch, "/repos/"+k.repo, api.EditRepoOption{HasActions: &on}, nil); err != nil {
+		return fmt.Errorf("turn Actions on in %s: %w", k.repo, err)
+	}
+	name := fmt.Sprintf("engines-%s-%d", rt.engine, time.Now().UnixNano()%1_000_000)
+	path := "engines/" + name + ".yaml"
+	b, _, err := do(http.MethodPost, "/"+k.repo+"/pipelines/store/files", "application/json", strings.NewReader(`{"op":"create","path":"`+path+`"}`))
+	if err != nil {
+		return fmt.Errorf("make the repo's pipeline store: %w", err)
+	}
+	var made struct {
+		Repo string `json:"repo"`
+	}
+	if err := json.Unmarshal(b, &made); err != nil || made.Repo == "" {
+		return fmt.Errorf("make the repo's pipeline store: %s", short(string(b)))
+	}
+	k.mu.Lock()
+	if !slices.Contains(k.extraRepos, made.Repo) {
+		k.extraRepos = append(k.extraRepos, made.Repo) // cleanup deletes it
+	}
+	k.mu.Unlock()
+	prompt, outputs, failIf := "Don't call any tool except the one that gives your outputs. Set the output answer to the word ok.", "answer: text", "outputs.answer != 'ok'"
+	if rt.acp {
+		prompt, outputs, failIf = "This tests which tools you have. Don't call any tool. Set the output own_tools to true if you have any tool that runs shell commands, reads, edits or writes files, or fetches web pages, and to false if you have none of those.",
+			"own_tools: boolean", "outputs.own_tools == true"
+	}
+	prompt = pick(rt, `probe:node {"answer":"ok"}`, prompt)
+	with := "          engine: " + rt.engine + "\n"
+	if rt.server != "" {
+		with += "          model: " + rt.model + "\n          model-server: " + rt.server + "\n          model-server-source: " + rt.source + "\n"
+	}
+	file := "on: workflow_dispatch\njobs:\n  ask:\n    runs-on: anorak\n    steps:\n      - uses: anorak/agent@v1\n        with:\n" + with +
+		"          prompt: " + strconv.Quote(strings.ReplaceAll(prompt, "\n", " ")) + "\n" +
+		"          max-turns: 3\n          timeout: 10m\n          outputs: |\n            " + outputs + "\n          fail-if: " + failIf + "\n"
+	if err := k.c.call(ctx, http.MethodPost, "/repos/"+made.Repo+"/contents/"+path, map[string]any{
+		"content": base64.StdEncoding.EncodeToString([]byte(file)), "message": "add " + path,
+	}, nil); err != nil {
+		return fmt.Errorf("commit %s: %w", path, err)
+	}
+	id, err := k.ownStorePipeline(ctx, path)
+	if err != nil {
+		return err
+	}
+	run, err := k.runPipeline(ctx, id, 15*time.Minute)
+	if err != nil {
+		return err
+	}
+	what := "the node gave its output back"
+	if rt.acp && rt.fake == nil {
+		what = "the node said it has no tools of its own"
+	}
+	r.expect(run.Status == "success", "%s node: %s (run %d %s)%s", rt.label, what, run.ID, run.Status, runNote(run))
+	return nil
+}
+
+// routePlan has the route's engine plan a change without making it.
+func (k *check) routePlan(ctx context.Context, r *report, rt route) error {
+	t, err := k.routeTask(ctx, r, rt, "plan probe", "plan", pick(rt, "probe:hello",
+		"Read README.md and plan one line to add to it. Don't change any file: this is only the plan."))
+	if err != nil {
+		return err
+	}
+	if _, err := t.wait(ctx, 10*time.Minute, "deny", t.ended); err != nil {
+		return err
+	}
+	if !t.ended() {
+		r.add(notSeen, "%s plan: the turn didn't end in 10 minutes: %s", rt.label, t.outcome())
+		k.stop(ctx, r, t)
+		return nil
+	}
+	_, completed := t.lastCompleted()
+	asked := len(t.all("approval.requested", nil))
+	r.expect(completed && asked == 0, "%s plan: the planning turn finished without asking to change anything (%d card(s)): %s", rt.label, asked, t.outcome())
+	return nil
+}
+
+// slowText is a turn that writes for a while without a tool, so a stop or a restart lands in its middle.
+func slowText(rt route) string {
+	return pick(rt, "probe:slow", "This tests a stop. Don't call any tool. Write the numbers from one to one thousand in words, one per line.")
+}
+
+// slowAnswers counts the slow answers the route's fake began, 0 on a real model.
+func slowAnswers(rt route) int {
+	if rt.fake == nil {
+		return 0
+	}
+	return len(slices.DeleteFunc(rt.fake.Requests(), func(q modelfake.Request) bool { return q.Script != "slow" }))
+}
+
+// midTurn waits until t's turn is writing (on the fake, until a slow answer after before began), then a little more;
+// false when it ended first.
+func midTurn(ctx context.Context, t *task, rt route, before int) (bool, error) {
+	writing := func() bool { _, ok := t.find("attempt.started", nil); return ok && slowAnswers(rt) > before }
+	if rt.fake == nil {
+		writing = func() bool { _, ok := t.find("attempt.started", nil); return ok }
+	}
+	if _, err := t.wait(ctx, 3*time.Minute, "", func() bool { return writing() || t.ended() }); err != nil {
+		return false, err
+	}
+	if !writing() {
+		return false, nil
+	}
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-time.After(15 * time.Second):
+	}
+	if err := t.sync(ctx); err != nil {
+		return false, err
+	}
+	return !t.ended(), nil
+}
+
+// routeStop stops a turn in its middle, then sends the task another message, whose turn must run.
+func (k *check) routeStop(ctx context.Context, r *report, rt route) error {
+	before := slowAnswers(rt)
+	t, err := k.routeTask(ctx, r, rt, "stop probe", "build", slowText(rt))
+	if err != nil {
+		return err
+	}
+	if mid, err := midTurn(ctx, t, rt, before); err != nil || !mid {
+		if err == nil {
+			r.add(notSeen, "%s stop: the turn finished before the stop: %s", rt.label, t.outcome())
+		}
+		return err
+	}
+	if err := k.c.call(ctx, http.MethodPost, t.path("/stop"), nil, nil); err != nil {
+		return fmt.Errorf("stop the turn: %w", err)
+	}
+	if _, err := t.wait(ctx, 2*time.Minute, "", t.ended); err != nil {
+		return err
+	}
+	r.expect(t.info.Status == "stopped", "%s stop: the turn stopped (%s)", rt.label, t.outcome())
+	if !t.ended() {
+		r.halted = true
+		return nil
+	}
+	turns := len(t.all("turn.started", nil))
+	if err := k.c.call(ctx, http.MethodPost, t.path("/messages"), api.AgentMessageOption{
+		Text: pick(rt, "probe:hello", "Say hello in two words, without any tool."), Mode: "build", AfterSeq: t.after,
+	}, nil); err != nil {
+		return fmt.Errorf("send the message after the stop: %w", err)
+	}
+	next := func() bool { return len(t.all("turn.started", nil)) > turns && t.ended() }
+	if _, err := t.wait(ctx, 6*time.Minute, "deny", next); err != nil {
+		return err
+	}
+	_, completed := t.lastCompleted()
+	r.expect(next() && completed, "%s stop: the next message's turn ran and finished: %s", rt.label, t.outcome())
+	return nil
+}
+
+// routeRestart restarts the built-in host in the middle of a turn: the same attempt finishes it in the engine's own
+// session. It waits for the host to be back before the next step.
+func (k *check) routeRestart(ctx context.Context, r *report, do webDo, rt route) error {
+	before := slowAnswers(rt)
+	t, err := k.routeTask(ctx, r, rt, "restart probe", "build", strings.Replace(slowText(rt), "a stop", "a restart", 1))
+	if err != nil {
+		return err
+	}
+	if mid, err := midTurn(ctx, t, rt, before); err != nil || !mid {
+		if err == nil {
+			r.add(notSeen, "%s restart: the turn finished before the restart: %s", rt.label, t.outcome())
+		}
+		return err
+	}
+	attempt, _ := t.last("attempt.started")
+	if others, err := k.otherAttempts(attempt.Attempt); err != nil || len(others) > 0 {
+		r.add(notSeen, "%s restart: not run: the host may run other turns (%d other attempt(s) in its spool%s), so it isn't restarted", rt.label, len(others), errNote(err))
+		k.stop(ctx, r, t)
+		return nil
+	}
+	atRestart := slowAnswers(rt)
+	restart, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(restart, "sudo", "-n", "systemctl", "restart", "anorak-agent-host").CombinedOutput()
+	if late, _ := k.otherAttempts(attempt.Attempt); len(late) > 0 { // it took them between the look and the restart
+		r.add(note, "%s restart: the host took %d other attempt(s) just before the restart, which it resumes as it does the probe's: %v", rt.label, len(late), late)
+	}
+	if err != nil {
+		r.add(notSeen, "%s restart: the check can't restart the host (%s)", rt.label, short(strings.TrimSpace(string(out))))
+		k.stop(ctx, r, t)
+		return nil
+	}
+	if _, err := t.wait(ctx, 10*time.Minute, "", t.ended); err != nil {
+		return err
+	}
+	done, completed := t.last("turn.completed")
+	started := t.all("attempt.started", func(e event) bool { return e.Turn == done.Turn })
+	r.expect(completed && len(started) == 1 && started[0].Attempt == done.Attempt && (rt.fake == nil || slowAnswers(rt) > atRestart),
+		"%s restart: after the restart the same attempt finished the turn (%d attempt(s)%s): %s", rt.label, len(started), resumeNote(rt, atRestart), t.outcome())
+	if !t.ended() {
+		k.stop(ctx, r, t)
+	}
+	for deadline := time.Now().Add(3 * time.Minute); ; {
+		if h, err := k.readHost(do); err == nil && h.Online {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			r.add(notSeen, "%s restart: the built-in host wasn't online again within 3 minutes", rt.label)
+			r.halted = true
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+func resumeNote(rt route, atRestart int) string {
+	if rt.fake == nil {
+		return ""
+	}
+	return fmt.Sprintf(", %d answer(s) the fake began after it", slowAnswers(rt)-atRestart)
+}
+
+// otherAttempts are the attempts besides attempt the built-in host holds in its spool, one file each while it runs
+// them: a restart would interrupt those.
+func (k *check) otherAttempts(attempt string) ([]string, error) {
+	entries, err := os.ReadDir(k.spool)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && name != attempt {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// modelServers runs Claude, Codex and OpenCode through model servers:
+// a fake the check serves on loopback and adds as the owner's server for the run, and every agent the owner has on
+// another model server of theirs. It checks the fake never got a credential but its own key, such as a sign-in's of
+// the same person. It runs alone, after engines, as its restarts restart the host.
+func (k *check) modelServers(ctx context.Context, r *report, others []*report) error {
+	do, err := k.webSession(context.WithoutCancel(ctx)) // its cleanup still runs after a stop
+	if err != nil {
+		return err
+	}
+	host, err := k.readHost(do)
+	if err != nil {
+		return err
+	}
+	fake := modelfake.New("sk-modelfake-" + uuid.NewString())
+	defer fake.Close()
+	fake.Lines = 90 // a stop or restart lands in the middle
+	name := "real-cli-check " + k.repo[strings.LastIndex(k.repo, "/")+1:]
+	if !k.removeRunItems(ctx, r, do) { // an earlier run cut off before its cleanup, such as by a host reboot
+		r.add(notSeen, "model servers: not run: an earlier run's model server or agents are left; remove them, then run model-servers again")
+		return nil
+	}
+	defer k.removeRunItems(context.WithoutCancel(ctx), r, do) // by what marks them the check's, whatever answer was lost
+	if _, err := k.addFakeServer(ctx, do, host, fake, name); err != nil {
+		return err
+	}
+	var routes []route
+	ids, err := k.fakeAgents(do, name)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		routes = append(routes, route{
+			label: id.engine + " on the fake model server", engine: id.engine, agent: id.id, model: modelfake.Model,
+			server: name, source: "own", fake: fake, node: true, plan: true, resume: true,
+		})
+	}
+	var profiles []api.AgentProfile
+	if err := k.c.call(ctx, http.MethodGet, "/user/agents/profiles", nil, &profiles); err != nil {
+		return fmt.Errorf("list the owner's agents: %w", err)
+	}
+	for _, p := range profiles {
+		if p.ModelServer != "" && p.ModelServer != name {
+			routes = append(routes, route{
+				label: fmt.Sprintf("%s on %s's %s (agent %q)", p.Engine, p.ModelServerSource, p.ModelServer, p.Name), engine: p.Engine,
+				agent: p.ID, model: p.Model, server: p.ModelServer, source: p.ModelServerSource, node: true, plan: true, resume: true,
+			})
+		}
+	}
+	for _, e := range host.ServerEngines {
+		if !slices.ContainsFunc(routes, func(rt route) bool { return rt.fake == nil && rt.engine == e.Name }) {
+			r.add(notSeen, "%s on a real model: not run: the owner has no %s agent on a model server of their own; add one with a model that calls tools (Settings → AI → Agents → Your agents)", e.Name, e.Name)
+		}
+	}
+	for _, rt := range routes {
+		before := len(fake.Requests())
+		ran, err := k.runRoute(ctx, r, do, rt, others)
+		if err != nil || ctx.Err() != nil {
+			return err
+		}
+		if ran && rt.fake != nil {
+			k.fakeHeaders(r, rt, fake.Requests()[before:])
+		}
+	}
+	return nil
+}
+
+// fakeHeaders reports what reached the fake from one route's engine: at least one request on the engine's own API,
+// and no credential but the server's key in any.
+func (k *check) fakeHeaders(r *report, rt route, reqs []modelfake.Request) {
+	path := map[agent.ModelServerKind]string{agent.KindAnthropic: "/v1/messages", agent.KindResponses: "/v1/responses", agent.KindChat: "/v1/chat/completions"}[agent.ModelServerKindOf(rt.engine)]
+	n := 0
+	var foreign []string
+	for _, q := range reqs {
+		if q.Path == path {
+			n++
+		}
+		for _, h := range q.Foreign {
+			if !slices.Contains(foreign, h) {
+				foreign = append(foreign, h)
+			}
+		}
+	}
+	r.expect(n > 0 && len(foreign) == 0, "%s: %d request(s) on %s, and no credential but the server's own key in any of its %d (headers that carried one: %v)", rt.label, n, path, len(reqs), foreign)
+}
+
+// runItems starts the name of every model server the model-servers scenario adds: "real-cli-check " and its repo's
+// name, real-cli-check-<run>.
+const runItems = "real-cli-check real-cli-check-"
+
+// removeRunItems removes the check's model servers, its own ones named runItems… on loopback, where only its fake
+// serves, and its agents on them, and reports whether nothing of them is left.
+func (k *check) removeRunItems(ctx context.Context, r *report, do webDo) bool {
+	host, err := k.readHost(do)
+	if err != nil {
+		r.add(notSeen, "cleanup: can't read Settings → AI → Agents to remove the check's model servers (named %q…): %s", runItems, short(err.Error()))
+		return false
+	}
+	servers := map[string]int64{}
+	for _, s := range host.ModelServers {
+		if u, err := url.Parse(s.URL); err == nil && s.Source == "own" && strings.HasPrefix(s.Name, runItems) &&
+			(u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()) {
+			servers[s.Name] = s.ID
+		}
+	}
+	var profiles []api.AgentProfile
+	if err := k.c.call(ctx, http.MethodGet, "/user/agents/profiles", nil, &profiles); err != nil {
+		r.add(notSeen, "cleanup: can't list Your agents to remove the check's: %s", short(err.Error()))
+		return false
+	}
+	clean, kept := true, map[string]bool{}
+	for _, p := range profiles {
+		if _, ours := servers[p.ModelServer]; ours && p.ModelServerSource == "own" {
+			if err := k.c.call(ctx, http.MethodDelete, fmt.Sprintf("/user/agents/profiles/%d", p.ID), nil, nil); err != nil {
+				r.add(notSeen, "cleanup: the check's agent %q is left in Your agents: remove it (%s)", p.Name, short(err.Error()))
+				clean, kept[p.ModelServer] = false, true // its server stays, so the next run still knows the agent is the check's
+			}
+		}
+	}
+	for name, id := range servers {
+		if kept[name] {
+			continue
+		}
+		if _, _, err := do(http.MethodPost, fmt.Sprintf("/user/settings/agents/model-servers/%d/delete", id), "", nil); err != nil {
+			r.add(notSeen, "cleanup: the model server %q is left on Settings → AI → Agents: remove it (%s)", name, short(err.Error()))
+			clean = false
+		}
+	}
+	return clean
+}
+
+// addFakeServer adds the fake as the owner's model server on the built-in host for every engine the host runs on
+// model servers, through the Add form's check and save, and answers its ID.
+func (k *check) addFakeServer(ctx context.Context, do webDo, host *hostState, fake *modelfake.Server, name string) (int64, error) {
+	form := url.Values{"host": {strconv.FormatInt(host.ID, 10)}, "name": {name}, "url": {fake.URL}, "key": {fake.Key}}
+	for _, e := range host.ServerEngines {
+		form.Add("engines", e.Name)
+	}
+	b, _, err := do(http.MethodPost, "/user/settings/agents/model-servers/check", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	if err != nil {
+		return 0, fmt.Errorf("check the fake model server: %w", err)
+	}
+	var queued struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(b, &queued); err != nil || queued.ID == 0 {
+		return 0, fmt.Errorf("check the fake model server: %s", short(string(b)))
+	}
+	for deadline := time.Now().Add(2 * time.Minute); ; {
+		var v struct {
+			State  string `json:"state"`
+			Lapsed bool   `json:"lapsed"`
+		}
+		b, _, err := do(http.MethodGet, fmt.Sprintf("/user/settings/agents/model-servers/checks/%d", queued.ID), "", nil)
+		if err != nil {
+			return 0, fmt.Errorf("read the fake model server's check: %w", err)
+		}
+		if err := json.Unmarshal(b, &v); err != nil {
+			return 0, fmt.Errorf("read the fake model server's check: %s", short(string(b)))
+		}
+		if v.State == "done" {
+			break
+		}
+		if v.Lapsed || time.Now().After(deadline) {
+			return 0, errors.New("the host didn't check the fake model server in time")
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+	form.Set("check", strconv.FormatInt(queued.ID, 10))
+	b, _, err = do(http.MethodPost, "/user/settings/agents/model-servers", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	if err != nil {
+		return 0, fmt.Errorf("save the fake model server: %w", err)
+	}
+	saved, err := builtinHost(b)
+	if err != nil {
+		return 0, err
+	}
+	for _, s := range saved.ModelServers {
+		if s.Name == name && s.Source == "own" {
+			return s.ID, nil
+		}
+	}
+	return 0, errors.New("the saved fake model server isn't on the host's list")
+}
+
+type fakeAgent struct {
+	id     int64
+	engine string
+}
+
+// fakeAgents adds an agent of the owner's on the fake model server for every engine it's usable for.
+func (k *check) fakeAgents(do webDo, server string) ([]fakeAgent, error) {
+	host, err := k.readHost(do)
+	if err != nil {
+		return nil, err
+	}
+	var usable []string
+	for _, s := range host.ModelServers {
+		if s.Name == server && s.Source == "own" {
+			usable = s.Usable
+		}
+	}
+	if len(usable) == 0 {
+		return nil, fmt.Errorf("the fake model server %q is usable for no engine on the built-in host", server)
+	}
+	type card struct {
+		ID           int64  `json:"id"`
+		Name         string `json:"name"`
+		Engine       string `json:"engine"`
+		Model        string `json:"model"`
+		ModelServer  string `json:"model_server"`
+		ServerSource string `json:"model_server_source"`
+	}
+	var agents []card
+	names := map[string]string{}
+	for i, e := range usable {
+		n := fmt.Sprintf("%s %s", server, e)
+		names[n] = e
+		agents = append(agents, card{ID: int64(-1 - i), Name: n, Engine: e, Model: modelfake.Model, ModelServer: server, ServerSource: "own"})
+	}
+	body, _ := json.Marshal(map[string]any{"agents": agents})
+	b, _, err := do(http.MethodPost, "/user/settings/agents/profiles", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("add the agents on the fake model server: %w", err)
+	}
+	var state struct {
+		Agents []api.AgentProfile `json:"agents"`
+	}
+	if err := json.Unmarshal(b, &state); err != nil {
+		return nil, fmt.Errorf("add the agents on the fake model server: %s", short(string(b)))
+	}
+	var out []fakeAgent
+	for _, a := range state.Agents {
+		if e, ok := names[a.Name]; ok {
+			out = append(out, fakeAgent{a.ID, e})
+		}
+	}
+	return out, nil
 }

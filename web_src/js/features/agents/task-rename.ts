@@ -1,7 +1,6 @@
 import {runCommand} from './task-commands.ts';
 import {deleteTaskAt} from './task-delete.ts';
 import {initTaskMenu, type TaskMenuItem} from './task-menu.ts';
-import {setWaitingCount} from './waiting-count.ts';
 import {confirmModal} from '../comp/ConfirmModal.ts';
 import {showErrorToast} from '../../modules/toast.ts';
 
@@ -97,7 +96,6 @@ export function initTaskActions(container: HTMLElement, rowSelector: string, tit
       showErrorToast(holder.getAttribute('data-command-failed')!);
       return;
     }
-    setWaitingCount(result.waiting);
     onClosed(row);
   };
   const pin = async (row: HTMLElement, attr: 'data-pin-url' | 'data-unpin-url') => {

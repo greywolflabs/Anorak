@@ -10,6 +10,8 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"debug/elf"
+	"debug/macho"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -59,6 +61,7 @@ type Target struct {
 var Targets = []Target{
 	{OS: "linux", Arch: "amd64", LevelVar: "GOAMD64", Level: "v1"},
 	{OS: "linux", Arch: "arm64", LevelVar: "GOARM64", Level: "v8.0"},
+	{OS: "darwin", Arch: "arm64", LevelVar: "GOARM64", Level: "v8.0"}, // Apple silicon only
 }
 
 // AssetName is the target's binary in the release of version.
@@ -196,6 +199,88 @@ func VerifyDir(dir string) error {
 		if got != want {
 			return fmt.Errorf("%w: %s", ErrSums, name)
 		}
+	}
+	return nil
+}
+
+// Verify checks a release directory: SHA256SUMS over exactly its files, and release.json over its binaries.
+func Verify(dir string) error {
+	if err := VerifyDir(dir); err != nil {
+		return err
+	}
+	return VerifyAssets(dir)
+}
+
+// ErrAsset is a binary that release.json doesn't describe, or one that isn't built for its platform.
+var ErrAsset = errors.New("the release's binaries don't match release.json")
+
+// VerifyAssets checks that release.json in dir names one binary per target, in Targets' order and nothing else, each
+// there with its size and digest and built for its platform. No runner runs macOS, so for the darwin binary this is all
+// CI checks; the by-hand macOS check runs it.
+func VerifyAssets(dir string) error {
+	data, err := os.ReadFile(filepath.Join(dir, ManifestName))
+	if err != nil {
+		return err
+	}
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return fmt.Errorf("%w: %w", ErrAsset, err)
+	}
+	if len(m.Assets) != len(Targets) {
+		return fmt.Errorf("%w: it lists %d binaries, not one for each of the %d targets", ErrAsset, len(m.Assets), len(Targets))
+	}
+	for i, t := range Targets {
+		a := m.Assets[i]
+		if a != (Asset{Name: t.AssetName(m.Version), OS: t.OS, Arch: t.Arch, Level: t.Level, Size: a.Size, SHA256: a.SHA256}) {
+			return fmt.Errorf("%w: %s isn't the %s-%s binary of %s", ErrAsset, a.Name, t.OS, t.Arch, m.Version)
+		}
+		path := filepath.Join(dir, a.Name)
+		sum, size, err := FileSHA256(path)
+		if err != nil {
+			return err
+		}
+		if sum != a.SHA256 || size != a.Size {
+			return fmt.Errorf("%w: %s has another size or digest", ErrAsset, a.Name)
+		}
+		if err := checkFormat(path, t); err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrAsset, a.Name, err)
+		}
+	}
+	return nil
+}
+
+const loadCmdCodeSignature = 0x1d // LC_CODE_SIGNATURE, which debug/macho has no name for
+
+// checkFormat checks that the binary at path is an executable for t: ELF on Linux, and on macOS Mach-O with a code
+// signature, without which Apple silicon won't run it (Go's linker signs it ad hoc, also when cross-compiling).
+func checkFormat(path string, t Target) error {
+	switch t.OS {
+	case "linux":
+		f, err := elf.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if machine := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[t.Arch]; f.Class != elf.ELFCLASS64 || f.Machine != machine {
+			return fmt.Errorf("it's %v %v, not %v", f.Class, f.Machine, machine)
+		}
+	case "darwin":
+		f, err := macho.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if cpu := map[string]macho.Cpu{"arm64": macho.CpuArm64}[t.Arch]; f.Magic != macho.Magic64 || f.Cpu != cpu || f.Type != macho.TypeExec {
+			return fmt.Errorf("it's a Mach-O %v %v, not a %v executable", f.Cpu, f.Type, cpu)
+		}
+		if !slices.ContainsFunc(f.Loads, func(l macho.Load) bool {
+			raw := l.Raw()
+			return len(raw) >= 4 && f.ByteOrder.Uint32(raw) == loadCmdCodeSignature
+		}) {
+			return errors.New("it isn't signed, and macOS on Apple silicon runs only signed programs")
+		}
+	default:
+		return fmt.Errorf("there's no check for %s binaries", t.OS)
 	}
 	return nil
 }

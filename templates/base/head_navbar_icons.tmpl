@@ -13,6 +13,7 @@
 			<span class="header-stopwatch-dot"></span>
 		</div>
 	</a>
+	{{if .AI}}{{with call $data.GetAINav}}{{template "base/head_navbar_ai" dict "AI" .}}{{end}}{{end}}{{/* on a phone, beside the bell */}}
 	<a class="item {{$itemExtraClass}}" href="{{AppSubUrl}}/notifications" data-tooltip-content="{{ctx.Locale.Tr "notifications"}}">
 		<div class="tw-relative flex-text-block">
 			{{svg "octicon-bell"}}

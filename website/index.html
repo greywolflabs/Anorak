@@ -50,7 +50,11 @@
   .small-btn { appearance: none; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px; min-height: 44px; padding: 0 14px; font-family: var(--sans); font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
   .cmd { display: flex; align-items: center; gap: 12px; max-width: 100%; background: var(--deep); border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 16px; font-family: var(--mono); font-size: 15px; text-align: left; }
   .cmd > span { color: var(--muted); }
-  .cmd code { font-family: inherit; overflow-wrap: anywhere; }
+  .cmd .os { min-width: 8ch; font-size: 13px; }
+  .cmd.step .os { min-width: 12ch; line-height: 1.3; }
+  .cmds { display: grid; gap: 8px; max-width: 100%; }
+  .cmd code { flex: 1; font-family: inherit; overflow-wrap: anywhere; }
+  .cmd code::selection { background: var(--button); color: #FFFFFF; }
 
   .hero { position: relative; padding: 72px 0 88px; text-align: center; }
   .hero .dots { position: absolute; inset: 0; background-image: radial-gradient(#3A3B52 1px, transparent 1px); background-size: 24px 24px; -webkit-mask-image: radial-gradient(ellipse 70% 55% at 50% 28%, #000 25%, transparent 75%); mask-image: radial-gradient(ellipse 70% 55% at 50% 28%, #000 25%, transparent 75%); pointer-events: none; }
@@ -60,7 +64,16 @@
   .hero h1 span, .accent { color: var(--accent); }
   .lead { margin: 0; font-size: 20px; line-height: 1.55; color: var(--muted); max-width: 700px; }
   .get { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 100%; }
-  .systems { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  .systems { font-family: var(--mono); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; }
+  .systems b { font-weight: 400; color: var(--text); }
+  .pick { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 100%; }
+  .pick .cmds { display: none; }
+  .pick[data-os="linux"] .for-linux, .pick[data-os="windows"] .for-windows, .pick[data-os="macos"] .for-macos, .pick[data-os="all"] .for-all { display: grid; }
+  .pick .note { margin: 0; font-size: 14px; color: var(--muted); }
+  .others { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 4px; font-size: 14px; color: var(--muted); }
+  .others button { appearance: none; background: none; border: 0; cursor: pointer; padding: 10px 6px; min-height: 44px; font: 14px var(--sans); color: var(--accent); }
+  .others button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+  .others a { padding: 10px 6px; }
   .demo { width: 100%; max-width: 1080px; margin-top: 32px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg-2); box-shadow: 0 40px 120px -30px rgba(146,91,235,.45); }
   .demo .chrome { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--line); }
   .demo .chrome i { width: 11px; height: 11px; border-radius: 50%; background: var(--line-2); }
@@ -127,8 +140,15 @@
 
   .install { text-align: center; }
   .install .wrap { display: flex; flex-direction: column; align-items: center; }
-  .install .cmd { margin-top: 32px; font-size: 16px; }
-  .install .cards { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); margin: 44px 0 36px; text-align: left; }
+  .install .pick { margin-top: 32px; }
+  .install .cmd { font-size: 16px; }
+  .systems-cards { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px; margin-top: 44px; text-align: left; }
+  .install .systems-cards .card { padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .install .systems-cards .card h3 { margin: 0; font-size: 20px; }
+  .install .systems-cards ul { margin: 0; padding: 0 0 0 18px; color: var(--muted); font-size: 15px; display: flex; flex-direction: column; gap: 4px; }
+  .install .systems-cards code { font-family: var(--mono); font-size: 13px; color: var(--text); }
+  .install .systems-cards a { margin-top: auto; font-size: 15px; font-weight: 600; }
+  .install .cards { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); margin: 18px 0 36px; text-align: left; }
   .install .card .mono { font-size: 13px; font-weight: 700; color: var(--accent); }
   .install .card h3 { margin: 6px 0; }
 
@@ -151,10 +171,13 @@
     .js .menu-open .site-nav .nav-install { margin: 8px 0 0; justify-content: center; }
   }
   @media (max-width: 767.98px) {
+    .cmd, .install .cmd { gap: 10px; padding-left: 14px; font-size: 14px; }
+    .cmd .os { font-size: 12px; }
+    .cmd > span[aria-hidden] { display: none; }
     .demo .steps button { padding: 10px 4px; font-size: 13px; line-height: 1.25; }
     .demo .steps .mono { display: none; }
   }
-  html:not(.js) .copy, html:not(.js) .demo .steps, html:not(.js) .demo .play, .demo.failed .steps, .demo.failed .play { display: none; }
+  html:not(.js) .copy, html:not(.js) .others button, html:not(.js) .others .label, html:not(.js) .others [aria-hidden], html:not(.js) .demo .steps, html:not(.js) .demo .play, .demo.failed .steps, .demo.failed .play { display: none; }
   @media (prefers-reduced-motion: reduce) {
     .demo .stage video { transition: none; }
   }
@@ -208,16 +231,32 @@
     <h1>Ask for a change.<br><span>Review the pull request.</span></h1>
     <p class="lead">Anorak is a self-hosted forge for your code, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.</p>
     <div class="get">
-      <div class="cmd">
-        <span aria-hidden="true">$</span>
-        <code>wget -qO- https://anorak.sh/install | sudo bash</code>
-        <button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button>
+      <div class="pick" data-os="all">
+        <div class="cmds for-linux">
+          <div class="cmd"><span class="os">Linux</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+        </div>
+        <div class="cmds for-windows">
+          <div class="cmd step"><span class="os">1 · PowerShell<br>(Admin)</span><span aria-hidden="true">&gt;</span><code>wsl --install -d Ubuntu-24.04</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+          <div class="cmd step"><span class="os">2 · In Ubuntu</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+          <p class="note">On Windows 11, Anorak runs in Ubuntu under WSL2, Windows' built-in Linux.</p>
+        </div>
+        <div class="cmds for-macos">
+          <div class="cmd"><span class="os">macOS</span><span aria-hidden="true">$</span><code>curl -fsSL https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+          <p class="note">In Terminal, on a Mac with Apple silicon (M1 or later) and macOS 13 or later.</p>
+        </div>
+        <div class="cmds for-all">
+          <div class="cmd"><span class="os">Linux</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+          <div class="cmd"><span class="os">Windows</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+          <div class="cmd"><span class="os">macOS</span><span aria-hidden="true">$</span><code>curl -fsSL https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+          <p class="note">On Windows, first run <code>wsl --install -d Ubuntu-24.04</code> in PowerShell (Admin), then the Windows line in Ubuntu.</p>
+        </div>
+        <div class="others"><span class="label">Show only:</span><button type="button" data-pick="linux" aria-pressed="false">Linux</button><button type="button" data-pick="windows" aria-pressed="false">Windows</button><button type="button" data-pick="macos" aria-pressed="false">macOS</button><span aria-hidden="true">·</span><a href="https://docs.anorak.sh/install-and-upgrade/#pick-your-system">Install guide</a></div>
       </div>
       <div class="btn-row">
         <a class="btn btn-primary" href="https://docs.anorak.sh/getting-started/">Get started<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a>
         <a class="btn btn-ghost" href="https://github.com/greywolflabs/Anorak">View on GitHub</a>
       </div>
-      <div class="systems">Debian 13 · Ubuntu 24.04 or 26.04 · amd64 or arm64</div>
+      <div class="systems"><span><b>Linux</b> Debian 13 · Ubuntu 24.04 or 26.04 · amd64 or arm64</span><span><b>Windows 11</b> through WSL2</span><span><b>macOS 13+</b> on Apple silicon</span></div>
     </div>
 
     <div class="demo" role="group" aria-label="Anorak at work, step by step">
@@ -409,7 +448,7 @@
       <div>
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="8" rx="2"></rect><rect x="2" y="13" width="20" height="8" rx="2"></rect><path d="M6 7h.01M6 17h.01"></path></svg>
         <h3>Self-hosted</h3>
-        <p>One Linux machine you control. Everything runs as your own account.</p>
+        <p>On your own Linux machine, Windows PC or Mac. Everything runs as your own account.</p>
       </div>
       <div>
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"></circle><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"></path></svg>
@@ -433,12 +472,33 @@
 <section id="install" class="section install">
   <div class="wrap">
     <div class="eyebrow">Install</div>
-    <h2>One script. One Linux machine.</h2>
-    <p class="sub" style="max-width: 640px">Debian 13, Ubuntu 24.04 or 26.04, on amd64 or arm64.</p>
-    <div class="cmd">
-      <span aria-hidden="true">$</span>
-      <code>wget -qO- https://anorak.sh/install | sudo bash</code>
-      <button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button>
+    <h2>One script. Linux, Windows or Mac.</h2>
+    <p class="sub" style="max-width: 640px">The same script installs Anorak, its agent host and its services on each system.</p>
+    <div class="pick" data-os="all">
+      <div class="cmds for-linux">
+        <div class="cmd"><span class="os">Linux</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+      </div>
+      <div class="cmds for-windows">
+        <div class="cmd step"><span class="os">1 · PowerShell<br>(Admin)</span><span aria-hidden="true">&gt;</span><code>wsl --install -d Ubuntu-24.04</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+        <div class="cmd step"><span class="os">2 · In Ubuntu</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+        <p class="note">On Windows 11, Anorak runs in Ubuntu under WSL2, Windows' built-in Linux.</p>
+      </div>
+      <div class="cmds for-macos">
+        <div class="cmd"><span class="os">macOS</span><span aria-hidden="true">$</span><code>curl -fsSL https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+        <p class="note">In Terminal, on a Mac with Apple silicon (M1 or later) and macOS 13 or later.</p>
+      </div>
+      <div class="cmds for-all">
+        <div class="cmd"><span class="os">Linux</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+        <div class="cmd"><span class="os">Windows</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+        <div class="cmd"><span class="os">macOS</span><span aria-hidden="true">$</span><code>curl -fsSL https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+        <p class="note">On Windows, first run <code>wsl --install -d Ubuntu-24.04</code> in PowerShell (Admin), then the Windows line in Ubuntu.</p>
+      </div>
+      <div class="others"><span class="label">Show only:</span><button type="button" data-pick="linux" aria-pressed="false">Linux</button><button type="button" data-pick="windows" aria-pressed="false">Windows</button><button type="button" data-pick="macos" aria-pressed="false">macOS</button><span aria-hidden="true">·</span><a href="https://docs.anorak.sh/install-and-upgrade/#pick-your-system">Install guide</a></div>
+    </div>
+    <div class="systems-cards">
+      <div class="card"><h3>Linux</h3><ul><li>Debian 13, Ubuntu 24.04 or 26.04</li><li>amd64 or arm64, with systemd</li><li>Runner containers included</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-linux">Install on Linux →</a></div>
+      <div class="card"><h3>Windows</h3><ul><li>Windows 11, through WSL2</li><li>First <code>wsl --install -d Ubuntu-24.04</code>, then the Linux line in Ubuntu</li><li>Runner containers included</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-windows-wsl2">Install on Windows →</a></div>
+      <div class="card"><h3>macOS</h3><ul><li>macOS 13 or later</li><li>Apple silicon (M1 or later)</li><li>Git and tmux from Homebrew</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-macos">Install on macOS →</a></div>
     </div>
     <div class="cards">
       <div class="card"><div class="mono">01</div><h3>Run it</h3><p>The script sets up Anorak, its agent host and its services.</p></div>
@@ -539,16 +599,31 @@
   new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; sync(); }).observe(video);
   sync();
 
+  // show the visitor's own install line; phones, tablets and anything unknown keep all three, as you install on a computer
+  const picks = document.querySelectorAll('.pick');
+  const show = (os) => picks.forEach((p) => {
+    p.dataset.os = os;
+    p.querySelector('.label').textContent = os === 'all' ? 'Show only:' : 'Other systems:';
+    p.querySelectorAll('[data-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pick === os)));
+  });
+  const platform = navigator.userAgentData?.platform || navigator.platform || '';
+  const ua = navigator.userAgent;
+  if (/android|iphone|ipad|ipod|cros/i.test(ua) || /chrome os/i.test(platform) || (/mac/i.test(platform) && navigator.maxTouchPoints > 1)) show('all'); // iPadOS says Mac
+  else if (/win/i.test(platform)) show('windows');
+  else if (/mac/i.test(platform)) show('macos'); // "macOS" or "MacIntel"
+  else if (/linux|x11/i.test(platform + ua)) show('linux');
+  document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => show(b.dataset.pick)));
+
   document.querySelectorAll('.copy').forEach((button) => {
     const code = button.parentElement.querySelector('code');
     const label = button.querySelector('span');
     let reset = 0;
     button.addEventListener('click', async () => {
+      getSelection().selectAllChildren(code); // a blocker can fake a successful copy (uBlock's ClickFix rule), and Ctrl+C on a selection always works
       try {
         await navigator.clipboard.writeText(code.textContent);
         label.textContent = 'Copied';
       } catch {
-        getSelection().selectAllChildren(code); // no clipboard access, so the command is selected for copying by hand
         label.textContent = 'Selected';
       }
       clearTimeout(reset);

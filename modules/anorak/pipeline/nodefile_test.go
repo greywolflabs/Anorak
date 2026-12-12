@@ -194,7 +194,7 @@ func TestNodeFileMergeInputs(t *testing.T) {
 
 func TestCheckResolved(t *testing.T) {
 	require.NoError(t, CheckResolved(KindPrompt, map[string]string{"engine": "claude", "prompt": "x", "timeout": "10m", "fail-if": "outputs.v == 'x'", "outputs": "v: text"}))
-	assert.EqualError(t, CheckResolved(KindPrompt, map[string]string{"engine": "gpt"}), `with.engine "gpt" is not one of claude, codex`)
+	assert.EqualError(t, CheckResolved(KindPrompt, map[string]string{"engine": "gpt"}), `with.engine "gpt" is not one of claude, codex, opencode, gemini, antigravity`)
 	assert.EqualError(t, CheckResolved(KindPrompt, map[string]string{"timeout": "1h"}), "with.timeout can be at most 15m")
 	assert.EqualError(t, CheckResolved(KindAgent, map[string]string{"tools": "read_diff, delete_repo"}), `with.tools "delete_repo" is not one of `+strings.Join(NodeTools, ", "))
 	assert.NoError(t, CheckResolved(KindAgent, map[string]string{"tools": "read_diff, slack.post_message"}))

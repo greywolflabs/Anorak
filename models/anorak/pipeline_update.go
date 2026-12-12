@@ -117,12 +117,6 @@ func VisiblePipelineUpdates(ctx context.Context, doer *user_model.User, repoID i
 	return out, nil
 }
 
-// CountVisiblePipelineUpdates counts the offers doer is asked about in a code repo, as VisiblePipelineUpdates finds them.
-func CountVisiblePipelineUpdates(ctx context.Context, doer *user_model.User, repoID int64) (int64, error) {
-	offers, err := VisiblePipelineUpdates(ctx, doer, repoID)
-	return int64(len(offers)), err
-}
-
 // GetPipelineUpdate is the use's offer, nil for none.
 func GetPipelineUpdate(ctx context.Context, triggerID int64) (*PipelineUpdate, error) {
 	u := &PipelineUpdate{}
@@ -177,15 +171,4 @@ func ListPipelineUpdates(ctx context.Context, repoIDs []int64) ([]*PipelineUpdat
 		return out, nil
 	}
 	return out, db.GetEngine(ctx).Where(builder.In("repo_id", repoIDs)).OrderBy("updated_unix DESC, id DESC").Find(&out)
-}
-
-// CountNeedsYou is a code repo's Needs you count for doer, as the AI tab shows it: its tasks that ask doer something
-// and the shared pipeline updates doer is asked about.
-func CountNeedsYou(ctx context.Context, repoID int64, doer *user_model.User) (int64, error) {
-	tasks, err := CountAgentTasksNeedingDriver(ctx, repoID, doer.ID)
-	if err != nil {
-		return 0, err
-	}
-	updates, err := CountVisiblePipelineUpdates(ctx, doer, repoID)
-	return tasks + updates, err
 }

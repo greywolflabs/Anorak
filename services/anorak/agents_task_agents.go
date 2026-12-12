@@ -69,12 +69,12 @@ func currentCopy(ctx context.Context, ownerID int64, held agent.Copy) (agent.Cop
 
 // oneOffCopy is a model picked without an agent: no instructions, the engine's default effort, named after the model
 // as the person's hosts label it.
-func oneOffCopy(ctx context.Context, doer *user_model.User, engine, model string) (agent.Copy, error) {
+func oneOffCopy(ctx context.Context, doer *user_model.User, m agent.AIModel) (agent.Copy, error) {
 	labels, err := modelLabels(ctx, doer)
 	if err != nil {
 		return agent.Copy{}, err
 	}
-	m := agent.AIModel{Engine: engine, Model: model}
+	m.Effort = ""
 	return agent.Copy{Name: modelAgentName(m, labels, map[string]bool{}), AIModel: m}, nil
 }
 
@@ -94,7 +94,7 @@ func pickedCopy(ctx context.Context, doer *user_model.User, cmd AgentCommand) (c
 		}
 		return copyOf(p), true, nil
 	case cmd.Engine != "":
-		c, err := oneOffCopy(ctx, doer, cmd.Engine, cmd.Model)
+		c, err := oneOffCopy(ctx, doer, agent.AIModel{Engine: cmd.Engine, Model: cmd.Model, Server: cmd.ModelServer, ServerSource: cmd.ServerSource})
 		return c, err == nil, err
 	}
 	return c, false, nil
@@ -114,6 +114,10 @@ func reviewerCopies(ctx context.Context, doerID int64, ids []int64, held []agent
 		p, err := anorak_model.GetAgentProfile(ctx, doerID, id)
 		if err != nil {
 			return nil, err
+		}
+		already := slices.ContainsFunc(held, func(c agent.Copy) bool { return c.ID == id })
+		if p != nil && !agent.Reviews(p.Engine) && !already { // one already a reviewer stays until taken out; the review loop skips it
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "%s can't review in Anorak yet", p.Name)
 		}
 		if p != nil {
 			out = append(out, copyOf(p))

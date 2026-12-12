@@ -9,49 +9,13 @@ import (
 	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
-	audit_model "gitea.dev/models/audit"
 	repo_model "gitea.dev/models/repo"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/runnerfleet"
 	"gitea.dev/modules/git"
-	"gitea.dev/services/audit"
 )
 
-// SetFleetRepo saves the CI repo whose runners/ folder holds the instance fleet's runner templates, 0 for none.
-// anorak_model.ErrNotCIRepo when it isn't a CI repo. Only a change is recorded. It takes the fleet lock, so it never
-// lands in the middle of an apply or a deploy.
-func SetFleetRepo(ctx context.Context, doer *user_model.User, repoID int64) error {
-	return anorak_model.WithFleet(ctx, func(ctx context.Context) error { return setFleetRepoLocked(ctx, doer, repoID) })
-}
-
-func setFleetRepoLocked(ctx context.Context, doer *user_model.User, repoID int64) error {
-	old, err := anorak_model.GetFleetRepoID(ctx, 0)
-	if err != nil {
-		return err
-	}
-	var repo *repo_model.Repository
-	if repoID != 0 {
-		if repo, err = repo_model.GetRepositoryByID(ctx, repoID); repo_model.IsErrRepoNotExist(err) {
-			return anorak_model.ErrNotCIRepo
-		} else if err != nil {
-			return err
-		}
-	}
-	if err := anorak_model.SetFleetRepoID(ctx, 0, repoID); err != nil {
-		return err
-	}
-	switch {
-	case old == repoID:
-	case repo == nil:
-		audit.RecordAs(ctx, doer, audit_model.SystemAnorakFleetRepoClear, nil)
-	default:
-		audit.RecordAs(ctx, doer, audit_model.SystemAnorakFleetRepoSet, nil, "fleet_repo", repo.FullName(), "fleet_repo_id", repo.ID)
-	}
-	return nil
-}
-
-// FleetRepo is the instance fleet's CI repo, nil when none is saved. gone reports a saved one that was deleted or is
-// no longer a CI repo, which an unmark or delete normally clears already.
+// FleetRepo is the instance fleet's repo, nil when none is saved. gone reports a saved one that was deleted, which a
+// delete normally clears already.
 func FleetRepo(ctx context.Context) (repo *repo_model.Repository, gone bool, _ error) {
 	id, err := anorak_model.GetFleetRepoID(ctx, 0)
 	if err != nil || id == 0 {
@@ -62,11 +26,6 @@ func FleetRepo(ctx context.Context) (repo *repo_model.Repository, gone bool, _ e
 		return nil, true, nil
 	} else if err != nil {
 		return nil, false, err
-	}
-	if is, err := anorak_model.IsPipelineRepo(ctx, id); err != nil {
-		return nil, false, err
-	} else if !is {
-		return nil, true, nil
 	}
 	return repo, false, nil
 }

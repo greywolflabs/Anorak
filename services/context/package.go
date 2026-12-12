@@ -107,6 +107,9 @@ func packageAssignment(ctx *packageAssignmentCtx, errCb func(int, string)) *Pack
 		}
 	}
 
+	if packages_model.IsFleetImagePackage(pkg.Descriptor.Package) && !packages_model.CanSeeFleetImages(ctx.Doer, tokenScopePublicOnly(ctx.Data)) {
+		errCb(http.StatusNotFound, "package does not exist")
+	}
 	return pkg
 }
 

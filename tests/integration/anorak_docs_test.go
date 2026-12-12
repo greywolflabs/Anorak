@@ -290,15 +290,16 @@ func TestAnorakDocsAnyFile(t *testing.T) {
 	require.NoError(t, zw.Close())
 	mp3 := append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), bytes.Repeat([]byte{0xff, 0xfb, 0x90, 0x64, 0x00}, 40)...)
 	mp4 := []byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom\x00\x00\x00\x08free")
+	mov := []byte("\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  \x00\x00\x00\x08free")
 	for name, content := range map[string][]byte{
-		"report.docx": docx.Bytes(), "song.mp3": mp3, "clip.mp4": mp4,
+		"report.docx": docx.Bytes(), "song.mp3": mp3, "clip.mp4": mp4, "phone.mov": mov,
 		"page.html": []byte("<!doctype html><script>alert(1)</script>"), "logo.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`),
 	} {
 		docsUpload(t, sess, "/user2/repo1", "", name, content, 0, http.StatusOK)
 	}
 
 	list := view("/user2/repo1/drive")
-	for icon, n := range map[string]int{"octicon-note": 1, "octicon-unmute": 1, "octicon-video": 1, "octicon-globe": 1, "octicon-file-media": 1} {
+	for icon, n := range map[string]int{"octicon-note": 1, "octicon-unmute": 1, "octicon-video": 2, "octicon-globe": 1, "octicon-file-media": 1} {
 		assert.Equal(t, n, list.Find(".docs-row .docs-icon ."+icon).Length(), icon)
 	}
 	assert.Contains(t, view("/user2/repo1/drive/report.docx").Find(".docs-view-meta").Text(), "Word document")
@@ -307,6 +308,9 @@ func TestAnorakDocsAnyFile(t *testing.T) {
 	assertDownload(get("/user2/repo1/drive/page.html?inline"))
 	assertDownload(get("/user2/repo1/drive/logo.svg?inline"))
 	assert.Equal(t, 1, view("/user2/repo1/drive/clip.mp4").Find(`video.docs-player[src="/user2/repo1/drive/clip.mp4?inline"]`).Length())
+	assert.Equal(t, 1, view("/user2/repo1/drive/phone.mov").Find(`video.docs-player[src="/user2/repo1/drive/phone.mov?inline"]`).Length())
+	assert.Equal(t, "video/mp4", get("/user2/repo1/drive/phone.mov?inline").Header().Get("Content-Type"), "Firefox plays a MOV only as MP4")
+	assert.Equal(t, "video/quicktime", get("/user2/repo1/drive/phone.mov?raw").Header().Get("Content-Type"), "a download keeps its type")
 
 	assert.Equal(t, 1, view("/user2/repo1/drive/song.mp3").Find(`audio.docs-player[src="/user2/repo1/drive/song.mp3?inline"]`).Length())
 	song := get("/user2/repo1/drive/song.mp3?inline")
@@ -416,4 +420,45 @@ func TestAnorakDocsSearch(t *testing.T) {
 	defer test.MockVariableValue(&anorak_model.AgentsINI, optional.Some(false))()
 	off := NewHTMLParser(t, sess.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/drive/-/search?q=zebra"), http.StatusOK).Body)
 	assert.Equal(t, 1, off.Find(".docs-empty").Length())
+}
+
+// TestAnorakDriveLimits: only site admins set Drive limits (site-wide, a repo's, a person's), the generic config form
+// refuses them, and an upload meets the repo's override.
+func TestAnorakDriveLimits(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	prepareAnorakDocs(t)
+	require.NoError(t, db.TruncateBeans(t.Context(), new(anorak_model.DriveLimit)))
+	defer func() { require.NoError(t, anorak_service.SetSiteDriveLimits(t.Context(), "", "", "")) }()
+	admin, owner := loginUser(t, "user1"), loginUser(t, "user2")
+	post := func(sess *TestSession, link string, values map[string]string, status int) {
+		t.Helper()
+		sess.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), status)
+	}
+
+	post(owner, "/user2/repo1/settings", map[string]string{"action": "admin_drive", "drive_file": "1 TiB"}, http.StatusForbidden)
+	post(owner, "/-/admin/config/drive", map[string]string{"file": "1 TiB"}, http.StatusForbidden)
+	post(owner, "/-/admin/users/2/drive", map[string]string{"drive_file": "1 TiB"}, http.StatusForbidden)
+	assert.Zero(t, unittest.GetCount(t, &anorak_model.DriveLimit{}))
+
+	post(admin, "/-/admin/config", map[string]string{"key": "anorak_drive.max_file_size", "value": "0"}, http.StatusBadRequest)
+	page := NewHTMLParser(t, admin.MakeRequest(t, NewRequestWithValues(t, "POST", "/-/admin/config/drive", map[string]string{"file": "2 KiB", "space": "lots"}), http.StatusOK).Body)
+	assert.Contains(t, page.Find(".flash-error").Text(), "lots is not a size")
+	assert.Equal(t, "2 KiB", page.Find("#drive-file").AttrOr("value", ""), "what was typed stays")
+	assert.Equal(t, 1, page.Find(".field.error #drive-space").Length())
+	assert.False(t, setting.Config().AnorakDrive.MaxFileSize.HasValue(t.Context()), "nothing saved")
+	post(admin, "/-/admin/config/drive", map[string]string{"file": "2 KiB", "space": "-1", "personal": "3 KiB"}, http.StatusSeeOther)
+	assert.EqualValues(t, 2048, setting.Config().AnorakDrive.MaxFileSize.Value(t.Context()))
+	assert.Equal(t, "2 KiB", NewHTMLParser(t, admin.MakeRequest(t, NewRequest(t, "GET", "/-/admin/config/settings"), http.StatusOK).Body).Find("#drive-file").AttrOr("value", ""))
+
+	post(admin, "/user2/repo1/settings", map[string]string{"action": "admin_drive", "drive_file": "5", "drive_space": ""}, http.StatusSeeOther)
+	post(admin, "/-/admin/users/2/drive", map[string]string{"drive_file": "", "drive_space": "-1"}, http.StatusSeeOther)
+	assert.Equal(t, 2, unittest.GetCount(t, &anorak_model.DriveLimit{}))
+	settings := NewHTMLParser(t, admin.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/settings"), http.StatusOK).Body)
+	assert.Equal(t, "5", settings.Find("#drive-file").AttrOr("value", ""))
+	assert.Equal(t, "-1", settings.Find("#drive-space").AttrOr("placeholder", ""), "the site's, greyed")
+	assert.Zero(t, NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/settings"), http.StatusOK).Body).Find("#drive-file").Length(), "site admins only")
+
+	refused := docsUpload(t, owner, "/user2/repo1", "", "big.txt", []byte("123456"), 0, http.StatusBadRequest)
+	assert.Contains(t, refused.ErrorMessage, "5 B")
+	docsUpload(t, owner, "/user2/repo1", "", "fits.txt", []byte("12345"), 0, http.StatusOK)
 }

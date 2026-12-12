@@ -3,7 +3,7 @@ import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import {POST} from '../modules/fetch.ts';
 import PipelineKindCards from './PipelineKindCards.vue';
 import PipelineProposeBar from './PipelineProposeBar.vue';
-import {usePipelineDraft} from './pipelineDraft.ts';
+import {leavePage, usePipelineDraft} from './pipelineDraft.ts';
 import {format, insertAt} from './PipelineNodeEditor.utils.ts';
 import type {CondRow, EditFn, EditOps, NodeInput, NodeMCP, NodeMeta, NodeModels, NodeTool, NodeValue} from './PipelineNodeEditor.utils.ts';
 import PipelineFileMenu from './PipelineFileMenu.vue';
@@ -222,8 +222,8 @@ async function switchTab(name: 'form' | 'yaml') {
 const onTabClick = (e: Event) => switchTab((e.currentTarget as HTMLElement).getAttribute('data-pb-view') as 'form' | 'yaml');
 
 // the file bar's ⋯ menu renames or deletes it in the changes, then opens it at its new path or the file list
-const renamed = (to: string) => window.location.assign(window.location.pathname.slice(0, -props.data.file.length) + to + window.location.search);
-const deleted = () => window.location.assign(props.data.files_link!);
+const renamed = (to: string) => leavePage(window.location.pathname.slice(0, -props.data.file.length) + to + window.location.search);
+const deleted = () => leavePage(props.data.files_link!);
 
 // the bar's kind pill follows the draft's runs.using
 const pill = props.page.querySelector<HTMLElement>('[data-pb-node-file-kind]');

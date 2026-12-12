@@ -249,7 +249,7 @@ func SearchExpiredUploadedBlobs(ctx context.Context, olderThan time.Duration) ([
 }
 
 // GetRepositories gets a sorted list of all repositories
-func GetRepositories(ctx context.Context, actor *user_model.User, n int, last string) ([]string, error) {
+func GetRepositories(ctx context.Context, actor *user_model.User, publicOnly bool, n int, last string) ([]string, error) {
 	var cond builder.Cond = builder.Eq{
 		"package.type":              packages.TypeContainer,
 		"package_property.ref_type": packages.PropertyTypePackage,
@@ -272,6 +272,9 @@ func GetRepositories(ctx context.Context, actor *user_model.User, n int, last st
 	}
 
 	cond = cond.And(user_model.BuildCanSeeUserCondition(actor))
+	if !packages.CanSeeFleetImages(actor, publicOnly) {
+		cond = cond.And(packages.NotFleetImagesCond())
+	}
 
 	sess := db.GetEngine(ctx).
 		Table("package").

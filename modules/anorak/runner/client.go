@@ -246,6 +246,17 @@ func (c *Client) MCPJobResult(ctx context.Context, id int64, res *agent.MCPResul
 	return err
 }
 
+// ModelServerCheckResult ends a model server check the host was handed.
+func (c *Client) ModelServerCheckResult(ctx context.Context, id int64, res *agent.ModelServerCheckResult) error {
+	_, err := c.do(ctx, http.MethodPost, "/model-servers/checks/"+strconv.FormatInt(id, 10), res, nil)
+	return err
+}
+
+func (c *Client) ACPCheckResult(ctx context.Context, id int64, res *agent.ACPCheckResult) error {
+	_, err := c.do(ctx, http.MethodPost, "/acp-agents/checks/"+strconv.FormatInt(id, 10), res, nil)
+	return err
+}
+
 func (c *Client) Renew(ctx context.Context, attempt string, req *agent.RenewRequest) (*agent.RenewResponse, error) {
 	var resp agent.RenewResponse
 	_, err := c.do(ctx, http.MethodPost, "/leases/"+url.PathEscape(attempt)+"/renew", req, &resp)
@@ -500,22 +511,26 @@ func (c *Client) PermissionAsk(ctx context.Context, attempt string, gen int64, c
 	return &res, err
 }
 
-// RunnerTemplates lists the fleet's runner templates, one with its text when template names it.
-func (c *Client) RunnerTemplates(ctx context.Context, attempt string, gen int64, template string) (*agent.RunnerFleet, error) {
+// RunnerTemplates lists the fleet's runner templates, in production or the task's draft, one with its text when
+// template names it.
+func (c *Client) RunnerTemplates(ctx context.Context, attempt string, gen int64, template string, draft bool) (*agent.RunnerFleet, error) {
 	var f agent.RunnerFleet
 	q := url.Values{"gen": {strconv.FormatInt(gen, 10)}}
 	if template != "" {
 		q.Set("template", template)
 	}
+	if draft {
+		q.Set("draft", "1")
+	}
 	_, err := c.do(ctx, http.MethodGet, "/leases/"+url.PathEscape(attempt)+"/runner-templates?"+q.Encode(), nil, &f)
 	return &f, err
 }
 
-// DraftRunnerTemplate drafts a runner template for repo, the task's when empty.
-func (c *Client) DraftRunnerTemplate(ctx context.Context, attempt string, gen int64, repo, stack, name string) (*agent.RunnerTemplateDraft, error) {
-	var d agent.RunnerTemplateDraft
-	q := url.Values{"gen": {strconv.FormatInt(gen, 10)}, "repo": {repo}, "stack": {stack}, "name": {name}}
-	_, err := c.do(ctx, http.MethodGet, "/leases/"+url.PathEscape(attempt)+"/runner-templates/draft?"+q.Encode(), nil, &d)
+// WriteRunnerDraft writes into the task's own draft of the fleet.
+func (c *Client) WriteRunnerDraft(ctx context.Context, attempt string, gen int64, in *agent.RunnerDraftWrite) (*agent.RunnerDraft, error) {
+	var d agent.RunnerDraft
+	q := url.Values{"gen": {strconv.FormatInt(gen, 10)}}
+	_, err := c.do(ctx, http.MethodPost, "/leases/"+url.PathEscape(attempt)+"/runner-templates/draft?"+q.Encode(), in, &d)
 	return &d, err
 }
 
@@ -741,7 +756,7 @@ func (c *Client) FetchSavedWork(ctx context.Context, attempt string, gen, id int
 }
 
 // driveFetchTimeout bounds a Drive file's download, at most [anorak.docs] MAX_FILE_SIZE.
-const driveFetchTimeout = 10 * time.Minute
+const driveFetchTimeout = 30 * time.Minute
 
 // FetchDriveFile streams the latest revision of one of the repo's Drive files, or with task (an index) of that task's
 // artifact, into dst, telling a SizeDeclared dst its size first, and answers what it is once dst holds exactly its
@@ -799,8 +814,8 @@ func (c *Client) FetchDriveFile(ctx context.Context, attempt string, gen, task i
 	return meta, nil
 }
 
-// artifactPublishTimeout bounds a publish, its body up to the server's file size limit.
-var artifactPublishTimeout = 10 * time.Minute
+// artifactPublishTimeout bounds a publish or Drive write, its body up to the server's file size limit.
+var artifactPublishTimeout = 30 * time.Minute
 
 // ToolCard asks the server for the card of a runner tool's call: its words and the request the call sends.
 func (c *Client) ToolCard(ctx context.Context, attempt string, gen int64, ask agent.ToolCardAsk) (*agent.ToolCard, error) {

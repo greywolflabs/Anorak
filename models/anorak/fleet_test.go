@@ -37,27 +37,39 @@ func TestFleetRepo(t *testing.T) {
 		require.NoError(t, err)
 		return id
 	}
+	isFleet := func(id int64) bool {
+		is, err := IsFleetRepo(ctx, id)
+		require.NoError(t, err)
+		return is
+	}
 	ci := &repo_model.Repository{ID: 5, OwnerID: 2}
 	assert.Zero(t, repoID(0))
-	require.ErrorIs(t, SetFleetRepoID(ctx, 0, ci.ID), ErrNotCIRepo)
-	assert.Zero(t, repoID(0))
-
-	require.NoError(t, MarkPipelineRepo(ctx, ci))
-	require.NoError(t, SetFleetRepoID(ctx, 0, ci.ID))
+	require.NoError(t, SetFleetRepoID(ctx, 0, ci.ID), "no pipeline repository needed")
 	require.NoError(t, SetFleetRepoID(ctx, 0, ci.ID))
 	assert.EqualValues(t, 5, repoID(0))
-	require.NoError(t, UnmarkPipelineRepo(ctx, ci.ID))
-	assert.Zero(t, repoID(0), "an unmark clears it")
+	assert.True(t, isFleet(5))
+	assert.ErrorIs(t, CheckFleetRepoChange(ctx, 5, "archived"), util.ErrInvalidArgument)
+	assert.EqualError(t, CheckFleetRepoChange(ctx, 5, "archived"), "this is the instance's runner fleet: it can't be archived while it is")
+	require.NoError(t, CheckFleetRepoChange(ctx, 6, "archived"))
 
 	require.NoError(t, MarkPipelineRepo(ctx, ci))
-	require.NoError(t, MarkPipelineRepo(ctx, &repo_model.Repository{ID: 6, OwnerID: 2}))
-	require.NoError(t, SetFleetRepoID(ctx, 0, ci.ID))
+	require.NoError(t, UnmarkPipelineRepo(ctx, ci.ID))
+	assert.EqualValues(t, 5, repoID(0), "an unmark keeps it")
+
+	require.NoError(t, UpdateFleet(ctx, 0, &Fleet{MovingRepoID: 8, MoveHead: "abc"}, "moving_repo_id", "move_head"))
+	assert.True(t, isFleet(8), "the repo it is being copied into")
 	require.NoError(t, SetFleetRepoID(ctx, 7, 6))
 	require.NoError(t, DeletePipelineRowsByRepo(ctx, ci.ID))
+	require.NoError(t, DeletePipelineRowsByRepo(ctx, 8))
 	assert.Zero(t, repoID(0), "a delete clears it")
+	row, err := GetFleet(ctx, 0)
+	require.NoError(t, err)
+	assert.Zero(t, row.MovingRepoID)
+	assert.Empty(t, row.MoveHead)
 	assert.EqualValues(t, 6, repoID(7), "only where it was the deleted repo")
 	require.NoError(t, SetFleetRepoID(ctx, 7, 0))
 	assert.Zero(t, repoID(7))
+	assert.False(t, isFleet(0))
 }
 
 func TestCheckRunnerFleetLabels(t *testing.T) {

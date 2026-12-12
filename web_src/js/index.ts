@@ -14,6 +14,7 @@ import {initAdminConfigs} from './features/admin/config.ts';
 import {initMarkupAnchors} from './markup/anchors.ts';
 import {initNotificationCount} from './features/notification.ts';
 import {initServiceWorker} from './features/service-worker.ts';
+import {initPushSettings, initPushSignOut, initPushViewing} from './features/push.ts';
 import {initRepoIssueContentHistory} from './features/repo-issue-content.ts';
 import {initStopwatch} from './features/stopwatch.ts';
 import {initRepoFileSearch} from './features/repo-findfile.ts';
@@ -62,15 +63,19 @@ import {initRepoAgentTerminal} from './features/repo-agents-terminal.ts';
 import {initRepoPipelinesBuilder, initRepoPipelinesVersions} from './features/repo-pipelines-builder.ts';
 import {initAdminFleetPage} from './features/admin-fleet.ts';
 import {initUserSettingsAgents} from './features/user-settings-agents.ts';
+import {initAgentHostModelServer} from './features/agent-host-model-server.ts';
+import {initAdminACPAgents} from './features/admin-acp-agents.ts';
 import {initSettingsNav} from './features/settings-nav.ts';
 import {initAgentsHome} from './features/agents-home.ts';
 import {initMCPConnectButtons} from './features/mcp-connect.ts';
 import {initAgentsPill} from './features/agents-pill.ts';
+import {initNavbarAI} from './features/navbar-ai.ts';
 import {initRepoAgentsSidebar} from './features/repo-agents-sidebar.ts';
 import {initRepoAgentTaskNew} from './features/repo-agents-new.ts';
 import {initAgentModelPickers} from './features/agents/model-pickers.ts';
 import {initRepoAgentTask} from './features/repo-agents-task.ts';
 import {initRepoAgentTasks} from './features/repo-agents-list.ts';
+import {initAgentHours} from './features/agent-hours.ts';
 import {initGlobalFetchAction} from './modules/fetch-action.ts';
 import {initCommmPageComponents, initGlobalComponent, initGlobalDropdown, initGlobalInput} from './features/common-page.ts';
 import {initGlobalButtonClickOnEnter, initGlobalButtons} from './features/common-button.ts';
@@ -132,6 +137,9 @@ const initPerformanceTracer = callInitFunctions([
 
   initNotificationCount,
   initServiceWorker,
+  initPushSettings,
+  initPushSignOut,
+  initPushViewing,
 
   initOrgTeam,
 
@@ -183,15 +191,19 @@ const initPerformanceTracer = callInitFunctions([
   initAdminFleetPage,
   initRepoAgentTerminal,
   initUserSettingsAgents,
+  initAgentHostModelServer,
+  initAdminACPAgents,
   initSettingsNav,
   initAgentsHome,
   initMCPConnectButtons,
   initAgentsPill,
+  initNavbarAI,
   initRepoAgentsSidebar,
   initRepoAgentTaskNew,
   initAgentModelPickers,
   initRepoAgentTask,
   initRepoAgentTasks,
+  initAgentHours,
 
   initRepoFileView,
   initRepoDocs,

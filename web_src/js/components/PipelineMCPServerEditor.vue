@@ -4,7 +4,7 @@ import {POST} from '../modules/fetch.ts';
 import PipelineFileMenu from './PipelineFileMenu.vue';
 import PipelineProposeBar from './PipelineProposeBar.vue';
 import PipelineSecretInput from './PipelineSecretInput.vue';
-import {usePipelineDraft} from './pipelineDraft.ts';
+import {leavePage, usePipelineDraft} from './pipelineDraft.ts';
 import {format, mcpConnectForm, type MCPConnectHint, type SecretName, type ServerMeta} from './PipelineNodeEditor.utils.ts';
 import {startMCPConnect} from '../features/mcp-connect.ts';
 import {renameQueue, useAppliedText, useTypedFields} from './pipelineNodeFile.ts';
@@ -339,8 +339,8 @@ async function switchTab(name: 'form' | 'yaml') {
 const onTabClick = (e: Event) => switchTab((e.currentTarget as HTMLElement).getAttribute('data-pb-view') as 'form' | 'yaml');
 
 // the ⋯ menu renames or deletes the server in the changes, then opens it at its new path or the file list
-const renamed = (to: string) => window.location.assign(window.location.pathname.slice(0, -props.data.file.length) + to + window.location.search);
-const deleted = () => window.location.assign(props.data.files_link!);
+const renamed = (to: string) => leavePage(window.location.pathname.slice(0, -props.data.file.length) + to + window.location.search);
+const deleted = () => leavePage(props.data.files_link!);
 
 const unapplied = () => (f.failed.value ? t.mcp_unapplied : '');
 const blocked = computed(() => props.data.propose_off || (stale.value ? t.stale : '') || unapplied());

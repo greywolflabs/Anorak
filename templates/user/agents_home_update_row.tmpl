@@ -5,7 +5,7 @@
 		<a class="agents-inbox-title tw-font-mono" href="{{.Link}}">{{.Trigger.Name}}</a>
 	</span>
 	<span class="agents-inbox-msg" title="{{.To.Note}}">{{ctx.Locale.Tr "agents.home.update_out" .To.Number}} · {{.To.Note}}{{if .From}} <span class="agents-inbox-faint">· {{ctx.Locale.Tr "agents.home.update_runs" .From.Number}}</span>{{end}}</span>
-	<span class="agents-inbox-repo" title="{{.Repo.FullName}}">{{.RepoName}}</span>
+	<span class="agents-inbox-repo" title="{{.Repo.FullName}}">{{template "shared/anorak/repo_square" (dict "Mark" .Mark "Name" .RepoName)}}{{.RepoName}}</span>
 	<span class="agents-inbox-end">
 		<span class="agents-inbox-acts">
 			<a class="agents-inbox-ib" href="{{.Link}}&try=1" aria-label="{{ctx.Locale.Tr "agents.home.update_try"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.update_try"}}">{{svg "octicon-play" 14}}</a>

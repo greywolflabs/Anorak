@@ -297,6 +297,17 @@ export function clockText(secs: number): string {
   return h ? `${h}:${pad(m % 60)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
+// runNodeHref is where a card of the graph being edited goes while its run's results show: a node the run had opens
+// with the run, on this branch (links.run) when unchanged since, else at the version that ran (links.ranAt); one added
+// since opens as usual (links.node). since null: nothing can be told, so the version that ran.
+export function runNodeHref(id: string, ran: ReadonlySet<string>, since: Record<string, string> | null, links: {node: string; run: string; ranAt: string}): string {
+  const link = !ran.has(id) ? links.node : links.run && since && !since[id] ? links.run : links.ranAt;
+  return link.replace('{node}', () => encodeURIComponent(id));
+}
+
+// traceGlyphs are the mockup's trace badges, by node status.
+export const traceGlyphs: Record<string, string> = {ok: '✓', fail: '✕', run: '●', wait: '…', skip: '–', pend: '·'};
+
 // traceSubtitle is a node's small line in a run's trace; empty keeps its usual summary, as for a finished node with no times.
 export function traceSubtitle(run: NodeRun, texts: Record<string, string>): string {
   switch (run.st) {

@@ -26,6 +26,15 @@ type InventoryEntry struct {
 	Operation  string   `json:"operation,omitzero"`
 	Quarantine string   `json:"quarantine,omitzero"`
 	Blocker    *Blocker `json:"blocker,omitzero"`
+	// Clear is set only on a heartbeat's clears.
+	Clear *ClearRequest `json:"clear,omitzero"`
+}
+
+// ClearRequest is the host's admin asking for an entry to be saved and then removed. Attempt rises each time the
+// host needs a new save of it, such as after an export that failed: the server makes a new save only for an attempt
+// higher than the last one's.
+type ClearRequest struct {
+	Attempt int64 `json:"attempt"`
 }
 
 // NeedsAdmin reports whether the host's admin has to act before this entry can be saved or go.
@@ -53,6 +62,16 @@ func (id InventoryIdentity) Key() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// EntryID is how the host's admin names an entry to `agent-runner clear`, as the host page shows it: the start of its
+// key.
+func (id InventoryIdentity) EntryID() string { return id.Key()[:EntryIDLength] }
+
+// EntryIDLength is an entry ID's length; `agent-runner clear` takes a unique start of one, at least EntryIDMin long.
+const (
+	EntryIDLength = 12
+	EntryIDMin    = 8
+)
+
 func (e InventoryEntry) Identity() InventoryIdentity {
 	return InventoryIdentity{Person: e.Person, OSUser: e.OSUser, OSUID: e.OSUID, Repo: e.Repo, Kind: e.Kind, Task: e.Task, Gen: e.Gen, Quarantine: e.Quarantine}
 }
@@ -68,6 +87,9 @@ var (
 	}
 	quarantineID = regexp.MustCompile(`^[1-9][0-9]*-[0-9a-z-]+-[0-9]+$`)
 )
+
+// Valid reports whether the code is one this build knows.
+func (c BlockerCode) Valid() bool { return slices.Contains(blockerCodes, c) }
 
 // ValidateInventory checks a format-3 inventory before the server answers for any of it: at most MaxWorkspaces entries,
 // each named once, with a known kind, state and blocker. Only an unattributed mirror has no person, and only it may
@@ -86,7 +108,7 @@ func ValidateInventory(entries []InventoryEntry) error {
 			e.Quarantine != "" && (mirror || len(e.Quarantine) > 255 || !quarantineID.MatchString(e.Quarantine) || !strings.HasPrefix(e.Quarantine, strconv.FormatInt(e.Repo, 10)+"-")) ||
 			e.State == "" && e.Quarantine == "" || e.State != "" && !slices.Contains(inventoryStates, e.State) ||
 			len(e.Operation) > 64 ||
-			e.Blocker != nil && (!slices.Contains(blockerCodes, e.Blocker.Code) || len(e.Blocker.Detail) > MaxBlockerDetail || !utf8.ValidString(e.Blocker.Detail))
+			e.Blocker != nil && (!e.Blocker.Code.Valid() || len(e.Blocker.Detail) > MaxBlockerDetail || !utf8.ValidString(e.Blocker.Detail))
 		if bad {
 			return fmt.Errorf("an invalid inventory entry: %+v", e.Identity())
 		}

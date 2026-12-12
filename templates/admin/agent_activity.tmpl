@@ -1,0 +1,5 @@
+{{template "admin/layout_head" (dict "pageClass" "admin monitor")}}
+<div class="admin-setting-content">
+	<div id="agent-hours" class="agent-hours is-loading" data-url="{{AppSubUrl}}/-/admin/monitor/agent-activity?range={{.HoursRange}}" data-failed="{{ctx.Locale.Tr "agents.hours.failed"}}"></div>
+</div>
+{{template "admin/layout_footer" .}}

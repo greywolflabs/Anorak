@@ -1,7 +1,7 @@
 {{$site := .PipelineSite}}
 {{$ref := .PipelineRef}}
 {{$nodes := .CanvasEditable}}
-<aside class="pb-right" id="pb-side" {{if $nodes}}aria-label="{{ctx.Locale.Tr "repo.pipelines_side_label"}}"{{else}}aria-labelledby="pb-side-h"{{end}}>
+<aside class="pb-right" id="pb-side" {{if $nodes}}aria-label="{{ctx.Locale.Tr "repo.pipelines_side_label"}}"{{else}}aria-labelledby="pb-side-h"{{end}}{{if .TracePicked}} data-pb-run-picked{{end}}>
 	<div class="pb-rtop">
 		<h2 class="pb-rtitle{{if $nodes}} tw-hidden{{end}}" id="pb-side-h">{{ctx.Locale.Tr "repo.pipelines_side_details"}}</h2>
 		{{if $nodes}}
@@ -41,11 +41,11 @@
 				{{end}}
 			{{end}}
 		</section>
-		<section class="pb-rcard" aria-labelledby="pb-details-run">
-			<h3 id="pb-details-run">{{svg "octicon-play" 13}} {{if .TracePicked}}{{ctx.Locale.Tr "repo.pipelines_builder_run_picked"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}{{end}}</h3>
+		<section class="pb-rcard" aria-labelledby="pb-details-run" data-testid="details-run">
+			<h3 id="pb-details-run">{{svg "octicon-play" 13}} {{if .DraftRunsPage}}{{ctx.Locale.Tr "repo.pipelines_details_draft_runs"}}{{else if .TracePicked}}{{ctx.Locale.Tr "repo.pipelines_builder_run_picked"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}{{end}}</h3>
 			{{with .SelectedRuns.LastRun}}
 				{{$link := print $.SelectedRuns.LastRunRepo.Link "/triggers/runs/" .ID}}
-				<div class="pb-runrow"><span class="pb-dot{{with $.SelectedRuns.Dot}} d-{{.}}{{end}}"></span><a href="{{$link}}"><b>#{{.ID}}</b></a> {{template "repo/pipelines/file_run_status" $}} · {{DateUtils.TimeSince .CreatedUnix}}</div>
+				<div class="pb-runrow"><span class="pb-dot{{with $.SelectedRuns.Dot}} d-{{.}}{{end}}"></span><a href="{{$link}}"><b>#{{.ID}}</b></a> <span class="pb-runwhat">{{template "repo/pipelines/file_run_status" $}}{{with $.TraceDraftOn}} · {{ctx.Locale.Tr "repo.pipelines_details_draft_run_on" .}}{{end}} · {{DateUtils.TimeSince .CreatedUnix}}</span></div>
 				{{if $.TraceGraphJSON}}<div class="pb-run-nodes" id="pb-run-nodes"></div>{{end}}
 				{{with $.TraceUnavailable}}<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_builder_trace_unavailable" .}}</div>{{end}}
 				<div class="pb-rlinks">
@@ -53,7 +53,15 @@
 					<a class="pb-lnk" href="{{$link}}">{{ctx.Locale.Tr "repo.pipelines_details_open_run"}}</a>
 				</div>
 			{{else}}
-				<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_details_no_runs"}}</div>
+				<div class="pb-rnone">{{if .DraftRunsPage}}{{ctx.Locale.Tr "repo.pipelines_details_no_draft_runs"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_details_no_runs"}}{{end}}</div>
+			{{end}}
+			{{with .DraftRuns}}
+				<div class="pb-draft-runs" data-testid="draft-runs">
+					<div class="pb-draft-runs-h">{{if $.DraftRunsOther}}{{ctx.Locale.Tr "repo.pipelines_details_other_tries"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_details_earlier_tries"}}{{end}}</div>
+					{{range .}}
+						<div class="pb-runrow" id="draft-run-{{.Run.ID}}"><span class="pb-dot{{with .Dot}} d-{{.}}{{end}}"></span><b>#{{.Run.ID}}</b> <span class="pb-runwhat">{{.Status}} · {{.On}} · {{DateUtils.TimeSince .Run.CreatedUnix}}</span><a class="pb-lnk pb-draft-run-show" href="{{.Link}}">{{ctx.Locale.Tr "repo.pipelines_details_show_run"}}</a></div>
+					{{end}}
+				</div>
 			{{end}}
 		</section>
 		<section class="pb-rcard" aria-labelledby="pb-details-file">
@@ -68,7 +76,7 @@
 	</div>
 	{{if $nodes}}
 		<script nonce="{{ctx.CspScriptNonce}}">{{/* the remembered tab before the first paint, as side_start.tmpl does the widths: side-width.ts's pipelinesSideTab */}}
-			if (window.localUserSettings.getString('pipelines-side-tab', 'nodes') === 'details') {
+			if (document.querySelector('#pb-side').hasAttribute('data-pb-run-picked') || window.localUserSettings.getString('pipelines-side-tab', 'nodes') === 'details') {
 				for (const tab of document.querySelectorAll('#pb-side [data-pb-rtab]')) {
 					const on = tab.getAttribute('data-pb-rtab') === 'details';
 					tab.classList.toggle('on', on);

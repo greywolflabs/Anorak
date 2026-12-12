@@ -11,6 +11,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -22,10 +23,15 @@ import (
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/runner"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/tests"
@@ -182,4 +188,78 @@ func TestAnorakAgentSaveClient(t *testing.T) {
 		_, err = c.EmptySave(ctx, f.other.Operation, "anorak-save-1-00")
 		refused(err, http.StatusForbidden, "invalid_token")
 	})
+}
+
+// TestAnorakAgentClearedSaveRoundTrip uploads a cleared save past every bound other saves have (tasks, refs, manifest
+// and bundle header bytes) through the host's client and fetches it back for a lease, as a host imports it.
+func TestAnorakAgentClearedSaveRoundTrip(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	ctx := t.Context()
+	enableAnorakAgents(t, 1)
+	defer test.MockVariableValue(&setting.AnorakAgents.SavedWorkMaxSize, int64(64*1024*1024))()
+	require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.AgentRunner), new(anorak_model.AgentRunnerToken), new(anorak_model.AgentConnection), new(anorak_model.AgentHostUser),
+		new(anorak_model.AgentRepoSetting), new(anorak_model.AgentHostWorkspace), new(anorak_model.AgentSave)))
+	creds, asRunner := registerAnorakHost(t, "user2/repo1", 2)
+	host, err := anorak_service.AuthenticateRunner(ctx, creds.UUID, creds.Token)
+	require.NoError(t, err)
+	require.NoError(t, anorak_model.RecordAgentHostWorkspace(ctx, host.ID, 1, 2))
+	save, err := anorak_service.EnsureAgentSave(ctx, host, agent.WorkspaceReport{Person: 2, OSUser: "anorak-user2", OSUID: 1002, Repo: 1, Kind: agent.WorkspaceMirror, Gen: 1}, agent.SaveMoved, nil)
+	require.NoError(t, err)
+	save.Reason = agent.SaveCleared // as a clear makes it
+	_, err = db.GetEngine(ctx).ID(save.ID).Cols("reason").Update(save)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	git := func(stdin string, args ...string) string {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=a", "-c", "user.email=a@b.c"}, args...)...)
+		cmd.Dir, cmd.Stdin = dir, strings.NewReader(stdin)
+		out, err := cmd.Output()
+		require.NoError(t, err, args)
+		return strings.TrimSpace(string(out))
+	}
+	git("", "init", "-q")
+	git("", "commit", "-q", "--allow-empty", "-m", "a")
+	head := git("", "rev-parse", "HEAD")
+	const n = agent.MaxSaveTasks + 1
+	long := strings.Repeat("x", 120) + "/" + strings.Repeat("y", 120)
+	var refs strings.Builder
+	manifest := agent.SaveManifest{Version: agent.SaveManifestVersion, Kind: agent.WorkspaceMirror, Tasks: make([]int64, 0, n)}
+	for i := 1; i <= n; i++ {
+		name := "refs/anorak/saved/task-" + strconv.Itoa(i) + "/" + long
+		refs.WriteString("create " + name + " " + head + "\n")
+		manifest.Refs = append(manifest.Refs, agent.SavedRef{Name: name, SHA: head})
+		manifest.Tasks = append(manifest.Tasks, int64(i))
+	}
+	git(refs.String(), "update-ref", "--stdin")
+	git("", "bundle", "create", "-q", "b", "--glob=refs/anorak/saved/*")
+	bundle, err := os.ReadFile(filepath.Join(dir, "b"))
+	require.NoError(t, err)
+	b, err := json.Marshal(manifest)
+	require.NoError(t, err)
+	require.Greater(t, len(b), agent.MaxSaveManifestBytes)
+	sum := sha256.Sum256(bundle)
+	checksum := hex.EncodeToString(sum[:])
+
+	srv := httptest.NewServer(testWebRoutes)
+	defer srv.Close()
+	c := runner.NewClient(srv.URL, creds.UUID, creds.Token)
+	token := anorak_service.AgentSaveToken(host, save.Operation, time.Now())
+	require.NoError(t, c.FreezeSaveTasks(ctx, save.Operation, token, manifest.Tasks))
+	receipt, err := c.UploadSave(ctx, save.Operation, token, &runner.SaveUpload{
+		Manifest: &manifest, Size: int64(len(bundle)), Checksum: checksum, Bundle: io.NopCloser(bytes.NewReader(bundle)),
+	})
+	require.NoError(t, err)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, user2)
+	require.NoError(t, err)
+	_, err = anorak_service.RunAgentCommand(ctx, user2, perm, repo, 0, anorak_service.AgentCommand{Op: anorak_service.OpCreate, IdempotencyKey: "c", Title: "Fix it", BaseBranch: "master", Engine: "claude", Text: "plan it"})
+	require.NoError(t, err)
+	lease := DecodeJSON(t, MakeRequest(t, asRunner(NewRequest(t, "POST", agent.RunnerAPIPrefix+"/poll")), http.StatusOK), &agent.Lease{}) // a lease reads saved work back
+	var fetched bytes.Buffer
+	meta, err := c.FetchSavedWork(ctx, lease.Attempt, lease.Gen, receipt.SavedID, &fetched)
+	require.NoError(t, err)
+	assert.Equal(t, bundle, fetched.Bytes())
+	assert.Equal(t, agent.SaveCleared, meta.Reason)
+	assert.Equal(t, &manifest, meta.Manifest)
 }

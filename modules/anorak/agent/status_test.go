@@ -21,6 +21,7 @@ func TestNext(t *testing.T) {
 		TriggerAttemptStarted:    {q: r},
 		TriggerApprovalRequested: {r: n},
 		TriggerApprovalAnswered:  {n: r},
+		TriggerApprovalWithdrawn: {n: r, r: r},
 		TriggerTurnPlanReady:     {r: p},
 		TriggerTurnIdle:          {r: i},
 		TriggerTurnFailed:        {q: f, r: f, n: f},

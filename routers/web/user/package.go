@@ -55,15 +55,17 @@ func ListPackages(ctx *context.Context) {
 	query := ctx.FormTrim("q")
 	packageType := ctx.FormTrim("type")
 
+	hideFleet := !packages_model.CanSeeFleetImages(ctx.Doer, false)
 	pvs, total, err := packages_model.SearchLatestVersions(ctx, &packages_model.PackageSearchOptions{
 		Paginator: &db.ListOptions{
 			PageSize: setting.UI.PackagesPagingNum,
 			Page:     page,
 		},
-		OwnerID:    ctx.ContextUser.ID,
-		Type:       packages_model.Type(packageType),
-		Name:       packages_model.SearchValue{Value: query},
-		IsInternal: optional.Some(false),
+		OwnerID:         ctx.ContextUser.ID,
+		Type:            packages_model.Type(packageType),
+		Name:            packages_model.SearchValue{Value: query},
+		IsInternal:      optional.Some(false),
+		HideFleetImages: hideFleet,
 	})
 	if err != nil {
 		ctx.ServerError("SearchLatestVersions", err)
@@ -93,9 +95,9 @@ func ListPackages(ctx *context.Context) {
 		repositoryAccessMap[pd.Repository.ID] = permission.HasAnyUnitAccess()
 	}
 
-	hasPackages, err := packages_model.HasOwnerPackages(ctx, ctx.ContextUser.ID)
+	hasPackages, err := packages_model.ExistVersion(ctx, &packages_model.PackageSearchOptions{OwnerID: ctx.ContextUser.ID, IsInternal: optional.Some(false), HideFleetImages: hideFleet})
 	if err != nil {
-		ctx.ServerError("HasOwnerPackages", err)
+		ctx.ServerError("ExistVersion", err)
 		return
 	}
 

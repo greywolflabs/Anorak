@@ -178,8 +178,8 @@ it started:
   be at most 4 MiB. When the program fails, the end of its error output goes into the node's log.
 - Writes run once, as for a web address: Anorak notes the write before the agent host may call it, and when the agent
   host stops answering during the call, the node fails instead of calling again.
-- Agent hosts run on Linux today. macOS hosts, once they're supported, start programs the same way. On Windows the
-  agent host runs inside WSL2, so the program must be installed inside the WSL distribution, not in Windows.
+- Agent hosts start programs the same way on Linux, macOS and Windows. On Windows the agent host runs inside WSL2, so
+  the program must be installed inside the WSL distribution, not in Windows.
 
 An [agent node](#mcp-tools-in-an-agent-node) listing one of its tools has the agent host start the program twice, both
 times in the account of the person the node runs as:
@@ -196,7 +196,7 @@ times in the account of the person the node runs as:
   agent host loses Anorak's answer, the agent's same call again gets the stored answer, or
   `github.create_issue may already have run before Anorak stopped, so it isn't repeated`, never a second write.
 - The agent never sees the variables or the program: it calls the tools by name, as `github__search_issues`, the same
-  way with Claude and Codex.
+  way with every engine.
 
 The [Tool picker](#mcp-tools-in-the-editor) and [Test connection](#mcp-servers-in-the-builder) start the program too, on
 the code repository's agent host in your own account, to list its tools. Only people who can change that code

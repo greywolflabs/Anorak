@@ -123,7 +123,7 @@ func readAgentInbox(ctx context.Context, doer *user_model.User, repos map[int64]
 	for id := range repos {
 		ids = append(ids, id)
 	}
-	open := builder.In("repo_id", ids).And(builder.Neq{"status": agent.StatusDone}, builder.Eq{"node_run_id": 0}) // node tasks are their runs', not the doer's work
+	open := builder.In("repo_id", ids).And(builder.Neq{"status": agent.StatusDone}, builder.Eq{"node_run_id": 0, "unlisted": false}) // node tasks are their runs', not the doer's work
 	actionable := actionableCond(doer.ID, now)
 	var tasks, quiet []*anorak_model.AgentTask
 	if err := db.GetEngine(ctx).Where(open.And(actionable)).OrderBy("updated_unix DESC, id DESC").Find(&tasks); err != nil {

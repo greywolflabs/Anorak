@@ -24,8 +24,8 @@ import (
 
 // memoryGauge starts a memory answer's usage, which tells a memory tool's result from any other tool's.
 var (
-	memoryGauge = regexp.MustCompile(`^(USER|MEMORY|REPO MEMORY) [0-9]+% — `)
-	memoryLike  = regexp.MustCompile(`(USER|MEMORY|REPO MEMORY) [0-9]+% (—|\\u2014)`) // also escaped, as in JSON in a string
+	memoryGauge = regexp.MustCompile(`^(USER|MEMORY|REPO MEMORY|REPO|YOURS) [0-9]+% — `)
+	memoryLike  = regexp.MustCompile(`(USER|MEMORY|REPO MEMORY|REPO|YOURS) [0-9]+% (—|\\u2014)`) // also escaped, as in JSON in a string
 )
 
 // MemoryHider shows a task's events as the reader may see them: what the journal left out of the reader's own memory

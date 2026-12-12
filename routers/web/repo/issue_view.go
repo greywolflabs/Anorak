@@ -40,6 +40,7 @@ import (
 	"gitea.dev/services/notifications"
 	pull_service "gitea.dev/services/pull"
 	user_service "gitea.dev/services/user"
+	webpush_service "gitea.dev/services/webpush"
 )
 
 // roleDescriptor returns the role descriptor for a comment in/with the given repo, poster and issue
@@ -429,6 +430,9 @@ func ViewIssue(ctx *context.Context) {
 		prViewInfo.MergeBoxData.ReloadingInterval = 1 // in dev env, force using the reloading logic to make sure it won't break
 	}
 
+	if ctx.Doer != nil {
+		ctx.Data["PushTag"] = webpush_service.PageTag(ctx, ctx.Doer.ID, webpush_service.IssueTag(issue.ID))
+	}
 	ctx.HTML(http.StatusOK, tplIssueView)
 }
 

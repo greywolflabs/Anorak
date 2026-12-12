@@ -236,6 +236,11 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			assert.Equal(t, 1, filesPage.Find("#pb-trace-toggle").Length(), "Show last run")
 			assert.Contains(t, filesPage.Find("#pipeline-graph").AttrOr("data-trace-statuses", ""), `"build":{"st":"ok"`)
 			assert.Equal(t, fmt.Sprintf("%s/pipelines/%s/{node}?wf_ref=%s&wf_ref_type=commit&wf_run=%d", base, wf, head, run.ID), filesPage.Find("#pipeline-graph").AttrOr("data-trace-node-link", ""))
+			assert.Equal(t, "{}", filesPage.Find("#pipeline-graph").AttrOr("data-trace-since", ""), "its owner gets the results on the graph they edit")
+			assert.Equal(t, fmt.Sprintf("%s/pipelines/%s/{node}?wf_ref=main&wf_ref_type=branch&wf_run=%d", base, wf, run.ID), filesPage.Find("#pipeline-graph").AttrOr("data-trace-run-node-link", ""))
+			canvas := edit(owner, http.StatusOK, map[string]any{"branch": "main", "file": wf, "content": "on: push\n" + strings.Replace(job, "run: make", "run: make all", 1), "run_commit": head})
+			drawn, _ := canvas["graph"].(map[string]any)
+			assert.Equal(t, map[string]any{"build": "changed"}, drawn["since"], "a canvas edit tells what changed since the run")
 			live := filesPage.Find("#pb-trace-toggle").AttrOr("data-live", "")
 			assert.Equal(t, fmt.Sprintf("%s/pipelines/trace?file=%s&wf_run=%d", base, url.QueryEscape(wf), run.ID), live)
 			polled := map[string]any{}

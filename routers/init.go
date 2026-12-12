@@ -58,6 +58,7 @@ import (
 	"gitea.dev/services/task"
 	"gitea.dev/services/uinotification"
 	"gitea.dev/services/webhook"
+	webpush_service "gitea.dev/services/webpush"
 	websocket_service "gitea.dev/services/websocket"
 )
 
@@ -156,6 +157,7 @@ func InitWebInstalled(ctx context.Context) {
 
 	mirror_service.InitSyncMirrors()
 	mustInit(webhook.Init)
+	mustInit(webpush_service.Init)
 	mustInit(pull_service.Init)
 	mustInitCtx(ctx, automerge.Init)
 	mustInit(task.Init)

@@ -410,10 +410,12 @@ func deleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 		}
 	}
 
-	// Remove the repo's note from every person's agent memory.
-	owners, memoryErr := memory.StoreOwners()
+	// Remove the repo's shared memory, under its lock now that the row is gone, and every person's own note of it.
+	memoryErr := memory.RemoveRepoStore(ctx, repo.ID)
+	owners, ownersErr := memory.StoreOwners()
+	memoryErr = errors.Join(memoryErr, ownersErr)
 	for _, id := range owners {
-		memoryErr = errors.Join(memoryErr, memory.RemoveFile(ctx, id, memory.File(memory.NoteRepo, repo.ID), fmt.Sprintf("remove the note of %s, deleted\n", repo.FullName()), user_model.NewGunterUser().NewGitSig()))
+		memoryErr = errors.Join(memoryErr, memory.RemoveFile(ctx, id, memory.File(memory.NoteMine, repo.ID), fmt.Sprintf("remove the note of %s, deleted\n", repo.FullName()), user_model.NewGunterUser().NewGitSig()))
 	}
 	if memoryErr != nil {
 		desc := fmt.Sprintf("Delete the agent memory of repository %s: %v", repo.FullName(), memoryErr)

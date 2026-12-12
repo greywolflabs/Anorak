@@ -2,16 +2,28 @@
 import {onBeforeUnmount, onMounted, shallowRef, useTemplateRef} from 'vue';
 import SvgIcon from './SvgIcon.vue';
 import AgentTerminal from './AgentTerminal.vue';
-import {GET} from '../modules/fetch.ts';
+import AgentModelServerForm from './AgentModelServerForm.vue';
+import AgentModelServerRow from './AgentModelServerRow.vue';
+import {GET, POST} from '../modules/fetch.ts';
 import {onUserEvent} from '../modules/worker.ts';
 import {confirmModal} from '../features/comp/ConfirmModal.ts';
 import type {TerminalState} from '../features/agents/terminal-connection.ts';
+import {engineLetter, engineName} from '../features/agents/agent-profiles.ts';
+import {acpTileClass} from '../modules/acp-agents.ts';
 
 // services/anorak/agents_connections.go
 export type ConnectionState = {connected: boolean, runnable: boolean, login: string, account: string, checked: number};
-export type EngineConnection = {name: string, version: string, connection: ConnectionState | null};
-export type HostConnections = {id: number, name: string, builtin: boolean, online: boolean, sign_in: boolean, engines: EngineConnection[]};
+export type EngineConnection = {name: string, version: string, problem: string, min_version: string, from_list?: boolean, no_sign_in?: boolean, connection: ConnectionState | null, servers: string[]};
+export type ModelServerRow = {
+  id: number, name: string, source: string, on: boolean, url: string, status: string, problem: string, checked: number, answered: number,
+  model_count: number, engines: string[], kinds: string[], usable: string[], key_set: boolean, used_by: number, people: number,
+};
+export type HostConnections = {
+  id: number, name: string, builtin: boolean, online: boolean, sign_in: boolean, engines: EngineConnection[],
+  server_engines: Array<{name: string, kind: string}>, model_servers: ModelServerRow[],
+};
 type SignIn = {host: HostConnections, engine: string, action: 'login' | 'logout', key: number};
+type Editing = {host: number, server: number}; // server 0 adds one
 
 const props = defineProps<{
   hosts: HostConnections[],
@@ -19,11 +31,14 @@ const props = defineProps<{
   signInUrl: string,
   loginUrl: string,
   texts: Record<string, string>,
+  serverTexts: Record<string, string>,
+  serversUrl: string,
   terminalTexts: Record<string, string>,
 }>();
 
 const hosts = shallowRef(props.hosts);
 const signIn = shallowRef<SignIn | null>(null);
+const editing = shallowRef<Editing | null>(null);
 const closeButton = useTemplateRef<HTMLButtonElement>('closeButton');
 let signIns = 0;
 let refreshes = 0;
@@ -31,15 +46,21 @@ let refreshTimer: ReturnType<typeof setInterval> | undefined;
 let afterEnd: Array<ReturnType<typeof setTimeout>> = [];
 const unsubscribe: Array<() => void> = [];
 
-const engineNames: Record<string, string> = {claude: 'Claude', codex: 'Codex'};
-const engineTiles: Record<string, string> = {claude: 'C', codex: 'X'}; // as the agents mockup has them
-const engineName = (name: string) => engineNames[name] ?? name;
-const engineTile = (name: string) => engineTiles[name] ?? name[0].toUpperCase();
 const hostName = (host: HostConnections) => host.name || props.texts.unnamed;
 const format = (text: string, ...args: string[]) => args.reduce((t, a, i) => t.replace(`%[${i + 1}]s`, () => a), text);
 const label = (text: string, host: HostConnections, engine: string) => format(text, engineName(engine), hostName(host));
-const canSignIn = (host: HostConnections) => host.online && host.sign_in;
+const canSignIn = (host: HostConnections, engine: EngineConnection) => host.online && host.sign_in && !engine.problem && !engine.no_sign_in;
+const listProblems = ['installing', 'install_failed', 'no_download', 'blocked']; // an agent from the ACP list on its host
+const canSignOut = (host: HostConnections, engine: EngineConnection) => host.online && host.sign_in && engine.problem !== 'missing' && !engine.from_list; // an old program still signs out; Anorak knows no sign-out of a list agent's
+function problem(e: EngineConnection): string {
+  if (e.problem === 'blocked') return props.texts.not_available;
+  if (listProblems.includes(e.problem)) return props.texts.missing;
+  if (e.problem === 'too_old') return format(props.texts.too_old, e.version, e.min_version);
+  if (e.problem === 'unsupported_cpu') return props.texts.unsupported_cpu;
+  return e.problem === 'needs_setup' ? props.texts.needs_setup : props.texts.missing;
+}
 const checkedAt = (c: ConnectionState) => new Date(c.checked * 1000).toISOString();
+const isEditing = (host: HostConnections, server: number) => editing.value?.host === host.id && editing.value.server === server;
 
 function details(c: ConnectionState): string {
   const parts = [c.login === 'api_key' ? props.texts.api_key : props.texts.subscription];
@@ -55,10 +76,45 @@ async function refresh() {
     if (!resp.ok) return;
     const state = await resp.json();
     if (n !== refreshes) return;
-    hosts.value = state.hosts;
-    const connected = [...new Set(hosts.value.flatMap((h) => h.engines.filter((e) => e.connection?.runnable).map((e) => e.name)))];
-    document.dispatchEvent(new CustomEvent('agent-connections-changed', {detail: {connected}})); // the Your agents card's Add menu
+    show(state.hosts);
   } catch {} // the next event or refresh tries again; what's shown stays meanwhile
+}
+
+function show(list: HostConnections[]) {
+  hosts.value = list;
+  const connected = [...new Set(list.flatMap((h) => h.engines.filter((e) => e.connection?.runnable).map((e) => e.name)))];
+  document.dispatchEvent(new CustomEvent('agent-connections-changed', {detail: {connected}})); // the Your agents card's Add menu
+}
+
+function onSaved(list: HostConnections[]) {
+  editing.value = null;
+  refreshes++; // an answer to an earlier request is older
+  show(list);
+}
+
+// setOn turns the admin's server on or off for the person's own agents
+async function setOn(s: ModelServerRow, on: boolean) {
+  const data = new FormData();
+  data.set('off', String(!on));
+  try {
+    const resp = await POST(`${props.serversUrl}/${s.id}/off`, {data});
+    if (resp.ok) {
+      onSaved((await resp.json()).hosts);
+      return;
+    }
+  } catch {}
+  refresh(); // the switch shows what's saved
+}
+
+async function removeServer(host: HostConnections, s: ModelServerRow) {
+  const confirmed = await confirmModal({
+    header: format(props.serverTexts.remove_header, s.name),
+    content: format(props.serverTexts.remove_body, s.name, hostName(host)),
+    confirmButtonColor: 'red',
+  });
+  if (!confirmed) return;
+  const resp = await POST(`${props.serversUrl}/${s.id}/delete`);
+  if (resp.ok) onSaved((await resp.json()).hosts);
 }
 
 function startRefresh(every: number) {
@@ -127,23 +183,62 @@ onBeforeUnmount(() => {
       <div v-if="!host.sign_in" class="agent-host-note tw-text-text-light">{{ texts.no_sign_in }}</div>
       <div v-if="!host.engines.length" class="agent-host-note tw-text-text-light">{{ texts.no_engines }}</div>
       <div v-for="engine in host.engines" :key="engine.name" class="agent-engine flex-text-block tw-flex-wrap" :data-engine="engine.name">
-        <span class="agent-engine-icon" :class="`agent-engine-${engine.name}`" aria-hidden="true">{{ engineTile(engine.name) }}</span>
+        <span v-if="engine.from_list" class="acp-tile" :class="acpTileClass(engine.name)" aria-hidden="true">{{ engineLetter(engine.name) }}</span>
+        <span v-else class="agent-engine-icon" :class="`agent-engine-${engine.name}`" aria-hidden="true">{{ engineLetter(engine.name) }}</span>
         <div class="agent-engine-info">
-          <div><strong>{{ engineName(engine.name) }}</strong> <span class="tw-text-text-light tw-text-12">{{ engine.version }}</span></div>
-          <div v-if="engine.connection?.connected" class="tw-text-text-light tw-text-12">
+          <div>
+            <strong>{{ engineName(engine.name) }}</strong> <span class="tw-text-text-light tw-text-12">{{ engine.version }}</span>
+            <span v-if="engine.from_list" class="acp-lbl acp-lbl-list">{{ texts.from_list }}</span>
+          </div>
+          <div v-if="engine.from_list && listProblems.includes(engine.problem)" class="tw-text-12">{{ texts[engine.problem] }}</div>
+          <template v-else-if="engine.from_list">
+            <div class="tw-text-text-light tw-text-12">
+              <template v-if="engine.connection?.connected">{{ texts.signed_in }} · {{ texts.checked }} <relative-time :datetime="checkedAt(engine.connection)" prefix=""/></template>
+              <template v-else>{{ engine.no_sign_in ? texts.terminal_sign_in : texts.not_signed_in }}</template>
+            </div>
+            <div class="tw-text-text-light-2 tw-text-12">{{ texts.work_only }}</div>
+          </template>
+          <div v-else-if="engine.connection?.connected" class="tw-text-text-light tw-text-12">
             {{ details(engine.connection) }} · {{ texts.checked }} <relative-time :datetime="checkedAt(engine.connection)" prefix=""/>
+            <template v-if="engine.servers.length"> · <span class="tw-text-text-light-2">{{ format(serverTexts.also, engine.servers.join(', ')) }}</span></template>
+          </div>
+          <div v-else-if="engine.servers.length" class="tw-text-text-light tw-text-12">
+            {{ serverTexts.model_server }} · {{ engine.servers.join(', ') }} · {{ serverTexts.not_signed_in }}
           </div>
         </div>
         <div class="flex-text-block tw-flex-wrap">
-          <span v-if="engine.connection?.connected" class="agent-engine-state tw-text-green"><SvgIcon name="octicon-dot-fill"/> {{ texts.connected }}</span>
+          <span v-if="engine.problem && engine.from_list" class="agent-engine-state" :class="engine.problem === 'blocked' ? 'tw-text-yellow' : 'tw-text-text-light'"><SvgIcon name="octicon-dot-fill"/> {{ problem(engine) }}</span>
+          <span v-else-if="engine.problem" class="agent-engine-state tw-text-yellow"><SvgIcon name="octicon-alert"/> {{ problem(engine) }}</span>
+          <span v-else-if="engine.connection?.connected || engine.servers.length" class="agent-engine-state tw-text-green"><SvgIcon name="octicon-dot-fill"/> {{ texts.connected }}</span>
           <span v-else class="agent-engine-state tw-text-text-light"><SvgIcon name="octicon-dot-fill"/> {{ texts.not_connected }}</span>
           <template v-if="engine.connection?.connected">
-            <button class="ui small basic button" type="button" :disabled="!canSignIn(host)" :aria-label="label(texts.reconnect_label, host, engine.name)" @click="open(host, engine.name, 'login')">{{ texts.reconnect }}</button>
-            <button class="ui small basic red button" type="button" :disabled="!canSignIn(host)" :aria-label="label(texts.disconnect_label, host, engine.name)" @click="disconnect(host, engine.name)">{{ texts.disconnect }}</button>
+            <button class="ui small basic button" type="button" :disabled="!canSignIn(host, engine)" :aria-label="label(texts.reconnect_label, host, engine.name)" @click="open(host, engine.name, 'login')">{{ texts.reconnect }}</button>
+            <button v-if="!engine.from_list" class="ui small basic red button" type="button" :disabled="!canSignOut(host, engine)" :aria-label="label(texts.disconnect_label, host, engine.name)" @click="disconnect(host, engine.name)">{{ texts.disconnect }}</button>
           </template>
-          <button v-else class="ui small primary button" type="button" :disabled="!canSignIn(host)" :aria-label="label(texts.connect_label, host, engine.name)" @click="open(host, engine.name, 'login')">{{ texts.connect }}</button>
+          <button v-else-if="engine.servers.length" class="ui small basic button" type="button" :disabled="!canSignIn(host, engine)" :aria-label="label(serverTexts.sign_in_too_label, host, engine.name)" @click="open(host, engine.name, 'login')">{{ serverTexts.sign_in_too }}</button>
+          <button v-else-if="!(engine.from_list && (engine.problem || engine.no_sign_in))" class="ui small primary button" type="button" :disabled="!canSignIn(host, engine)" :aria-label="label(texts.connect_label, host, engine.name)" @click="open(host, engine.name, 'login')">{{ texts.connect }}</button>
         </div>
       </div>
+      <template v-if="host.server_engines.length || host.model_servers.length">
+        <div class="agent-servers-head tw-text-12 tw-font-semibold tw-uppercase tw-text-text-light">{{ format(serverTexts.section, hostName(host)) }}</div>
+        <template v-for="s in host.model_servers" :key="s.id">
+          <AgentModelServerRow v-if="s.source === 'admin'" :server="s" place="admin" :host-name="hostName(host)" :texts="serverTexts">
+            <label class="agent-server-switch">
+              <input type="checkbox" role="switch" :checked="s.on" :aria-label="format(serverTexts.use_for_mine_label, s.name)" @change="setOn(s, ($event.target as HTMLInputElement).checked)">
+              {{ serverTexts.use_for_mine }}
+            </label>
+          </AgentModelServerRow>
+          <AgentModelServerForm v-else-if="isEditing(host, s.id)" :host="host" :server="s" :servers-url="serversUrl" :texts="serverTexts" @saved="onSaved" @close="editing = null"/>
+          <AgentModelServerRow v-else :server="s" place="own" :host-name="hostName(host)" :texts="serverTexts">
+            <button class="ui small basic button" type="button" :aria-label="format(serverTexts.edit_label, s.name)" @click="editing = {host: host.id, server: s.id}">{{ serverTexts.edit }}</button>
+            <button class="ui small basic red button" type="button" :aria-label="format(serverTexts.remove_label, s.name)" @click="removeServer(host, s)">{{ serverTexts.remove }}</button>
+          </AgentModelServerRow>
+        </template>
+        <AgentModelServerForm v-if="isEditing(host, 0)" :host="host" :server="null" :servers-url="serversUrl" :texts="serverTexts" @saved="onSaved" @close="editing = null"/>
+        <div v-else-if="host.server_engines.length" class="tw-pt-2">
+          <button class="ui small basic button" type="button" :disabled="!host.online" @click="editing = {host: host.id, server: 0}"><SvgIcon name="octicon-plus"/> {{ serverTexts.add }}</button>
+        </div>
+      </template>
       <div v-if="signIn && signIn.host.id === host.id" class="agent-sign-in">
         <div class="agent-sign-in-head flex-text-block">
           <span class="tw-flex-1">{{ label(signIn.action === 'login' ? texts.sign_in_to : texts.sign_out_of, host, signIn.engine) }}</span>
@@ -186,7 +281,7 @@ onBeforeUnmount(() => {
   border-radius: var(--border-radius);
   font-weight: var(--font-weight-semibold);
   color: var(--color-white);
-  background: var(--color-text-light);
+  background: var(--color-grey); /* dark in both themes, for an engine without a colour of its own */
 }
 
 /* the theme's nearest to the engines' own colours, which the agents mockup uses */
@@ -196,6 +291,66 @@ onBeforeUnmount(() => {
 
 .agent-engine-codex {
   background: var(--color-grey);
+}
+
+.agent-engine-opencode {
+  background: var(--color-black);
+}
+
+.agent-server-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-text-light);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agent-server-switch input {
+  appearance: none;
+  position: relative;
+  width: 30px;
+  height: 17px;
+  margin: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--color-grey);
+  overflow: visible;
+  cursor: pointer;
+}
+
+.agent-server-switch input::before {
+  content: none; /* the checkbox's tick */
+}
+
+.agent-server-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--color-white);
+}
+
+.agent-server-switch input:checked {
+  background: var(--color-primary);
+}
+
+.agent-server-switch input:checked::after {
+  left: 15px;
+}
+
+.agent-server-switch input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.agent-servers-head {
+  margin: 16px 0 4px;
+  letter-spacing: 0.04em;
 }
 
 .agent-engine-info {

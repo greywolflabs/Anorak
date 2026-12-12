@@ -42,7 +42,7 @@ func TestRequestsAfterTheTurn(t *testing.T) {
 	store := &memStore{}
 	s := &session{
 		mode: agent.PhasePlan, proc: proc, state: store, id: "s",
-		out: make(chan runner.Output), requests: make(chan func()), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
+		out: make(chan runner.Output), requests: make(chan func()), loopDone: make(chan struct{}), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
 		settled: map[string]bool{}, grants: conversation.Grants{}, denied: map[string]bool{}, blocks: map[int]agent.Kind{}, own: map[string]runner.Tool{},
 	}
 	s.conn = NewConn(proc.Stdin, proc.Stdout, Handler{CanUseTool: s.canUseTool, HookCallback: s.hook})

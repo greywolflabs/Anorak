@@ -55,7 +55,7 @@ func (opts *StarredReposOptions) ToConds() builder.Cond {
 		cond = cond.And(PublicRepoUnderPublicOwnerCond())
 	}
 	if opts.HideOwnStores {
-		cond = cond.And(NotOwnStoreCond())
+		cond = cond.And(NotHiddenRepoCond())
 	}
 	return cond
 }
@@ -112,7 +112,7 @@ func (opts *WatchedReposOptions) ToConds() builder.Cond {
 		cond = cond.And(PublicRepoUnderPublicOwnerCond())
 	}
 	if opts.HideOwnStores {
-		cond = cond.And(NotOwnStoreCond())
+		cond = cond.And(NotHiddenRepoCond())
 	}
 	return cond.And(builder.Neq{
 		"watch.mode": WatchModeDont,

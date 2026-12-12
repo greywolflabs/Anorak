@@ -14,17 +14,17 @@ import (
 	"gitea.dev/modules/anorak/runner"
 )
 
-// engineLoginArgs are the engines' own sign-in and sign-out commands, the only ones engine-login runs: the server names
+// engineSigns reports whether engine-login runs the action for the engine, from the engine list alone: the server names
 // just the engine and the action.
-var engineLoginArgs = map[string]map[string][]string{
-	"claude": {agent.EngineLogin: {"auth", "login"}, agent.EngineLogout: {"auth", "logout"}},
-	"codex":  {agent.EngineLogin: {"login", "--device-auth"}, agent.EngineLogout: {"logout"}},
+func engineSigns(engine, action string) bool {
+	e, _ := agent.EngineByName(engine)
+	return e.Signs(action)
 }
 
 // EngineLoginsAvailable reports whether the admin's config names a program for an engine the sandbox signs in to.
 func (u *UnixUser) EngineLoginsAvailable() bool {
 	for name := range u.cfg.Engines {
-		if engineLoginArgs[name] != nil {
+		if engineSigns(name, agent.EngineLogin) {
 			return true
 		}
 	}
@@ -45,12 +45,13 @@ func (u *UnixUser) OpenEngineLogin(ctx context.Context, req runner.EngineLoginOp
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", runner.ErrTerminalUnmapped, err)
 	}
-	if c.Engines[req.Engine] == "" || engineLoginArgs[req.Engine][req.Action] == nil {
+	acp := u.acpFlags(req.Engine)
+	if c.Engines[req.Engine] == "" && acp == nil || !engineSigns(req.Engine, req.Action) {
 		return nil, fmt.Errorf("the sandbox has no %s for engine %q", req.Action, req.Engine)
 	}
 	attachCtx, cancel := context.WithCancel(ctx)
-	cmd := u.command(attachCtx, osUser, req.Person, "engine-login", "--runner-pid", strconv.Itoa(os.Getpid()),
-		"--rows", strconv.Itoa(req.Rows), "--cols", strconv.Itoa(req.Cols), "--", req.Engine, req.Action)
+	flags := append([]string{"--runner-pid", strconv.Itoa(os.Getpid()), "--rows", strconv.Itoa(req.Rows), "--cols", strconv.Itoa(req.Cols)}, acp...)
+	cmd := u.command(attachCtx, osUser, req.Person, "engine-login", append(flags, "--", req.Engine, req.Action)...)
 	a, err := startAttachment("engine-login", cmd, cancel, func(*TerminalAttachment) {})
 	if err != nil {
 		return nil, err

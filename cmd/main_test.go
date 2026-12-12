@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"gitea.dev/models/unittest"
@@ -14,6 +15,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if addr := os.Getenv(webPortTakenEnv); addr != "" {
+		os.Exit(serveOnTakenPort(addr))
+	}
 	unittest.MainTest(m)
 }
 

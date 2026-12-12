@@ -37,7 +37,7 @@ const (
 	maxBodyBytes      = 64 * 1024
 	maxNodeToolBytes  = 1024 * 1024                           // a comment's or issue's body
 	maxNodeStepBytes  = maxNodeToolBytes + agent.MCPAnswerCap // and a program's answer, which a finish brings
-	maxHeartbeatBytes = 1024 * 1024                           // a format-3 inventory and the people the host maps
+	maxHeartbeatBytes = agent.MaxHeartbeatBytes               // a format-3 inventory and the people the host maps
 	maxBatchBytes     = 16 * 1024 * 1024                      // a batch of 256 events or deltas, each within its limits
 	// savedCheckTimeout bounds the check, after a fetched bundle, that the attempt may still have it.
 	savedCheckTimeout = 3 * time.Second
@@ -66,6 +66,8 @@ func Routes() *web.Router {
 		m.Get(agent.TerminalStreamPath+"{attachment}", routing.MarkLongPolling(), terminalStream)
 		m.Post("/poll", poll)
 		m.Post("/titles/{id}", titleResult)
+		m.Post("/model-servers/checks/{id}", modelServerCheckResult)
+		m.Post("/acp-agents/checks/{id}", acpCheckResult)
 		m.Post("/mcp-jobs/{id}", mcpJobResult)
 		m.Post("/mcp-jobs/{id}/env", mcpJobEnv)
 		m.Post("/mcp-jobs/{id}/ready", mcpJobReady)
@@ -110,7 +112,7 @@ func Routes() *web.Router {
 			m.Post("/ci-changes", leaseProposeCIChange)
 			m.Post("/ci-merges", leaseMergeCIChange)
 			m.Get("/runner-templates", leaseRunnerTemplates)
-			m.Get("/runner-templates/draft", leaseDraftRunnerTemplate)
+			m.Post("/runner-templates/draft", leaseWriteRunnerDraft)
 			m.Post("/runner-changes", leaseProposeRunnerChange)
 			m.Post("/permission-asks", leasePermissionAsk)
 			m.Post("/cards", leaseToolCard)
@@ -318,6 +320,33 @@ func titleResult(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err := anorak_service.AgentTitleResult(req.Context(), runnerOf(req), id, &body); err != nil {
+		writeError(w, req, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// modelServerCheckResult takes a host's end of a model server check it was handed.
+func modelServerCheckResult(w http.ResponseWriter, req *http.Request) {
+	id, ok := mcpJobID(w, req)
+	var body agent.ModelServerCheckResult
+	if !ok || !decode(w, req, &body) {
+		return
+	}
+	if err := anorak_service.ApplyModelServerCheck(req.Context(), runnerOf(req), id, &body); err != nil {
+		writeError(w, req, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func acpCheckResult(w http.ResponseWriter, req *http.Request) {
+	id, ok := mcpJobID(w, req)
+	var body agent.ACPCheckResult
+	if !ok || !decode(w, req, &body) {
+		return
+	}
+	if err := anorak_service.ApplyACPCheck(req.Context(), runnerOf(req), id, &body); err != nil {
 		writeError(w, req, err)
 		return
 	}
@@ -1121,7 +1150,7 @@ func leaseRunnerTemplates(w http.ResponseWriter, req *http.Request) {
 		writeInvalidQuery(w)
 		return
 	}
-	fleet, err := anorak_service.AgentLeaseRunnerTemplates(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, q.Get("template"))
+	fleet, err := anorak_service.AgentLeaseRunnerTemplates(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, q.Get("template"), q.Get("draft") == "1")
 	if err != nil {
 		writeError(w, req, err)
 		return
@@ -1129,15 +1158,19 @@ func leaseRunnerTemplates(w http.ResponseWriter, req *http.Request) {
 	writeJSON(w, http.StatusOK, fleet)
 }
 
-// leaseDraftRunnerTemplate answers draft_runner_template.
-func leaseDraftRunnerTemplate(w http.ResponseWriter, req *http.Request) {
+// leaseWriteRunnerDraft answers draft_runner_template: a write into the task's own fleet draft.
+func leaseWriteRunnerDraft(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
 	gen, ok := queryInt(q, "gen", true)
 	if !ok {
 		writeInvalidQuery(w)
 		return
 	}
-	d, err := anorak_service.AgentLeaseDraftRunnerTemplate(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, q.Get("repo"), q.Get("stack"), q.Get("name"))
+	var in agent.RunnerDraftWrite
+	if !decodeUpTo(w, req, &in, 1024*1024) {
+		return
+	}
+	d, err := anorak_service.AgentLeaseWriteRunnerDraft(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, &in)
 	if err != nil {
 		writeError(w, req, err)
 		return
@@ -1145,8 +1178,7 @@ func leaseDraftRunnerTemplate(w http.ResponseWriter, req *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
-// leaseProposeRunnerChange checks (check=1) or opens the pull request of a runner change in the fleet repository, which
-// its approval card showed.
+// leaseProposeRunnerChange puts the task's fleet draft up for promotion at the head its approval card showed.
 func leaseProposeRunnerChange(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
 	gen, ok := queryInt(q, "gen", true)
@@ -1155,19 +1187,15 @@ func leaseProposeRunnerChange(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	var in agent.RunnerChange
-	if !decodeUpTo(w, req, &in, 1024*1024) {
+	if !decodeUpTo(w, req, &in, 64*1024) {
 		return
 	}
-	check := q.Get("check") == "1"
-	c, pr, err := anorak_service.AgentLeaseProposeRunnerChange(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, &in, check)
-	switch {
-	case err != nil:
+	ready, err := anorak_service.AgentLeaseProposeRunnerChange(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, &in)
+	if err != nil {
 		writeError(w, req, err)
-	case check:
-		writeJSON(w, http.StatusOK, c)
-	default:
-		writeJSON(w, http.StatusCreated, pr)
+		return
 	}
+	writeJSON(w, http.StatusOK, ready)
 }
 
 // leaseAttachment streams one of the attempt's task's attachments, for the engine.
@@ -1400,7 +1428,7 @@ func uploadSave(w http.ResponseWriter, req *http.Request) {
 		Checksum: req.Header.Get(agent.SaveChecksumHeader),
 		Size:     size,
 		Parts: func() ([]byte, io.Reader, error) {
-			req.Body = http.MaxBytesReader(w, req.Body, min(size, setting.AnorakAgents.SavedWorkMaxSize)+agent.MaxSaveManifestBytes+64*1024)
+			req.Body = http.MaxBytesReader(w, req.Body, min(size, setting.AnorakAgents.SavedWorkMaxSize)+agent.MaxClearedManifestBytes+64*1024)
 			mr, err := req.MultipartReader()
 			if err != nil {
 				return nil, nil, err
@@ -1409,8 +1437,8 @@ func uploadSave(w http.ResponseWriter, req *http.Request) {
 			if err != nil || part.FormName() != agent.SavePartManifest {
 				return nil, nil, errors.New("the body's first part is the manifest")
 			}
-			manifest, err := io.ReadAll(io.LimitReader(part, agent.MaxSaveManifestBytes+1))
-			if err != nil || len(manifest) > agent.MaxSaveManifestBytes {
+			manifest, err := io.ReadAll(io.LimitReader(part, agent.MaxClearedManifestBytes+1)) // a cleared save's bound, the service checks the save's own
+			if err != nil || len(manifest) > agent.MaxClearedManifestBytes {
 				return nil, nil, errors.New("the manifest is at most 1 MiB")
 			}
 			if part, err = mr.NextPart(); err != nil || part.FormName() != agent.SavePartBundle {
@@ -1430,7 +1458,7 @@ func uploadSave(w http.ResponseWriter, req *http.Request) {
 // freezeSaveTasks takes the tasks a save names, see agent.SaveTasks.
 func freezeSaveTasks(w http.ResponseWriter, req *http.Request) {
 	var body agent.SaveTasks
-	if !decodeUpTo(w, req, &body, agent.MaxSaveManifestBytes) {
+	if !decodeUpTo(w, req, &body, agent.MaxClearedManifestBytes) { // a cleared save names more tasks
 		return
 	}
 	if err := anorak_service.FreezeAgentSaveTasks(req.Context(), runnerOf(req), chi.URLParam(req, "operation"), req.Header.Get(agent.SaveTokenHeader), body.Tasks); err != nil {

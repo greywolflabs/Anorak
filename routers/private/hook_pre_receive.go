@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/agit"
+	anorak_service "gitea.dev/services/anorak"
 	gitea_context "gitea.dev/services/context"
 	pull_service "gitea.dev/services/pull"
 )
@@ -147,6 +148,15 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	if branchName == defaultBranch && newCommitID == objectFormat.EmptyObjectID().String() {
 		ctx.PrivateUserErrorf(http.StatusForbidden, "Branch %s is the default branch and cannot be deleted", branchName)
 		return
+	}
+	if branchName == defaultBranch && ctx.opts.PullRequestID != 0 && !ctx.opts.IsWiki {
+		if why, err := anorak_service.FleetMergeRefusal(ctx, repo.ID, ctx.opts.PullRequestID, oldCommitID); err != nil {
+			ctx.PrivateInternalErrorf("FleetMergeRefusal: %v", err)
+			return
+		} else if why != "" {
+			ctx.PrivateUserErrorf(http.StatusForbidden, "%s", why)
+			return
+		}
 	}
 
 	protectBranch, err := git_model.GetFirstMatchProtectedBranchRule(ctx, repo.ID, branchName)

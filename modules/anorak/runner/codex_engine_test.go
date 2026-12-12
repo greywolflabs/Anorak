@@ -355,6 +355,30 @@ func TestCodexTurnEnds(t *testing.T) {
 		assert.Equal(t, []agent.TurnFailed{{Reason: "login_required"}}, sent[agent.TurnFailed](f, agent.KindTurnFailed))
 	})
 
+	t.Run("ModelServerDrop", func(t *testing.T) {
+		// Codex points at the server through a provider of its thread's own; a stream that drops once and comes back
+		// completes the turn
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.Login = agent.PhaseBuild, agent.LoginModelServer
+		f.lease.ModelServer = &agent.LeaseModelServer{Name: "home-ollama", Source: "own", URL: "http://gpu.lan:11434", Key: "sk-local-0123456789", Kind: agent.KindResponses}
+		fake := &codextest.Fake{ThreadID: "thread-1", Turn: func(turn *codextest.Turn, _ string) {
+			turn.Notify(codex.NotifyMessageDelta, map[string]any{"itemId": "msg_1", "delta": "the key is sk-local-0123456789"})
+			turn.Notify(codex.NotifyError, map[string]any{"willRetry": true, "error": map[string]any{
+				"message": "Reconnecting... waiting for network", "codexErrorInfo": map[string]any{"responseStreamDisconnected": map[string]any{"httpStatusCode": nil}},
+			}})
+			turn.Message("msg_2", "final_answer", "Done")
+		}}
+		runCodex(t, f, nil, fake)
+		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
+		assert.Empty(t, sent[agent.TurnFailed](f, agent.KindTurnFailed))
+		assert.JSONEq(t, `{"model_provider": "anorak", "model_providers": {"anorak": {"name": "home-ollama", "base_url": "http://gpu.lan:11434/v1", "wire_api": "responses", "env_key": "ANORAK_MODEL_SERVER_KEY"}}}`,
+			string(fake.Threads()[0]["config"]))
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		assert.NotContains(t, f.bodies.String(), "sk-local-0123456789", "the key is hidden like the lease's tokens")
+		assert.Contains(t, f.bodies.String(), "the key is ")
+	})
+
 	t.Run("Interrupt", func(t *testing.T) {
 		f := newFakeServer(t)
 		f.lease.Mode = agent.PhaseBuild
@@ -374,6 +398,28 @@ func TestCodexTurnEnds(t *testing.T) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		agenttest.AssertNoSecrets(t, f.bodies.String()) // a stream an interrupt cut short
+	})
+
+	t.Run("WithdrawnWhenResolved", func(t *testing.T) {
+		// Codex resolves its request itself: the card comes off the person's screen, the next command asks on its own,
+		// and the turn completes
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.WithdrawApprovals = agent.PhaseBuild, true
+		answerLaterCards(f)
+		giveUp := make(chan struct{})
+		go func() {
+			assert.Eventually(t, func() bool { return slices.Contains(f.kinds(), agent.KindApprovalRequested) }, 5*time.Second, 10*time.Millisecond)
+			close(giveUp)
+		}()
+		var decisions []string
+		runCodex(t, f, nil, &codextest.Fake{ThreadID: "thread-1", Turn: func(turn *codextest.Turn, _ string) {
+			decisions = append(decisions, turn.CommandUntil(giveUp, "exec-1", "/bin/bash -lc 'make test'", "PASS"), turn.Command("exec-2", "/bin/bash -lc 'make lint'", "ok", true))
+		}})
+		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f), "no card left unanswered")
+		cards := sent[agent.ApprovalRequested](f, agent.KindApprovalRequested)
+		require.Len(t, cards, 2)
+		assert.Equal(t, []agent.ApprovalVoided{{RequestID: cards[0].RequestID, Reason: agent.VoidGivenUp}}, sent[agent.ApprovalVoided](f, agent.KindApprovalVoided))
+		assert.Equal(t, []string{"", codex.Accept}, decisions)
 	})
 
 	resumeFrom := func(t *testing.T, f *fakeServer, st map[string]any) *runner.Config {

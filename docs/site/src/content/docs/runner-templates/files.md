@@ -3,7 +3,7 @@ title: Template files
 description: The files of a runner fleet, the fields of a runner template, and the image builds, caches, Docker, job rules, secrets and labels its runners follow.
 ---
 
-What goes in a fleet repository's `runners/` folder, and the rules the runners made from it follow. Adding, applying
+What goes in the [fleet repository](/runner-templates/#where-the-fleet-is-kept)'s `runners/` folder, and the rules the runners made from it follow. Adding, applying
 and trying the fleet is on [Runner templates](/runner-templates/).
 
 ## Files
@@ -108,18 +108,18 @@ whose base moved; a commit that changes nothing in `runners/` doesn't. To pick u
 template.
 
 Built images are the fleet repository owner's `anorak-fleet` container package, tagged with their hash, as if the
-approving administrator had pushed them. Whoever can read the owner's packages can pull them, so a fleet with recipes
-can only be applied when that's no one who can't read the fleet repository: the repository is public, or it's a
-private repository of a private user. A private repository of an organization can't use recipes, since every member
-of the organization can read its packages. Making the owner or repository more visible later exposes the images built
-so far.
+approving administrator had pushed them. Only site administrators can see or pull them, whatever the owner's profile
+visibility: for everyone else, the owner included when they're no longer an administrator, `anorak-fleet` is left out
+of package lists, search, package pages, the API and the container registry, and its webhooks and pipeline triggers
+don't fire. Runners don't pull it: the server sends each one its image.
 
-Each runner loads its image by digest, so an image someone later pushed under the same tag is never used, and a build
-never replaces another image under its tag. An image stays while a runner uses it, or while one of the last three
-applied fleets or an approval still waiting names it. A failed build's log stays 30 days. The owner's package cleanup
-rules apply to `anorak-fleet` too. If one deletes an image the fleet uses, its runners stop taking jobs once they're
-replaced, and the Fleet page offers Apply, which builds it again. A rule that keeps versions of `anorak-fleet` avoids
-that.
+The name `anorak-fleet` is kept for the fleet in every account, so no one pushes a container package by that name, and
+only site administrators see one that was there before. Each runner loads its image by digest, and a build never
+replaces another image under its tag. An image stays while a runner uses it, or while one of the last three applied
+fleets or an approval still waiting names it; then the fleet removes it. A failed build's log stays 30 days. Package
+cleanup rules skip `anorak-fleet`. Deleting a version the fleet still uses is refused, and so is deleting any version
+while the fleet builds images: try again once the Fleet page shows the build done. If an image goes missing
+anyway, its runners stop taking jobs once they're replaced, and the Fleet page offers Apply, which builds it again.
 
 ## Caches
 

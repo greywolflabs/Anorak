@@ -23,6 +23,7 @@ const job = ref(0);
 const error = ref('');
 const loading = ref(0);
 const sending = ref(false);
+const fixed = ref(false); // opened on one branch, a draft's: no branch list
 let seq = 0; // each pick bumps it, so the answer to an older pick is dropped
 
 const branchHead = computed(() => (commit.value || branches.value.find((b) => b.name === branch.value)?.commit || '').slice(0, 7));
@@ -82,8 +83,15 @@ async function loadTemplates(at: number, keep = '', keepJob = 0) {
   if (ok) await loadJobs(at, keepJob);
 }
 
-// loadBranches lists the branches, with want picked even when it isn't listed, then reads its templates and jobs
+// loadBranches lists the branches, with want picked even when it isn't listed, then reads its templates and jobs; a
+// fixed branch is the one list entry
 async function loadBranches(at: number, want = '', keep = '', keepJob = 0) {
+  if (fixed.value) {
+    branches.value = [{name: want, commit: ''}];
+    branch.value = want;
+    await loadTemplates(at, keep, keepJob);
+    return;
+  }
   let ok = false;
   await load(at, async () => {
     const json = await getJSON('/branches');
@@ -104,10 +112,12 @@ async function onTemplate() {
   await loadJobs(++seq);
 }
 
-// open shows the dialog, with a branch and template filled in, as the editor's Try it link has them
-async function open(want: {branch?: string; template?: string} = {}) {
+// open shows the dialog, with a branch and template filled in; fixed keeps it on that branch, as the Edit tab's Try
+// template does for a draft
+async function open(want: {branch?: string; template?: string; fixed?: boolean} = {}) {
   const at = ++seq;
   error.value = '';
+  fixed.value = Boolean(want.fixed && want.branch);
   shown.value = true;
   await nextTick();
   if (!dialog.value!.open) dialog.value!.showModal();
@@ -155,13 +165,13 @@ defineExpose({open});
     <div class="fl-mb">
       <div class="fl-g2">
         <div>
-          <label class="fl-lbl" for="fl-try-branch">{{ t.branch }}</label>
+          <label class="fl-lbl" :for="fixed ? undefined : 'fl-try-branch'">{{ t.branch }}</label>
           <span class="fl-in fl-sel">
             <span class="fl-mono">{{ branch }}</span>
             <span v-if="branchHead" class="fl-faint">· {{ t.head }} <span class="fl-sha">{{ branchHead }}</span></span>
             <span class="tw-flex-1"/>
-            <SvgIcon name="octicon-chevron-down" :size="12"/>
-            <select id="fl-try-branch" v-model="branch" :disabled="sending" @change="onBranch">
+            <SvgIcon v-if="!fixed" name="octicon-chevron-down" :size="12"/>
+            <select v-if="!fixed" id="fl-try-branch" v-model="branch" :disabled="sending" @change="onBranch">
               <option v-for="b in branches" :key="b.name" :value="b.name">{{ b.name }}{{ b.commit ? ` · ${t.head} ${b.commit}` : '' }}</option>
             </select>
           </span>

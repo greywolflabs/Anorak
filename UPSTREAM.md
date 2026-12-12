@@ -117,7 +117,7 @@ Derived with `git diff` against `v28.1.0` on the branch for #15: 10 files, 96 in
 | `services/convert/convert.go`, `routers/web/repo/actions/actions.go` | `ListRepoWorkflows`, which leaves a CI repo's non-`self-` files out of the workflow API and the Actions tab. |
 | `routers/web/repo/repo.go` | `prepareCreateRepoType` and two `finishCreateRepoType` calls in `CreatePost`, for the repo type picked on the create page. `SearchRepo` sets `AnorakCIRepo` for the dashboard list and repo switcher. |
 | `services/context/repo.go` | Import of `models/anorak` and `IsAnorakPipelineRepo` in `repoAssignmentPrepareTemplateData`, so the header can hide the tab, then `HasVisibleAgentSaves` and `CanRunAgents` for the Saved work and Terminal tabs. |
-| `templates/repo/header.tmpl` | The Drive tab after Code; Wiki stays in More, shown only where the Wiki unit is on, as new repos get none. The Triggers tab after Actions, then the AI tab (tasks, terminal, saved work); Packages, Projects, Releases and Activity in a More dropdown. A "CI repository" label next to Template. |
+| `templates/repo/header.tmpl` | The Drive tab after Code; Wiki stays in More, shown only where the Wiki unit is on, as new repos get none. The Triggers tab after Actions; Packages, Projects, Releases and Activity in a More dropdown. A "CI repository" label next to Template. |
 | `templates/repo/icon.tmpl` | `octicon-workflow` for a CI repo, after the avatar and before mirror and fork. |
 | `web_src/js/webcomponents/overflow-menu.ts` | `data-overflow-keep` items stay in the bar, and a dropdown's own entries aren't measured or rewritten as tabs (`ownItems`). |
 | `web_src/css/base.css` | Styles for a dropdown inside `overflow-menu`: its entries aren't tabs, and `page-active` marks the page it holds. |

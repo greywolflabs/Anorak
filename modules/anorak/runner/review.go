@@ -96,7 +96,7 @@ func (r *Runner) startReview(parent context.Context, lease *agent.Lease, grant *
 // review runs one review session to its end, its deadline or the grant's.
 func (r *Runner) review(ctx context.Context, lease *agent.Lease, grant *agent.MemoryReview) error {
 	sb, ok := r.sandbox.(ReviewSandbox)
-	engine := r.engines[lease.Engine]
+	engine := r.engineMap()[lease.Engine]
 	if !ok || engine == nil {
 		return errors.New("this host can't run the review")
 	}
@@ -121,7 +121,7 @@ func (r *Runner) review(ctx context.Context, lease *agent.Lease, grant *agent.Me
 	}
 	tool := memoryTool(func(ctx context.Context, req *agent.MemoryRequest) (*agent.MemoryAnswer, error) {
 		return r.client.ReviewMemoryCall(ctx, lease.Attempt, req)
-	})
+	}, notes.Shared)
 	var calls atomic.Int32
 	call := tool.Call // counted per call of the model's, not per try
 	tool.Call = func(ctx context.Context, input json.Value) (string, error) {

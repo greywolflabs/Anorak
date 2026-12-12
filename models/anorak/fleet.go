@@ -10,19 +10,38 @@ import (
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/globallock"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
 )
 
-// Fleet is an owner's runner fleet, owner 0 being the instance's: the CI repo whose runners/ folder holds its runner
-// templates.
+// Fleet is an owner's runner fleet, owner 0 being the instance's: the repo whose runners/ folder holds its runner
+// templates. The instance's is a hidden repo Anorak makes
+// itself; the other columns follow its making and the move
+// of an older fleet repo into it.
 type Fleet struct {
-	ID          int64              `xorm:"pk autoincr"`
-	OwnerID     int64              `xorm:"UNIQUE NOT NULL DEFAULT 0"`
-	RepoID      int64              `xorm:"INDEX NOT NULL DEFAULT 0"` // 0 for none
-	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
+	ID            int64              `xorm:"pk autoincr"`
+	OwnerID       int64              `xorm:"UNIQUE NOT NULL DEFAULT 0"`
+	RepoID        int64              `xorm:"INDEX NOT NULL DEFAULT 0"` // 0 for none
+	MakingOwnerID int64              `xorm:"NOT NULL DEFAULT 0"`       // a repo being made: saved before it is created, so a retry adopts it
+	MakingName    string             `xorm:"VARCHAR(255) NOT NULL DEFAULT ''"`
+	MovingRepoID  int64              `xorm:"NOT NULL DEFAULT 0"`               // the hidden repo an older fleet repo is being copied into
+	MoveHead      string             `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`  // the copy's pushed tip
+	MoveNext      string             `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`  // the tip being pushed, saved before the push
+	MovedHow      string             `xorm:"VARCHAR(8) NOT NULL DEFAULT ''"`   // FleetMoved*
+	MovedFrom     string             `xorm:"VARCHAR(255) NOT NULL DEFAULT ''"` // the older fleet repo's full name
+	MovedSeen     bool               `xorm:"NOT NULL DEFAULT false"`           // its notice was dismissed
+	MoveError     string             `xorm:"TEXT"`
+	UpdatedUnix   timeutil.TimeStamp `xorm:"updated"`
 }
+
+// How an older fleet repo moved into the hidden one
+const (
+	FleetMovedTucking = "tucking" // its pipeline mark is gone, its rename is still to do
+	FleetMovedTucked  = "tucked"
+	FleetMovedCopied  = "copied"
+)
 
 func (*Fleet) TableName() string { return "anorak_fleet" }
 
@@ -42,46 +61,79 @@ func init() {
 	db.RegisterModel(new(FleetLabel))
 }
 
-var ErrNotCIRepo = util.NewInvalidArgumentErrorf("pick a pipeline repository")
-
 func GetFleetRepoID(ctx context.Context, ownerID int64) (int64, error) {
-	row := &Fleet{}
-	has, err := db.GetEngine(ctx).Where("owner_id = ?", ownerID).Get(row)
-	if err != nil || !has {
+	row, err := GetFleet(ctx, ownerID)
+	if err != nil || row == nil {
 		return 0, err
 	}
 	return row.RepoID, nil
 }
 
-// SetFleetRepoID saves the fleet's CI repo, 0 for none. The CI repo's row is locked until the save commits, so an
-// unmark or delete of the repo, which clears the setting, can't commit in between; ErrNotCIRepo when it isn't one.
-func SetFleetRepoID(ctx context.Context, ownerID, repoID int64) error {
+// GetFleet is the owner's fleet row, nil for none
+func GetFleet(ctx context.Context, ownerID int64) (*Fleet, error) {
+	row := &Fleet{}
+	has, err := db.GetEngine(ctx).Where("owner_id = ?", ownerID).Get(row)
+	if err != nil || !has {
+		return nil, err
+	}
+	return row, nil
+}
+
+// UpdateFleet writes the columns of the owner's fleet row, making the row first when there is none
+func UpdateFleet(ctx context.Context, ownerID int64, row *Fleet, cols ...string) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		if repoID != 0 {
-			sess := db.GetEngine(ctx).Where("repo_id = ?", repoID)
-			if setting.Database.Type.IsMySQL() || setting.Database.Type.IsPostgreSQL() {
-				sess = sess.ForUpdate()
-			}
-			if has, err := sess.Get(new(PipelineRepo)); err != nil {
-				return err
-			} else if !has {
-				return ErrNotCIRepo
-			}
-		}
 		has, err := db.GetEngine(ctx).Where("owner_id = ?", ownerID).Exist(new(Fleet))
 		if err != nil {
 			return err
 		}
+		row.OwnerID = ownerID
 		if !has {
-			return db.Insert(ctx, &Fleet{OwnerID: ownerID, RepoID: repoID})
+			return db.Insert(ctx, row)
 		}
-		_, err = db.GetEngine(ctx).Where("owner_id = ?", ownerID).Cols("repo_id").Update(&Fleet{RepoID: repoID})
+		_, err = db.GetEngine(ctx).Where("owner_id = ?", ownerID).Cols(cols...).Update(row)
 		return err
 	})
 }
 
+// SetFleetRepoID saves the fleet's repo, 0 for none
+func SetFleetRepoID(ctx context.Context, ownerID, repoID int64) error {
+	return UpdateFleet(ctx, ownerID, &Fleet{RepoID: repoID}, "repo_id")
+}
+
+// IsFleetRepo reports whether the repo is the instance fleet's, or the hidden repo an older one is being copied into
+func IsFleetRepo(ctx context.Context, repoID int64) (bool, error) {
+	if repoID <= 0 {
+		return false, nil
+	}
+	return db.GetEngine(ctx).Where(builder.Eq{"owner_id": 0}.And(builder.Eq{"repo_id": repoID}.Or(builder.Eq{"moving_repo_id": repoID}))).Exist(new(Fleet))
+}
+
+// ErrFleetRepoLocked refuses what would take the instance's fleet repo out of its admins' hands
+type ErrFleetRepoLocked struct{ What string }
+
+func (e ErrFleetRepoLocked) Error() string {
+	return "this is the instance's runner fleet: it can't be " + e.What + " while it is"
+}
+
+func (e ErrFleetRepoLocked) Unwrap() error { return util.ErrInvalidArgument }
+
+// CheckFleetRepoChange refuses making the fleet repo public, transferring or archiving it: what is "made public",
+// "transferred" or "archived"
+func CheckFleetRepoChange(ctx context.Context, repoID int64, what string) error {
+	if is, err := IsFleetRepo(ctx, repoID); err != nil {
+		return err
+	} else if is {
+		return ErrFleetRepoLocked{What: what}
+	}
+	return nil
+}
+
+// clearFleetRepo forgets a deleted repo as the fleet's, or as the one being copied into
 func clearFleetRepo(ctx context.Context, repoID int64) error {
-	_, err := db.GetEngine(ctx).Table(new(Fleet)).Where("repo_id = ?", repoID).Update(map[string]any{"repo_id": 0})
+	if _, err := db.GetEngine(ctx).Table(new(Fleet)).Where("repo_id = ?", repoID).Update(map[string]any{"repo_id": 0}); err != nil {
+		return err
+	}
+	_, err := db.GetEngine(ctx).Table(new(Fleet)).Where("moving_repo_id = ?", repoID).Update(map[string]any{"moving_repo_id": 0, "move_head": "", "move_next": ""})
 	return err
 }
 

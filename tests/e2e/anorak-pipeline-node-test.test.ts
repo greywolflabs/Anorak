@@ -59,7 +59,7 @@ test('the node page tests a node with its unsaved change and the run\'s needs', 
   const panel = page.getByRole('complementary', {name: 'Test', exact: true});
   await expect(panel).toContainText(`pinned from #${runID}`);
   await expect(panel).toContainText('Unsaved changes were tested');
-  await expect(panel.locator('[data-pb-test-status]')).toContainText('succeeded'); // the panel refreshes itself until the test is done
+  await expect(panel.locator('[data-pb-side-status]')).toContainText('succeeded'); // the panel refreshes itself until the test is done
   await expect(panel.getByRole('tab', {name: 'Input'})).toHaveAttribute('aria-selected', 'true');
   await expect(panel.locator('[data-pb-side-pane="in"]')).toContainText('"needs.test.outputs.title": "coverage 81.4"');
   await panel.getByRole('tab', {name: 'Output'}).click();

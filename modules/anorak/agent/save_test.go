@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -206,4 +208,56 @@ func TestBundleCreateConfig(t *testing.T) {
 		require.ErrorContains(t, err, "by ID")
 	}
 	require.NoError(t, walk("fresh", BundleCreateConfig...))
+}
+
+func TestClearedSaves(t *testing.T) {
+	mirror := WorkspaceReport{OSUser: "anorak-u2", OSUID: -1, Repo: 1, Kind: WorkspaceMirror, Gen: 2}
+	assert.True(t, ValidClearedSubject(mirror), "a mirror no one could be told of")
+	assert.False(t, ValidSaveSubject(mirror))
+	folder := WorkspaceReport{OSUser: "anorak-u2", OSUID: 1002, Repo: 1, Kind: WorkspaceBuild, Task: 1, Gen: 2}
+	assert.False(t, ValidClearedSubject(folder), "only a mirror may have no person")
+	folder.Person = 2
+	assert.True(t, ValidClearedSubject(folder))
+
+	refs := make([]SavedRef, MaxSaveRefs+1)
+	for i := range refs {
+		refs[i] = SavedRef{Name: "refs/anorak/saved/task-1/" + strconv.Itoa(i), SHA: strings.Repeat("a", 40)}
+	}
+	m := &SaveManifest{Version: SaveManifestVersion, Kind: WorkspaceMirror, Refs: refs}
+	require.Error(t, m.ValidateFor(WorkspaceMirror, SaveRetired))
+	require.NoError(t, m.ValidateFor(WorkspaceMirror, SaveCleared), "a cleared save holds more")
+	m.Tasks = make([]int64, MaxClearedSaveTasks)
+	for i := range m.Tasks {
+		m.Tasks[i] = int64(MaxClearedSaveTasks - i) // in any order, checked in one pass
+	}
+	require.NoError(t, m.ValidateFor(WorkspaceMirror, SaveCleared))
+	m.Tasks[1] = m.Tasks[0]
+	require.ErrorContains(t, m.ValidateFor(WorkspaceMirror, SaveCleared), "repeated")
+
+	entry := InventoryEntry{WorkspaceReport: mirror, State: "ready", Blocker: &Blocker{Code: BlockerUnattributed}}
+	require.Error(t, ValidateClears([]InventoryEntry{entry}), "a clear names its attempt")
+	entry.Clear = &ClearRequest{Attempt: 1}
+	require.NoError(t, ValidateClears([]InventoryEntry{entry}))
+	require.Error(t, ValidateClears(slices.Repeat([]InventoryEntry{entry}, MaxClears+1)))
+}
+
+func TestFilesSnapshot(t *testing.T) {
+	sha := strings.Repeat("b", 40)
+	m := &SaveManifest{Version: SaveManifestVersion, Kind: WorkspaceBuild, Refs: []SavedRef{{Name: "refs/anorak/export/2", SHA: sha}}}
+	for _, c := range []struct {
+		roles, missing []SnapshotRole
+		ok             bool
+	}{
+		{roles: []SnapshotRole{SnapshotFiles, SnapshotHead, SnapshotStaged}, ok: true},
+		{roles: []SnapshotRole{SnapshotFiles}, missing: []SnapshotRole{SnapshotHead, SnapshotStaged}, ok: true},
+		{roles: []SnapshotRole{SnapshotFiles, SnapshotStaged}, missing: []SnapshotRole{SnapshotHead}, ok: true},
+		{roles: []SnapshotRole{SnapshotFiles, SnapshotUntracked}},
+		{roles: []SnapshotRole{SnapshotHead, SnapshotFiles}},
+		{roles: []SnapshotRole{SnapshotHead}, missing: []SnapshotRole{SnapshotStaged}},
+		{roles: []SnapshotRole{SnapshotFiles, SnapshotHead}, missing: []SnapshotRole{SnapshotHead}},
+		{roles: []SnapshotRole{SnapshotFiles}, missing: []SnapshotRole{SnapshotUntracked}},
+	} {
+		m.Snapshot = &SaveSnapshot{Commit: sha, Roles: c.roles, Missing: c.missing}
+		assert.Equal(t, c.ok, m.Validate(WorkspaceBuild) == nil, "%v missing %v", c.roles, c.missing)
+	}
 }

@@ -16,6 +16,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/pipeline"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/globallock"
@@ -190,9 +191,10 @@ func readsCode(ctx context.Context, u *user_model.User, repo *repo_model.Reposit
 	return err == nil && perm.CanRead(unit_model.TypeCode), err
 }
 
-// CheckNodeActor checks that u may still run the node's engine on the run's code repo: they read its code, may run its
-// agents, its agent host maps them and they're signed in to the engine there. A NodeRunAsError says what's missing.
-func CheckNodeActor(ctx context.Context, u *user_model.User, codeRepo *repo_model.Repository, engine string) error {
+// CheckNodeActor checks that u may still run the node's model on the run's code repo: they read its code, may run its
+// agents, its agent host maps them and they're signed in to the engine there, or its model server of theirs answers.
+// A NodeRunAsError says what's missing.
+func CheckNodeActor(ctx context.Context, u *user_model.User, codeRepo *repo_model.Repository, m agent.AIModel) error {
 	perm, err := access_model.GetIndividualUserRepoPermission(ctx, codeRepo, u)
 	if err != nil {
 		return err
@@ -221,12 +223,13 @@ func CheckNodeActor(ctx context.Context, u *user_model.User, codeRepo *repo_mode
 	if err != nil {
 		return err
 	}
-	for _, e := range engines {
-		if e.Name == engine && e.Connected {
-			return nil
-		}
+	if RunsOn(engines, m) {
+		return nil
 	}
-	return runAsErr("Connect your agents: %s isn't signed in to %s on %s's agent host", u.Name, engine, codeRepo.FullName())
+	if m.Server != "" {
+		return runAsErr("Connect your agents: %s's model server %s isn't set up for %s, or doesn't answer, on %s's agent host", u.Name, m.Server, m.Engine, codeRepo.FullName())
+	}
+	return runAsErr("Connect your agents: %s isn't signed in to %s on %s's agent host", u.Name, m.Engine, codeRepo.FullName())
 }
 
 // ErrRunAsRefMoved is an OK for a version the ref no longer points at.

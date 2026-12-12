@@ -17,10 +17,7 @@ import (
 
 const tplSettingsMemory templates.TplName = "user/settings/memory"
 
-var (
-	globalNotes   = []memory.Note{memory.NoteUser, memory.NoteMemory}
-	reviewEngines = []string{"claude", "codex"}
-)
+var globalNotes = []memory.Note{memory.NoteUser, memory.NoteMemory}
 
 func renderMemory(ctx *context.Context) {
 	review, err := anorak_service.GetMemoryReviewSettings(ctx, ctx.Doer.ID)
@@ -34,6 +31,7 @@ func renderMemory(ctx *context.Context) {
 		ctx.ServerError("UserModelChoices", err)
 		return
 	}
+	reviewEngines := anorak_service.MemoryReviewEngines()
 	choices := make([]anorak_service.EngineChoices, 0, len(reviewEngines))
 	for _, engine := range reviewEngines {
 		choices = append(choices, anorak_service.WithReviewDefault(anorak_service.ChoicesFor(all, engine)))
@@ -63,7 +61,7 @@ func MemoryReviewPost(ctx *context.Context) {
 		return
 	}
 	s := &anorak_service.MemoryReviewSettings{On: ctx.FormBool("on"), Models: map[string]anorak_service.MemoryReviewModel{}}
-	for _, engine := range reviewEngines {
+	for _, engine := range anorak_service.MemoryReviewEngines() {
 		s.Models[engine] = anorak_service.MemoryReviewModel{Model: ctx.FormTrim(engine + "_model"), Effort: ctx.FormTrim(engine + "_effort")}
 	}
 	if err := anorak_service.SetMemoryReviewSettings(ctx, ctx.Doer.ID, s); err != nil {
@@ -81,7 +79,7 @@ func MemoryReviewPost(ctx *context.Context) {
 
 // MemoryPost saves a global note, or undoes its latest change.
 func MemoryPost(ctx *context.Context) {
-	if shared_anorak.MemoryPost(ctx, 0, globalNotes...) {
+	if shared_anorak.MemoryPost(ctx, 0, globalNotes...) && shared_anorak.MemoryPage(ctx, 0, globalNotes...) {
 		renderMemory(ctx)
 	} else if !ctx.Written() {
 		ctx.Redirect(setting.AppSubURL + "/user/settings/memory")

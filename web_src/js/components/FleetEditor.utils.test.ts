@@ -1,9 +1,22 @@
 import {createApp, nextTick} from 'vue';
 import {POST} from '../modules/fetch.ts';
+import {goTo} from './fleetPage.ts';
 import FleetEditor from './FleetEditor.vue';
-import {canCount, cardOrder, changedFiles, mergeLocal, planPrefill, readPrefill, staleDrafts, summary, templateName, tryLink, withDraft, type FleetFile, type FleetForm} from './FleetEditor.utils.ts';
+import {
+  canCount, cardOrder, changedFiles, fleetBarState, mergeLocal, planPrefill, promoteLabel, promoteReady, readPrefill, sameChangeset, staleDrafts,
+  summary, templateName, tryTemplate, withDraft, type FleetBar, type FleetCheck, type FleetFile, type FleetForm,
+} from './FleetEditor.utils.ts';
 
-vi.mock('../modules/fetch.ts', () => ({POST: vi.fn()}));
+vi.mock('../modules/fetch.ts', () => ({POST: vi.fn(), GET: vi.fn()}));
+vi.mock('./fleetPage.ts', () => ({goTo: vi.fn(), guardFleetUnload: vi.fn()}));
+
+const draftBar = (over: Partial<FleetBar> = {}): FleetBar => ({
+  on: 'production', branch: 'drafts/1', changes: [], can_save: true, draft_link: '/fleet/edit', production_link: '/fleet/edit?on=production', page_link: '/fleet/edit', ...over,
+});
+const pageData = (files: FleetFile[], texts: Record<string, string>) => ({
+  editor: {repo: 'alex/fleet-7f3a2c', repo_id: 1, repo_link: '/alex/fleet-7f3a2c', branch: 'main', commit: 'abc', refused: '', files},
+  production: null, bar: draftBar(), edit_link: '/edit', draft_link: '/draft', promote_link: '/promote', status_link: '/fleet', events: ['push'], texts,
+});
 
 const head = (path: string, content: string): FleetFile => ({path, content, blob: `blob-${path}`, folder: false, problems: []});
 
@@ -60,10 +73,7 @@ test('a failed edit locks its file until it is retried or discarded', async () =
   ];
   const root = document.createElement('div');
   document.body.append(root);
-  const app = createApp(FleetEditor, {data: {
-    editor: {repo: 'alex/webapp-ci', repo_id: 1, repo_link: '/alex/webapp-ci', branch: 'main', commit: 'abc', refused: '', files},
-    edit_link: '/edit', propose_link: '/propose', events: ['push'], texts,
-  }});
+  const app = createApp(FleetEditor, {data: pageData(files, texts)});
   app.mount(root);
   const answer = (ok: boolean, body: any) => Promise.resolve({ok, status: ok ? 200 : 400, statusText: '', json: () => Promise.resolve(body)} as Response);
   const settle = async () => {
@@ -126,10 +136,7 @@ test('an edit queued behind one that fails stays typed and unsent, and Save send
   const files = [{...head('runners/fleet.yaml', 'py: 1\n'), counts: {py: 1}}, {...head('runners/templates/py.yaml', 'labels: [py]\n'), form}];
   const root = document.createElement('div');
   document.body.append(root);
-  const app = createApp(FleetEditor, {data: {
-    editor: {repo: 'alex/webapp-ci', repo_id: 1, repo_link: '/alex/webapp-ci', branch: 'main', commit: 'abc', refused: '', files},
-    edit_link: '/edit', propose_link: '/propose', events: ['push'], texts,
-  }});
+  const app = createApp(FleetEditor, {data: pageData(files, texts)});
   app.mount(root);
   const answer = (ok: boolean, body: any) => ({ok, status: ok ? 200 : 400, statusText: '', json: () => Promise.resolve(body)} as Response);
   const settle = async () => {
@@ -169,13 +176,14 @@ test('an edit queued behind one that fails stays typed and unsent, and Save send
 
   vi.mocked(POST).mockImplementation((url: string) => Promise.resolve(url === '/edit' ?
     answer(true, {content: `${content}resources: {cpu: 4}\n`, problems: [], form: {...form, from: 'python:3.13', cpu: '4'}}) :
-    answer(true, {branch: 'fleet/change-py', title: 'ci(runners): change py', files: [], apply_notes: [], apply_confirms: []})));
-  root.querySelector<HTMLButtonElement>('.fl-save .fl-bp')!.click(); // Save sends the field the lock skipped first
+    answer(true, {head: 'h1'})));
+  root.querySelector<HTMLButtonElement>('.fl-save .fl-bp')!.click(); // Save draft sends the field the lock skipped first
   await settle();
-  expect(vi.mocked(POST).mock.calls.slice(2).map(([url]) => url)).toEqual(['/edit', '/propose']);
+  expect(vi.mocked(POST).mock.calls.slice(2).map(([url]) => url)).toEqual(['/edit', '/draft']);
   expect(vi.mocked(POST).mock.calls[2][1]).toMatchObject({data: {ops: [{op: 'set_field', field: 'resources.cpu', value: '4'}]}});
   expect(vi.mocked(POST).mock.calls[3][1]).toMatchObject({data: {files: [{path: 'runners/templates/py.yaml', content: `${content}resources: {cpu: 4}\n`}]}});
-  expect(root.querySelector<HTMLInputElement>('#fl-cpu')!.value).toBe('4');
+  expect(vi.mocked(POST).mock.calls[3][1]).toMatchObject({data: {branch: '', head: ''}}); // production starts the draft
+  expect(vi.mocked(goTo)).toHaveBeenLastCalledWith('/fleet/edit'); // then the page opens the draft
   app.unmount();
   root.remove();
 });
@@ -193,14 +201,11 @@ test('Save and switching templates send what was typed but not sent', async () =
   ];
   const root = document.createElement('div');
   document.body.append(root);
-  const app = createApp(FleetEditor, {data: {
-    editor: {repo: 'alex/webapp-ci', repo_id: 1, repo_link: '/alex/webapp-ci', branch: 'main', commit: 'abc', refused: '', files},
-    edit_link: '/edit', propose_link: '/propose', events: ['push'], texts,
-  }});
+  const app = createApp(FleetEditor, {data: pageData(files, texts)});
   app.mount(root);
   const answer = (body: any) => Promise.resolve({ok: true, status: 200, statusText: '', json: () => Promise.resolve(body)} as Response);
   vi.mocked(POST).mockImplementation((url: string, opts: any) => {
-    if (url === '/propose') return answer({branch: 'fleet/x', title: 'ci(runners): change go and py', files: [], apply_notes: [], apply_confirms: []});
+    if (url === '/draft') return answer({head: 'h1'});
     const {file, content, ops} = opts.data;
     const from = ops[0].value;
     return answer({content: `${content}image: {from: ${from}}\n`, problems: [], form: {...form, labels: [file.includes('go') ? 'go' : 'py'], from}});
@@ -229,13 +234,13 @@ test('Save and switching templates send what was typed but not sent', async () =
   expect(root.querySelector('.fl-form-h b')!.textContent).toBe('go');
 
   type('golang:1.27');
-  root.querySelector<HTMLButtonElement>('.fl-save .fl-bp')!.click(); // Save sends go's typed field before the check
+  root.querySelector<HTMLButtonElement>('.fl-save .fl-bp')!.click(); // Save draft sends go's typed field before saving
   await settle();
-  expect(vi.mocked(POST).mock.calls.map(([url]) => url)).toEqual(['/edit', '/edit', '/propose']);
+  expect(vi.mocked(POST).mock.calls.map(([url]) => url)).toEqual(['/edit', '/edit', '/draft']);
   const sent = (vi.mocked(POST).mock.calls[2][1] as any).data.files;
   expect(sent.map((f: any) => f.path)).toEqual(['runners/templates/go.yaml', 'runners/templates/py.yaml']);
   expect(sent[0].content).toBe('labels: [go]\nimage: {from: golang:1.27}\n');
-  expect(root.querySelector('dialog.fl-mbox[open]')).not.toBeNull();
+  expect(vi.mocked(goTo)).toHaveBeenCalled();
   app.unmount();
   root.remove();
 });
@@ -253,10 +258,7 @@ test('the editor runs edits and the save check one at a time', async () => {
   ];
   const root = document.createElement('div');
   document.body.append(root);
-  const app = createApp(FleetEditor, {data: {
-    editor: {repo: 'alex/webapp-ci', repo_id: 1, repo_link: '/alex/webapp-ci', branch: 'main', commit: 'abc', refused: '', files},
-    edit_link: '/edit', propose_link: '/propose', events: ['push'], texts,
-  }});
+  const app = createApp(FleetEditor, {data: pageData(files, texts)});
   app.mount(root);
   const answer = (ok: boolean, body: any) => ({ok, status: ok ? 200 : 400, statusText: '', json: () => Promise.resolve(body)} as Response);
   const settle = async () => {
@@ -289,42 +291,61 @@ test('the editor runs edits and the save check one at a time', async () => {
   await settle();
   vi.mocked(POST).mockReset();
 
-  // a draft changing while the check runs: the check's answer is dropped, no dialog
+  // Save draft freezes the editor while it runs: nothing can be typed into it, and a second click saves nothing more
   const edited = (from: string) => answer(true, {content: `labels: [py]\nimage: {from: ${from}}\n`, problems: [], form: {...form, labels: ['py'], from}});
   vi.mocked(POST).mockReturnValueOnce(Promise.resolve(edited('python:3.12')));
   type('#fl-from', 'python:3.12', true);
   await settle();
-  let check!: () => void;
+  vi.mocked(goTo).mockReset();
+  let saved!: () => void;
   vi.mocked(POST).mockReturnValueOnce(new Promise((resolve) => {
-    check = () => resolve(answer(true, {branch: 'fleet/x', title: 't', files: [], apply_notes: [], apply_confirms: []}));
+    saved = () => resolve(answer(true, {head: 'h1'}));
   }));
-  vi.mocked(POST).mockReturnValueOnce(Promise.resolve(edited('python:3.14')));
   $<HTMLButtonElement>('.fl-save .fl-bp').click();
-  await nextTick();
-  type('#fl-from', 'python:3.14', true); // its blur commits during the check, behind it
-  check();
+  $<HTMLButtonElement>('.fl-save .fl-bp').click();
+  await vi.waitFor(() => { if (!calls().includes('/draft')) throw new Error('not saving'); });
+  expect($<HTMLInputElement>('#fl-from').disabled).toBe(true);
+  saved();
   await settle();
-  expect(calls()).toEqual(['/edit', '/propose', '/edit']);
-  expect(root.querySelector('dialog.fl-mbox[open]')).toBeNull();
-  expect($<HTMLButtonElement>('.fl-save .fl-bp').disabled).toBe(false);
-
-  // two Save clicks: one check, one dialog
-  vi.mocked(POST).mockReturnValue(Promise.resolve(answer(true, {branch: 'fleet/x', title: 't', files: [], apply_notes: [], apply_confirms: []})));
-  $<HTMLButtonElement>('.fl-save .fl-bp').click();
-  $<HTMLButtonElement>('.fl-save .fl-bp').click();
-  await settle();
-  expect(calls().filter((u) => u === '/propose')).toHaveLength(2); // the dropped one above, and this one
-  expect(root.querySelectorAll('dialog.fl-mbox[open]')).toHaveLength(1);
+  expect(calls()).toEqual(['/edit', '/draft']);
+  expect(vi.mocked(goTo)).toHaveBeenCalledTimes(1);
   app.unmount();
   root.remove();
 });
 
-test('tryLink fills in the first changed template it keeps', () => {
-  const d = (op: 'create' | 'update' | 'delete') => ({op, original: '', content: '', count: 1, blob: ''});
-  expect(tryLink('/fleet', 'fleet/go-maven', {
-    'runners/fleet.yaml': d('update'), 'runners/templates/deploy.yaml': d('delete'), 'runners/templates/maven.yaml': d('create'),
-  })).toBe('/fleet?try=fleet%2Fgo-maven&template=maven');
-  expect(tryLink('/fleet', 'fleet/go-3', {'runners/fleet.yaml': d('update')})).toBe('/fleet?try=fleet%2Fgo-3');
+test('fleetBarState', () => {
+  expect(fleetBarState(2, draftBar({on: 'draft', head: 'h'}))).toBe('unsaved');
+  expect(fleetBarState(0, draftBar())).toBe('production');
+  expect(fleetBarState(0, draftBar({head: 'h'}))).toBe('production'); // production shown while a draft exists
+  expect(fleetBarState(0, draftBar({on: 'draft', head: 'h'}))).toBe('saved');
+  expect(fleetBarState(0, draftBar({on: 'draft', head: 'h', pull: {number: 3, url: '/p/3'}, review: {state: 'waiting', names: ['tj']}}))).toBe('waiting');
+  expect(fleetBarState(0, draftBar({on: 'draft', head: 'h', pull: {number: 3, url: '/p/3'}}))).toBe('saved');
+});
+
+test('promoteReady and promoteLabel', () => {
+  const c: FleetCheck = {head: 'h', base: 'b', note: '', version: 2, runs_here: true, files: [], confirms: [], notes: null};
+  expect([promoteReady(c, {}, 0), promoteLabel(c)]).toEqual([true, 'promote_go']);
+  const boxes = {...c, confirms: [{need: 'capacity', text: 'at its peak'}], notes: ['maven gets MAVEN_REPO_TOKEN']};
+  expect(promoteReady(boxes, {'need:capacity': true}, 0)).toBe(false);
+  expect(promoteReady(boxes, {'need:capacity': true, 'note:0': true}, 0)).toBe(true);
+  expect(promoteLabel({...c, runs_here: false, not_here: 'no runner containers'})).toBe('promote_here');
+  const review = {...c, review: {approvals: 1, candidates: [{id: 2, name: 'alex'}]}};
+  expect([promoteReady(review, {}, 0), promoteReady(review, {}, 1), promoteLabel(review)]).toEqual([false, true, 'promote_ask']);
+});
+
+test('tryTemplate', () => {
+  const templates = ['go', 'maven', 'python'];
+  expect(tryTemplate(['runners/fleet.yaml', 'runners/templates/deploy.yaml', 'runners/templates/maven.yaml'], {}, {}, templates)).toBe('maven');
+  expect(tryTemplate(['runners/fleet.yaml'], {go: 3, python: 4}, {go: 3, python: 2}, templates)).toBe('python'); // counts only
+  expect(tryTemplate(['runners/templates/deploy.yaml'], {go: 1}, {go: 1}, templates)).toBe('go'); // its change was a delete
+  expect(tryTemplate([], {}, {}, [])).toBe('');
+});
+
+test('sameChangeset', () => {
+  const d = (content: string) => ({op: 'update' as const, original: '', content, count: 1, blob: 'b'});
+  expect(sameChangeset({a: d('x')}, {a: d('x')})).toBe(true);
+  expect(sameChangeset({a: d('x')}, {a: d('y')})).toBe(false); // another tab typed on
+  expect(sameChangeset({a: d('x')}, {a: d('x'), b: d('z')})).toBe(false);
 });
 
 test('readPrefill', () => {
@@ -356,10 +377,7 @@ test('a pipeline link makes its template, and keeps its address until the edits 
   document.body.append(root);
   const answer = (ok: boolean, body: any) => Promise.resolve({ok, status: ok ? 200 : 400, statusText: '', json: () => Promise.resolve(body)} as Response);
   vi.mocked(POST).mockReturnValueOnce(answer(false, {errorMessage: 'the server is restarting'}));
-  const app = createApp(FleetEditor, {data: {
-    editor: {repo: 'alex/webapp-ci', repo_id: 1, repo_link: '/alex/webapp-ci', branch: 'main', commit: 'abc', refused: '', files},
-    edit_link: '/edit', propose_link: '/propose', events: ['push'], texts,
-  }});
+  const app = createApp(FleetEditor, {data: pageData(files, texts)});
   app.mount(root);
   await vi.waitFor(() => expect(vi.mocked(POST)).toHaveBeenCalledTimes(1));
   expect(vi.mocked(POST).mock.calls[0][1]).toEqual({data: {file: 'runners/templates/rust.yaml', content: '', ops: [{op: 'new_template', fields: {labels: ['rust'], lifetime: 'per-job'}}]}});

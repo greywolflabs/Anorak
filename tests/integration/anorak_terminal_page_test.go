@@ -26,7 +26,7 @@ func TestAnorakTerminalPage(t *testing.T) {
 	require.NoError(t, db.Insert(t.Context(), &anorak_model.AgentTask{
 		OwnerID: 2, RepoID: 1, Index: 7, Title: "Fix the build", Phase: agent.PhaseBuild, Status: agent.StatusIdle, WorkspaceMode: agent.WorkspaceWorktree,
 	}))
-	const page, tasks, home, tab = "/user2/repo1/agents/shell", "/user2/repo1/agents", "/user2/repo1", `href="/user2/repo1/agents/shell"`
+	const page, tasks, home, tab = "/user2/repo1/agents/shell", "/user2/repo1/agents/all", "/user2/repo1", `href="/user2/repo1/agents/shell"`
 	writer, reader := loginUser(t, "user2"), loginUser(t, "user4")
 
 	body := writer.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String()

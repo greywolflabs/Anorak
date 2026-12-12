@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/docs"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/htmlutil"
@@ -55,6 +56,7 @@ func newFuncMapWebPage() template.FuncMap {
 		"SortArrow":     sortArrow,
 		"ContrastColor": util.ContrastColor,
 		"DocsFamily":    docs.Family,
+		"EngineDisplay": agent.EngineDisplay,
 
 		// -----------------------------------------------------------------
 		// time / number / format

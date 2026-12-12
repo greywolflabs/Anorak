@@ -65,3 +65,33 @@ func TestSidebarRepoList(t *testing.T) {
 	assert.Equal(t, []int64{3, 2, 5, 1, 4, 9}, ids, "needs you, then running, then the latest change")
 	assert.Equal(t, []int{2, 0, 0, 0, 0, 0}, counts)
 }
+
+func TestSidebarLinkChoice(t *testing.T) {
+	parts := func(keys ...string) []SidebarLink {
+		links := make([]SidebarLink, 0, len(keys))
+		for _, k := range keys {
+			links = append(links, SidebarLink{Key: k})
+		}
+		return links
+	}
+	keys := func(links []SidebarLink) (out []string) {
+		for _, l := range links {
+			out = append(out, l.Key)
+		}
+		return out
+	}
+	offered := []string{"code", "issues", "pulls", "drive", "shell", "releases", "settings"} // what the doer may open here
+	shown := func(setups map[int64]*anorak_model.AgentRepoSetup) []string {
+		return keys(chosenLinks(parts(offered...), linkChoice(setups, 7)))
+	}
+
+	assert.Equal(t, []string{"code", "issues", "pulls", "drive", "shell"}, shown(nil), "the shipped links until a choice")
+	assert.Equal(t, []string{"code", "settings"}, shown(map[int64]*anorak_model.AgentRepoSetup{
+		7: {LinksSet: true, Links: []string{"settings", "gone", "packages", "code"}},
+	}), "in the parts' order; unknown and missing parts left out")
+	starting := &anorak_model.AgentRepoSetup{LinksSet: true, Links: []string{"releases"}}
+	assert.Equal(t, []string{"releases"}, shown(map[int64]*anorak_model.AgentRepoSetup{0: starting}), "the person's starting set")
+	assert.Equal(t, []string{"code"}, shown(map[int64]*anorak_model.AgentRepoSetup{0: starting, 7: {LinksSet: true, Links: []string{"code"}}}), "the repo's own choice first")
+	assert.Equal(t, []string{"releases"}, shown(map[int64]*anorak_model.AgentRepoSetup{0: starting, 7: {}}), "a row without links of its own")
+	assert.Empty(t, shown(map[int64]*anorak_model.AgentRepoSetup{7: {LinksSet: true}}), "all unticked")
+}

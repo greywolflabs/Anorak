@@ -138,7 +138,16 @@ type AgentTurn struct {
 	Disputes     int                    `xorm:"NOT NULL DEFAULT 0"`              // the findings a fix turn disputed
 	Node         *agent.NodeTurn        `xorm:"JSON TEXT"`                       // a node turn's tools, outputs and commit
 	Outputs      map[string]json.Value  `xorm:"JSON TEXT"`                       // a node turn's answer
+	StartedUnix  int64                  `xorm:"INDEX NOT NULL DEFAULT 0"`        // its turn.started's time, 0 for turns from before it was kept
+	EndedUnix    int64                  `xorm:"INDEX NOT NULL DEFAULT 0"`        // when it finished, failed or was stopped, 0 while it runs
+	Waits        []TurnWait             `xorm:"JSON TEXT"`                       // the approval cards and questions it waited on
 	CreatedUnix  timeutil.TimeStamp     `xorm:"created"`
+}
+
+// TurnWait is a time a turn waited for someone to answer, left out of how long it ran. To is 0 while it waits.
+type TurnWait struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
 }
 
 func (*AgentTurn) TableName() string { return "anorak_agent_turn" }
@@ -253,9 +262,14 @@ type AgentRunner struct {
 	// UsersFormat is the report format of that report: 3's carries the people's UIDs, so even an empty one says who
 	// is mapped; 2's says nothing of UIDs.
 	UsersFormat int `xorm:"NOT NULL DEFAULT 2"`
-	// BlockedWorkspaces counts the workspaces the host last reported it can't safely recover, left for its admin.
-	BlockedWorkspaces int                `xorm:"NOT NULL DEFAULT 0"`
-	LastOnlineUnix    timeutil.TimeStamp `xorm:"INDEX"`
+	// BlockedWorkspaces counts what the host last reported needing its admin: workspaces, mirrors and quarantined
+	// folders (only those it couldn't safely recover, before #1092).
+	BlockedWorkspaces int `xorm:"NOT NULL DEFAULT 0"`
+	// Blockers are the first of those, as the host last listed them, and BlockersUnix when; nil from a host that
+	// never listed them.
+	Blockers       *agent.BlockerReport `xorm:"JSON LONGTEXT"`
+	BlockersUnix   timeutil.TimeStamp   `xorm:"NOT NULL DEFAULT 0"`
+	LastOnlineUnix timeutil.TimeStamp   `xorm:"INDEX"`
 	// State is active, or retiring once it is removed: it takes no new work, finishes its people's, and then goes.
 	State        HostState          `xorm:"VARCHAR(16) NOT NULL DEFAULT 'active'"`
 	RetirementID string             `xorm:"VARCHAR(36) NOT NULL DEFAULT ''"` // the same for every start of one retirement
@@ -282,25 +296,26 @@ const (
 	ConnectionError        ConnectionStatus = "error"
 )
 
-// AgentConnection is one person's engine sign-in on one runner. It holds metadata only: the engine keeps the
-// credentials in the person's sandbox, and Anorak never stores them.
+// AgentConnection is one person's engine sign-in on one runner, or their way to one of its model servers. It holds
+// metadata only: the engine keeps the credentials in the person's sandbox, and Anorak never stores them.
 type AgentConnection struct {
-	ID          int64              `xorm:"pk autoincr"`
-	OwnerID     int64              `xorm:"UNIQUE(owner_runner_engine) NOT NULL"` // the user who signed in
-	RunnerID    int64              `xorm:"UNIQUE(owner_runner_engine) INDEX NOT NULL"`
-	Engine      string             `xorm:"VARCHAR(32) UNIQUE(owner_runner_engine) NOT NULL"`
-	Login       agent.Login        `xorm:"VARCHAR(16) NOT NULL"`
-	Status      ConnectionStatus   `xorm:"VARCHAR(16) NOT NULL"`
-	Account     string             `xorm:"NOT NULL DEFAULT ''"` // what the engine reports to show, like the plan name
-	CheckedUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
-	CreatedUnix timeutil.TimeStamp `xorm:"created"`
-	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
+	ID            int64              `xorm:"pk autoincr"`
+	OwnerID       int64              `xorm:"UNIQUE(owner_runner_engine_server) NOT NULL"` // the user who signed in
+	RunnerID      int64              `xorm:"UNIQUE(owner_runner_engine_server) INDEX NOT NULL"`
+	Engine        string             `xorm:"VARCHAR(32) UNIQUE(owner_runner_engine_server) NOT NULL"`
+	ModelServerID int64              `xorm:"UNIQUE(owner_runner_engine_server) NOT NULL DEFAULT 0"` // 0 for a sign-in
+	Login         agent.Login        `xorm:"VARCHAR(16) NOT NULL"`
+	Status        ConnectionStatus   `xorm:"VARCHAR(16) NOT NULL"`
+	Account       string             `xorm:"NOT NULL DEFAULT ''"` // what the engine reports to show, like the plan name
+	CheckedUnix   timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
+	CreatedUnix   timeutil.TimeStamp `xorm:"created"`
+	UpdatedUnix   timeutil.TimeStamp `xorm:"updated"`
 }
 
 func (*AgentConnection) TableName() string { return "anorak_agent_connection" }
 
-// SetAgentConnection keeps a host's latest word on a person's sign-in to an engine on it, in their one row for the host
-// and engine: connected with the login it reports, or disconnected with the login it had. It reports whether what the
+// SetAgentConnection keeps a host's latest word on a person's sign-in to an engine on it, in their one sign-in row for
+// the host and engine: connected with the login it reports, or disconnected with the login it had. It reports whether what the
 // row shows changed, beyond when it was checked.
 func SetAgentConnection(ctx context.Context, ownerID, runnerID int64, engine string, connected bool, login agent.Login, account string) (changed bool, err error) {
 	err = db.WithTx(ctx, func(ctx context.Context) error {
@@ -308,7 +323,7 @@ func SetAgentConnection(ctx context.Context, ownerID, runnerID int64, engine str
 		if connected {
 			status = ConnectionConnected
 		}
-		c, has, err := db.Get[AgentConnection](ctx, builder.Eq{"owner_id": ownerID, "runner_id": runnerID, "engine": engine})
+		c, has, err := db.Get[AgentConnection](ctx, builder.Eq{"owner_id": ownerID, "runner_id": runnerID, "engine": engine, "model_server_id": 0})
 		if err != nil {
 			return err
 		}
@@ -355,7 +370,7 @@ var agentRepoTables = []any{
 
 // agentPersonRepoTables are the tables whose rows belong to a person in one repo, so a transfer leaves them be, and
 // the rows go only with the repo or the person.
-var agentPersonRepoTables = []any{new(AgentRepoDefault), new(AgentTaskPin), new(MCPAllowance), new(MCPJob)}
+var agentPersonRepoTables = []any{new(AgentRepoDefault), new(AgentTaskPin), new(AgentRepoSetup), new(MCPAllowance), new(MCPJob)}
 
 func GetAgentTask(ctx context.Context, repoID, index int64) (*AgentTask, bool, error) {
 	return db.Get[AgentTask](ctx, builder.Eq{"repo_id": repoID, "`index`": index})
@@ -422,6 +437,13 @@ func CountAgentTasksNeedingDriverByRepo(ctx context.Context, userID int64, repoI
 		counts[r.RepoID] = r.N
 	}
 	return counts, err
+}
+
+// AgentTaskMaxIndex is the highest task index the repo has given out, 0 for none.
+func AgentTaskMaxIndex(ctx context.Context, repoID int64) (int64, error) {
+	var idx int64
+	_, err := db.GetEngine(ctx).SQL("SELECT max_index FROM anorak_agent_task_index WHERE group_id = ?", repoID).Get(&idx)
+	return idx, err
 }
 
 // NextAgentTaskIndex allocates the next task index of the repo. Run inside a caller's transaction, the index is

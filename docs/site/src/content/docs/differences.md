@@ -12,7 +12,7 @@ and promote, with agent, approval and tool steps. This page lists what's differe
 
 ### AI agents and tasks
 
-- **[An AI tab](/ai-workspace/)** in every repository. Each piece of work is a **task**, a conversation you
+- **[Tasks](/ai-workspace/)** for every repository, on Home. Each piece of work is a **task**, a conversation you
   guide: in **Plan** mode the agent reads the code, answers and proposes a plan you can edit and approve; in **Work**
   mode it changes the code, commits and pushes on a branch of its own, such as `task/3-add-dark-mode`. You pick the
   [agent](/agent-hosts/#your-agents) it runs as and the base branch, and can attach files; on the task page you
@@ -30,18 +30,20 @@ and promote, with agent, approval and tool steps. This page lists what's differe
 - **[Send work upstream](/ai-workspace/changes/#send-work-upstream).** A repository imported from GitHub can push a
   task's work back there and open a pull request on GitHub, then follow its state, checks and reviews.
 - **[Memory](/ai-workspace/sharing/#memory).** Short notes each person's agents keep across tasks: about you, about your
-  work in general, and one for each repository, which you read, edit and undo under **Settings → AI → Memory** and in
-  the AI tab. A background review can save what a long turn learned.
+  work in general, and your own note for each repository, which you read, edit and undo under **Settings → AI → Memory**
+  and from the repository's links in the task list. A background review can save what a long turn learned. Each
+  repository also has [one shared memory](/ai-workspace/sharing/#the-repositorys-memory) that everyone with write
+  access edits: every agent working there follows it, and agents add the repository's rules to it.
 - **Tasks are saved with the repository**, in a hidden Git repository beside the code that a normal clone never
   touches. Everyone who can read the code can read its tasks, and signed-in people can comment on them; another person who runs agents can
   **Take over** one. Work a removed folder still held shows under
   **[Saved work](/ai-workspace/changes/#saved-work)** as a Git bundle.
-- **Ask Anorak** in the code view opens the AI tab on the branch, folder or file you're looking at.
+- **Ask Anorak** in the code view opens Home's prompt box on the branch, folder or file you're looking at.
 - **Home**, the page you land on when you use agents: one inbox of your open tasks, grouped as **Needs you**,
   **Ready to review**, **Running** and **Quiet**, with keyboard shortcuts, a box to start a task in any of your
   repositories, approvals waiting for you, your agents' pull requests, failing pipelines, and whether each agent host
   is online and signed in (see [Getting started](/getting-started/#2-home)). A pill in the top bar of every page
-  sums up your agent hosts.
+  sums up your agent hosts, and an **AI** button there leads back to Home and counts the tasks that need you.
 
 ### Agent hosts and the terminal
 
@@ -49,7 +51,7 @@ and promote, with agent, approval and tool steps. This page lists what's differe
   The install sets up the built-in host next to the server; more hosts can be registered for the instance, an
   organization or one repository, and a repository admin picks the host and whether each task gets its own worktree or
   shares one project folder. Removing a host saves its people's unfinished work first.
-- **[Your own Claude or ChatGPT account](/agent-hosts/#connect-claude-or-codex).** Each person signs Claude Code
+- **[Your own Claude or ChatGPT account](/agent-hosts/#connect-claude-codex-opencode-gemini-cli-or-antigravity).** Each person signs Claude Code
   or Codex in on the host from **Settings → AI → Agents**, through a terminal on the page. The tokens stay on the host;
   the server keeps only whether you're connected, the kind of sign-in, the plan and when it was checked.
 - **[Your agents](/agent-hosts/#your-agents)** under **Settings → AI → Agents**: named setups of an engine, a
@@ -57,22 +59,22 @@ and promote, with agent, approval and tool steps. This page lists what's differe
   picker and the reviewers (up to 8) a new task takes.
 - **[Agent switches](/agent-hosts/#who-uses-agents)** under **Site Administration → Agents**: agents on or off
   for the instance, and who may use them.
-- **A [terminal](/terminal/)** in the browser, at the bottom of the AI tab's task list: a shell on the
+- **A [terminal](/terminal/)** in the browser, among a repository's links in the task list: a shell on the
   repository's agent host, as your account there, in your own clone. It runs in tmux, so it keeps going when you
   close the page.
 
 ### Pipelines
 
-- **[Pipelines kept apart from the code](/pipelines/#stored-in-git).** Every repository has its own pipeline
+- **[Pipelines kept apart from the code](/pipelines/anorak/#the-pipeline-store).** Every repository has its own pipeline
   store, a pipeline repository Anorak makes the first time you build a pipeline and keeps out of your lists. Changing
   CI never needs a change to the code, nobody has to set anything up, and the pipelines still have git's history,
   review, export and a clone link. Pipelines several repositories share live in pipeline repositories of their own.
-- **[Draft and promote](/pipelines/#your-first-pipeline).** Changes are saved to a draft on the server, one per
+- **[Draft and promote](/pipelines/anorak/#your-first-pipeline).** Changes are saved to a draft on the server, one per
   person, can be [tried](/pipelines/build/#try-a-draft) on any branch without posting a status, and go live with
   **Promote to production**, which can ask for an approval first. Every promote is a
   [version](/pipelines/build/#history-and-roll-back) that can be looked at, exported and restored.
 - **[Pipelines that say what starts them](/pipelines/starts/).** Each pipeline's file says what starts it, or
-  the repository [uses a shared one](/pipelines/repositories/#use-a-shared-pipeline): on push, pull request,
+  the repository [uses a shared one](/pipelines/shared/#use-a-shared-pipeline): on push, pull request,
   release, package, Drive or issue activity, a comment command, another pipeline's run finishing, a call to its webhook
   URL, a schedule or by hand, with params and **Cancel older runs**. Each reports one commit status, `anorak/<name>`,
   which branch protection can require, and admins can start **[debug runs](/pipelines/starts/#manual-and-debug-runs)**
@@ -133,10 +135,8 @@ reference at `/api/swagger` on your server):
 
 - **Where you land.** People who use agents land on **Home**. Gitea's dashboard is still there, under
   **Git dashboard**.
-- **Where repositories open.** A repository whose agents you can run opens on its AI tab. **Settings → Appearance →
-  Open repositories on** switches that back to the code.
 - **The repository header.** **[Drive](/drive/)** comes right after Code, next to Issues and Pull Requests
-  come **[Pipelines](/pipelines/#the-pipelines-tab)** and **AI**, then Projects, Releases, Packages, Activity
+  comes **[Pipelines](/pipelines/#the-pipelines-tab)**, then Projects, Releases, Packages, Activity
   and Wiki. Tabs that don't fit the window fold into the **⋯** button, the last ones first, while Settings stays on
   the right (on a phone it folds too).
 - **[One Pipelines tab](/pipelines/#the-pipelines-tab) instead of Actions.** Every repository's pipelines,

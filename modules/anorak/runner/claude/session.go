@@ -48,16 +48,18 @@ var planReads = map[string]bool{
 type session struct {
 	mode         agent.Phase
 	memoryReview bool // a background memory review: only the runner's own tools run
+	modelServer  bool // the turn runs on a model server
 	version      string
 	proc         *runner.Process
 	conn         *Conn
 	out          chan runner.Output
 	requests     chan func()
+	loopDone     chan struct{}
 	stopped      chan struct{}
 	stop         sync.Once
 
 	// the server takes one approval at a time: a request holds the slot until the person answers it, also after the
-	// CLI cancelled it, since the server waits for the answer all the same
+	// CLI cancelled it unless the server takes its withdrawal, since it waits for the answer all the same
 	slot  chan struct{}
 	state interface{ Save(json.Value) error } // the attempt's spool
 	id    string                              // the CLI's session
@@ -65,7 +67,8 @@ type session struct {
 	calls *callIDs                            // the IDs of their calls the gate let through
 
 	mu          sync.Mutex
-	asked       string // the approval the server waits for an answer to
+	asked       string          // the approval the server waits for an answer to
+	askedCtx    context.Context // its request's, which ends when the CLI gives it up
 	askedReq    *CanUseTool
 	offered     []agent.ApprovalDecision // the answers it takes
 	answer      chan agent.ApprovalDecision
@@ -73,6 +76,7 @@ type session struct {
 	grants      conversation.Grants
 	never       bool                     // the task's commands group is Never
 	decisions   []agent.ApprovalDecision // the lease's
+	withdraws   bool                     // the server takes a runner's approval.voided
 	denied      map[string]bool          // tool calls Anorak or the person refused
 	interrupted bool
 
@@ -111,11 +115,28 @@ func (s *session) Answer(_ context.Context, requestID string, decision agent.App
 	case agent.AllowAll:
 		s.grants.AddAll()
 	}
-	s.asked, s.askedReq, s.offered = "", nil, nil
+	s.asked, s.askedCtx, s.askedReq, s.offered = "", nil, nil, nil
 	s.settled[requestID] = true
 	s.answer <- decision // buffered, and nobody may wait for it anymore when the CLI gave the request up
 	<-s.slot
 	return nil
+}
+
+// givenUp settles the card of a request the CLI gave up and frees the slot, and takes the card off the person's
+// screen, before the turn's end; without the server taking that, the card waits for the person as before. On the
+// loop.
+func (s *session) givenUp() {
+	s.mu.Lock()
+	if !s.withdraws || s.asked == "" || s.askedCtx.Err() == nil || s.exit != nil {
+		s.mu.Unlock()
+		return
+	}
+	id := s.asked
+	s.asked, s.askedCtx, s.askedReq, s.offered = "", nil, nil, nil
+	s.settled[id] = true
+	<-s.slot
+	s.mu.Unlock()
+	s.emit(agent.KindApprovalVoided, agent.ApprovalVoided{RequestID: id, Reason: agent.VoidGivenUp})
 }
 
 func (s *session) Interrupt(ctx context.Context) error {
@@ -155,6 +176,7 @@ func (s *session) send(o runner.Output) {
 
 func (s *session) run() {
 	defer close(s.out)
+	defer close(s.loopDone)
 	defer func() {
 		_ = s.conn.Close()
 		if s.exit == nil {
@@ -361,6 +383,7 @@ func (s *session) result(m *Message) {
 	if err != nil {
 		return
 	}
+	s.givenUp() // the cancel came before the result
 	s.mu.Lock()
 	interrupted, unanswered := s.interrupted, s.asked != ""
 	s.mu.Unlock()
@@ -369,7 +392,7 @@ func (s *session) result(m *Message) {
 		// the server waits for the person and takes no completion now; a failure voids the approval
 		s.emit(agent.KindTurnFailed, agent.TurnFailed{Reason: "approval_unanswered", Retryable: true})
 	case r.IsError && !interrupted:
-		reason, retryable := failure(r)
+		reason, retryable := failure(r, s.modelServer)
 		failed := agent.TurnFailed{Reason: reason, Retryable: retryable}
 		if s.contextUsed > 0 {
 			failed.ContextWindow = &agent.ContextWindow{UsedTokens: s.contextUsed, WindowTokens: mainWindow(r.ModelUsage, s.model)}
@@ -396,10 +419,13 @@ func (s *session) result(m *Message) {
 	s.exit = time.AfterFunc(exitGrace, func() { _ = s.proc.Stop() })
 }
 
-// failure is why a turn failed, and whether trying it again may help.
-func failure(r *Result) (string, bool) {
+// failure is why a turn failed, and whether trying it again may help. On a model server, an API error with no HTTP
+// status is the server not answering: refused, not found, reset or timed out.
+func failure(r *Result, modelServer bool) (string, bool) {
 	text := strings.ToLower(r.Result + " " + strings.Join(r.Errors, " "))
 	switch {
+	case modelServer && r.TerminalReason == "api_error" && r.APIErrorStatus == 0:
+		return agent.FailModelServerUnreachable, true
 	case r.APIErrorStatus == 401 || r.APIErrorStatus == 403 || strings.Contains(text, "/login") ||
 		strings.Contains(text, "not logged in") || strings.Contains(text, "invalid api key"):
 		return "login_required", false
@@ -680,7 +706,7 @@ func (s *session) request(ctx context.Context, req *CanUseTool, a runner.Asked, 
 		id = uuid.Must(uuid.NewV7()).String()
 		wait = make(chan agent.ApprovalDecision, 1)
 		s.mu.Lock()
-		s.asked, s.askedReq, s.offered, s.answer = id, req, options, wait
+		s.asked, s.askedCtx, s.askedReq, s.offered, s.answer = id, ctx, req, options, wait
 		s.mu.Unlock()
 		s.emit(agent.KindApprovalRequested, agent.ApprovalRequested{
 			RequestID: id, CallID: safeName(req.ToolUseID), Tool: safeName(req.ToolName), Summary: conversation.Cut(a.Summary, 1024),
@@ -709,6 +735,10 @@ func (s *session) request(ctx context.Context, req *CanUseTool, a runner.Asked, 
 		s.deny(req.ToolUseID)
 		return id, false, nil
 	case <-ctx.Done():
+		select { // so the next request needn't wait for an answer to this one
+		case s.requests <- s.givenUp:
+		case <-s.loopDone:
+		}
 		return id, false, context.Cause(ctx)
 	}
 }

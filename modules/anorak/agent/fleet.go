@@ -4,11 +4,12 @@
 package agent
 
 // RunnerFleet is what list_runner_templates answers: the templates in the fleet repository's runners/ at its default
-// branch head, and how the applied fleet's runners stand
+// branch head, or at the task's fleet draft, and how the applied fleet's runners stand
 type RunnerFleet struct {
 	Repository   string               `json:"repository"`
 	Branch       string               `json:"branch"`
 	Head         string               `json:"head"`
+	Draft        *RunnerFleetDraft    `json:"draft,omitempty"` // when the task's draft is what's listed
 	ContainersOn bool                 `json:"containers_on"`
 	Templates    []RunnerTemplate     `json:"templates"`
 	FleetFile    *RunnerFleetFile     `json:"fleet_file,omitempty"` // with a template asked for, or when every text fits
@@ -92,7 +93,15 @@ type RunnerFleetChange struct {
 	Fields   []string `json:"fields,omitempty"`
 }
 
-// RunnerTemplateDraft is what draft_runner_template answers: a template file to propose, from a repository's files
+// RunnerFleetDraft is the task's own draft of the fleet: its branch in the fleet repository and what it changes
+type RunnerFleetDraft struct {
+	Branch  string             `json:"branch"`
+	Head    string             `json:"head"`
+	Behind  bool               `json:"behind,omitempty"` // production took changes since the draft started
+	Changes []RunnerChangeFile `json:"changes"`
+}
+
+// RunnerTemplateDraft is a template draft_runner_template made from a repository's files
 type RunnerTemplateDraft struct {
 	Name         string                   `json:"name"`
 	File         string                   `json:"file"`
@@ -114,33 +123,36 @@ type RunnerDraftAlternative struct {
 	From  string `json:"from"`
 }
 
-// RunnerChange is what propose_runner_change is given: template files to write (null removes one with its count) and
-// runner counts; the approved call adds the branch, title and head its card showed
+// RunnerDraftWrite is what draft_runner_template is given: template files to write (null removes one with its count)
+// and runner counts, or with neither a repository's files to make a template from; update picks "mine" or
+// "production" for each file both the draft and production changed
+type RunnerDraftWrite struct {
+	Templates map[string]*string `json:"templates,omitempty"`
+	Counts    map[string]int     `json:"counts,omitempty"`
+	Head      string             `json:"head,omitempty"` // the draft's head the write is based on; templates need it
+	Update    map[string]string  `json:"update,omitempty"`
+	Repo      string             `json:"repo,omitempty"`
+	Stack     string             `json:"stack,omitempty"`
+	Name      string             `json:"name,omitempty"`
+}
+
+// RunnerDraft is what draft_runner_template answers: the task's fleet draft after the write
+type RunnerDraft struct {
+	Repository string               `json:"repository"`
+	Branch     string               `json:"branch"`
+	Head       string               `json:"head"`
+	Changes    []RunnerChangeFile   `json:"changes"` // what the draft changes against production
+	Counts     []string             `json:"counts"`  // like "go 2 → 5"
+	Problems   []RunnerFleetProblem `json:"problems"`
+	Updated    bool                 `json:"updated,omitempty"` // production's changes were brought in first
+	Made       *RunnerTemplateDraft `json:"made,omitempty"`
+	Next       string               `json:"next"`
+}
+
+// RunnerChange is what propose_runner_change's approved call sends: the draft's head its card showed and the note
 type RunnerChange struct {
-	Templates map[string]*string  `json:"templates,omitempty"`
-	Counts    map[string]int      `json:"counts,omitempty"`
-	Title     string              `json:"title,omitempty"`
-	NewBranch string              `json:"new_branch,omitempty"`
-	Expect    *RunnerChangeExpect `json:"expect,omitempty"`
-}
-
-// RunnerChangeExpect is the fleet repository's head a card was read at, with the blobs of the files it changes there
-type RunnerChangeExpect struct {
-	Commit string            `json:"commit"`
-	Blobs  map[string]string `json:"blobs"`
-}
-
-// RunnerChangeCheck is what a propose_runner_change card shows
-type RunnerChangeCheck struct {
-	Repo          string             `json:"repo"`
-	BaseBranch    string             `json:"base_branch"`
-	Branch        string             `json:"branch"`
-	Title         string             `json:"title"`
-	Files         []RunnerChangeFile `json:"files"`
-	Counts        []string           `json:"counts"`
-	ApplyNotes    []string           `json:"apply_notes"`
-	ApplyConfirms []string           `json:"apply_confirms"`
-	Expect        RunnerChangeExpect `json:"expect"`
+	Head  string `json:"head,omitempty"`
+	Title string `json:"title,omitempty"`
 }
 
 type RunnerChangeFile struct {
@@ -148,9 +160,14 @@ type RunnerChangeFile struct {
 	Op   string `json:"op"` // create, update or delete
 }
 
-// RunnerChangePull is the pull request propose_runner_change opened
-type RunnerChangePull struct {
-	Repo   string `json:"repo"`
-	Number int64  `json:"number"`
-	URL    string `json:"url"`
+// RunnerChangeReady is what propose_runner_change answers: the draft its card in the chat shows
+type RunnerChangeReady struct {
+	Repo   string             `json:"repo"`
+	Branch string             `json:"branch"`
+	Head   string             `json:"head"`
+	Files  []RunnerChangeFile `json:"files"`
+	Counts []string           `json:"counts"`
+	URL    string             `json:"url"`
+	State  string             `json:"state"`
+	Next   string             `json:"next"`
 }

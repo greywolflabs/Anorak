@@ -119,7 +119,7 @@
   font: 700 10px/1 var(--fonts-regular);
   color: var(--color-white);
 }
-.agent-eng.claude {
+.agent-eng.agent-eng-claude {
   background: var(--ap-claude);
   border: 0;
 }
@@ -478,6 +478,9 @@
   grid-template-columns: 1.3fr 1fr 1fr 1fr;
   gap: 10px;
 }
+.agent-card-grid.on-server { /* a model server's model takes no effort */
+  grid-template-columns: 1fr 1fr 1.4fr;
+}
 .agent-card-grid > div {
   min-width: 0;
 }
@@ -664,6 +667,15 @@
 /* the composers' agent chip (templates/shared/anorak/agent_menu.tmpl), mockup frame 2 */
 .ui.dropdown.agent-pick > .text small {
   display: none;
+}
+.ui.dropdown.agent-pick > .text small.agent-menu-server { /* a model server's model and server, mockup model-servers.html frame 5 */
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-text-light-3);
 }
 .ui.dropdown.agent-pick > .text .agent-eng {
   width: 16px;

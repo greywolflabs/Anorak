@@ -64,10 +64,21 @@ func (l layout) gitConfigFile() []byte {
 func (l layout) env(c *AdminConfig, osUser, token string) []string {
 	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, utf8Env()}
 	if !l.account {
-		env = append(env, "CLAUDE_CONFIG_DIR="+l.home()+"/.claude", "CODEX_HOME="+l.home()+"/.codex")
+		env = append(env, l.engineHomes()...)
 	}
 	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+l.gitconfig(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="+l.askpass(),
 		"GIT_LFS_SKIP_SMUDGE=1", "ANORAK_GIT_TOKEN="+token)
+}
+
+// engineHomes point each engine at its folder in the sandbox's home.
+func (l layout) engineHomes() []string {
+	var env []string
+	for _, e := range agent.Engines() {
+		for _, h := range e.Homes {
+			env = append(env, h.Env+"="+filepath.Join(l.home(), h.Dir))
+		}
+	}
+	return env
 }
 
 // engineEnv is the environment of a turn's engines: env without its askpass, or in ModeAccount the account's own, with
@@ -84,6 +95,14 @@ func (l layout) engineEnv(c *AdminConfig, osUser string, h *ExecHeader) []string
 		}
 	}
 	return append(append(env, l.credentialEnv(h)...), authorEnv(h.Author)...)
+}
+
+// acpEnv is an ACP engine's own environment for a run in the workspace dir, "" outside one, last so it wins.
+func acpEnv(engine, dir string, node bool) []string {
+	if e, ok := agent.EngineByName(engine); ok && e.ACP != nil && e.ACP.Env != nil {
+		return e.ACP.Env(dir, node)
+	}
+	return nil
 }
 
 // authorEnv names the turn's driver as the default author and committer of its commits. Git takes these over any user.*

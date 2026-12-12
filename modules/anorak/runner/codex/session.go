@@ -32,7 +32,10 @@ var errUnknownRequest = errors.New("no such approval request waits in this sessi
 // order the server wrote them; requests reach the loop through requests, after the notifications before them.
 type session struct {
 	mode          agent.Phase
-	memoryReview  bool            // a background memory review: read-only, nothing approved, only the runner's own tools
+	memoryReview  bool // a background memory review: read-only, nothing approved, only the runner's own tools
+	modelServer   bool // the turn runs on a model server
+	now           func() time.Time
+	downSince     time.Time       // the loop's: when Codex began failing to reach the model server, with no progress since
 	oneShot       int             // a one-shot call's answer limit: only final answers count, and asking for any tool or approval spoils it
 	oneShotAnswer strings.Builder // a one-shot call's final answers, under mu
 	oneShotLong   bool            // they went past its limit, under mu
@@ -56,9 +59,10 @@ type session struct {
 	mu          sync.Mutex
 	threadID    string
 	turnID      string
-	model       string // the thread's, as Codex reports it
-	effort      string // the turn's, asked for or the thread's
-	asked       string // the approval the server waits for an answer to
+	model       string          // the thread's, as Codex reports it
+	effort      string          // the turn's, asked for or the thread's
+	asked       string          // the approval the server waits for an answer to
+	askedCtx    context.Context // its request's, which ends when Codex resolves it itself
 	askedTool   string
 	askedInput  json.Value
 	offered     []agent.ApprovalDecision // the answers it takes
@@ -67,6 +71,7 @@ type session struct {
 	grants      conversation.Grants
 	never       bool                     // the task's commands group is Never
 	decisions   []agent.ApprovalDecision // the lease's
+	withdraws   bool                     // the server takes a runner's approval.voided
 	denied      map[string]bool          // tool calls Anorak or the person refused
 	interrupted bool
 	// context items begin found, for the loop to send before the turn's first output
@@ -86,9 +91,9 @@ type session struct {
 
 func newSession(turn *runner.Turn, h *conversation.History, proc *runner.Process, version string) *session {
 	s := &session{
-		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, version: version, proc: proc, store: turn.State,
+		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, modelServer: turn.Lease.ModelServer != nil, now: time.Now, version: version, proc: proc, store: turn.State,
 		out: make(chan runner.Output), requests: make(chan func()), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
-		tools: map[string]runner.Tool{}, settled: map[string]bool{}, grants: h.Grants, never: h.Never, decisions: turn.Lease.Decisions, denied: map[string]bool{},
+		tools: map[string]runner.Tool{}, settled: map[string]bool{}, grants: h.Grants, never: h.Never, decisions: turn.Lease.Decisions, withdraws: turn.Lease.WithdrawApprovals, denied: map[string]bool{},
 		streams: map[string]agent.Kind{}, called: map[string]bool{}, planNumber: h.PlanNumber, planID: h.PlanID,
 	}
 	if turn.OneShot != nil {
@@ -150,11 +155,28 @@ func (s *session) Answer(_ context.Context, requestID string, decision agent.App
 	case agent.AllowAll:
 		s.grants.AddAll()
 	}
-	s.asked, s.askedTool, s.askedInput, s.offered = "", "", nil, nil
+	s.asked, s.askedCtx, s.askedTool, s.askedInput, s.offered = "", nil, "", nil, nil
 	s.settled[requestID] = true
 	s.answer <- decision // buffered, and nobody may wait for it anymore when Codex gave the request up
 	<-s.slot
 	return nil
+}
+
+// givenUp settles the card of a request Codex resolved itself and frees the slot, and takes the card off the person's
+// screen, before the turn's end; without the server taking that, the card waits for the person as before. On the
+// loop.
+func (s *session) givenUp() {
+	s.mu.Lock()
+	if !s.withdraws || s.asked == "" || s.askedCtx.Err() == nil || s.exit != nil {
+		s.mu.Unlock()
+		return
+	}
+	id := s.asked
+	s.asked, s.askedCtx, s.askedTool, s.askedInput, s.offered = "", nil, "", nil, nil
+	s.settled[id] = true
+	<-s.slot
+	s.mu.Unlock()
+	s.emit(agent.KindApprovalVoided, agent.ApprovalVoided{RequestID: id, Reason: agent.VoidGivenUp})
 }
 
 func (s *session) Interrupt(ctx context.Context) error {
@@ -251,6 +273,9 @@ func (s *session) handle(n *Notification) {
 		return
 	}
 	s.flushContext()
+	if slices.Contains(streamProgress, n.Method) {
+		s.downSince = time.Time{}
+	}
 	switch n.Method {
 	case NotifyTurnStarted:
 		var t TurnNotification
@@ -307,7 +332,53 @@ func (s *session) handle(n *Notification) {
 		if json.Unmarshal(n.Params, &t) == nil {
 			s.result(&t.Turn)
 		}
+	case NotifyRequestResolved: // the request's context ended before this was queued
+		s.givenUp()
+	case NotifyError:
+		if s.modelServer && unreachable(n.Params) && s.serverDown() {
+			s.result(&Turn{Status: TurnFailed, Error: &TurnError{CodexErrorInfo: json.Value(`"modelServerUnreachable"`)}})
+		}
 	}
+}
+
+// serverDownAfter bounds a run of failures to reach a model server with no progress between them: Codex tries again
+// about every 38 seconds, so a server that's gone fails the turn at its second try.
+var serverDownAfter = 30 * time.Second
+
+// streamProgress are notifications that show the turn moving, which end a run of failures to reach the server.
+var streamProgress = []string{
+	NotifyMessageDelta, NotifyPlanDelta, NotifyReasoningDelta, NotifySummaryDelta, NotifyCommandOutput,
+	NotifyItemStarted, NotifyItemCompleted, NotifyTokenUsage,
+}
+
+// serverDown counts one more failure to reach the model server, and reports whether they have gone on for
+// serverDownAfter.
+func (s *session) serverDown() bool {
+	now := s.now()
+	if s.downSince.IsZero() {
+		s.downSince = now
+		return false
+	}
+	return now.Sub(s.downSince) >= serverDownAfter
+}
+
+// unreachable reports whether an error notification is Codex failing to reach the model server, which it would try
+// again for as long as the turn runs.
+func unreachable(params json.Value) bool {
+	var n struct {
+		Error struct {
+			CodexErrorInfo struct {
+				Disconnected *struct {
+					HTTPStatusCode *int `json:"httpStatusCode"`
+				} `json:"responseStreamDisconnected"`
+			} `json:"codexErrorInfo"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(params, &n) != nil {
+		return false
+	}
+	d := n.Error.CodexErrorInfo.Disconnected
+	return d != nil && d.HTTPStatusCode == nil
 }
 
 // delta streams a piece of an item's text, opening its stream at the first.
@@ -460,6 +531,7 @@ func texts(items []ContentItem) string {
 
 func (s *session) result(t *Turn) {
 	s.endStreams()
+	s.givenUp()
 	s.mu.Lock()
 	interrupted, unanswered, model := s.interrupted, s.asked != "", s.model
 	s.mu.Unlock()
@@ -505,6 +577,8 @@ func failure(e *TurnError) (string, bool) {
 		return "rate_limited", true
 	case "contextWindowExceeded":
 		return "context_exceeded", false
+	case "modelServerUnreachable": // the runner's own, for a model server Codex can't reach
+		return agent.FailModelServerUnreachable, true
 	}
 	return "engine_error", true
 }
@@ -654,7 +728,7 @@ func (s *session) request(ctx context.Context, callID, tool string, input json.V
 		id = uuid.Must(uuid.NewV7()).String()
 		wait = make(chan agent.ApprovalDecision, 1)
 		s.mu.Lock()
-		s.asked, s.askedTool, s.askedInput, s.offered, s.answer = id, tool, input, options, wait
+		s.asked, s.askedCtx, s.askedTool, s.askedInput, s.offered, s.answer = id, ctx, tool, input, options, wait
 		s.mu.Unlock()
 		s.emit(agent.KindApprovalRequested, agent.ApprovalRequested{
 			RequestID: id, CallID: safeName(callID), Tool: tool, Summary: conversation.Cut(a.Summary, 1024),

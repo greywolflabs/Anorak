@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, ref, watch, watchEffect} from 'vue';
 import {POST} from '../modules/fetch.ts';
-import {useChangeset} from './pipelineDraft.ts';
+import {leavePage, useChangeset} from './pipelineDraft.ts';
 import PipelineSecretInput from './PipelineSecretInput.vue';
 import {format, isMCPServerPath, isNodeFilePath, isPipelinePath, newFileEntries, nodeKinds, nodeSummary, withEntries, type FileEntry, type NodeRow, type SecretName} from './PipelineNodeEditor.utils.ts';
 
@@ -68,6 +68,7 @@ function create() {
   const kind = nodeKinds.includes(a.from) ? a.from : '';
   a.sending = true;
   a.error = '';
+  let to = ''; // the new file's page opens once its request is out of the queue, so the editors see nothing in flight
   cs.queue(async (live) => {
     try {
       const drafts = Object.fromEntries(Object.entries(cs.files.value).map(([p, f]) => [p, {op: f.op, from: f.from, content: f.content}]));
@@ -87,16 +88,15 @@ function create() {
         a.error = t.no_storage;
         return;
       }
-      if (store) {
-        window.location.assign(kind ? store.node_link.replace('{path}', name.split('/').map(encodeURIComponent).join('/')) : store.file_link + encodeURIComponent(name));
-        return;
-      }
-      window.location.assign(kind ? nodeLink(name) : props.data.file_link + encodeURIComponent(name));
+      if (store) to = kind ? store.node_link.replace('{path}', name.split('/').map(encodeURIComponent).join('/')) : store.file_link + encodeURIComponent(name);
+      else to = kind ? nodeLink(name) : props.data.file_link + encodeURIComponent(name);
     } catch (err) {
       a.error = String(err);
     } finally {
       a.sending = false;
     }
+  }).then(() => {
+    if (to) leavePage(to);
   });
 }
 
@@ -175,6 +175,7 @@ function addServer() {
   const path = `mcp/${a.name.trim()}.yaml`;
   a.sending = true;
   a.error = '';
+  let to = '';
   cs.queue(async (live) => {
     try {
       const drafts = Object.fromEntries(Object.entries(cs.files.value).map(([p, f]) => [p, {op: f.op, from: f.from, content: f.content}]));
@@ -192,12 +193,14 @@ function addServer() {
         a.error = t.no_storage;
         return;
       }
-      window.location.assign(nodeLink(path));
+      to = nodeLink(path);
     } catch (err) {
       a.error = String(err);
     } finally {
       a.sending = false;
     }
+  }).then(() => {
+    if (to) leavePage(to);
   });
 }
 

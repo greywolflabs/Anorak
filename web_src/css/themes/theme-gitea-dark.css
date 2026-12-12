@@ -205,6 +205,15 @@ gitea-theme-meta-info {
   --color-orange-badge-hover-bg: #f2711c4d;
   --color-git: #f05133;
   --color-logo: #609926;
+  /* a repository's colour, picked per person, 3:1 on the page and on its tile */
+  --color-repo-grey: #9a9bb0;
+  --color-repo-blue: #5b9cf5;
+  --color-repo-teal: #3fb8af;
+  --color-repo-green: #6bbf59;
+  --color-repo-yellow: #d9c04a;
+  --color-repo-orange: #e8894a;
+  --color-repo-pink: #e667a3;
+  --color-repo-purple: #a57cf0;
   /* target-based colors */
   --color-body: #14151b;
   --color-box-header: #22232d;
@@ -309,6 +318,22 @@ gitea-theme-meta-info {
   --color-syntax-traceback: #ff8686;
   --color-syntax-matching-bracket-bg: #00918a48;
   --color-syntax-nonmatching-bracket-bg: #cc484848;
+  /* agent activity: docs/anorak/design/activity/agent-activity.html */
+  --color-agent-plan: #4183c4;
+  --color-agent-build: #2fb5a3;
+  --color-agent-review: #d29922;
+  --color-agent-fix: #a371f7;
+  --color-agent-node: #db6d9c;
+  --color-agent-byagent: #87ab63;
+  --color-agent-bypeople: #5c5e72;
+  --color-agent-busy: #4183c4;
+  --color-agent-track: #f3f3f40d;
+  --color-agent-ghost: #f3f3f41c;
+  --color-agent-tip-border: #3a3c50;
+  --color-agent-tip-shadow: #0009;
+  /* model servers: docs/anorak/design/agents/model-servers.html */
+  --color-model-server-bg: #2f3a52;
+  --color-model-server-text: #9ec3ea;
   accent-color: var(--color-accent);
   color-scheme: dark;
 }

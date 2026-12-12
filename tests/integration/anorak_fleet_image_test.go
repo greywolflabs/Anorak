@@ -26,6 +26,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	packages_model "gitea.dev/models/packages"
@@ -42,9 +43,11 @@ import (
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/anorak/runners"
 	packages_service "gitea.dev/services/packages"
+	packages_cleanup_service "gitea.dev/services/packages/cleanup"
 	pull_service "gitea.dev/services/pull"
 	files_service "gitea.dev/services/repository/files"
 
+	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -187,17 +190,23 @@ func TestAnorakFleetImages(t *testing.T) {
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 		admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		_, err := db.GetEngine(ctx).ID(repo.ID).Cols("is_private").Update(&repo_model.Repository{IsPrivate: true}) // its owner's profile stays public
+		require.NoError(t, err)
 		require.NoError(t, anorak_model.MarkPipelineRepo(ctx, repo))
 		require.NoError(t, anorak_model.SetFleetRepoID(ctx, 0, repo.ID))
 		t.Cleanup(func() {
 			ctx := context.Background()
+			_, err := db.GetEngine(ctx).ID(repo.ID).Cols("is_private").Update(&repo_model.Repository{IsPrivate: false})
+			require.NoError(t, err)
 			require.NoError(t, anorak_model.UnmarkPipelineRepo(ctx, repo.ID))
 			require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.Fleet), new(anorak_model.FleetLabel), new(anorak_model.FleetApply),
 				new(anorak_model.FleetSlot), new(anorak_model.FleetImage)))
-			_, err := db.GetEngine(ctx).Where("name LIKE ?", "anorak-fleet-%").Delete(new(actions_model.ActionRunner))
+			_, err = db.GetEngine(ctx).Where("name LIKE ?", "anorak-fleet-%").Delete(new(actions_model.ActionRunner))
 			require.NoError(t, err)
-			if p, err := packages_model.GetPackageByName(ctx, 2, packages_model.TypeContainer, anorak_model.FleetImagePackage); err == nil {
-				require.NoError(t, packages_service.RemovePackage(ctx, admin, p))
+			for typ, name := range map[packages_model.Type]string{packages_model.TypeContainer: anorak_model.FleetImagePackage, packages_model.TypeGeneric: "tool"} {
+				if p, err := packages_model.GetPackageByName(ctx, 2, typ, name); err == nil {
+					require.NoError(t, packages_service.RemovePackage(ctx, admin, p))
+				}
 			}
 		})
 		head := func() string {
@@ -266,21 +275,64 @@ func TestAnorakFleetImages(t *testing.T) {
 		}
 		assert.Equal(t, []string{":/ctx:ro", ":/recipe/Containerfile:ro", ":/out"}, mounts)
 
-		// the registry serves it, by its recipe hash tag and by digest, to whoever reads user2's packages
-		token := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/v2/token"), http.StatusOK), &struct {
+		// only site admins see or pull it: the registry, package pages, lists and the API act as if it didn't exist
+		fleetURL := "/v2/user2/" + anorak_model.FleetImagePackage
+		anonToken := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/v2/token"), http.StatusOK), &struct {
 			Token string `json:"token"`
 		}{}).Token
+		publicOnly := getTokenForLoggedInUser(t, page, auth_model.AccessTokenScopePublicOnly, auth_model.AccessTokenScopeReadPackage)
+		var manifest oci.Manifest
 		for _, ref := range []string{img.RecipeHash, img.Digest} {
-			req := NewRequest(t, "GET", "/v2/user2/"+anorak_model.FleetImagePackage+"/manifests/"+ref).AddTokenAuth("Bearer " + token)
+			req := NewRequest(t, "GET", fleetURL+"/manifests/"+ref).AddBasicAuth("user1")
 			req.Header.Set("Accept", "application/vnd.oci.image.manifest.v1+json")
-			assert.Equal(t, img.Digest, MakeRequest(t, req, http.StatusOK).Header().Get("Docker-Content-Digest"), ref)
+			resp := MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, img.Digest, resp.Header().Get("Docker-Content-Digest"), ref)
+			DecodeJSON(t, resp, &manifest)
 		}
+		require.NotEmpty(t, manifest.Layers)
+		layer := string(manifest.Layers[0].Digest)
+		for who, auth := range map[string]func(*RequestWrapper) *RequestWrapper{
+			"anonymous":           func(r *RequestWrapper) *RequestWrapper { return r.AddTokenAuth("Bearer " + anonToken) },
+			"the owner":           func(r *RequestWrapper) *RequestWrapper { return r.AddBasicAuth("user2") },
+			"another user":        func(r *RequestWrapper) *RequestWrapper { return r.AddBasicAuth("user4") },
+			"a public-only token": func(r *RequestWrapper) *RequestWrapper { return r.AddBasicAuth("user1", publicOnly) },
+		} {
+			for _, path := range []string{"/manifests/" + img.RecipeHash, "/manifests/" + img.Digest, "/blobs/" + layer, "/tags/list"} {
+				MakeRequest(t, auth(NewRequest(t, "GET", fleetURL+path)), http.StatusNotFound)
+			}
+			MakeRequest(t, auth(NewRequest(t, "HEAD", fleetURL+"/manifests/"+img.Digest)), http.StatusNotFound)
+			catalog := MakeRequest(t, auth(NewRequest(t, "GET", "/v2/_catalog")), http.StatusOK).Body.String()
+			assert.NotContains(t, catalog, anorak_model.FleetImagePackage, who)
+		}
+		assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", "/v2/_catalog").AddBasicAuth("user1"), http.StatusOK).Body.String(), "user2/"+anorak_model.FleetImagePackage)
+		MakeRequest(t, NewRequest(t, "POST", fleetURL+"/blobs/uploads").AddBasicAuth("user1"), http.StatusForbidden)
+		mount := MakeRequest(t, NewRequest(t, "POST", "/v2/user4/mine/blobs/uploads?mount="+layer+"&from=user2/"+anorak_model.FleetImagePackage).AddBasicAuth("user4"), http.StatusAccepted)
+		assert.Empty(t, mount.Header().Get("Docker-Content-Digest"), "a fleet layer is never mounted for another user")
+
+		pkgPage := "/user2/-/packages/container/" + anorak_model.FleetImagePackage + "/" + img.RecipeHash
+		MakeRequest(t, NewRequest(t, "GET", pkgPage), http.StatusNotFound)
+		page.MakeRequest(t, NewRequest(t, "GET", pkgPage), http.StatusOK)
+		assert.NotContains(t, MakeRequest(t, NewRequest(t, "GET", "/user2/-/packages"), http.StatusOK).Body.String(), anorak_model.FleetImagePackage)
+		assert.Contains(t, page.MakeRequest(t, NewRequest(t, "GET", "/user2/-/packages"), http.StatusOK).Body.String(), anorak_model.FleetImagePackage)
+		MakeRequest(t, NewRequestWithBody(t, "PUT", "/api/packages/user2/generic/tool/1.0/tool.txt", strings.NewReader("ok")).AddBasicAuth("user2"), http.StatusCreated)
+		user4Token := getUserToken(t, "user4", auth_model.AccessTokenScopeReadPackage)
+		listed := MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/user2").AddTokenAuth(user4Token), http.StatusOK).Body.String()
+		assert.Contains(t, listed, `"name":"tool"`, "other packages stay listed")
+		assert.NotContains(t, listed, anorak_model.FleetImagePackage)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/user2/container/"+anorak_model.FleetImagePackage+"/"+img.RecipeHash).AddTokenAuth(user4Token), http.StatusNotFound)
+		adminToken := getTokenForLoggedInUser(t, page, auth_model.AccessTokenScopeWritePackage)
+		assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/user2").AddTokenAuth(adminToken), http.StatusOK).Body.String(), anorak_model.FleetImagePackage)
 
 		// a build never replaces another image under its tag, and retention never deletes one
 		other := filepath.Join(t.TempDir(), "other.tar")
 		require.NoError(t, os.WriteFile(other, ociArchive([]byte("someone else's")), 0o600))
-		_, err := anorak_service.FleetImages.Import(ctx, user2, admin, img.RecipeHash, other, func(context.Context) error { return nil })
+		_, err = anorak_service.FleetImages.Import(ctx, user2, admin, img.RecipeHash, other)
 		assert.ErrorContains(t, err, "holds another image")
+		uploads, err := packages_model.GetInternalVersionByNameAndVersion(ctx, 2, packages_model.TypeContainer, anorak_model.FleetImagePackage, "_upload")
+		require.NoError(t, err)
+		files, err := packages_model.GetFilesByVersionID(ctx, uploads.ID)
+		require.NoError(t, err)
+		assert.Empty(t, files, "no blob of the refused image stays readable")
 		require.NoError(t, anorak_service.FleetImages.Delete(ctx, user2, img.RecipeHash, fakeBase))
 		_, err = packages_model.GetVersionByNameAndVersion(ctx, 2, packages_model.TypeContainer, anorak_model.FleetImagePackage, img.RecipeHash)
 		require.NoError(t, err, "a delete for another digest keeps the tag")
@@ -293,6 +345,20 @@ func TestAnorakFleetImages(t *testing.T) {
 		assert.False(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: slot.RunnerID}).IsDisabled)
 		assert.Contains(t, builder.loaded[slot.Key], `"io.containerd.image.name":"fleet.anorak.invalid/go:`)
 		assert.Contains(t, builder.loaded[slot.Key], strings.TrimPrefix(img.Digest, "sha256:"))
+
+		// an image the fleet uses survives an admin's delete and the owner's cleanup rules
+		pkgAPI := "/api/v1/packages/user2/container/" + anorak_model.FleetImagePackage
+		MakeRequest(t, NewRequest(t, "DELETE", pkgAPI+"/"+img.RecipeHash).AddTokenAuth(adminToken), http.StatusUnprocessableEntity)
+		MakeRequest(t, NewRequest(t, "DELETE", pkgAPI).AddTokenAuth(adminToken), http.StatusUnprocessableEntity)
+		rule, err := packages_model.InsertCleanupRule(ctx, &packages_model.PackageCleanupRule{OwnerID: 2, Type: packages_model.TypeContainer, Enabled: true, RemovePattern: ".*"})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, packages_model.DeleteCleanupRuleByID(context.Background(), rule.ID)) })
+		require.NoError(t, packages_cleanup_service.ExecuteCleanupRules(ctx))
+		_, err = packages_model.GetVersionByNameAndVersion(ctx, 2, packages_model.TypeContainer, anorak_model.FleetImagePackage, img.RecipeHash)
+		require.NoError(t, err)
+
+		_, err = anorak_service.FleetImages.Import(ctx, user2, admin, "unused", other)
+		require.NoError(t, err)
 
 		// a count change builds nothing; a non-admin's merge never builds; a recipe change builds once
 		change(admin, "count", file("update", "runners/fleet.yaml", "go: 2\n"))
@@ -320,7 +386,10 @@ func TestAnorakFleetImages(t *testing.T) {
 		_, err = anorak_service.ApplyFleet(ctx, admin, repo.ID, stale, anorak_model.FleetNeedsLimits)
 		require.NoError(t, err)
 		builder.mu.Lock()
-		builder.inBuild = func() { change(user2, "", file("update", "runners/fleet.yaml", "go: 1\n")) }
+		builder.inBuild = func() {
+			change(user2, "", file("update", "runners/fleet.yaml", "go: 1\n"))
+			MakeRequest(t, NewRequest(t, "DELETE", pkgAPI+"/unused").AddTokenAuth(adminToken), http.StatusUnprocessableEntity) // its build still runs
+		}
 		builder.mu.Unlock()
 		before := applied().ID
 		require.NoError(t, anorak_service.FleetBuildPass(ctx))
@@ -343,14 +412,19 @@ func TestAnorakFleetImages(t *testing.T) {
 			RepoID: repo.ID, CommitSHA: head(), DoerID: admin.ID, How: "apply",
 			State: anorak_model.FleetApplyBuilding, Confirmed: anorak_model.FleetNeedsLimits,
 		}))
+		MakeRequest(t, NewRequest(t, "DELETE", pkgAPI+"/unused").AddTokenAuth(adminToken), http.StatusUnprocessableEntity) // not while it builds
 		anorak_service.ClearFleetBuilds(ctx)
 		assert.Contains(t, fx.called(), "podman rm --force --ignore anorak-builder-0123456789ab")
 		require.NoError(t, anorak_service.FleetBuildPass(ctx))
 		assert.Equal(t, 4, builder.count())
 		assert.Equal(t, anorak_model.FleetImageReady, unittest.AssertExistsAndLoadBean(t, &anorak_model.FleetImage{ID: cut.ID}).State)
 		assert.Equal(t, head(), applied().CommitSHA)
+		leftover := &anorak_model.FleetImage{RecipeHash: strings.Repeat("b", 64), Template: "go", CommitSHA: head(), State: anorak_model.FleetImageBuilding} // a cancelled build's row
+		require.NoError(t, anorak_model.InsertFleetImage(ctx, leftover))
+		MakeRequest(t, NewRequest(t, "DELETE", pkgAPI+"/unused").AddTokenAuth(adminToken), http.StatusNoContent) // an image nothing uses goes once nothing builds
+		require.NoError(t, anorak_model.DeleteFleetImage(ctx, leftover.ID))
 
-		// an image deleted from the registry, as by a cleanup rule, is built again by an Apply of the same commit
+		// an image gone from the registry is built again by an Apply of the same commit
 		cut = unittest.AssertExistsAndLoadBean(t, &anorak_model.FleetImage{ID: cut.ID})
 		pv, err := packages_model.GetVersionByNameAndVersion(ctx, 2, packages_model.TypeContainer, anorak_model.FleetImagePackage, cut.RecipeHash)
 		require.NoError(t, err)
@@ -363,30 +437,6 @@ func TestAnorakFleetImages(t *testing.T) {
 		_, err = packages_model.GetVersionByNameAndVersion(ctx, 2, packages_model.TypeContainer, anorak_model.FleetImagePackage, cut.RecipeHash)
 		require.NoError(t, err)
 
-		// a fleet repo made private during a build refuses the image, and takes back the blobs it uploaded
-		change(admin, "", file("update", "runners/templates/go.yaml", strings.Replace(goYAML, "%s", "echo hidden", 1)))
-		_, err = anorak_service.ApplyFleet(ctx, admin, repo.ID, head(), anorak_model.FleetNeedsLimits)
-		require.NoError(t, err)
-		setPrivate := func(private bool) {
-			_, err := db.GetEngine(ctx).ID(repo.ID).Cols("is_private").Update(&repo_model.Repository{IsPrivate: private})
-			require.NoError(t, err)
-		}
-		builder.mu.Lock()
-		builder.inBuild = func() { setPrivate(true) }
-		builder.mu.Unlock()
-		require.NoError(t, anorak_service.FleetBuildPass(ctx))
-		setPrivate(false)
-		assert.Equal(t, 6, builder.count())
-		refusedApply, err := anorak_model.LatestFleetApply(ctx, 0, anorak_model.FleetApplyRefused)
-		require.NoError(t, err)
-		assert.Equal(t, head(), refusedApply.CommitSHA)
-		uploads, err := packages_model.GetInternalVersionByNameAndVersion(ctx, 2, packages_model.TypeContainer, anorak_model.FleetImagePackage, "_upload")
-		require.NoError(t, err)
-		files, err := packages_model.GetFilesByVersionID(ctx, uploads.ID)
-		require.NoError(t, err)
-		assert.Empty(t, files, "no blob of the refused image stays readable")
-		change(admin, "", file("update", "runners/templates/go.yaml", strings.Replace(goYAML, "%s", "echo four", 1)))
-
 		// links in a build context and downloads in a Containerfile are refused before anything builds
 		change(admin, "", file("create", "runners/templates/cf.yaml", "labels: [cf]\nimage: {containerfile: Containerfile}\n"),
 			file("create", "runners/templates/cf/Containerfile", "FROM alpine:3.22\nADD https://example.com/tool.tgz /opt/\n"))
@@ -396,7 +446,7 @@ func TestAnorakFleetImages(t *testing.T) {
 		linkCommit(t, repo, head(), "runners/templates/cf/deep/up", "../../../../../etc")
 		_, err = anorak_service.ApplyFleet(ctx, admin, repo.ID, head(), anorak_model.FleetNeedsLimits)
 		assert.ErrorContains(t, err, "runners/templates/cf/deep/up: isn't a regular file: links and submodules aren't read here")
-		assert.Equal(t, 6, builder.count())
+		assert.Equal(t, 5, builder.count())
 	})
 }
 

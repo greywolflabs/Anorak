@@ -5,6 +5,7 @@
 {{- else if and (eq .Group 2) (not $running)}}{{$dot = "waiting"}}{{end}}
 {{- $msg := ""}}
 {{- if eq $t.Status "needs_you"}}{{if .Driving}}{{$msg = ctx.Locale.Tr "agents.home.approval_waiting"}}{{else}}{{$msg = ctx.Locale.Tr "agents.home.approval_waiting_for" .Driver.GetDisplayName}}{{end}}
+{{- else if and (eq $t.Status "failed") (StringUtils.HasPrefix $t.FailReason "workspace_")}}{{$msg = ctx.Locale.Tr (print "agents.home.failed_" $t.FailReason)}}
 {{- else if eq $t.Status "failed"}}{{$msg = ctx.Locale.Tr "agents.chat.turn_failed" (or $t.FailReason "failed")}}
 {{- else if eq $t.Status "plan_ready"}}{{$msg = ctx.Locale.Tr "agents.home.plan_ready_line"}}
 {{- else if and (eq $t.Status "idle") $t.ReviewStalled}}{{$msg = ctx.Locale.Tr "agents.chat.review_stalled_line"}}
@@ -15,7 +16,7 @@
 	<span class="agents-inbox-t">
 		<a class="agents-inbox-title" href="{{$link}}"{{if .Driving}} data-rename-url="{{$link}}/title" aria-keyshortcuts="F2"{{end}}{{if .Manages}} data-close-url="{{$link}}/close" data-archive-url="{{$link}}/archive"{{end}}{{if .Deletable}} data-delete-url="{{$link}}/delete" data-branch="{{$t.Branch}}"{{end}}{{if .Pinned}} data-unpin-url="{{$link}}/unpin"{{else}} data-pin-url="{{$link}}/pin"{{end}} aria-haspopup="menu">{{$t.Title}}</a>
 		{{- if .Pinned}}<span class="agents-inbox-pin" role="img" aria-label="{{ctx.Locale.Tr "agents.task.pinned"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.task.pinned"}}">{{svg "octicon-pin" 12}}</span>{{end}}
-		{{- if .OtherEngine}}<span class="agents-inbox-eng">{{template "repo/agents/engine_name" $t.Engine}}</span>{{end}}
+		{{- if .OtherEngine}}<span class="agents-inbox-eng">{{EngineDisplay $t.Engine}}</span>{{end}}
 	</span>
 	{{- $tip := $msg}}{{if .Paused}}{{$tip = .Paused}}{{else if $running}}{{$tip = $t.Activity}}{{else if eq .Group 3}}{{$tip = ""}}{{end}}
 	<span class="agents-inbox-msg{{if .Paused}} agents-inbox-paused{{end}}"{{if $tip}} title="{{$tip}}"{{end}}>
@@ -27,7 +28,7 @@
 		{{- else if ne .Group 3}}{{$msg}}{{end}}{{/* Quiet rows show no line */}}
 		{{- if and (not .Driving) (ne $t.Status "needs_you")}} <span class="agents-inbox-faint">· {{ctx.Locale.Tr "agents.tasks.driving" .Driver.GetDisplayName}}</span>{{end -}}
 	</span>
-	<span class="agents-inbox-repo" title="{{.Repo.FullName}}">{{.RepoName}}</span>
+	<span class="agents-inbox-repo" title="{{.Repo.FullName}}">{{template "shared/anorak/repo_square" (dict "Mark" .Mark "Name" .RepoName)}}{{.RepoName}}</span>
 	<span class="agents-inbox-end">
 		{{if .Manages}}
 		<span class="agents-inbox-acts">

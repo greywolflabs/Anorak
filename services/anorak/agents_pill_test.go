@@ -61,14 +61,14 @@ func TestAgentsPillOf(t *testing.T) {
 func TestAgentsPillRace(t *testing.T) {
 	f := newAgentsFixture(t)
 	c := diffCache()
-	gen := pillGen(c, f.user.ID) // a read starts
-	ForgetAgentsPill(f.user.ID)  // a sign-in changes meanwhile
-	keepPill(c, f.user.ID, gen, &AgentsPill{State: PillOffline})
+	gen := keptPills.gen(c, f.user.ID) // a read starts
+	ForgetAgentsPill(f.user.ID)        // a sign-in changes meanwhile
+	keptPills.keep(c, f.user.ID, gen, &AgentsPill{State: PillOffline})
 	assert.Equal(t, PillOK, AgentsPillOf(f.ctx, f.user).State, "the late write is stale")
 
-	gen = pillGen(c, f.user.ID)
+	gen = keptPills.gen(c, f.user.ID)
 	ForgetAgentsPill(f.user.ID)
-	require.NoError(t, c.Delete(pillGenKey(f.user.ID))) // the change's marker evicted before the late write
-	keepPill(c, f.user.ID, gen, &AgentsPill{State: PillOffline})
+	require.NoError(t, c.Delete(keptPills.genKey(f.user.ID))) // the change's marker evicted before the late write
+	keptPills.keep(c, f.user.ID, gen, &AgentsPill{State: PillOffline})
 	assert.Equal(t, PillOK, AgentsPillOf(f.ctx, f.user).State, "a generation made anew never matches an old read")
 }

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
@@ -66,7 +65,7 @@ func pilotRefusal(ctx context.Context, user *user_model.User, repo *repo_model.R
 	if err != nil {
 		return "", err
 	}
-	if coding.Engine == "" || !slices.ContainsFunc(engines, func(e RepoEngine) bool { return e.Name == coding.Engine && e.Connected }) {
+	if coding.Engine == "" || !RunsOn(engines, coding.AIModel) {
 		return user.Name + " has no engine connected on this repository's agent host", nil
 	}
 	if ok, err := pull_service.IsUserAllowedToMergeInRepoBranch(ctx, repo.ID, repo.DefaultBranch, perm, user); err != nil || !ok {

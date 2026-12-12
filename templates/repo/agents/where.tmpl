@@ -1,2 +1,2 @@
 {{/* the repo the AI page is in, where the header was */}}
-{{with .AgentWhere}}<a class="agent-where" href="{{.Link}}"{{if .Pipeline}} data-tooltip-content="{{.Pipeline}}"{{end}}>{{svg (Iif .Pipeline "octicon-workflow" "octicon-repo") 14}}{{.Name}}</a>{{end}}
+{{with .AgentWhere}}<a class="agent-where" href="{{.Link}}" data-repo-id="{{.ID}}"{{if .Pipeline}} data-tooltip-content="{{.Pipeline}}"{{end}}>{{template "shared/anorak/repo_tile" (dict "Mark" .Mark "Fallback" (Iif .Pipeline "octicon-workflow" "octicon-repo"))}}{{.Name}}</a>{{end}}

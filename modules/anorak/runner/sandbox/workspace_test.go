@@ -7,6 +7,7 @@ package sandbox
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"os"
 	"os/user"
@@ -870,6 +871,9 @@ func TestAccountCollision(t *testing.T) {
 	_, _, err := u.Prepare(t.Context(), lease(cloneURL, base, true), false)
 	require.ErrorIs(t, err, runner.ErrWorkspaceBlocked)
 	assert.ErrorContains(t, err, "user 4's workspaces")
+	blockedErr, ok := errors.AsType[*runner.BlockedError](err)
+	require.True(t, ok)
+	assert.Equal(t, agent.BlockerAccountCollision, blockedErr.Code)
 	entries, err := u.Inventory()
 	require.NoError(t, err)
 	var blocked []agent.BlockerCode
@@ -883,7 +887,7 @@ func TestAccountCollision(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StateRefused, refused.State)
 	for range 2 { // and after a restart
-		owner, err := u.collision(other)
+		owner, _, err := u.collision(other)
 		require.NoError(t, err)
 		assert.Empty(t, owner, "the refusal's record is no evidence against the folders' owner")
 		_, err = u.Reconcile(t.Context())
@@ -1028,9 +1032,10 @@ func TestSeedConflicts(t *testing.T) {
 		assert.Equal(t, []int64{3, 4}, byRepo[10].Tasks)
 		assert.Contains(t, byRepo[10].Blocker.Detail, strconv.Itoa(c.UID), "two UIDs")
 	}
-	owner, err := u.collision(a)
+	owner, cause, err := u.collision(a)
 	require.NoError(t, err)
 	assert.NotEmpty(t, owner, "nobody prepares in folders whose owner isn't known")
+	assert.Equal(t, agent.BlockerUnattributed, cause, "the turn names the mirror nobody owns, not a collision")
 }
 
 // TestSeedOverLimit reports a history longer than a save can name, seeded or already recorded, and keeps all of it.
@@ -1096,7 +1101,7 @@ func TestUnusedClaim(t *testing.T) {
 	require.NoError(t, u.records.save(&Record{Key: used, Gen: 3, State: StateCreating}))
 	_, err = u.Reconcile(t.Context())
 	require.NoError(t, err)
-	owner, err := u.collision(other)
+	owner, _, err := u.collision(other)
 	require.NoError(t, err)
 	assert.Empty(t, owner, "after a restart the OS user can be given to someone else")
 	_, has, err = u.records.loadMirror(used.Mirror())

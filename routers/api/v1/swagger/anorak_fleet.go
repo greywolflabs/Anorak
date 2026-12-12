@@ -53,3 +53,45 @@ type swaggerResponseFleetTrialJobs struct {
 	// in:body
 	Body api.FleetTrialJobs `json:"body"`
 }
+
+// FleetDraft
+// swagger:response FleetDraft
+type swaggerResponseFleetDraft struct {
+	// in:body
+	Body api.FleetDraft `json:"body"`
+}
+
+// FleetDraftHead
+// swagger:response FleetDraftHead
+type swaggerResponseFleetDraftHead struct {
+	// in:body
+	Body api.FleetDraftHead `json:"body"`
+}
+
+// FleetDraftError
+// swagger:response FleetDraftError
+type swaggerResponseFleetDraftError struct {
+	// in:body
+	Body api.FleetDraftError `json:"body"`
+}
+
+// FleetPromoteCheck
+// swagger:response FleetPromoteCheck
+type swaggerResponseFleetPromoteCheck struct {
+	// in:body
+	Body api.FleetPromoteCheck `json:"body"`
+}
+
+// FleetPromoteResult
+// swagger:response FleetPromoteResult
+type swaggerResponseFleetPromoteResult struct {
+	// in:body
+	Body api.FleetPromoteResult `json:"body"`
+}
+
+// FleetVersionList
+// swagger:response FleetVersionList
+type swaggerResponseFleetVersionList struct {
+	// in:body
+	Body api.FleetVersionList `json:"body"`
+}

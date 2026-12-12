@@ -75,11 +75,12 @@ func IngestRunnerBatch(ctx context.Context, repo *repo_model.Repository, index, 
 	}
 	batch = unique
 	var acks []RunnerAck
+	unreachable := false // the turn failed on its model server
 	_, err := appendAgentTask(ctx, repo, index, func(task *anorak_model.AgentTask) (*writePlan, error) {
 		if task == nil {
 			return nil, errAgentsNotFound
 		}
-		acks = acks[:0]
+		acks, unreachable = acks[:0], false
 		stored := 0
 		for i := range batch {
 			row, has, err := anorak_model.GetAgentEventByKey(ctx, task.ID, batch[i].ID)
@@ -116,10 +117,14 @@ func IngestRunnerBatch(ctx context.Context, repo *repo_model.Repository, index, 
 		if err != nil {
 			return nil, err
 		}
+		unreachable = slices.ContainsFunc(events, failedOnServer)
 		return &writePlan{events: events, private: private}, nil
 	})
 	if err != nil {
 		return acks, err
+	}
+	if unreachable {
+		logAgentError("model server check", repo, index, checkAttemptServer(ctx, attemptID))
 	}
 	task, _, err := anorak_model.GetAgentTask(ctx, repo.ID, index)
 	if err != nil {
@@ -220,7 +225,7 @@ func planRunnerEvents(ctx context.Context, repo *repo_model.Repository, task *an
 	}
 	split.account = turn.Identity.CredentialOwnerID
 	used := int(turn.ContentBytes)
-	state := &runnerBatchState{runnerID: runnerID, task: task, turn: turn, status: task.Status, latestRevision: task.LatestRevision, revisions: map[string]bool{}, attemptID: attemptID}
+	state := &runnerBatchState{repo: repo, runnerID: runnerID, task: task, turn: turn, status: task.Status, latestRevision: task.LatestRevision, revisions: map[string]bool{}, attemptID: attemptID, pending: task.PendingApproval, asked: map[string]bool{}}
 	state.out = turnOutcome{answer: turn.Answer, disputed: turn.Disputes > 0, outputs: turn.Outputs != nil}
 	if latest, has, err := anorak_model.GetAgentPlanRevision(ctx, task.ID, task.LatestRevision); err != nil {
 		return nil, nil, err
@@ -228,6 +233,18 @@ func planRunnerEvents(ctx context.Context, repo *repo_model.Repository, task *an
 		state.latestRevisionID = latest.RevisionID
 	}
 	var events []agent.Envelope
+	follow := func(after []agent.Envelope) error { // what the server adds after the runner's events, in the same write
+		for _, e := range after {
+			if trigger, changes, _ := agent.TriggerOf(&e); changes {
+				var err error
+				if state.status, err = agent.Next(state.status, trigger); err != nil {
+					return agentErr(http.StatusConflict, "invalid_transition", "%v", err)
+				}
+			}
+		}
+		events = append(events, after...)
+		return nil
+	}
 	ended := false // without a close
 	for i := range batch {
 		in := &batch[i]
@@ -289,14 +306,18 @@ func planRunnerEvents(ctx context.Context, repo *repo_model.Repository, task *an
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, e := range after {
-			if trigger, changes, _ := agent.TriggerOf(&e); changes {
-				if state.status, err = agent.Next(state.status, trigger); err != nil {
-					return nil, nil, agentErr(http.StatusConflict, "invalid_transition", "%v", err)
-				}
-			}
+		if err := follow(after); err != nil {
+			return nil, nil, err
 		}
-		events = append(events, after...)
+	}
+	if state.status == agent.StatusFailed && slices.ContainsFunc(events, failedOnServer) {
+		after, err := eventsAfterFailure(ctx, repo, task, turn, state.pending)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := follow(after); err != nil {
+			return nil, nil, err
+		}
 	}
 	return events, split.rows, nil
 }
@@ -521,6 +542,7 @@ var (
 
 // runnerBatchState checks a runner's events against the task as the batch moves it, before anything is durable.
 type runnerBatchState struct {
+	repo           *repo_model.Repository
 	runnerID       int64
 	task           *anorak_model.AgentTask
 	turn           *anorak_model.AgentTurn
@@ -532,6 +554,40 @@ type runnerBatchState struct {
 	out              turnOutcome     // what the turn said about the review loop, in the journal or the batch
 	attemptID        string
 	leaseIssues      map[int64]bool // the attempt's linked issues, once an issue item needed them
+	pending          string         // the task's pending approval as the batch moves it
+	asked            map[string]bool
+}
+
+// askedInAttempt reports whether the attempt asked the approval request, in this batch or in the journal since its
+// attempt.started.
+func (st *runnerBatchState) askedInAttempt(ctx context.Context, requestID string) (bool, error) {
+	if st.asked[requestID] {
+		return true, nil
+	}
+	attempt, has, err := anorak_model.GetAgentAttempt(ctx, st.attemptID)
+	if err != nil || !has {
+		return false, err
+	}
+	j, err := resolveAgentJournal(ctx, st.repo)
+	if err != nil {
+		return false, err
+	}
+	for after := attempt.Seq; ; {
+		events, next, err := listAgentEventsUntil(ctx, j, st.task, after, st.task.HeadSeq, maxAgentEventPage)
+		if err != nil {
+			return false, err
+		}
+		for _, e := range events {
+			var r agent.ApprovalRequested
+			if e.Kind == agent.KindApprovalRequested && e.Attempt == st.attemptID && json.Unmarshal(e.Data, &r) == nil && r.RequestID == requestID {
+				return true, nil
+			}
+		}
+		if next == 0 || len(events) == 0 {
+			return false, nil
+		}
+		after = next
+	}
 }
 
 // inLease reports whether the issue is one of the attempt's linked issues, which its context.loaded may name.
@@ -613,6 +669,31 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 				return nil, fmt.Errorf("unknown or repeated option %q", o)
 			}
 		}
+		st.pending, st.asked[d.RequestID] = d.RequestID, true
+	case agent.KindApprovalVoided:
+		var d agent.ApprovalVoided
+		typed = &d
+		if err := decode(&d); err != nil {
+			return nil, err
+		}
+		if !agent.ValidID(d.RequestID) || d.Reason != agent.VoidGivenUp {
+			return nil, errors.New("a runner withdraws a card by its request_id, with the reason " + agent.VoidGivenUp)
+		}
+		// a pending approval is the attempt's own, since every change that ends a lease voids it; with none pending, the
+		// driver's answer came first
+		if d.RequestID != st.pending {
+			ok := false
+			if st.pending == "" {
+				var err error
+				if ok, err = st.askedInAttempt(ctx, d.RequestID); err != nil {
+					return nil, err
+				}
+			}
+			if !ok {
+				return nil, errors.New("a runner withdraws only a card this attempt asked, while it is the pending one or after its answer")
+			}
+		}
+		st.pending = ""
 	case agent.KindPlanRevised:
 		var d agent.PlanRevised
 		typed = &d
@@ -770,6 +851,9 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		}
 		if d.ContextWindow != nil && !d.ContextWindow.Valid() {
 			return nil, errors.New("context_window is out of range")
+		}
+		if d.Reason != agent.FailWorkspaceBlocked || !d.Blocker.Valid() {
+			d.Blocker = "" // dropped rather than refusing the turn over it
 		}
 	default:
 		return nil, fmt.Errorf("a runner cannot send %s", in.Kind)

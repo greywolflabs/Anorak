@@ -6,13 +6,12 @@ package repo
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/json"
@@ -24,33 +23,37 @@ import (
 	shared_anorak "gitea.dev/routers/web/shared/anorak"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
+	webpush_service "gitea.dev/services/webpush"
+	websocket_service "gitea.dev/services/websocket"
 )
 
 const (
 	tplAgentTasks templates.TplName = "repo/agents/list"
-	tplAgentHome  templates.TplName = "repo/agents/home"
 	tplAgentTask  templates.TplName = "repo/agents/task"
 
 	tplAgentSidebarRows    templates.TplName = "repo/agents/sidebar_rows"
 	tplAgentSidebarMatches templates.TplName = "repo/agents/sidebar_matches"
+	tplAgentSidebarSetup   templates.TplName = "repo/agents/sidebar_setup"
 	tplAgentTasksList      templates.TplName = "repo/agents/list_tasks"
 )
 
 const agentTasksPage = 30
 
-// agentsNav fills the AI pages' sub-menu, which every page under the AI tab renders: Memory for whoever has memory,
-// and the menu only with two entries or more.
+// agentsNav fills the AI pages' sub-menu, which every AI page of a repo renders: Memory for whoever signed in reads
+// the code (the repo's shared note, and their own note when they have memory), and the menu only with two entries or
+// more.
 func agentsNav(ctx *context.Context) bool {
-	if anorak_service.CanReadAgents(ctx, ctx.Repo.Permission) {
+	if ctx.IsSigned && anorak_service.CanReadAgents(ctx, ctx.Repo.Permission) {
 		owner, err := anorak_service.HasMemory(ctx, ctx.Doer)
 		if err != nil {
 			ctx.ServerError("HasMemory", err)
 			return false
 		}
-		ctx.Data["ShowAgentMemoryTab"] = owner
+		ctx.Data["ShowAgentMemoryTab"] = true
+		ctx.Data["HasAgentMemory"] = owner
 	}
 	entries := 0
-	for _, key := range []string{"ShowAgentsTab", "CanRunAgents", "HasVisibleAgentSaves", "ShowAgentMemoryTab"} {
+	for _, key := range []string{"ShowAgentTasks", "CanRunAgents", "HasVisibleAgentSaves", "ShowAgentMemoryTab"} {
 		if on, _ := ctx.Data[key].(bool); on {
 			entries++
 		}
@@ -60,7 +63,7 @@ func agentsNav(ctx *context.Context) bool {
 		return true
 	}
 	sel, _ := ctx.Data["AgentSidebarSel"].(int64)
-	sidebar, err := shared_anorak.LoadSidebar(ctx, sel, shared_anorak.SidebarNarrowed(ctx, false), agentSidebarAt(ctx))
+	sidebar, err := shared_anorak.LoadSidebar(ctx, sel, agentSidebarAt(ctx), nil)
 	if err != nil {
 		ctx.ServerError("LoadSidebar", err)
 		return false
@@ -73,17 +76,21 @@ func agentsNav(ctx *context.Context) bool {
 
 // AgentWhereBox is the box naming the repo where the header was, which opens its Code; Pipeline names a CI repo.
 type AgentWhereBox struct {
-	Name     string `json:"name"`
-	Link     string `json:"link"`
-	Pipeline string `json:"pipeline,omitempty"`
+	ID       int64                      `json:"id"`
+	Name     string                     `json:"name"`
+	Link     string                     `json:"link"`
+	Pipeline string                     `json:"pipeline,omitempty"`
+	Color    string                     `json:"color"` // the doer's colour and icon for the repo
+	Icon     string                     `json:"icon"`
+	Mark     anorak_model.AgentRepoMark `json:"-"`
 }
 
 func agentWhere(ctx *context.Context) AgentWhereBox {
-	box := AgentWhereBox{Name: ctx.Repo.Repository.FullName(), Link: ctx.Repo.RepoLink}
-	if lands, _ := ctx.Data["RepoLandsOnAI"].(bool); lands { // the repo's root would redirect back to the AI page
-		box.Link += "/src/branch/" + util.PathEscapeSegments(ctx.Repo.Repository.DefaultBranch)
-	}
+	box := AgentWhereBox{ID: ctx.Repo.Repository.ID, Name: ctx.Repo.Repository.FullName(), Link: ctx.Repo.RepoLink}
+	box.Mark, _ = ctx.Data["RepoMark"].(anorak_model.AgentRepoMark)
+	box.Color, box.Icon = box.Mark.ColorName(), box.Mark.Octicon("octicon-repo")
 	if ci, _ := ctx.Data["IsAnorakPipelineRepo"].(bool); ci {
+		box.Icon = box.Mark.Octicon("octicon-workflow")
 		box.Pipeline = ctx.Locale.TrString("repo.desc.ci_repo")
 		if usedBy, _ := ctx.Data["AnorakCIUsedBy"].(string); usedBy != "" {
 			box.Pipeline += " · " + ctx.Locale.TrString("repo.desc.ci_repo_used_by", usedBy)
@@ -112,25 +119,13 @@ func showAgentWorkspace(ctx *context.Context) bool {
 	return on
 }
 
-// redirectHomeToAgents sends whom the repo opens on AI from its root to the workspace: a browser's plain visit to the
-// default branch, never a script's (a query, Basic auth) nor one carrying a message to show.
-func redirectHomeToAgents(ctx *context.Context) bool {
-	if lands, _ := ctx.Data["RepoLandsOnAI"].(bool); !lands || ctx.Req.Method != http.MethodGet || ctx.Req.URL.RawQuery != "" ||
-		ctx.IsBasicAuth || ctx.Data["Flash"] != nil || !strings.EqualFold(ctx.Link, ctx.Repo.RepoLink) ||
-		ctx.Repo.BranchName != ctx.Repo.Repository.DefaultBranch {
-		return false
-	}
-	ctx.Redirect(ctx.Repo.RepoLink+"/agents", http.StatusSeeOther)
-	return true
-}
-
 // AgentSidebar is the workspace sidebar's task rows alone, which its pages ask for again when a task changes.
 func AgentSidebar(ctx *context.Context) {
 	if !showAgentWorkspace(ctx) {
 		ctx.NotFound(nil)
 		return
 	}
-	sidebar, err := shared_anorak.LoadSidebar(ctx, ctx.FormInt64("sel"), shared_anorak.SidebarNarrowed(ctx, true), agentSidebarAt(ctx))
+	sidebar, err := shared_anorak.LoadSidebar(ctx, ctx.FormInt64("sel"), agentSidebarAt(ctx), nil)
 	if err != nil {
 		ctx.ServerError("LoadSidebar", err)
 		return
@@ -140,25 +135,9 @@ func AgentSidebar(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplAgentSidebarRows)
 }
 
-// AgentSidebarAll shows every repo in the doer's sidebar again, after the AI tab narrowed it to this one.
-func AgentSidebarAll(ctx *context.Context) {
-	if !showAgentWorkspace(ctx) {
-		ctx.NotFound(nil)
-		return
-	}
-	if err := shared_anorak.SetSidebarNarrowed(ctx, false); err != nil {
-		ctx.ServerError("SetSidebarNarrowed", err)
-		return
-	}
-	ctx.Status(http.StatusNoContent)
-}
-
-// AgentSidebarOpen remembers this repo opened (open=true) or closed in the doer's sidebar.
+// AgentSidebarOpen remembers this repo opened (open=true) or closed in the doer's sidebar, which also lists the repos
+// where they have saved work or memory but may not run agents.
 func AgentSidebarOpen(ctx *context.Context) {
-	if !showAgentWorkspace(ctx) {
-		ctx.NotFound(nil)
-		return
-	}
 	open := ctx.FormOptionalBool("open")
 	if !open.Has() {
 		ctx.HTTPError(http.StatusBadRequest)
@@ -171,14 +150,55 @@ func AgentSidebarOpen(ctx *context.Context) {
 	ctx.Status(http.StatusNoContent)
 }
 
-// AgentSidebarSearch is the doer's tasks whose title holds q and the past tasks whose conversation matched, of every
-// repo or, narrowed, of this one.
+// AgentSidebarSetup is the repo's "+" popup in the doer's sidebar: its parts, each with a tick.
+func AgentSidebarSetup(ctx *context.Context) {
+	setup, err := shared_anorak.SidebarSetupOf(ctx)
+	if err != nil {
+		ctx.ServerError("SidebarSetupOf", err)
+		return
+	}
+	ctx.Data["Setup"] = setup
+	ctx.HTML(http.StatusOK, tplAgentSidebarSetup)
+}
+
+// AgentSidebarSetupPost ticks (link, on) or unticks one of the repo's links in the doer's sidebar, gives it a colour
+// (color) or icon (icon), copies its links to all their repos (do=copy) or resets it (do=reset), and answers the popup
+// again. The doer's other pages follow with their next refresh, which this asks for.
+func AgentSidebarSetupPost(ctx *context.Context) {
+	var err error
+	switch link, do, color, icon := ctx.FormString("link"), ctx.FormString("do"), ctx.FormString("color"), ctx.FormString("icon"); {
+	case do == "copy":
+		err = shared_anorak.CopySidebarLinksToAll(ctx)
+	case do == "reset":
+		err = shared_anorak.ResetSidebarSetup(ctx)
+	case do == "" && (color != "" || icon != ""):
+		var known bool
+		if known, err = shared_anorak.MarkSidebarRepo(ctx, color, icon); err == nil && !known {
+			ctx.HTTPError(http.StatusBadRequest)
+			return
+		}
+	case do == "" && shared_anorak.KnownSidebarLink(link) && ctx.FormOptionalBool("on").Has():
+		err = shared_anorak.ToggleSidebarLink(ctx, link, ctx.FormBool("on"))
+	default:
+		ctx.HTTPError(http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		ctx.ServerError("AgentSidebarSetupPost", err)
+		return
+	}
+	websocket_service.PublishAgentTasks(ctx.Doer.ID)
+	AgentSidebarSetup(ctx)
+}
+
+// AgentSidebarSearch is the doer's tasks of every repo whose title holds q and the past tasks whose conversation
+// matched.
 func AgentSidebarSearch(ctx *context.Context) {
 	if !showAgentWorkspace(ctx) {
 		ctx.NotFound(nil)
 		return
 	}
-	if !shared_anorak.SidebarSearch(ctx, ctx.FormBool("only")) {
+	if !shared_anorak.SidebarSearch(ctx) {
 		return
 	}
 	ctx.HTML(http.StatusOK, tplAgentSidebarMatches)
@@ -191,108 +211,51 @@ func AgentsWebReadable(ctx *context.Context) {
 	}
 }
 
-// AgentHome is where the AI tab lands: the workspace's composer for whom may run the repo's agents, the task list for
-// readers. A link to the list with its old query goes on to the list.
+// AgentHome is the old address of the repo's AI page: a link
+// to the list with its old query goes on to the list, whom the workspace is for goes to Home with the repo picked, and
+// readers see the task list.
 func AgentHome(ctx *context.Context) {
-	if query := ctx.Req.URL.Query(); query.Has("state") || query.Has("driver") || query.Has("before") {
-		ctx.Redirect(ctx.Repo.RepoLink+"/agents/all?"+ctx.Req.URL.RawQuery, http.StatusSeeOther)
-		return
-	}
-	if !showAgentWorkspace(ctx) {
+	if !redirectAgentHome(ctx) {
 		AgentTasks(ctx)
-		return
-	}
-	if !ctx.FormBool("all") { // the AI tab narrows the list to its repo; New task from every repo's list keeps them all
-		if err := shared_anorak.SetSidebarNarrowed(ctx, true); err != nil {
-			ctx.ServerError("SetSidebarNarrowed", err)
-			return
-		}
-		ctx.Data["AgentSidebarNarrowed"] = true
-	}
-	repo := ctx.Repo.Repository
-	engines, err := anorak_service.RepoAgentEngines(ctx, repo, ctx.Doer)
-	if err != nil {
-		ctx.ServerError("RepoAgentEngines", err)
-		return
-	}
-	branches, err := git_model.FindBranchNames(ctx, git_model.FindBranchOptions{
-		ListOptions: db.ListOptions{PageSize: 500}, RepoID: repo.ID, IsDeletedBranch: optional.Some(false),
-	})
-	if err != nil {
-		ctx.ServerError("FindBranchNames", err)
-		return
-	}
-	branch := repo.DefaultBranch
-	if named := ctx.FormTrim("branch"); slices.Contains(branches, named) {
-		branch = named
-	} else if named != "" {
-		if exists, err := git_model.IsBranchExist(ctx, repo.ID, named); err != nil {
-			ctx.ServerError("IsBranchExist", err)
-			return
-		} else if exists { // past the list's first 500
-			branch, branches = named, append(branches, named)
-		}
-	}
-	if path := ctx.FormTrim("path"); path != "" {
-		ctx.Data["AgentPrefill"] = ctx.Locale.TrString("agents.workspace.about_path", path)
-	}
-	if ctx.FormString("pipeline") == "1" { // the first-pipeline page's Ask an agent, which sends nothing itself
-		ctx.Data["AgentPrefill"] = ctx.Locale.TrString("agents.workspace.write_first_pipeline")
-	}
-	if name := ctx.FormTrim("ci_repo"); name != "" { // from the Triggers page's Ask an agent, which sends nothing itself
-		links, err := anorak_model.ListCILinks(ctx, repo.ID)
-		if err != nil {
-			ctx.ServerError("ListCILinks", err)
-			return
-		}
-		if slices.ContainsFunc(links, func(r *repo_model.Repository) bool { return r.FullName() == name }) {
-			ctx.Data["AgentPrefill"] = ctx.Locale.TrString("agents.workspace.write_pipeline", name)
-		}
-	}
-	issues, ok := shared_anorak.PrefillIssues(ctx, repo)
-	if !ok {
-		return
-	}
-	ctx.Data["AgentIssues"] = issues
-	ctx.Data["Title"] = ctx.Tr("agents.workspace.title")
-	ctx.Data["PageIsAgentTasks"] = true
-	ctx.Data["PageIsAgentHome"] = true
-	ctx.Data["AgentNoHost"] = engines == nil
-	if engines == nil {
-		personal, err := anorak_service.RepoRunsPersonal(ctx, repo)
-		if err != nil {
-			ctx.ServerError("RepoRunsPersonal", err)
-			return
-		}
-		ctx.Data["AgentNoOwnHost"] = personal
-	}
-	texts := agentTaskForm(ctx, engines)
-	if texts == nil {
-		return
-	}
-	texts["invalid"] = ctx.Locale.TrString("agents.workspace.error_invalid") // it asks no title
-	texts["host_too_old"] = ctx.Locale.TrString("agents.workspace.error_host_too_old")
-	texts["invalid_attachment"] = ctx.Locale.TrString("agents.chat.err_attachment")
-	for _, name := range []string{"attach_remove", "attach_failed", "attach_too_many"} {
-		texts[name] = ctx.Locale.TrString("agents.chat." + name)
-	}
-	ctx.Data["AgentBranches"] = branches
-	ctx.Data["AgentBranch"] = branch
-	if len(engines) > 0 { // else the page says why no task can start
-		ctx.Data["AgentSuggestions"] = agentSuggestions(ctx)
-		attach, err := shared_anorak.StartAttachOf(ctx, repo, ctx.Doer)
-		if err != nil {
-			ctx.ServerError("StartAttachOf", err)
-			return
-		}
-		ctx.Data["AgentAttach"] = attach
-	}
-	if agentsNav(ctx) {
-		ctx.HTML(http.StatusOK, tplAgentHome)
 	}
 }
 
-// AgentTasks is the task list under the repo's AI tab: its tasks, newest first, all or the doer's own, open,
+// redirectAgentHome sends the old AI page's visitor on, unless it's a reader to show the task list; true when it did.
+func redirectAgentHome(ctx *context.Context) bool {
+	if query := ctx.Req.URL.Query(); query.Has("state") || query.Has("driver") || query.Has("before") {
+		ctx.Redirect(ctx.Repo.RepoLink+"/agents/all?"+ctx.Req.URL.RawQuery, http.StatusSeeOther)
+		return true
+	}
+	if !showAgentWorkspace(ctx) {
+		return false
+	}
+	ctx.Redirect(agentHomeLink(ctx.Repo.Repository, ctx.Req.URL.Query()), http.StatusSeeOther)
+	return true
+}
+
+// agentHomeLink is Home with the repo picked and what the old AI page took from its query; an issue named by its
+// number alone is the repo's, which Home needs said.
+func agentHomeLink(repo *repo_model.Repository, query url.Values) string {
+	link := anorak_service.HomeRepoLink(repo)
+	kept := url.Values{}
+	for _, key := range []string{"branch", "path", "pipeline", "ci_repo"} {
+		if query.Has(key) {
+			kept.Set(key, query.Get(key))
+		}
+	}
+	for _, issue := range query["issue"] {
+		if issue = strings.TrimSpace(issue); strings.HasPrefix(issue, "#") {
+			issue = repo.FullName() + issue
+		}
+		kept.Add("issue", issue)
+	}
+	if len(kept) > 0 {
+		link += "&" + kept.Encode()
+	}
+	return link
+}
+
+// AgentTasks is the repo's task list: its tasks, newest first, all or the doer's own, open,
 // completed or archived, those with a word in their title.
 func AgentTasks(ctx *context.Context) {
 	mine := ctx.IsSigned && ctx.FormString("driver") == "me"
@@ -359,30 +322,17 @@ func AgentTasks(ctx *context.Context) {
 	}
 }
 
-// AgentTaskNew is where the new task page was, which the workspace's composer replaced.
+// AgentTaskNew is where the new task page was: Home for whom the workspace is for, as the old AI page, the task list
+// for readers.
 func AgentTaskNew(ctx *context.Context) {
+	if redirectAgentHome(ctx) {
+		return
+	}
 	link := ctx.Repo.RepoLink + "/agents"
-	if query := ctx.Req.URL.RawQuery; query != "" { // ?issue= and the composer's other prefills
+	if query := ctx.Req.URL.RawQuery; query != "" {
 		link += "?" + query
 	}
 	ctx.Redirect(link, http.StatusSeeOther)
-}
-
-// agentTaskForm gives the workspace's composer, which starts a task, its engines and the doer's Coding agents, which
-// its agent chip offers, and its texts, which it returns for the page to adjust; nil after a server error.
-func agentTaskForm(ctx *context.Context, engines []anorak_service.RepoEngine) map[string]string {
-	agents, defaultAgent, err := shared_anorak.RepoStartAgents(ctx, ctx.Doer, ctx.Repo.Repository)
-	if err != nil {
-		ctx.ServerError("RepoStartAgents", err)
-		return nil
-	}
-	ctx.Data["AgentEngines"] = engines
-	ctx.Data["AgentStart"] = shared_anorak.StartAnswer{
-		Engines: shared_anorak.StartEngines(engines), Agents: agents, Repo: ctx.Repo.Repository.FullName(), DefaultAgent: defaultAgent,
-	}
-	texts := shared_anorak.TaskFormTexts(ctx)
-	ctx.Data["AgentTaskFormTexts"] = texts
-	return texts
 }
 
 // AgentTaskPage is a task's page: the chat, which follows the task live, over its header and first instruction for a
@@ -462,6 +412,9 @@ func AgentTaskPage(ctx *context.Context) {
 	ctx.Data["AgentAttach"] = map[string]any{ // attachments as the issues', when the instance has them
 		"enabled": setting.Attachment.Enabled, "accept": setting.Attachment.AllowedTypes, "max_files": setting.Attachment.MaxFiles,
 	}
+	if ctx.Doer != nil {
+		ctx.Data["PushTag"] = webpush_service.PageTag(ctx, ctx.Doer.ID, webpush_service.TaskTag(ctx.Repo.Repository.ID, task.Index))
+	}
 	if agentsNav(ctx) {
 		ctx.HTML(http.StatusOK, tplAgentTask)
 	}
@@ -480,14 +433,14 @@ var agentEpicTexts = []string{
 // agentChatTexts are the texts the chat shows, each under agents.chat.<name>.
 var agentChatTexts = []string{
 	"driving", "damaged", "pending_saves", "connection_gone", "connection_signed_out", "connection_reconnecting",
-	"comment_label", "mode_plan", "mode_build", "thinking", "tool_running", "tool_ok", "tool_error", "tool_denied",
+	"comment_label", "mode_plan", "mode_build", "mode_no_plan", "thinking", "tool_running", "tool_ok", "tool_error", "tool_denied",
 	"tool_omitted", "plan", "plan_revision", "plan_approved", "approval_title", "approval_waiting", "approval_allow_once",
 	"approval_allow_task", "approval_allow_all", "tools_allowed", "approval_deny",
 	"permission_title", "permission_why", "permission_why_title", "permission_details", "permission_settings", "permission_body_cut",
 	"permission_undo_yes", "permission_undo_no", "permission_undo_unknown",
 	"ai_badge_title", "ai_default_model", "ai_default_effort", "ai_effort_named", "ai_login_subscription",
 	"ai_login_api_key", "ai_meter", "ai_meter_tokens", "ai_meter_title", "ai_model", "ai_model_filter",
-	"ai_model_none", "ai_queued_keeps", "ai_my_models", "agent_deleted", "settings_changed", "effort_changed",
+	"ai_model_none", "ai_queued_keeps", "ai_my_models", "agent_deleted", "settings_changed", "effort_changed", "fallback_missing", "fallback_unreachable", "fallback_moved", "server_stopped", "server_stopped_none_left", "err_no_server",
 	"mcp_title", "mcp_off", "mcp_allowed", "mcp_changed", "mcp_allow", "mcp_revoke", "mcp_next_turn", "mcp_invalid", "mcp_allowed_line", "mcp_off_line",
 	"context_title", "context_turn", "context_pick_turn", "context_during", "context_group_instructions", "context_group_skills", "context_group_mcp", "context_group_plugins", "context_group_tasks", "context_group_issues", "context_group_history", "context_loaded", "context_available", "context_loaded_count", "context_more_available", "context_more", "context_scope_repo", "context_scope_user", "context_scope_local", "context_scope_plugin", "context_scope_managed", "context_scope_system", "context_reason_nested", "context_reason_glob", "context_reason_include", "context_reason_compact", "context_reason_skill_call", "context_tasks_snapshot", "context_tasks_snapshot_count", "context_tasks_snapshot_more", "context_tasks_list", "context_task_read", "context_history_summary", "context_history_summary_one", "context_history_summary_any", "context_history_left_out", "context_history_left_out_one", "context_history_left_out_any", "context_private_hint",
 	"pipeline_runs", "pipeline_runs_all", "artifacts", "artifacts_all", "artifact_open", "artifact_download", "artifact_revision", "artifact_deleted", "artifact_deleted_by",
@@ -504,19 +457,19 @@ var agentChatTexts = []string{
 	"git_merge_conflict", "git_merge_unknown", "git_checks", "git_no_checks", "git_more_checks", "git_state_success",
 	"git_state_pending", "git_state_failure", "git_state_error", "git_state_warning", "git_state_skipped",
 	"git_blocker_upstream", "git_blocker_no_branch", "git_blocker_done", "git_blocker_no_checkpoint", "git_blocker_pull_exists",
-	"git_blocker_unknown", "git_blocker_nothing_ahead", "git_blocker_driver_only", "git_blocker_no_permission", "approval_voided", "checkpoint", "checkpoint_adopted", "checkpoint_checks", "turn_failed", "lease_lost",
-	"workspace_saved", "memory_reviewed_add", "memory_reviewed_replace", "memory_reviewed_remove", "memory_reviewed_hidden_add", "memory_reviewed_hidden_replace", "memory_reviewed_hidden_remove", "memory_note_repo", "memory_see_change", "review_requested", "review_skipped", "review_skipped_not_connected", "review_skipped_host_unsupported",
+	"git_blocker_unknown", "git_blocker_nothing_ahead", "git_blocker_driver_only", "git_blocker_no_permission", "approval_voided", "checkpoint", "checkpoint_adopted", "checkpoint_checks", "turn_failed", "failed_title", "failed_workspace_failed", "failed_workspace_busy", "failed_workspace_saving", "failed_workspace_held", "failed_workspace_blocked", "blocked_unattributed", "blocked_account_collision", "blocked_quarantined", "blocked_recovery_required", "blocked_too_many", "blocked_unknown", "blocked_open_host", "blocked_own_host", "lease_lost",
+	"workspace_saved", "memory_reviewed_add", "memory_reviewed_replace", "memory_reviewed_remove", "memory_reviewed_hidden_add", "memory_reviewed_hidden_replace", "memory_reviewed_hidden_remove", "memory_note_repo", "memory_see_change", "memory_tag_repo", "memory_tag_mine", "memory_reach_repo", "memory_reach_mine", "memory_added", "memory_removed", "memory_shared_line", "review_requested", "review_skipped", "review_skipped_not_connected", "review_skipped_host_unsupported", "review_skipped_no_reviews",
 	"review_skipped_no_verdict", "review_title", "review_sign_off", "review_changes_needed", "review_severity_high", "review_severity_medium",
 	"review_severity_low", "reviewer_label", "reviewers", "reviewers_count", "reviewers_off", "reviewers_none", "reviews_switch", "reviewers_hint",
 	"review_fixes", "review_disputed", "review_stalled", "review_stalled_line", "history_summarized", "history_summarized_one", "history_summarized_any", "history_summarized_folds", "review_stalled_rounds", "review_stalled_disputed", "review_stalled_no_change",
 	"review_stalled_host_unsupported", "review_stalled_not_connected", "review_send_again", "review_dismiss", "review_findings_message", "composer_interrupts",
 	"git_upstream", "git_upstream_to", "git_upstream_checks", "git_upstream_commits", "git_upstream_send", "git_upstream_send_again", "git_upstream_blocker_closed",
 	"git_upstream_blocker_no_sign_in", "git_upstream_blocker_no_branch", "git_upstream_blocker_no_upstream_base", "git_upstream_blocker_nothing_to_send",
-	"upstream_confirm_header", "upstream_confirm_body", "upstream_sent", "upstream_open", "err_upstream", "err_upstream_push", "task_stopped", "task_resumed", "task_takeover", "task_closed", "task_reopened", "task_renamed", "task_merged", "task_closed_agent", "task_archived", "pr_opened", "ci_pull_merged", "git_ci_repo", "git_ci_pull_none", "git_ci_open_draft", "draft_card_tag_newdraft", "draft_card_tag_draft", "draft_card_tag_live", "draft_card_open_live", "draft_card_node", "draft_card_nodes", "draft_card_file", "draft_card_files", "draft_card_more", "draft_card_starts_on", "draft_card_runs_as", "draft_card_starter", "draft_card_starter_or", "draft_card_open", "draft_card_try", "draft_card_promote", "draft_card_promoting", "draft_card_failed", "draft_card_waiting", "draft_card_waiting_for", "draft_card_promoted", "draft_card_promoted_version", "draft_card_none", "draft_card_older",
+	"upstream_confirm_header", "upstream_confirm_body", "upstream_sent", "upstream_open", "err_upstream", "err_upstream_push", "task_stopped", "task_resumed", "task_takeover", "task_closed", "task_reopened", "task_renamed", "task_merged", "task_closed_agent", "task_archived", "pr_opened", "ci_pull_merged", "git_ci_repo", "git_ci_pull_none", "git_ci_open_draft", "draft_card_tag_newdraft", "draft_card_tag_draft", "draft_card_tag_live", "draft_card_open_live", "draft_card_node", "draft_card_nodes", "draft_card_file", "draft_card_files", "draft_card_more", "draft_card_starts_on", "draft_card_runs_as", "draft_card_starter", "draft_card_starter_or", "draft_card_open", "draft_card_try", "draft_card_promote", "draft_card_promoting", "draft_card_failed", "draft_card_waiting", "draft_card_waiting_for", "draft_card_promoted", "draft_card_promoted_version", "draft_card_none", "draft_card_older", "fleet_card_title", "fleet_card_change", "fleet_card_changes", "fleet_card_tag_new", "fleet_card_tag_removed", "fleet_card_try", "fleet_card_open_live", "fleet_card_failed", "fleet_card_changed", "fleet_card_behind", "fleet_card_older", "fleet_card_promoted", "fleet_card_promoted_version", "fleet_card_promoters", "fleet_card_promoters_more", "fleet_card_promoters_none", "fleet_pull_merged",
 	"extension", "queued", "working", "connection_error",
 	"stopped_driver", "stopped_admin", "stopped_archived", "stopped_transferred", "stopped_recovered",
 	"stopped_driver_deleted", "stopped_access_revoked", "stopped_host_retired", "stopped_pipeline", "conversation", "earlier_turns", "find_label", "find_count", "find_none", "find_prev", "find_next", "find_close",
-	"voided_lease_lost", "voided_failed", "voided_stopped", "voided_takeover", "voided_closed",
+	"voided_lease_lost", "voided_failed", "voided_stopped", "voided_takeover", "voided_closed", "voided_given_up",
 	"take_over", "stop", "resume", "close", "archive", "reopen", "close_header", "close_body", "close_merged", "close_merged_dismiss", "suggested_replies", "takeover_header", "takeover_body",
 	"approve", "edit", "save", "cancel", "answer_allow_once", "answer_allow_task", "answer_allow_all", "answer_allow_all_title", "answer_deny",
 	"message_placeholder", "comment_placeholder", "comment_hint", "comment", "send", "mode",

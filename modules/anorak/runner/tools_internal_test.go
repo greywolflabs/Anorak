@@ -539,14 +539,21 @@ func TestCreatePipelineTool(t *testing.T) {
 }
 
 func TestFleetTools(t *testing.T) {
-	var proposeFail error
+	var proposeFail, draftFail error
+	var gotDraft bool
+	var wrote *agent.RunnerDraftWrite
 	cards := &fakeCards{answer: func(agent.LeaseRequest) (any, error) {
-		return agent.RunnerChangePull{Repo: "alex/ci", Number: 4, URL: "https://x/alex/ci/pulls/4"}, proposeFail
+		return agent.RunnerChangeReady{Repo: "admin/fleet", Branch: "tasks/7", Head: "abc"}, proposeFail
 	}}
 	calls := fleetCalls{
 		cardCalls: cards.calls(),
-		list: func(context.Context, string) (*agent.RunnerFleet, error) {
-			return &agent.RunnerFleet{Repository: "alex/ci"}, nil
+		list: func(_ context.Context, _ string, draft bool) (*agent.RunnerFleet, error) {
+			gotDraft = draft
+			return &agent.RunnerFleet{Repository: "admin/fleet"}, nil
+		},
+		draft: func(_ context.Context, in *agent.RunnerDraftWrite) (*agent.RunnerDraft, error) {
+			wrote = in
+			return &agent.RunnerDraft{Repository: "admin/fleet", Branch: "tasks/7"}, draftFail
 		},
 	}
 	names := func(lease *agent.Lease) []string {
@@ -557,27 +564,39 @@ func TestFleetTools(t *testing.T) {
 		return names
 	}
 	assert.Empty(t, names(&agent.Lease{Mode: agent.PhaseBuild}))
-	assert.Empty(t, names(&agent.Lease{Mode: agent.PhaseNode, RunnerTemplates: true, RunnerChanges: true}))
-	assert.Equal(t, []string{"list_runner_templates", "draft_runner_template"}, names(&agent.Lease{Mode: agent.PhasePlan, RunnerTemplates: true, RunnerChanges: true}))
-	assert.Equal(t, []string{"list_runner_templates", "draft_runner_template"}, names(&agent.Lease{Mode: agent.PhaseBuild, RunnerTemplates: true}))
-	tools := fleetTools(&agent.Lease{Mode: agent.PhaseBuild, RunnerTemplates: true, RunnerChanges: true}, calls)
+	assert.Empty(t, names(&agent.Lease{Mode: agent.PhaseNode, RunnerTemplates: true, FleetDrafts: true}))
+	assert.Equal(t, []string{"list_runner_templates"}, names(&agent.Lease{Mode: agent.PhasePlan, RunnerTemplates: true, FleetDrafts: true}))
+	assert.Equal(t, []string{"list_runner_templates"}, names(&agent.Lease{Mode: agent.PhaseBuild, RunnerTemplates: true}), "not from a server without task drafts")
+	tools := fleetTools(&agent.Lease{Mode: agent.PhaseBuild, RunnerTemplates: true, FleetDrafts: true}, calls)
 	require.Len(t, tools, 3)
-	out, err := tools[0].Call(t.Context(), json.Value(`{}`))
+	out, err := tools[0].Call(t.Context(), json.Value(`{"draft":true}`))
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(out, pipelineReference), out)
+	assert.True(t, gotDraft)
+
+	draft := tools[1]
+	assert.False(t, draft.Asks)
+	out, err = draft.Call(t.Context(), json.Value(`{"templates":{"maven":"labels: [maven]\n","old":null},"counts":{"go":5},"head":"abc","update":{"runners/fleet.yaml":"mine"}}`))
+	require.NoError(t, err)
+	assert.Contains(t, out, `"branch":"tasks/7"`)
+	require.Contains(t, wrote.Templates, "old")
+	assert.Nil(t, wrote.Templates["old"])
+	assert.Equal(t, map[string]int{"go": 5}, wrote.Counts)
+	assert.Equal(t, "mine", wrote.Update["runners/fleet.yaml"])
+	assert.Equal(t, "abc", wrote.Head)
+	draftFail = errors.New("connection reset")
+	_, err = draft.Call(t.Context(), json.Value(`{"counts":{"go":5}}`))
+	assert.ErrorContains(t, err, "may or may not have happened: list the draft")
+
 	propose := tools[2]
 	assert.True(t, propose.Asks)
-
-	input := json.Value(`{"templates":{"maven":"labels: [maven]\n"},"counts":{"go":5}}`)
+	input := json.Value(`{"title":"maven runners"}`)
 	approved := approvedCtx(t.Context(), jsonText(cards.request("propose_runner_change")))
 	out, err = propose.Call(approved, input)
 	require.NoError(t, err)
-	assert.Contains(t, out, `"number":4`)
-	assert.Contains(t, out, "You never merge or apply it.")
-	proposeFail = errors.New("connection reset")
-	_, err = propose.Call(approved, input)
-	assert.ErrorContains(t, err, "may or may not have opened: look at the fleet repository's pull requests")
-	proposeFail = &APIError{Status: http.StatusConflict, ProtocolError: agent.ProtocolError{Code: "conflict", Message: "the fleet changed since you approved: ask again"}}
+	assert.Contains(t, out, `"head":"abc"`)
+	assert.Contains(t, out, "You never promote or apply it.")
+	proposeFail = &APIError{Status: http.StatusConflict, ProtocolError: agent.ProtocolError{Code: "conflict", Message: "the draft changed since you approved: ask again"}}
 	_, err = propose.Call(approved, input)
 	assert.ErrorContains(t, err, "ask again")
 }

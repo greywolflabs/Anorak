@@ -5,14 +5,13 @@ import {applyAreYouSure} from '../modules/are-you-sure.ts';
 import {svg} from '../svg.ts';
 import {autosize, createElementFromHTML, toggleElem} from '../utils/dom.ts';
 import {newIdempotencyKey} from './agents/idempotency.ts';
-import {initAgentChip, type ChipAgent, type ChipEngine} from './agents/agent-chip.ts';
 import {sendsOnEnter} from './agents/enter-sends.ts';
 import {pastedFiles, removeAttachment, uploadAttachment} from './agents/uploads.ts';
 import {createIssues} from './agents/composer-issues.ts';
 
 // the codes routers/web/repo/agents_tasks.go answers a refused create with, as the API does, by the text they show
 const errorTexts: Record<string, string> = {
-  not_connected: 'not_connected', no_host: 'no_host', no_own_host: 'no_own_host', not_mapped: 'not_mapped', invalid: 'invalid', too_large: 'too_large',
+  not_connected: 'not_connected', no_server: 'no_server', no_host: 'no_host', no_own_host: 'no_own_host', not_mapped: 'not_mapped', invalid: 'invalid', too_large: 'too_large',
   forbidden: 'forbidden', not_eligible: 'forbidden', no_base: 'no_base', invalid_attachment: 'invalid_attachment',
   host_too_old: 'host_too_old', invalid_issue: 'issues_invalid',
 };
@@ -50,7 +49,7 @@ export function initRepoAgentTaskNew() {
   for (const form of document.querySelectorAll<HTMLFormElement>('form.agent-task-form')) initTaskForm(form);
 }
 
-// the composer of the workspace or of Home, which starts a task and sends its instruction on Enter; a form marked
+// Home's composer, which starts a task and sends its instruction on Enter; a form marked
 // data-blocked sends nothing, and one sending is aria-busy
 function initTaskForm(form: HTMLFormElement) {
   const sendOnEnter = form.querySelector<HTMLTextAreaElement>('textarea[data-enter-sends]');
@@ -66,13 +65,6 @@ function initTaskForm(form: HTMLFormElement) {
   const errorBox = form.querySelector<HTMLElement>('.agent-task-new-error')!;
   const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
   const texts: Record<string, string> = JSON.parse(form.getAttribute('data-texts')!);
-  const agentStart = form.getAttribute('data-agent-start'); // the workspace's; Home's box sets its chip per repo, and locks it
-  const agentChip = agentStart ? form.querySelector<HTMLElement>('.agent-pick')! : null;
-  if (agentStart) {
-    const start: {agents: ChipAgent[], engines: ChipEngine[], repo: string, default_agent: number} = JSON.parse(agentStart);
-    const chip = initAgentChip(agentChip!, texts, () => form.hasAttribute('aria-busy'));
-    chip.apply(start.agents, start.engines, false, {repo: start.repo, default_agent: start.default_agent, url: `${form.getAttribute('data-action')}/default`});
-  }
   let key = ''; // the same submission keeps its key across retries; any edit makes it a new one
   let sending = false;
   for (const type of ['input', 'change']) {
@@ -85,7 +77,6 @@ function initTaskForm(form: HTMLFormElement) {
     sending = false;
     key = '';
     form.removeAttribute('aria-busy');
-    agentChip?.classList.remove('disabled');
     submit.classList.remove('loading', 'disabled');
   });
 
@@ -93,7 +84,7 @@ function initTaskForm(form: HTMLFormElement) {
   const modeInput = form.querySelector<HTMLInputElement>('input[name=mode]')!;
   for (const button of form.querySelectorAll<HTMLButtonElement>('.agent-task-new-mode [data-mode]')) {
     button.addEventListener('click', () => {
-      if (sending) return; // the create on its way keeps the mode it asked for, and its key
+      if (sending || button.getAttribute('aria-disabled') === 'true') return; // the create on its way keeps the mode it asked for, and its key
       modeInput.value = button.getAttribute('data-mode')!;
       key = '';
       for (const other of form.querySelectorAll('.agent-task-new-mode [data-mode]')) {
@@ -104,20 +95,20 @@ function initTaskForm(form: HTMLFormElement) {
     });
   }
 
-  // a suggestion starts the instruction, to plan, and leaves sending it to the doer; they make way once one is typed
+  // a suggestion starts the instruction, to plan, and leaves sending it to the doer; they make way once one is typed.
+  // Home's box swaps them per repo (agents-home-composer.ts)
   const suggestions = form.querySelector<HTMLElement>('.agent-start-suggestions');
   if (suggestions && sendOnEnter) {
-    sendOnEnter.addEventListener('input', () => toggleElem(suggestions, !sendOnEnter.value.trim()));
-    for (const chip of suggestions.querySelectorAll<HTMLButtonElement>('[data-prompt]')) {
-      chip.addEventListener('click', () => {
-        if (sending) return;
-        sendOnEnter.value = chip.getAttribute('data-prompt')!;
-        sendOnEnter.dispatchEvent(new Event('input', {bubbles: true})); // it grows to fit, and the send gets a new key
-        form.querySelector<HTMLButtonElement>('.agent-task-new-mode [data-mode=plan]')!.click();
-        sendOnEnter.focus();
-        sendOnEnter.setSelectionRange(sendOnEnter.value.length, sendOnEnter.value.length);
-      });
-    }
+    sendOnEnter.addEventListener('input', () => toggleElem(suggestions, !sendOnEnter.value.trim() && suggestions.querySelector('[data-prompt]') !== null));
+    suggestions.addEventListener('click', (e) => {
+      const chip = (e.target as Element).closest<HTMLElement>('[data-prompt]');
+      if (!chip || sending) return;
+      sendOnEnter.value = chip.getAttribute('data-prompt')!;
+      sendOnEnter.dispatchEvent(new Event('input', {bubbles: true})); // it grows to fit, and the send gets a new key
+      form.querySelector<HTMLButtonElement>('.agent-task-new-mode [data-mode=plan]')!.click();
+      sendOnEnter.focus();
+      sendOnEnter.setSelectionRange(sendOnEnter.value.length, sendOnEnter.value.length);
+    });
   }
 
   const showText = (text: string) => {
@@ -126,7 +117,7 @@ function initTaskForm(form: HTMLFormElement) {
   };
   const showError = (code: string, connectUrl?: string) => {
     errorBox.replaceChildren(texts[errorTexts[code] ?? 'failed']);
-    if (code === 'not_connected' && connectUrl) {
+    if ((code === 'not_connected' || code === 'no_server') && connectUrl) {
       const link = document.createElement('a');
       link.href = new URL(connectUrl, window.location.href).pathname; // the server's AppURL may name another host
       link.textContent = texts.connect;
@@ -152,7 +143,6 @@ function initTaskForm(form: HTMLFormElement) {
     }
     sending = true;
     form.setAttribute('aria-busy', 'true');
-    agentChip?.classList.add('disabled'); // what's on its way keeps the agent it asked for
     const action = form.getAttribute('data-action')!; // where the send started, whatever Home's repo picker does meanwhile
     const taskUrl = form.getAttribute('data-task-url')!;
     toggleElem(errorBox, false);
@@ -196,7 +186,6 @@ function initTaskForm(form: HTMLFormElement) {
     } finally {
       if (!leaving) {
         sending = false;
-        agentChip?.classList.remove('disabled');
         form.removeAttribute('aria-busy');
         submit.classList.remove('loading', 'disabled');
         uploads.lock(false);

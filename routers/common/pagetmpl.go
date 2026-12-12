@@ -13,7 +13,9 @@ import (
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
 )
@@ -75,6 +77,36 @@ type pageGlobalDataType struct {
 	GetNotificationUnreadCount func() int64
 	GetActiveStopwatch         func() *StopwatchTmplInfo
 	GetAgentsPill              func() *AgentsPillTmpl
+	GetAINav                   func() *AINavTmpl
+}
+
+// AINavTmpl is the navbar's AI button (templates/base/head_navbar_ai.tmpl) as the page shows it.
+type AINavTmpl struct {
+	Link    string // Home, picking the page's repo where the doer may run its agents
+	Count   int    // what waits for the doer, as the AI sidebar's Needs you counts it
+	Active  bool   // on Home and the workspace's pages
+	Current bool   // on Home
+}
+
+// AINav is the signed-in doer's AI button, nil when they get no Home. It reads the page's data, so it runs as the page
+// renders.
+func AINav(ctx *context.Context) *AINavTmpl {
+	if ctx.Doer == nil {
+		return nil
+	}
+	if ok, err := anorak_service.CanConnectAgents(ctx, ctx.Doer); err != nil || !ok {
+		if err != nil && !errors.Is(err, goctx.Canceled) {
+			log.Error("Unable to CanConnectAgents for user:%-v: %v", ctx.Doer, err)
+		}
+		return nil
+	}
+	nav := &AINavTmpl{Link: setting.AppSubURL + "/", Count: anorak_service.NeedsYouCountOf(ctx, ctx.Doer)}
+	if can, _ := ctx.Data["CanRunAgents"].(bool); can && ctx.Repo.Repository != nil {
+		nav.Link = anorak_service.HomeRepoLink(ctx.Repo.Repository)
+	}
+	nav.Active, _ = ctx.Data["ShowAgentWorkspace"].(bool)
+	nav.Current, _ = ctx.Data["PageIsAgentsHome"].(bool)
+	return nav
 }
 
 // AgentsPillTmpl is the navbar's agents pill (templates/base/head_navbar_agents.tmpl) as the page shows it.
@@ -101,7 +133,7 @@ func AgentsPill(ctx *context.Context) *AgentsPillTmpl {
 		}
 		engines := make([]string, 0, len(h.Engines))
 		for _, e := range h.Engines {
-			engines = append(engines, cmp.Or(map[string]string{"claude": "Claude", "codex": "Codex"}[e], e))
+			engines = append(engines, agent.EngineDisplay(e))
 		}
 		switch {
 		case !h.Online:
@@ -122,5 +154,6 @@ func PageGlobalData(ctx *context.Context) {
 	data.GetNotificationUnreadCount = sync.OnceValue(func() int64 { return notificationUnreadCount(ctx) })
 	data.GetActiveStopwatch = sync.OnceValue(func() *StopwatchTmplInfo { return getActiveStopwatch(ctx) })
 	data.GetAgentsPill = sync.OnceValue(func() *AgentsPillTmpl { return AgentsPill(ctx) })
+	data.GetAINav = sync.OnceValue(func() *AINavTmpl { return AINav(ctx) })
 	ctx.Data["PageGlobalData"] = data
 }

@@ -94,7 +94,7 @@ func (l layout) importSaved(ctx context.Context, c *AdminConfig, osUser string, 
 		!slices.Contains([]agent.WorkspaceKind{agent.WorkspaceBuild, agent.WorkspacePlan, agent.WorkspaceProjectFolder, agent.WorkspaceMirror}, s.Kind) {
 		return nil, errors.New("import needs a repository and a save with its ID, size, checksum, kind and manifest")
 	}
-	if err := s.Manifest.Validate(s.Kind); err != nil {
+	if err := s.Manifest.ValidateFor(s.Kind, s.Reason); err != nil { // a cleared save may hold more
 		return nil, fmt.Errorf("the save's manifest: %w", err)
 	}
 	mirror, run := l.mirror(req.Repo), filepath.Join(l.root, "run")
@@ -172,11 +172,12 @@ func (l layout) importSaved(ctx context.Context, c *AdminConfig, osUser string, 
 	}
 	// the save's history is complete, its own refs left out so that their being there proves nothing
 	connected := func() error {
-		args := []string{"rev-list", "--objects", "--quiet"}
+		var shas strings.Builder
 		for _, t := range targets {
-			args = append(args, t.SHA)
+			shas.WriteString(t.SHA + "\n")
 		}
-		_, err := git(nil, append(args, "--not", "--exclude="+prefix+"**", "--all")...)
+		// on stdin, as a cleared save's refs outgrow an argument list; --not applies to the arguments only
+		_, err := git(strings.NewReader(shas.String()), "rev-list", "--objects", "--quiet", "--stdin", "--not", "--exclude="+prefix+"**", "--all")
 		return err
 	}
 	// a ref naming an object the mirror lost fails the listing, and the save's objects may bring it back

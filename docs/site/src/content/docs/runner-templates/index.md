@@ -1,10 +1,10 @@
 ---
 title: Runner templates
-description: Describe the instance's Actions runners as files in a pipeline repository, a template per kind of runner and a count for each.
+description: Describe the instance's Actions runners as files in the fleet's hidden repository, a template per kind of runner and a count for each.
 ---
 
-The instance's **fleet** is the set of Actions runners Anorak keeps for it, described by files in one
-[pipeline repository](/pipelines/repositories/#make-a-pipeline-repository):
+The instance's **fleet** is the set of Actions runners Anorak keeps for it, described by files in a
+[private repository Anorak keeps for it](#where-the-fleet-is-kept):
 
 - a **runner template** per kind of runner: the labels its runners take, the job image they run steps in, their CPU
   and memory, and which repositories' jobs they take
@@ -23,9 +23,9 @@ rules its runners follow.
 The quickest way to runners: **Site Administration → Actions → Runners → Add runners** opens a form, and Deploy starts
 them. Nothing to set up first.
 
-Add runners needs Linux with systemd, which runs the runner containers with rootless Podman. On macOS, or on a machine
-systemd doesn't run (WSL without systemd, or Anorak in a container), the button is greyed out and says why, and so is
-the Fleet page's. Register runners on another machine instead, as [Runners](/pipelines/runs/#runners) describes.
+Add runners needs systemd, which runs the runner containers with rootless Podman: Linux and Windows (WSL2) have it. On
+macOS, or on a machine systemd doesn't run (WSL without systemd, or Anorak in a container), the button is greyed out
+and says why, and so is the Fleet page's. Register runners on another machine instead, as [Runners](/pipelines/runs/#runners) describes.
 
 1. **Kind**: **Ubuntu** takes `ubuntu-latest` and `ubuntu-24.04` jobs on Gitea's Ubuntu 24.04 runner image, **Ubuntu
    22.04** takes `ubuntu-22.04` jobs, and **Custom image** runs the image you name with the labels you give it. Once the
@@ -38,8 +38,7 @@ the Fleet page's. Register runners on another machine instead, as [Runners](/pip
 5. **This machine** shows the fleet's peak CPUs and memory after the deploy against this machine's.
 6. Click **Deploy**.
 
-The first deploy makes a private repository of yours, `fleet` (or `fleet-2`, and so on, when that name is taken),
-picks it as the fleet repository and keeps the settings there. Every deploy is a commit by you on its default branch,
+The first deploy makes the fleet's [hidden repository](#where-the-fleet-is-kept) and keeps the settings there. Every deploy is a commit by you on its default branch,
 applied at once, so each change has a history you can look at and undo. The dialog ticks off each step and counts the
 runners as they become ready; they show on the Runners page with a `fleet: <template>` label. The first start downloads
 the image, which can take a few minutes, and closing the dialog doesn't stop it.
@@ -59,14 +58,45 @@ the image, which can take a few minutes, and closing the dialog doesn't stop it.
 The other runners pages show site administrators a link to the form instead. The same deploy is
 `POST /api/v1/admin/actions/fleet/deploy`, described under [Apply the fleet](#apply-the-fleet).
 
-![The Add runners form on the Runners page: Ubuntu, labels ubuntu-latest and ubuntu-24.04, 3 runners of 2 CPUs and 3G that stay up, this machine's capacity after the deploy, a runner container in the way that the deploy removes, and the note that the first deploy makes the private repository alex/fleet](../../../assets/admin-add-runners.png)
+![The Add runners form on the Runners page: Ubuntu, labels ubuntu-latest and ubuntu-24.04, 3 runners of 2 CPUs and 3G that stay up, this machine's capacity after the deploy, a runner container in the way that the deploy removes, and the note about the repository the first deploy makes](../../../assets/admin-add-runners.png)
 
-## Pick the fleet repository
+<a id="pick-the-fleet-repository"></a>
 
-[Add runners](#add-runners) makes and picks one for you. Otherwise a site administrator picks the pipeline
-repository under **Site Administration → Actions → Fleet**, which with none picked offers **Add runners** first. Everyone who can write
-to that repository can propose changes to the fleet, so pick one whose writers you trust, and protect its default
-branch.
+## Where the fleet is kept
+
+Anorak keeps the fleet's files in a repository it makes itself, the first time a site administrator deploys with
+[Add runners](#add-runners) or saves a draft on the [Edit tab](#edit-the-fleet). Until then, **Site Administration → Actions →
+Fleet** says there is no fleet yet and offers both. Nothing to pick or set up.
+
+- **Its name** is `fleet-` and six letters and digits, such as `alex/fleet-3f9a1c`, so it never takes a name you use.
+- **It belongs to** the site administrator who made it, and it's private: its owner and site administrators can open
+  it. Its page says it's the instance's fleet, with a link to the Fleet page.
+- **It's hidden** from every repository list, search and count, like a repository's own pipeline store, so it never
+  counts against a repository limit. The site administration's repository list tags it `fleet repository`.
+- **It stays the fleet's.** While it is, it can't be made public, archived, transferred or made a pipeline repository.
+  A rename keeps it.
+- **Changes** reach it as [drafts](#drafts-and-promote) from the Edit tab and agent tasks, and as deploys and agent
+  proposals. A site administrator can also
+  clone it with **Clone** on the Fleet page's repository bar (or `repository.clone_url` and `ssh_url` in
+  `GET /api/v1/admin/actions/fleet`) and push to its default branch, which then waits for **Apply**.
+
+Before this, a site administrator picked a pipeline repository for the fleet. The first start after the upgrade moves
+it into a hidden repository by itself, without changing a running runner:
+
+- A private repository of a site administrator that holds only `runners/`, a README and dotfiles, and that nothing
+  else uses, becomes the hidden repository: it stops being a pipeline repository and is renamed `fleet-` and six
+  letters and digits. Its old address redirects.
+- Anything else (an organization's repository, one with pipelines, a linked or public one) stays as it is, and its
+  `runners/` folder is copied into a new hidden repository: the applied version first, then the changes nobody
+  applied yet as a second commit, which waits for **Apply**. Runners keep their images. The old repository keeps its
+  copy of `runners/`, which no longer does anything, so delete that folder when you like.
+
+The Fleet page's Status tab says which happened, once, until you dismiss it. When a move can't finish, the old
+repository stays the fleet's, the Status tab says why, and the next start tries again.
+
+The bar at the top of both tabs names the fleet repository with a lock, tags it **hidden from lists**, shows the
+production version (each commit on its default branch is one), and has **Clone**: its HTTPS and SSH addresses with
+Copy, and a link to open it as a repository.
 
 The **Status** tab checks `runners/` on the repository's default branch and keeps checking while it's open: every
 3 seconds while something moves (an image builds, a runner starts or leaves, a job runs), else every 12 seconds, and it
@@ -84,18 +114,21 @@ you ticked and the rows you opened stay as they are, unless the default branch m
 - **Capacity**: the fleet's peak CPUs and memory against this machine, with the runner containers outside the fleet
   outside it, and whether the machine enforces the templates' limits.
 
-![The Fleet page's Status tab with alex/webapp-ci picked: main is 3 commits ahead of the applied commit, go goes from 3 to 5 runners, deploy's image and secrets change, maven is new and python is removed; Apply with its two confirmations, one ticked; the applied templates with their runners; and the capacity bars over this machine's](../../../assets/admin-fleet.png)
+![The Fleet page's Status tab: the bar names the hidden alex/fleet-3f9a1c with a lock, hidden from lists, production version 5 and Clone; master is 3 commits ahead of the applied commit, deploy's secrets change, go goes from 3 to 5 runners, maven is new and python is removed; Apply with its two confirmations, one ticked; the applied templates with their runners; and the capacity bars over this machine's](../../../assets/admin-fleet.png)
+
+When you have a draft of the fleet, the Status tab says so under the bar: when it was saved, how many files it changes,
+and **Open your draft**. Agent tasks' drafts with changes are listed under it, each opening on the Edit tab.
 
 On the admin **Runners** list, each fleet runner has a `fleet: <template>` label that links to the Fleet page.
 
-When the repository is deleted or stops being a pipeline repository, the instance has no fleet repository any more, and the
-Fleet page says so. A rename or transfer keeps it. An applied fleet keeps running either way, and when the fleet
-repository is cleared or changed: nothing changes until the next apply. To stop the fleet, set every count in
+When the fleet repository is deleted, the instance has no fleet repository any more, and the Fleet page says so: the
+next deploy or saved draft makes a new one. An applied fleet keeps running: nothing changes until the next apply. To stop the fleet, set every count in
 `fleet.yaml` to 0 and apply that.
 
 ## Apply the fleet
 
-A site administrator's merge of a pull request into the fleet repository's default branch applies by itself. Anything
+A site administrator's merge of a pull request into the fleet repository's default branch applies by itself, and so does
+[Promote](#drafts-and-promote). Anything
 else waits for a site administrator's **Apply** on the Fleet page: a push, a merge by someone else, an auto-merge.
 Apply applies the commit the page shows. When the branch moves on, the page shows the new commit's changes and asks
 for its confirmations again.
@@ -135,7 +168,7 @@ like the Apply button. A refused apply answers 422 with the reason, the confirma
 
 `POST /api/v1/admin/actions/fleet/deploy` deploys the runners of one template in one call: it writes the template and
 its count in `runners/` as one commit by you on the fleet repository's default branch and applies that commit. With no
-fleet repository, it first makes a private one of yours, `fleet`, and picks it. Send the fleet repository's `repo_id`
+fleet repository, it first makes the [hidden one](#where-the-fleet-is-kept). Send the fleet repository's `repo_id`
 and `head` as `GET /api/v1/admin/actions/fleet` answers them (0 and empty when there is none), then either `template`,
 one the fleet has, or the new template's `labels`, `from`, `cpu`, `memory`, `lifetime` and optionally `name` (else
 named after its first label), and `count`. `remove` lists runner containers outside the fleet that carry one of the
@@ -145,6 +178,69 @@ labels, to remove once the commit applies. With `check`, it answers what a deplo
 (`pull_url`) and applies nothing until a site administrator merges it. A deploy that can't run answers 422 with the
 same fields; a `head` that moved answers 409. A deploy refuses while the default branch has changes to `runners/`
 that aren't applied yet, so it never applies changes nobody looked at: apply or undo them first.
+
+## Drafts and Promote
+
+Each site administrator has their own draft of the fleet, kept apart from production, the fleet repository's default
+branch, as with pipelines. Saving changes into a draft runs nothing and applies nothing, even when a file has problems.
+**Promote** makes the draft production and applies it, in one step: it merges the draft as you, with your note, and
+applies the merged commit with what you confirmed. An agent task's draft of the fleet is promoted the same way, by any
+site administrator. Promote takes only changes to `runners/`: a draft that also changes other files, such as one
+written with Git, is refused with their names.
+
+- **Production moved on.** When production took changes after your draft left it, Promote asks you to update the draft
+  first. Files you both changed in ways that don't combine need a choice: yours or production's.
+- **Confirmations.** Promote shows the changed files, what applying them on this machine needs confirmed, and which
+  secrets a changed restricted template hands to which repositories' jobs. Nothing merges until the confirmations are
+  given.
+- **Approvals.** When the fleet repository's default branch asks for approvals, Promote asks the people you pick and
+  waits. It merges by itself once approved, and that merge waits for **Apply** like any other.
+- **No runner containers here.** On a machine without runner containers, production still takes the change and its
+  apply waits for a machine that has them.
+- **Versions.** Every change to production is a version, with its note, who made it and who approved it. **Restore**
+  puts `runners/` back as it was in a version, everything in it included, as a promote of its own. Files outside
+  `runners/` stay as they are. [History](#history) lists them.
+
+### History
+
+**History**, on the Fleet page's repository bar and on the Edit tab's bar when you have no draft, opens
+**Site Administration → Actions → Fleet → History**: every version of production, newest first, 30 a page, numbered
+from the oldest. They are the commits on the fleet repository's default branch, following first parents, so a change
+someone pushed with Git is a version too. Each row has the version's note, who made it and when, and:
+
+- **production** on the version production is now
+- **reviewed by** who approved its pull request, besides the person who merged it
+- **drafted by** the agent and the task's driver, for an agent task's draft someone promoted
+- **pushed with git** for a commit with no pull request behind it. Anorak's own commits, such as the one Add runners
+  writes, aren't marked. It is a hint, not a record of how the commit arrived: who made it shows either way
+
+**Restore** opens the Promote dialog with what putting that version's `runners/` back changes, and the confirmations
+applying it here needs. Going back is a new version, so nothing is lost and you can restore the newer one later. A
+version that had no `runners/` folder has no Restore. When production asks for approvals, the restore waits for the
+people you picked; History says so, with **Open review** and **Take back**, and offers no other Restore until it is
+merged or taken back. **Clone** gives the fleet repository's addresses, as on the Status tab.
+
+![The Fleet page's History: version 8 in production, by alex with the note "Set go to 5 runners, add the maven template"; version 7 reviewed by sam; version 6 drafted by Claude for alex; version 5 pushed with git by sam; each older version with a fleet has Restore, and Clone sits beside Status and Edit](../../../assets/admin-fleet-history.png)
+
+Through the API, with a token that has the admin scope:
+
+- `GET /api/v1/admin/actions/fleet/draft` reads your draft, or an agent task's with `branch`: its head, production's
+  head, the files it changes, the files with the blob each save starts from, its pull request while it waits for
+  approvals, and the agent tasks' drafts. `PUT` saves `files` (`path`, `op` of `create`, `update` or `delete`,
+  `content`, `blob`) at the `head` you read, or with an empty `head` starts your draft from production. `DELETE` with
+  `head` throws the draft away. `POST .../draft/update` with `head` brings production's changes in, with `choices`
+  (`mine` or `production` per file) for the clashes.
+- `GET /api/v1/admin/actions/fleet/promote` answers what Promote would do: the files, the confirmations it needs, the
+  version production becomes and who can approve. `POST` promotes with the `head` and `base` it answered, `note`,
+  `confirm_limits`, `confirm_capacity`, and `reviewers` or `teams` when approvals are needed. The answer has the new
+  version and how its apply stands (`applied`, `building`, `waiting`, `refused` or `skipped`), or `waiting` with the pull
+  request.
+- `GET /api/v1/admin/actions/fleet/versions` lists the versions, newest first, by `page` and optionally `file`.
+  `GET /api/v1/admin/actions/fleet/restore?commit=<version's commit>` answers what a Restore would do, and `POST` with
+  `commit` and `base` restores it.
+
+A draft or head that changed since you read it answers 409 with `stale`, a production that moved on 409 with `behind`,
+and missing confirmations 422 with `needs`.
 
 ## Try a template
 
@@ -177,7 +273,7 @@ At most 4 trials run at once. The last 10 that ended stay listed, with how they 
 build.
 
 Trials need [runner containers](/install-and-upgrade/#containers-for-actions-runners) on this machine, so they
-run on Linux only for now.
+run on Linux and Windows (WSL2), not on macOS.
 
 ### On the Fleet page
 
@@ -197,8 +293,8 @@ A trial that ended shows how, when, the requests its job made that a trial refus
 have needed, and the end of the build's log when its image didn't build. Active trials count in **Capacity** as
 outside the fleet; they don't hold up an apply.
 
-After **Open pull request** on the Edit tab, the notice's **Try it** opens the same dialog with the new branch and
-its first changed template filled in.
+On the Edit tab, a saved draft's **Try template** opens the same dialog on the draft, with its first
+changed template filled in.
 
 ![The Fleet page's Trials box: a maven trial running and a go trial building its image, each with Stop, then a python trial that succeeded and a deploy trial that failed, with the request it was refused and the secret it may have needed](../../../assets/admin-fleet-trials.png)
 
@@ -237,19 +333,36 @@ branch has it:
   delete the folder and the file in the repository.
 
 The editor changes the files' text and keeps their comments and order. Your edits are kept in the browser tab until
-you save or discard them. **Save as pull request** checks the files and shows the new branch, the title and each
-file's changes, with what Apply would still need. **Open pull request** commits the changes as you on that branch and
-opens a pull request to the default branch; the editor never merges. Its notice's **Try it** opens a
-[trial](#try-a-template) of the branch. Merging it as a site administrator applies it by itself, as above, and the
-Status tab shows it once it does. When a file changed on the default branch since your edits
-started, Save says so: discard the edits and make them again. When an edit can't be saved, its error shows next to it
-and the rest of that file waits: **Retry** sends it again, **Discard this edit** drops it, and Save waits until one of
-them is done. Renaming a template isn't offered: add one with the new name and delete the old one.
+you save or discard them. When a file changed since your edits started, Save says so: discard the edits and make them
+again. When an edit can't be saved, its error shows next to it and the rest of that file waits: **Retry** sends it
+again, **Discard this edit** drops it, and Save waits until one of them is done. Renaming a template isn't offered:
+add one with the new name and delete the old one.
 
-![The Fleet page's Edit tab: cards for go, deploy, python and a new maven template, go set from 3 to 5 runners, the maven template's form open with its image, resources and job rules, and the save bar with 2 changes](../../../assets/admin-fleet-editor.png)
+### Your draft
 
-A task's agent can list the templates, draft one for a repository and propose a change as a pull request too: see
-[Runner templates from a task](/ai-workspace/sharing/#runner-templates-from-a-task).
+The Edit tab opens on [your draft](#drafts-and-promote) when you have one, and on production when you don't. Once a
+draft exists, a switch next to the tabs moves between **Production**, **Your draft** and each agent task's draft
+of the fleet. Production then shows read-only, with **Open your draft**; an agent task's draft is read-only for
+everyone but the task's driver.
+
+- **Save draft** saves your edits into your draft, the first time starting it from production. Nothing runs or
+  applies.
+- A saved draft's bar says when it was saved and how many files it changes, with **Try template**
+  (a [trial](#try-a-template) of the draft), **Discard draft** and **Promote to production**.
+- When production took changes after your draft left it, the bar says so and **Update draft** brings them in. Files
+  you both changed in ways that don't combine need a choice: yours or production's.
+- **Promote to production** opens one dialog: a note, the diff of each changed file, what applying it here needs
+  confirmed (such as going over this machine's capacity), the secrets it hands to jobs, and the version production
+  becomes. **Promote and apply** merges and applies in one step, and the Status tab shows the result. On a machine
+  without runner containers it's **Promote**: production takes the change, and its apply waits. When the fleet
+  repository asks for approvals, it's **Ask to promote**, and the bar shows the review until it merges.
+- On production, the bar shows the version in production, when it was promoted and by whom.
+
+![The Fleet page's Edit tab under the same bar: cards for deploy, go, python and a new maven template, go set from 3 to 5 runners, the maven template's form open with its image, resources and job rules, and the draft bar with 2 unsaved changes and Save draft](../../../assets/admin-fleet-editor.png)
+
+A task's agent can list the templates and write changes into the task's own draft of the fleet, which a site
+administrator promotes from its card in the chat or from here: see [Runner templates from a
+task](/ai-workspace/sharing/#runner-templates-from-a-task).
 
 ## Runners
 

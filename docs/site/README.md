@@ -10,7 +10,7 @@ the sidebar order is in `astro.config.mjs`.
 The sidebar is grouped. A long page becomes a chapter: a folder whose `index.md` keeps the page's old address, and
 a group in the sidebar with its pages in reading order.
 
-Links between pages start at the site's root, like `/getting-started/#connect-claude-or-codex`; the preview build puts
+Links between pages start at the site's root, like `/agent-hosts/#connect-claude-codex-opencode-gemini-cli-or-antigravity`; the preview build puts
 its base in front of them in the built pages. The build fails on a link to a page or heading that doesn't exist.
 
 ```sh

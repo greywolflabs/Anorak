@@ -221,6 +221,14 @@
 				</div>
 			</form>
 		</div>
+		{{if .DriveLimits}}
+		<h4 class="ui top attached header">
+			{{ctx.Locale.Tr "repo.settings.admin_drive"}}
+		</h4>
+		<div class="ui attached segment">
+			{{template "shared/drive_limits" (dict "Limits" .DriveLimits "URL" "./drive" "NoHeading" true)}}
+		</div>
+		{{end}}
 	</div>
 
 <div class="ui g-modal-confirm delete modal" id="delete-user-modal">

@@ -9,17 +9,18 @@ import AgentTaskContext from './AgentTaskContext.vue';
 import AgentTaskPipelineRuns from './AgentTaskPipelineRuns.vue';
 import AgentTaskArtifacts from './AgentTaskArtifacts.vue';
 import AgentTaskArtifactCard from './AgentTaskArtifactCard.vue';
+import AgentTaskMemoryCard from './AgentTaskMemoryCard.vue';
 import AgentTaskPipelineDraftCard from './AgentTaskPipelineDraftCard.vue';
+import AgentTaskFleetDraftCard from './AgentTaskFleetDraftCard.vue';
 import AgentTaskRepoMCP from './AgentTaskRepoMCP.vue';
 import AgentPickMenu, {type PickGroup} from './AgentPickMenu.vue';
 import {confirmModal} from '../features/comp/ConfirmModal.ts';
 import {deleteTask, runCommand, type CommandResult} from '../features/agents/task-commands.ts';
 import {confirmDelete, deleteRefusals} from '../features/agents/task-delete.ts';
-import {setWaitingCount} from '../features/agents/waiting-count.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {GET} from '../modules/fetch.ts';
 import {formatBytes} from '../utils.ts';
-import {ChatModel, agentName, askedMode, chatRows, firstShownRow, inReviewLoop, turnsShown, reviewFindings, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, type ChatItem, type PermissionCard, type PlanStep, type TurnAgent, type WorkRun, type WorkStep} from '../features/agents/chat-model.ts';
+import {ChatModel, agentName, askedMode, failedLine as failedLineOf, chatRows, firstShownRow, inReviewLoop, turnsShown, reviewFindings, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, type ChatItem, type PermissionCard, type PlanStep, type TurnAgent, type WorkRun, type WorkStep} from '../features/agents/chat-model.ts';
 import {findRows, findWords, highlightRanges} from '../features/agents/chat-find.ts';
 import {TaskFeed, type AgentEngine, type AgentUser, type EventsPage, type FeedConnection, type TaskState, type TaskAgent} from '../features/agents/task-feed.ts';
 import {TaskGitFeed, checkStateIcon, gitKinds, type TaskGit, type UpstreamPreview} from '../features/agents/task-git.ts';
@@ -27,8 +28,10 @@ import {contextTurns, type ContextTurn} from '../features/agents/context-model.t
 import {latestTurnAI, percent, tokens, type LiveContext, type TurnAI} from '../features/agents/turn-ai.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
 import {modelOptions} from '../features/agents/model-choices.ts';
-import {modelLabel} from '../features/agents/agent-profiles.ts';
+import {engineName, modelLabel} from '../features/agents/agent-profiles.ts';
+import {pickable} from '../features/agents/agent-chip.ts';
 import {sendsOnEnter, touchScreen} from '../features/agents/enter-sends.ts';
+import {repoMarkEvent, type RepoMark} from '../features/agents/repo-setup.ts';
 import {pastedFiles, removeAttachment, uploadAttachment} from '../features/agents/uploads.ts';
 import {suggestionKey} from '../features/agents/suggestion-keys.ts';
 import type {TaskIssue} from '../features/agents/task-issues.ts';
@@ -46,10 +49,21 @@ const props = defineProps<{
   artifactsUrl: string, // the Drive's artifacts of the repo; the task's are under /<index>
   memoryUrl: string, // the viewer's own Memory pages, empty without memory
   repoMemoryUrl: string,
+  repoName: string, // owner/name, which a memory card's reach line names
   state: TaskState,
   texts: Record<string, string>,
-  where: {name: string, link: string, pipeline?: string} | null, // the repo's box, in the workspace only
+  where: {id: number, name: string, link: string, pipeline?: string, color: string, icon: string} | null, // the repo's box, in the workspace only
 }>();
+
+const whereBox = ref(props.where); // its colour and icon follow the sidebar's popup
+function remark(e: Event) {
+  const mark = (e as CustomEvent<RepoMark>).detail;
+  if (whereBox.value && String(whereBox.value.id) === mark.repo) {
+    whereBox.value = {...whereBox.value, color: mark.color, icon: mark.icon || (whereBox.value.pipeline ? 'octicon-workflow' : 'octicon-repo')};
+  }
+}
+window.addEventListener(repoMarkEvent, remark);
+onBeforeUnmount(() => window.removeEventListener(repoMarkEvent, remark));
 
 const model = new ChatModel();
 const items = shallowRef<ChatItem[]>([]);
@@ -67,7 +81,6 @@ let follow = false;
 let historyEnd = false; // the feed has read up to the head
 const historyIn = shallowRef(false); // and the chat shows it
 
-const engineNames: Record<string, string> = {claude: 'Claude', codex: 'Codex'};
 const task = computed(() => state.value.task);
 const status = computed(() => statusView(state.value.node && task.value.status === 'idle' ? 'done' : task.value.status, task.value.phase, task.value.archived)); // its run read a node task's answer: nobody's turn
 const working = computed(() => ['queued', 'running'].includes(task.value.status));
@@ -103,12 +116,12 @@ const readAI = () => {
 };
 let lastSeq = 0; // the newest seq a command of the page's own answered, which the feed may not show yet
 const head = () => Math.max(model.head, lastSeq);
-const engineName = (engine: string) => engineNames[engine] ?? engine;
 const effortName = (effort: string) => (effort ? format(props.texts.ai_effort_named, effort) : '');
 const aiLabel = (engine: string, name: string, effort: string) => [engineName(engine), name || props.texts.ai_default_model, effortName(effort) || props.texts.ai_default_effort].join(' · ');
 const badge = computed(() => {
   const a = ai.value;
   if (!a) return [engineName(task.value.engine), task.value.model].filter(Boolean).join(' · ');
+  if (a.server) return [engineName(a.engine), a.model, a.server].join(' · ');
   return [engineName(a.engine), a.model || props.texts.ai_default_model, effortName(a.effort), props.texts[`ai_login_${a.login}`] ?? a.login].filter(Boolean).join(' · ');
 });
 const meter = computed(() => {
@@ -120,11 +133,12 @@ const meter = computed(() => {
 const meterTitle = computed(() => (ai.value ? format(props.texts.ai_meter_title, engineName(ai.value.engine), ai.value.model || props.texts.ai_default_model) : ''));
 
 const pickEngines = computed<AgentEngine[]>(() => {
-  const shown = (state.value.engines ?? []).filter((e) => e.connected || e.name === task.value.engine);
-  return shown.some((e) => e.name === task.value.engine) ? shown : [{name: task.value.engine, connected: true, efforts: [], models: []}, ...shown];
+  const shown = (state.value.engines ?? []).filter((e) => e.signed_in || e.name === task.value.engine);
+  return shown.some((e) => e.name === task.value.engine) ? shown : [{name: task.value.engine, connected: true, signed_in: true, efforts: [], models: []}, ...shown];
 });
-// the driver's Coding agents the host runs, from Settings → Agents; a model of an engine is a one-off pick
-const codingAgents = computed(() => (state.value.coding_agents ?? []).filter((a) => pickEngines.value.some((e) => e.name === a.engine)));
+// the driver's Coding agents the host runs, from Settings → Agents, on its sign-in or a model server; a model of an engine
+// is a one-off pick
+const codingAgents = computed(() => (state.value.coding_agents ?? []).filter((a) => pickable(a, state.value.engines ?? []) || pickEngines.value.some((e) => e.name === a.engine && !a.model_server)));
 const taskAgentID = computed<number>(() => task.value.agent.id);
 const pickValue = computed(() => (taskAgentID.value ? `agent:${taskAgentID.value}` : `${task.value.engine}:${task.value.model}`));
 const agentHint = (a: TaskAgent) => modelLabel(a, state.value.engines ?? [], props.texts.ai_default_model);
@@ -157,7 +171,7 @@ function pickModel(value: string) {
   }
   const [engine, ...rest] = value.split(':');
   const model = rest.join(':');
-  if (taskAgentID.value || engine !== task.value.engine || model !== task.value.model) saveSettings({engine, model}, {id: 0, name: '', engine, model, effort: ''}); // runs with no instructions at the engine's effort
+  if (taskAgentID.value || engine !== task.value.engine || model !== task.value.model) saveSettings({engine, model}, {id: 0, name: '', engine, model, effort: '', model_server: '', model_server_source: ''}); // runs with no instructions at the engine's effort
 }
 
 // the task's reviewers, agents picked from the driver's Reviewers on Settings → Agents, which review in the task's order;
@@ -211,7 +225,10 @@ const setRepoMCP = (digest: string) => act('mcp', '/settings', {mcp_allowed: dig
 });
 // a message names its agent by the copy its turn took, as the agent was named then
 const deletedAgents = computed(() => new Set([task.value.agent, ...taskReviewers.value].filter((a) => a.deleted).map((a) => a.id)));
-const agentLabel = (a: TurnAgent) => agentName(a, deletedAgents.value, props.texts.agent_deleted, (m) => aiLabel(m.engine, m.model ?? '', m.effort ?? ''));
+// a turn on a model server is named by its engine, model and server, so a reply shows it came from the person's own model
+const agentLabel = (a: TurnAgent) => (a.server ? [engineName(a.engine), a.model, a.server].join(' · ') :
+  agentName(a, deletedAgents.value, props.texts.agent_deleted, (m) => aiLabel(m.engine, m.model ?? '', m.effort ?? '')));
+const nextAgentLabel = (a: TurnAgent) => (a.server ? agentLabel(a) : [engineName(a.engine), a.name || a.model || props.texts.ai_default_model].join(' · '));
 const reviewerName = (m?: TurnAgent) => (m ? agentLabel(m) : '');
 const writerLabel = (item: {agent?: TurnAgent, reviewer?: TurnAgent}) => (item.reviewer ? format(props.texts.reviewer_label, agentLabel(item.reviewer)) : item.agent ? agentLabel(item.agent) : '');
 
@@ -293,7 +310,6 @@ const feed = new TaskFeed({
   },
   onState: (s: TaskState) => {
     state.value = s;
-    setWaitingCount(s.waiting);
     Object.assign(users, s.users);
   },
   onConnection: (c: FeedConnection) => { connection.value = c },
@@ -303,13 +319,20 @@ const feed = new TaskFeed({
   },
 });
 
+const failedLine = (d: {reason?: string, blocker?: string}) => failedLineOf(props.texts, d);
+const blockedHost = computed(() => state.value.blocked_host);
+
 function systemText(item: Extract<ChatItem, {type: 'system'}>): string {
   const d = item.data;
   switch (item.kind) {
     case 'turn.failed':
+      if (d.server) return format(props.texts[d.none_left ? 'server_stopped_none_left' : 'server_stopped'], d.server);
+      if (failedLine(d)) return `${props.texts.failed_title} ${failedLine(d)}`;
       return format(props.texts.turn_failed, clip(d.reason ?? ''));
     case 'effort_changed':
       return format(props.texts.effort_changed, d.reported, d.requested);
+    case 'turn.fallback':
+      return format(props.texts[d.reason === 'model_server_missing' ? 'fallback_missing' : 'fallback_unreachable'], d.server ?? '', d.to ? nextAgentLabel(d.to) : '');
     case 'lease.lost':
       return props.texts.lease_lost;
     case 'workspace.saved':
@@ -350,7 +373,7 @@ function systemText(item: Extract<ChatItem, {type: 'system'}>): string {
     case 'pr.opened':
       return format(props.texts.pr_opened, d.index ?? '');
     case 'ci_pull.merged':
-      return props.texts.ci_pull_merged;
+      return d.fleet ? props.texts.fleet_pull_merged : props.texts.ci_pull_merged;
     case 'review.requested':
       return format(props.texts.review_requested, reviewerName(d.reviewer));
     case 'review.skipped':
@@ -368,6 +391,8 @@ function systemText(item: Extract<ChatItem, {type: 'system'}>): string {
     }
     case 'review.stalled': // the card by the composer says why
       return props.texts.review_stalled_line;
+    case 'x.memory.shared': // one whose call the chat doesn't show
+      return format(props.texts.memory_shared_line, clip([...d.added ?? [], ...d.removed ?? []].join(' · ')));
     case 'memory.reviewed': {
       const note = memoryNote(d);
       if (!d.entry && !d.match) { // only the owner sees what memory holds
@@ -388,7 +413,7 @@ function memoryNote(d: any): string {
 
 // the Memory page row of a change, for its owner: only they get its commit and the pages' URLs
 function memoryChangeUrl(note: string, commit: string | undefined): string {
-  const page = note === 'repo' ? props.repoMemoryUrl : props.memoryUrl;
+  const page = note === 'repo' || note === 'mine' ? props.repoMemoryUrl : props.memoryUrl;
   return page && commit ? `${page}?change=${encodeURIComponent(commit)}#change-${encodeURIComponent(commit)}` : '';
 }
 
@@ -498,6 +523,8 @@ watch([findKeys, shownRows], async () => { // marks the words in the shown rows 
   CSS.highlights.set('agent-find', new Highlight(...ranges));
 });
 const openRuns = reactive(new Set<string>());
+// the memory saves of a run, with the note each went to
+const memorySteps = (run: WorkRun) => run.steps.flatMap((s) => (s.item.type === 'tool' && s.item.memory ? [{key: s.key, memory: s.item.memory}] : []));
 const runOpen = (run: WorkRun) => openRuns.has(run.key) || run.steps.some((s) => openRuns.has(s.key));
 function toggleRun(run: WorkRun, e: Event) {
   const open = (e.target as HTMLDetailsElement).open;
@@ -602,7 +629,9 @@ const waitsOnDriver = computed(() => ['plan_ready', 'idle', 'stopped', 'failed']
 const takesMessage = computed(() => waitsOnDriver.value || task.value.status === 'done'); // a message reopens a completed task
 const draft = shallowRef('');
 const mode = shallowRef('');
-const sendMode = computed(() => mode.value || asked.value);
+// an engine without a planning mode Anorak checked, such as an agent from the ACP list, can't plan
+const plans = computed(() => window.config.engines.find((e) => e.name === task.value.engine)?.plans ?? true);
+const sendMode = computed(() => mode.value || (plans.value ? asked.value : 'build'));
 const editing = shallowRef(''); // the revision whose plan is being edited
 const editOutdated = computed(() => Boolean(editing.value) && !items.value.some((i) => i.type === 'plan' && i.latest && i.revisionId === editing.value));
 const planDraft = shallowRef('');
@@ -615,7 +644,7 @@ watch([draft, editing], () => { notice.value = '' });
 
 const errorTexts: Record<string, string> = {
   stale: 'err_stale', invalid_transition: 'err_stale', signed_out: 'err_signed_out', forbidden: 'err_forbidden',
-  not_eligible: 'err_not_eligible', not_connected: 'err_not_connected', too_large: 'err_too_large', takeover_running: 'err_takeover_running',
+  not_eligible: 'err_not_eligible', not_connected: 'err_not_connected', no_server: 'err_no_server', too_large: 'err_too_large', takeover_running: 'err_takeover_running',
   already_approved: 'err_stale', no_base: 'err_no_base', no_host: 'err_no_host', no_own_host: 'err_no_own_host', not_mapped: 'err_not_mapped', damaged: 'damaged',
   too_many: 'err_issue_too_many', invalid: 'err_issue_invalid', invalid_attachment: 'err_attachment', effort_unsupported: 'err_effort_unsupported',
   push_failed: 'err_upstream_push', upstream_refused: 'err_upstream', token_refused: 'err_upstream', upstream_failed: 'err_upstream',
@@ -1039,8 +1068,8 @@ onBeforeUnmount(() => {
         <button v-if="may.delete" class="ui small basic button agent-task-delete" type="button" :class="{loading: busy === 'delete'}" @click="remove"><SvgIcon name="octicon-trash"/> {{ texts.delete }}</button>
       </div>
       <div class="agent-task-meta">
-        <a v-if="where" class="agent-where" :href="where.link" :data-tooltip-content="where.pipeline || undefined">
-          <SvgIcon :name="where.pipeline ? 'octicon-workflow' : 'octicon-repo'" :size="14"/>{{ where.name }}
+        <a v-if="whereBox" class="agent-where" :href="whereBox.link" :data-tooltip-content="whereBox.pipeline || undefined">
+          <span class="repo-tile" :class="`repo-c-${whereBox.color}`" aria-hidden="true"><SvgIcon :name="whereBox.icon as SvgName" :size="11"/></span>{{ whereBox.name }}
         </a>
         <span class="tw-font-mono tw-break-anywhere">{{ task.branch ? `${task.branch} ← ` : '' }}{{ task.base_branch }}</span>
         <template v-if="users[task.driver_id]">
@@ -1068,7 +1097,7 @@ onBeforeUnmount(() => {
         <AgentTaskPipelineRuns v-if="state.pipeline_runs" :runs="state.pipeline_runs" :texts="texts"/>
         <AgentTaskContext :turns="contexts" :texts="texts" :task-url="taskUrl" :issues="eventIssues" @show-event="showEvent"/>
         <AgentTaskRepoMCP
-          v-if="state.repo_mcp && task.engine === 'claude'" :mcp="state.repo_mcp" :allowed="task.mcp_allowed ?? ''"
+          v-if="state.repo_mcp" :mcp="state.repo_mcp" :allowed="task.mcp_allowed ?? ''"
           :drives="may.drive" :busy="busy === 'mcp'" :texts="texts" @allow="setRepoMCP" @revoke="setRepoMCP('')"
         />
       </div>
@@ -1097,43 +1126,50 @@ onBeforeUnmount(() => {
         <button v-if="historyIn && firstRow" ref="earlierButton" class="agent-earlier" type="button" aria-controls="agent-chat" @click="showEarlierTurns">{{ texts.earlier_turns }}</button>
         <div id="agent-chat" ref="chatLog" class="agent-chat" :class="{'is-loading': !historyIn}" role="log" tabindex="-1" :aria-label="texts.conversation" :aria-busy="!historyIn || prepending">
           <template v-for="item in shownRows" :key="item.key">
-            <details v-if="item.type === 'work'" class="agent-work" :data-run="item.key" :open="runOpen(item)" @toggle="toggleRun(item, $event)">
-              <summary>{{ workSummary(item) }}<span v-if="item.counts.failed" class="tw-text-red"> · {{ format(texts.work_failed, item.counts.failed) }}</span></summary>
-              <div class="agent-steps">
-                <template v-for="step in item.steps" :key="step.key">
-                  <div v-if="step.item.type === 'checkpoint'" class="agent-step-line tw-font-mono">
-                    {{ format(texts[step.item.adopted ? 'checkpoint_adopted' : 'checkpoint'], shortSha(step.item.sha)) }}
-                    <span v-if="checkpointChecks.has(step.item.sha)" class="flex-text-inline" :title="checkpointChecks.get(step.item.sha)!.state">
-                      · {{ checkpointChecks.get(step.item.sha)!.label }}
-                      <SvgIcon :name="checkpointChecks.get(step.item.sha)!.icon" :class="checkpointChecks.get(step.item.sha)!.color" :size="12"/>
-                      <span class="tw-sr-only">{{ checkpointChecks.get(step.item.sha)!.state }}</span>
-                    </span>
-                  </div>
-                  <details v-else class="agent-step" :data-step="step.item.type">
-                    <summary class="flex-text-block">
-                      <SvgIcon v-if="stepStatus(step)" :name="statusIcons[stepStatus(step)].icon" :class="statusIcons[stepStatus(step)].color" :size="14"/>
-                      <span v-if="stepStatus(step)" class="tw-sr-only">{{ texts[`tool_${stepStatus(step)}`] }}</span>
-                      <span class="agent-step-label" :title="stepTitle(step)">{{ stepLabel(step) }}</span>
-                      <span v-if="stepTag(step)" class="agent-step-tag">{{ stepTag(step) }}</span>
-                    </summary>
-                    <template v-if="step.item.type === 'thinking' || step.item.type === 'streaming'">
-                      <div class="tw-whitespace-pre-wrap">{{ step.item.text }}</div>
-                    </template>
-                    <template v-else>
-                      <div v-if="stepApproval(step)" class="tw-mt-1">
-                        <code class="tw-break-anywhere">{{ stepApproval(step)!.summary }}</code> · {{ approvalOutcome(stepApproval(step)!) }}
-                      </div>
-                      <template v-if="step.item.type === 'tool'">
-                        <pre v-if="step.item.input" class="agent-pre">{{ step.item.input }}</pre>
-                        <pre v-if="step.item.output" class="agent-pre">{{ step.item.output }}</pre>
-                        <a v-if="toolMemoryChangeUrl(step.item)" :href="toolMemoryChangeUrl(step.item)">{{ texts.memory_see_change }}</a>
-                        <div v-if="step.item.omitted">{{ format(texts.tool_omitted, step.item.omitted) }}</div>
+            <template v-if="item.type === 'work'">
+              <details class="agent-work" :data-run="item.key" :open="runOpen(item)" @toggle="toggleRun(item, $event)">
+                <summary>{{ workSummary(item) }}<span v-if="item.counts.failed" class="tw-text-red"> · {{ format(texts.work_failed, item.counts.failed) }}</span></summary>
+                <div class="agent-steps">
+                  <template v-for="step in item.steps" :key="step.key">
+                    <div v-if="step.item.type === 'checkpoint'" class="agent-step-line tw-font-mono">
+                      {{ format(texts[step.item.adopted ? 'checkpoint_adopted' : 'checkpoint'], shortSha(step.item.sha)) }}
+                      <span v-if="checkpointChecks.has(step.item.sha)" class="flex-text-inline" :title="checkpointChecks.get(step.item.sha)!.state">
+                        · {{ checkpointChecks.get(step.item.sha)!.label }}
+                        <SvgIcon :name="checkpointChecks.get(step.item.sha)!.icon" :class="checkpointChecks.get(step.item.sha)!.color" :size="12"/>
+                        <span class="tw-sr-only">{{ checkpointChecks.get(step.item.sha)!.state }}</span>
+                      </span>
+                    </div>
+                    <details v-else class="agent-step" :data-step="step.item.type">
+                      <summary class="flex-text-block">
+                        <SvgIcon v-if="stepStatus(step)" :name="statusIcons[stepStatus(step)].icon" :class="statusIcons[stepStatus(step)].color" :size="14"/>
+                        <span v-if="stepStatus(step)" class="tw-sr-only">{{ texts[`tool_${stepStatus(step)}`] }}</span>
+                        <span class="agent-step-label" :title="stepTitle(step)">{{ stepLabel(step) }}</span>
+                        <span v-if="stepTag(step)" class="agent-step-tag">{{ stepTag(step) }}</span>
+                      </summary>
+                      <template v-if="step.item.type === 'thinking' || step.item.type === 'streaming'">
+                        <div class="tw-whitespace-pre-wrap">{{ step.item.text }}</div>
                       </template>
-                    </template>
-                  </details>
-                </template>
+                      <template v-else>
+                        <div v-if="stepApproval(step)" class="tw-mt-1">
+                          <code class="tw-break-anywhere">{{ stepApproval(step)!.summary }}</code> · {{ approvalOutcome(stepApproval(step)!) }}
+                        </div>
+                        <template v-if="step.item.type === 'tool'">
+                          <pre v-if="step.item.input" class="agent-pre">{{ step.item.input }}</pre>
+                          <pre v-if="step.item.output" class="agent-pre">{{ step.item.output }}</pre>
+                          <a v-if="toolMemoryChangeUrl(step.item)" :href="toolMemoryChangeUrl(step.item)">{{ texts.memory_see_change }}</a>
+                          <div v-if="step.item.omitted">{{ format(texts.tool_omitted, step.item.omitted) }}</div>
+                        </template>
+                      </template>
+                    </details>
+                    <AgentTaskMemoryCard v-if="step.item.type === 'tool' && step.item.memory" :card="step.item.memory" :repo="repoName" :texts="texts"/>
+                  </template>
+                </div>
+              </details>
+              <!-- a memory save shows also while its work is folded -->
+              <div v-if="!runOpen(item) && memorySteps(item).length" class="agent-work">
+                <AgentTaskMemoryCard v-for="card in memorySteps(item)" :key="card.key" :card="card.memory" :repo="repoName" :texts="texts"/>
               </div>
-            </details>
+            </template>
 
             <div v-else-if="item.type === 'user' || item.type === 'comment'" :id="`agent-${item.key}`" class="agent-msg agent-msg-human" :class="{'agent-msg-comment': item.type === 'comment', 'agent-found': item.key === foundKey}">
               <img v-if="users[item.userId]" class="ui avatar agent-msg-avatar" :src="users[item.userId].avatar" alt="" width="28" height="28">
@@ -1261,6 +1297,7 @@ onBeforeUnmount(() => {
             </div>
 
             <AgentTaskPipelineDraftCard v-else-if="item.type === 'pipeline_draft'" :item="item" :draft="git?.ci_branches?.find((b) => b.repo === item.repo)?.draft ?? null" :texts="texts" @changed="gitFeed.poke()"/>
+            <AgentTaskFleetDraftCard v-else-if="item.type === 'fleet_draft'" :item="item" :draft="git?.fleet_draft ?? null" :texts="texts" @changed="gitFeed.poke()"/>
             <AgentTaskArtifactCard v-else-if="item.type === 'artifact'" :item="item" :base="taskArtifactsUrl" :deleted-by="item.deletedBy ? userName(item.deletedBy) : ''" :texts="texts"/>
 
             <details v-else-if="item.type === 'system' && item.kind === 'memory.reviewed' && (item.data.entry || item.data.match)" class="agent-note">
@@ -1269,12 +1306,25 @@ onBeforeUnmount(() => {
               <a v-if="memoryChangeUrl(item.data.note, item.data.commit)" :href="memoryChangeUrl(item.data.note, item.data.commit)">{{ texts.memory_see_change }}</a>
             </details>
             <div v-else-if="item.type === 'system' && item.kind === 'memory.reviewed'" class="agent-note">{{ systemText(item) }}</div>
+            <div v-if="item.type === 'system' && item.kind === 'memory.reviewed' && item.data.shared" class="agent-note">
+              <AgentTaskMemoryCard :card="item.data.shared" :repo="repoName" :texts="texts" :entries="!item.data.entry && !item.data.match"/>
+            </div>
 
             <details v-else-if="item.type === 'system' && item.kind === 'history.summarized'" :id="`agent-${item.key}`" class="agent-note">
               <summary>{{ systemText(item) }}</summary>
               <div class="tw-whitespace-pre-wrap tw-break-anywhere">{{ item.data.text }}</div>
             </details>
 
+            <div v-else-if="item.type === 'system' && item.kind === 'turn.fallback' && item.data.from_turn" class="ui warning message agent-moved">
+              <b>{{ format(texts.server_stopped, item.data.server ?? '') }}</b> {{ format(texts.fallback_moved, item.data.to ? nextAgentLabel(item.data.to) : '') }}
+            </div>
+            <div v-else-if="item.type === 'system' && item.kind === 'turn.failed' && !item.data.server && failedLine(item.data)" class="ui error message agent-failed">
+              <b>{{ texts.failed_title }}</b> {{ failedLine(item.data) }}
+              <template v-if="blockedHost && item.data.turn === blockedHost.turn">
+                <a v-if="blockedHost.link" :href="blockedHost.link">{{ format(texts.blocked_open_host, blockedHost.name) }}</a>
+                <template v-else>{{ texts.blocked_own_host }}</template>
+              </template>
+            </div>
             <div v-else-if="item.type === 'system'" class="agent-divider" :class="{'tw-text-red': item.kind === 'turn.failed'}">
               {{ systemText(item) }}
               <a v-if="item.kind === 'workspace.saved'" :href="savedUrl">{{ texts.saved_work }}</a>
@@ -1335,7 +1385,7 @@ onBeforeUnmount(() => {
                 </template>
                 <div class="agent-seg" role="group" :aria-label="texts.mode">
                   <button type="button" :class="{active: sendMode === 'build'}" :aria-pressed="sendMode === 'build'" @click="mode = 'build'">{{ texts.mode_build }}</button>
-                  <button type="button" :class="{active: sendMode === 'plan'}" :aria-pressed="sendMode === 'plan'" @click="mode = 'plan'">{{ texts.mode_plan }}</button>
+                  <button type="button" :class="{active: sendMode === 'plan'}" :aria-pressed="sendMode === 'plan'" :aria-disabled="!plans" :title="plans ? '' : format(texts.mode_no_plan, engineName(task.engine))" @click="plans && (mode = 'plan')">{{ texts.mode_plan }}</button>
                 </div>
                 <template v-if="task.status !== 'done'">
                   <AgentPickMenu
@@ -1857,6 +1907,16 @@ onBeforeUnmount(() => {
   content: "";
   flex: 1;
   border-top: 1px solid var(--color-secondary);
+}
+
+.agent-moved.ui.message,
+.agent-failed.ui.message {
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.agent-moved b {
+  color: var(--color-warning-text);
 }
 
 .agent-working {

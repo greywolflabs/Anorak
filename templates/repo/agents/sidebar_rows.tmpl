@@ -1,12 +1,4 @@
 {{with .AgentSidebar}}
-{{if .Only}}
-<div class="agent-sidebar-only">
-	<div class="agent-sidebar-only-head">{{svg "octicon-repo" 14}}<span class="agent-sidebar-repo-name gt-ellipsis"><span class="agent-sidebar-owner">{{.Only.OwnerName}}/</span>{{.Only.Name}}</span><button type="button" class="agent-sidebar-show-all" data-url="{{.Only.Link}}/agents/sidebar/all">{{ctx.Locale.Tr "agents.sidebar.show_all"}} {{svg "octicon-x" 12}}</button></div>
-	<div class="agent-sidebar-links">
-		{{range .Links}}<a href="{{.Link}}"{{if .Active}} class="active" aria-current="page"{{end}}>{{svg .Icon 12}}{{ctx.Locale.Tr .Text}}</a>{{end}}
-	</div>
-</div>
-{{end}}
 {{if .Pinned}}
 <div class="agent-sidebar-group">
 	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.pinned"}}</div>
@@ -32,16 +24,6 @@
 	{{range .Running}}{{template "repo/agents/sidebar_row" .}}{{end}}
 </div>
 {{end}}
-{{if .Recent}}
-<div class="agent-sidebar-group">
-	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.recent"}}</div>
-	{{range .Recent}}{{template "repo/agents/sidebar_row" .}}{{end}}
-</div>
-{{end}}
-{{if .Only}}
-{{if not (or .Pinned .Updates .NeedsYou .Review .Running .Recent)}}<p class="agent-sidebar-empty">{{ctx.Locale.Tr "agents.sidebar.empty"}}</p>{{end}}
-<a class="agent-sidebar-more agent-sidebar-all" href="{{.Only.Link}}/agents/all?driver=me">{{ctx.Locale.Tr "agents.sidebar.all_in" .Only.Name}}</a>
-{{else}}
 <div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.repos"}}</div>
 {{range .Repos}}{{template "repo/agents/sidebar_repo" .}}{{end}}
 <div class="agent-sidebar-more agent-sidebar-new-links">
@@ -50,5 +32,4 @@
 	<a href="{{AppSubUrl}}/user/dashboard">{{ctx.Locale.Tr "agents.home.git_dashboard"}}</a>
 </div>
 {{if .MoreRepos}}<p class="agent-sidebar-empty">{{ctx.Locale.Tr "agents.home.more_repos" (print AppSubUrl "/user/dashboard")}}</p>{{end}}
-{{end}}
 {{end}}

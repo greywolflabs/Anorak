@@ -42,6 +42,41 @@
   padding-right: 5px;
 }
 
+/* the AI button (templates/base/head_navbar_ai.tmpl), in the purple and amber of Home's inbox */
+#navbar .navbar-ai {
+  --navbar-ai-icon: #7d48d8;
+  --navbar-ai-count-bg: rgba(210, 153, 34, .18);
+  --navbar-ai-count: #9a6c10;
+  gap: 5px;
+  font-weight: var(--font-weight-semibold);
+}
+:root[data-theme^="gitea-dark"] #navbar .navbar-ai {
+  --navbar-ai-icon: #bd96fa;
+  --navbar-ai-count-bg: #493b24;
+  --navbar-ai-count: #edc77c;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme^="gitea-auto"] #navbar .navbar-ai {
+    --navbar-ai-icon: #bd96fa;
+    --navbar-ai-count-bg: #493b24;
+    --navbar-ai-count: #edc77c;
+  }
+}
+#navbar .navbar-ai .svg {
+  color: var(--navbar-ai-icon);
+}
+.navbar-ai-live {
+  display: contents;
+}
+.navbar-ai-count {
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--navbar-ai-count-bg);
+  color: var(--navbar-ai-count);
+  font-size: 11px;
+  line-height: 16px;
+}
+
 @media (max-width: 767.98px) {
   #navbar {
     align-items: stretch;
@@ -69,6 +104,19 @@
   #navbar .navbar-mobile-right > .item {
     display: flex;
     width: auto;
+  }
+  #navbar .navbar-mobile-right > .navbar-ai { /* a button of its own beside the bell, lit or not */
+    min-width: 0;
+    min-height: 30px;
+    margin: 0 4px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--color-active);
+  }
+  #navbar .navbar-mobile-right > .navbar-ai::before { /* a finger-sized target, the look unchanged */
+    content: "";
+    position: absolute;
+    inset: -4px 0;
   }
   /* show items if the navbar is open */
   #navbar.navbar-menu-open {

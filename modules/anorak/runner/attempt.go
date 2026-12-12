@@ -95,8 +95,11 @@ type attempt struct {
 	lookupsRecorded int
 	engine          json.Value // the engine adapter's state, spooled with the attempt
 	renewedAt       time.Time
-	ended           bool // the turn's end is queued
-	spent           bool // a node turn's tool calls ran out, which ended it
+	ended           bool            // the turn's end is queued
+	parent          context.Context // the runner's: once it ends, a turn that hasn't ended keeps its spool, so the next start resumes it
+	dropped         bool            // a fence or a refusal stopped the attempt, which nothing resumes
+	ownStop         bool            // the attempt stopped for its own reason before the runner did, so the lease runs out instead
+	spent           bool            // a node turn's tool calls ran out, which ended it
 	stopOnce        sync.Once
 
 	branch branchWatch
@@ -109,7 +112,7 @@ type attempt struct {
 // newAttempt sets the attempt up, its context included, before anything can see it. recovered is the spool of a
 // previous run, if any.
 func newAttempt(parent context.Context, r *Runner, lease *agent.Lease, sentAt time.Time, recovered *spoolFile) (*attempt, error) {
-	secrets := slices.DeleteFunc([]string{lease.GitToken, lease.ReadToken}, func(s string) bool { return s == "" })
+	secrets := slices.DeleteFunc(leaseSecrets(lease), func(s string) bool { return s == "" })
 	for _, s := range secrets {
 		r.redact.register(s)
 	}
@@ -137,8 +140,18 @@ func newAttempt(parent context.Context, r *Runner, lease *agent.Lease, sentAt ti
 			a.done[id] = true
 		}
 	}
+	a.parent = parent
 	a.ctx, a.cancel = context.WithCancel(parent)
 	return a, nil
+}
+
+// leaseSecrets are the lease's values every sanitizer of the attempt hides.
+func leaseSecrets(lease *agent.Lease) []string {
+	secrets := []string{lease.GitToken, lease.ReadToken}
+	if lease.ModelServer != nil {
+		secrets = append(secrets, lease.ModelServer.Key)
+	}
+	return secrets
 }
 
 // refreshSanitizer takes up a change of the redaction rules at once. Open texts end without what their streams held
@@ -170,12 +183,16 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		a.cancel()
 		a.wg.Wait()
 		a.mu.Lock()
-		left := len(a.pending)
+		left, dropped := len(a.pending), a.dropped
+		keep := a.parent.Err() != nil && !dropped && !a.ownStop && !a.ended && !a.spent
+		if keep {
+			a.saveSpool() // with the engine's last state, also for a turn that queued nothing yet
+		}
 		a.mu.Unlock()
-		if left == 0 {
+		if (left == 0 || dropped) && !keep {
 			a.r.spool.remove(a.lease.Attempt)
 		}
-		for _, s := range []string{a.lease.GitToken, a.lease.ReadToken} {
+		for _, s := range leaseSecrets(a.lease) {
 			if s != "" {
 				a.r.redact.unregister(s)
 			}
@@ -346,7 +363,7 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		tools = append(tools, memoryTool(func(ctx context.Context, req *agent.MemoryRequest) (*agent.MemoryAnswer, error) {
 			req.Gen = a.lease.Gen
 			return a.r.client.MemoryCall(ctx, a.lease.Attempt, req)
-		}))
+		}, memory.Shared))
 	}
 	tasks := a.lease.Tasks
 	if a.lease.Mode == agent.PhaseNode { // reads no other task
@@ -369,6 +386,10 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "effort_unsupported"})
 			} else if errors.Is(err, ErrNodeUnsupported) {
 				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "node_unsupported"})
+			} else if errors.Is(err, ErrModeUnsupported) {
+				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "mode_unsupported"})
+			} else if errors.Is(err, ErrLoginRequired) {
+				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "login_required"})
 			} else {
 				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "engine_failed", Retryable: true})
 			}
@@ -419,6 +440,10 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		case out.Event != nil && (out.Event.Kind == agent.KindTurnCompleted || out.Event.Kind == agent.KindTurnFailed):
 			a.asks.drop()
 			a.endTurn(out.Event.Kind, out.Event.Data)
+		case out.Event != nil && out.Event.Kind == agent.KindApprovalVoided:
+			if a.lease.WithdrawApprovals { // an older server refuses it
+				a.queueBeforeEnd(out.Event.Kind, out.Event.Data)
+			}
 		case out.Event != nil:
 			a.queueEvent(out.Event.Kind, out.Event.Data)
 			if out.Event.Kind == agent.KindToolResult { // a push happens in a tool call
@@ -436,11 +461,20 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 	ended := a.ended
 	a.mu.Unlock()
 	if !ended && a.ctx.Err() == nil {
+		select { // a service stop signals the engine and the runner at once: the engine ending first isn't a failed turn
+		case <-a.parent.Done():
+		case <-time.After(engineExitGrace):
+		}
+	}
+	if !ended && a.ctx.Err() == nil {
 		a.endTurn(agent.KindTurnFailed, agent.TurnFailed{Reason: "engine_exited", Retryable: true})
 	}
 	a.flushStreams()
 	a.drain()
 }
+
+// engineExitGrace is how long an engine that ended mid-turn waits for the runner's own stop before the turn fails.
+var engineExitGrace = 500 * time.Millisecond
 
 // budgeted makes a node turn's tools refuse a call past its turns, which ends the turn and stops its engine;
 // submit_outputs counts for none, so a turn can always answer.
@@ -555,11 +589,11 @@ func (a *attempt) pipelineActionCalls() pipelineActionCalls {
 func (a *attempt) fleetCalls() fleetCalls {
 	return fleetCalls{
 		cardCalls: a.cardCalls(),
-		list: func(ctx context.Context, template string) (*agent.RunnerFleet, error) {
-			return a.r.client.RunnerTemplates(ctx, a.lease.Attempt, a.lease.Gen, template)
+		list: func(ctx context.Context, template string, draft bool) (*agent.RunnerFleet, error) {
+			return a.r.client.RunnerTemplates(ctx, a.lease.Attempt, a.lease.Gen, template, draft)
 		},
-		draft: func(ctx context.Context, repo, stack, name string) (*agent.RunnerTemplateDraft, error) {
-			return a.r.client.DraftRunnerTemplate(ctx, a.lease.Attempt, a.lease.Gen, repo, stack, name)
+		draft: func(ctx context.Context, in *agent.RunnerDraftWrite) (*agent.RunnerDraft, error) {
+			return a.r.client.WriteRunnerDraft(ctx, a.lease.Attempt, a.lease.Gen, in)
 		},
 	}
 }
@@ -574,12 +608,16 @@ func (a *attempt) noWorkspace() bool {
 // lease runs out, and the turn's next attempt starts in a new folder.
 func (a *attempt) prepareFailed(err error) {
 	reason, retryable := "workspace_failed", true
+	var blocker agent.BlockerCode
 	switch {
 	case errors.Is(err, ErrWorkspaceAbandoned):
 		a.log.Warn("the lease will run out, and the turn's next attempt starts in a new folder", "err", err)
 		return
 	case errors.Is(err, ErrWorkspaceBlocked):
-		reason, retryable = "workspace_blocked", false
+		reason, retryable = agent.FailWorkspaceBlocked, false
+		if b, ok := errors.AsType[*BlockedError](err); ok {
+			blocker = b.Code
+		}
 	case errors.Is(err, ErrWorkspaceBusy):
 		reason, retryable = "workspace_busy", false
 	case errors.Is(err, ErrWorkspaceSaving):
@@ -588,7 +626,7 @@ func (a *attempt) prepareFailed(err error) {
 		reason = "workspace_held"
 	}
 	a.log.Error("prepare the workspace", "err", err)
-	a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: reason, Retryable: retryable})
+	a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: reason, Retryable: retryable, Blocker: blocker})
 	a.drain()
 }
 
@@ -704,13 +742,14 @@ func (a *attempt) drain() bool {
 // stop ends the attempt. drop discards what the server hasn't acknowledged, for a fence or a refusal that can't change;
 // otherwise it stays spooled for the next start.
 func (a *attempt) stop(why string, drop bool) {
+	a.mu.Lock()
+	if drop { // also after another stop: a fence or refusal that comes later still drops
+		a.pending, a.deltas, a.dropped = nil, nil, true
+	}
+	a.ownStop = a.ownStop || a.parent.Err() == nil // a call failing on the runner's own stop isn't a reason of the attempt's
+	a.mu.Unlock()
 	a.stopOnce.Do(func() {
 		a.log.Info("stopping the attempt", "why", why)
-		if drop {
-			a.mu.Lock()
-			a.pending, a.deltas = nil, nil
-			a.mu.Unlock()
-		}
 		a.cancel()
 	})
 }
@@ -828,7 +867,7 @@ func (a *attempt) queueIf(kind agent.Kind, data any, beforeEnd bool) bool {
 // is the first to hold what mark records.
 func (a *attempt) queueMarked(kind agent.Kind, data any, beforeEnd bool, mark func()) bool {
 	a.mu.Lock()
-	if a.ctx.Err() != nil || beforeEnd && (a.ended || a.spent) {
+	if a.ctx.Err() != nil || a.dropped || beforeEnd && (a.ended || a.spent) {
 		a.mu.Unlock()
 		return false
 	}
@@ -853,7 +892,7 @@ func (a *attempt) queueMarked(kind agent.Kind, data any, beforeEnd bool, mark fu
 	}
 	a.pending = append(a.pending, agent.RunnerEvent{ID: uuid.Must(uuid.NewV7()).String(), Kind: kind, Turn: a.lease.Turn, Data: raw})
 	a.ended = a.ended || kind == agent.KindTurnCompleted || kind == agent.KindTurnFailed
-	a.waiting = a.waiting || kind == agent.KindApprovalRequested
+	a.waiting = kind == agent.KindApprovalRequested || a.waiting && kind != agent.KindApprovalVoided
 	if mark != nil {
 		mark()
 	}

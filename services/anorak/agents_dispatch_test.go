@@ -5,6 +5,7 @@ package anorak
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -255,6 +256,13 @@ func TestAgentLeaseCalls(t *testing.T) {
 		assertAgentErr(t, err, "invalid") // the request doesn't offer it
 	}
 	f.must(index, AgentCommand{Op: OpAnswer, RequestID: requestID, Decision: agent.AllowOnce})
+	turn, _, err := anorak_model.GetAgentTurn(f.ctx, lease.Turn)
+	require.NoError(t, err)
+	if assert.Len(t, turn.Waits, 1, "the wait for the answer is left out of the turn's time") {
+		assert.GreaterOrEqual(t, turn.Waits[0].From, turn.StartedUnix)
+		assert.GreaterOrEqual(t, turn.Waits[0].To, turn.Waits[0].From)
+		assert.Positive(t, turn.Waits[0].To)
+	}
 	renewed, err = RenewAgentLease(f.ctx, runner, lease.Attempt, &agent.RenewRequest{Gen: lease.Gen, Ack: renewed.Cursor})
 	require.NoError(t, err)
 	require.Len(t, renewed.Commands, 1)
@@ -287,6 +295,49 @@ func TestAgentLeaseCalls(t *testing.T) {
 	defer test.MockVariableValue(&anorak_model.AgentsINI, optional.Some(false))()
 	_, err = DispatchAgentTurn(f.ctx, runner)
 	require.ErrorIs(t, err, ErrNoAgentWork, "nothing is dispatched while agents are off")
+}
+
+// TestRunnerWithdrawsApproval: a runner withdraws a card whose call the engine gave up, only its attempt's pending one or
+// one the driver's answer beat it to, and the task runs on.
+func TestRunnerWithdrawsApproval(t *testing.T) {
+	f := newAgentsFixture(t)
+	runner := fixtureRunner(t, f)
+	index := f.create()
+	lease, err := DispatchAgentTurn(f.ctx, runner)
+	require.NoError(t, err)
+	assert.True(t, lease.WithdrawApprovals)
+	ingest := func(events ...agent.RunnerEvent) error {
+		_, err := IngestAgentLease(f.ctx, runner, lease.Attempt, &agent.EventBatch{Gen: lease.Gen, Events: events})
+		return err
+	}
+	ask := func(id string) agent.RunnerEvent {
+		return runnerEvent(agent.KindApprovalRequested, lease.Turn, agent.ApprovalRequested{RequestID: id, CallID: "c1", Tool: "bash", Summary: "run it", Options: []agent.ApprovalDecision{agent.AllowOnce, agent.Deny}})
+	}
+	withdraw := func(id, reason string) agent.RunnerEvent {
+		return runnerEvent(agent.KindApprovalVoided, lease.Turn, agent.ApprovalVoided{RequestID: id, Reason: reason})
+	}
+
+	first := newAgentID()
+	require.NoError(t, ingest(ask(first)))
+	assertAgentErr(t, ingest(withdraw(first, "stopped")), "invalid")
+	assertAgentErr(t, ingest(withdraw(newAgentID(), agent.VoidGivenUp)), "invalid")
+	require.NoError(t, ingest(withdraw(first, agent.VoidGivenUp)))
+	task := f.task(index)
+	assert.Equal(t, agent.StatusRunning, task.Status)
+	assert.Empty(t, task.PendingApproval)
+	_, err = f.run(index, AgentCommand{Op: OpAnswer, RequestID: first, Decision: agent.AllowOnce})
+	assertAgentErr(t, err, "stale")
+
+	second := newAgentID()
+	require.NoError(t, ingest(ask(second)))
+	f.must(index, AgentCommand{Op: OpAnswer, RequestID: second, Decision: agent.Deny})
+	require.NoError(t, ingest(withdraw(second, agent.VoidGivenUp)), "the answer came first")
+	assert.Equal(t, agent.StatusRunning, f.task(index).Status)
+	assertAgentErr(t, ingest(withdraw(newAgentID(), agent.VoidGivenUp)), "invalid")
+
+	third := newAgentID()
+	require.NoError(t, ingest(ask(third), withdraw(third, agent.VoidGivenUp), runnerEvent(agent.KindTurnCompleted, lease.Turn, agent.TurnCompleted{})))
+	assert.Equal(t, agent.StatusIdle, f.task(index).Status)
 }
 
 // TestDispatchRaces covers what can change between dispatch choosing a turn and granting it, and leases that expired
@@ -499,4 +550,222 @@ func TestUnlistedNodeTask(t *testing.T) {
 	check()
 	require.NoError(t, RebuildAgentTasks(f.ctx, f.repo))
 	check()
+}
+
+// TestModelServerTurns: agents on a person's two model servers beside their sign-ins on one host. Each turn runs on its
+// own server's connection with its key; server turns take no account's turn, whatever the engine's SharedLogin, while
+// a sign-in turn of an engine without it still waits for its account; and a turn queued for a server that doesn't
+// answer, or isn't there, moves to the person's next agent that can run.
+// modelServerHost makes the fixture's host run Claude and OpenCode on model servers too, with user 2's API key for
+// OpenCode, and gives it with a maker of user 2's servers on it that answer.
+func modelServerHost(t *testing.T, f *agentsFixture) (*anorak_model.AgentRunner, func(name, key string) *anorak_model.ModelServer) {
+	host := fixtureRunner(t, f)
+	host.Capabilities.MaxParallel = 8
+	host.Capabilities.Engines = []agent.EngineInfo{{Name: "claude", Logins: []agent.Login{agent.LoginSubscription}}, {Name: "opencode", Logins: []agent.Login{agent.LoginAPIKey}}}
+	host.Capabilities.Extensions = []string{agent.ExtensionModelServers, agent.ExtensionHistorySummary}
+	_, err := db.GetEngine(f.ctx).ID(host.ID).Cols("capabilities").Update(host)
+	require.NoError(t, err)
+	require.NoError(t, db.Insert(f.ctx, &anorak_model.AgentConnection{OwnerID: 2, RunnerID: host.ID, Engine: "opencode", Login: agent.LoginAPIKey, Status: anorak_model.ConnectionConnected}))
+	return host, func(name, key string) *anorak_model.ModelServer {
+		enc, err := encryptKey(key)
+		require.NoError(t, err)
+		s := &anorak_model.ModelServer{
+			RunnerID: host.ID, OwnerID: 2, Name: name, LowerName: strings.ToLower(name), URL: "http://" + strings.ToLower(name) + ":11434", KeyEnc: enc,
+			Engines: []string{"claude", "opencode"}, Kinds: []agent.ModelServerKind{agent.KindAnthropic, agent.KindChat}, Models: []agent.ModelInfo{{ID: "qwen3-coder:30b"}},
+			Status: anorak_model.ModelServerAnswers,
+		}
+		require.NoError(t, db.Insert(f.ctx, s))
+		_, err = anorak_model.SyncModelServerConnections(f.ctx, s, host, nil)
+		require.NoError(t, err)
+		return s
+	}
+}
+
+// onServer is user 2's agent on engine with the server's model.
+func (f *agentsFixture) onServer(name, engine string, s *anorak_model.ModelServer) *anorak_model.AgentProfile {
+	p := f.agentProfile(2, name, engine, "qwen3-coder:30b", "", "")
+	p.ModelServer, p.ModelServerSource = s.Name, agent.ServerOwn
+	require.NoError(f.t, anorak_model.UpdateAgentProfile(f.ctx, p))
+	return p
+}
+
+func TestModelServerTurns(t *testing.T) {
+	f := newAgentsFixture(t)
+	host, server := modelServerHost(t, f)
+	ollama, gpu := server("home-ollama", "sk-1"), server("GPU", "")
+	local, big, sonnet := f.onServer("Local", "claude", ollama), f.onServer("Big", "opencode", gpu), f.agentProfile(2, "Sonnet", "claude", "sonnet", "", "")
+	require.NoError(t, SetAgentLists(f.ctx, 2, &AgentLists{Coding: []int64{local.ID, big.ID, sonnet.ID}}))
+	start := func(cmd AgentCommand) (*anorak_model.AgentTask, *anorak_model.AgentTurn) {
+		cmd.Op, cmd.Title, cmd.BaseBranch, cmd.Text = OpCreate, "Add a health check", "master", "plan it"
+		task := f.task(f.must(0, cmd).Index)
+		turn, _, err := anorak_model.GetAgentTurn(f.ctx, task.TurnID)
+		require.NoError(t, err)
+		return task, turn
+	}
+
+	_, turn := start(AgentCommand{Agent: local.ID})
+	assert.Equal(t, agent.LoginModelServer, turn.Identity.Login)
+	assert.Equal(t, "home-ollama", turn.Identity.ModelServer)
+	assert.Nil(t, turn.Identity.Fallback)
+	start(AgentCommand{Agent: big.ID})
+	start(AgentCommand{Agent: big.ID})
+	start(AgentCommand{Agent: sonnet.ID})
+	start(AgentCommand{Engine: "opencode"})
+	start(AgentCommand{Engine: "opencode"})
+	grant := func() (*agent.Lease, *anorak_model.AgentConnection) {
+		lease, err := DispatchAgentTurn(f.ctx, host)
+		require.NoError(t, err)
+		attempt, _, err := anorak_model.GetAgentAttempt(f.ctx, lease.Attempt)
+		require.NoError(t, err)
+		return lease, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentConnection{ID: attempt.ConnectionID})
+	}
+	lease, conn := grant()
+	assert.Equal(t, ollama.ID, conn.ModelServerID)
+	assert.Equal(t, &agent.LeaseModelServer{Name: "home-ollama", Source: agent.ServerOwn, URL: "http://home-ollama:11434", Key: "sk-1", Kind: agent.KindAnthropic}, lease.ModelServer)
+	assert.Empty(t, lease.HistorySummary, "the summary model isn't on the server")
+	for range 2 {
+		lease, conn = grant()
+		assert.Equal(t, gpu.ID, conn.ModelServerID, "OpenCode shares no sign-in, but a server's turns run side by side")
+		assert.Equal(t, agent.KindChat, lease.ModelServer.Kind)
+		assert.Empty(t, lease.ModelServer.Key)
+	}
+	lease, conn = grant()
+	assert.Zero(t, conn.ModelServerID, "a sign-in turn beside the server turns")
+	assert.Nil(t, lease.ModelServer)
+	assert.NotEmpty(t, lease.HistorySummary)
+	lease, _ = grant()
+	assert.Equal(t, agent.LoginAPIKey, lease.Login)
+	_, err := DispatchAgentTurn(f.ctx, host)
+	require.ErrorIs(t, err, ErrNoAgentWork, "OpenCode's account runs one sign-in turn at a time, with slots to spare")
+
+	// queued for a server that doesn't answer, the turn runs on the next Coding agent; for one that isn't there, past it
+	_, err = db.GetEngine(f.ctx).ID(ollama.ID).Cols("status").Update(&anorak_model.ModelServer{Status: anorak_model.ModelServerNoAnswer})
+	require.NoError(t, err)
+	task, turn := start(AgentCommand{Agent: local.ID})
+	assert.Equal(t, big.ID, task.Agent.ID)
+	assert.Equal(t, &agent.TurnFallback{From: copyOf(local), Server: "home-ollama", ServerSource: agent.ServerOwn, Reason: agent.FallbackServerUnreachable, Tried: []int64{local.ID}}, turn.Identity.Fallback)
+	assert.Equal(t, "GPU", turn.Identity.ModelServer)
+	events, _, err := ListAgentEvents(f.ctx, f.repo, task.Index, 0, 0)
+	require.NoError(t, err)
+	kinds := make([]agent.Kind, 0, len(events))
+	for _, e := range events {
+		kinds = append(kinds, e.Kind)
+	}
+	assert.Equal(t, []agent.Kind{agent.KindTaskCreated, agent.KindTaskSettings, agent.KindTurnStarted}, kinds)
+	assert.Equal(t, agent.ActorSystem, events[1].Actor.Type)
+	require.NoError(t, anorak_model.DeleteModelServer(f.ctx, gpu.ID))
+	task, turn = start(AgentCommand{Agent: big.ID})
+	assert.Equal(t, sonnet.ID, task.Agent.ID)
+	assert.Equal(t, agent.FallbackServerMissing, turn.Identity.Fallback.Reason)
+	assert.Equal(t, agent.LoginSubscription, turn.Identity.Login)
+	next, ok, err := nextAgent(f.ctx, f.repo, 2, agent.Copy{AIModel: agent.AIModel{Engine: "claude", Model: "x", Server: "HOME-OLLAMA", ServerSource: agent.ServerOwn}}, nil)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, sonnet.ID, next.ID, "a one-off pick starts from the top, past its own server and agents that can't run")
+	_, ok, err = nextAgent(f.ctx, f.repo, 2, copyOf(local), []int64{sonnet.ID})
+	require.NoError(t, err)
+	assert.False(t, ok, "never one the chain tried")
+
+	// with no other agent that can run, the turn stays on its agent, and a missing server refuses a new task
+	require.NoError(t, SetAgentLists(f.ctx, 2, &AgentLists{Coding: []int64{local.ID, big.ID}}))
+	task, turn = start(AgentCommand{Agent: local.ID})
+	assert.Equal(t, local.ID, task.Agent.ID)
+	assert.Nil(t, turn.Identity.Fallback)
+	_, err = f.run(0, AgentCommand{Op: OpCreate, Title: "Gone", BaseBranch: "master", Text: "plan it", Agent: big.ID})
+	assertAgentErr(t, err, "no_server")
+	_, reason, err := placement(f.ctx, host, f.repo, task, turn)
+	require.NoError(t, err)
+	assert.Empty(t, reason, "a server that didn't answer its last check still gets its turn, which fails fast if it's gone")
+}
+
+// TestModelServerFallback: a plan or build turn whose model server stopped answering moves to the driver's next agent
+// in the same write, its open card voided, each agent once; another failure, or no agent left, leaves it failed.
+func TestModelServerFallback(t *testing.T) {
+	f := newAgentsFixture(t)
+	host, server := modelServerHost(t, f)
+	ollama, gpu := server("home-ollama", ""), server("GPU", "")
+	local, big, sonnet := f.onServer("Local", "claude", ollama), f.onServer("Big", "opencode", gpu), f.agentProfile(2, "Sonnet", "claude", "sonnet", "", "")
+	require.NoError(t, SetAgentLists(f.ctx, 2, &AgentLists{Coding: []int64{local.ID, big.ID, sonnet.ID}}))
+	fail := func(reason string, before ...agent.RunnerEvent) (*anorak_model.AgentTask, *agent.Lease, []agent.Envelope) {
+		lease, err := DispatchAgentTurn(f.ctx, host)
+		require.NoError(t, err)
+		for i := range before {
+			before[i].Turn = lease.Turn
+		}
+		events := append(slices.Clone(before), runnerEvent(agent.KindTurnFailed, lease.Turn, agent.TurnFailed{Reason: reason, Retryable: true}))
+		_, err = IngestAgentLease(f.ctx, host, lease.Attempt, &agent.EventBatch{Gen: lease.Gen, Events: events})
+		require.NoError(t, err)
+		task := f.task(lease.Task)
+		journal, _, err := ListAgentEvents(f.ctx, f.repo, task.Index, 0, 0)
+		require.NoError(t, err)
+		return task, lease, journal
+	}
+	kinds := func(events []agent.Envelope) (out []agent.Kind) {
+		for _, e := range events {
+			out = append(out, e.Kind)
+		}
+		return out
+	}
+	index := f.must(0, AgentCommand{Op: OpCreate, Title: "Add a health check", BaseBranch: "master", Text: "plan it", Agent: local.ID}).Index
+
+	// from a running turn with an open card: failed, then queued on the next agent, in one write
+	card := runnerEvent(agent.KindApprovalRequested, "", agent.ApprovalRequested{RequestID: newAgentID(), CallID: "c1", Tool: "bash", Summary: "run it", Options: []agent.ApprovalDecision{agent.AllowOnce, agent.Deny}})
+	task, lease, journal := fail(agent.FailModelServerUnreachable, card)
+	moved := journal[len(journal)-4:]
+	assert.Equal(t, []agent.Kind{agent.KindApprovalRequested, agent.KindTurnFailed, agent.KindApprovalVoided, agent.KindTaskResumed, agent.KindTaskSettings, agent.KindTurnStarted}, kinds(journal[len(journal)-6:]))
+	assert.Equal(t, agent.StatusQueued, task.Status)
+	assert.Equal(t, big.ID, task.Agent.ID)
+	assert.NotEqual(t, lease.Turn, task.TurnID)
+	assert.Equal(t, task.TurnID, moved[1].Turn, "the resume is the new turn's")
+	assert.Empty(t, task.PendingApproval)
+	assert.Empty(t, task.FailReason)
+	assert.Equal(t, InboxRunning, inboxGroup(task, 2, false, time.Now()), "not a failure that waits on the driver")
+	_, pushed := taskPush(journal[len(journal)-5:], task.Status, 2)
+	assert.False(t, pushed)
+	turn, _, err := anorak_model.GetAgentTurn(f.ctx, task.TurnID)
+	require.NoError(t, err)
+	assert.Equal(t, &agent.TurnFallback{FromTurn: lease.Turn, From: copyOf(local), Server: "home-ollama", ServerSource: agent.ServerOwn, Reason: agent.FallbackServerUnreachable, Tried: []int64{local.ID}}, turn.Identity.Fallback)
+	assert.Equal(t, "GPU", turn.Identity.ModelServer)
+	checked, err := db.Exist[anorak_model.ModelServerCheck](f.ctx, builder.Eq{"server_id": ollama.ID})
+	require.NoError(t, err)
+	assert.True(t, checked, "the server is checked again")
+	old, _, err := anorak_model.GetAgentTurn(f.ctx, lease.Turn)
+	require.NoError(t, err)
+	assert.Positive(t, old.EndedUnix)
+	assert.Equal(t, anorak_model.LeaseEnded, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentLease{TaskID: task.ID}).State)
+
+	// the added events alone take a failed task to the same place
+	scratch := &anorak_model.AgentTask{Status: agent.StatusFailed, TurnID: lease.Turn, DriverID: 2}
+	for i := range moved {
+		require.NoError(t, applyEventState(scratch, &moved[i]))
+	}
+	assert.Equal(t, agent.StatusQueued, scratch.Status)
+	assert.Equal(t, task.TurnID, scratch.TurnID)
+	assert.Equal(t, big.ID, scratch.Agent.ID)
+	assert.Empty(t, scratch.PendingApproval)
+
+	// the chain goes on past every agent it tried, then another failure stays failed
+	from := task.TurnID
+	task, _, _ = fail(agent.FailModelServerUnreachable)
+	assert.Equal(t, sonnet.ID, task.Agent.ID)
+	turn, _, err = anorak_model.GetAgentTurn(f.ctx, task.TurnID)
+	require.NoError(t, err)
+	assert.Equal(t, from, turn.Identity.Fallback.FromTurn)
+	assert.Equal(t, []int64{local.ID, big.ID}, turn.Identity.Fallback.Tried)
+	task, _, journal = fail("engine_error")
+	assert.Equal(t, agent.StatusFailed, task.Status)
+	assert.Equal(t, agent.KindTurnFailed, journal[len(journal)-1].Kind)
+
+	// with no agent left, the turn stays failed; a review turn never moves
+	require.NoError(t, SetAgentLists(f.ctx, 2, &AgentLists{Coding: []int64{local.ID, big.ID}}))
+	f.must(0, AgentCommand{Op: OpCreate, Title: "Add a readme", BaseBranch: "master", Text: "plan it", Agent: big.ID})
+	task, _, journal = fail(agent.FailModelServerUnreachable)
+	assert.Equal(t, agent.StatusFailed, task.Status)
+	assert.Equal(t, big.ID, task.Agent.ID)
+	assert.Equal(t, agent.KindTurnFailed, journal[len(journal)-1].Kind)
+	assert.NotEqual(t, index, task.Index)
+	c := copyOf(local)
+	after, err := eventsAfterFailure(f.ctx, f.repo, task, &anorak_model.AgentTurn{Mode: agent.PhaseReview, Identity: agent.TurnIdentity{Login: agent.LoginModelServer, Agent: &c}}, "")
+	require.NoError(t, err)
+	assert.Empty(t, after)
 }

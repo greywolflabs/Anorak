@@ -1,0 +1,7 @@
+{{template "admin/layout_head" (dict "pageClass" "admin agents acp-add")}}
+	<div class="admin-setting-content">
+		<div id="admin-acp-add" data-url="{{.ACPAgentsURL}}" data-back="{{.ACPBack}}" data-texts="{{JsonUtils.EncodeToString .ACPTexts}}" data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}">
+			<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
+		</div>
+	</div>
+{{template "admin/layout_footer" .}}

@@ -10,7 +10,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/cache"
 	"gitea.dev/modules/log"
 )
 
@@ -59,20 +58,4 @@ func CanRunAgentsErr(ctx context.Context, doer *user_model.User, perm access_mod
 		return false, err
 	}
 	return instance.On() && instance.Allows(doer.ID), nil
-}
-
-// The user's choice of where the repos whose agents they may run open: Code keeps the code page first, anything else
-// lands on the AI workspace.
-const (
-	SettingRepoLanding = "anorak.repo_landing"
-	RepoLandingAI      = "ai"
-	RepoLandingCode    = "code"
-)
-
-// RepoLandingIsCode reports whether the user chose to open repos on Code, read once per request.
-func RepoLandingIsCode(ctx context.Context, userID int64) (bool, error) {
-	v, err := cache.GetWithContextCache(ctx, "anorak_repo_landing", userID, func(ctx context.Context, userID int64) (string, error) {
-		return user_model.GetUserSetting(ctx, userID, SettingRepoLanding)
-	})
-	return v == RepoLandingCode, err
 }

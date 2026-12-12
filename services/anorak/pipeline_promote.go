@@ -352,8 +352,9 @@ func promoteStyle(cfg *repo_model.PullRequestsConfig) repo_model.MergeStyle {
 	return buttonMergeStyle(cfg)
 }
 
-// dropMergedDraft removes a draft's (a person's or an agent task's) or a Restore's branch once its pull request into production is merged some other
-// way than Promote or Restore (on the pull request's page, or by auto-merge), unless the person saved again meanwhile.
+// dropMergedDraft removes a draft's (a person's or an agent task's) or a Restore's branch, in a pipeline repository or
+// the fleet's, once its pull request into production is merged some other way than Promote or Restore (on the pull
+// request's page, or by auto-merge), unless the person saved again meanwhile.
 func dropMergedDraft(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
 	if pr.HeadRepoID != pr.BaseRepoID {
 		return
@@ -370,7 +371,9 @@ func dropMergedDraft(ctx context.Context, doer *user_model.User, pr *issues_mode
 		return
 	}
 	if isCI, err := anorak_model.IsPipelineRepo(ctx, repo.ID); err != nil || !isCI {
-		return
+		if isFleet, err := anorak_model.IsFleetRepo(ctx, repo.ID); err != nil || !isFleet {
+			return
+		}
 	}
 	var release globallock.ReleaseFunc
 	var err error

@@ -8,10 +8,15 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
+	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/memory"
@@ -19,6 +24,7 @@ import (
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/tests"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -125,17 +131,65 @@ func TestAnorakMemoryPages(t *testing.T) {
 	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/memory/review", map[string]string{"claude_model": "claude-sonnet-5-5", "codex_model": "gpt-6-luna"}), http.StatusSeeOther)
 	assert.NotContains(t, theirs("/user/settings/memory"), `aria-describedby="memory-review-help" checked`, "user4's own setting")
 
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body.String(), `href="/user2/repo1/agents/memory"`)
+	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/all"), http.StatusOK).Body.String(), `href="/user2/repo1/agents/memory"`)
 	body, base = page("/user2/repo1/agents/memory")
-	assert.Contains(t, body, "This repository (MEMORY.md)")
-	body = post("/user2/repo1/agents/memory", map[string]string{"note": "repo", "text": "Deploys on Fridays.", "base": base})
+	assert.Contains(t, body, "Your own note for this repository")
+	body = post("/user2/repo1/agents/memory", map[string]string{"note": "mine", "text": "Deploys on Fridays.", "base": base})
 	assert.Contains(t, body, "Deploys on Fridays.")
-	user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/agents/memory", map[string]string{"note": "user", "text": "x"}), http.StatusNotFound)
+	assert.Contains(t, body, "YOURS 1% — 19/1,000")
+	for _, note := range []string{"user", "repo"} { // the shared note changes in settings only
+		user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/agents/memory", map[string]string{"note": note, "text": "x"}), http.StatusNotFound)
+	}
 	assert.NotContains(t, theirs("/user2/repo1/agents/memory"), "Deploys on Fridays.", "user4's own note of the repo")
-	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/agents/memory", map[string]string{"note": "repo", "restore": commit}), http.StatusSeeOther)
+	user4.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/agents/memory", map[string]string{"note": "mine", "restore": commit}), http.StatusSeeOther)
 	require.NoError(t, anorak_model.SetAgentInstance(t.Context(), 2, 2, anorak_model.AgentPolicyOwner))
 	user4.MakeRequest(t, NewRequest(t, "GET", "/user/settings/memory"), http.StatusNotFound) // the policy lets only the owner use agents
 	require.NoError(t, anorak_model.SetAgentInstance(t.Context(), 2, 2, anorak_model.AgentPolicyWriters))
+
+	// the repo's shared note: its writers change it on the one settings page they open, and whoever reads the code reads
+	// it on the Memory page, above their own note when they have memory
+	require.NoError(t, db.Insert(t.Context(), &repo_model.Collaboration{RepoID: 1, UserID: 4, Mode: perm.AccessModeWrite}))
+	require.NoError(t, access_model.RecalculateUserAccess(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}), 4))
+	user5 := loginUser(t, "user5")
+	const settings = "/user2/repo1/settings/agents/memories"
+	for _, path := range []string{"/user2/repo1/settings", "/user2/repo1/settings/agents", "/user2/repo1/settings/collaboration"} {
+		user4.MakeRequest(t, NewRequest(t, "GET", path), http.StatusNotFound)
+	}
+	body = theirs(settings)
+	menu := NewHTMLParser(t, strings.NewReader(body)).Find("#settings-nav-menu a").Map(func(_ int, a *goquery.Selection) string { return a.AttrOr("href", "") })
+	assert.Equal(t, []string{settings}, menu, "a writer's settings menu")
+	user4.MakeRequest(t, NewRequestWithValues(t, "POST", settings, map[string]string{"note": "repo", "text": "Releases from main.", "base": baseOf.FindStringSubmatch(body)[1]}), http.StatusSeeOther)
+	body = theirs(settings)
+	assert.Contains(t, body, "The note was saved.")
+	assert.Contains(t, body, "REPO 0% — 19/5,000")
+	assert.Contains(t, body, ">Edited by user4</span>")
+	user4.MakeRequest(t, NewRequestWithValues(t, "POST", settings, map[string]string{"note": "mine", "text": "x"}), http.StatusNotFound)
+	user5.MakeRequest(t, NewRequest(t, "GET", settings), http.StatusNotFound)
+	user5.MakeRequest(t, NewRequestWithValues(t, "POST", settings, map[string]string{"note": "repo", "text": "x"}), http.StatusNotFound)
+	admin := NewHTMLParser(t, user2.MakeRequest(t, NewRequest(t, "GET", settings), http.StatusOK).Body)
+	assert.Equal(t, 1, admin.Find(`#settings-nav-menu a[href="/user2/repo1/settings/agents"]`).Length(), "an admin's whole menu")
+
+	edit := `href="` + settings + `"`
+	body = theirs("/user2/repo1/agents/memory")
+	assert.Contains(t, body, "<div>Releases from main.</div>")
+	assert.Contains(t, body, edit)
+	body = user5.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/memory"), http.StatusOK).Body.String()
+	assert.Contains(t, body, "<div>Releases from main.</div>")
+	assert.Contains(t, body, "Your own note for this repository")
+	assert.NotContains(t, body, edit, "a reader only reads it")
+	require.NoError(t, anorak_model.SetAgentInstance(t.Context(), 2, 2, anorak_model.AgentPolicyOwner))
+	body = user5.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/memory"), http.StatusOK).Body.String()
+	assert.Contains(t, body, "<div>Releases from main.</div>")
+	assert.NotContains(t, body, "Your own note for this repository", "without memory of their own")
+	assert.Contains(t, body, ">Edited by user4</span>", "with its Changes to read")
+	assert.NotContains(t, body, `name="undo"`)
+	assert.Contains(t, user5.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/all"), http.StatusOK).Body.String(), `href="/user2/repo1/agents/memory"`, "the Memory link, for the shared note")
+	require.NoError(t, anorak_model.SetAgentInstance(t.Context(), 2, 2, anorak_model.AgentPolicyWriters))
+	_, err = db.GetEngine(t.Context()).Where("repo_id = 1 AND type = ?", unit_model.TypeAgents).Delete(new(repo_model.RepoUnit))
+	require.NoError(t, err)
+	user2.MakeRequest(t, NewRequest(t, "GET", settings), http.StatusNotFound)
+	assert.NotContains(t, theirs("/user2/repo1/agents/memory"), edit, "nobody changes it with the Agents unit off")
+	require.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: 1, Type: unit_model.TypeAgents}))
 
 	// a chat's link opens its change, also one past the list, and only on the page of its note
 	for i := range 20 {

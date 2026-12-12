@@ -146,6 +146,10 @@ func TestAddAndDelete(t *testing.T) {
 		defer test.MockVariableValue(&setting.Protocol, setting.HTTPS)()
 		assert.Equal(t, setting.AppURL, address(), "TLS is for ROOT_URL's name")
 	}()
+	func() {
+		defer test.MockVariableValue(&setting.AppSubURL, "/anorak")()
+		assert.Equal(t, "http://10.0.0.4:3000/anorak/", address(), "under ROOT_URL's path, which the router serves")
+	}()
 	row, err := actions_model.GetRunnerByID(ctx, r.ID)
 	require.NoError(t, err)
 	assert.Equal(t, r.TokenHash, row.TokenHash, "the token in .runner authenticates as the row")
@@ -259,7 +263,27 @@ func TestAddAndDelete(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotEnabled)
 	require.NoError(t, os.WriteFile(conf, []byte(`{"mode":"single","engine":"podman"}`), 0o644))
 	_, err = Add(ctx, nil)
-	require.ErrorIs(t, err, ErrLoopback)
+	require.ErrorIs(t, err, ErrTooMany, "a loopback ROOT_URL passes, as jobs fetch from this machine's address (WSL)")
+	jobURL := func(id int64) string {
+		u, err := JobURL(ctx, id)
+		require.NoError(t, err)
+		return u
+	}
+	assert.Equal(t, "http://10.0.0.5:3000/", jobURL(last.ID))
+	assert.Equal(t, setting.AppURL, jobURL(999999), "a runner gone since")
+	other := &actions_model.ActionRunner{UUID: "00000000-0000-0000-0000-00000000abce", Name: keyPrefix + "0123456789ab"}
+	other.GenerateAndFillToken()
+	require.NoError(t, actions_model.CreateRunner(ctx, other))
+	assert.Equal(t, setting.AppURL, jobURL(other.ID), "a runner with such a name but no registration of Anorak's")
+	func() {
+		defer test.MockVariableValue(&routeIP, func() (net.IP, error) { return net.IPv4(127, 0, 1, 1), nil })()
+		assert.Equal(t, setting.AppURL, jobURL(last.ID), "no address a container reaches")
+		_, err = Add(ctx, nil)
+		require.ErrorIs(t, err, ErrLoopback)
+		assert.Equal(t, setting.AppURL, address())
+	}()
+	defer test.MockVariableValue(&setting.AppURL, "https://anorak.example/")()
+	assert.Equal(t, setting.AppURL, jobURL(last.ID), "a ROOT_URL that works stays, with the links jobs write")
 }
 
 // TestUnsupported checks a machine systemd doesn't run: nothing is added or run, and a runner container restored from

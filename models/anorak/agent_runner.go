@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/anorak/agent"
@@ -154,7 +155,14 @@ func (*AgentHostUser) TableName() string { return "anorak_agent_host_user" }
 // SetAgentHostUsers replaces the people a host maps with its new report, which the caller validated, and records when
 // it came and in which format, together.
 func SetAgentHostUsers(ctx context.Context, host *AgentRunner, users []agent.HostUser, format int) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	_, err := ReplaceAgentHostUsers(ctx, host, users, format)
+	return err
+}
+
+// ReplaceAgentHostUsers is SetAgentHostUsers, reporting whether the set of people the host maps changed. An
+// unchanged report leaves the people's rows as they are.
+func ReplaceAgentHostUsers(ctx context.Context, host *AgentRunner, users []agent.HostUser, format int) (changed bool, err error) {
+	err = db.WithTx(ctx, func(ctx context.Context) error {
 		// the host's row first, which a deletion also writes: a report racing one finds the host gone, or is deleted with it
 		host.UsersUnix, host.UsersFormat = timeutil.TimeStampNow(), format
 		if _, err := db.GetEngine(ctx).ID(host.ID).Cols("users_unix", "users_format").NoAutoTime().Update(host); err != nil {
@@ -163,7 +171,8 @@ func SetAgentHostUsers(ctx context.Context, host *AgentRunner, users []agent.Hos
 		if exists, err := db.Exist[AgentRunner](ctx, builder.Eq{"id": host.ID}); err != nil || !exists {
 			return cmp.Or(err, ErrAgentHostGone)
 		}
-		if _, err := db.GetEngine(ctx).Where("host_id = ?", host.ID).Delete(new(AgentHostUser)); err != nil {
+		var before []*AgentHostUser
+		if err := db.GetEngine(ctx).Where("host_id = ?", host.ID).Find(&before); err != nil {
 			return err
 		}
 		rows := make([]*AgentHostUser, 0, len(users))
@@ -177,11 +186,25 @@ func SetAgentHostUsers(ctx context.Context, host *AgentRunner, users []agent.Hos
 			}
 			rows = append(rows, &AgentHostUser{HostID: host.ID, UserID: u.ID, OSUser: u.OSUser, OSUID: uid})
 		}
+		byUser := func(a, b *AgentHostUser) int { return cmp.Compare(a.UserID, b.UserID) }
+		slices.SortFunc(before, byUser)
+		slices.SortFunc(rows, byUser)
+		changed = !slices.EqualFunc(before, rows, func(a, b *AgentHostUser) bool { return a.UserID == b.UserID })
+		same := slices.EqualFunc(before, rows, func(a, b *AgentHostUser) bool {
+			return a.UserID == b.UserID && a.OSUser == b.OSUser && a.OSUID == b.OSUID
+		})
+		if same {
+			return nil
+		}
+		if _, err := db.GetEngine(ctx).Where("host_id = ?", host.ID).Delete(new(AgentHostUser)); err != nil {
+			return err
+		}
 		if len(rows) > 0 {
 			return db.Insert(ctx, rows)
 		}
 		return nil
 	})
+	return changed && err == nil, err
 }
 
 // ErrAgentHostGone is a host deleted while a request of its was under way.
@@ -366,9 +389,12 @@ func (*AgentHostWorkspace) TableName() string { return "anorak_agent_host_worksp
 // caller's transaction, and reports false when the row is gone or its repo deleted: then no save may be created or
 // completed. Writing it waits for a deletion that holds the row, and makes a later one wait for the caller.
 func FenceAgentSave(ctx context.Context, hostID, repoID, userID int64) (bool, error) {
-	n, err := db.GetEngine(ctx).Where("host_id = ? AND repo_id = ? AND user_id = ? AND repo_deleted = ?", hostID, repoID, userID, false).
-		Incr("save_fence").Update(new(AgentHostWorkspace))
-	return n == 1, err
+	cond := builder.Eq{"host_id": hostID, "repo_id": repoID, "repo_deleted": false}
+	if userID != 0 { // a save of no one's needs the host to have been given work in the repo for anyone
+		cond["user_id"] = userID
+	}
+	n, err := db.GetEngine(ctx).Where(cond).Incr("save_fence").Update(new(AgentHostWorkspace))
+	return n >= 1 && (userID == 0 || n == 1), err
 }
 
 // RecordAgentHostWorkspace records that the host may hold the person's workspaces in the repo. Recording it again is
@@ -416,7 +442,7 @@ func DeleteAgentHosts(ctx context.Context, cond builder.Cond) error {
 		for _, d := range []struct {
 			bean any
 			col  string
-		}{{new(AgentHostRetirement), "host_id"}, {new(AgentHostUser), "host_id"}, {new(AgentConnection), "runner_id"}, {new(AgentHostWorkspace), "host_id"}, {new(AgentTerminalControl), "host_id"}, {new(AgentRunner), "id"}} {
+		}{{new(AgentHostRetirement), "host_id"}, {new(AgentHostUser), "host_id"}, {new(AgentConnection), "runner_id"}, {new(ModelServer), "runner_id"}, {new(ModelServerCheck), "runner_id"}, {new(ModelServerOff), "runner_id"}, {new(AgentHostWorkspace), "host_id"}, {new(AgentTerminalControl), "host_id"}, {new(AgentRunner), "id"}} {
 			if _, err := db.GetEngine(ctx).In(d.col, ids).Delete(d.bean); err != nil {
 				return err
 			}

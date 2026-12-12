@@ -17,6 +17,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/globallock"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 
 	"xorm.io/builder"
@@ -41,11 +42,22 @@ func heartbeatAnswer(ctx context.Context, runner *anorak_model.AgentRunner, req 
 		// two overlapping reports must not merge: each replaces the whole snapshot, or two people could share an OS user;
 		// a host that couldn't read its config leaves the last one as it was, no fresher
 		if !req.UsersUnknown {
-			if err := anorak_model.SetAgentHostUsers(ctx, runner, req.Users, format); errors.Is(err, anorak_model.ErrAgentHostGone) {
+			// one write, so a failed sync leaves the old people for the next report to change again
+			var tell []int64
+			err := db.WithTx(ctx, func(ctx context.Context) error {
+				changed, err := anorak_model.ReplaceAgentHostUsers(ctx, runner, req.Users, format)
+				if err != nil || !changed {
+					return err
+				}
+				tell, err = syncHostAdminServer(ctx, runner)
+				return err
+			})
+			if errors.Is(err, anorak_model.ErrAgentHostGone) {
 				return errRunnerUnauthorized // deleted, such as a retirement finished, while this heartbeat was under way
 			} else if err != nil {
 				return err
 			}
+			modelServerChanged(tell...)
 		}
 		if !runner.Active() && len(req.Inventory) > 0 {
 			if err := anorak_model.ObserveAgentHostRetirement(ctx, runner.ID, req.Inventory); err != nil {
@@ -59,6 +71,13 @@ func heartbeatAnswer(ctx context.Context, runner *anorak_model.AgentRunner, req 
 		entries := req.Inventory
 		for _, w := range req.Workspaces {
 			entries = append(entries, agent.InventoryEntry{WorkspaceReport: w})
+		}
+		if rules.savedWork && rules.inventory { // first, so the entries reported too see the saves a clear replaced
+			for _, entry := range clearsOf(runner, req) {
+				if err := e.evaluateClear(ctx, entry); err != nil {
+					return err
+				}
+			}
 		}
 		for _, entry := range entries {
 			if err := e.evaluate(ctx, entry); err != nil {
@@ -177,9 +196,18 @@ func (e *evaluation) existingSave(ctx context.Context, entry agent.InventoryEntr
 	if err != nil || !has {
 		return false, err
 	}
+	e.answerSave(entry, save)
+	return true, nil
+}
+
+// answerSave carries on the entry's save as it stands: ordered while pending, the entry removed on its receipt once
+// done, or for a deleted repo once cancelled (never for a save of no one's, which a deleted repo's rule doesn't reach).
+func (e *evaluation) answerSave(entry agent.InventoryEntry, save *anorak_model.AgentSave) {
 	switch save.State {
 	case anorak_model.SaveCancelled:
-		e.removal(entry, agent.RemovalRepoDeleted, nil)
+		if save.UserID != 0 {
+			e.removal(entry, agent.RemovalRepoDeleted, nil)
+		}
 	case anorak_model.SavePending:
 		e.order(save)
 	case anorak_model.SaveComplete:
@@ -187,7 +215,65 @@ func (e *evaluation) existingSave(ctx context.Context, entry agent.InventoryEntr
 	case anorak_model.SaveEmpty:
 		e.removal(entry, agent.RemovalSaved, &agent.SaveReceipt{Operation: save.Operation, Empty: true})
 	}
-	return true, nil
+}
+
+// clearsOf is what the server takes of a heartbeat's clears: all of them when valid, otherwise none, with a log line,
+// never failing the heartbeat.
+func clearsOf(runner *anorak_model.AgentRunner, req *agent.HeartbeatRequest) []agent.InventoryEntry {
+	if len(req.Clears) == 0 {
+		return nil
+	}
+	if err := agent.ValidateClears(req.Clears); err != nil || agent.FormatOf(req.ReportFormat) != agent.ReportFormat3 {
+		log.Warn("agent host %d sent clears the server doesn't take: %v", runner.ID, err)
+		return nil
+	}
+	return req.Clears
+}
+
+// evaluateClear answers an entry the host's admin cleared: it is saved, reason cleared, under a new operation for each
+// higher attempt, and goes only on that save's receipt. A clear asks for nothing else: a deleted repo's entry goes as
+// the deleted repo's rule says, as when it is only reported. A mirror no one could be told of is saved as no one's.
+func (e *evaluation) evaluateClear(ctx context.Context, entry agent.InventoryEntry) error {
+	r := entry.WorkspaceReport
+	if entry.State == "refused" || !e.savesAllowed() {
+		return nil // a refused mirror only reports why it wasn't made: nothing of anyone's is behind it
+	}
+	if r.Person != 0 {
+		evidence, has, err := anorak_model.GetAgentHostWorkspace(ctx, e.runner.ID, r.Repo, r.Person)
+		if err != nil || !has {
+			return err
+		}
+		if repo, err := e.repo(ctx, r.Repo); err != nil {
+			return err
+		} else if evidence.RepoDeleted || repo == nil {
+			e.removal(entry, agent.RemovalRepoDeleted, nil)
+			return nil
+		}
+	}
+	var supersede *anorak_model.AgentSave
+	if entry.Quarantine != "" && agent.ValidOperation(entry.Operation) { // the save the folder carried from the workspace it was
+		old, has, err := anorak_model.GetAgentSaveByOperation(ctx, entry.Operation)
+		if err != nil {
+			return err
+		}
+		if has && old.HostID == e.runner.ID && old.SubjectKey == anorak_model.AgentSaveSubjectKey(e.runner.ID, r) {
+			supersede = old
+		}
+	}
+	save, err := ensureAgentSave(ctx, e.runner, entry, agent.SaveCleared, nil, supersede)
+	switch {
+	case errors.Is(err, errSaveRepoDeleted):
+		if r.Person != 0 {
+			e.removal(entry, agent.RemovalRepoDeleted, nil)
+		}
+		return nil
+	case errors.Is(err, errSaveNoEvidence), errors.Is(err, errSaveBadArguments):
+		return nil
+	case err != nil:
+		return err
+	}
+	e.answerSave(entry, save)
+	return nil
 }
 
 // savesAllowed is whether the answer may hold save and remove saved: the gate is open and the host speaks protocol 3.
@@ -199,12 +285,20 @@ func (e *evaluation) order(save *anorak_model.AgentSave) {
 	if !e.savesAllowed() {
 		return
 	}
+	if slices.ContainsFunc(e.save, func(o agent.SaveOrder) bool { return o.Operation == save.Operation }) {
+		return
+	}
 	subject := agent.WorkspaceReport{Person: save.UserID, OSUser: save.OSUser, OSUID: save.OSUID, Repo: save.RepoID, Kind: save.Kind, Task: save.Task, Gen: save.Gen}
-	e.save = append(e.save, agent.SaveOrder{Subject: subject, Reason: save.Reason, Operation: save.Operation, Token: AgentSaveToken(e.runner, save.Operation, time.Now())})
+	e.save = append(e.save, agent.SaveOrder{Subject: subject, Quarantine: save.Quarantine, Reason: save.Reason, Operation: save.Operation, Token: AgentSaveToken(e.runner, save.Operation, time.Now())})
 }
 
 func (e *evaluation) removal(entry agent.InventoryEntry, reason agent.RemovalReason, receipt *agent.SaveReceipt) {
 	rm := agent.WorkspaceRemoval{WorkspaceReport: entry.WorkspaceReport, Quarantine: entry.Quarantine, Reason: reason}
+	if slices.ContainsFunc(e.remove, func(o agent.WorkspaceRemoval) bool {
+		return o.WorkspaceReport == rm.WorkspaceReport && o.Quarantine == rm.Quarantine
+	}) {
+		return // an entry both reported and cleared is answered once
+	}
 	if reason == agent.RemovalSaved {
 		if !e.savesAllowed() {
 			return

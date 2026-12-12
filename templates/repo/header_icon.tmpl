@@ -1,0 +1,6 @@
+{{/* the repo header's icon: an uploaded picture, else the doer's colour and icon for the repo, today's icon until they pick one */}}
+{{if or (.Repo.RelAvatarLink ctx) (not .Mark)}}{{template "repo/icon" .Repo}}
+{{- else -}}
+{{- $icon := "octicon-repo"}}{{if ctx.AnorakUtils.IsCIRepo .Repo.ID}}{{$icon = "octicon-workflow"}}{{else if .Repo.IsMirror}}{{$icon = "octicon-mirror"}}{{else if .Repo.IsFork}}{{$icon = "octicon-repo-forked"}}{{end -}}
+{{template "shared/anorak/repo_tile" (dict "Mark" .Mark "Fallback" $icon "Big" true)}}
+{{- end}}

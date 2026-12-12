@@ -732,6 +732,10 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 	}
 
 	if err := repo_service.UpdateRepository(ctx, repo, visibilityChanged); err != nil {
+		if locked, ok := errors.AsType[anorak_model.ErrFleetRepoLocked](err); ok {
+			ctx.APIError(http.StatusUnprocessableEntity, locked.Error())
+			return err
+		}
 		ctx.APIErrorInternal(err)
 		return err
 	}
@@ -1003,6 +1007,10 @@ func updateRepoArchivedState(ctx *context.APIContext, opts api.EditRepoOption) e
 		if *opts.Archived {
 			if err := repo_service.SetArchiveRepoState(ctx, repo, *opts.Archived); err != nil {
 				log.Error("Tried to archive a repo: %s", err)
+				if locked, ok := errors.AsType[anorak_model.ErrFleetRepoLocked](err); ok {
+					ctx.APIError(http.StatusUnprocessableEntity, locked.Error())
+					return err
+				}
 				ctx.APIErrorInternal(err)
 				return err
 			}

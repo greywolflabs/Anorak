@@ -1,5 +1,5 @@
 import replyVectors from './suggested-replies.vectors.json' with {type: 'json'};
-import {ChatModel, agentName, askedMode, chatRows, firstShownRow, turnsShown, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, inReviewLoop, reviewFindings} from './chat-model.ts';
+import {ChatModel, agentName, askedMode, chatRows, failedLine, firstShownRow, turnsShown, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, inReviewLoop, reviewFindings} from './chat-model.ts';
 
 let seq = 0;
 function ev(kind: string, data: any = {}, more: Partial<AgentEvent> = {}): AgentEvent {
@@ -41,6 +41,33 @@ test('completed turns show when the reported effort differs from the requested e
   expect(model.items()).toMatchObject([{type: 'system', kind: 'effort_changed', data: {requested: 'ultra', reported: 'medium'}}]);
 });
 
+test('a memory save names its note: the shared note only when its x.memory.shared names the call', () => {
+  const m = new ChatModel();
+  const shared = {action: 'add', added: ['Run e2e before every push.'], removed: [], commit: 'c0ffee', by: 2};
+  m.addEvents([
+    ev('tool.call', {call_id: 'm1', tool: 'mcp__anorak__memory', input: {action: 'add', note: 'repo'}}),
+    ev('tool.result', {call_id: 'm1', status: 'ok', output: '{"changed":true,"gauge":"REPO 1% — 26/5,000"}'}),
+    ev('tool.call', {call_id: 'm2', tool: 'memory', input: {action: 'add', note: 'mine', content: 'One-line summary.'}}),
+    ev('tool.result', {call_id: 'm2', status: 'ok', output: '{}'}),
+    ev('tool.call', {call_id: 'm3', tool: 'memory', input: {action: 'add', note: 'repo'}}), // an older host's: neutral
+    ev('tool.result', {call_id: 'm3', status: 'ok', output: '{}'}),
+    ev('tool.call', {call_id: 'm4', tool: 'memory', input: {action: 'read', note: 'mine'}}),
+    ev('tool.result', {call_id: 'm4', status: 'ok', output: '{}'}),
+    ev('x.memory.shared', {...shared, call: 'm1'}, {actor: {type: 'system'}}), // after its result, as it may land
+    ev('memory.reviewed', {note: 'repo', action: 'add'}, {id: 'rev1', actor: {type: 'system'}}),
+    ev('x.memory.shared', {...shared, review: true, call: 'rev1'}, {actor: {type: 'system'}}),
+    ev('x.memory.shared', {...shared, call: 'gone'}, {actor: {type: 'system'}}),
+  ]);
+  const items = m.items();
+  const tool = (id: string) => items.find((i) => i.type === 'tool' && i.callId === id) as Extract<typeof items[number], {type: 'tool'}>;
+  expect(tool('m1').memory).toEqual({note: 'repo', added: ['Run e2e before every push.'], removed: [], commit: 'c0ffee'});
+  expect(tool('m2').memory).toEqual({note: 'mine', added: ['One-line summary.'], removed: [], commit: ''});
+  expect(tool('m3').memory).toBeUndefined();
+  expect(tool('m4').memory).toBeUndefined();
+  expect(items.filter((i) => i.type === 'system').map((i) => i.type === 'system' && i.kind)).toEqual(['memory.reviewed', 'x.memory.shared']); // the unjoined one keeps its line
+  expect(items.find((i) => i.type === 'system' && i.kind === 'memory.reviewed')).toMatchObject({data: {shared: {note: 'repo', added: ['Run e2e before every push.']}}});
+});
+
 test('live text streams until the durable event replaces it, never older than the head', () => {
   const m = new ChatModel();
   m.addEvents([ev('task.created', {text: 'go'})]);
@@ -73,6 +100,7 @@ test('plans, their approval, and approval prompts follow their later events', ()
     ev('approval.requested', {request_id: 'q3', tool: 'ask_permission', summary: 'Delete repository tj/old', permission: {group: 'delete', sentence: 'Delete repository tj/old'}}),
     ev('approval.answered', {request_id: 'q1', decision: 'allow_once'}),
     ev('approval.voided', {request_id: 'q2', reason: 'stopped'}),
+    ev('approval.voided', {request_id: 'q1', reason: 'given_up'}),
   ]);
   const [first, second, answered, voided, asked] = m.items();
   expect(first).toMatchObject({type: 'plan', latest: false, approvedBy: 0});
@@ -139,6 +167,42 @@ test('lines of their own, and nothing for bookkeeping or what another issue show
   ]);
   expect(m.items().map((i) => (i.type === 'system' ? i.kind : i.type))).toEqual(['comment', 'checkpoint', 'turn.failed', 'x.lint.reported', 'task.settings', 'memory.reviewed', 'task.renamed']);
   expect(m.items()[1]).toMatchObject({sha: 'a1b2c3d4', adopted: true});
+});
+
+test('a failed turn says why in words for the workspace reasons, the blocked one with its cause', () => {
+  const texts = {failed_workspace_busy: 'Busy.', failed_workspace_blocked: 'Blocked: %[1]s.', blocked_unattributed: 'nobody owns it', blocked_unknown: 'something'};
+  expect(failedLine(texts, {reason: 'workspace_busy'})).toBe('Busy.');
+  expect(failedLine(texts, {reason: 'workspace_blocked', blocker: 'unattributed'})).toBe('Blocked: nobody owns it.');
+  expect(failedLine(texts, {reason: 'workspace_blocked'}), 'an older host names no cause').toBe('Blocked: something.');
+  expect(failedLine(texts, {reason: 'workspace_blocked', blocker: 'spool_full'})).toBe('Blocked: something.');
+  expect(failedLine(texts, {reason: 'engine_error'}), 'other reasons keep their code').toBe('');
+  const m = new ChatModel();
+  m.addEvents([ev('turn.failed', {reason: 'workspace_blocked', blocker: 'unattributed'}, {turn: 't1'})]);
+  expect(m.items()[0]).toMatchObject({kind: 'turn.failed', data: {reason: 'workspace_blocked', turn: 't1'}});
+});
+
+test('a turn whose model server stopped answering is one banner when it moved to the next agent, else a line', () => {
+  const system = {actor: {type: 'system' as const}};
+  const local = {id: 3, name: 'Local', engine: 'claude', model: 'qwen3-coder:30b'};
+  const sonnet = {id: 4, name: 'Sonnet', engine: 'claude', model: 'sonnet'};
+  const onServer = (turn: string, mode: string, more = {}) => ev('turn.started', {mode, identity: {agent: local, model_server: 'home-ollama'}, ...more}, {...system, turn});
+  const failed = (turn: string) => ev('turn.failed', {reason: 'model_server_unreachable', retryable: true}, {actor: {type: 'runner'}, turn});
+  const m = new ChatModel();
+  m.addEvents([
+    onServer('t1', 'build'), failed('t1'),
+    ev('approval.voided', {request_id: 'r1', reason: 'failed'}, system),
+    ev('task.resumed', {}, {...system, turn: 't2'}),
+    ev('task.settings', {engine: 'claude', model: 'sonnet', agent: sonnet}, system),
+    ev('turn.started', {mode: 'build', identity: {agent: sonnet, fallback: {from_turn: 't1', from: local, server: 'home-ollama', server_source: 'own', reason: 'model_server_unreachable', tried: [3]}}}, {...system, turn: 't2'}),
+  ]);
+  expect(m.items()).toMatchObject([{type: 'system', kind: 'turn.fallback', data: {from_turn: 't1', server: 'home-ollama', to: {name: 'Sonnet'}}}]);
+
+  const left = new ChatModel();
+  left.addEvents([onServer('t1', 'plan'), failed('t1'), onServer('t2', 'review', {review: {index: 0}}), failed('t2')]);
+  expect(left.items().map((i) => i.type === 'system' && i.data)).toMatchObject([
+    {server: 'home-ollama', none_left: true},
+    {server: 'home-ollama', none_left: false}, // a review turn doesn't move
+  ]);
 });
 
 test('a history summary is a line in the turn that wrote it, saying when it took in an earlier one', () => {

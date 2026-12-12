@@ -59,4 +59,40 @@ test('the prompt box says why a repo can\'t start a task yet, and sends nothing'
   await sidebar.getByRole('link', {name: /New task/}).click();
   await expect(page.getByLabel('What an agent should do')).toBeFocused(); // New task is the prompt box right there
   expect(new URL(page.url()).pathname).toBe('/');
+
+  await page.setViewportSize({width: 390, height: 844}); // a phone: the AI button is in the top bar's one row, with the ☰ menu closed
+  const boxes: Array<{x: number, y: number, width: number, height: number}> = [];
+  for (const part of ['#navbar-logo', '.navbar-mobile-right > .agents-pill-item', '.navbar-mobile-right > .navbar-ai', '.navbar-mobile-right > [href="/notifications"]', '#navbar-expand-toggle']) {
+    const el = page.locator(`#navbar ${part}`);
+    await expect(el).toBeVisible();
+    boxes.push((await el.boundingBox())!);
+  }
+  const middles = boxes.map((box) => box.y + box.height / 2);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(2);
+  expect(Math.min(...boxes.slice(1).map((box, i) => box.x - (boxes[i].x + boxes[i].width)))).toBeGreaterThanOrEqual(0); // none over another
+  expect(boxes.at(-1)!.x + boxes.at(-1)!.width).toBeLessThanOrEqual(390);
+});
+
+test('a repo\'s tile opens its popup, and the arrow keys give it a colour the page shows at once', async ({page}) => {
+  test.skip(!canRun, 'needs tmux and the agent host of tests/e2e/terminalhost, which `make test-e2e` builds on Linux'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+  await loginUser(page, host!.username);
+  await page.goto(`/?repo=${host!.username}/${host!.repo}`); // the prompt box on this repo
+  await page.evaluate(() => { (window as any).notReloaded = true });
+  const sidebar = page.locator('#agent-sidebar');
+  const group = sidebar.locator('.agent-sidebar-repo-group', {has: page.locator(`.agent-sidebar-repo-name`, {hasText: new RegExp(`/${host!.repo}$`)})});
+  await group.locator('.agent-sidebar-repo-tile').click();
+  const popup = sidebar.locator('#agent-setup');
+  await expect(popup.getByRole('radio', {name: 'Grey'})).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(popup.getByRole('radio', {name: 'Blue'})).toBeChecked();
+  await expect(group.locator('.agent-sidebar-repo-tile .repo-tile')).toHaveClass(/repo-c-blue/);
+  await popup.getByRole('radio', {name: 'Rocket'}).check();
+  await expect(group.locator('.agent-sidebar-repo-tile .octicon-rocket')).toBeVisible();
+  await expect(page.locator('.agents-home-repo-items .item', {hasText: `${host!.username}/${host!.repo}`}).locator('.repo-tile')).toHaveClass(/repo-c-blue/); // the prompt box's list, from Home's own refresh
+  await expect(page.locator('.agents-home-repo-tile .repo-tile')).toHaveClass(/repo-c-blue/); // and its chip
+  await expect(page.locator('.agents-home-repo-tile .octicon-rocket')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).notReloaded)).toBe(true);
+
+  await popup.getByRole('button', {name: 'Reset'}).click();
+  await expect(group.locator('.agent-sidebar-repo-tile .repo-tile')).toHaveClass(/repo-c-grey/);
 });

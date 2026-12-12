@@ -3,9 +3,13 @@
 {{if .HomeStartTexts}}
 <form class="agent-task-form agents-home-compose" data-action="{{if .HomeStartRepo}}{{.HomeStartRepo.Link}}/agents{{end}}" data-task-url="{{if .HomeStartRepo}}{{.HomeStartRepo.Link}}/agents/{{end}}"
 	data-texts="{{JsonUtils.EncodeToString .HomeStartTexts}}" data-start="{{JsonUtils.EncodeToString .HomeStart}}"{{if .HomeStartRepo}} data-repo-id="{{.HomeStartRepo.ID}}" data-repo="{{.HomeStartRepo.Name}}"{{end}}>
-	{{template "shared/anorak/task_prompt" (dict "Home" true "ID" "agents-home-text" "Label" (ctx.Locale.Tr "agents.home.start_label") "Placeholder" (ctx.Locale.Tr "agents.home.start_placeholder") "Issues" .HomeStartIssues "Repo" .HomeStartRepo "Repos" .HomeStartRepos)}}
+	{{template "shared/anorak/task_prompt" (dict "ID" "agents-home-text" "Label" (ctx.Locale.Tr "agents.home.start_label") "Placeholder" (ctx.Locale.Tr "agents.home.start_placeholder") "Issues" .HomeStartIssues "Repo" .HomeStartRepo "Repos" .HomeStartRepos "Branch" .HomeStartBranch "Branches" .HomeStartBranches "Prefill" .HomeStartPrefill "Plan" .HomeStartPrefill "Autofocus" .HomeStartPrefill)}}{{/* a prefill asks a question, so it plans; without one the page keeps j and k for the inbox */}}
+	<p class="agent-start-under">{{svg "octicon-lock" 12}} {{ctx.Locale.Tr "agents.workspace.visibility"}}</p>
 	<div class="agents-home-block agents-home-start-state tw-hidden" role="status"></div>
 	<div class="agent-task-new-error agents-home-block tw-hidden" role="alert"></div>
+	<div class="agent-start-suggestions agents-home-suggestions{{if or .HomeStartPrefill (not .HomeStartSuggestions)}} tw-hidden{{end}}" role="group" aria-label="{{ctx.Locale.Tr "agents.workspace.suggestions"}}">
+		{{range .HomeStartSuggestions}}<button type="button" class="agent-start-suggestion" data-prompt="{{.Prompt}}"><span class="agent-start-suggestion-kind">{{.Kind}}</span> <span class="gt-ellipsis">{{.Title}}</span></button>{{end}}
+	</div>
 </form>
 {{end}}
 </div>

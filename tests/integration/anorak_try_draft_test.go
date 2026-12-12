@@ -13,6 +13,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/anorak/ownstore"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -27,6 +28,7 @@ import (
 	actions_service "gitea.dev/services/actions"
 	anorak_service "gitea.dev/services/anorak"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -149,8 +151,18 @@ func TestAnorakTryDraft(t *testing.T) {
 
 			page := owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprint(out["link"])), http.StatusOK).Body.String()
 			assert.Contains(t, page, `data-testid="draft-run-chip"`)
-			assert.Contains(t, page, "Draft run · on feature/x")
+			assert.Contains(t, page, fmt.Sprintf("Draft run #%d · on feature/x", first.ID))
 			assert.Contains(t, page, "user2&#39;s draft", "the start card names who tried it, not the pipeline's uses")
+			nodeLink, ok := NewHTMLParser(t, strings.NewReader(page)).Find("[data-trace-node-link]").Attr("data-trace-node-link")
+			require.True(t, ok)
+			nodePage := owner.MakeRequest(t, NewRequest(t, "GET", strings.Replace(nodeLink, "{node}", "build", 1)), http.StatusOK).Body.String()
+			assert.Contains(t, nodePage, fmt.Sprintf(">#%d</a>", first.ID), "a draft run's node opens on that run")
+			var ed map[string]any
+			require.NoError(t, json.Unmarshal([]byte(NewHTMLParser(t, strings.NewReader(nodePage)).Find("#pb-node-editor").AttrOr("data-editor", "")), &ed))
+			assert.Equal(t, "Edit in your draft", ed["edit_at_label"], "the run's version is read-only, and its button opens the node in the draft")
+			editAt, err := url.Parse(fmt.Sprint(ed["edit_at"]))
+			require.NoError(t, err)
+			assert.Equal(t, []string{"/td/app/pipelines/pipelines/build.yaml/build", "branch", ownstore.DraftBranch(user2.ID)}, []string{editAt.Path, editAt.Query().Get("ref_type"), editAt.Query().Get("ref")})
 			runs := NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/td/app/pipelines/runs"), http.StatusOK).Body)
 			assert.Equal(t, "draft run", strings.TrimSpace(runs.Find(fmt.Sprintf("#run-tr-%d .pipelines-tag-draft", first.ID)).Text()))
 
@@ -181,16 +193,147 @@ func TestAnorakTryDraft(t *testing.T) {
 			assert.Equal(t, anorak_model.RunRunning, latest(first.ID).Status, "another pipeline's try leaves it")
 		})
 
+		var second *anorak_model.Run
 		t.Run("OnAPullRequest", func(t *testing.T) {
 			apiAs("POST", "/api/v1/repos/td/app/pulls", map[string]any{"head": "feature/x", "base": "main", "title": "Feature"}, http.StatusCreated)
 			pull := ask(map[string]any{}).Pulls[0]
 			out := try(map[string]any{"file": "pipelines/build.yaml", "repo_id": code.ID, "ref": pull.Ref, "head": c.Head}, http.StatusOK)
 			run := started(out)
+			second = run
 			assert.Equal(t, pull.Ref, run.Ref)
 			assert.Equal(t, feature.CommitID, run.CommitSHA)
 			assert.Equal(t, anorak_model.RunCancelled, latest(first.ID).Status, "a new try of the pipeline stops the earlier one")
 			assert.Equal(t, fmt.Sprintf("replaced by draft run #%d", run.ID), latest(first.ID).Message)
 			try(map[string]any{"file": "pipelines/build.yaml", "repo_id": code.ID, "ref": "refs/pull/99/head", "head": c.Head}, http.StatusUnprocessableEntity)
+		})
+
+		t.Run("YourDraftRuns", func(t *testing.T) {
+			const draftPage = "/td/app/pipelines?file=pipelines/build.yaml" // a draft saver's pages open on their draft
+			get := func(link string) *HTMLDoc {
+				return NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body)
+			}
+			top := func(doc *HTMLDoc) string { return doc.Find("[data-testid=details-run] > .pb-runrow b").Text() }
+			picked := func(doc *HTMLDoc) bool { return doc.Find("#pb-side[data-pb-run-picked]").Length() == 1 }
+			doc := get(draftPage)
+			assert.Equal(t, "Your draft runs", strings.TrimSpace(doc.Find("#pb-details-run").Text()))
+			assert.Equal(t, fmt.Sprintf("#%d", second.ID), top(doc), "the newest try stays after a reload")
+			assert.Equal(t, "Earlier tries", doc.Find(".pb-draft-runs-h").Text())
+			assert.Equal(t, 1, doc.Find("[data-testid=draft-runs] .pb-runrow").Length(), "another file's try isn't listed")
+			assert.False(t, picked(doc))
+			show, ok := doc.Find(fmt.Sprintf("#draft-run-%d a", first.ID)).Attr("href")
+			require.True(t, ok)
+
+			doc = get(show)
+			assert.Equal(t, fmt.Sprintf("#%d", first.ID), top(doc), "Show puts an earlier try on top")
+			assert.Equal(t, "Other tries", doc.Find(".pb-draft-runs-h").Text())
+			assert.Equal(t, 1, doc.Find(fmt.Sprintf("#draft-run-%d", second.ID)).Length())
+			assert.True(t, picked(doc), "a picked try opens Details")
+
+			prod := get(draftPage + "&ref_type=branch&ref=main")
+			assert.Equal(t, "Last run", strings.TrimSpace(prod.Find("#pb-details-run").Text()))
+			assert.Equal(t, "No runs yet.", prod.Find("[data-testid=details-run] .pb-rnone").Text(), "production lists no draft runs")
+
+			insert := func(r *anorak_model.Run) {
+				r.OwnerID, r.RepoID, r.CIRepoID, r.CommitSHA, r.CICommitSHA = code.OwnerID, code.ID, store.ID, feature.CommitID, c.Head
+				r.Status, r.Ref, r.PipelinePath, r.Debug, r.NoStatus, r.Draft = anorak_model.RunSuccess, "refs/heads/feature/x", "pipelines/build.yaml", true, true, true
+				require.NoError(t, db.Insert(ctx, r))
+			}
+			for _, r := range []*anorak_model.Run{
+				{TriggerUserID: 4, DraftBranch: ownstore.DraftBranch(4)}, // someone else's
+				{TriggerUserID: user2.ID, DraftBranch: "anorak/task-1"},  // user2's agent task's
+			} {
+				insert(r)
+				owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s&run=%d", draftPage, r.ID)), http.StatusNotFound)
+			}
+			doc = get(draftPage)
+			assert.Equal(t, fmt.Sprintf("#%d", second.ID), top(doc), "nor are other drafts' tries")
+			assert.Equal(t, 1, doc.Find("[data-testid=draft-runs] .pb-runrow").Length())
+
+			for range anorak_service.DraftRunsShown {
+				insert(&anorak_model.Run{TriggerUserID: user2.ID, DraftBranch: ownstore.DraftBranch(user2.ID)})
+			}
+			doc = get(show)
+			assert.Equal(t, fmt.Sprintf("#%d", first.ID), top(doc), "a pick older than the newest tries still shows on top")
+			assert.Equal(t, anorak_service.DraftRunsShown-1, doc.Find("[data-testid=draft-runs] .pb-runrow").Length(), "with the newest five under it")
+		})
+
+		t.Run("ResultsOnTheGraphYouEdit", func(t *testing.T) {
+			branch := ownstore.DraftBranch(user2.ID)
+			v2 := strings.Replace(draft, "prompt: check it, when-no-starter: user2", "prompt: check it twice, when-no-starter: user2", 1) +
+				"  extra:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+			owner.MakeRequest(t, NewRequestWithJSON(t, "POST", "/td/app-ci/pipelines/draft", map[string]any{"branch": branch, "files": []map[string]any{
+				{"path": "pipelines/build.yaml", "op": "update", "content": v2, "blob": pipelineBlob(t, store, branch, "pipelines/build.yaml")},
+			}}), http.StatusOK)
+			graph := NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/td/app/pipelines?file=pipelines/build.yaml&run=%d", first.ID)), http.StatusOK).Body).Find("#pipeline-graph")
+			assert.JSONEq(t, `{"mine":"changed","extra":"new"}`, graph.AttrOr("data-trace-since", ""), "the draft's page draws the earlier try on the version it edits")
+			assert.Equal(t, c.Head, graph.AttrOr("data-trace-commit", ""))
+			ranAt, editAt := graph.AttrOr("data-trace-node-link", ""), graph.AttrOr("data-trace-run-node-link", "")
+			require.NotEmpty(t, editAt)
+
+			node := func(link, id string, status int) string {
+				return owner.MakeRequest(t, NewRequest(t, "GET", strings.Replace(link, "{node}", id, 1)), status).Body.String()
+			}
+			page := node(editAt, "build", http.StatusOK)
+			assert.Contains(t, page, fmt.Sprintf(">#%d</a>", first.ID))
+			assert.NotContains(t, page, "ran another version", "a node as it ran shows the try's jobs on the draft")
+			assert.Contains(t, node(editAt, "mine", http.StatusOK), "ran another version", "one edited since links to the version that ran")
+			others := unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{TriggerUserID: 4, Draft: true})
+			node(strings.Replace(editAt, fmt.Sprintf("run=%d", first.ID), fmt.Sprintf("run=%d", others.ID), 1), "build", http.StatusNotFound)
+
+			var ed map[string]any
+			require.NoError(t, json.Unmarshal([]byte(NewHTMLParser(t, strings.NewReader(node(ranAt, "mine", http.StatusOK))).Find("#pb-node-editor").AttrOr("data-editor", "")), &ed))
+			assert.Equal(t, []any{"draft_run", "mine", float64(first.ID), "Edit in your draft"}, []any{ed["read_only"], ed["read_only_why"], ed["read_only_run"], ed["edit_at_label"]},
+				"the version that ran says the draft has changed it since")
+
+			var editor struct {
+				EditLink string `json:"edit_link"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(graph.AttrOr("data-editor", "")), &editor))
+			since := func(content, commit string) any {
+				resp := owner.MakeRequest(t, NewRequestWithJSON(t, "POST", editor.EditLink, map[string]any{"branch": branch, "file": "pipelines/build.yaml", "content": content, "run_commit": commit}), http.StatusOK)
+				var out struct {
+					Graph map[string]any `json:"graph"`
+				}
+				require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &out))
+				got, ok := out.Graph["since"]
+				require.True(t, ok)
+				return got
+			}
+			assert.Equal(t, map[string]any{}, since(draft, c.Head), "an edit back to the version that ran marks nothing")
+			assert.Equal(t, map[string]any{"mine": "changed", "extra": "new"}, since(v2, c.Head))
+			assert.Nil(t, since(v2, strings.Repeat("0", 40)), "nor does a commit that isn't there")
+		})
+
+		t.Run("LastRunRefreshes", func(t *testing.T) {
+			node := func(id int64, query string) string {
+				return fmt.Sprintf("/td/app/pipelines/pipelines/build.yaml/build?ref_type=branch&ref=%s&run=%d%s", url.QueryEscape(ownstore.DraftBranch(user2.ID)), id, query)
+			}
+			side := func(link string) *goquery.Selection {
+				return NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body).Find("#pb-side")
+			}
+			require.Equal(t, anorak_model.RunRunning, latest(second.ID).Status)
+			part := side(node(second.ID, "")).AttrOr("data-pb-side-refresh", "")
+			require.Contains(t, part, "part=last-run", "a node still running reloads its Last run")
+			got := side(part)
+			assert.Equal(t, part, got.AttrOr("data-pb-side-refresh", ""), "the panel alone, its run pinned")
+			assert.Contains(t, got.Find(".pb-rhead").Text(), fmt.Sprintf("#%d", second.ID))
+
+			starting := &anorak_model.Run{
+				OwnerID: code.OwnerID, RepoID: code.ID, CIRepoID: store.ID, CommitSHA: feature.CommitID, CICommitSHA: c.Head, Status: anorak_model.RunRunning,
+				Ref: "refs/heads/feature/x", PipelinePath: "pipelines/build.yaml", Debug: true, NoStatus: true, Draft: true, TriggerUserID: user2.ID, DraftBranch: ownstore.DraftBranch(user2.ID),
+			}
+			require.NoError(t, db.Insert(ctx, starting))
+			got = side(node(starting.ID, "&part=last-run"))
+			assert.Equal(t, "Starting…", strings.TrimSpace(got.Find(".pb-pend-chip").Text()), "before Actions makes its run")
+			assert.NotEmpty(t, got.AttrOr("data-pb-side-refresh", ""))
+			_, err := anorak_model.FinishRun(ctx, starting.ID, anorak_model.RunCancelled, "")
+			require.NoError(t, err)
+			got = side(node(starting.ID, "&part=last-run"))
+			assert.Zero(t, got.Filter("[data-pb-side-refresh]").Length(), "a run that ended stops")
+			assert.Contains(t, got.Find(".pb-rnone").Text(), "didn't run this node")
+
+			others := unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{TriggerUserID: 4, Draft: true})
+			owner.MakeRequest(t, NewRequest(t, "GET", node(others.ID, "&part=last-run")), http.StatusNotFound)
 		})
 
 		t.Run("Refused", func(t *testing.T) {

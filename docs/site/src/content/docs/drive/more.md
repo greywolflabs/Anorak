@@ -49,7 +49,7 @@ It has no **Artifacts** view, and links in its Markdown open other files in your
 in your own tasks (see [Agents read and change the Drive](/drive/agents/#agents-read-and-change-the-drive)).
 
 Only you can see it. There's no address for anyone else's Drive, and nobody else reaches your files through a link or
-a file's number, not even a site administrator using Anorak. It holds 1 GiB by default, counting the revisions kept;
+a file's number, not even a site administrator using Anorak. It holds 10 GiB by default (a site administrator can change that), counting the revisions kept;
 the line under the list shows how much is used. It has its own [Deleted files](/drive/#deleted-files). Deleting your account
 deletes it.
 
@@ -80,7 +80,7 @@ A site administrator copies wikis into their repositories' Drives with `anorak a
 Each page of the wiki's default branch becomes a Markdown file named by its title (`Home-Page.md` becomes
 `Home Page.md`) with its latest content, and its links to other pages and files are changed to open them in the Drive.
 Every other file keeps its path. It skips, with the reason and the file's wiki link: files the Drive doesn't take
-(type, size, or no room left), symlinks, and pages whose name clashes with a folder. Two pages whose names differ only
+(type, size, or no room left), pages over 100 MiB, symlinks, and pages whose name clashes with a folder. Two pages whose names differ only
 in case both come over, the second with ` (2)` added. A file already in the Drive is never changed, except a page an
 earlier run wrote that nobody has edited since: the same content counts as already there, anything else is a conflict,
 and links to it keep opening the wiki. Pages are first written with their links opening the wiki, and switched to the

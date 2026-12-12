@@ -5,8 +5,10 @@ import PipelineInsertValue from './PipelineInsertValue.vue';
 import PipelineKindCards from './PipelineKindCards.vue';
 import PipelineProposeBar from './PipelineProposeBar.vue';
 import PipelineRunsAs from './PipelineRunsAs.vue';
+import SvgIcon from './SvgIcon.vue';
 import {readyFor, useTypedFields} from './pipelineNodeFile.ts';
-import {usePipelineDraft} from './pipelineDraft.ts';
+import {leavePage, usePipelineDraft} from './pipelineDraft.ts';
+import {engineName} from '../features/agents/agent-profiles.ts';
 import {findingHint, fleetTemplateFor, fleetTemplateLink, type PipelineFleet} from './pipelineFleet.ts';
 import {
   choiceOps, format, insertAt, nodeInputs, timeoutMinutes,
@@ -26,12 +28,14 @@ export type NodeView = {
 export type NodeEditorData = {
   view: NodeView | null; node: string; content: string; blob: string; repo: string; branch?: string; file: string; edit_link?: string;
   propose_link?: string; propose_off?: string; node_link?: string; draft_only?: boolean;
-  read_only?: string; read_only_why?: string; file_link: string; files_link: string; branch_link?: string; texts: Record<string, string>;
+  read_only?: string; read_only_why?: string; file_link: string; files_link: string; edit_at?: string; edit_at_label?: string; read_only_run?: number; texts: Record<string, string>;
   login?: string; org?: string; tools?: Tool[]; output_types?: string[]; models?: NodeModels;
   node_file_link: string; mcp?: NodeMCP; fleet?: PipelineFleet | null;
 };
 
 const props = defineProps<{data: NodeEditorData; page: HTMLElement}>();
+// agents admins added from the ACP list, shown greyed out with the engines, as no node runs on them
+const listEngines = window.config.engines.filter((e) => e.from_list);
 const t = props.data.texts;
 const editable = !props.data.read_only;
 
@@ -146,7 +150,7 @@ async function loadDraftView() {
   if (pill && view.value.kind) {
     const custom = view.value.kind === 'custom'; // a node file's step is named and coloured by its kind, as the server's pill
     const base = custom ? view.value.node_file?.kind || 'node' : view.value.kind;
-    pill.textContent = t[custom ? `kind_custom_${base}` : `kind_${base}`] + (view.value.engine ? ` · ${view.value.engine === 'codex' ? 'Codex' : 'Claude'}` : '');
+    pill.textContent = t[custom ? `kind_custom_${base}` : `kind_${base}`] + (view.value.engine ? ` · ${engineName(view.value.engine)}` : '');
     pill.classList.add(`pb-kind-${base}`);
     pill.classList.remove('tw-hidden');
   }
@@ -229,7 +233,7 @@ async function startTest(kind: 'node' | 'upto', step: number) {
       testError!.textContent = json.errorMessage ?? resp.statusText;
       return;
     }
-    window.location.assign(json.url);
+    leavePage(json.url); // the changes stay for when the user comes back
   } catch (err) {
     testError!.textContent = String(err);
   } finally {
@@ -382,7 +386,7 @@ function addStep() {
   newStep.value = {name: '', body: ''};
 }
 
-const readOnlyNote = computed(() => props.data.read_only ? format(t[`read_only_${props.data.read_only}`], props.data.read_only_why ?? '') : '');
+const readOnlyNote = computed(() => props.data.read_only ? format(t[`read_only_${props.data.read_only}`], props.data.read_only_why ?? '', props.data.read_only_run ?? 0) : '');
 const callee = computed(() => view.value.workflow?.uses ?? '');
 const calleeLink = computed(() => callee.value.startsWith('./') ? props.data.files_link + encodeURIComponent(callee.value.slice(2)) : '');
 const fieldType = (i: Input) => i.type === 'boolean' ? 'bool' : i.type === 'choice' ? 'choice' : i.type === 'text' || i.type === 'outputs' ? 'text' : 'line';
@@ -443,7 +447,7 @@ const proposeBlocked = computed(() => {
     <div v-if="draft.op === 'delete'" class="pb-warn">{{ t.file_deleted }}</div>
     <div v-else-if="d.renamedTo.value" class="pb-warn">{{ format(t.file_renamed, d.renamedTo.value) }}</div>
     <div v-if="tab === 'form'" class="pb-form" :key="rev" :inert="switching || frozen || locked || undefined">
-      <div v-if="readOnlyNote" class="pb-note pb-read-only">{{ readOnlyNote }} <a v-if="data.branch_link" :href="data.branch_link">{{ t.open_on_branch }}</a></div>
+      <div v-if="readOnlyNote" class="pb-ro" data-testid="read-only"><SvgIcon name="octicon-lock" :size="16"/><span class="pb-ro-msg"><b>{{ t.read_only }}</b>{{ readOnlyNote }}</span><a v-if="data.edit_at" class="pb-btn pb-bp" :href="data.edit_at">{{ data.edit_at_label }}</a></div>
       <div v-if="stale" class="pb-warn">{{ d.staleText.value ? format(t.stale_file, d.staleFile.value, d.staleText.value) : t.stale }} <button type="button" class="pb-addl" @click="d.reload">{{ t.stale_reload }}</button></div>
       <div v-if="errors._" class="pb-warn">{{ errors._ }}</div>
       <div v-if="looseFindings.length" class="pb-findings"><div v-for="f in looseFindings" :key="f.field + f.message" :class="f.warning ? 'pb-faint' : 'pb-err'">{{ f.field }}: {{ f.message }}</div></div>
@@ -693,6 +697,9 @@ const proposeBlocked = computed(() => {
             <select v-else-if="fieldType(i) === 'choice' || fieldType(i) === 'bool'" class="pb-in" :aria-label="i.name" :disabled="!editable" :value="i.value || i.default" @change="setInput(`with.${i.name}`, ($event.target as HTMLSelectElement).value)">
               <option v-if="!i.required" value=""/>
               <option v-for="c in (fieldType(i) === 'bool' ? ['true', 'false'] : i.choices)" :key="c" :value="c">{{ c }}</option>
+              <optgroup v-if="i.name === 'engine' && listEngines.length" :label="t.engines_unchecked">
+                <option v-for="e in listEngines" :key="e.name" disabled>{{ e.display }}</option>
+              </optgroup>
             </select>
             <textarea v-else-if="fieldType(i) === 'text'" class="pb-in tw-font-mono" :aria-label="i.name" :data-field="`with.${i.name}`" :disabled="!editable" :placeholder="placeholder(i)" v-bind="typed.bind(`with.${i.name}`, i.value, (v) => setInput(`with.${i.name}`, v))"/>
             <input v-else class="pb-in" :aria-label="i.name" :data-field="`with.${i.name}`" :disabled="!editable" :placeholder="placeholder(i)" v-bind="typed.bind(`with.${i.name}`, i.value, (v) => setInput(`with.${i.name}`, v))">

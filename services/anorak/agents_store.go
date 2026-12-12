@@ -28,7 +28,6 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
-	websocket_service "gitea.dev/services/websocket"
 
 	"github.com/google/uuid"
 	"xorm.io/builder"
@@ -110,7 +109,7 @@ func publishAgentTask(ctx context.Context, repo *repo_model.Repository, j *agent
 		}
 	}
 	slices.Sort(users)
-	websocket_service.PublishAgentTasks(slices.Compact(users)...)
+	publishAgentTasks(slices.Compact(users)...)
 	n, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTask)).Where("id = ? AND published_seq = ?", task.ID, from).
 		NoAutoTime().Update(map[string]any{"published_seq": task.HeadSeq}) // the projection dated what changed, if anything did
 	if err == nil && n == 1 && task.Status == agent.StatusRunning && slices.ContainsFunc(events, func(e agent.Envelope) bool { return e.Kind == agent.KindToolCall }) {

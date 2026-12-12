@@ -1,0 +1,2 @@
+{{/* the navbar's AI button (routers/common.AINav), whose count the page asks for again (/user/agents/needs-you) */}}
+<a class="item navbar-ai{{if .AI.Active}} active{{end}} {{.ItemExtraClass}}" href="{{.AI.Link}}"{{if .AI.Current}} aria-current="page"{{end}}>{{svg "octicon-sparkle-fill"}}<span>{{ctx.Locale.Tr "agents.ai.title"}}</span><span class="navbar-ai-live" data-url="{{AppSubUrl}}/user/agents/needs-you">{{template "base/head_navbar_ai_count" .AI.Count}}</span></a>

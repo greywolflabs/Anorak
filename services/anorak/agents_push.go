@@ -307,12 +307,12 @@ func agentMemoryPath(path string) bool {
 	case len(parts) > 4 && parts[2] == "user":
 		return parts[3] == "agents" && parts[4] == "memory"
 	case len(parts) > 6 && parts[2] == "repos":
-		return parts[5] == "agents" && parts[6] == "memory"
+		return parts[5] == "agents" && (parts[6] == "memory" || parts[6] == "memories")
 	}
 	return false
 }
 
-var errAgentFleetWrite = agentErr(http.StatusForbidden, "refused", "an agent changes the fleet only with propose_runner_change, and never merges, approves or applies it")
+var errAgentFleetWrite = agentErr(http.StatusForbidden, "refused", "an agent changes the fleet only in its task's draft, with draft_runner_template, and never merges, approves or applies it")
 
 // agentFleetWriteRefused reports whether an API write is one an agent never makes: any fleet write of the admin API,
 // and in the fleet repo fleet ("" for none) anything but opening a pull request, editing one and issue writes, so its

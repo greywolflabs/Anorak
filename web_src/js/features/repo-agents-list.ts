@@ -2,7 +2,6 @@ import {runCommand} from './agents/task-commands.ts';
 import {deleteTaskAt} from './agents/task-delete.ts';
 import {liveFragment} from './agents/live-fragment.ts';
 import {initTaskActions, renameTexts} from './agents/task-rename.ts';
-import {setWaitingCount} from './agents/waiting-count.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {showErrorToast} from '../modules/toast.ts';
 
@@ -59,7 +58,6 @@ export function initRepoAgentTasks() {
       showErrorToast(list.getAttribute('data-command-failed')!);
       return;
     }
-    setWaitingCount(result.waiting);
     await removeRow(button);
   };
 

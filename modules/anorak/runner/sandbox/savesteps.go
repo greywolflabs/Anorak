@@ -28,8 +28,8 @@ func entryKey(e runner.InventoryEntry) Key {
 	return Key{Person: e.Person, OSUser: e.OSUser, UID: e.OSUID, Repo: e.Repo, Kind: e.Kind, Task: e.Task}
 }
 
-// Saves are the bound saves of workspaces and mirrors. A quarantined folder's save waits for the host's admin, so it
-// isn't one.
+// Saves are the bound saves of workspaces, mirrors and quarantined folders being cleared. The save a quarantined folder
+// carried from the workspace it was waits for the host's admin, so it isn't one.
 func (u *UnixUser) Saves() ([]runner.BoundSave, error) {
 	if u.records == nil {
 		return nil, nil
@@ -53,7 +53,23 @@ func (u *UnixUser) Saves() ([]runner.BoundSave, error) {
 	}
 	for _, m := range mirrors {
 		if m.Save != nil {
-			add(mirrorEntry(m), m.Save, m.Removal != nil)
+			e := mirrorEntry(m)
+			if m.Person == UnattributedPerson && m.Save.Reason == agent.SaveCleared {
+				e.Blocker = m.Blocker // why it has no person isn't its save's blocker: the clear saves it as no one's
+				if e.Blocker != nil && e.Blocker.Code == agent.BlockerUnattributed {
+					e.Blocker = nil
+				}
+			}
+			add(e, m.Save, m.Removal != nil)
+		}
+	}
+	damaged, err := u.records.listDamaged()
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range damaged {
+		if s := d.ownSave(); s != nil {
+			add(damagedEntry(d), s, d.Removal != nil)
 		}
 	}
 	return saves, nil
@@ -71,6 +87,9 @@ func draining(save *SaveBinding, removal *Removal, gen int64, e runner.Inventory
 func (u *UnixUser) DrainSave(ctx context.Context, e runner.InventoryEntry) (bool, error) {
 	key := entryKey(e)
 	defer u.lockScope(key)()
+	if e.Quarantine != "" {
+		return u.drainDamaged(ctx, key, e)
+	}
 	if e.Kind == agent.WorkspaceMirror {
 		return u.drainMirror(ctx, key, e)
 	}
@@ -81,8 +100,9 @@ func (u *UnixUser) DrainSave(ctx context.Context, e runner.InventoryEntry) (bool
 	if rec.Save.TasksFrozen {
 		return true, nil
 	}
+	cleared := rec.State == StateRecoveryRequired && clearing(rec.Clear) // the admin's clear saves it as it stands
 	// under the scope's lock a folder still being made or changed is one a crash left: no prepare runs on it
-	if rec.State != StateReady && rec.State != StateCreating && rec.State != StateChanging {
+	if rec.State != StateReady && rec.State != StateCreating && rec.State != StateChanging && !cleared {
 		return false, nil
 	}
 	ok, changed := accountReady(rec.OSUser, rec.UID, &rec.Blocker)
@@ -91,6 +111,12 @@ func (u *UnixUser) DrainSave(ctx context.Context, e runner.InventoryEntry) (bool
 			return false, u.saveLive(ctx, rec)
 		}
 		return false, nil
+	}
+	if clearing(rec.Clear) {
+		if _, busy, err := u.quietLocked(ctx, rec); err != nil || busy != "" {
+			return false, cmp.Or(err, writeIf(changed, func() error { return u.saveLive(ctx, rec) }))
+		}
+		return u.drained(ctx, rec)
 	}
 	// nothing may run in it, a terminal's shell neither, before a change a crash cut short is settled
 	running, killed, err := u.idle(ctx, rec)
@@ -106,6 +132,11 @@ func (u *UnixUser) DrainSave(ctx context.Context, e runner.InventoryEntry) (bool
 		}
 		return false, nil
 	}
+	return u.drained(ctx, rec)
+}
+
+// drained freezes the tasks of a save whose folder nothing runs in, once a change a crash cut short is settled.
+func (u *UnixUser) drained(ctx context.Context, rec *Record) (bool, error) {
 	if rec.State == StateChanging {
 		return false, u.settle(ctx, rec) // finished, or left for the admin, before anything is saved
 	}
@@ -146,14 +177,53 @@ func (u *UnixUser) drainMirror(ctx context.Context, key Key, e runner.InventoryE
 	ok := !live && quarantine == ""
 	if ok {
 		var c bool
-		ok, c = accountReady(m.OSUser, m.UID, &m.Blocker)
+		ok, c = accountReady(m.OSUser, actingUID(m.OSUser, m.UID), &m.Blocker)
 		changed = changed || c
+	}
+	if ok && clearing(m.Clear) {
+		found, _, err := u.mirrorQuiet(ctx, m)
+		if err != nil {
+			return false, err
+		}
+		ok = len(found) == 0
 	}
 	if !ok && !changed {
 		return false, nil
 	}
 	frozen = ok && freeze(m.Save, m.Tasks, &m.Blocker)
 	return frozen, u.saveMirrorLive(ctx, m)
+}
+
+// drainDamaged is DrainSave for a quarantined folder being cleared: its own save freezes once nothing of the account's
+// holds it open.
+func (u *UnixUser) drainDamaged(ctx context.Context, key Key, e runner.InventoryEntry) (bool, error) {
+	_, d, err := u.records.loadDamaged(e.Quarantine)
+	if err != nil || d.Key != key || d.Gen != e.Gen {
+		return false, cmp.Or(err, errSaveNotReady)
+	}
+	save := d.ownSave()
+	if !draining(save, d.Removal, d.Gen, e) || !clearing(d.Clear) {
+		return false, errSaveNotReady
+	}
+	if save.TasksFrozen {
+		return true, nil
+	}
+	ok, changed := accountReady(d.OSUser, d.UID, &d.Blocker)
+	if ok {
+		found, _, err := u.damagedQuiet(ctx, d)
+		if err != nil {
+			return false, err
+		}
+		ok = len(found) == 0
+	}
+	if !ok && !changed {
+		return false, nil
+	}
+	frozen := ok && freeze(save, d.Tasks, &d.Blocker)
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	return frozen, u.records.saveDamaged(d)
 }
 
 // scopeInUse reports whether a workspace of the scope a mirror's key names is left, and the path of a quarantined
@@ -191,9 +261,9 @@ func accountReady(osUser string, uid int, blocker **agent.Blocker) (ok, changed 
 var lookupUser = user.Lookup
 
 // freeze fixes a drained save's tasks, the record's, sorted without repeats; none is a frozen empty list. More than a
-// save names leaves them unfrozen, blocked with too_many.
+// save of its reason names leaves them unfrozen, blocked with too_many.
 func freeze(save *SaveBinding, tasks []int64, blocker **agent.Blocker) bool {
-	if b := overLimit(tasks); b != nil {
+	if b := overLimitFor(tasks, save.Reason); b != nil {
 		setBlocker(blocker, b.Code, b.Detail)
 		return false
 	}
@@ -258,10 +328,13 @@ func (u *UnixUser) OpenSave(ctx context.Context, e runner.InventoryEntry) (*runn
 	if u.saves == nil {
 		return nil, errors.New("the sandbox keeps no spool for saves")
 	}
+	if err := u.recheckClear(ctx, e); err != nil {
+		return nil, err
+	}
 	var up *runner.SaveUpload
 	if err := u.binding(e, func(save *SaveBinding, blocker **agent.Blocker) (bool, error) {
 		a := save.Artifact
-		if save.Phase != SavePhaseArtifactReady || a == nil {
+		if save.Phase != SavePhaseArtifactReady || a == nil || save.Reason == agent.SaveCleared && !save.Rechecked {
 			return false, errSaveNotReady
 		}
 		missing := func(detail string) (bool, error) {

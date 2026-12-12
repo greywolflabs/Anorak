@@ -19,13 +19,13 @@ const page = (items: string, more: boolean) => `<div id="repo-agent-tasks-wrap">
 const rows = () => [...document.querySelectorAll<HTMLElement>('#repo-agent-tasks .item')].map((el) => el.getAttribute('data-index'));
 
 beforeEach(() => {
-  vi.mocked(runCommand).mockReset().mockResolvedValue({ok: true, status: 'idle', waiting: 0});
+  vi.mocked(runCommand).mockReset().mockResolvedValue({ok: true, status: 'idle'});
   vi.mocked(confirmModal).mockReset().mockResolvedValue(true);
   vi.mocked(GET).mockReset();
 });
 
-test('Complete asks first, then its row leaves and the AI tab follows', async () => {
-  document.body.innerHTML = `<span id="repo-agents-waiting">2</span>${page(row(3, 'complete') + row(2, 'complete'), false)}`;
+test('Complete asks first, then its row leaves', async () => { // the top bar's count follows the agent-tasks event
+  document.body.innerHTML = page(row(3, 'complete') + row(2, 'complete'), false);
   initRepoAgentTasks();
   const button = document.querySelector<HTMLElement>('[data-index="3"] button')!;
   button.focus();
@@ -34,7 +34,6 @@ test('Complete asks first, then its row leaves and the AI tab follows', async ()
   expect(document.activeElement).toBe(document.querySelector('[data-index="2"] button')); // keyboard focus stays in the list
   expect(confirmModal).toHaveBeenCalledTimes(1);
   expect(runCommand).toHaveBeenCalledWith('/o/r/agents/3/close', {});
-  expect(document.querySelector('#repo-agents-waiting')!.classList.contains('tw-hidden')).toBe(true);
 });
 
 test('Archive moves its row at once, without asking', async () => {

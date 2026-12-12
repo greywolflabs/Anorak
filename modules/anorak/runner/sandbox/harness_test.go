@@ -39,6 +39,15 @@ const testStopGraceEnv = "ANORAK_SANDBOX_TEST_STOP_GRACE"
 // testEngineLoginLimitEnv sets how long the launcher lets a sign-in terminal run.
 const testEngineLoginLimitEnv = "ANORAK_SANDBOX_TEST_ENGINE_LOGIN_LIMIT"
 
+// testGeminiDirEnv is where the test and its launcher find Gemini CLI's system settings.
+const testGeminiDirEnv = "ANORAK_SANDBOX_TEST_GEMINI_DIR"
+
+// testProcRootEnv is the process table the test and its launcher read instead of /proc.
+const testProcRootEnv = "ANORAK_SANDBOX_TEST_PROC"
+
+// testCPUInfoEnv is the processor features the test and its launcher read, as the test host's may lack PCLMUL.
+const testCPUInfoEnv = "ANORAK_SANDBOX_TEST_CPUINFO"
+
 // testLauncherEnv is what a launcher the test starts as the host would needs besides: the helper switch and the test's
 // sandbox settings.
 func testLauncherEnv() []string {
@@ -76,7 +85,18 @@ func TestMain(m *testing.M) {
 	}
 	if os.Getenv("ANORAK_SANDBOX_STRICT") == "" {
 		trustConfig = func(string) error { return nil } // tests can't make root own a file
+		rootOnly = func(string) error { return nil }
 		checkGroups = func(*user.User) error { return nil }
+	}
+	geminiSystemDir = filepath.Join(os.TempDir(), "anorak-test-no-gemini-cli") // never the host's
+	if dir := os.Getenv(testGeminiDirEnv); dir != "" {
+		geminiSystemDir = dir
+	}
+	if file := os.Getenv(testCPUInfoEnv); file != "" {
+		cpuInfo = file
+	}
+	if dir := os.Getenv(testProcRootEnv); dir != "" {
+		setTestProcRoot(dir)
 	}
 	if os.Getenv(helperEnv) != "" {
 		useTestHome()

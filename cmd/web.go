@@ -229,11 +229,20 @@ func serveInstalled(c *cli.Command) error {
 	// Set up Chi routes
 	webRoutes := routers.NormalRoutes()
 
+	return serveWeb(webRoutes)
+}
+
+// serveWeb serves m until Anorak shuts down. A listener that fails shuts it down: the SSH server would keep the process
+// running without its web, and systemd or launchd restarts only a process that exits.
+func serveWeb(m http.Handler) error {
 	auditCtx := cliAuditContext(context.Background())
 	log.Info("Audit record output: %s", setting.Audit.RecordOutput)
 	audit.Record(auditCtx, audit_model.SystemStartup, nil, "version", setting.AppVer)
 
-	err := listen(webRoutes, true)
+	err := listen(m, true)
+	if err != nil && graceful.GetManager().ShutdownContext().Err() == nil {
+		graceful.GetManager().DoGracefulShutdown()
+	}
 
 	audit.Record(auditCtx, audit_model.SystemShutdown, nil)
 	<-graceful.GetManager().Done()

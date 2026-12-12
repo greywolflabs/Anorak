@@ -58,7 +58,9 @@ func TestAnorakPipelineNodeEditor(t *testing.T) {
 		readOnly := editor(reader, page)
 		assert.Equal(t, "no_fork", readOnly["read_only"])
 		assert.Contains(t, readOnly["read_only_why"], "is archived")
-		assert.Equal(t, "not_branch", editor(writer, page+"?ref_type=commit&ref="+sha)["read_only"])
+		atCommit := editor(writer, page+"?ref_type=commit&ref="+sha)
+		assert.Equal(t, []any{"not_branch", "commit " + sha[:10], "Edit the current version", page + "?ref=main&ref_type=branch"},
+			[]any{atCommit["read_only"], atCommit["read_only_why"], atCommit["edit_at_label"], atCommit["edit_at"]}, "without a draft, its button opens the default branch")
 		// a node only a writer's draft has: the page's form takes it from the draft
 		shell := editor(writer, "/"+ciRepo.FullName()+"/pipelines/"+file+"/nope")
 		assert.Nil(t, shell["view"])

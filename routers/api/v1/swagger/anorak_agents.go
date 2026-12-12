@@ -251,6 +251,14 @@ type swaggerAnorakAgentBodies struct {
 	// in:body
 	StartFleetTrialOption api.StartFleetTrialOption
 	// in:body
+	SaveFleetDraftOption api.SaveFleetDraftOption
+	// in:body
+	UpdateFleetDraftOption api.UpdateFleetDraftOption
+	// in:body
+	PromoteFleetOption api.PromoteFleetOption
+	// in:body
+	RestoreFleetOption api.RestoreFleetOption
+	// in:body
 	AgentSettingsOption api.AgentSettingsOption
 	// in:body
 	AgentTitleOption api.AgentTitleOption

@@ -117,7 +117,7 @@ func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
 		store := memory.StoreOf(person)
 		require.NoError(t, os.RemoveAll(gitrepo.RepoLocalPath(store)))
 		require.NoError(t, memory.CreateStore(t.Context(), store, person))
-		_, err := memory.Write(t.Context(), store, "", map[string]memory.Change{memory.File(memory.NoteRepo, 1): {Content: "a"}, memory.File(memory.NoteRepo, 2): {Content: "b"}}, "notes\n", user_model.NewGunterUser().NewGitSig())
+		_, err := memory.Write(t.Context(), store, "", map[string]memory.Change{memory.File(memory.NoteMine, 1): {Content: "a"}, memory.File(memory.NoteMine, 2): {Content: "b"}}, "notes\n", user_model.NewGunterUser().NewGitSig())
 		require.NoError(t, err)
 	}
 	stray := anorak_model.NewDocBlobPath(anorak_model.RepoDocScope(1)) // as an upload that never committed leaves
@@ -156,9 +156,9 @@ func TestDeleteRepositoryDirectlyPurgesRepoScopedRows(t *testing.T) {
 		store := memory.StoreOf(person)
 		head, err := memory.Head(t.Context(), store)
 		require.NoError(t, err)
-		notes, err := memory.Read(t.Context(), store, head, memory.File(memory.NoteRepo, 1), memory.File(memory.NoteRepo, 2))
+		notes, err := memory.Read(t.Context(), store, head, memory.File(memory.NoteMine, 1), memory.File(memory.NoteMine, 2))
 		require.NoError(t, err)
-		assert.Empty(t, notes[memory.File(memory.NoteRepo, 1)], "the deleted repo's note leaves every person's memory")
-		assert.Equal(t, "b", notes[memory.File(memory.NoteRepo, 2)])
+		assert.Empty(t, notes[memory.File(memory.NoteMine, 1)], "the deleted repo's note leaves every person's memory")
+		assert.Equal(t, "b", notes[memory.File(memory.NoteMine, 2)])
 	}
 }

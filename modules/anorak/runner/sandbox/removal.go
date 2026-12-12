@@ -24,7 +24,8 @@ var errOtherRemoval = errors.New("the record keeps the server's word for another
 // AuthorizeRemoval keeps the server's word to remove what an instruction names on its record, at its generation,
 // before anything is removed. A save's is checked against the receipt it names: the record's own, or, for one the
 // host lost, the published bundle's checksum or an empty save; a receipt that matches neither blocks the save
-// upload_failed. A quarantined folder goes only for its deleted repo, whose word replaces a save's.
+// upload_failed. A quarantined folder goes for its deleted repo, whose word replaces a save's, or on the receipt of a
+// save of itself, which only its clear makes: never on one for the workspace it was.
 func (u *UnixUser) AuthorizeRemoval(ctx context.Context, inst runner.RemovalInstruction) error {
 	if u.records == nil {
 		return errors.New("the sandbox keeps no workspace records")
@@ -35,7 +36,7 @@ func (u *UnixUser) AuthorizeRemoval(ctx context.Context, inst runner.RemovalInst
 	case agent.RemovalSaved:
 		bundle := d != nil && !d.Empty && d.SavedID > 0 && d.Checksum != ""
 		empty := d != nil && d.Empty && d.SavedID == 0 && d.Checksum == ""
-		if e.Quarantine != "" || !agent.ValidOperation(inst.Operation) || !bundle && !empty || d.Operation != inst.Operation {
+		if !agent.ValidOperation(inst.Operation) || !bundle && !empty || d.Operation != inst.Operation {
 			return fmt.Errorf("an invalid removal of a saved %+v", e.WorkspaceReport)
 		}
 	case agent.RemovalRepoDeleted:
@@ -70,7 +71,7 @@ func (u *UnixUser) AuthorizeRemoval(ctx context.Context, inst runner.RemovalInst
 		if lerr != nil || d.Key != key || d.Gen != e.Gen {
 			return cmp.Or(lerr, errSaveNotReady)
 		}
-		changed, err = keep(d.Save, &d.Removal, nil)
+		changed, err = keep(d.ownSave(), &d.Removal, &d.Blocker)
 		write = func() error { return u.records.saveDamaged(d) }
 	case e.Kind == agent.WorkspaceMirror:
 		m, has, lerr := u.records.loadMirror(key.Mirror())
@@ -195,17 +196,27 @@ func (u *UnixUser) FinishRemoval(ctx context.Context, e runner.InventoryEntry) e
 		if ok, _ := accountReady(d.OSUser, d.UID, new(*agent.Blocker)); !ok {
 			return errSaveNotReady
 		}
+		if clearing(d.Clear) && d.Removal.Reason == agent.RemovalSaved {
+			if found, _, err := u.damagedQuiet(ctx, d); err != nil || len(found) > 0 {
+				return cmp.Or(err, u.restartRemoval(&d.Clear, &d.Save, &d.Removal, &d.Blocker, func() error { return u.records.saveDamaged(d) }))
+			}
+		}
 		save = d.Save
 	case e.Kind == agent.WorkspaceMirror:
 		m, has, err := u.records.loadMirror(key.Mirror())
 		if err != nil || !has || m.Gen != e.Gen || m.Removal == nil {
 			return cmp.Or(err, errSaveNotReady)
 		}
-		if ok, changed := accountReady(m.OSUser, m.UID, &m.Blocker); !ok {
+		if ok, changed := accountReady(m.OSUser, actingUID(m.OSUser, m.UID), &m.Blocker); !ok {
 			return cmp.Or(writeIf(changed, func() error { return u.records.saveMirror(m) }), errSaveNotReady)
 		}
 		if live, quarantine, err := u.scopeInUse(key); err != nil || live || quarantine != "" {
 			return cmp.Or(err, errSaveNotReady)
+		}
+		if clearing(m.Clear) && m.Removal.Reason == agent.RemovalSaved {
+			if found, _, err := u.mirrorQuiet(ctx, m); err != nil || len(found) > 0 {
+				return cmp.Or(err, u.restartRemoval(&m.Clear, &m.Save, &m.Removal, &m.Blocker, func() error { return u.records.saveMirror(m) }))
+			}
 		}
 		save = m.Save
 	default:
@@ -216,15 +227,27 @@ func (u *UnixUser) FinishRemoval(ctx context.Context, e runner.InventoryEntry) e
 		if ok, changed := accountReady(rec.OSUser, rec.UID, &rec.Blocker); !ok {
 			return cmp.Or(writeIf(changed, func() error { return u.records.save(rec) }), errSaveNotReady)
 		}
-		running, killed, err := u.idle(ctx, rec)
-		switch {
-		case err != nil:
-			return err
-		case killed:
-			rec.State = StateRecoveryRequired // the word stays, for the admin's recovery
-			return cmp.Or(u.records.save(rec), runner.ErrSaveBlocked)
-		case running:
-			return errSaveNotReady
+		if clearing(rec.Clear) && rec.Removal.Reason == agent.RemovalSaved {
+			// a clear's folder is checked a last time: what holds it open now may have written after the export
+			_, busy, err := u.quietLocked(ctx, rec)
+			switch {
+			case err != nil:
+				return err
+			case busy != "": // a program, execution or terminal now may have written after the export
+				return u.restartRemoval(&rec.Clear, &rec.Save, &rec.Removal, &rec.Blocker, func() error { return u.records.save(rec) })
+			}
+			rec.Execs = nil
+		} else {
+			running, killed, err := u.idle(ctx, rec)
+			switch {
+			case err != nil:
+				return err
+			case killed:
+				rec.State = StateRecoveryRequired // the word stays, for the admin's recovery
+				return cmp.Or(u.records.save(rec), runner.ErrSaveBlocked)
+			case running:
+				return errSaveNotReady
+			}
 		}
 		save = rec.Save
 	}
@@ -232,6 +255,16 @@ func (u *UnixUser) FinishRemoval(ctx context.Context, e runner.InventoryEntry) e
 		return err
 	}
 	return u.dropSave(save)
+}
+
+// restartRemoval starts a clearing record's save over instead of removing it, keeping the record as written: the save
+// the server holds stays as Saved work, and the folder goes only on a new one's receipt.
+func (u *UnixUser) restartRemoval(c **ClearState, save **SaveBinding, removal **Removal, blocker **agent.Blocker, write func() error) error {
+	dropped := restart(*c, save, removal, blocker)
+	if err := write(); err != nil {
+		return err
+	}
+	return cmp.Or(u.dropSave(dropped), errSaveNotReady)
 }
 
 // savesOfScope are the saves of a mirror and its quarantined folders, which a deleted repo's last workspace takes along.

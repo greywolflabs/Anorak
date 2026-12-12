@@ -58,6 +58,7 @@ var (
 	errSaveNotFound     = agentErr(http.StatusNotFound, "not_found", "no such save")
 	errSaveToken        = agentErr(http.StatusForbidden, "invalid_token", "the save token is wrong or expired; the next heartbeat brings a new one")
 	errSaveCancelled    = agentErr(http.StatusGone, "cancelled", "the save was cancelled: its repository was deleted or its host removed")
+	errSaveSuperseded   = agentErr(http.StatusGone, "cancelled", "a newer save of the same workspace replaced this one")
 	errSaveConflict     = agentErr(http.StatusConflict, "save_conflict", "the save is already complete with a different bundle or manifest")
 	errSaveTasksFirst   = agentErr(http.StatusUnprocessableEntity, "invalid", "freeze the save's tasks before uploading it or resolving it as empty")
 	errSaveBusy         = agentErr(http.StatusServiceUnavailable, "busy", "the server is checking other uploads, try again later")
@@ -76,19 +77,67 @@ func errSaveOversized() *AgentError {
 // tells the host to save it. Only the server's evidence that the host was given work for that person in that repo
 // allows one, and never for a deleted repo. A save asked for again is the same save, with its first reason.
 func EnsureAgentSave(ctx context.Context, host *anorak_model.AgentRunner, r agent.WorkspaceReport, reason agent.SaveReason, tasks []int64) (*anorak_model.AgentSave, error) {
-	if !agent.ValidSaveSubject(r) || !reason.Valid() || len(tasks) > agent.MaxSaveTasks || slices.ContainsFunc(tasks, func(t int64) bool { return t <= 0 }) {
+	if !agent.ValidSaveSubject(r) || reason == agent.SaveCleared {
 		return nil, errSaveBadArguments
 	}
-	key := anorak_model.AgentSaveSubjectKey(host.ID, r)
-	if save, has, err := anorak_model.GetAgentSaveBySubject(ctx, key); err != nil || has {
+	return ensureAgentSave(ctx, host, agent.InventoryEntry{WorkspaceReport: r}, reason, tasks, nil)
+}
+
+// ensureAgentSave is EnsureAgentSave for any entry, a cleared one too. A clear of an attempt higher than the save of
+// the entry's replaces it, in the same transaction, with a new save under a new operation; supersede names another
+// save of the host's this one replaces, such as one a quarantined folder carried from the workspace it was.
+func ensureAgentSave(ctx context.Context, host *anorak_model.AgentRunner, e agent.InventoryEntry, reason agent.SaveReason, tasks []int64, supersede *anorak_model.AgentSave) (*anorak_model.AgentSave, error) {
+	r, cleared := e.WorkspaceReport, reason == agent.SaveCleared
+	_, maxTasks := agent.SaveBounds(reason)
+	if cleared != (e.Clear != nil) || cleared && !agent.ValidClearedSubject(r) || !reason.Valid() || len(tasks) > maxTasks || slices.ContainsFunc(tasks, func(t int64) bool { return t <= 0 }) {
+		return nil, errSaveBadArguments
+	}
+	var attempt int64
+	if cleared {
+		attempt = e.Clear.Attempt
+	}
+	key := anorak_model.AgentSaveEntryKey(host.ID, e)
+	if current, has, err := anorak_model.GetAgentSaveBySubject(ctx, key); err != nil || has && answers(current, reason, attempt) {
+		return current, err // a lower attempt is a late heartbeat's
+	}
+	var current, replaced, save *anorak_model.AgentSave
+	var err error
+	for range 2 { // again once when a concurrent lower attempt inserted first
+		current, replaced, save, err = insertAgentSave(ctx, host, e, key, attempt, reason, tasks, supersede)
+		if err == nil || errors.Is(err, errSaveNoEvidence) || errors.Is(err, errSaveRepoDeleted) {
+			break
+		}
+		again, has, rerr := anorak_model.GetAgentSaveBySubject(ctx, key)
+		if rerr == nil && has && answers(again, reason, attempt) {
+			return again, nil // another process created it first
+		}
+		if rerr != nil || !has {
+			break
+		}
+	}
+	if err != nil || save == current {
 		return save, err
 	}
-	save := &anorak_model.AgentSave{
-		Operation: newAgentID(), SubjectKey: key, RepoID: r.Repo, HostID: host.ID, UserID: r.Person,
-		OSUser: r.OSUser, OSUID: r.OSUID, Kind: r.Kind, Task: r.Task, Gen: r.Gen, Reason: reason, Tasks: slices.Compact(slices.Sorted(slices.Values(tasks))),
-		State: anorak_model.SavePending,
+	for _, old := range []*anorak_model.AgentSave{current, replaced} {
+		if old != nil && old.State == anorak_model.SavePending {
+			publishSaveHints(old) // its tasks no longer wait for it
+		}
 	}
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
+	publishSaveHints(save)
+	return save, nil
+}
+
+// insertAgentSave makes the entry's save in one transaction: under the evidence fence it reads the subject's current
+// save again, answering it for an attempt no higher than its own, and otherwise supersedes it for a new one, and
+// supersede too while it is still the workspace's own save. It answers the saves it replaced and the one it answers.
+func insertAgentSave(ctx context.Context, host *anorak_model.AgentRunner, e agent.InventoryEntry, key string, attempt int64, reason agent.SaveReason, tasks []int64, supersede *anorak_model.AgentSave) (current, replaced, save *anorak_model.AgentSave, err error) {
+	r := e.WorkspaceReport
+	save = &anorak_model.AgentSave{
+		Operation: newAgentID(), SubjectKey: key, RepoID: r.Repo, HostID: host.ID, UserID: r.Person,
+		OSUser: r.OSUser, OSUID: r.OSUID, Kind: r.Kind, Task: r.Task, Gen: r.Gen, Quarantine: e.Quarantine, Attempt: attempt,
+		Reason: reason, Tasks: slices.Compact(slices.Sorted(slices.Values(tasks))), State: anorak_model.SavePending,
+	}
+	err = db.WithTx(ctx, func(ctx context.Context) error {
 		// the fence first, so a repo deletion either waits for this save and cancels it, or is seen here
 		if ok, err := anorak_model.FenceAgentSave(ctx, host.ID, r.Repo, r.Person); err != nil || !ok {
 			if err == nil {
@@ -99,6 +148,17 @@ func EnsureAgentSave(ctx context.Context, host *anorak_model.AgentRunner, r agen
 			}
 			return err
 		}
+		cur, has, err := anorak_model.GetAgentSaveBySubject(ctx, key)
+		if err != nil {
+			return err
+		}
+		if has && answers(cur, reason, attempt) { // made meanwhile, under the same fence
+			current, save = cur, cur
+			return nil
+		}
+		if has {
+			current = cur
+		}
 		repo, err := repo_model.GetRepositoryByID(ctx, r.Repo)
 		if repo_model.IsErrRepoNotExist(err) {
 			return errSaveRepoDeleted
@@ -106,23 +166,92 @@ func EnsureAgentSave(ctx context.Context, host *anorak_model.AgentRunner, r agen
 		if err != nil {
 			return err
 		}
+		if r.Person == 0 && !IsPersonHost(host) && !hostLevelFits(host, repo) {
+			return errSaveNoEvidence // a save of no one's only while the repo is within the host's scope
+		}
 		// a retiring host's record already accounted for as gone gets no save, as a late heartbeat may ask
-		if resolved, err := anorak_model.AgentHostRetirementResolved(ctx, host.ID, retirementSubjectKey(agent.InventoryEntry{WorkspaceReport: r}.Identity())); err != nil || resolved {
+		if resolved, err := anorak_model.AgentHostRetirementResolved(ctx, host.ID, retirementSubjectKey(e.Identity())); err != nil || resolved {
 			return cmpErr(err, errSaveNoEvidence)
+		}
+		if supersede != nil { // only the workspace's own save as it stands under the fence, never another subject's
+			again, has, err := anorak_model.GetAgentSaveBySubject(ctx, anorak_model.AgentSaveSubjectKey(host.ID, r))
+			if err != nil {
+				return err
+			}
+			replaced = nil
+			if has && again.ID == supersede.ID {
+				replaced = again
+			}
+		}
+		for _, old := range []*anorak_model.AgentSave{current, replaced} {
+			if old != nil && old.HostID == host.ID {
+				if err := anorak_model.SupersedeAgentSave(ctx, old); err != nil {
+					return err
+				}
+			}
 		}
 		save.OwnerID = repo.OwnerID
 		return db.Insert(ctx, save)
-	}); err != nil {
-		if errors.Is(err, errSaveNoEvidence) || errors.Is(err, errSaveRepoDeleted) {
-			return nil, err
-		}
-		if again, has, _ := anorak_model.GetAgentSaveBySubject(ctx, key); has {
-			return again, nil // another process created it first
-		}
-		return nil, err
+	})
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	publishSaveHints(save)
-	return save, nil
+	return current, replaced, save, nil
+}
+
+// answers reports whether a subject's current save stands for a save asked for with that reason and attempt: any save
+// for one not cleared, only a clear's of at least the attempt for a clear, as the folder changed since any other.
+func answers(current *anorak_model.AgentSave, reason agent.SaveReason, attempt int64) bool {
+	return reason != agent.SaveCleared || current.Reason == agent.SaveCleared && attempt <= current.Attempt
+}
+
+// taskRefsFrozen reports whether every task a save's refs/anorak/saved/task-<n>/ refs name is one of its frozen tasks.
+func taskRefsFrozen(refs []agent.SavedRef, tasks []int64) bool {
+	for _, r := range refs {
+		rest, ok := strings.CutPrefix(r.Name, "refs/anorak/saved/task-")
+		if !ok {
+			continue
+		}
+		n, _, _ := strings.Cut(rest, "/")
+		task, err := strconv.ParseInt(n, 10, 64)
+		if _, found := slices.BinarySearch(tasks, task); err != nil || !found {
+			return false
+		}
+	}
+	return true
+}
+
+// clearedSaveFits checks, in a save's transaction, what a save of no one's stands on beyond its fence: its repo still
+// within the host's scope.
+func clearedSaveFits(ctx context.Context, host *anorak_model.AgentRunner, save *anorak_model.AgentSave) (bool, error) {
+	if save.UserID != 0 || IsPersonHost(host) {
+		return true, nil
+	}
+	repo, err := repo_model.GetRepositoryByID(ctx, save.RepoID)
+	if repo_model.IsErrRepoNotExist(err) {
+		return false, nil
+	}
+	return err == nil && hostLevelFits(host, repo), err
+}
+
+// checkSaveTasks checks a host's task list for a save: within the save's bounds, task numbers only, and for a save of
+// no one's at least one, each an index the repo has given out.
+func checkSaveTasks(ctx context.Context, save *anorak_model.AgentSave, tasks []int64) error {
+	_, maxTasks := agent.SaveBounds(save.Reason)
+	if len(tasks) > maxTasks || slices.ContainsFunc(tasks, func(t int64) bool { return t <= 0 }) {
+		return invalidSave("a save names at most %d tasks, each a task number", maxTasks)
+	}
+	if save.UserID != 0 {
+		return nil
+	}
+	top, err := anorak_model.AgentTaskMaxIndex(ctx, save.RepoID)
+	if err != nil {
+		return err
+	}
+	if len(tasks) == 0 || tasks[len(tasks)-1] > top {
+		return invalidSave("a save of no one's names at least one of the repository's tasks, and only those")
+	}
+	return nil
 }
 
 func agentSaveTokenMAC(host *anorak_model.AgentRunner, operation string, expires int64) []byte {
@@ -160,12 +289,15 @@ func invalidSave(format string, args ...any) *AgentError {
 	return agentErr(http.StatusUnprocessableEntity, "invalid", format, args...)
 }
 
-func parseSaveManifest(b []byte, kind agent.WorkspaceKind) (*agent.SaveManifest, error) {
+func parseSaveManifest(b []byte, save *anorak_model.AgentSave) (*agent.SaveManifest, error) {
+	if len(b) > agent.MaxSaveManifestBytes && save.Reason != agent.SaveCleared {
+		return nil, invalidSave("a manifest is at most %d bytes", agent.MaxSaveManifestBytes)
+	}
 	var m agent.SaveManifest
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, invalidSave("the manifest isn't JSON")
 	}
-	if err := m.Validate(kind); err != nil {
+	if err := m.ValidateFor(save.Kind, save.Reason); err != nil {
 		return nil, invalidSave("%v", err)
 	}
 	return &m, nil
@@ -206,17 +338,22 @@ func saveForHost(ctx context.Context, host *anorak_model.AgentRunner, operation,
 // refused, and the manifest of the upload must name exactly them.
 func FreezeAgentSaveTasks(ctx context.Context, host *anorak_model.AgentRunner, operation, token string, tasks []int64) error {
 	tasks = canonicalTasks(tasks)
-	if len(tasks) > agent.MaxSaveTasks || slices.ContainsFunc(tasks, func(t int64) bool { return t <= 0 }) {
-		return invalidSave("a save names at most %d tasks, each a task number", agent.MaxSaveTasks)
+	if len(tasks) > agent.MaxClearedSaveTasks || slices.ContainsFunc(tasks, func(t int64) bool { return t <= 0 }) {
+		return invalidSave("a save names at most %d tasks, each a task number", agent.MaxClearedSaveTasks)
 	}
 	save, err := saveForHost(ctx, host, operation, token)
 	if err != nil {
+		return err
+	}
+	if err := checkSaveTasks(ctx, save, tasks); err != nil {
 		return err
 	}
 	answer := func(save *anorak_model.AgentSave) error {
 		switch {
 		case save.State == anorak_model.SaveCancelled:
 			return errSaveCancelled
+		case save.State == anorak_model.SaveSuperseded:
+			return errSaveSuperseded
 		case save.TasksFrozen && slices.Equal(save.Tasks, tasks):
 			return nil
 		}
@@ -227,6 +364,9 @@ func FreezeAgentSaveTasks(ctx context.Context, host *anorak_model.AgentRunner, o
 	}
 	frozen, err := db.WithTx2(ctx, func(ctx context.Context) (bool, error) {
 		if ok, err := anorak_model.FenceAgentSave(ctx, save.HostID, save.RepoID, save.UserID); err != nil || !ok {
+			return false, err
+		}
+		if ok, err := clearedSaveFits(ctx, host, save); err != nil || !ok {
 			return false, err
 		}
 		return anorak_model.FreezeAgentSaveTasks(ctx, save, tasks)
@@ -272,6 +412,9 @@ func EmptyAgentSave(ctx context.Context, host *anorak_model.AgentRunner, operati
 	}
 	emptied, err := db.WithTx2(ctx, func(ctx context.Context) (bool, error) {
 		if ok, err := anorak_model.FenceAgentSave(ctx, save.HostID, save.RepoID, save.UserID); err != nil || !ok {
+			return false, err
+		}
+		if ok, err := clearedSaveFits(ctx, host, save); err != nil || !ok {
 			return false, err
 		}
 		return anorak_model.EmptyAgentSave(ctx, save)
@@ -322,6 +465,8 @@ func uploadAgentSave(ctx context.Context, host *anorak_model.AgentRunner, operat
 	switch {
 	case save.State == anorak_model.SaveCancelled:
 		return nil, errSaveCancelled
+	case save.State == anorak_model.SaveSuperseded:
+		return nil, errSaveSuperseded
 	case save.State == anorak_model.SaveEmpty:
 		return nil, errSaveConflict // resolved with nothing to save
 	case save.State == anorak_model.SavePending && !save.TasksFrozen:
@@ -345,7 +490,7 @@ func uploadAgentSave(ctx context.Context, host *anorak_model.AgentRunner, operat
 	if err != nil {
 		return nil, invalidSave("%v", err)
 	}
-	manifest, err := parseSaveManifest(rawManifest, save.Kind)
+	manifest, err := parseSaveManifest(rawManifest, save)
 	if err != nil {
 		return nil, err
 	}
@@ -357,6 +502,9 @@ func uploadAgentSave(ctx context.Context, host *anorak_model.AgentRunner, operat
 	}
 	if !slices.Equal(canonicalTasks(manifest.Tasks), save.Tasks) {
 		return nil, errSaveConflict // the manifest must name exactly the tasks the host froze
+	}
+	if save.UserID == 0 && !taskRefsFrozen(manifest.Refs, save.Tasks) {
+		return nil, invalidSave("a ref names a task the save's frozen tasks don't") // no one's: tasks of the repo only
 	}
 
 	// each upload writes its own object, so one that fails never deletes another's
@@ -375,6 +523,9 @@ func uploadAgentSave(ctx context.Context, host *anorak_model.AgentRunner, operat
 			return false, err
 		}
 		if ok, err := anorak_model.FenceAgentSave(ctx, save.HostID, save.RepoID, save.UserID); err != nil || !ok {
+			return false, err
+		}
+		if ok, err := clearedSaveFits(ctx, host, save); err != nil || !ok {
 			return false, err
 		}
 		return anorak_model.CompleteAgentSave(ctx, save)

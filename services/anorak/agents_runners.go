@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	websocket_service "gitea.dev/services/websocket"
@@ -193,6 +195,9 @@ func AuthenticateRunner(ctx context.Context, uuid, token string) (*anorak_model.
 // beforeHostUsersReplace lets a test look inside a host's report replacement.
 var beforeHostUsersReplace func()
 
+// blockersFresh is how often an unchanged list of a host's blockers is written again, to say it still holds.
+const blockersFresh = 10 * time.Minute
+
 func hostUsersLockKey(hostID int64) string { return fmt.Sprintf("anorak_agents_host_users_%d", hostID) }
 
 // RunnerHeartbeat records a host's version, the people it maps and, when it reports them, its new capabilities, which
@@ -216,6 +221,14 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 		runner.BlockedWorkspaces = req.Blocked
 		cols = append(cols, "blocked_workspaces")
 	}
+	if b := req.Blockers; b != nil { // absent says nothing: the last list stays, as of when it came
+		if err := b.Validate(); err != nil {
+			log.Warn("agent host %d listed blockers the server doesn't keep: %v", runner.ID, err)
+		} else if !reflect.DeepEqual(b, runner.Blockers) || time.Since(runner.BlockersUnix.AsTime()) > blockersFresh {
+			runner.Blockers, runner.BlockersUnix = b, timeutil.TimeStampNow()
+			cols = append(cols, "blockers", "blockers_unix")
+		}
+	}
 	if req.Version != "" && req.Version != runner.Version {
 		runner.Version = req.Version
 		cols = append(cols, "version")
@@ -238,6 +251,11 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 			return nil, err
 		}
 	}
+	if slices.Contains(cols, "capabilities") {
+		if err := syncHostModelServers(ctx, runner); err != nil {
+			return nil, err
+		}
+	}
 	// only a host that says so this time takes saves, saved removals and answers for mirrors and quarantines
 	intake := req.Capabilities != nil && slices.Contains(req.Capabilities.Extensions, agent.ExtensionSaveIntake) && runner.Protocol >= agent.ReportFormat3
 	remove, save, err := heartbeatAnswer(ctx, runner, req, format, answerRules{savedWork: intake, inventory: intake})
@@ -252,7 +270,7 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 	if err := recordConnections(ctx, runner, req.Connections); err != nil {
 		return nil, err
 	}
-	cfg.Remove, cfg.Save = remove, save
+	cfg.Remove, cfg.Save, cfg.Clears = remove, save, intake
 	if !runner.Active() {
 		cfg.Retirement = runner.RetirementID
 	}
@@ -265,6 +283,9 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 	if req.MCPRoom == 1 {
 		cfg.MCPJobs = heartbeatMCPJobs(ctx, runner)
 	}
+	cfg.ModelServerChecks = offerModelServerChecks(ctx, runner, req.ModelCheckRoom)
+	cfg.ACPAgents = acpAgentsFor(ctx, runner, req.ACPAgents)
+	cfg.ACPChecks = offerACPChecks(ctx, runner, req.ACPCheckRoom)
 	return &cfg, nil
 }
 

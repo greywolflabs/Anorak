@@ -34,6 +34,7 @@ import (
 	"gitea.dev/modules/web"
 	repo_router "gitea.dev/routers/web/repo"
 	actions_service "gitea.dev/services/actions"
+	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -82,6 +83,14 @@ func SettingsCtxData(ctx *context.Context) {
 	ctx.Data["CanConvertFork"] = ctx.Repo.Repository.IsFork && repo_model.CanCreateRepoIn(ctx, ctx.Doer, ctx.Repo.Repository.Owner)
 	ctx.Data["CanManagerDangerZone"] = access_model.CanDoerManageRepoDangerZone(ctx, ctx.Doer, ctx.Repo.Repository, &ctx.Repo.Permission)
 	ctx.Data["AgentsOn"] = anorak_model.AgentsOn(ctx)
+	if ctx.Doer.IsAdmin {
+		limits, err := anorak_service.RepoDriveOverrideFields(ctx, ctx.Repo.Repository)
+		if err != nil {
+			ctx.ServerError("RepoDriveOverrideFields", err)
+			return
+		}
+		ctx.Data["DriveLimits"] = limits
+	}
 	store, err := anorak_model.OwnStoreOf(ctx, ctx.Repo.Repository.ID)
 	if err != nil {
 		ctx.ServerError("OwnStoreOf", err)
@@ -206,6 +215,8 @@ func SettingsPost(ctx *context.Context) {
 		handleSettingsPostAdmin(ctx)
 	case "admin_index":
 		handleSettingsPostAdminIndex(ctx)
+	case "admin_drive":
+		handleSettingsPostAdminDrive(ctx)
 	case "convert":
 		handleSettingsPostConvert(ctx)
 	case "convert_fork":
@@ -782,6 +793,34 @@ func handleSettingsPostAdmin(ctx *context.Context) {
 	ctx.Redirect(ctx.Repo.RepoLink + "/settings")
 }
 
+func handleSettingsPostAdminDrive(ctx *context.Context) {
+	if !ctx.Doer.IsAdmin {
+		ctx.HTTPError(http.StatusForbidden)
+		return
+	}
+	err := anorak_service.SetDriveOverride(ctx, anorak_service.RepoDrive(ctx.Repo.Repository), ctx.FormString("drive_file"), ctx.FormString("drive_space"), ctx.Doer)
+	var bad *anorak_service.DriveSizeError
+	switch {
+	case errors.As(err, &bad):
+		l, err := anorak_service.RepoDriveOverrideFields(ctx, ctx.Repo.Repository)
+		if err != nil {
+			ctx.ServerError("RepoDriveOverrideFields", err)
+			return
+		}
+		l.Typed(ctx.FormString("drive_file"), ctx.FormString("drive_space"), bad)
+		ctx.Data["DriveLimits"] = l
+		ctx.Flash.Error(ctx.Tr("admin.config.drive_bad_size", bad.Value), true)
+		ctx.HTML(http.StatusOK, tplSettingsOptions)
+		return
+	case err != nil:
+		ctx.ServerError("SetDriveOverride", err)
+		return
+	default:
+		ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	}
+	ctx.Redirect(ctx.Repo.RepoLink + "/settings")
+}
+
 func handleSettingsPostAdminIndex(ctx *context.Context) {
 	form := web.GetForm[*forms.RepoSettingForm](ctx)
 	repo := ctx.Repo.Repository
@@ -933,6 +972,8 @@ func handleSettingsPostTransfer(ctx *context.Context) {
 			ctx.JSONError(ctx.TrN(limit, "repo.form.reach_limit_of_creation_1", "repo.form.reach_limit_of_creation_n", limit))
 		} else if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.JSONError(ctx.Tr("repo.settings.transfer.blocked_user"))
+		} else if _, locked := errors.AsType[anorak_model.ErrFleetRepoLocked](err); locked {
+			ctx.JSONError(err.Error())
 		} else {
 			ctx.ServerError("TransferOwnership", err)
 		}
@@ -1039,7 +1080,11 @@ func handleSettingsPostArchive(ctx *context.Context) {
 
 	if err := repo_service.SetArchiveRepoState(ctx, repo, true); err != nil {
 		log.Error("Tried to archive a repo: %s", err)
-		ctx.Flash.Error(ctx.Tr("repo.settings.archive.error"))
+		if _, locked := errors.AsType[anorak_model.ErrFleetRepoLocked](err); locked {
+			ctx.Flash.Error(err.Error())
+		} else {
+			ctx.Flash.Error(ctx.Tr("repo.settings.archive.error"))
+		}
 		ctx.Redirect(ctx.Repo.RepoLink + "/settings")
 		return
 	}
@@ -1122,7 +1167,10 @@ func handleSettingsPostVisibility(ctx *context.Context) {
 	}
 
 	err := repo_service.MakeRepoPrivate(ctx, repo, private)
-	if err != nil {
+	if _, locked := errors.AsType[anorak_model.ErrFleetRepoLocked](err); locked {
+		ctx.JSONError(err.Error())
+		return
+	} else if err != nil {
 		log.Error("Tried to change the visibility of the repo: %s", err)
 		ctx.JSONError(ctx.Tr("repo.settings.visibility.error"))
 		return

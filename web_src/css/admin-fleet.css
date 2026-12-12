@@ -5,6 +5,8 @@
   --fl-psurf: rgba(146, 91, 235, 0.14);
   --fl-green: #3fb950;
   --fl-gsurf: rgba(63, 185, 80, 0.13);
+  --fl-go-bg: #238636;
+  --fl-go-line: #2ea043;
   --fl-amber: #d29922;
   --fl-asurf: rgba(210, 153, 34, 0.13);
   --fl-red: #f85149;
@@ -36,6 +38,10 @@
   color: var(--fl-purple2);
 }
 
+.admin-fleet a.fl-btn:not(.fl-bp, .fl-bg) {
+  color: var(--color-text); /* a link drawn as a button reads as the mockup's .btn */
+}
+
 .admin-fleet a:hover {
   text-decoration: underline;
 }
@@ -45,6 +51,7 @@
 }
 
 .fl-fh {
+  position: relative; /* for the Clone box on History */
   display: flex;
   align-items: center;
   gap: 10px;
@@ -115,6 +122,12 @@
 .fl-btn.fl-bp {
   background: var(--fl-purple);
   border-color: var(--fl-purple);
+  color: var(--color-white);
+}
+
+.fl-btn.fl-bg {
+  background: var(--fl-go-bg);
+  border-color: var(--fl-go-line);
   color: var(--color-white);
 }
 
@@ -442,7 +455,9 @@
 
 /* repository strip */
 .fl-strip {
+  position: relative; /* for the Clone box */
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
@@ -465,7 +480,70 @@
 }
 
 .admin-fleet .fl-strip a.fl-repo {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--color-text);
+  font-size: 12px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.fl-strip .fl-tag {
+  padding: 1px 7px;
+  background: var(--fl-psurf);
+  color: var(--fl-purple2);
+}
+
+.admin-fleet .fl-clone {
+  border-color: var(--fl-purple);
+  color: var(--fl-purple2);
+}
+
+/* the Clone box pipelines use, the mockup's .pop */
+.admin-fleet .pb-store-clone {
+  --pb-line: #3a3c4c;
+  --pb-panel: var(--color-box-header);
+  --pb-dim: var(--fl-faint);
+  --pb-purple2: var(--fl-purple2);
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: auto;
+  width: 400px;
+  max-width: 100%; /* within the bar on a narrow screen */
+  padding: 12px;
+  gap: 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* the one-time line about the move at upgrade */
+.fl-moved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(63, 185, 80, 0.3);
+  border-radius: 6px;
+  background: var(--fl-gsurf);
+}
+
+.fl-moved.fl-moved-failed {
+  border-color: rgba(248, 81, 73, 0.4);
+  background: rgba(248, 81, 73, 0.1);
+}
+
+.fl-moved .fl-dot {
+  width: 8px;
+  height: 8px;
+}
+
+.fl-moved .fl-x {
+  display: flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fl-faint);
+  cursor: pointer;
 }
 
 .fl-picker {
@@ -748,6 +826,11 @@
   background: var(--fl-gsurf);
 }
 
+.fl-tag.fl-tag-new {
+  color: var(--fl-blue);
+  background: rgba(91, 141, 239, 0.14);
+}
+
 .fl-tag.fl-tag-warn {
   color: var(--fl-amber);
   border: 1px solid rgba(210, 153, 34, 0.45);
@@ -833,7 +916,7 @@
 }
 
 .fl-cc.on {
-  border-color: rgba(146, 91, 235, 0.55);
+  border-color: var(--fl-purple);
   background: linear-gradient(var(--fl-psurf), var(--fl-psurf)), var(--fl-panel);
 }
 
@@ -960,11 +1043,68 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 10px 12px;
   border: 1px solid var(--fl-line);
-  background: var(--color-box-header);
+  background: var(--fl-panel);
   border-radius: 9px;
   margin-top: 10px;
+  font-size: 12px;
+}
+
+.fl-save .fl-dot {
+  width: 8px;
+  height: 8px;
+}
+
+.fl-save .fl-save-files {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-save.fl-save-moved {
+  border-color: rgba(210, 153, 34, 0.45);
+  background: var(--fl-asurf);
+}
+
+.fl-save.fl-readonly {
+  color: var(--fl-dim);
+}
+
+.fl-d-pend {
+  background: var(--fl-pend);
+}
+
+/* the Status tab's lines about drafts of the fleet */
+.fl-draft-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(210, 153, 34, 0.45);
+  border-radius: 6px;
+  background: var(--fl-asurf);
+}
+
+.fl-draft-line .fl-dot {
+  width: 8px;
+  height: 8px;
+}
+
+.fl-draft-name {
+  display: inline-block;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.fl-draft-dot {
+  font-size: 9px;
+  vertical-align: 1px;
 }
 
 .fl-total {
@@ -1015,6 +1155,41 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.fl-mbox .fl-mf {
+  padding: 10px 14px;
+  border-top: 1px solid var(--fl-line);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* the Promote dialog, as the mockup draws it */
+.fl-mbox.fl-promote .fl-mh {
+  padding: 11px 14px;
+}
+
+.fl-mbox.fl-promote .fl-mb {
+  padding: 12px 14px;
+  gap: 9px;
+}
+
+.fl-warnbox {
+  background: var(--fl-asurf);
+  border: 1px solid rgba(210, 153, 34, 0.3);
+  color: var(--fl-gate-text);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+
+.fl-radios {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .fl-diff {
@@ -1479,4 +1654,54 @@
 
 .admin-fleet .fl-mbox-w input.fl-addin {
   min-width: 40px; /* "+ Label" stays beside two chips, as the mockup has it */
+}
+
+/* History, mockup frame 6 */
+.fl-restore-waiting {
+  margin: 0 0 10px;
+}
+
+.fl-vr {
+  display: grid;
+  grid-template-columns: 78px 1fr 170px 90px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-top: 1px solid var(--fl-line);
+}
+
+.fl-vr:first-child {
+  border-top: 0;
+}
+
+.fl-vr b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.fl-vnote,
+.fl-vby {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fl-vby .fl-av16 {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -4px;
+  border-radius: 50%;
+}
+
+.fl-vempty {
+  padding: 8px 10px;
+}
+
+.fl-tag.fl-tag-live {
+  padding: 1px 7px;
+  color: var(--fl-green);
+  background: var(--fl-gsurf);
+}
+
+.fl-restore-err {
+  margin: 0 0 10px;
 }

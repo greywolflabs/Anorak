@@ -52,6 +52,9 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 		return fmt.Errorf("lock.Lock: %w", err)
 	}
 	defer releaser()
+	if err := anorak_model.CheckFleetRepoChange(ctx, repo.ID, "transferred"); err != nil { // a transfer started before it became the fleet's
+		return err
+	}
 
 	repoTransfer, err := repo_model.GetPendingRepositoryTransfer(ctx, repo)
 	if err != nil {
@@ -575,6 +578,9 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 	defer releaser()
 
 	if err := repo_model.TestRepositoryReadyForTransfer(repo.Status); err != nil {
+		return err
+	}
+	if err := anorak_model.CheckFleetRepoChange(ctx, repo.ID, "transferred"); err != nil {
 		return err
 	}
 

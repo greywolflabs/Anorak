@@ -63,6 +63,7 @@ const (
 	KindUpstreamSent      Kind = "upstream.sent"
 	KindCIPullMerged      Kind = "ci_pull.merged"
 	KindPipelineDraft     Kind = "pipeline_draft.ready"
+	KindFleetDraft        Kind = "fleet_draft.ready"
 	KindIssueLinked       Kind = "issue.linked"
 	KindIssueUnlinked     Kind = "issue.unlinked"
 	KindIssueCreated      Kind = "issue.created"
@@ -95,7 +96,7 @@ var kinds = map[Kind]kindInfo{
 	KindToolResult:        {runner: true},
 	KindApprovalRequested: {runner: true},
 	KindApprovalAnswered:  {},
-	KindApprovalVoided:    {},
+	KindApprovalVoided:    {runner: true}, // only given_up, see runnerBatchState.validate
 	KindPlanRevised:       {runner: true},
 	KindPlanApproved:      {},
 	KindCheckpoint:        {runner: true},
@@ -124,6 +125,7 @@ var kinds = map[Kind]kindInfo{
 	KindUpstreamSent:      {},
 	KindCIPullMerged:      {},
 	KindPipelineDraft:     {},
+	KindFleetDraft:        {},
 	KindIssueLinked:       {},
 	KindIssueUnlinked:     {},
 	KindIssueCreated:      {},
@@ -277,6 +279,15 @@ func TriggerOf(e *Envelope) (Trigger, bool, error) {
 		return TriggerApprovalRequested, true, nil
 	case KindApprovalAnswered:
 		return TriggerApprovalAnswered, true, nil
+	case KindApprovalVoided:
+		var d ApprovalVoided
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return "", false, fmt.Errorf("%w: %s: %w", ErrDamaged, e.Kind, err)
+		}
+		if d.Reason == VoidGivenUp {
+			return TriggerApprovalWithdrawn, true, nil
+		}
+		return "", false, nil // the server's, in the batch of the change that voids it
 	case KindTurnCompleted:
 		var d TurnCompleted
 		if err := json.Unmarshal(e.Data, &d); err != nil {
@@ -356,16 +367,41 @@ type TaskCreated struct {
 	Autopilot     bool            `json:"autopilot,omitzero"`      // an epic's auto pilot started it for its step
 }
 
-// AIModel is an engine with a model and a reasoning effort, empty for the engine's defaults.
+// AIModel is an engine with a model and a reasoning effort, empty for the engine's defaults, run on its sign-in or, when
+// Server names one, on that model server of the agent host: the person's own or the host admin's, by ServerSource.
 type AIModel struct {
-	Engine string `json:"engine"`
-	Model  string `json:"model,omitzero"`
-	Effort string `json:"effort,omitzero"`
+	Engine       string `json:"engine"`
+	Model        string `json:"model,omitzero"`
+	Effort       string `json:"effort,omitzero"`
+	Server       string `json:"server,omitzero"`
+	ServerSource string `json:"server_source,omitzero"`
 }
 
-// Valid reports whether the model has the form of one: an engine's name, a model and an effort.
+// Where a model server comes from.
+const (
+	ServerOwn   = "own"
+	ServerAdmin = "admin"
+)
+
+// MaxServerName bounds a model server's name, in characters.
+const MaxServerName = 64
+
+// ValidServerName reports whether a model server's name has the form of one.
+func ValidServerName(name string) bool {
+	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= MaxServerName && !strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) })
+}
+
+// Valid reports whether the model has the form of one: an engine's name, a model and an effort, and a server with its
+// source, whose models take no effort, or none.
 func (m AIModel) Valid() bool {
-	return engineNameRe.MatchString(m.Engine) && ValidModel(m.Model) && ValidEffort(m.Effort)
+	server := m.Server == "" && m.ServerSource == "" ||
+		ValidServerName(m.Server) && (m.ServerSource == ServerOwn || m.ServerSource == ServerAdmin) && m.Model != "" && m.Effort == ""
+	return engineNameRe.MatchString(m.Engine) && ValidModel(m.Model) && ValidEffort(m.Effort) && server
+}
+
+// SameServer reports whether both run on one model server: the same name, whatever its case, from the same source.
+func (m AIModel) SameServer(o AIModel) bool {
+	return m.Server != "" && strings.EqualFold(m.Server, o.Server) && m.ServerSource == o.ServerSource
 }
 
 // MaxReviewers is how many reviewers a task may have, and MaxAgentList how many agents each of a person's lists holds.
@@ -552,8 +588,11 @@ type ApprovalAnswered struct {
 
 type ApprovalVoided struct {
 	RequestID string `json:"request_id"`
-	Reason    string `json:"reason"` // lease_lost, failed, stopped, takeover or closed
+	Reason    string `json:"reason"` // lease_lost, failed, stopped, takeover or closed, or a runner's VoidGivenUp
 }
+
+// VoidGivenUp is the reason of a runner's approval.voided: the engine gave the call up while its card waited.
+const VoidGivenUp = "given_up"
 
 type PlanRevised struct {
 	RevisionID string `json:"revision_id"`
@@ -670,10 +709,14 @@ type TurnCompleted struct {
 	Steps []Step `json:"steps,omitempty"`
 }
 
+// FailWorkspaceBlocked is a turn.failed reason: the host won't use the turn's folders until its admin checks them.
+const FailWorkspaceBlocked = "workspace_blocked"
+
 type TurnFailed struct {
 	Reason        string         `json:"reason"`
 	Retryable     bool           `json:"retryable"`
 	ContextWindow *ContextWindow `json:"context_window,omitzero"` // as it stood when the turn failed, a claim
+	Blocker       BlockerCode    `json:"blocker,omitzero"`        // why a workspace_blocked one is, never its detail
 }
 
 type LeaseLost struct {
@@ -746,6 +789,7 @@ type CIPullMerged struct {
 	Repo  string `json:"repo"` // owner/name of the pipeline repo
 	Index int64  `json:"index"`
 	URL   string `json:"url"`
+	Fleet bool   `json:"fleet,omitzero"` // the task's draft of the instance's fleet went live
 }
 
 // PipelineDraftReady is a task's draft in a pipeline repository made ready to promote by propose_pipeline_change: the
@@ -756,6 +800,16 @@ type PipelineDraftReady struct {
 	Head   string   `json:"head"`
 	Files  []string `json:"files"`
 	Note   string   `json:"note,omitempty"` // the agent's title, Promote's suggested note
+}
+
+// FleetDraftReady is a task's draft of the instance's fleet put up for promotion by propose_runner_change: the chat
+// shows its card, whose state the task's git answers.
+type FleetDraftReady struct {
+	Branch string             `json:"branch"`
+	Head   string             `json:"head"`
+	Files  []RunnerChangeFile `json:"files"`
+	Counts []string           `json:"counts,omitempty"` // like "go 2 → 5"
+	Note   string             `json:"note,omitempty"`
 }
 
 // MaxIssueLinks is how many issues a task may be linked to.

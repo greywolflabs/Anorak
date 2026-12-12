@@ -2,7 +2,7 @@ import {test, expect} from '@playwright/test';
 import {apiCreateFiles, apiUserHeaders, baseUrl, loginUser} from './utils.ts';
 import {canRunAgentHost as canRun, requireAgentHost, startAgentHost, stopAgentHost, terminalShows, timeoutFactor, type AgentHost} from './agents-host.ts';
 
-// A task from the AI tab to the chat against a real agent host (./agents-host.ts), whose engine answers a planning
+// A task from Home's box to the chat against a real agent host (./agents-host.ts), whose engine answers a planning
 // turn with streamed text, a message and a plan, or only an answer to a question, and a Work turn with a command it
 // asks to run, or, for a font size switch, that runs until it's stopped.
 test.use({trace: 'off', video: 'off', screenshot: 'off'}); // the sign-in terminal stays out of reports
@@ -20,7 +20,7 @@ test.afterAll(async () => {
   await stopAgentHost(host);
 });
 
-test('a task started from the AI tab plans, builds and takes replies, live', async ({page, request}) => {
+test('a task started from Home\'s box plans, builds and takes replies, live', async ({page, request}) => {
   test.skip(!canRun, 'needs tmux and the agent host of tests/e2e/terminalhost, which `make test-e2e` builds on Linux'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
   test.setTimeout(120000 * timeoutFactor);
   try {
@@ -37,15 +37,15 @@ test('a task started from the AI tab plans, builds and takes replies, live', asy
     await page.locator('form', {has: commands()}).getByRole('button', {name: 'Save'}).click();
     await expect(commands().getByRole('radio', {name: 'Do it'})).toBeChecked(); // saved, after the page reloaded
 
-    await page.goto(`/${host!.username}/${host!.repo}/agents`); // the workspace's composer
+    await page.goto(`/?repo=${host!.username}/${host!.repo}`); // Home's box, on the repo
     await expect(page.getByLabel('Agent', {exact: true}).locator('.text')).toContainText('Claude'); // the starter agent of the signed-in engine
     const modes = page.getByRole('group', {name: 'How the first turn runs'});
     await expect(modes.getByRole('button', {name: 'Work'})).toHaveAttribute('aria-pressed', 'true'); // new tasks start in Work
     await page.getByRole('button', {name: /^Ask How is .+ put together\?$/}).click(); // a suggestion fills the composer in, and doesn't send
     await expect(modes.getByRole('button', {name: 'Plan'})).toHaveAttribute('aria-pressed', 'true'); // it asks a question, so it plans
-    await expect(page.getByLabel('Describe a task or ask a question')).toHaveValue(/^How is .+ put together\? /);
+    await expect(page.getByLabel('What an agent should do')).toHaveValue(/^How is .+ put together\? /);
     await expect(page.getByRole('group', {name: 'Suggestions'})).toBeHidden();
-    await page.getByLabel('Describe a task or ask a question').fill('Add dark mode\nAdd a dark mode toggle and remember the choice.'); // named after its first line
+    await page.getByLabel('What an agent should do').fill('Add dark mode\nAdd a dark mode toggle and remember the choice.'); // named after its first line
     await page.getByRole('button', {name: 'Start task'}).click();
     await page.waitForURL(/\/agents\/\d+$/);
     const chat = page.locator('.agent-chat');
@@ -237,8 +237,8 @@ test('a task started from the AI tab plans, builds and takes replies, live', asy
     // a task starts working right away, on a branch of its own, without a plan
     await head.locator('.agent-task-status').click(); // Ctrl+K from outside a text field opens the composer
     await page.keyboard.press('Control+k');
-    await page.waitForURL(/\/agents\?all=1$/); // from the list of every repo's tasks
-    await page.getByLabel('Describe a task or ask a question').fill('Add a font switch\nAdd a font size switch.');
+    await page.waitForURL(/\/\?repo=[^&]+$/); // Home's box, on the task's repo
+    await page.getByLabel('What an agent should do').fill('Add a font switch\nAdd a font size switch.');
     await expect(page.getByRole('group', {name: 'How the first turn runs'}).getByRole('button', {name: 'Work'})).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', {name: 'Start task'}).click();
     await page.waitForURL(/\/agents\/\d+$/);
@@ -265,15 +265,18 @@ test('a task started from the AI tab plans, builds and takes replies, live', asy
     await expect(stoppedLines).toHaveCount(2);
     await expect(stopSend).toBeHidden();
 
-    // the repo opens on the workspace, whose composer starts a task in Work with Enter, named after its instruction
+    // the repo opens on Code; the top bar's AI button opens Home's box on it, which starts a task in Work with Enter,
+    // named after its instruction
     await page.goto(`/${host!.username}/${host!.repo}`);
-    await page.waitForURL(/\/agents$/);
-    const ask = page.getByLabel('Describe a task or ask a question');
+    await expect(page.locator('#repo-files-table')).toBeVisible();
+    await page.locator('.navbar-ai.not-mobile').click();
+    await page.waitForURL(/\/\?repo=[^&]+$/);
+    const ask = page.getByLabel('What an agent should do');
     await ask.fill('Add a dark mode toggle.\nKeep the default.');
     await ask.press('Enter');
     await page.waitForURL(/\/agents\/\d+$/);
     await expect(head).toContainText('Add a dark mode toggle.');
-    const row = page.locator('#agent-sidebar [aria-current="page"]');
+    const row = page.locator('#agent-sidebar [aria-current="page"]').first(); // its group's row, above its repository's
     await expect(row).toHaveAttribute('data-title', 'Add a dark mode toggle.');
 
     // the sidebar renames the task from its menu, and the task's header follows without a reload

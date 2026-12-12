@@ -20,8 +20,9 @@ test('a CI repo\'s Pipelines tab draws its files, shows their details and opens 
   await apiCreateFiles(request, user, ci, [{path: 'pipelines/other.yaml', content: 'on: workflow_call\njobs: {}\n'}], {newBranch: 'next'});
   await login(page);
   await page.goto(`/${user}/${ci}/settings/pipelines`);
-  await page.locator('input[name="pipeline_repo"] + label').click();
-  await page.getByRole('button', {name: 'Update Settings'}).click();
+  const settings = page.locator('form', {has: page.locator('input[name="pipeline_repo"]')});
+  await settings.locator('input[name="pipeline_repo"] + label').click();
+  await settings.getByRole('button', {name: 'Update Settings'}).click();
   await expect(page.locator('.flash-success')).toBeVisible();
 
   const created = await request.post(`${baseUrl()}/api/v1/repos/${user}/${code}/pipelines`, {headers: apiHeaders(), data: {
@@ -62,6 +63,17 @@ test('a CI repo\'s Pipelines tab draws its files, shows their details and opens 
   await expect(list.locator('.pb-f.on')).toContainText('build.yaml'); // the node page keeps the list, its file open
   await list.getByRole('link', {name: /build\.yaml/}).click();
   await expect(page.locator('.pb-node', {hasText: 'check'})).toBeVisible();
+
+  const dialogs: string[] = [];
+  page.on('dialog', async (d) => { // a leave warning is dismissed, keeping the page
+    dialogs.push(d.type());
+    await d.dismiss();
+  });
+  await page.getByRole('button', {name: /New pipeline/}).first().click();
+  await page.getByLabel('Name').fill('fresh.yaml');
+  await page.getByRole('button', {name: 'Create'}).click();
+  await expect(page).toHaveURL(/fresh\.yaml/);
+  expect(dialogs).toEqual([]);
   await assertNoJsError(page);
 
   await apiDeleteRepo(request, user, code);

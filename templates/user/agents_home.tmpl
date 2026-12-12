@@ -2,7 +2,7 @@
 <div role="main" aria-label="{{.Title}}" class="page-content agents-home">
 	{{template "repo/agents/workspace_start" .}}
 		{{template "base/alert" .}}
-		<div id="agents-home-content" data-url="{{AppSubUrl}}/user/agents/home"
+		<div id="agents-home-content" data-url="{{AppSubUrl}}/user/agents/home{{if .HomeFocus}}?repo={{.HomeFocus}}{{end}}"
 			data-pin="{{ctx.Locale.Tr "agents.task.pin"}}" data-unpin="{{ctx.Locale.Tr "agents.task.unpin"}}" data-complete="{{ctx.Locale.Tr "agents.chat.close"}}" data-archive="{{ctx.Locale.Tr "agents.chat.archive"}}" data-complete-header="{{ctx.Locale.Tr "agents.chat.close_header"}}" data-complete-body="{{ctx.Locale.Tr "agents.chat.close_body"}}"
 			data-command-failed="{{ctx.Locale.Tr "agents.tasks.command_failed"}}" data-reply-failed="{{ctx.Locale.Tr "agents.home.reply_failed"}}"
 			data-rename="{{ctx.Locale.Tr "agents.task.rename"}}" data-rename-label="{{ctx.Locale.Tr "agents.task.rename_label"}}" data-rename-failed="{{ctx.Locale.Tr "agents.task.rename_failed"}}"

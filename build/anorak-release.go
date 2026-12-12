@@ -19,7 +19,7 @@ import (
 
 // Builds Anorak's release assets into an empty directory, from a tree whose frontend and embedded files are generated
 // already (make release-anorak does both), with the install script stamped with the tag, checks a release directory
-// against its SHA256SUMS, or says what a tag releases:
+// against its SHA256SUMS and release.json, or says what a tag releases:
 //
 //	go run build/anorak-release.go -tag v1.2.3 -out dist/anorak
 //	go run build/anorak-release.go -verify dist/anorak
@@ -27,13 +27,13 @@ import (
 func main() {
 	tag := flag.String("tag", "", "the release tag, like v1.2.3 or v1.2.3-rc.1")
 	out := flag.String("out", "", "an empty or missing directory for the assets")
-	verify := flag.String("verify", "", "check this release directory against its SHA256SUMS instead")
+	verify := flag.String("verify", "", "check this release directory against its SHA256SUMS and release.json instead")
 	describe := flag.Bool("describe", false, "print the tag's version and whether it is a pre-release, as version= and prerelease= lines")
 	installer := flag.String("installer", "tools/install.sh", "the install script the release carries, stamped with the tag")
 	flag.Parse()
 	var err error
 	if *verify != "" {
-		err = release.VerifyDir(*verify)
+		err = release.Verify(*verify)
 	} else if *describe {
 		var version string
 		var prerelease bool
@@ -110,7 +110,7 @@ func build(tag, out, installer string) error {
 	if err := release.WriteSums(out, names); err != nil {
 		return err
 	}
-	return release.VerifyDir(out)
+	return release.Verify(out)
 }
 
 func output(name string, args ...string) (string, error) {

@@ -639,6 +639,10 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		return
 	}
 
+	if ctx.Data["AnorakFleetRepo"], err = anorak_model.IsFleetRepo(ctx, repo.ID); err != nil {
+		ctx.ServerError("IsFleetRepo", err)
+		return
+	}
 	isCI, err := anorak_model.IsPipelineRepo(ctx, repo.ID)
 	if err != nil {
 		ctx.ServerError("IsPipelineRepo", err)
@@ -676,16 +680,20 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		ctx.ServerError("HasVisibleAgentSave", err)
 		return
 	}
-	ctx.Data["CanRunAgents"] = anorak_model.CanRunAgents(ctx, ctx.Doer, ctx.Repo.Permission, repo)
-	if anorak_model.AgentsOn(ctx) && ctx.Repo.Permission.CanRead(unit_model.TypeCode) && repo.UnitEnabled(ctx, unit_model.TypeAgents) {
-		ctx.Data["ShowAgentsTab"] = true
-		if doerID != 0 {
-			if ctx.Data["AgentTasksWaiting"], err = anorak_model.CountNeedsYou(ctx, repo.ID, ctx.Doer); err != nil {
-				ctx.ServerError("CountNeedsYou", err)
-				return
-			}
+	var mark anorak_model.AgentRepoMark // the doer's colour and icon for the repo, which its header shows
+	if ctx.Doer != nil {
+		setups, err := anorak_model.AgentRepoSetupsOf(ctx, ctx.Doer.ID, []int64{repo.ID})
+		if err != nil {
+			ctx.ServerError("AgentRepoSetupsOf", err)
+			return
 		}
+		mark = setups[repo.ID].Mark()
 	}
+	ctx.Data["RepoMark"] = mark
+	ctx.Data["CanRunAgents"] = anorak_model.CanRunAgents(ctx, ctx.Doer, ctx.Repo.Permission, repo)
+	canReadAgents := anorak_model.AgentsOn(ctx) && ctx.Repo.Permission.CanRead(unit_model.TypeCode) // anorak_service.CanReadAgents
+	ctx.Data["CanReadAgents"] = canReadAgents
+	ctx.Data["ShowAgentTasks"] = canReadAgents && repo.UnitEnabled(ctx, unit_model.TypeAgents)
 
 	ctx.Data["Title"] = repo.Owner.Name + "/" + repo.Name
 	ctx.Data["PageTitleCommon"] = repo.Name + " - " + setting.AppName
@@ -850,26 +858,13 @@ func repoAssignmentPrepareRepoTransfer(ctx *Context, data *repoAssignmentPrepare
 }
 
 // repoAssignmentPrepareAgentWorkspace decides whether the AI pages are the doer's workspace, which is for whom may run
-// the repo's agents in a repo with code, and whether the repo opens on it: when its default branch exists and they
-// didn't choose Code. It comes after the git steps, which may find the repo broken.
+// the repo's agents in a repo with code. It comes after the git steps, which may find the repo broken.
 func repoAssignmentPrepareAgentWorkspace(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 	repo := data.repo
 	if can, _ := ctx.Data["CanRunAgents"].(bool); !can || !ctx.IsSigned || repo.IsEmpty || repo.IsBroken() || repo.IsBeingCreated() {
 		return
 	}
 	ctx.Data["AgentWorkspaceOn"] = true
-	if exists, err := git_model.IsBranchExist(ctx, repo.ID, repo.DefaultBranch); err != nil || !exists {
-		if err != nil {
-			log.Error("IsBranchExist: %v", err) // the repo opens on Code, as it did
-		}
-		return
-	}
-	code, err := anorak_model.RepoLandingIsCode(ctx, ctx.Doer.ID)
-	if err != nil {
-		log.Error("RepoLandingIsCode: %v", err)
-		return
-	}
-	ctx.Data["RepoLandsOnAI"] = !code
 }
 
 // RepoAssignment returns a middleware to handle repository assignment

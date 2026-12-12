@@ -30,7 +30,8 @@ names() {
 permission=$(gh api "repos/$repo/collaborators/$actor/permission" --jq .permission) || fail "can't read $actor's permission"
 [[ "$permission" == admin ]] || fail "only an admin releases, and $actor is $permission"
 
-# verify checks a directory holds exactly SHA256SUMS and the files it lists, once each, matching
+# verify checks a directory holds exactly SHA256SUMS and the files it lists, once each, matching, and that release.json
+# describes its binaries
 verify() {
   go run build/anorak-release.go -verify "$1"
 }

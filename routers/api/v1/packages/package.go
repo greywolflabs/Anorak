@@ -57,11 +57,12 @@ func ListPackages(ctx *context.APIContext) {
 	listOptions := utils.GetListOptions(ctx)
 
 	apiPackages, count, err := searchPackages(ctx, &packages.PackageSearchOptions{
-		OwnerID:    ctx.Package.Owner.ID,
-		Type:       packages.Type(ctx.FormTrim("type")),
-		Name:       packages.SearchValue{Value: ctx.FormTrim("q")},
-		IsInternal: optional.Some(false),
-		Paginator:  &listOptions,
+		OwnerID:         ctx.Package.Owner.ID,
+		Type:            packages.Type(ctx.FormTrim("type")),
+		Name:            packages.SearchValue{Value: ctx.FormTrim("q")},
+		IsInternal:      optional.Some(false),
+		HideFleetImages: !packages.CanSeeFleetImages(ctx.Doer, ctx.PublicOnly),
+		Paginator:       &listOptions,
 	})
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -142,9 +143,14 @@ func DeletePackage(ctx *context.APIContext) {
 	//     "$ref": "#/responses/empty"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "422":
+	//     "$ref": "#/responses/validationError"
 
 	err := packages_service.RemovePackage(ctx, ctx.Doer, ctx.Package.Descriptor.Package)
-	if err != nil {
+	if errors.Is(err, util.ErrUnprocessableContent) {
+		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+		return
+	} else if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
@@ -182,9 +188,14 @@ func DeletePackageVersion(ctx *context.APIContext) {
 	//     "$ref": "#/responses/empty"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "422":
+	//     "$ref": "#/responses/validationError"
 
 	err := packages_service.RemovePackageVersion(ctx, ctx.Doer, ctx.Package.Descriptor.Version)
-	if err != nil {
+	if errors.Is(err, util.ErrUnprocessableContent) {
+		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+		return
+	} else if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}

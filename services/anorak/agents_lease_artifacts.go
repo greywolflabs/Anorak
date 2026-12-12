@@ -21,7 +21,6 @@ import (
 	"gitea.dev/modules/anorak/docs"
 	"gitea.dev/modules/anorak/journal"
 	"gitea.dev/modules/json"
-	"gitea.dev/modules/setting"
 )
 
 // Artifacts a turn publishes: files in the repo's Drive store
@@ -77,8 +76,12 @@ func AgentLeasePublishArtifact(ctx context.Context, runner *anorak_model.AgentRu
 	if err != nil {
 		return nil, driveInvalid(err)
 	}
-	if pub.Size > setting.AnorakDocs.MaxFileSize {
-		return nil, agentErr(http.StatusRequestEntityTooLarge, "too_large", "%s", ErrDocTooLarge.Error())
+	limits, err := GetDriveLimits(ctx, RepoDrive(d.repo), docs.KindArtifact)
+	if err != nil {
+		return nil, err
+	}
+	if pub.Size > limits.File {
+		return nil, agentErr(http.StatusRequestEntityTooLarge, "too_large", "%s", (&DriveLimitError{ErrDocTooLarge, limits.File}).Error())
 	}
 	owner, err := user_model.GetUserByID(ctx, d.turn.Identity.CredentialOwnerID)
 	if user_model.IsErrUserNotExist(err) {
@@ -108,9 +111,9 @@ func AgentLeasePublishArtifact(ctx context.Context, runner *anorak_model.AgentRu
 	case body.failed:
 		return nil, errArtifactBody
 	case errors.Is(err, ErrDocQuota):
-		return nil, agentErr(http.StatusRequestEntityTooLarge, "quota", "%s", ErrDocQuota.Error())
+		return nil, agentErr(http.StatusRequestEntityTooLarge, "quota", "%s", err.Error())
 	case errors.Is(err, ErrDocTooLarge):
-		return nil, agentErr(http.StatusRequestEntityTooLarge, "too_large", "%s", ErrDocTooLarge.Error())
+		return nil, agentErr(http.StatusRequestEntityTooLarge, "too_large", "%s", err.Error())
 	case errors.Is(err, ErrDocPermission), errors.Is(err, ErrDocRepoArchived):
 		return nil, agentErr(http.StatusForbidden, "refused", "%s", err.Error())
 	case errors.Is(err, ErrDocExists), errors.Is(err, ErrDocFolderClash), errors.Is(err, docs.ErrPath):

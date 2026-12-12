@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/anorak/runner"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/test"
 
@@ -171,6 +172,46 @@ func TestExec(t *testing.T) {
 	assert.Error(t, launch("exec", "--config", u.configPath, "--user", "2", "--dir", filepath.Join(linked, filepath.Base(ws.Dir())), "--runner-pid", strconv.Itoa(os.Getpid()), "--", "sh", "-c", "true"))
 }
 
+// TestACPEnv gives an ACP engine's program the environment its engine list entry gives it, last: in a turn for the
+// workspace, and the node turn's in a node turn's lease, and the one for no workspace in an engine check.
+func TestACPEnv(t *testing.T) {
+	cloneURL, base := gitServer(t)
+	u, _ := testSandbox(t, func(c *AdminConfig) { c.Engines[agent.EngineOpenCode] = "/bin/sh" })
+	spec, _ := agent.EngineByName(agent.EngineOpenCode)
+	configOf := func(env string) string {
+		_, v, _ := strings.Cut(env, "\nOPENCODE_CONFIG_CONTENT=")
+		v, _, _ = strings.Cut(v, "\n")
+		return v
+	}
+	run := func(ws *workspace) string {
+		p, err := ws.Start(t.Context(), io.Discard, agent.EngineOpenCode, "-c", "env")
+		require.NoError(t, err)
+		out, err := io.ReadAll(p.Stdout)
+		require.NoError(t, err)
+		require.NoError(t, p.Wait())
+		return "\n" + string(out)
+	}
+	ws, _ := prepare(t, u, lease(cloneURL, base, true))
+	require.NoError(t, os.WriteFile(filepath.Join(ws.Dir(), "AGENTS.md"), []byte("x"), 0o644))
+	got := run(ws)
+	assert.Contains(t, got, "\nOPENCODE_DISABLE_PROJECT_CONFIG=1\n")
+	assert.Equal(t, strings.TrimPrefix(spec.ACP.Env(ws.Dir(), false)[0], "OPENCODE_CONFIG_CONTENT="), configOf(got))
+	ws.node = true
+	assert.Equal(t, strings.TrimPrefix(spec.ACP.Env(ws.Dir(), true)[0], "OPENCODE_CONFIG_CONTENT="), configOf(run(ws)))
+
+	// on a model server, the server is OpenCode's provider, and its key only in the variable the config names
+	ws.node, ws.model = false, "qwen3:8b"
+	ws.modelServer = &agent.LeaseModelServer{Name: "home-ollama", URL: "http://gpu.lan:11434", Key: "sk-local-0123456789", Kind: agent.KindChat}
+	got = run(ws)
+	assert.Equal(t, 1, strings.Count(got, "\nOPENCODE_CONFIG_CONTENT="), "one value per variable")
+	assert.Contains(t, configOf(got), `"baseURL":"http://gpu.lan:11434/v1"`)
+	assert.NotContains(t, configOf(got), "sk-local-0123456789")
+	assert.Contains(t, got, "\nANORAK_MODEL_SERVER_KEY=sk-local-0123456789\n")
+	out, err := u.RunEngine(t.Context(), 2, agent.EngineOpenCode, false, "-c", "env")
+	require.NoError(t, err)
+	assert.Equal(t, strings.TrimPrefix(spec.ACP.Env("", false)[0], "OPENCODE_CONFIG_CONTENT="), configOf("\n"+string(out)))
+}
+
 // TestRunEngine runs an engine's program as the person outside any workspace, as a sign-in check does: in their home,
 // with the engine's environment but no git credential, its standard output kept and its standard error dropped, an
 // error exit answered with what it wrote, and only for the admin's engines and people.
@@ -178,6 +219,7 @@ func TestRunEngine(t *testing.T) {
 	u, c := testSandbox(t, nil)
 	l := c.layout(c.Users["2"])
 	t.Setenv("ANORAK_RUNNER_ONLY", "secret of the runner")
+	t.Setenv("GH_TOKEN", "the host's gh token") // Copilot would take it over the person's own sign-in
 	out, err := u.RunEngine(t.Context(), 2, "sh", false, "-c", `pwd; env; echo oops >&2`)
 	require.NoError(t, err)
 	got := string(out)
@@ -185,6 +227,7 @@ func TestRunEngine(t *testing.T) {
 	assert.Contains(t, got, "HOME="+l.home()+"\n")
 	assert.NotContains(t, got, "ANORAK_GIT_TOKEN")
 	assert.NotContains(t, got, "ANORAK_RUNNER_ONLY", "nothing of the runner's environment")
+	assert.NotContains(t, got, "GH_TOKEN")
 	assert.NotContains(t, got, "oops")
 	out, err = u.RunEngine(t.Context(), 2, "sh", false, "-c", `echo '{"loggedIn":false}'; exit 3`)
 	assert.Error(t, err)
@@ -205,8 +248,25 @@ func TestRunEngine(t *testing.T) {
 	assert.Equal(t, "Not logged in\n", string(out), "also when it fails")
 }
 
+// TestRunEngineMissing: a program that can't start, missing or not one the account may run, is ErrProgramMissing;
+// one that starts and fails, also with a shell's own exit code for a missing command, is not.
+func TestRunEngineMissing(t *testing.T) {
+	plain := filepath.Join(t.TempDir(), "plain")
+	require.NoError(t, os.WriteFile(plain, []byte("echo hi\n"), 0o644))
+	u, _ := testSandbox(t, func(c *AdminConfig) {
+		c.Engines["gone"], c.Engines["plain"] = "/nonexistent/anorak-engine", plain
+	})
+	for _, name := range []string{"gone", "plain"} {
+		_, err := u.RunEngine(t.Context(), 2, name, false, "--version")
+		assert.ErrorIs(t, err, runner.ErrProgramMissing, name)
+	}
+	_, err := u.RunEngine(t.Context(), 2, "sh", true, "-c", `echo "the engine's program can't start" >&2; exit 127`)
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, runner.ErrProgramMissing, "what the program says is never the launcher's")
+}
+
 // TestStartReview runs an engine for a background memory review as the person, in a new empty folder of the sandbox's
-// own that goes when it ends, with its standard input and output the runner's and no git credential.
+// own that goes when it ends and that the process names, with its standard input and output the runner's and no git credential.
 func TestStartReview(t *testing.T) {
 	u, c := testSandbox(t, nil)
 	l := c.layout(c.Users["2"])
@@ -221,11 +281,22 @@ func TestStartReview(t *testing.T) {
 	got := string(out)
 	dir, _, _ := strings.Cut(got, "\n")
 	assert.Equal(t, filepath.Join(l.root, "reviews"), filepath.Dir(dir))
+	assert.Equal(t, dir, p.Dir, "the process names its folder")
 	assert.Contains(t, got, "\n0\n", "an empty folder")
 	assert.Contains(t, got, "got hello\n")
 	assert.NotContains(t, got, "ANORAK_GIT_TOKEN")
 	assert.NotContains(t, got, "ANORAK_RUNNER_ONLY")
 	assert.NoDirExists(t, dir, "it goes with the review")
+	for range 2 {
+		p, err = u.StartProbe(t.Context(), 2, io.Discard, "sh", "-c", "pwd")
+		require.NoError(t, err)
+		out, err = io.ReadAll(p.Stdout)
+		require.NoError(t, err)
+		require.NoError(t, p.Wait())
+		assert.Equal(t, filepath.Join(l.root, "reviews", strings.Repeat("0", 32)), strings.TrimSpace(string(out)), "a probe's folder is the same every time")
+		assert.Equal(t, strings.TrimSpace(string(out)), p.Dir)
+		assert.NoDirExists(t, p.Dir)
+	}
 	_, err = u.StartReview(t.Context(), 5, io.Discard, "sh", "-c", "true")
 	assert.Error(t, err, "only the people it maps")
 	stale, fresh := filepath.Join(l.root, "reviews", strings.Repeat("a", 32)), filepath.Join(l.root, "reviews", strings.Repeat("b", 32))

@@ -51,7 +51,7 @@ func preReceiveAgentPush(ctx *preReceiveContext) bool {
 			return false
 		}
 		if changes {
-			ctx.PrivateUserErrorf(http.StatusForbidden, "change runner templates and the fleet with propose_runner_change")
+			ctx.PrivateUserErrorf(http.StatusForbidden, "change runner templates and the fleet in your task's fleet draft with draft_runner_template")
 			return false
 		}
 	}

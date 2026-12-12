@@ -1,7 +1,73 @@
 {{template "user/settings/layout_head" (dict "pageClass" "user settings")}}
 	<div class="user-setting-content">
 		<h4 class="ui top attached header">
-			{{ctx.Locale.Tr "notifications"}}
+			{{ctx.Locale.Tr "settings.push"}}
+		</h4>
+		<div class="ui attached segment" id="push-settings" data-public-key="{{.PushPublicKey}}" data-url="{{AppSubUrl}}/user/settings/notifications/push">
+			<p>{{ctx.Locale.Tr "settings.push.desc"}}</p>
+			{{if .PushWorkerOff}}
+				<div class="ui info message">{{ctx.Locale.Tr "settings.push.worker_off"}}</div>
+			{{else}}
+				<div class="ui warning message tw-hidden" data-push-state="https">{{ctx.Locale.Tr "settings.push.needs_https"}}</div>
+				<div class="ui warning message tw-hidden" data-push-state="unsupported">{{ctx.Locale.Tr "settings.push.unsupported"}}</div>
+				<div class="ui warning message tw-hidden" data-push-state="denied">{{ctx.Locale.Tr "settings.push.denied"}}</div>
+				<div class="tw-hidden" data-push-state="off">
+					<button type="button" class="ui primary button push-turn-on">{{ctx.Locale.Tr "settings.push.turn_on"}}</button>
+				</div>
+				<p class="tw-hidden" data-push-state="on">{{svg "octicon-check" 16 "tw-text-green"}} {{ctx.Locale.Tr "settings.push.on_here"}}</p>
+			{{end}}
+			<div class="ui divider"></div>
+			<h5>{{ctx.Locale.Tr "settings.push.devices" (len .PushDevices) .PushMaxDevices}}</h5>
+			{{if .PushDevices}}
+			<div class="flex-divided-list items-with-main">
+				{{range .PushDevices}}
+				<div class="item push-device" data-endpoint-hash="{{.EndpointHash}}">
+					<div class="item-leading">{{svg "octicon-device-mobile" 24}}</div>
+					<div class="item-main">
+						<div class="item-title">{{or .Label (ctx.Locale.Tr "settings.push.unknown_device")}} <span class="ui basic label tw-hidden push-this-device">{{ctx.Locale.Tr "settings.push.this_device"}}</span></div>
+						<div class="item-body">
+							{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort .CreatedUnix)}} —
+							{{if .LastUsedUnix}}{{ctx.Locale.Tr "settings.last_used"}} {{DateUtils.AbsoluteShort .LastUsedUnix}}{{else}}{{ctx.Locale.Tr "settings.no_activity"}}{{end}}
+						</div>
+					</div>
+					<div class="item-trailing">
+						<form class="form-fetch-action" method="post" action="{{AppSubUrl}}/user/settings/notifications/push/test">
+							<input type="hidden" name="id" value="{{.ID}}">
+							<button type="submit" class="ui small button">{{ctx.Locale.Tr "settings.push.send_test"}}</button>
+						</form>
+						<form class="form-fetch-action push-remove" method="post" action="{{AppSubUrl}}/user/settings/notifications/push/remove">
+							<input type="hidden" name="id" value="{{.ID}}">
+							<button type="submit" class="ui small red button">{{ctx.Locale.Tr "settings.delete_key"}}</button>
+						</form>
+					</div>
+				</div>
+				{{end}}
+			</div>
+			{{else}}
+			<p class="tw-text-text-light">{{ctx.Locale.Tr "settings.push.no_devices"}}</p>
+			{{end}}
+			<div class="ui divider"></div>
+			<form class="ui form" action="{{AppSubUrl}}/user/settings/notifications/push/events" method="post">
+				<div class="grouped fields">
+					<label>{{ctx.Locale.Tr "settings.push.events"}}</label>
+					{{range .PushEvents}}
+					<div class="field">
+						<div class="ui checkbox">
+							<input type="checkbox" name="event_{{.Name}}" id="push-event-{{.Name}}" {{if .On}}checked{{end}}>
+							<label for="push-event-{{.Name}}">{{ctx.Locale.Tr (print "settings.push.event." .Name)}}</label>
+						</div>
+					</div>
+					{{end}}
+				</div>
+				<div class="field">
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.push.save_events"}}</button>
+				</div>
+			</form>
+		</div>
+
+		{{if .EnableNotifyMail}}
+		<h4 class="ui top attached header">
+			{{ctx.Locale.Tr "settings.email_notifications.header"}}
 		</h4>
 		<div class="ui attached segment">
 			<div class="ui list flex-items-block">
@@ -57,6 +123,7 @@
 				</div>
 			</div>
 		</div>
+		{{end}}
 		{{end}}
 	</div>
 

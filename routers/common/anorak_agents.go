@@ -90,7 +90,9 @@ func ToAPIAgentTask(t *anorak_model.AgentTask, pending map[int64][]*anorak_model
 }
 
 func toAPITaskAgent(c agent.Copy, live container.Set[int64]) *api.AgentTaskAgent {
-	return &api.AgentTaskAgent{ID: c.ID, Name: c.Name, Engine: c.Engine, Model: c.Model, Effort: c.Effort, Deleted: c.ID != 0 && !live.Contains(c.ID)}
+	return &api.AgentTaskAgent{
+		ID: c.ID, Name: c.Name, Engine: c.Engine, Model: c.Model, Effort: c.Effort, ModelServer: c.Server, ModelServerSource: c.ServerSource, Deleted: c.ID != 0 && !live.Contains(c.ID),
+	}
 }
 
 // FromAPIReviewerIDs are reviewers from an API option: a left-out list is nil, which keeps what was there, and [] none.
@@ -113,7 +115,7 @@ func FromAPIIssueLinks(opts []api.AgentLinkIssueOption) []agent.IssueLink {
 // ToAPIAgentProfile is one of a person's agents as the API and Settings → Agents show it.
 func ToAPIAgentProfile(p *anorak_model.AgentProfile) *api.AgentProfile {
 	return &api.AgentProfile{
-		ID: p.ID, Name: p.Name, Engine: p.Engine, Model: p.Model, Effort: p.Effort, Instructions: p.Instructions,
+		ID: p.ID, Name: p.Name, Engine: p.Engine, Model: p.Model, Effort: p.Effort, ModelServer: p.ModelServer, ModelServerSource: p.ModelServerSource, Instructions: p.Instructions,
 		Created: p.CreatedUnix.AsTime(), Updated: p.UpdatedUnix.AsTime(),
 	}
 }

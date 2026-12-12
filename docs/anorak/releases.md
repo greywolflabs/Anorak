@@ -22,13 +22,16 @@ Each release holds:
 |---|---|
 | `anorak-<version>-linux-amd64` | The binary for 64-bit x86, built for the baseline CPU level (`GOAMD64=v1`), so it also runs on virtual CPUs without AVX |
 | `anorak-<version>-linux-arm64` | The binary for 64-bit ARM, baseline level (`GOARM64=v8.0`) |
+| `anorak-<version>-darwin-arm64` | The binary for Macs with Apple silicon, baseline level (`GOARM64=v8.0`), signed ad hoc by Go's linker, as macOS requires of every program on Apple silicon. Intel Macs have none |
 | `release.json` | How the release was built: tag, version, commit, CI run, Go and Node versions, build tags, and each binary's platform, CPU level, size and SHA-256 |
 | `install.sh` | The install script (docs/anorak/install.md) with the release's tag written in: it installs this release, and refuses any other |
 | `SHA256SUMS` | The SHA-256 of every other asset |
 
-Each binary is the whole of Anorak, the server and `agent-runner` alike, statically linked (`CGO_ENABLED=0`, SQLite
-through modernc), with the frontend, templates, options and migrations embedded (`bindata`). It needs git on the
-machine, and nothing else of the build.
+Each binary is the whole of Anorak, the server and `agent-runner` alike, built without C (`CGO_ENABLED=0`, SQLite
+through modernc), so the Linux ones are statically linked and the macOS one links only macOS's own system library,
+with the frontend, templates, options and migrations embedded (`bindata`). It needs git on the machine, and nothing
+else of the build. Nothing may change a binary after the build: on macOS that breaks its signature, and macOS won't
+run it.
 
 `SHA256SUMS` is in `sha256sum`'s format: one line per asset, sorted by name, with the lowercase hex digest, two spaces
 and the asset's name, so `sha256sum -c --ignore-missing SHA256SUMS` checks a download. An install accepts a binary only
@@ -44,13 +47,17 @@ stand-in tag `v0.0.0-alpha.0`, and tries them out with `tools/release-smoke.sh`:
 `agent-runner`, then the server started twice on SQLite from an empty directory, healthy with its database, reporting the version and serving its embedded script.
 `install.sh` must parse, carry the tag once, and refuse another release's version. The
 amd64 binary runs on a self-hosted runner without AVX, the arm64 one under a pinned static QEMU emulating an ARMv8.0
-core (Cortex-A53), so neither may need more than its baseline CPU level.
+core (Cortex-A53), so neither may need more than its baseline CPU level. No runner runs macOS, so CI checks the
+darwin-arm64 binary without running it: a Mach-O arm64 executable with a code signature, and the size and digest
+`release.json` gives. The by-hand macOS check runs it
+([release-checks.md](release-checks.md#macos)).
 
 `make release-anorak ANORAK_RELEASE_TAG=v0.1.0` builds the frontend, generates the embedded files and builds every
 asset into `dist/anorak`, which it empties first, writing the tag into a copy of `tools/install.sh` in place of its one
 `release_tag=''` line; `go run build/anorak-release.go -verify dist/anorak` checks a
-directory against its `SHA256SUMS`. The tool refuses a tag that isn't a release tag and a directory that isn't empty,
-and `SHA256SUMS` lists exactly the assets it built.
+directory against its `SHA256SUMS`, and that `release.json` names one binary for each platform, there with its size and
+digest and built for that platform (ELF for Linux, signed Mach-O for macOS). The tool refuses a tag that isn't a
+release tag and a directory that isn't empty, and `SHA256SUMS` lists exactly the assets it built.
 
 ## Cutting a release
 
@@ -83,6 +90,11 @@ Only the publish job may write to the repo, and it checks again that whoever sta
 alone runs again. A failed run is started again from the workflow's page, or with
 `workflow_dispatch` and the tag: a draft left by an earlier try gets the new try's assets, and a published release is
 never changed, only checked to be complete.
+
+## Checks on Windows and macOS
+
+Windows and macOS have no CI runner, so a person installs each release on a test machine before it's promoted to
+production, and a failure holds the promotion: [release-checks.md](release-checks.md) has the checklists for both.
 
 ## Promoting to production
 

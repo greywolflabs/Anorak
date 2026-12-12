@@ -272,11 +272,7 @@ func newFleetView(l translation.Locale, s *anorak_service.FleetStatus, trials []
 		v.Head = newFleetHeadView(l, s)
 	}
 	if last := s.Last; last != nil && (v.Head == nil || v.Head.Line == nil) {
-		title := "actions.fleet.last_merge"
-		if last.Apply.How != "merge" {
-			title = "actions.fleet.last_apply"
-		}
-		v.Last = &fleetLastView{Title: title, Line: lineOf(s.Repo, last)}
+		v.Last = &fleetLastView{Title: "actions.fleet.last_" + last.Apply.How, Line: lineOf(s.Repo, last)}
 	}
 	if last := s.Last; last != nil && len(last.Images) > 0 {
 		img := &fleetImagesView{Commit: shortSHA(last.Apply.CommitSHA)}
@@ -491,6 +487,9 @@ func policyText(l translation.Locale, p anorak_model.FleetPolicy) string {
 
 func runnerView(l translation.Locale, repo *repo_model.Repository, applied string, r anorak_service.FleetRunnerStatus) fleetRunnerView {
 	s := r.Slot
+	if r.OldRepo { // no link: the commit isn't in the fleet repo
+		repo = nil
+	}
 	v := fleetRunnerView{Idx: s.Idx, Name: s.Key, Commit: commitOf(repo, r.Commit), Old: r.Commit != "" && r.Commit != applied, Version: "—"}
 	if r.Runner != nil && r.Runner.Version != "" {
 		v.Version = r.Runner.Version

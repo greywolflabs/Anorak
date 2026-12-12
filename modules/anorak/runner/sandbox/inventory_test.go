@@ -6,6 +6,7 @@
 package sandbox
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,7 @@ import (
 
 // TestSurvey compares the sandbox on disk with the records at startup: a mirror no record names is recorded as
 // unattributed, with the tasks its saved refs name; an export's leftover refs go; and records of a quarantined folder
-// or an unreferenced mirror go only once their folder is confirmed gone.
+// or an unreferenced mirror go only once their folder is confirmed gone, also when the whole sandbox root is.
 func TestSurvey(t *testing.T) {
 	cloneURL, base := gitServer(t)
 	u, c := testSandbox(t, nil)
@@ -85,6 +86,30 @@ func TestSurvey(t *testing.T) {
 
 	_, _, err = u.Prepare(t.Context(), lease(cloneURL, base, true), false)
 	require.ErrorIs(t, err, runner.ErrWorkspaceBlocked, "nobody prepares in a mirror whose owner isn't known")
+	blocked, ok := errors.AsType[*runner.BlockedError](err)
+	require.True(t, ok)
+	assert.Equal(t, agent.BlockerUnattributed, blocked.Code, "the turn names the mirror nobody owns")
+
+	require.NoError(t, os.RemoveAll(c.Root)) // as a volume not mounted yet
+	_, err = u.Reconcile(t.Context())
+	require.NoError(t, err)
+	_, has, err := u.records.loadMirror(adopted.MirrorKey)
+	require.NoError(t, err)
+	assert.True(t, has, "a root whose folder isn't there either keeps its records")
+	require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "unmounted"), c.Root))
+	_, err = u.Reconcile(t.Context())
+	require.NoError(t, err)
+	_, has, err = u.records.loadMirror(adopted.MirrorKey)
+	require.NoError(t, err)
+	assert.True(t, has, "nor does a link to one")
+	require.NoError(t, os.Remove(c.Root))
+	require.NoError(t, os.MkdirAll(c.Root, 0o755)) // the admin moved the sandbox away
+	_, err = u.Reconcile(t.Context())
+	require.NoError(t, err)
+	_, has, err = u.records.loadMirror(adopted.MirrorKey)
+	require.NoError(t, err)
+	assert.False(t, has, "a sandbox root that's gone counts as empty, so the unattributed mirror's record goes")
+	prepare(t, u, lease(cloneURL, base, true))
 }
 
 // TestSurveyMergesTasks adds the tasks a recorded mirror's saved refs name to its history, and leaves the records of

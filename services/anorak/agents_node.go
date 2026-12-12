@@ -27,7 +27,7 @@ func StartNodeTask(ctx context.Context, doer *user_model.User, repo *repo_model.
 	}
 	return RunAgentCommand(ctx, doer, perm, repo, 0, AgentCommand{
 		Op: OpCreate, IdempotencyKey: key, Title: title, Text: prompt, BaseBranch: repo.DefaultBranch,
-		Engine: model.Engine, Model: model.Model, Effort: model.Effort, Node: &start,
+		Engine: model.Engine, Model: model.Model, Effort: model.Effort, ModelServer: model.Server, ServerSource: model.ServerSource, Node: &start,
 	})
 }
 

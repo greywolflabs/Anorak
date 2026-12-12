@@ -424,7 +424,7 @@ func Home(ctx *context.Context) {
 	// Check whether the repo is viewable: not in migration, and the code unit should be enabled
 	// Ideally the "feed" logic should be after this, but old code did so, so keep it as-is.
 	checkHomeCodeViewable(ctx)
-	if ctx.Written() || redirectHomeToAgents(ctx) {
+	if ctx.Written() {
 		return
 	}
 

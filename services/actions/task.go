@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/services/anorak/runners"
 
 	"go.yaml.in/yaml/v4"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -219,10 +221,29 @@ func generateTaskContext(ctx context.Context, t *actions_model.ActionTask) (*str
 			return nil, err
 		}
 	}
+	base, err := runners.JobURL(ctx, t.RunnerID)
+	if err != nil {
+		return nil, err
+	}
+	setJobURL(gitCtx, base)
 	gitCtx["token"] = t.Token
 	gitCtx["gitea_runtime_token"] = giteaRuntimeToken
 
 	return structpb.NewStruct(gitCtx)
+}
+
+// setJobURL points the server's own URLs a job fetches from at base, where they name ROOT_URL; links in the event
+// payload keep ROOT_URL
+func setJobURL(gitCtx GiteaContext, base string) {
+	root, base := strings.TrimSuffix(setting.AppURL, "/"), strings.TrimSuffix(base, "/")
+	if base == root {
+		return
+	}
+	for _, key := range []string{"server_url", "api_url", "repositoryUrl", "gitea_default_actions_url"} {
+		if v, ok := gitCtx[key].(string); ok && (v == root || strings.HasPrefix(v, root+"/")) {
+			gitCtx[key] = base + strings.TrimPrefix(v, root)
+		}
+	}
 }
 
 func findTaskNeeds(ctx context.Context, taskJob *actions_model.ActionRunJob) (map[string]*runnerv1.TaskNeed, error) {

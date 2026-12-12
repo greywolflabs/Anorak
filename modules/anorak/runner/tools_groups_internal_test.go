@@ -81,7 +81,7 @@ func readHostFile(_ context.Context, path string, send func(int64, io.Reader) er
 // cardTools are every runner tool whose card the server makes, and the lookups beside them.
 func cardTools(cards cardCalls) []Tool {
 	lease := &agent.Lease{
-		Mode: agent.PhaseBuild, PipelineTools: true, PipelineCreate: true, PipelineActions: true, CIBranches: true, RunnerTemplates: true, RunnerChanges: true,
+		Mode: agent.PhaseBuild, PipelineTools: true, PipelineCreate: true, PipelineActions: true, CIBranches: true, RunnerTemplates: true, FleetDrafts: true,
 		ArtifactsTools: true, DocsTools: true, DocsWrite: true, DocsArtifacts: true, DocsMine: true,
 	}
 	files := artifactCalls{cardCalls: cards, read: readHostFile}
@@ -140,7 +140,7 @@ func TestServerCards(t *testing.T) {
 		{"start_pipeline_change", `{}`, nil, "", "{"},
 		{"propose_pipeline_change", `{"title":"t"}`, nil, "", "{"},
 		{"merge_pipeline_change", `{"repo":"tj/ci"}`, nil, "", "{"},
-		{"propose_runner_change", `{"counts":{"go":5}}`, nil, "", "You never merge or apply it."},
+		{"propose_runner_change", `{"title":"t"}`, nil, "", "You never promote or apply it."},
 		{"publish_artifact", `{"name":"report.md","content":"# Hi"}`, nil, "4 # Hi", "Published x.md, revision 2."},
 		{"publish_artifact", `{"name":"logo.png","path":"img/logo.png"}`, file("img/logo.png"), "21 bytes of img/logo.png", "Published x.md, revision 2."},
 		{"docs_write", `{"path":"plan.md","content":"v4"}`, nil, "2 v4", "Wrote x.md in this repository's Drive, revision 2."},
@@ -231,7 +231,7 @@ func TestApplyGroups(t *testing.T) {
 	calls := []struct{ tool, input string }{
 		{"update_pipeline", `{"id":3,"fields":{"name":"build2"}}`},
 		{"run_pipeline", `{"id":3}`},
-		{"propose_runner_change", `{"counts":{"small":1}}`},
+		{"propose_runner_change", `{"title":"t"}`},
 		{"publish_artifact", `{"name":"report.md","content":"hi"}`},
 		{"start_pipeline_change", `{"repo":"o/ci"}`},
 	}

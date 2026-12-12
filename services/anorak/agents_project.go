@@ -247,7 +247,16 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 			return err
 		}
 		task.PendingApproval, task.PendingOptions = d.RequestID, joinDecisions(d.Options)
-	case agent.KindApprovalAnswered, agent.KindApprovalVoided:
+	case agent.KindApprovalVoided:
+		var d agent.ApprovalVoided
+		if err := decode(&d); err != nil {
+			return err
+		}
+		if (d.Reason == agent.VoidGivenUp) != (e.Actor.Type == agent.ActorRunner) {
+			return fmt.Errorf("%w: %s %s comes from a runner, and only that one", agent.ErrDamaged, e.Kind, agent.VoidGivenUp)
+		}
+		task.PendingApproval, task.PendingOptions = "", ""
+	case agent.KindApprovalAnswered:
 		task.PendingApproval, task.PendingOptions = "", ""
 	case agent.KindPlanRevised:
 		var d agent.PlanRevised
@@ -578,7 +587,18 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 	case agent.KindTurnStarted:
 		var d agent.TurnStarted
 		_ = json.Unmarshal(e.Data, &d)
-		if err := db.Insert(ctx, &anorak_model.AgentTurn{OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, TurnID: e.Turn, Mode: d.Mode, Identity: d.Identity, Review: d.Review, Fix: d.Fix, Node: d.Node, Seq: e.Seq}); err != nil {
+		if err := anorak_model.EndAgentTurn(ctx, task.ID, e.Time.Unix()); err != nil { // one left open by an event this projection doesn't know
+			return err
+		}
+		if err := db.Insert(ctx, &anorak_model.AgentTurn{OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, TurnID: e.Turn, Mode: d.Mode, Identity: d.Identity, Review: d.Review, Fix: d.Fix, Node: d.Node, Seq: e.Seq, StartedUnix: e.Time.Unix()}); err != nil {
+			return err
+		}
+	case agent.KindApprovalRequested:
+		if err := anorak_model.WaitAgentTurn(ctx, task.ID, e.Time.Unix()); err != nil {
+			return err
+		}
+	case agent.KindApprovalAnswered, agent.KindApprovalVoided:
+		if err := anorak_model.AnsweredAgentTurn(ctx, task.ID, e.Time.Unix()); err != nil {
 			return err
 		}
 	case agent.KindCheckpoint:
@@ -698,6 +718,11 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 		if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentLease)).Where("task_id = ?", task.ID).
 			Update(map[string]any{"state": anorak_model.LeaseEnded}); err != nil {
 			return err
+		}
+		if trigger != agent.TriggerLeaseLost { // a lease lost short of the last try queues the same turn again
+			if err := anorak_model.EndAgentTurn(ctx, task.ID, e.Time.Unix()); err != nil {
+				return err
+			}
 		}
 	}
 	if e.Kind == agent.KindTaskStopped {

@@ -47,6 +47,12 @@ func ReconcileAgents(ctx context.Context) error {
 	if err := deleteExpiredRunnerTokens(ctx); err != nil {
 		return err
 	}
+	if err := anorak_model.DeleteOldModelServerChecks(ctx); err != nil {
+		return err
+	}
+	if err := anorak_model.DeleteOldACPAgentChecks(ctx); err != nil {
+		return err
+	}
 	if err := catchUpChangedTasks(ctx); err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,7 +23,7 @@ import (
 )
 
 // Name is the engine's name, which is also the program the sandbox's config names for it.
-const Name = "codex"
+const Name = agent.EngineCodex
 
 // startTimeout bounds the app-server's start, up to the turn's start.
 var startTimeout = time.Minute
@@ -133,7 +134,7 @@ func (e *Engine) ListModels(ctx context.Context, start runner.ProbeStart) ([]age
 	}, &init); err != nil {
 		return nil, fmt.Errorf("ask codex its models: %w", err)
 	}
-	if err := conn.Notify(ctx, MethodInitialized); err != nil {
+	if err := conn.Notify(ctx, MethodInitialized, nil); err != nil {
 		return nil, fmt.Errorf("ask codex its models: %w", err)
 	}
 	var models []agent.ModelInfo
@@ -250,7 +251,7 @@ func (s *session) begin(ctx context.Context, turn *runner.Turn, threadID string,
 			}
 		}
 	}
-	if err := s.conn.Notify(ctx, MethodInitialized); err != nil {
+	if err := s.conn.Notify(ctx, MethodInitialized, nil); err != nil {
 		return err
 	}
 	if s.mode == agent.PhaseNode && !nodeChecked(s.version) {
@@ -274,6 +275,12 @@ func (s *session) begin(ctx context.Context, turn *runner.Turn, threadID string,
 		params.Ephemeral = s.memoryReview || s.mode == agent.PhaseNode && turn.Lease.Node != nil && turn.Lease.Node.NoWorkspace // a prompt node's attempt never resumes
 	} else { // reads run unasked; a write or the network asks the person, whatever the account's configuration says
 		params.Sandbox, params.ApprovalPolicy, params.ApprovalsReviewer = "read-only", "on-request", "user"
+	}
+	if server := turn.Lease.ModelServer; server != nil {
+		if params.Config == nil {
+			params.Config = map[string]any{}
+		}
+		maps.Copy(params.Config, agent.CodexServerConfig(server))
 	}
 	var thread ThreadResult
 	if threadID == "" {
@@ -403,7 +410,7 @@ func (s *session) checkNoMCP(ctx context.Context) error {
 
 // nodeVersions are the Codex versions checked to run no command, change no file and reach nothing else in a node turn
 // with every feature off but nodeFeaturesOn. A newer one may bring a way to run something no feature turns off.
-var nodeVersions = []string{"0.167.", "0.171.", "0.172.", "0.173."}
+var nodeVersions = func() []string { e, _ := agent.EngineByName(Name); return e.NodeVersions }()
 
 var releaseRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`) // a prerelease may differ from the release checked
 

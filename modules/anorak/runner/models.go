@@ -43,10 +43,10 @@ func (r *Runner) listModels(ctx context.Context, fullRound bool) bool {
 		return false
 	}
 	changed := false
-	for _, name := range slices.Sorted(maps.Keys(r.engines)) {
-		e := r.engines[name]
+	for _, name := range slices.Sorted(maps.Keys(r.engineMap())) {
+		e := r.engineMap()[name]
 		lister, ok := e.(ModelLister)
-		if !ok {
+		if !ok || r.acpPending(name) {
 			continue
 		}
 		version := e.Info().Version
@@ -111,6 +111,9 @@ func (r *Runner) askModels(ctx context.Context, sb ReviewSandbox, lister ModelLi
 	for _, person := range people {
 		askCtx, cancel := context.WithTimeout(ctx, modelsTimeout)
 		list, err := lister.ListModels(askCtx, func(ctx context.Context, args ...string) (*Process, error) {
+			if p, ok := sb.(ProbeSandbox); ok {
+				return p.StartProbe(ctx, person, io.Discard, engine, args...)
+			}
 			return sb.StartReview(ctx, person, io.Discard, engine, args...)
 		})
 		cancel()

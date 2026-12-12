@@ -200,11 +200,11 @@ func TestDocRestore(t *testing.T) {
 
 	p, err := docs.NormalizePath("notes/plan.md")
 	require.NoError(t, err)
-	blob, err := stageDocBlob(anorak_model.RepoDocScope(f.repo.ID), docs.KindDoc, p.Name, strings.NewReader("staged"), -1)
+	blob, err := stageDocBlob(anorak_model.RepoDocScope(f.repo.ID), docs.KindDoc, p.Name, strings.NewReader("staged"), -1, setting.AnorakDocs.MaxFileSize)
 	require.NoError(t, err)
 	_, err = MoveDoc(f.ctx, RepoDrive(f.repo), f.owner, doc.ID, "archive/plan.md")
 	require.NoError(t, err)
-	doc, rev4, err := commitDocRevision(f.ctx, RepoDrive(f.repo), f.owner, docs.KindDoc, p, PutDocOptions{DocID: doc.ID}, blob)
+	doc, rev4, err := commitDocRevision(f.ctx, RepoDrive(f.repo), f.owner, docs.KindDoc, p, PutDocOptions{DocID: doc.ID}, blob, siteLimits(f, docs.KindDoc))
 	require.NoError(t, err, "a move between staging and the commit")
 	assert.Equal(t, "archive/plan.md", doc.Path().String())
 	assert.Equal(t, 4, rev4.Number)
@@ -428,12 +428,12 @@ func TestDocCommitRechecks(t *testing.T) {
 	p, err := docs.NormalizePath("race.md")
 	require.NoError(t, err)
 	stage := func(kind docs.Kind) *docBlob {
-		blob, err := stageDocBlob(anorak_model.RepoDocScope(f.repo.ID), kind, p.Name, strings.NewReader("staged"), -1)
+		blob, err := stageDocBlob(anorak_model.RepoDocScope(f.repo.ID), kind, p.Name, strings.NewReader("staged"), -1, setting.AnorakDocs.MaxFileSize)
 		require.NoError(t, err)
 		return blob
 	}
 	commit := func(w DocWriter, kind docs.Kind, blob *docBlob) error {
-		_, _, err := commitDocRevision(f.ctx, RepoDrive(f.repo), w, kind, p, PutDocOptions{}, blob)
+		_, _, err := commitDocRevision(f.ctx, RepoDrive(f.repo), w, kind, p, PutDocOptions{}, blob, siteLimits(f, kind))
 		return err
 	}
 	gone := func(blob *docBlob) {

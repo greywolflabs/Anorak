@@ -13,23 +13,25 @@ initGiteaFomantic();
 const texts = {home_no_host: 'No host.', home_no_host_ask: 'Ask an admin.', home_no_host_link: 'Set one up', home_no_own_host: 'No own host.', home_no_own_host_link: 'Set it up', home_not_connected: 'Not signed in.',
   home_connect: 'Connect one', home_check_failed: 'Check failed.', home_retry: 'Try again', not_mapped: 'Not added.', no_engines: 'No engines.',
   attach_failed: '%[1]s failed', attach_remove: 'Remove %[1]s', attach_not_here: 'No files here.', signed_in: 'signed in', not_signed_in: 'not signed in', failed: 'Failed', agent: 'Agent', no_agent: 'No agent.', sign_in_to: 'Sign in to %[1]s', default_model: 'default model', default_for: 'Default for %[1]s', default_failed: 'Not saved.'};
-const engines = [{name: 'claude', connected: true, models: [], efforts: []}, {name: 'codex', connected: false, models: [], efforts: []}];
-const agents = [{id: 3, name: 'Quick fixes', engine: 'codex', model: '', effort: ''}, {id: 7, name: 'Go backend', engine: 'claude', model: '', effort: 'high'}, {id: 9, name: 'Planner', engine: 'claude', model: '', effort: ''}];
-const ok: StartAnswer = {engines, agents, repo: 'u/a', default_agent: 0, base_branch: 'main', error: ''};
+const engines = [{name: 'claude', connected: true, signed_in: true, models: [], efforts: []}, {name: 'codex', connected: false, signed_in: false, models: [], efforts: []}];
+const signIn = {model_server: '', model_server_source: ''};
+const agents = [{id: 3, name: 'Quick fixes', engine: 'codex', model: '', effort: '', ...signIn}, {id: 7, name: 'Go backend', engine: 'claude', model: '', effort: 'high', ...signIn}, {id: 9, name: 'Planner', engine: 'claude', model: '', effort: '', ...signIn}];
+const ok: StartAnswer = {engines, agents, repo: 'u/a', default_agent: 0, base_branch: 'main', branches: ['main'], suggestions: [], error: ''};
 
-function box() {
-  const repos = [{id: 1, name: 'u/a', link: '/u/a', branch: 'main'}, {id: 2, name: 'u/b', link: '/u/b', branch: 'trunk'}];
+function box(prefill = '') {
+  const repos = [{id: 1, name: 'u/a', short: 'a', link: '/u/a', branch: 'main', color: 'grey', icon: 'octicon-repo'}, {id: 2, name: 'u/b', short: 'b', link: '/u/b', branch: 'trunk', color: 'grey', icon: 'octicon-repo'}];
   document.body.innerHTML = `<div id="agents-home-composer" data-live-keep data-repos='${JSON.stringify(repos)}'>
     <form class="agent-task-form" data-action="/u/a/agents" data-task-url="#a-" data-texts='${JSON.stringify(texts)}' data-start="null">
       <div class="agent-composer">
       <div class="agent-uploads"></div>
-      <textarea name="text" data-enter-sends></textarea>
+      <textarea name="text" data-enter-sends>${prefill}</textarea>
       <button class="agent-attach tw-hidden" type="button"></button>
       <input class="agent-attach-input" type="file" multiple hidden>
       <input type="hidden" name="attachments" value="" autocomplete="off">
-      <input type="hidden" name="base_branch" value="main">
-      <div class="ui dropdown custom agents-home-repo"><input type="hidden" name="repo" value="1"><div class="text">u/a</div>
+      <div class="ui dropdown custom agents-home-repo"><input type="hidden" name="repo" value="1"><span class="agents-home-repo-tile"></span><div class="text">u/a</div>
         <div class="menu"><div class="scrolling menu agents-home-repo-items"><div class="item" data-value="1">u/a</div><div class="item" data-value="2">u/b</div></div></div></div>
+      <div class="ui dropdown custom agent-prompt-branch"><input type="hidden" name="base_branch" value="main"><div class="text">main</div>
+        <div class="menu"><div class="scrolling menu agent-prompt-branch-items"><div class="item" data-value="main">main</div></div></div></div>
       <div class="ui dropdown custom agent-pick"><input type="hidden" name="agent" value=""><div class="text">Agent</div>
         <div class="menu agent-menu"><div class="divider agent-menu-end"></div><div class="item agent-menu-default tw-hidden" data-value="default"><span class="agent-menu-cb"></span><span class="agent-menu-default-text"></span></div><a class="item agent-menu-foot" data-value="manage" href="/user/settings/agents">Manage agents…</a></div></div>
       <div class="agent-seg agent-task-new-mode"><button class="active" type="button" data-mode="build">Work</button><button type="button" data-mode="plan">Plan</button></div>
@@ -38,6 +40,7 @@ function box() {
       <button type="submit">Start task</button>
       <div class="agents-home-start-state tw-hidden"></div>
       <div class="agent-task-new-error tw-hidden"></div>
+      <div class="agent-start-suggestions agents-home-suggestions tw-hidden"></div>
     </form></div>`;
   initRepoAgentTaskNew();
   const wrap = document.querySelector<HTMLElement>('#agents-home-composer')!;
@@ -78,10 +81,17 @@ test('a failed read offers a retry, and a repo gone from Home falls back to the 
   form.querySelector<HTMLButtonElement>('.agents-home-start-state button')!.click();
   await vi.waitFor(() => expect(form.hasAttribute('data-blocked')).toBe(false));
   expect(form.querySelector<HTMLInputElement>('input[name=agent]')!.value).toBe('7');
-  wrap.setAttribute('data-repos', JSON.stringify([{id: 2, name: 'u/b', link: '/u/b', branch: 'trunk', note: '1 running'}]));
+  wrap.setAttribute('data-repos', JSON.stringify([{id: 2, name: 'u/b', short: 'b', link: '/u/b', branch: 'trunk', note: '1 running', color: 'grey', icon: 'octicon-repo'}]));
   composer.reconcile();
   expect(form.getAttribute('data-action')).toBe('/u/b/agents');
   expect(form.querySelector('.agents-home-repo-items')!.textContent).toBe('u/b1 running');
+  expect(form.querySelector('.agents-home-repo-tile .repo-tile')!.className).toBe('repo-tile repo-c-grey');
+
+  wrap.setAttribute('data-repos', JSON.stringify([{id: 2, name: 'u/b', short: 'b', link: '/u/b', branch: 'trunk', color: 'teal', icon: 'octicon-rocket'}])); // picked in the sidebar's popup
+  composer.reconcile();
+  expect(form.querySelector('.agents-home-repo-tile .repo-tile')!.className).toBe('repo-tile repo-c-teal');
+  expect(form.querySelector('.agents-home-repo-tile .octicon-rocket')).not.toBeNull();
+  expect(form.querySelector('.agents-home-repo-items .item .repo-c-teal')).not.toBeNull();
 });
 
 test("a re-read that changes nothing keeps a lost send's key, so its retry acts once", async () => {
@@ -111,14 +121,14 @@ test('a repo gone from Home stops its read, and one gone while a send is on its 
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(form.hasAttribute('data-blocked')).toBe(true);
 
-  wrap.setAttribute('data-repos', JSON.stringify([{id: 1, name: 'u/a', link: '/u/a', branch: 'main'}, {id: 2, name: 'u/b', link: '/u/b', branch: 'trunk'}]));
+  wrap.setAttribute('data-repos', JSON.stringify([{id: 1, name: 'u/a', short: 'a', link: '/u/a', branch: 'main', color: 'grey', icon: 'octicon-repo'}, {id: 2, name: 'u/b', short: 'b', link: '/u/b', branch: 'trunk', color: 'grey', icon: 'octicon-repo'}]));
   composer.reconcile();
   await vi.waitFor(() => expect(form.hasAttribute('data-blocked')).toBe(false));
   const sent = Promise.withResolvers<Response>();
   vi.mocked(POST).mockReturnValue(sent.promise);
   form.querySelector('textarea')!.value = 'Add a retry';
   form.requestSubmit();
-  wrap.setAttribute('data-repos', JSON.stringify([{id: 2, name: 'u/b', link: '/u/b', branch: 'trunk'}]));
+  wrap.setAttribute('data-repos', JSON.stringify([{id: 2, name: 'u/b', short: 'b', link: '/u/b', branch: 'trunk', color: 'grey', icon: 'octicon-repo'}]));
   composer.reconcile();
   expect(form.getAttribute('data-action')).toBe('/u/a/agents'); // the send keeps where it started
   sent.resolve(Response.json({error: 'forbidden'}, {status: 403}));
@@ -133,13 +143,68 @@ test('a repo moved or on a new default branch while a send is on its way is pick
   vi.mocked(POST).mockReturnValue(sent.promise);
   form.querySelector('textarea')!.value = 'Add a retry';
   form.requestSubmit();
-  wrap.setAttribute('data-repos', JSON.stringify([{id: 1, name: 'u/a2', link: '/u/a2', branch: 'next'}]));
+  wrap.setAttribute('data-repos', JSON.stringify([{id: 1, name: 'u/a2', short: 'a2', link: '/u/a2', branch: 'next', color: 'grey', icon: 'octicon-repo'}]));
   composer.reconcile();
   expect(form.getAttribute('data-action')).toBe('/u/a/agents');
   sent.resolve(Response.json({error: 'forbidden'}, {status: 403}));
   await vi.waitFor(() => expect(form.getAttribute('data-action')).toBe('/u/a2/agents'));
   expect(form.getAttribute('data-task-url')).toBe('/u/a2/agents/');
   await vi.waitFor(() => expect(form.querySelector<HTMLInputElement>('input[name=base_branch]')!.value).toBe('next'));
+});
+
+test("a pick lists the repo's branches from its default and swaps the suggestions; a re-read keeps the picked branch while it exists", async () => {
+  const a = {...ok, branches: ['main', 'dev'], suggestions: [{kind: 'Issue #1', title: 'Fix it', prompt: 'Fix #1'}]};
+  const answers: Record<string, StartAnswer> = {
+    '/u/a/agents/start': a,
+    '/u/a/agents/start?branch=dev': {...a, base_branch: 'dev'},
+    '/u/b/agents/start': {...ok, base_branch: 'trunk', branches: ['trunk', 'next'], suggestions: [{kind: 'Ask', title: 'How is u/b put together?', prompt: 'How is u/b put together? '}]},
+  };
+  vi.mocked(GET).mockImplementation((url) => Promise.resolve(Response.json(answers[url])));
+  const {form} = box();
+  const branch = form.querySelector<HTMLInputElement>('input[name=base_branch]')!;
+  const suggestions = form.querySelector<HTMLElement>('.agents-home-suggestions')!;
+  const listed = () => Array.from(form.querySelectorAll('.agent-prompt-branch-items .item'), (el) => el.textContent);
+  const shown = () => Array.from(suggestions.querySelectorAll('[data-prompt]'), (el) => el.textContent);
+  const reread = async (calls: number) => {
+    vi.mocked(onUserEvent).mock.calls.at(-1)![1]({} as never); // a sign-in changed somewhere
+    await vi.waitFor(() => expect(GET).toHaveBeenCalledTimes(calls));
+    await vi.waitFor(() => expect(form.hasAttribute('data-blocked')).toBe(false));
+  };
+  await vi.waitFor(() => expect(listed()).toEqual(['main', 'dev']));
+  expect([shown(), suggestions.classList.contains('tw-hidden')]).toEqual([['Issue #1 Fix it'], false]);
+  $(form.querySelector('.agent-prompt-branch')!).dropdown('set selected', 'dev');
+  expect(branch.value).toBe('dev');
+  await reread(2);
+  expect(vi.mocked(GET).mock.calls[1][0]).toBe('/u/a/agents/start?branch=dev'); // the server says whether it still exists
+  expect(branch.value).toBe('dev');
+  answers['/u/a/agents/start?branch=dev'] = {...ok}; // deleted since
+  await reread(3);
+  expect([branch.value, listed()]).toEqual(['main', ['main']]);
+
+  $(form.querySelector('.agents-home-repo')!).dropdown('set selected', '2');
+  expect([branch.value, listed(), shown()]).toEqual(['trunk', ['trunk'], []]); // until u/b's read answers
+  await vi.waitFor(() => expect(listed()).toEqual(['trunk', 'next']));
+  expect(vi.mocked(GET).mock.calls.at(-1)![0]).toBe('/u/b/agents/start');
+  expect(shown()).toEqual(['Ask How is u/b put together?']);
+  suggestions.querySelector<HTMLButtonElement>('[data-prompt]')!.click();
+  expect(form.querySelector('textarea')!.value).toBe('How is u/b put together? ');
+  expect(form.querySelector<HTMLInputElement>('input[name=mode]')!.value).toBe('plan');
+  expect(suggestions.classList.contains('tw-hidden')).toBe(true);
+});
+
+test('a prefilled box keeps the suggestions hidden until it is emptied', async () => {
+  vi.mocked(GET).mockImplementation(() => Promise.resolve(Response.json({...ok, suggestions: [{kind: 'Ask', title: 'How?', prompt: 'How?'}]})));
+  const {form} = box('About `README.md`: ');
+  const suggestions = form.querySelector<HTMLElement>('.agents-home-suggestions')!;
+  await vi.waitFor(() => expect(suggestions.querySelector('[data-prompt]')).not.toBeNull());
+  expect(suggestions.classList.contains('tw-hidden')).toBe(true);
+  const text = form.querySelector('textarea')!;
+  text.value = 'About';
+  text.dispatchEvent(new Event('input', {bubbles: true}));
+  expect(suggestions.classList.contains('tw-hidden')).toBe(true);
+  text.value = '';
+  text.dispatchEvent(new Event('input', {bubbles: true}));
+  expect(suggestions.classList.contains('tw-hidden')).toBe(false);
 });
 
 test('the blocked texts link where the doer can fix them', () => {

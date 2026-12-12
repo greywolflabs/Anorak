@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"reflect"
+	"slices"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
@@ -167,13 +168,15 @@ func AcknowledgeRetirementRemovals(ctx context.Context, host *anorak_model.Agent
 func checkRemovalBasis(ctx context.Context, hostID int64, rm *agent.RetirementRemoval) error {
 	s := rm.Subject
 	subject := agent.WorkspaceReport{Person: s.Person, OSUser: s.OSUser, OSUID: s.OSUID, Repo: s.Repo, Kind: s.Kind, Task: s.Task, Gen: s.Gen}
-	save, saved, err := anorak_model.GetAgentSaveBySubject(ctx, anorak_model.AgentSaveSubjectKey(hostID, subject))
+	// a quarantined folder's save, which only a clear makes, has its quarantine in its key
+	key := anorak_model.AgentSaveEntryKey(hostID, agent.InventoryEntry{WorkspaceReport: subject, Quarantine: s.Quarantine})
+	save, saved, err := anorak_model.GetAgentSaveBySubject(ctx, key)
 	if err != nil {
 		return err
 	}
 	switch rm.Basis {
 	case agent.BasisSaved:
-		if s.Quarantine != "" || !saved {
+		if !saved {
 			return errRetirementUnresolved
 		}
 		d := rm.Disposition
@@ -209,18 +212,19 @@ func checkRemovalBasis(ctx context.Context, hostID int64, rm *agent.RetirementRe
 			return errRetirementUnresolved
 		}
 	case agent.BasisConfirmedAbsent:
-		if s.Person > 0 {
-			// the evidence row every save's creation writes first: a creation racing this waits for it, and then refuses
-			// the record resolved here
-			if _, err := anorak_model.FenceAgentSave(ctx, hostID, s.Repo, s.Person); err != nil {
-				return err
-			}
-			if save, saved, err = anorak_model.GetAgentSaveBySubject(ctx, anorak_model.AgentSaveSubjectKey(hostID, subject)); err != nil {
-				return err
-			}
+		// the evidence rows every save's creation fences first: a creation racing this waits for it, and then refuses
+		// the record resolved here
+		if _, err := anorak_model.FenceAgentSave(ctx, hostID, s.Repo, s.Person); err != nil {
+			return err
 		}
-		if saved && save.State == anorak_model.SavePending {
-			return errRetirementUnresolved // its work was being saved: only forgetting the host gives it up
+		// a quarantine holds the work of its workspace's save too, until a clear's save of its own supersedes that
+		for _, k := range slices.Compact([]string{key, anorak_model.AgentSaveSubjectKey(hostID, subject)}) {
+			if save, saved, err = anorak_model.GetAgentSaveBySubject(ctx, k); err != nil {
+				return err
+			}
+			if saved && save.State == anorak_model.SavePending {
+				return errRetirementUnresolved // its work was being saved: only forgetting the host gives it up
+			}
 		}
 	}
 	return nil

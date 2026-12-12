@@ -4,6 +4,9 @@
 package anorak
 
 import (
+	"context"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,6 +208,172 @@ func TestSavedWorkTriggers(t *testing.T) {
 }
 
 // TestKeepsCodeWrite counts Code write as though the unit were enabled: disabling it takes nobody's access.
+// TestClearedSaves saves what a host's admin cleared, reason cleared: a mirror no one could be told of as no one's, a
+// quarantined folder apart from the workspace it was, each higher attempt under a new operation that replaces the last,
+// and only on that save's receipt does the entry go. A clear never asks for anything else.
+func TestClearedSaves(t *testing.T) {
+	f := newAgentsFixture(t)
+	runner := fixtureRunner(t, f)
+	runner.Protocol = agent.ReportFormat3
+	task := f.create()
+	_, err := DispatchAgentTurn(f.ctx, runner) // the evidence that this host was given work in repo 1
+	require.NoError(t, err)
+	on := answerRules{savedWork: true, inventory: true}
+	beat := func(rules answerRules, clears ...agent.InventoryEntry) ([]agent.WorkspaceRemoval, []agent.SaveOrder) {
+		t.Helper()
+		remove, save, err := heartbeatAnswer(f.ctx, runner, &agent.HeartbeatRequest{ReportFormat: agent.ReportFormat3, UsersUnknown: true, Clears: clears}, agent.ReportFormat3, rules)
+		require.NoError(t, err)
+		return remove, save
+	}
+	cleared := func(e agent.InventoryEntry, attempt int64) agent.InventoryEntry {
+		e.Clear = &agent.ClearRequest{Attempt: attempt}
+		return e
+	}
+	saveOf := func(e agent.InventoryEntry) *anorak_model.AgentSave {
+		t.Helper()
+		save, has, err := anorak_model.GetAgentSaveBySubject(f.ctx, anorak_model.AgentSaveEntryKey(runner.ID, e))
+		require.NoError(t, err)
+		require.True(t, has)
+		return save
+	}
+
+	unattributed := agent.InventoryEntry{WorkspaceReport: agent.WorkspaceReport{OSUser: "anorak-u2", OSUID: -1, Repo: 1, Kind: agent.WorkspaceMirror, Gen: 4}, State: "ready", Blocker: &agent.Blocker{Code: agent.BlockerUnattributed}}
+	remove, save := beat(answerRules{inventory: true}, cleared(unattributed, 0))
+	assert.Empty(t, remove)
+	assert.Empty(t, save, "only through the saved-work gate")
+	_, save = beat(on, cleared(unattributed, 0))
+	require.Len(t, save, 1)
+	nobody := saveOf(unattributed)
+	assert.Equal(t, agent.SaveOrder{Subject: unattributed.WorkspaceReport, Reason: agent.SaveCleared, Operation: nobody.Operation, Token: save[0].Token}, save[0])
+	assert.Zero(t, nobody.UserID, "saved as no one's")
+	_, save = beat(on, cleared(unattributed, 0))
+	assert.Equal(t, nobody.Operation, save[0].Operation, "the same attempt asked again is the same save")
+
+	// a higher attempt replaces the save under a new operation; a lower one, a late heartbeat's, changes nothing
+	_, save = beat(on, cleared(unattributed, 1))
+	again := saveOf(unattributed)
+	require.Len(t, save, 1)
+	assert.NotEqual(t, nobody.Operation, again.Operation)
+	assert.Equal(t, again.Operation, save[0].Operation)
+	old, _, err := anorak_model.GetAgentSaveByOperation(f.ctx, nobody.Operation)
+	require.NoError(t, err)
+	assert.Equal(t, anorak_model.SaveSuperseded, old.State)
+	err = FreezeAgentSaveTasks(f.ctx, runner, old.Operation, AgentSaveToken(runner, old.Operation, time.Now()), []int64{task})
+	require.ErrorIs(t, err, errSaveSuperseded, "the replaced save takes no more calls")
+	_, save = beat(on, cleared(unattributed, 0))
+	assert.Equal(t, again.Operation, save[0].Operation)
+
+	// a save of no one's names at least one of the repo's tasks, and only those
+	freeze := func(tasks ...int64) error {
+		return FreezeAgentSaveTasks(f.ctx, runner, again.Operation, AgentSaveToken(runner, again.Operation, time.Now()), tasks)
+	}
+	require.ErrorContains(t, freeze(), "no one's")
+	require.ErrorContains(t, freeze(task, task+1), "no one's")
+	require.NoError(t, freeze(task))
+	assert.True(t, taskRefsFrozen([]agent.SavedRef{{Name: "refs/anorak/saved/task-" + strconv.FormatInt(task, 10) + "/head"}, {Name: "refs/heads/main"}}, []int64{task}))
+	assert.False(t, taskRefsFrozen([]agent.SavedRef{{Name: "refs/anorak/saved/task-" + strconv.FormatInt(task+1, 10) + "/head"}}, []int64{task}), "an upload naming another task's refs is refused")
+	assert.False(t, taskRefsFrozen([]agent.SavedRef{{Name: "refs/anorak/saved/task-x/head"}}, []int64{task}))
+
+	// the current save is read again under the fence, so an attempt another process made meanwhile is answered
+	current, _, got, err := insertAgentSave(f.ctx, runner, cleared(unattributed, 1), anorak_model.AgentSaveEntryKey(runner.ID, unattributed), 1, agent.SaveCleared, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, again.ID, got.ID)
+	assert.Same(t, current, got)
+
+	// a first clear replaces a save the entry had, which stands for the folder as it was then
+	blockedWS := agent.WorkspaceReport{Person: 2, OSUser: "anorak-u2", OSUID: 1002, Repo: 1, Kind: agent.WorkspaceBuild, Task: task, Gen: 6}
+	earlier, err := EnsureAgentSave(f.ctx, runner, blockedWS, agent.SaveRetired, nil)
+	require.NoError(t, err)
+	blocked := agent.InventoryEntry{WorkspaceReport: blockedWS, State: "recovery_required", Blocker: &agent.Blocker{Code: agent.BlockerUploadFailed}}
+	_, save = beat(on, cleared(blocked, 0))
+	require.Len(t, save, 1)
+	assert.NotEqual(t, earlier.Operation, save[0].Operation)
+	assert.Equal(t, agent.SaveCleared, saveOf(blocked).Reason)
+	_, again2 := beat(on, cleared(blocked, 0))
+	assert.Equal(t, save[0].Operation, again2[0].Operation)
+
+	// a quarantine naming a save of another workspace replaces nothing of it
+	other, err := EnsureAgentSave(f.ctx, runner, agent.WorkspaceReport{Person: 2, OSUser: "anorak-u2", OSUID: 1002, Repo: 1, Kind: agent.WorkspaceBuild, Task: task, Gen: 7}, agent.SaveRetired, nil)
+	require.NoError(t, err)
+	stray := agent.InventoryEntry{WorkspaceReport: blockedWS, Quarantine: "1-build-1-6", Operation: other.Operation, Blocker: &agent.Blocker{Code: agent.BlockerQuarantined}}
+	_, save = beat(on, cleared(stray, 1))
+	require.Len(t, save, 1)
+	other, _, err = anorak_model.GetAgentSaveByOperation(f.ctx, other.Operation)
+	require.NoError(t, err)
+	assert.Equal(t, anorak_model.SavePending, other.State)
+
+	// a quarantined folder is its own save, which replaces the one it carried from the workspace it was
+	ws := agent.WorkspaceReport{Person: 2, OSUser: "anorak-u2", OSUID: 1002, Repo: 1, Kind: agent.WorkspaceBuild, Task: task, Gen: 5}
+	carried, err := EnsureAgentSave(f.ctx, runner, ws, agent.SaveRetired, nil)
+	require.NoError(t, err)
+	quarantine := agent.InventoryEntry{WorkspaceReport: ws, Quarantine: "1-build-1-5", Operation: carried.Operation, State: string(agent.SavePhaseDraining), Blocker: &agent.Blocker{Code: agent.BlockerQuarantined}}
+	_, save = beat(on, cleared(quarantine, 1))
+	folder := saveOf(quarantine)
+	require.Len(t, save, 1)
+	assert.Equal(t, agent.SaveOrder{Subject: ws, Quarantine: "1-build-1-5", Reason: agent.SaveCleared, Operation: folder.Operation, Token: save[0].Token}, save[0])
+	old, _, err = anorak_model.GetAgentSaveByOperation(f.ctx, carried.Operation)
+	require.NoError(t, err)
+	assert.Equal(t, anorak_model.SaveSuperseded, old.State, "the carried save can't stand for the folder")
+
+	// the entry goes only on its own save's receipt
+	require.NoError(t, db.WithTx(f.ctx, func(ctx context.Context) error {
+		folder.Checksum, folder.Manifest = strings.Repeat("a", 64), savedManifest(makeSavedBundle(t))
+		_, err := anorak_model.CompleteAgentSave(ctx, folder)
+		return err
+	}))
+	remove, save = beat(on, cleared(quarantine, 1))
+	assert.Equal(t, []agent.WorkspaceRemoval{{WorkspaceReport: ws, Quarantine: "1-build-1-5", Reason: agent.RemovalSaved, Operation: folder.Operation, Disposition: agentSaveReceipt(folder)}}, remove)
+	assert.Empty(t, save)
+	_, save = beat(on, cleared(quarantine, 2))
+	require.Len(t, save, 1)
+	kept, _, err := anorak_model.GetAgentSaveByOperation(f.ctx, folder.Operation)
+	require.NoError(t, err)
+	assert.Equal(t, anorak_model.SaveComplete, kept.State, "a complete save replaced stays saved work")
+
+	// nothing without evidence; a deleted repo's entry goes as its rule says, but not one of no one's
+	elsewhere := unattributed
+	elsewhere.Repo = 6
+	remove, save = beat(on, cleared(elsewhere, 0))
+	assert.Empty(t, remove)
+	assert.Empty(t, save)
+	require.NoError(t, anorak_model.DeleteAgentRowsByRepo(f.ctx, f.repo.ID))
+	remove, save = beat(on, cleared(unattributed, 3), cleared(agent.InventoryEntry{WorkspaceReport: ws, State: "recovery_required", Blocker: &agent.Blocker{Code: agent.BlockerRecoveryRequired}}, 0))
+	assert.Equal(t, []agent.WorkspaceRemoval{{WorkspaceReport: ws, Reason: agent.RemovalRepoDeleted}}, remove)
+	assert.Empty(t, save)
+}
+
+// TestHeartbeatClears takes clears from a host that takes saves, says so in its answer, and drops invalid ones
+// without failing the heartbeat.
+func TestHeartbeatClears(t *testing.T) {
+	f := newAgentsFixture(t)
+	runner := fixtureRunner(t, f)
+	f.create()
+	_, err := DispatchAgentTurn(f.ctx, runner)
+	require.NoError(t, err)
+	mirror := agent.InventoryEntry{WorkspaceReport: agent.WorkspaceReport{OSUser: "anorak-u2", OSUID: -1, Repo: 1, Kind: agent.WorkspaceMirror, Gen: 2}, State: "ready", Blocker: &agent.Blocker{Code: agent.BlockerUnattributed}, Clear: &agent.ClearRequest{}}
+	caps := runnerCapabilities("claude")
+	beat := func(caps *agent.Capabilities, clears ...agent.InventoryEntry) *agent.RunnerConfig {
+		t.Helper()
+		users := []agent.HostUser{{ID: 2, OSUser: "anorak-u2", UID: 1002}}
+		cfg, err := RunnerHeartbeat(f.ctx, runner, &agent.HeartbeatRequest{Capabilities: caps, ReportFormat: agent.ReportFormat3, Users: users, Clears: clears})
+		require.NoError(t, err)
+		return cfg
+	}
+	cfg := beat(&caps, mirror)
+	assert.False(t, cfg.Clears, "a host that doesn't take saves is told nothing of clears")
+	assert.Empty(t, cfg.Save)
+	caps.Extensions = []string{agent.ExtensionSaveIntake}
+	cfg = beat(&caps, mirror)
+	assert.True(t, cfg.Clears)
+	require.Len(t, cfg.Save, 1)
+	assert.Equal(t, agent.SaveCleared, cfg.Save[0].Reason)
+	noAttempt := mirror
+	noAttempt.Clear = nil
+	cfg = beat(&caps, noAttempt)
+	assert.True(t, cfg.Clears)
+	assert.Empty(t, cfg.Save, "an invalid list is dropped, the heartbeat answered")
+}
+
 func TestKeepsCodeWrite(t *testing.T) {
 	f := newAgentsFixture(t)
 	reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})

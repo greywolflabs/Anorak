@@ -28,6 +28,9 @@ type Config struct {
 	// none when 0. SaveSpoolMax bounds the bytes of bundles it keeps and exports it runs: no bound when 0.
 	SaveSpoolReserve *int64 `json:"save_spool_reserve,omitempty"`
 	SaveSpoolMax     int64  `json:"save_spool_max,omitempty"`
+	// ACPAgentsDir is where the host installs agents from the ACP list, next to the file by default: apart from the
+	// private spool, as the people's accounts run them.
+	ACPAgentsDir string `json:"acp_agents_dir,omitempty"`
 }
 
 // LoadConfig reads the runner's file, refusing one that its group or others can read, since it holds the token.
@@ -58,6 +61,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if c.SpoolDir == "" {
 		c.SpoolDir = path + ".spool"
+	}
+	if c.ACPAgentsDir == "" {
+		c.ACPAgentsDir = filepath.Join(filepath.Dir(path), "acp-agents")
 	}
 	return &c, nil
 }

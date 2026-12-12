@@ -31,7 +31,7 @@ began=$(date +%s)
 # Anorak runs as the node's deploy account, as it would as the person who installs it; a node installed before, with
 # a git account, is moved aside once and installed afresh; piped, as `wget -qO- https://anorak.sh/install | sudo bash` runs it
 cat "$dir/install.sh" | bash -s -- --local-binary "$asset" --release-json "$dir/release.json" --checksums "$dir/SHA256SUMS" \
-  --non-interactive --allow-restart --full-backup --install-user deploy --reset-legacy --containers --root-url "$root_url" --admin-user "$admin_user" \
+  --non-interactive --allow-restart --full-backup --install-user deploy --reset-legacy --containers --opencode --gemini --antigravity --root-url "$root_url" --admin-user "$admin_user" \
   --admin-email "$admin_user@anorak.invalid" --admin-password-file "$dir/admin-password" --result-file "$dir/result"
 installed=$?
 outcome=$(sed -n 's/^outcome=//p' "$dir/result" 2>/dev/null)

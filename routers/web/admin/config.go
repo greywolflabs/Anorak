@@ -5,6 +5,7 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 
 	system_model "gitea.dev/models/system"
@@ -16,6 +17,7 @@ import (
 	"gitea.dev/modules/setting/config"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
+	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
 	"gitea.dev/services/mailer"
 
@@ -122,15 +124,43 @@ func Config(ctx *context.Context) {
 }
 
 func ConfigSettings(ctx *context.Context) {
+	configSettings(ctx, anorak_service.SiteDriveLimitFields(ctx))
+}
+
+func configSettings(ctx *context.Context, drive anorak_service.SiteDriveFields) {
 	ctx.Data["Title"] = ctx.Tr("admin.config_settings")
 	ctx.Data["PageIsAdminConfig"] = true
 	ctx.Data["PageIsAdminConfigSettings"] = true
+	ctx.Data["DriveLimits"] = drive
 	ctx.HTML(http.StatusOK, tplConfigSettings)
+}
+
+// ChangeDriveConfig saves the site's Drive limits, which the generic config form doesn't take.
+func ChangeDriveConfig(ctx *context.Context) {
+	err := anorak_service.SetSiteDriveLimits(ctx, ctx.FormString("file"), ctx.FormString("space"), ctx.FormString("personal"))
+	var bad *anorak_service.DriveSizeError
+	switch {
+	case errors.As(err, &bad):
+		l := anorak_service.SiteDriveLimitFields(ctx)
+		l.Typed(ctx.FormString("file"), ctx.FormString("space"), bad)
+		if l.PersonalOn {
+			l.Personal = ctx.FormString("personal")
+		}
+		ctx.Flash.Error(ctx.Tr("admin.config.drive_bad_size", bad.Value), true)
+		configSettings(ctx, l)
+		return
+	case err != nil:
+		ctx.ServerError("SetSiteDriveLimits", err)
+		return
+	default:
+		ctx.Flash.Success(ctx.Tr("admin.config.drive_saved"))
+	}
+	ctx.Redirect(setting.AppSubURL + "/-/admin/config/settings")
 }
 
 func validateConfigKeyValue(dynKey, input string) error {
 	opt := config.GetConfigOption(dynKey)
-	if opt == nil {
+	if opt == nil || anorak_service.IsDriveLimitKey(dynKey) { // the Drive form checks its sizes
 		return util.NewInvalidArgumentErrorf("unknown config key: %s", dynKey)
 	}
 

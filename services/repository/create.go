@@ -52,7 +52,7 @@ type CreateRepoOptions struct {
 	TrustModel       repo_model.TrustModelType
 	MirrorInterval   string
 	ObjectFormatName string
-	AnorakStore      bool // a repository's own pipeline store, made by Anorak: no limit, and its creator isn't made its admin
+	AnorakStore      bool // a repository Anorak makes and keeps out of lists (an own pipeline store, the fleet repo): no limit, and its creator isn't made its admin
 }
 
 func prepareRepoCommit(ctx context.Context, repo *repo_model.Repository, tmpDir string, opts CreateRepoOptions) error {

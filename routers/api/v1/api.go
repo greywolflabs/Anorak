@@ -1468,6 +1468,11 @@ func Routes() *web.Router {
 					m.Post("/undo", repo.UndoAgentRepoMemoryChange)
 					m.Post("/restore", repo.RestoreAgentRepoMemoryChange)
 				}, repo.AgentsReadable, reqToken())
+				m.Group("/agents/memories", func() {
+					m.Combo("").Get(repo.GetAgentRepoMemories).Put(repo.EditAgentRepoMemories)
+					m.Post("/undo", repo.UndoAgentRepoMemoriesChange)
+					m.Post("/restore", repo.RestoreAgentRepoMemoriesChange)
+				}, repo.AgentsReadable, reqToken())
 				m.Group("/agents/saved", func() {
 					m.Get("", repo.ListAgentSavedWork)
 					m.Get("/{id}", repo.GetAgentSavedWork)
@@ -2160,6 +2165,11 @@ func Routes() *web.Router {
 				m.Get("/fleet", admin.GetFleet)
 				m.Post("/fleet/apply", bind(api.ApplyFleetOption{}), admin.ApplyFleet)
 				m.Post("/fleet/deploy", bind(api.FleetDeployOption{}), admin.DeployFleet)
+				m.Combo("/fleet/draft").Get(admin.GetFleetDraft).Put(bind(api.SaveFleetDraftOption{}), admin.SaveFleetDraft).Delete(admin.DiscardFleetDraft)
+				m.Post("/fleet/draft/update", bind(api.UpdateFleetDraftOption{}), admin.UpdateFleetDraft)
+				m.Combo("/fleet/promote").Get(admin.CheckFleetPromote).Post(bind(api.PromoteFleetOption{}), admin.PromoteFleet)
+				m.Get("/fleet/versions", admin.ListFleetVersions)
+				m.Combo("/fleet/restore").Get(admin.CheckFleetRestore).Post(bind(api.RestoreFleetOption{}), admin.RestoreFleet)
 				m.Combo("/fleet/trials").Get(admin.ListFleetTrials).Post(bind(api.StartFleetTrialOption{}), admin.StartFleetTrial)
 				m.Get("/fleet/trials/jobs", admin.ListFleetTrialJobs)
 				m.Post("/fleet/trials/{trial_id}/stop", admin.StopFleetTrial)

@@ -226,14 +226,14 @@ func TestPersonalUserSide(t *testing.T) {
 		return host
 	}
 	ownHost(2)
-	assertAgentErr(t, checkSettings(f.ctx, f.repo, 2, "claude", "", "high", false), "effort_unsupported") // the repo's host has no efforts
+	assertAgentErr(t, checkSettings(f.ctx, f.repo, 2, agent.AIModel{Engine: "claude", Effort: "high"}, false), "effort_unsupported") // the repo's host has no efforts
 	require.NoError(t, SetRepoRunsPersonal(f.ctx, f.repo))
 
 	start, err := RepoStartState(f.ctx, f.repo, f.user)
 	require.NoError(t, err)
 	assert.Empty(t, start.Code, "the doer's own host runs claude for them")
 	require.Len(t, start.Engines, 1)
-	require.NoError(t, checkSettings(f.ctx, f.repo, 2, "claude", "", "high", false), "the effort their own host offers")
+	require.NoError(t, checkSettings(f.ctx, f.repo, 2, agent.AIModel{Engine: "claude", Effort: "high"}, false), "the effort their own host offers")
 	_, err = createAttachments(f.ctx, f.repo, f.user, []string{"x"})
 	assertAgentErr(t, err, "host_too_old") // their own host takes no files, though the repo's host did
 	require.ErrorContains(t, checkNodeHost(f.ctx, f.repo, 2, &agent.NodeTurn{}), "can't run agent nodes")
@@ -241,7 +241,7 @@ func TestPersonalUserSide(t *testing.T) {
 	start, err = RepoStartState(f.ctx, f.repo, user4)
 	require.NoError(t, err)
 	assert.Equal(t, StartNoOwnHost, start.Code)
-	assertAgentErr(t, checkRepoAgent(f.ctx, f.repo, 4, "claude"), StartNoOwnHost)
+	assertAgentErr(t, checkRepoAgent(f.ctx, f.repo, 4, agent.AIModel{Engine: "claude"}), StartNoOwnHost)
 	takeover := func() error {
 		_, err := RunAgentCommand(f.ctx, user4, perm4, f.repo, index, AgentCommand{Op: OpTakeover, IdempotencyKey: newAgentID(), DriverID: 2})
 		return err

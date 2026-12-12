@@ -122,16 +122,16 @@ func checkRepoDefault(r *anorak_model.AgentRepoDefault, owned map[int64]bool) *A
 	return nil
 }
 
-func ownedAgents(ctx context.Context, ownerID int64) (map[int64]bool, error) {
+func ownedAgents(ctx context.Context, ownerID int64) (map[int64]bool, []*anorak_model.AgentProfile, error) {
 	profiles, err := anorak_model.ListAgentProfiles(ctx, ownerID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	owned := make(map[int64]bool, len(profiles))
 	for _, p := range profiles {
 		owned[p.ID] = true
 	}
-	return owned, nil
+	return owned, profiles, nil
 }
 
 // pruneRepoDefaults deletes the person's rows whose repo is gone (one written while its repo was deleted can outlive
@@ -169,7 +169,7 @@ func pruneRepoDefaults(ctx context.Context, ownerID int64) error {
 // a deleted agent goes once the person sets the field it's about.
 func SaveRepoDefaults(ctx context.Context, doer *user_model.User, save *RepoDefaultsSave) error {
 	return withAgentsLocked(ctx, doer.ID, func(ctx context.Context) error {
-		owned, err := ownedAgents(ctx, doer.ID)
+		owned, profiles, err := ownedAgents(ctx, doer.ID)
 		if err != nil {
 			return err
 		}
@@ -204,6 +204,7 @@ func SaveRepoDefaults(ctx context.Context, doer *user_model.User, save *RepoDefa
 			if row == nil {
 				row = &anorak_model.AgentRepoDefault{OwnerID: doer.ID, RepoID: c.RepoID}
 			}
+			before := slices.Clone(row.Reviewers)
 			if c.CodingAgent != nil {
 				row.CodingAgent, row.CodingGone = *c.CodingAgent, ""
 			}
@@ -211,6 +212,9 @@ func SaveRepoDefaults(ctx context.Context, doer *user_model.User, save *RepoDefa
 				row.OnlyReviewers, row.Reviewers, row.ReviewersGone = c.Reviewers != nil, c.Reviewers, ""
 			}
 			if err := checkRepoDefault(row, owned); err != nil {
+				return repoRefusal(err, c.RepoID)
+			}
+			if err := checkNewReviewers(profiles, row.Reviewers, func(id int64, _ string) bool { return slices.Contains(before, id) }); err != nil {
 				return repoRefusal(err, c.RepoID)
 			}
 			if err := anorak_model.SaveAgentRepoDefault(ctx, row); err != nil {
@@ -227,7 +231,7 @@ func SaveRepoDefaults(ctx context.Context, doer *user_model.User, save *RepoDefa
 func SetRepoDefault(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, c *RepoDefaultChange) (*anorak_model.AgentRepoDefault, error) {
 	var out *anorak_model.AgentRepoDefault
 	err := withAgentsLocked(ctx, doer.ID, func(ctx context.Context) error {
-		owned, err := ownedAgents(ctx, doer.ID)
+		owned, profiles, err := ownedAgents(ctx, doer.ID)
 		if err != nil {
 			return err
 		}
@@ -238,6 +242,7 @@ func SetRepoDefault(ctx context.Context, doer *user_model.User, repo *repo_model
 		if row == nil {
 			row = &anorak_model.AgentRepoDefault{OwnerID: doer.ID, RepoID: repo.ID}
 		}
+		before := slices.Clone(row.Reviewers)
 		if c.CodingAgent != nil {
 			row.CodingAgent, row.CodingGone = *c.CodingAgent, ""
 		}
@@ -245,6 +250,9 @@ func SetRepoDefault(ctx context.Context, doer *user_model.User, repo *repo_model
 			row.OnlyReviewers, row.Reviewers, row.ReviewersGone = c.Reviewers != nil, c.Reviewers, ""
 		}
 		if err := checkRepoDefault(row, owned); err != nil {
+			return err
+		}
+		if err := checkNewReviewers(profiles, row.Reviewers, func(id int64, _ string) bool { return slices.Contains(before, id) }); err != nil {
 			return err
 		}
 		if row.CodingAgent == 0 && !row.OnlyReviewers && row.CodingGone == "" && row.ReviewersGone == "" {
@@ -304,8 +312,9 @@ func RepoDefaultAgent(ctx context.Context, doerID, repoID int64) (int64, error) 
 	return p.ID, nil
 }
 
-// defaultCodingCopy is what a task created without a pick runs as: the doer's coding agent for the repo when they're
-// signed in to its engine on the repo's host, else their first Coding agent that is, as the agent chip starts, else
+// defaultCodingCopy is what a task created without a pick runs as: the doer's coding agent for the repo when the repo's
+// host runs it for them (signed in, or its model server answers), else their first Coding agent it runs, as the agent
+// chip starts, else
 // their first Coding agent, which the create's checks then refuse.
 func defaultCodingCopy(ctx context.Context, doer *user_model.User, repo *repo_model.Repository) (agent.Copy, error) {
 	coding, _, err := ListedAgents(ctx, doer.ID)
@@ -316,9 +325,7 @@ func defaultCodingCopy(ctx context.Context, doer *user_model.User, repo *repo_mo
 	if err != nil {
 		return agent.Copy{}, err
 	}
-	runnable := func(p *anorak_model.AgentProfile) bool {
-		return slices.ContainsFunc(engines, func(e RepoEngine) bool { return e.Name == p.Engine && e.Connected })
-	}
+	runnable := func(p *anorak_model.AgentProfile) bool { return RunsOn(engines, profileModel(p)) }
 	if id, err := RepoDefaultAgent(ctx, doer.ID, repo.ID); err != nil {
 		return agent.Copy{}, err
 	} else if id != 0 {

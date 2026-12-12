@@ -78,10 +78,7 @@ func TestRunnerChangeFiles(t *testing.T) {
 	}
 	text := "labels: [maven]\nimage:\n  from: maven:3-eclipse-temurin-21\n"
 	goText := "labels: [go, golang]\n"
-	files, err := runnerChangeFiles(&agent.RunnerChange{
-		Templates: map[string]*string{"maven": &text, "go": &goText, "python": nil},
-		Counts:    map[string]int{"go": 5, "maven": 1},
-	}, head)
+	files, err := runnerChangeFiles(map[string]*string{"maven": &text, "go": &goText, "python": nil}, map[string]int{"go": 5, "maven": 1}, head)
 	require.NoError(t, err)
 	assert.Equal(t, []ProposalFile{
 		{Path: "runners/templates/go.yaml", Op: "update", Content: []byte(goText), Blob: "g1"},
@@ -89,23 +86,22 @@ func TestRunnerChangeFiles(t *testing.T) {
 		{Path: "runners/templates/python.yaml", Op: "delete", Blob: "p1"},
 		{Path: "runners/fleet.yaml", Op: "update", Content: []byte("# kept\ngo: 5\nmaven: 1\n"), Blob: "f1"},
 	}, files)
-	assert.Equal(t, []string{"go 2 → 5", "maven 0 → 1", "python 1 → 0"}, runnerChangeCounts(files, head))
 
-	files, err = runnerChangeFiles(&agent.RunnerChange{Counts: map[string]int{"go": 3}}, head[1:])
+	files, err = runnerChangeFiles(nil, map[string]int{"go": 3}, head[1:])
 	require.NoError(t, err)
 	assert.Equal(t, []ProposalFile{{Path: "runners/fleet.yaml", Op: "create", Content: []byte("go: 3\n")}}, files, "a missing fleet.yaml is created")
 
 	for _, c := range []struct {
-		in   *agent.RunnerChange
-		want string
+		templates map[string]*string
+		counts    map[string]int
+		want      string
 	}{
-		{&agent.RunnerChange{}, "give templates or counts"},
-		{&agent.RunnerChange{Templates: map[string]*string{"rust": nil}}, "no template rust"},
-		{&agent.RunnerChange{Templates: map[string]*string{"python": nil}, Counts: map[string]int{"python": 1}}, "takes no count"},
-		{&agent.RunnerChange{Templates: map[string]*string{"Go": &text}}, "isn't a template name"},
-		{&agent.RunnerChange{Counts: map[string]int{"go": 33}}, "0 to 32"},
+		{map[string]*string{"rust": nil}, nil, "no template rust"},
+		{map[string]*string{"python": nil}, map[string]int{"python": 1}, "takes no count"},
+		{map[string]*string{"Go": &text}, nil, "isn't a template name"},
+		{nil, map[string]int{"go": 33}, "0 to 32"},
 	} {
-		_, err := runnerChangeFiles(c.in, head)
+		_, err := runnerChangeFiles(c.templates, c.counts, head)
 		assert.ErrorContains(t, err, c.want)
 	}
 }

@@ -163,6 +163,7 @@ type ReviewStalled struct {
 const (
 	ReviewNotConnected    = "not_connected"    // the driver has no login for the reviewer's engine on the repo's host
 	ReviewHostUnsupported = "host_unsupported" // the repo's host doesn't run review turns
+	ReviewNoReviews       = "no_reviews"       // Anorak runs no review turns on the reviewer's engine (Reviews)
 	ReviewNoVerdict       = "no_verdict"       // the review turn ended without a review.completed
 )
 

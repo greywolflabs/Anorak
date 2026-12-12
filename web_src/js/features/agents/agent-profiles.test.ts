@@ -1,6 +1,6 @@
 import {badges, changeSummary, copyName, deleteLines, engineLetter, isDirty, mergeAfterDelete, modelAgent, modelLabel, nameError, ordinal, savePayload, uniqueName, usedIn, valid, type Agent, type CardState} from './agent-profiles.ts';
 
-const agent = (id: number, name: string, more: Partial<Agent> = {}): Agent => ({id, name, engine: 'claude', model: '', effort: '', instructions: '', ...more});
+const agent = (id: number, name: string, more: Partial<Agent> = {}): Agent => ({id, name, engine: 'claude', model: '', effort: '', model_server: '', model_server_source: '', instructions: '', ...more});
 const texts: Record<string, string> = {
   ordinal_one: '%[1]dst', ordinal_two: '%[1]dnd', ordinal_few: '%[1]drd', ordinal_other: '%[1]dth',
   delete_coding: 'Coding (%[1]s): %[2]s', delete_reviewers: 'Reviewers (%[1]s): %[2]s', delete_becomes_default: '%[1]s becomes default',
@@ -21,10 +21,12 @@ test('rows: badges, labels, engine letters', () => {
   expect(badges(-1, {coding: [], reviewers: [-1]})).toEqual(['reviewer', 'new']);
   expect([engineLetter('claude'), engineLetter('codex'), engineLetter('gemini')]).toEqual(['C', 'X', 'G']);
   const choices = [{name: 'claude', efforts: [], models: [{id: 'opus', name: 'Opus 5.5', efforts: ['high'], default: true}, {id: 'sonnet', name: '', efforts: []}]}];
-  expect(modelLabel({engine: 'claude', model: 'opus', effort: 'high'}, choices, 'Default')).toBe('Opus 5.5 · high');
-  expect(modelLabel({engine: 'claude', model: '', effort: ''}, choices, 'Default')).toBe('Opus 5.5');
-  expect(modelLabel({engine: 'claude', model: 'sonnet', effort: ''}, choices, 'Default')).toBe('sonnet');
-  expect(modelLabel({engine: 'codex', model: '', effort: 'low'}, choices, 'Default')).toBe('Default · low');
+  const signIn = {model_server: '', model_server_source: ''};
+  expect(modelLabel({engine: 'claude', model: 'opus', effort: 'high', ...signIn}, choices, 'Default')).toBe('Opus 5.5 · high');
+  expect(modelLabel({engine: 'claude', model: '', effort: '', ...signIn}, choices, 'Default')).toBe('Opus 5.5');
+  expect(modelLabel({engine: 'claude', model: 'sonnet', effort: '', ...signIn}, choices, 'Default')).toBe('sonnet');
+  expect(modelLabel({engine: 'codex', model: '', effort: 'low', ...signIn}, choices, 'Default')).toBe('Default · low');
+  expect(modelLabel({engine: 'claude', model: 'qwen3', effort: '', model_server: 'home-ollama', model_server_source: 'own'}, choices, 'Default')).toBe('qwen3 · home-ollama');
 });
 
 test('names: unique, checked like the server', () => {
@@ -40,7 +42,7 @@ test('names: unique, checked like the server', () => {
   expect(nameError(agent(3, '😀'.repeat(64)), agents)).toBe(''); // characters, not UTF-16 units
   expect(nameError(agent(3, 'x'.repeat(65)), agents)).toBe('name_too_long');
   const gpt = {id: 'gpt-5', name: 'GPT-5', efforts: ['low']};
-  expect(modelAgent('codex', gpt, [agent(1, 'gpt-5')])).toEqual({name: 'GPT-5 2', engine: 'codex', model: 'gpt-5', effort: '', instructions: ''});
+  expect(modelAgent('codex', gpt, [agent(1, 'gpt-5')])).toEqual({name: 'GPT-5 2', engine: 'codex', model: 'gpt-5', effort: '', model_server: '', model_server_source: '', instructions: ''});
   expect(modelAgent('codex', {...gpt, name: ' '}, []).name).toBe('gpt-5');
   expect(modelAgent('codex', {...gpt, name: 'GPT\u202E5'}, []).name).toBe('gpt-5');
   expect(modelAgent('codex', {...gpt, name: 'GPT\u{E0041}'}, []).name).toBe('gpt-5');

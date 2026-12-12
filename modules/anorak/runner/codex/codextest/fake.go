@@ -335,8 +335,8 @@ func (s *server) write(v any) error {
 }
 
 // ask sends a request and waits for its answer, nil for an error answer, or resolves it itself when the turn is
-// interrupted first.
-func (s *server) ask(t *Turn, method string, params map[string]any) (json.Value, bool) {
+// interrupted or giveUp closes first.
+func (s *server) ask(t *Turn, giveUp <-chan struct{}, method string, params map[string]any) (json.Value, bool) {
 	ch := make(chan json.Value, 1)
 	s.mu.Lock()
 	id := s.next
@@ -352,6 +352,7 @@ func (s *server) ask(t *Turn, method string, params map[string]any) (json.Value,
 		_ = s.write(map[string]any{"method": codex.NotifyRequestResolved, "params": map[string]any{"threadId": s.f.ThreadID, "requestId": id}})
 		return resp, true
 	case <-t.interrupted:
+	case <-giveUp:
 	case <-s.gone:
 		return nil, false
 	}
@@ -462,11 +463,20 @@ func (t *Turn) Usage(input, cached, output int64) {
 // Command runs a shell command as Codex does: it starts, asks the host about it when ask is set, streams its output
 // when it may run, and completes. It answers the host's decision, empty when nobody was asked.
 func (t *Turn) Command(id, command, out string, ask bool) string {
+	return t.command(nil, id, command, out, ask)
+}
+
+// CommandUntil is Command that asks, resolving the request itself, as Codex may, once giveUp closes.
+func (t *Turn) CommandUntil(giveUp <-chan struct{}, id, command, out string) string {
+	return t.command(giveUp, id, command, out, true)
+}
+
+func (t *Turn) command(giveUp <-chan struct{}, id, command, out string, ask bool) string {
 	item := map[string]any{"type": "commandExecution", "id": id, "command": command, "cwd": "/fake/cwd", "status": "inProgress", "commandActions": []any{map[string]any{"type": "unknown", "command": command}}, "aggregatedOutput": nil}
 	t.item(codex.NotifyItemStarted, item)
 	decision := ""
 	if ask {
-		resp, ok := t.s.ask(t, codex.RequestCommandApproval, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "itemId": id, "command": command, "cwd": "/fake/cwd", "startedAtMs": 1})
+		resp, ok := t.s.ask(t, giveUp, codex.RequestCommandApproval, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "itemId": id, "command": command, "cwd": "/fake/cwd", "startedAtMs": 1})
 		var r codex.ApprovalResult
 		if ok && resp != nil {
 			_ = json.Unmarshal(resp, &r)
@@ -490,7 +500,7 @@ func (t *Turn) FileChange(id, path string, ask bool) string {
 	t.item(codex.NotifyItemStarted, item)
 	decision := ""
 	if ask {
-		resp, ok := t.s.ask(t, codex.RequestFileApproval, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "itemId": id, "startedAtMs": 1})
+		resp, ok := t.s.ask(t, nil, codex.RequestFileApproval, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "itemId": id, "startedAtMs": 1})
 		var r codex.ApprovalResult
 		if ok && resp != nil {
 			_ = json.Unmarshal(resp, &r)
@@ -509,7 +519,7 @@ func (t *Turn) FileChange(id, path string, ask bool) string {
 func (t *Turn) ToolCall(id, tool string, arguments any) (string, bool) {
 	item := map[string]any{"type": "dynamicToolCall", "id": id, "namespace": nil, "tool": tool, "arguments": arguments, "status": "inProgress", "contentItems": nil, "success": nil}
 	t.item(codex.NotifyItemStarted, item)
-	resp, _ := t.s.ask(t, codex.RequestToolCall, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "callId": id, "namespace": nil, "tool": tool, "arguments": arguments})
+	resp, _ := t.s.ask(t, nil, codex.RequestToolCall, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "callId": id, "namespace": nil, "tool": tool, "arguments": arguments})
 	var r codex.ToolCallResult
 	_ = json.Unmarshal(resp, &r)
 	text := ""

@@ -86,8 +86,29 @@ type EngineInfo struct {
 	// Efforts are the reasoning efforts the engine takes, as the host found it; an older host, or an engine without
 	// them, lists none, and gets no effort. Once the host listed models, they are their efforts.
 	Efforts []string    `json:"efforts,omitzero"`
-	Models  []ModelInfo `json:"models,omitzero"` // as the engine's program last listed them for a signed-in person
+	Models  []ModelInfo `json:"models,omitzero"`  // as the engine's program last listed them for a signed-in person
+	Problem string      `json:"problem,omitzero"` // why the host can't run it now, as its last check found
+	// Checked is when the host last checked an agent from the ACP list's installed files before starting it for a turn.
+	Checked int64 `json:"checked,omitzero"`
 }
+
+// What an EngineInfo's Problem says.
+const (
+	EngineMissing    = "missing"         // its program can't start
+	EngineTooOld     = "too_old"         // its program is older than the oldest version Anorak checked
+	EngineNeedsSetup = "needs_setup"     // the host lacks the setup Anorak runs its program with
+	EngineBadCPU     = "unsupported_cpu" // the host's processor can't run its program
+	// an agent from the ACP list's, on its host
+	EngineInstalling    = "installing"
+	EngineInstallFailed = "install_failed" // its download failed; the host tries again
+	EngineNoDownload    = "no_download"    // the list has no download for this kind of machine
+	EngineBlocked       = "blocked"        // its download, or its installed files, didn't match what was pinned
+)
+
+var engineProblems = []string{EngineMissing, EngineTooOld, EngineNeedsSetup, EngineBadCPU, EngineInstalling, EngineInstallFailed, EngineNoDownload, EngineBlocked}
+
+// MaxHostEngines bounds the engines a host reports: Anorak's own and MaxACPAgents from the list.
+const MaxHostEngines = 32
 
 type ModelInfo struct {
 	ID      string   `json:"id"`
@@ -219,6 +240,7 @@ type Capabilities struct {
 	Sandbox     string        `json:"sandbox"` // unix-user in v0
 	MaxParallel int           `json:"max_parallel"`
 	Extensions  []string      `json:"extensions"`
+	Platform    string        `json:"platform,omitzero"` // the ACP list's name for its kind of machine, from a host with ExtensionACPAgents
 }
 
 // Supports reports whether the runner can run a turn on engine with login.
@@ -229,6 +251,16 @@ func (c *Capabilities) Supports(engine string, login Login) bool {
 		}
 	}
 	return false
+}
+
+// Problem is why the runner can't run the engine now, as it reported; empty for one it can or doesn't have.
+func (c *Capabilities) Problem(engine string) string {
+	for _, e := range c.Engines {
+		if e.Name == engine {
+			return e.Problem
+		}
+	}
+	return ""
 }
 
 func ValidExtension(name string) bool {
@@ -246,8 +278,8 @@ func (c *Capabilities) Validate() error {
 	if c.MaxParallel < 1 || c.MaxParallel > 64 {
 		return errors.New("max_parallel must be between 1 and 64")
 	}
-	if len(c.Engines) > 8 || len(c.Extensions) > 32 {
-		return errors.New("at most 8 engines and 32 extensions")
+	if len(c.Engines) > MaxHostEngines || len(c.Extensions) > 32 {
+		return fmt.Errorf("at most %d engines and 32 extensions", MaxHostEngines)
 	}
 	seen := map[string]bool{}
 	modelsSize := 0
@@ -264,6 +296,9 @@ func (c *Capabilities) Validate() error {
 				return fmt.Errorf("engine %s has an unknown login %q", e.Name, l)
 			}
 		}
+		if e.Problem != "" && !slices.Contains(engineProblems, e.Problem) || e.Checked < 0 {
+			return fmt.Errorf("engine %s has an unknown problem %q", e.Name, e.Problem)
+		}
 		if len(e.Efforts) > 8 {
 			return fmt.Errorf("engine %s lists more than 8 efforts", e.Name)
 		}
@@ -278,6 +313,9 @@ func (c *Capabilities) Validate() error {
 		if modelsSize += ModelsSize(e.Models); modelsSize > MaxHostModelsBytes {
 			return fmt.Errorf("the engines list more than %d bytes of models", MaxHostModelsBytes)
 		}
+	}
+	if c.Platform != "" && !slices.Contains(acpPlatforms, c.Platform) {
+		return fmt.Errorf("platform %q isn't a kind of machine Anorak runs agents on", c.Platform)
 	}
 	for _, x := range c.Extensions {
 		if !ValidExtension(x) {
@@ -376,6 +414,12 @@ type HeartbeatRequest struct {
 	// Inventory is format 3's report of what the host keeps, at most MaxWorkspaces entries and MaxInventoryBytes of
 	// them, in turns when it keeps more: an entry missing from one heartbeat says nothing.
 	Inventory []InventoryEntry `json:"inventory,omitzero"`
+	// Blockers is a format-3 host's list of what it keeps that needs its admin, sent whenever it read its inventory:
+	// present and empty says there is none, absent says nothing.
+	Blockers *BlockerReport `json:"blockers,omitzero"`
+	// Clears are entries the host's admin cleared, each with its Clear, at most MaxClears, sent only to a server whose
+	// answer said it takes them: the server saves each, under a new operation for a higher attempt.
+	Clears []InventoryEntry `json:"clears,omitzero"`
 	// UsersUnknown is a format-3 host that couldn't read its config: Users are then ignored, and the people it mapped
 	// before stay as they were, their report no fresher.
 	UsersUnknown bool `json:"users_unknown,omitzero"`
@@ -388,6 +432,13 @@ type HeartbeatRequest struct {
 	TitleRoom int `json:"title_room,omitzero"`
 	// MCPRoom is 1 when a host with ExtensionMCPPrograms can take an MCP job now, as on PollRequest.
 	MCPRoom int `json:"mcp_room,omitzero"`
+	// ModelCheckRoom is how many model server checks a host with ExtensionModelServers can take now, as on PollRequest.
+	ModelCheckRoom int `json:"model_check_room,omitzero"`
+	// ACPAgents is the ACPAgentsDigest of the pins a host with ExtensionACPAgents holds since it started, empty before
+	// the server sent any: the server sends RunnerConfig.ACPAgents whenever its own differ.
+	ACPAgents string `json:"acp_agents,omitzero"`
+	// ACPCheckRoom is 1 when a host with ExtensionACPAgents can take an ACP check now: the answer may hold one.
+	ACPCheckRoom int `json:"acp_check_room,omitzero"`
 }
 
 // PollRequest is a host's poll for a turn. An older host sends no body.
@@ -398,6 +449,9 @@ type PollRequest struct {
 	// MCPRoom is 1 when a host with ExtensionMCPPrograms can take an MCP job now: the server may answer one with the
 	// lease, or alone in a lease with no attempt when there's no turn.
 	MCPRoom int `json:"mcp_room,omitzero"`
+	// ModelCheckRoom is how many model server checks a host with ExtensionModelServers can take now, at most
+	// MaxModelChecks: the server may answer as many with the lease, or alone in a lease with no attempt.
+	ModelCheckRoom int `json:"model_check_room,omitzero"`
 }
 
 // MaxConnectionReports bounds a heartbeat's connection reports.
@@ -435,8 +489,49 @@ func ValidateConnections(reports []ConnectionReport) error {
 
 var accountRe = regexp.MustCompile(`^[A-Za-z0-9 _.\-]*$`)
 
-// MaxInventoryBytes bounds a heartbeat's inventory, as encoded, below the heartbeat's own limit.
-const MaxInventoryBytes = 768 * 1024
+const (
+	// MaxHeartbeatBytes is the largest heartbeat body a server takes.
+	MaxHeartbeatBytes = 1024 * 1024
+	// MaxInventoryBytes bounds a heartbeat's inventory, as encoded, below the heartbeat's own limit.
+	MaxInventoryBytes = 768 * 1024
+	// MaxBlockerEntries and MaxBlockerReportBytes bound a heartbeat's blockers, the latter as encoded.
+	MaxBlockerEntries     = 50
+	MaxBlockerReportBytes = 32 * 1024
+	// MaxClears bounds a heartbeat's clears.
+	MaxClears = 16
+)
+
+// ValidateClears checks a heartbeat's clears as inventory entries, each with its Clear.
+func ValidateClears(entries []InventoryEntry) error {
+	if len(entries) > MaxClears {
+		return fmt.Errorf("at most %d clears", MaxClears)
+	}
+	if slices.ContainsFunc(entries, func(e InventoryEntry) bool { return e.Clear == nil || e.Clear.Attempt < 0 }) {
+		return errors.New("a clear without its attempt")
+	}
+	return ValidateInventory(entries)
+}
+
+// BlockerReport is the first entries, in inventory order, of what a host keeps that needs its admin, and how many
+// there are in all.
+type BlockerReport struct {
+	Entries []InventoryEntry `json:"entries"`
+	Total   int              `json:"total"`
+}
+
+// Validate checks a report as the server keeps it: entries that need the admin, within the bounds.
+func (b *BlockerReport) Validate() error {
+	if len(b.Entries) > MaxBlockerEntries || b.Total < len(b.Entries) {
+		return errors.New("a blocker report out of bounds")
+	}
+	if slices.ContainsFunc(b.Entries, func(e InventoryEntry) bool { return !e.NeedsAdmin() }) {
+		return errors.New("a blocker report entry that needs no admin")
+	}
+	if raw, _ := json.Marshal(b); len(raw) > MaxBlockerReportBytes {
+		return fmt.Errorf("a blocker report over %d bytes", MaxBlockerReportBytes)
+	}
+	return ValidateInventory(b.Entries)
+}
 
 // InventorySize is how many bytes entries take as the host measures a page: each encoded, plus a separator.
 func InventorySize(entries []InventoryEntry) (size int) {
@@ -518,10 +613,12 @@ type WorkspaceRemoval struct {
 // SaveOrder tells a host to save a workspace or mirror at the generation its subject names, under an operation, with
 // a token for that operation's calls that the next heartbeat renews.
 type SaveOrder struct {
-	Subject   WorkspaceReport `json:"subject"`
-	Reason    SaveReason      `json:"reason"`
-	Operation string          `json:"operation"`
-	Token     string          `json:"token"`
+	Subject WorkspaceReport `json:"subject"`
+	// Quarantine names the quarantined folder of the subject a cleared save is of; only a host that sends clears gets one.
+	Quarantine string     `json:"quarantine,omitzero"`
+	Reason     SaveReason `json:"reason"`
+	Operation  string     `json:"operation"`
+	Token      string     `json:"token"`
 }
 
 // ValidateWorkspaceReports checks a heartbeat's workspaces before the server answers for any of them.
@@ -551,6 +648,8 @@ type RunnerConfig struct {
 	SaveLimits *SaveLimits `json:"save_limits,omitzero"`
 	// Retirement is the host's retirement, once it is removed: it takes no new work, finishes what it holds, then goes.
 	Retirement string `json:"retirement,omitzero"`
+	// Clears says the server takes the host's clears: an older server never says so, and is sent none.
+	Clears bool `json:"clears,omitzero"`
 	// CloseTerminals are reported terminal windows the host must close: their person may no longer use the repo's
 	// agents on it.
 	CloseTerminals []TerminalWindowReport `json:"close_terminals,omitzero"`
@@ -558,6 +657,13 @@ type RunnerConfig struct {
 	Titles []TitleJob `json:"titles,omitzero"`
 	// MCPJobs holds at most one MCP job, for a host that reported MCPRoom 1.
 	MCPJobs []MCPJob `json:"mcp_jobs,omitzero"`
+	// ModelServerChecks holds at most the ModelCheckRoom the host reported.
+	ModelServerChecks []ModelServerCheck `json:"model_server_checks,omitzero"`
+	// ACPAgents are the agents from the ACP list the site's admins allowed, for a host with ExtensionACPAgents whose
+	// heartbeat named other ones; an empty list takes them all away.
+	ACPAgents *[]ACPAgent `json:"acp_agents,omitzero"`
+	// ACPChecks holds at most the ACPCheckRoom the host reported.
+	ACPChecks []ACPCheck `json:"acp_checks,omitzero"`
 }
 
 // RedactRule is one of the admin's redaction patterns, to compile with CompileRule.
@@ -628,10 +734,12 @@ type Lease struct {
 	PipelineActions bool `json:"pipeline_actions,omitzero"`
 	// CIBranches says the server answers the calls that make a task's branch in a linked pipeline repo and propose it.
 	CIBranches bool `json:"ci_branches,omitzero"`
-	// RunnerTemplates says the server answers the runner template reads: a fleet repository is picked and the driver
-	// reads it. RunnerChanges says it also takes a proposal from this build turn's driver.
+	// RunnerTemplates says the server answers the runner template reads: there is a fleet and the driver reads it.
+	// FleetDrafts says this build turn's driver may write the fleet repository, so the server takes draft_runner_template's
+	// writes into the task's own fleet draft and propose_runner_change's card of it. An older server's runner_changes
+	// (pull request proposals) is no longer offered.
 	RunnerTemplates bool `json:"runner_templates,omitzero"`
-	RunnerChanges   bool `json:"runner_changes,omitzero"`
+	FleetDrafts     bool `json:"fleet_drafts,omitzero"`
 	// AskPermission says the server answers the permission-asks calls of a build turn, so the runner offers
 	// ask_permission.
 	AskPermission bool `json:"ask_permission,omitzero"`
@@ -639,6 +747,9 @@ type Lease struct {
 	// runner asks it for them; an older server doesn't, and a newer host's calls of those tools then say to update the
 	// server.
 	ToolCards bool `json:"tool_cards,omitzero"`
+	// WithdrawApprovals says the server takes a runner's approval.voided (VoidGivenUp) for a card whose call the engine
+	// gave up; an older server refuses the kind, so a runner withdraws nothing without it.
+	WithdrawApprovals bool `json:"withdraw_approvals,omitzero"`
 	// DocsTools says the server answers the lease's Drive calls, so the runner offers the docs tools.
 	DocsTools bool `json:"docs_tools,omitzero"`
 	// DocsFetch says the server also streams a Drive file's original, so a host whose sandbox can put it in the
@@ -716,8 +827,13 @@ type Lease struct {
 	Epic *LeaseEpic `json:"epic,omitzero"`
 	// Title is a title job for a host whose poll reported TitleRoom 1, usually the leased task's own.
 	Title *TitleJob `json:"title_job,omitzero"`
-	// MCPJob is an MCP job for a host whose poll reported MCPRoom 1. A lease with no Attempt carries only it.
+	// MCPJob is an MCP job for a host whose poll reported MCPRoom 1. A lease with no Attempt carries only jobs.
 	MCPJob *MCPJob `json:"mcp_job,omitzero"`
+	// ModelServerChecks are checks for a host whose poll reported ModelCheckRoom, at most that many.
+	ModelServerChecks []ModelServerCheck `json:"model_server_checks,omitzero"`
+	// ModelServer is the model server the turn runs on, for Login LoginModelServer, sent only to a host with
+	// ExtensionModelServers.
+	ModelServer *LeaseModelServer `json:"model_server,omitzero"`
 }
 
 // LeaseAuthor is a git identity, as GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL take it.

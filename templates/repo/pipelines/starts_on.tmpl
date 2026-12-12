@@ -10,6 +10,7 @@
 				<span class="pb-faint">/</span><b>{{ctx.Locale.Tr "repo.pipelines_starts_on"}}</b>
 				<span class="pb-kind pb-kind-start">{{ctx.Locale.Tr "repo.pipelines_starts_on_kind"}}</span>{{end}}
 				<span class="tw-flex-1"></span>
+				{{template "repo/pipelines/back_button" .}}
 				{{template "repo/pipelines/draft_switch" .}}
 				{{if not .PipelineFile.TooLarge}}
 					<div class="pb-seg" role="tablist" aria-label="{{ctx.Locale.Tr "repo.pipelines_starts_on"}}">
@@ -19,13 +20,13 @@
 				{{end}}
 				<span id="pb-starts-switch" class="pb-row"></span>
 			</div>
+			<div id="pb-save-slot"></div>
 			{{if .Webhook}}<div class="ui form tw-my-2">{{template "repo/pipelines/webhook_url" .}}</div>{{end}}
 			{{if .PipelineFile.TooLarge}}
 				<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" .PipelineFile.Path}}</div>
 			{{else}}
 				<div id="pb-starts-on" role="tabpanel" aria-labelledby="{{if .StartsOnVisual}}pb-tab-form{{else}}pb-tab-yaml{{end}}" data-editor="{{.StartsOnEditor}}"></div>
 			{{end}}
-			<div id="pb-save-slot"></div>
 		</div>
 	</div>
 </div>

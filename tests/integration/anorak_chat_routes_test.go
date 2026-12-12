@@ -69,8 +69,8 @@ func TestAnorakChatRoutes(t *testing.T) {
 	assert.NotContains(t, readers, `id="agent-sidebar"`, "readers keep the AI menu")
 	assert.NotContains(t, readers, "data-rename-url", "nor rename")
 	user4.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/sidebar"), http.StatusNotFound)
-	start := user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body.String() // the workspace's composer
-	assert.Contains(t, start, `id="agent-start"`)
+	start := user2.MakeRequest(t, NewRequest(t, "GET", "/?repo=user2/repo1"), http.StatusOK).Body.String() // Home's box, on the repo
+	assert.Contains(t, start, `data-action="/user2/repo1/agents"`)
 	assert.Contains(t, start, `<input type="hidden" name="agent" value="">`, "the agent chip in place of the engine and model pickers")
 	assert.NotContains(t, start, `name="model"`)
 	assert.Contains(t, start, `&#34;agents&#34;:[{&#34;id&#34;:`, "the doer's Coding agents, starters included")
@@ -79,15 +79,18 @@ func TestAnorakChatRoutes(t *testing.T) {
 	assert.Contains(t, start, `<input type="hidden" name="base_branch" value="master">`)
 	assert.Contains(t, start, `class="active" type="button" data-mode="build" aria-pressed="true"`, "new tasks start in Work")
 	assert.Contains(t, start, `<input type="hidden" name="mode" value="build"`)
-	asked := user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents?branch=branch2&path=README.md"), http.StatusOK).Body.String() // the Code tab's Ask Anorak
+	assert.Contains(t, start, `<div class="item" data-value="branch2">`, "the branch chip lists the repo's branches")
+	assert.Contains(t, start, "Anyone who can see this repo's code can see this task")
+	assert.Contains(t, start, `class="agent-start-suggestions agents-home-suggestions" role="group"`, "the repo's suggestions")
+	asked := user2.MakeRequest(t, NewRequest(t, "GET", "/?repo=user2/repo1&branch=branch2&path=README.md"), http.StatusOK).Body.String() // the Code tab's Ask Anorak
 	assert.Contains(t, asked, `<input type="hidden" name="base_branch" value="branch2">`)
 	assert.Contains(t, asked, "About `README.md`: </textarea>")
 	assert.Contains(t, asked, `class="active" type="button" data-mode="plan" aria-pressed="true"`, "a question plans")
 	assert.Contains(t, asked, `<input type="hidden" name="mode" value="plan"`)
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents?branch=nope"), http.StatusOK).Body.String(), `name="base_branch" value="master"`, "no such branch")
-	for _, session := range []*TestSession{user2, user4} { // the old new task page's address, and old links to the list
-		assert.Equal(t, "/user2/repo1/agents", test.RedirectURL(session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/new"), http.StatusSeeOther)))
-	}
+	assert.Contains(t, asked, `class="agent-start-suggestions agents-home-suggestions tw-hidden"`, "and makes way for it")
+	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/?repo=user2/repo1&branch=nope"), http.StatusOK).Body.String(), `name="base_branch" value="master"`, "no such branch")
+	assert.Equal(t, "/?repo=user2/repo1&branch=branch2&path=README.md", test.RedirectURL(user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents?branch=branch2&path=README.md"), http.StatusSeeOther)), "the old AI page's address goes to Home's box")
+	assert.Equal(t, "/user2/repo1/agents", test.RedirectURL(user4.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/new"), http.StatusSeeOther)), "the old new task page, for a reader")
 	assert.Equal(t, "/user2/repo1/agents/all?state=completed&driver=me", test.RedirectURL(user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents?state=completed&driver=me"), http.StatusSeeOther)))
 	assert.Contains(t, user4.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body.String(), "Add dark mode", "readers land on the list")
 	listed := func(q string) string { // the list only: the sidebar holds the doer's tasks whatever the search
@@ -107,7 +110,6 @@ func TestAnorakChatRoutes(t *testing.T) {
 	type state struct {
 		Task    api.AgentTask         `json:"task"`
 		May     map[string]bool       `json:"may"`
-		Waiting *int64                `json:"waiting"`
 		Users   map[string]json.Value `json:"users"`
 		Engines []struct {
 			Name   string `json:"name"`
@@ -142,9 +144,6 @@ func TestAnorakChatRoutes(t *testing.T) {
 	assert.Equal(t, "queued", st.Task.Status)
 	assert.Equal(t, map[string]bool{"drive": true, "comment": true, "take_over": false, "manage": true, "delete": false, "delete_soon": false, "reopen": false, "rename": true, "link_issues": true}, st.May, "nothing deletes a queued task")
 	assert.Contains(t, st.Users, "2")
-	require.NotNil(t, st.Waiting, "the AI tab's count, which the page keeps up to date")
-	assert.Zero(t, *st.Waiting, "a queued task waits on no one")
-	assert.Nil(t, stateOf(emptyTestSession(t)).Waiting)
 	require.Len(t, st.Engines, 1)
 	assert.Len(t, st.Engines[0].Models, 3, "the driver's picks, the CLI's aliases while the host listed none")
 	assert.Equal(t, map[string]bool{"drive": false, "comment": true, "take_over": false, "manage": false, "delete": false, "delete_soon": false, "reopen": false, "rename": false, "link_issues": false}, stateOf(user4).May, "a reader who can't run the repo's agents")
@@ -314,15 +313,15 @@ func TestAnorakChatRoutes(t *testing.T) {
 		assert.Equal(t, "invalid_issue", post(user2, "/user2/repo1/agents", fmt.Sprintf("web-bad-%d", id), api.CreateAgentTaskOption{BaseBranch: "master", Engine: "claude", Text: "x", Issues: []api.AgentLinkIssueOption{{IssueID: id}}}, http.StatusUnprocessableEntity)["error"], "a pull request, an issue user2 can't read, none")
 	}
 
-	// ?issue=owner/repo%23N starts the composer linked to issues the doer may link, and says nothing of the others
+	// ?issue=owner/repo%23N starts Home's box linked to issues the doer may link, and says nothing of the others
 	prefilled := func(query string) string {
-		return user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents?"+query), http.StatusOK).Body.String()
+		return user2.MakeRequest(t, NewRequest(t, "GET", "/?"+query), http.StatusOK).Body.String()
 	}
-	assert.Contains(t, prefilled("issue=user2/repo1%231&issue=%234&issue=user2/repo2%231"), `name="issues" value="[{&#34;id&#34;:1,&#34;number&#34;:1,&#34;repo&#34;:&#34;user2/repo1&#34;,&#34;repo_id&#34;:1,&#34;title&#34;:&#34;issue1&#34;,&#34;state&#34;:&#34;open&#34;,&#34;closes&#34;:true},{&#34;id&#34;:5,`)
+	assert.Contains(t, prefilled("issue=user2/repo1%231&issue=%234&issue=user2/repo1%234&issue=user2/repo2%231"), `name="issues" value="[{&#34;id&#34;:1,&#34;number&#34;:1,&#34;repo&#34;:&#34;user2/repo1&#34;,&#34;repo_id&#34;:1,&#34;title&#34;:&#34;issue1&#34;,&#34;state&#34;:&#34;open&#34;,&#34;closes&#34;:true},{&#34;id&#34;:5,`, "#N alone names no repo on Home")
 	for _, query := range []string{"issue=user2/repo1%232", "issue=" + url.QueryEscape(limited.FullName()) + fmt.Sprintf("%%23%d", secret.Index), "issue=user2/nope%231", "issue=user2/repo1#1"} {
 		assert.Contains(t, prefilled(query), `<input type="hidden" name="issues" value="" autocomplete="off">`, query)
 	}
-	assert.Equal(t, "/user2/repo1/agents?issue=user2/repo1%231", test.RedirectURL(user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/new?issue=user2/repo1%231"), http.StatusSeeOther)))
+	assert.Equal(t, "/?repo=user2/repo1&issue=user2%2Frepo1%231", test.RedirectURL(user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/new?issue=user2/repo1%231"), http.StatusSeeOther)))
 
 	post(user4, base+"/comments", "c4", api.AgentCommentOption{Text: "looks good"}, http.StatusOK)
 	assert.Equal(t, "forbidden", post(user4, base+"/stop", "s4", nil, http.StatusForbidden)["error"], "only the driver or a repo admin stops it")
@@ -330,8 +329,9 @@ func TestAnorakChatRoutes(t *testing.T) {
 	post(user2, base+"/stop", "s2", nil, http.StatusOK)
 	assert.True(t, stateOf(user2).May["delete"])
 	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/all"), http.StatusOK).Body.String(), "agent-task-delete")
-	// the repo's own list, which keeps ended tasks; every repo's shows five, and five newer ones can share task 1's second
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/sidebar?only=1"), http.StatusOK).Body.String(), `data-delete-url="`+base+`/delete"`, "its menu deletes it")
+	post(user2, base+"/pin", "", nil, http.StatusOK) // pinned, it shows whatever its age: a repo's group shows five, and five newer ones can share task 1's second
+	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/sidebar"), http.StatusOK).Body.String(), `data-delete-url="`+base+`/delete"`, "its menu deletes it")
+	post(user2, base+"/unpin", "", nil, http.StatusOK)
 	doomed := post(user2, "/user2/repo1/agents", "doomed", api.CreateAgentTaskOption{Title: "Doomed", BaseBranch: "master", Engine: "claude", Text: "x"}, http.StatusCreated)
 	post(user2, fmt.Sprintf("/user2/repo1/agents/%v/stop", doomed["index"]), "doomed-stop", nil, http.StatusOK)
 	post(user2, fmt.Sprintf("/user2/repo1/agents/%v/close", doomed["index"]), "doomed-close", nil, http.StatusOK)
@@ -357,7 +357,7 @@ func TestAnorakChatRoutes(t *testing.T) {
 	assert.Equal(t, "not_found", post(user2, "/user2/repo1/agents/999/pin", "", nil, http.StatusNotFound)["error"])
 	assert.Equal(t, "forbidden", post(user4, fmt.Sprintf("/user2/repo1/agents/%v/reopen", doomed["index"]), "doomed-reopen4", nil, http.StatusForbidden)["error"])
 	assert.Equal(t, "idle", post(user2, fmt.Sprintf("/user2/repo1/agents/%v/reopen", doomed["index"]), "doomed-reopen", nil, http.StatusOK)["status"], "a completed task comes back")
-	assert.Equal(t, map[string]any{"waiting": float64(0)}, post(user2, fmt.Sprintf("/user2/repo1/agents/%v/delete", doomed["index"]), "", nil, http.StatusOK), "the AI tab's count after it")
+	user2.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/user2/repo1/agents/%v/delete", doomed["index"])), http.StatusNoContent)
 	assert.Equal(t, "forbidden", post(user4, base+"/delete", "", nil, http.StatusForbidden)["error"])
 	post(emptyTestSession(t), base+"/delete", "", nil, http.StatusSeeOther) // to sign in
 	stale := post(user2, base+"/messages", "m2", api.AgentMessageOption{Text: "go on", Mode: "plan", AfterSeq: 0}, http.StatusConflict)

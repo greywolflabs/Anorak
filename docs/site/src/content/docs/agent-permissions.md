@@ -22,7 +22,7 @@ tasks you start or take over after you save it, not to ones already running.
 |---|---|---|
 | Run commands and edit files in the task's copy | Ask me | Building, testing, installing packages and changing files on the task's branch. Was **Allow every tool in my tasks**. |
 | Everyday work | Do it | Issues, pull requests and their merges, comments, reviews, labels and label templates, milestones, projects, time estimates, branches (restoring deleted ones too), tags, files, releases, new repositories and forks, how you watch a repository. |
-| Pipelines and Actions | Ask me | Making, changing and running pipelines, trying and promoting a pipeline draft, re-running, cancelling or approving Actions runs (every waiting run of a commit at once too), deciding approval nodes, commit statuses, proposing a runner change. |
+| Pipelines and Actions | Ask me | Making, changing and running pipelines, trying and promoting a pipeline draft, re-running, cancelling or approving Actions runs (every waiting run of a commit at once too), deciding approval nodes, commit statuses, putting the task's draft of the fleet up for promotion. |
 | Drive and artifacts | Do it | Writing and moving Drive files and folders (your own Drive's too, in your own tasks), deleting them to Deleted files and restoring them from there, the wiki, copying artifacts into the Drive, publishing the task's artifacts. |
 | Your connected services (risky) | Ask me | Sending, posting or changing something through the MCP servers you connected, as you, in your chat tasks (a Slack message, a Linear issue); looking things up never asks. **Do it** also lets an instruction hidden in an issue or a file send something without asking you. See [In your chat tasks](/agent-hosts/#in-your-chat-tasks). |
 | Repository settings (risky) | Ask me | Branch and tag rules, webhooks, deploy keys, mirrors, runners, what the tokens of Actions jobs may do, which features a repository has, who can see it (and what people without access see), renames; the same for organizations and your profile. |
@@ -39,8 +39,9 @@ own settings keep the rules your settings give them.
 
 The agent's own tools follow the same rows. Creating, changing and running pipelines, making its pipeline draft
 ready to promote (`propose_pipeline_change`), trying it (`run_pipeline` with a draft) and promoting it
-(`merge_pipeline_change`, which it calls only when you ask: otherwise you promote from the draft's card), proposing a
-runner change, testing a pipeline node or an MCP server, and linking a pipeline repository are **Pipelines and
+(`merge_pipeline_change`, which it calls only when you ask: otherwise you promote from the draft's card), putting
+its draft of the fleet up for promotion (`propose_runner_change`; writing that draft asks no card, but stops under
+Never), testing a pipeline node or an MCP server, and linking a pipeline repository are **Pipelines and
 Actions**; starting its pipeline draft (`start_pipeline_change`) is **Everyday work**; publishing an artifact, and writing, moving, deleting (to Deleted files) and restoring Drive files
 or copying an artifact into the Drive, are **Drive and artifacts**; deleting an artifact, which is for good, is
 **Delete and move**. With Ask me each call waits for a card with only
@@ -58,7 +59,7 @@ can't ask this way; update it. An Anorak older than its agent host says so when 
 ## What agents never do
 
 Whatever you pick, agents never change your password, two-factor sign-in, tokens, SSH or GPG keys or email addresses,
-your Claude or Codex sign-ins, or these choices; they never delete your account, and never answer their own cards or
+your engines' sign-ins, or these choices; they never delete your account, and never answer their own cards or
 approve their own plans.
 
 ## Change them from a script

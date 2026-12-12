@@ -31,11 +31,8 @@ import (
 // Title jobs of docs/anorak/agents.md ("Naming the task"): an agent host with agent.ExtensionTaskTitles names a task
 // from its first instruction with a one-shot call of the task's own engine, as its driver, outside any turn.
 
-// titleModels are what a title job runs on, per engine: Codex's is the memory review's default.
-var titleModels = map[string]MemoryReviewModel{
-	"claude": {Model: "haiku"},
-	"codex":  memoryReviewDefaults["codex"],
-}
+// titleModels are what a title job runs on, per engine.
+var titleModels = enginePicks(func(e agent.Engine) agent.ModelPick { return e.Title })
 
 const (
 	titleClaim       = 2 * time.Minute // two engine calls of 45 s and some slack
@@ -64,10 +61,18 @@ func createTitleJob(ctx context.Context, task *anorak_model.AgentTask, title str
 	}
 }
 
-// PollAgentHost answers a host's poll: the turn it may run, with it a title job and an MCP job when it has room for
-// them, and with no turn an MCP job alone, in a lease with no attempt.
+// PollAgentHost answers a host's poll: the turn it may run, with it a title job, an MCP job and model server checks
+// when it has room for them, and with no turn the jobs alone, in a lease with no attempt.
 func PollAgentHost(ctx context.Context, runner *anorak_model.AgentRunner, req *agent.PollRequest) (*agent.Lease, error) {
 	lease, err := DispatchAgentTurn(ctx, runner)
+	if err == nil || errors.Is(err, ErrNoAgentWork) {
+		if checks := offerModelServerChecks(ctx, runner, req.ModelCheckRoom); len(checks) > 0 {
+			if lease == nil {
+				lease, err = &agent.Lease{}, nil
+			}
+			lease.ModelServerChecks = checks
+		}
+	}
 	if req.MCPRoom == 1 && (err == nil || errors.Is(err, ErrNoAgentWork)) {
 		job, mcpErr := offerMCPJob(ctx, runner)
 		switch {
@@ -79,7 +84,7 @@ func PollAgentHost(ctx context.Context, runner *anorak_model.AgentRunner, req *a
 			lease.MCPJob = job
 		}
 	}
-	if err != nil || req.TitleRoom != 1 || titleSlotTaken(runner) {
+	if err != nil || lease.Attempt == "" || req.TitleRoom != 1 || titleSlotTaken(runner) {
 		return lease, err
 	}
 	task, has, err := anorak_model.GetAgentTask(ctx, lease.Repo.ID, lease.Task)

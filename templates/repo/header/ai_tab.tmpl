@@ -1,8 +1,0 @@
-{{if or .ShowAgentsTab .CanRunAgents .HasVisibleAgentSaves}}
-	<a class="{{if or .PageIsAgentTasks .PageIsAgentTerminal .PageIsAgentSavedWork .PageIsAgentMemory}}active {{end}}item" href="{{.RepoLink}}/agents{{if .ShowAgentsTab}}{{else if .CanRunAgents}}/shell{{else}}/saved{{end}}">
-		{{svg "octicon-sparkle-fill"}} {{ctx.Locale.Tr "agents.ai.title"}}
-		{{if and .ShowAgentsTab .IsSigned}}
-			<span class="ui small label{{if not .AgentTasksWaiting}} tw-hidden{{end}}" id="repo-agents-waiting" data-tooltip-content="{{ctx.Locale.Tr "agents.tasks.need_you"}}">{{CountFmt .AgentTasksWaiting}}</span>
-		{{end}}
-	</a>
-{{end}}

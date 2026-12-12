@@ -27,11 +27,11 @@ The panel shows each file's progress and result:
   **Skip**.
 - Anything else the server refuses, such as a type a site administrator left out, shows its reason next to the file.
 
-The Drive takes any file up to 100 MiB. Its type is read from its content, not its name: Word, Excel and PowerPoint
+The Drive takes any file up to 1 GiB. Its type is read from its content, not its name: Word, Excel and PowerPoint
 files (also the older `.doc`, `.xls` and `.ppt`, and OpenDocument files), audio, video and archives get their own icon
-and name in the list. A repository's Drive holds 1 GiB, counting the revisions kept. The line under the list shows how
-much is used. A site administrator can change these limits, and can limit the Drive to some types (see
-[Drive storage](/install-and-upgrade/#drive-storage)).
+and name in the list. A repository's Drive holds 10 GiB, counting the revisions kept. The line under the list shows how
+much is used. A site administrator can change these limits for the whole site, for one repository or for one person's own Drive, and
+can limit the Drive to some types (see [Drive storage](/install-and-upgrade/#drive-storage)).
 
 ## Folders
 
@@ -45,7 +45,7 @@ which go to [Deleted files](#deleted-files) together.
 ## Open a file
 
 Click a file to open it. Markdown is shown formatted, PDFs open in the page, PNG, JPEG, GIF and WebP images show as
-images and text as text. Audio (MP3, AAC, M4A, Ogg, FLAC, WAV) and video (MP4, WebM) play in your browser's own
+images and text as text. Audio (MP3, AAC, M4A, Ogg, FLAC, WAV) and video (MP4, WebM, MOV, Ogg) play in your browser's own
 player, and you can skip to any point. Whether a file plays depends on your browser and the codec inside it; when it
 can't, the page says so. Everything else, such as Office files, archives, other images, and web pages or SVG drawings
 people upload, isn't shown in the page: **Download** gives you the file, as it does for every file. Nothing in a

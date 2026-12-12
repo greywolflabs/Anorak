@@ -28,7 +28,6 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 	repo_service "gitea.dev/services/repository"
-	websocket_service "gitea.dev/services/websocket"
 
 	"xorm.io/builder"
 )
@@ -260,7 +259,7 @@ func deleteAgentTaskLocked(ctx context.Context, doer *user_model.User, perm acce
 	pushEpicCards(epics...)
 	pushEpicPilot(pilots...)
 	audit.Record(ctx, audit_model.RepositoryAnorakAgentTaskDelete, repo, "task", "#"+strconv.FormatInt(index, 10)+" "+task.Title)
-	websocket_service.PublishAgentTasks(task.DriverID, task.CreatorID, repo.OwnerID)
+	publishAgentTasks(task.DriverID, task.CreatorID, repo.OwnerID)
 	return util.Iif(withBranch, task.Branch, ""), task, nil
 }
 

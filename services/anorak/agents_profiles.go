@@ -82,8 +82,8 @@ func checkAgentProfile(p *anorak_model.AgentProfile) error {
 		return err
 	}
 	p.LowerName = strings.ToLower(p.Name)
-	if !(agent.AIModel{Engine: p.Engine, Model: p.Model, Effort: p.Effort}).Valid() {
-		return agentErr(http.StatusUnprocessableEntity, "invalid", "an agent names an engine, and a model and effort of their form")
+	if !profileModel(p).Valid() {
+		return agentErr(http.StatusUnprocessableEntity, "invalid", "an agent names an engine, and a model and effort of their form, or a model server's model with no effort")
 	}
 	if utf8.RuneCountInString(p.Instructions) > MaxAgentInstructions || memory.ScanHidden(p.Instructions) != nil {
 		return agentErr(http.StatusUnprocessableEntity, "invalid", "an agent's instructions are at most %d characters, with no hidden characters", MaxAgentInstructions)
@@ -145,6 +145,9 @@ func EditAgentProfile(ctx context.Context, ownerID, id int64, edit *AgentProfile
 		var err error
 		if p, err = GetAgentProfile(ctx, ownerID, id); err != nil {
 			return err
+		}
+		if edit.Engine != nil && *edit.Engine != p.Engine || edit.Model != nil && *edit.Model != p.Model {
+			p.ModelServer, p.ModelServerSource = "", "" // a model the edit names is the sign-in's
 		}
 		for _, f := range []struct{ to, from *string }{
 			{&p.Name, edit.Name}, {&p.Engine, edit.Engine}, {&p.Model, edit.Model}, {&p.Effort, edit.Effort}, {&p.Instructions, edit.Instructions},
@@ -279,6 +282,13 @@ func SetAgentLists(ctx context.Context, userID int64, lists *AgentLists) error {
 		if err := checkAgentLists(profiles, lists); err != nil {
 			return err
 		}
+		before, err := agentListsOf(ctx, userID, profiles)
+		if err != nil {
+			return err
+		}
+		if err := checkNewReviewers(profiles, lists.Reviewers, func(id int64, _ string) bool { return slices.Contains(before.Reviewers, id) }); err != nil {
+			return err
+		}
 		return writeAgentLists(ctx, userID, lists)
 	})
 }
@@ -296,6 +306,18 @@ func checkAgentLists(profiles []*anorak_model.AgentProfile, lists *AgentLists) e
 			if slices.Contains(ids[:i], id) {
 				return agentErr(http.StatusUnprocessableEntity, "invalid", "a list names each agent once")
 			}
+		}
+	}
+	return nil
+}
+
+// checkNewReviewers refuses a reviewer among ids on an engine Anorak runs no reviews on, unless kept says it already was
+// one on that engine: such a one stays until taken out, so other changes still save, and the review loop skips it.
+func checkNewReviewers(profiles []*anorak_model.AgentProfile, ids []int64, kept func(id int64, engine string) bool) *AgentError {
+	for _, id := range ids {
+		i := slices.IndexFunc(profiles, func(p *anorak_model.AgentProfile) bool { return p.ID == id })
+		if i >= 0 && !agent.Reviews(profiles[i].Engine) && !kept(id, profiles[i].Engine) {
+			return agentErr(http.StatusUnprocessableEntity, "invalid", "%s can't review in Anorak yet: take it out of Reviewers", profiles[i].Name)
 		}
 	}
 	return nil
@@ -349,6 +371,7 @@ func SaveAgentCard(ctx context.Context, ownerID int64, card *AgentCard) error {
 				p = new(*old)
 			}
 			p.Name, p.Engine, p.Model, p.Effort, p.Instructions = c.Name, c.Engine, c.Model, c.Effort, c.Instructions
+			p.ModelServer, p.ModelServerSource = c.ModelServer, c.ModelServerSource
 			if err := checkAgentProfile(p); err != nil {
 				return cardRefusal(err, c.ID)
 			}
@@ -401,6 +424,7 @@ func SaveAgentCard(ctx context.Context, ownerID int64, card *AgentCard) error {
 		if err != nil {
 			return err
 		}
+		before := slices.Clone(lists.Reviewers)
 		for _, l := range []struct{ from, to *[]int64 }{{card.Coding, &lists.Coding}, {card.Reviewers, &lists.Reviewers}} {
 			if l.from == nil {
 				continue
@@ -419,6 +443,11 @@ func SaveAgentCard(ctx context.Context, ownerID int64, card *AgentCard) error {
 			return err
 		}
 		if err := checkAgentLists(profiles, lists); err != nil {
+			return err
+		}
+		if err := checkNewReviewers(profiles, lists.Reviewers, func(id int64, engine string) bool {
+			return slices.Contains(before, id) && byID[id] != nil && byID[id].Engine == engine
+		}); err != nil {
 			return err
 		}
 		return writeAgentLists(ctx, ownerID, lists)
@@ -442,8 +471,9 @@ func writeAgentLists(ctx context.Context, userID int64, lists *AgentLists) error
 }
 
 // EnsureStarterAgents gives a person with no agents one per engine they can run on a host they may sign in on, named
-// after it, with its default model and effort and no instructions, as their Coding agents. Reviewers stay as they are,
-// so no review starts unasked. Deleting every agent brings them back on the next read.
+// after it, with its default model and effort and no instructions, as their Coding agents; for an engine they run only
+// through a model server, on that server's first model, named after it. Reviewers stay as they are, so no review
+// starts unasked. Deleting every agent brings them back on the next read.
 func EnsureStarterAgents(ctx context.Context, doer *user_model.User) error {
 	if n, err := anorak_model.CountAgentProfiles(ctx, doer.ID); err != nil || n > 0 {
 		return err
@@ -456,6 +486,18 @@ func EnsureStarterAgents(ctx context.Context, doer *user_model.User) error {
 	if len(engines) == 0 {
 		return nil
 	}
+	var choices []EngineChoices
+	signedIn := map[string]bool{}
+	for _, h := range hosts {
+		for _, e := range h.Engines {
+			signedIn[e.Name] = signedIn[e.Name] || e.Connection != nil && e.Connection.Runnable
+		}
+	}
+	if slices.ContainsFunc(engines, func(e string) bool { return !signedIn[e] }) {
+		if choices, err = UserModelChoices(ctx, doer); err != nil {
+			return err
+		}
+	}
 	return withAgentsLocked(ctx, doer.ID, func(ctx context.Context) error {
 		if n, err := anorak_model.CountAgentProfiles(ctx, doer.ID); err != nil || n > 0 {
 			return err // someone else's write came first
@@ -466,7 +508,15 @@ func EnsureStarterAgents(ctx context.Context, doer *user_model.User) error {
 		}
 		taken := map[string]bool{}
 		for _, e := range engines {
-			p := &anorak_model.AgentProfile{OwnerID: doer.ID, Name: uniqueAgentName(engineTitle(e), "", taken), Engine: e}
+			p := &anorak_model.AgentProfile{OwnerID: doer.ID, Engine: e}
+			groups := ChoicesFor(choices, e).Groups
+			if i := slices.IndexFunc(groups, func(g ModelGroup) bool { return g.Answers && len(g.Models) > 0 }); !signedIn[e] && i >= 0 {
+				m := groups[i].Models[0]
+				p.Model, p.ModelServer, p.ModelServerSource = m.ID, groups[i].Server, groups[i].Source
+				p.Name = modelAgentName(profileModel(p), map[string]map[string]string{e: {m.ID: m.Name}}, taken)
+			} else {
+				p.Name = uniqueAgentName(engineTitle(e), "", taken)
+			}
 			if err := insertNamedAgent(ctx, p); err != nil {
 				return err
 			}
@@ -559,7 +609,7 @@ func agentForModel(ctx context.Context, ownerID int64, m agent.AIModel, profiles
 }
 
 func profileModel(p *anorak_model.AgentProfile) agent.AIModel {
-	return agent.AIModel{Engine: p.Engine, Model: p.Model, Effort: p.Effort}
+	return agent.AIModel{Engine: p.Engine, Model: p.Model, Effort: p.Effort, Server: p.ModelServer, ServerSource: p.ModelServerSource}
 }
 
 // ConvertModelLists turns each person's coding and reviewer model lists, from before agents, into agents named after

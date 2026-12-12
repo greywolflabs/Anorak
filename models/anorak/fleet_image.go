@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"gitea.dev/models/db"
+	packages_model "gitea.dev/models/packages"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 )
@@ -40,7 +41,7 @@ type FleetImage struct {
 func (*FleetImage) TableName() string { return "anorak_fleet_image" }
 
 // FleetImagePackage is the container package the fleet's images are kept in
-const FleetImagePackage = "anorak-fleet"
+const FleetImagePackage = packages_model.FleetImagePackage
 
 func init() {
 	db.RegisterModel(new(FleetImage))

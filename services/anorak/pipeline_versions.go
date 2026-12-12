@@ -16,6 +16,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
@@ -37,11 +38,18 @@ type Version struct {
 	By     *user_model.User // nil when nobody here matches a pushed commit's author
 	ByName string           // By's name, or the author's
 	Agent  string           // the agent whose change was merged, shown as "Claude for TJ"
+	// AgentFor is the driver of Agent's task now, a ghost's name when they're gone
+	AgentFor string
 	// ReviewedBy are who approved its pull request, besides the person who merged it
 	ReviewedBy []string
 	Pull       int64 // its pull request's number, 0 for a push
+	// Pushed is a hint that someone pushed it with git: no pull request, not the first commit, and no Anorak-Fleet trailer
+	// that Anorak's own writes carry
+	Pushed bool
 
-	email string // the author's
+	email  string // the author's
+	root   bool
+	anorak bool
 }
 
 // Pipelines are the files a version changes as History names them: pipelines by name, node and server files by path.
@@ -66,7 +74,12 @@ type versionCommit struct {
 	sha, authorName, authorEmail, subject string
 	when                                  time.Time
 	files                                 []string
+	root                                  bool // no parent
+	anorak                                bool // Anorak wrote it, as its Anorak-Fleet trailer says
 }
+
+// FleetTrailer marks a commit Anorak writes to the fleet repository itself, so History doesn't call it pushed with git.
+const FleetTrailer = "Anorak-Fleet"
 
 // readVersions lists production's first-parent commits, newest first, each with the files it changes against its first
 // parent (with --first-parent, -m diffs a merge against that parent only). One git call, once per request and head.
@@ -86,7 +99,7 @@ func readVersions(ctx context.Context, repo *repo_model.Repository) ([]versionCo
 }
 
 func logVersions(ctx context.Context, repo *repo_model.Repository, head string) ([]versionCommit, error) {
-	out, _, err := gitcmd.NewCommand("log", "--first-parent", "-m", "--name-only", "-z", "--format=%x1e%H%x1f%an%x1f%ae%x1f%ct%x1f%s").
+	out, _, err := gitcmd.NewCommand("log", "--first-parent", "-m", "--name-only", "-z", "--format=%x1e%H%x1f%an%x1f%ae%x1f%ct%x1f%s%x1f%P%x1f%(trailers:key="+FleetTrailer+",valueonly,separator=%x2c)").
 		AddDynamicArguments(head).AddArguments("--").WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return nil, err
@@ -98,11 +111,14 @@ func logVersions(ctx context.Context, repo *repo_model.Repository, head string) 
 		}
 		top, rest, _ := strings.Cut(chunk, "\x00")
 		fields := strings.Split(top, "\x1f")
-		if len(fields) != 5 {
+		if len(fields) != 7 {
 			continue
 		}
 		at, _ := strconv.ParseInt(fields[3], 10, 64)
-		c := versionCommit{sha: fields[0], authorName: fields[1], authorEmail: fields[2], when: time.Unix(at, 0), subject: fields[4]}
+		c := versionCommit{
+			sha: fields[0], authorName: fields[1], authorEmail: fields[2], when: time.Unix(at, 0), subject: fields[4],
+			root: strings.TrimSpace(fields[5]) == "", anorak: strings.TrimSpace(fields[6]) != "",
+		}
 		for f := range strings.SplitSeq(strings.TrimPrefix(rest, "\n"), "\x00") {
 			if f != "" {
 				c.files = append(c.files, f)
@@ -183,7 +199,7 @@ func FileVersion(ctx context.Context, repo *repo_model.Repository, file string) 
 }
 
 func versionOf(c versionCommit, number int) *Version {
-	return &Version{Number: number, Commit: c.sha, Note: c.subject, Files: c.files, When: c.when, ByName: c.authorName, email: c.authorEmail}
+	return &Version{Number: number, Commit: c.sha, Note: c.subject, Files: c.files, When: c.when, ByName: c.authorName, email: c.authorEmail, root: c.root, anorak: c.anorak}
 }
 
 // fillVersionPeople fills who made each version: a merged pull request's merger, its title as the note and who approved
@@ -207,6 +223,7 @@ func fillVersionPeople(ctx context.Context, repo *repo_model.Repository, version
 	for _, v := range versions {
 		pr := byCommit[v.Commit]
 		if pr == nil {
+			v.Pushed = !v.root && !v.anorak
 			if u, err := user_model.GetUserByEmail(ctx, v.email); err == nil {
 				v.By, v.ByName = u, u.GetDisplayName()
 			}
@@ -235,25 +252,30 @@ func fillVersionPeople(ctx context.Context, repo *repo_model.Repository, version
 				v.ReviewedBy = append(v.ReviewedBy, u.GetDisplayName())
 			}
 		}
-		if v.Agent, err = pullAgent(ctx, pr); err != nil {
+		if v.Agent, v.AgentFor, err = pullAgent(ctx, pr); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// pullAgent is the agent whose task branch a merged pull request came from, as its task names it; "" for a person's.
-func pullAgent(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
+// pullAgent is the agent whose task branch a merged pull request came from, as its task names it, and the task's
+// driver; "" for a person's.
+func pullAgent(ctx context.Context, pr *issues_model.PullRequest) (string, string, error) {
 	rows, err := anorak_model.ListAgentCIBranchesOfPull(ctx, pr.ID)
 	if err != nil || len(rows) == 0 {
-		return "", err
+		return "", "", err
 	}
 	tasks, err := anorak_model.GetAgentTasksByIDs(ctx, rows[0].RepoID, []int64{rows[0].TaskID})
 	task := tasks[rows[0].TaskID]
 	if err != nil || task == nil {
-		return "", err
+		return "", "", err
 	}
-	return TaskAgentName(task), nil
+	_, driver, err := user_model.GetPossibleUserByID(ctx, task.DriverID) // a ghost once they're gone
+	if err != nil {
+		return "", "", err
+	}
+	return TaskAgentName(task), driver.GetDisplayName(), nil
 }
 
 // TaskAgentName is the agent a task runs as, as the pages name it.
@@ -261,16 +283,5 @@ func TaskAgentName(task *anorak_model.AgentTask) string {
 	if task.Agent.Name != "" {
 		return task.Agent.Name
 	}
-	return EngineName(task.Engine)
-}
-
-// EngineName is how the pages name an engine.
-func EngineName(engine string) string {
-	switch engine {
-	case "claude":
-		return "Claude"
-	case "codex":
-		return "Codex"
-	}
-	return engine
+	return agent.EngineDisplay(task.Engine)
 }

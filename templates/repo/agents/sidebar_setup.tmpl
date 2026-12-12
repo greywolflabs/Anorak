@@ -1,0 +1,22 @@
+{{with .Setup}}
+{{$color := .Mark.ColorName}}{{$icon := .Mark.IconName}}
+<div class="agent-setup-head">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}<span class="gt-ellipsis" id="agent-setup-title">{{.Name}}</span></div>
+<div class="agent-setup-label" id="agent-setup-color">{{ctx.Locale.Tr "agents.sidebar.setup_color"}}</div>
+<div class="agent-setup-colors" role="radiogroup" aria-labelledby="agent-setup-color">
+	{{range .Colors}}{{$name := ctx.Locale.Tr (print "agents.sidebar.color_" .)}}<label class="agent-setup-swatch repo-c-{{.}}" data-tooltip-content="{{$name}}"><input type="radio" name="color" value="{{.}}" aria-label="{{$name}}"{{if eq . $color}} checked{{end}}></label>{{end}}
+</div>
+<div class="agent-setup-label" id="agent-setup-icon">{{ctx.Locale.Tr "agents.sidebar.setup_icon"}}</div>
+<div class="agent-setup-icons repo-c-{{$color}}" role="radiogroup" aria-labelledby="agent-setup-icon">
+	{{range .Icons}}{{$name := ctx.Locale.Tr (print "agents.sidebar.icon_" .)}}<label class="agent-setup-icon" data-tooltip-content="{{$name}}"><input type="radio" name="icon" value="{{.}}" aria-label="{{$name}}"{{if eq . $icon}} checked{{end}}>{{svg (print "octicon-" .) 13}}</label>{{end}}
+</div>
+<div class="agent-setup-sep"></div>
+<div class="agent-setup-label">{{ctx.Locale.Tr "agents.sidebar.setup_links"}}</div>
+{{$shipped := true}}{{$seen := false}}
+{{range .Links}}
+{{if and $shipped (not .Shipped)}}{{$shipped = false}}{{if $seen}}<div class="agent-setup-sep"></div>{{end}}{{end}}{{$seen = true}}
+<label class="agent-setup-row{{if not .On}} off{{end}}">{{svg .Icon 12}}<span class="tw-flex-1">{{ctx.Locale.Tr .Text}}</span><input type="checkbox" name="link" value="{{.Key}}"{{if .On}} checked{{end}}></label>
+{{end}}
+<div class="agent-setup-sep"></div>
+<div class="agent-setup-foot">{{ctx.Locale.Tr "agents.sidebar.setup_only"}}</div>
+<div class="agent-setup-foot"><button type="button" data-do="copy">{{ctx.Locale.Tr "agents.sidebar.setup_copy"}}</button><button type="button" data-do="reset">{{ctx.Locale.Tr "agents.sidebar.setup_reset"}}</button></div>
+{{end}}

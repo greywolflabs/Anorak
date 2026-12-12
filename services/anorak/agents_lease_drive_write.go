@@ -64,9 +64,9 @@ func driveWriteErr(err error) error {
 	case errors.Is(err, docs.ErrType):
 		return agentErr(http.StatusUnsupportedMediaType, "type", "%s", err.Error())
 	case errors.Is(err, ErrDocQuota):
-		return agentErr(http.StatusRequestEntityTooLarge, "quota", "%s", ErrDocQuota.Error())
+		return agentErr(http.StatusRequestEntityTooLarge, "quota", "%s", err.Error())
 	case errors.Is(err, ErrDocTooLarge):
-		return agentErr(http.StatusRequestEntityTooLarge, "too_large", "%s", ErrDocTooLarge.Error())
+		return agentErr(http.StatusRequestEntityTooLarge, "too_large", "%s", err.Error())
 	case errors.Is(err, ErrDocPermission), errors.Is(err, ErrDocRepoArchived):
 		return agentErr(http.StatusForbidden, "refused", "%s", err.Error())
 	}
@@ -186,8 +186,12 @@ func AgentLeaseDriveWrite(ctx context.Context, runner *anorak_model.AgentRunner,
 	if err != nil {
 		return nil, driveInvalid(err)
 	}
-	if wr.Size > setting.AnorakDocs.MaxFileSize {
-		return nil, agentErr(http.StatusRequestEntityTooLarge, "too_large", "%s", ErrDocTooLarge.Error())
+	limits, err := GetDriveLimits(ctx, drive, docs.KindDoc)
+	if err != nil {
+		return nil, err
+	}
+	if wr.Size > limits.File {
+		return nil, driveWriteErr(&DriveLimitError{ErrDocTooLarge, limits.File})
 	}
 	if err := checkLeaseTool(ctx, d, attemptID, "docs_write"); err != nil {
 		return nil, err

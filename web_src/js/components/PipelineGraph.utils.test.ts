@@ -1,5 +1,5 @@
 import {
-  clockText, dropSpot, durationText, joinNames, layoutPipeline, traceSubtitle, withElapsed, newNodeSpot, pipelineDepths, pipelineZoom, pipelineNodeSummary, removalEffect, snap, snapWithin, spotsOf, wireFocusMoves, wireTargets, type PipelineNode,
+  clockText, dropSpot, durationText, joinNames, layoutPipeline, runNodeHref, traceSubtitle, withElapsed, newNodeSpot, pipelineDepths, pipelineZoom, pipelineNodeSummary, removalEffect, snap, snapWithin, spotsOf, wireFocusMoves, wireTargets, type PipelineNode,
 } from './PipelineGraph.utils.ts';
 
 const buildTestDeploy: PipelineNode[] = [
@@ -128,4 +128,15 @@ test('trace subtitles', () => {
   const statuses = {build: {st: 'ok', secs: 72}, review: {st: 'run', secs: 41}, all: {st: 'run'}};
   expect(withElapsed(statuses, 3.7)).toEqual({build: {st: 'ok', secs: 72}, review: {st: 'run', secs: 44}, all: {st: 'run', secs: 3}});
   expect(withElapsed(statuses, 0.5)).toBe(statuses);
+});
+
+test('runNodeHref', () => {
+  const links = {node: '/p/f/{node}?ref=d', run: '/p/f/{node}?ref=d&run=7', ranAt: '/p/f/{node}?ref=abc&run=7'};
+  const ran = new Set(['build', 'test', 'review']);
+  const since = {review: 'changed', scan: 'new'};
+  expect(runNodeHref('build', ran, since, links)).toEqual('/p/f/build?ref=d&run=7');
+  expect(runNodeHref('review', ran, since, links)).toEqual('/p/f/review?ref=abc&run=7');
+  expect(runNodeHref('scan', ran, since, links)).toEqual('/p/f/scan?ref=d');
+  expect(runNodeHref('build', ran, null, links)).toEqual('/p/f/build?ref=abc&run=7');
+  expect(runNodeHref('build', ran, since, {...links, run: ''})).toEqual('/p/f/build?ref=abc&run=7');
 });

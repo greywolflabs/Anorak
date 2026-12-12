@@ -5,6 +5,7 @@ package repo
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -31,8 +32,9 @@ type pipelineVersionRow struct {
 // storeClone is the Clone box: the pipeline repository's clone addresses, as its Code button offers them, and its page.
 type storeClone struct {
 	*repo_model.CloneLink
-	Link   string
-	Export string // production as a .zip
+	Link        string
+	Export      string        // production as a .zip
+	Title, Desc template.HTML // the box's own, "" for the pipeline repository's
 }
 
 func storeCloneOf(ctx *context.Context, repo *repo_model.Repository) *storeClone {

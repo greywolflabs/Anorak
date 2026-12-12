@@ -9,11 +9,12 @@
 			data-live-url="{{if .IsSigned}}{{.RepoLink}}/agents/{{.AgentTask.Index}}/live{{end}}"
 			data-task-url="{{.RepoLink}}/agents/{{.AgentTask.Index}}"
 			data-repo-id="{{.Repository.ID}}"
+			data-repo-name="{{.Repository.FullName}}"
 			data-attach="{{JsonUtils.EncodeToString .AgentAttach}}"
 			data-saved-url="{{.RepoLink}}/agents/saved"
 			data-pulls-url="{{.RepoLink}}/pulls"
 			data-artifacts-url="{{.RepoLink}}/drive/-/artifacts"
-			{{if .ShowAgentMemoryTab}}data-memory-url="{{AppSubUrl}}/user/settings/memory" data-repo-memory-url="{{.RepoLink}}/agents/memory"{{end}}
+			{{if .HasAgentMemory}}data-memory-url="{{AppSubUrl}}/user/settings/memory" data-repo-memory-url="{{.RepoLink}}/agents/memory"{{end}}
 			data-texts="{{JsonUtils.EncodeToString .AgentChatTexts}}"
 			{{if .ShowAgentWorkspace}}data-where="{{JsonUtils.EncodeToString .AgentWhere}}"{{end}}
 		>
@@ -28,7 +29,7 @@
 					<span class="tw-font-mono tw-break-anywhere">{{if .Branch}}{{.Branch}} ← {{end}}{{.BaseBranch}}</span>
 					<span aria-hidden="true">·</span>
 					<span>{{ctx.Locale.Tr "agents.tasks.driving" .Driver.GetDisplayName}}</span>
-					<span class="agent-pill">{{template "repo/agents/engine_name" .Engine}}{{if .Model}} · {{.Model}}{{end}}</span>
+					<span class="agent-pill">{{EngineDisplay .Engine}}{{if .Model}} · {{.Model}}{{end}}</span>
 				</div>
 			</div>
 			{{end}}

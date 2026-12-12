@@ -1,0 +1,49 @@
+{{if .Changes}}
+{{$note := .Note}}
+<div class="memory-changes">
+	{{range $change := .Changes}}
+	<details class="memory-change" id="change-{{$change.Commit}}"{{if $change.Open}} open{{end}}>
+		<summary class="flex-text-block">
+			<span class="memory-dot {{$change.Author.Action}}"></span>
+			<span class="tw-flex-1">
+				{{- if not $change.Author.Action}}{{$change.Message}}
+				{{- else if and (eq $change.Author.By "owner") $change.Person}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_person" $change.Author.Action) $change.Person.Name}}
+				{{- else if eq $change.Author.By "owner"}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_owner" $change.Author.Action)}}
+				{{- else if and $change.Person $change.TaskURL}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_%s_person" $change.Author.Action $change.Author.By) $change.Person.Name (HTMLFormat `<a href="%s">%s</a>` $change.TaskURL $change.Task)}}
+				{{- else if $change.Person}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_%s_person" $change.Author.Action $change.Author.By) $change.Person.Name $change.Task}}
+				{{- else if $change.TaskURL}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_%s" $change.Author.Action $change.Author.By) (HTMLFormat `<a href="%s">%s</a>` $change.TaskURL $change.Task)}}
+				{{- else}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_%s" $change.Author.Action $change.Author.By) $change.Task}}{{end -}}
+			</span>
+			<span class="memory-when">{{DateUtils.TimeSince $change.When}}</span>
+			{{if $.ReadOnly}}
+			{{else if $change.Latest}}
+			<button class="memory-link" type="submit" form="memory-act-{{$note}}-{{$change.Commit}}" aria-label="{{ctx.Locale.Tr "agents.memory.undo_latest"}}">{{ctx.Locale.Tr "agents.memory.undo"}}</button>
+			{{else}}
+			<button class="memory-link" type="submit" form="memory-act-{{$note}}-{{$change.Commit}}" data-modal-confirm="{{ctx.Locale.Tr "agents.memory.restore_confirm"}}">{{ctx.Locale.Tr "agents.memory.restore"}}</button>
+			{{end}}
+		</summary>
+		<div class="memory-change-body">
+			{{range $change.Added}}<div class="memory-added">{{.}}</div>{{end}}
+			{{range $change.Removed}}<div class="memory-removed">{{.}}</div>{{end}}
+			{{if not (or $change.Added $change.Removed)}}<p class="tw-text-text-light">{{ctx.Locale.Tr "agents.memory.no_entry_changed"}}</p>{{end}}
+		</div>
+	</details>
+	{{if $.ReadOnly}}
+	{{else if $change.Latest}}
+	<form class="tw-hidden" id="memory-act-{{$note}}-{{$change.Commit}}" method="post" action="{{$.Action}}">
+		<input type="hidden" name="note" value="{{$note}}">
+		<input type="hidden" name="undo" value="{{$change.Commit}}">
+	</form>
+	{{else}}
+	<form class="form-fetch-action tw-hidden" id="memory-act-{{$note}}-{{$change.Commit}}" method="post" action="{{$.Action}}">
+		<input type="hidden" name="note" value="{{$note}}">
+		<input type="hidden" name="restore" value="{{$change.Commit}}">
+		<input type="hidden" name="base" value="{{$.Head}}">
+	</form>
+	{{end}}
+	{{end}}
+</div>
+{{if .Older}}<a class="memory-older" href="{{$.Action}}?older={{.Note}}#memory-{{.Note}}">{{ctx.Locale.Tr "agents.memory.older"}}</a>{{end}}
+{{else}}
+<p class="tw-text-text-light">{{ctx.Locale.Tr "agents.memory.no_history"}}</p>
+{{end}}

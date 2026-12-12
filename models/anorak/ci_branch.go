@@ -61,14 +61,17 @@ func GetReadyAgentCIBranchByName(ctx context.Context, ciRepoID int64, branch str
 	return b, has, err
 }
 
-// ListDriverCIBranches is the ready rows in CI repo ciRepoID of the unarchived tasks driverID drives, newest first.
+// ListDriverCIBranches is the ready rows in CI repo ciRepoID of the unarchived tasks driverID drives (any for 0), newest first.
 func ListDriverCIBranches(ctx context.Context, ciRepoID, driverID int64) ([]*AgentCIBranch, error) {
 	branches := make([]*AgentCIBranch, 0, 2)
-	return branches, db.GetEngine(ctx).Table("anorak_agent_ci_branch").Select("anorak_agent_ci_branch.*").
+	sess := db.GetEngine(ctx).Table("anorak_agent_ci_branch").Select("anorak_agent_ci_branch.*").
 		Join("INNER", "anorak_agent_task", "anorak_agent_task.id = anorak_agent_ci_branch.task_id").
 		Where("anorak_agent_ci_branch.ci_repo_id = ? AND anorak_agent_ci_branch.state = ?", ciRepoID, CIBranchReady).
-		And("anorak_agent_task.driver_id = ? AND anorak_agent_task.archived = ?", driverID, false).
-		Desc("anorak_agent_ci_branch.id").Find(&branches)
+		And("anorak_agent_task.archived = ?", false)
+	if driverID != 0 { // 0: every driver's
+		sess = sess.And("anorak_agent_task.driver_id = ?", driverID)
+	}
+	return branches, sess.Desc("anorak_agent_ci_branch.id").Find(&branches)
 }
 
 // ResetAgentCIBranch reserves a row's branch again from base, for a branch that was promoted or discarded: its old pull

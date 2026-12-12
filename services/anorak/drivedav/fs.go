@@ -571,7 +571,11 @@ func (fs *FileSystem) quotaOf(n *node) ([2]int64, error) {
 	if err != nil {
 		return [2]int64{}, err
 	}
-	avail := anorak_service.DriveLimit(*n.drive, docs.KindDoc)
+	limits, err := anorak_service.GetDriveLimits(fs.ctx, *n.drive, docs.KindDoc)
+	if err != nil {
+		return [2]int64{}, err
+	}
+	avail := limits.Space
 	if avail >= 0 {
 		avail = max(0, avail-used)
 	}

@@ -5,12 +5,14 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	perm_model "gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -80,6 +82,7 @@ func TestAnorakHome(t *testing.T) {
 	assert.Contains(t, body, "Added the retry; waiting for your review", "a review row's headline")
 	assert.Contains(t, body, ">PR #3</a>", "a review row links its pull request")
 	assert.NotContains(t, body, "agents-inbox-eng", "every task runs on the default engine")
+	assert.NotContains(t, body, "agents-home-nostart", "a repo with a branch keeps the prompt box")
 	assert.Contains(t, body, "Agent pull requests", "the side column lists the task's open pull request")
 	anorak_service.ForgetAgentsPill(2) // an earlier test's hosts, kept in this process's cache
 	assert.Contains(t, page(user2, "/user/dashboard"), "Agents ok", "the navbar pill, on any page")
@@ -93,9 +96,7 @@ func TestAnorakHome(t *testing.T) {
 	assert.Contains(t, list, `agent-sidebar-count-pill">2</span>`, "the list's Needs you holds the inbox's")
 	assert.NotContains(t, list, `href="/user2/repo2/agents/2"`, "a task that asks nothing leaves the top of the list")
 	assert.Contains(t, list, `data-tooltip-content="2 need you">2</span>`, "repo2's count")
-	assert.Contains(t, page(user2, "/user2/repo2/issues"), `id="repo-agents-waiting" data-tooltip-content="Tasks that need you">2</span>`, "the AI tab's count, the same tasks")
-	_, recent, _ := strings.Cut(page(user2, "/user2/repo2/agents/sidebar?only=1"), ">Recent<")
-	assert.Contains(t, recent, `href="/user2/repo2/agents/2"`, "the narrowed list's Recent keeps it")
+	assert.NotContains(t, page(user2, "/user2/repo2/issues"), "repo-agents-waiting", "no AI tab, so no count of its own")
 	waiting, running := strings.Index(inbox, `href="/user2/repo2/agents/1"`), strings.Index(inbox, `href="/user2/repo1/agents/1"`)
 	assert.Positive(t, waiting)
 	assert.Greater(t, waiting, running, "running first, under the prompt box")
@@ -113,20 +114,100 @@ func TestAnorakHome(t *testing.T) {
 	assert.NotContains(t, content, `id="agents-home-text"`, "a refresh hands the kept box only its repos")
 	assert.Contains(t, content, `data-repos="[{&#34;id&#34;:`)
 	assert.Contains(t, body, `data-url="/user/agents/sidebar?sel=0&at="`, "the workspace sidebar, with no task open")
-	assert.Contains(t, body, `class="agent-sidebar-new" href="/" data-all-href="/" aria-current="page"`, "New task is Home's prompt box")
+	assert.Contains(t, body, `class="agent-sidebar-new" href="/" aria-current="page"`, "New task is Home's prompt box")
 	assert.Contains(t, body, `data-open-url="/user2/repo2/agents/sidebar/open"`, "the repos are the sidebar's")
 	assert.Contains(t, body, `href="/repo/create"`)
 	assert.NotContains(t, content, `href="/repo/create"`, "and left the side column")
 	rows := page(user2, "/user/agents/sidebar")
-	assert.Contains(t, rows, `<span class="agent-sidebar-where gt-ellipsis">repo2 · `, "a row names its repo")
+	assert.Contains(t, rows, `<span class="agent-sidebar-where gt-ellipsis"><span class="repo-sq repo-c-grey" aria-hidden="true" data-tooltip-content="repo2"></span>repo2 · `, "a row names its repo, grey until picked")
 	assert.NotContains(t, rows, `aria-current="page"`, "no task open")
 	assert.Contains(t, page(user2, "/user/agents/sidebar/search?q=login"), `data-title="Fix the login form"`)
 	user2.MakeRequest(t, NewRequestWithJSON(t, "POST", "/user2/repo2/agents/2/pin", nil), http.StatusOK)
 	assert.Contains(t, page(user2, "/user/agents/sidebar"), `data-unpin-url="/user2/repo2/agents/2/unpin"`, "a pin heads the list")
 	MakeRequest(t, NewRequest(t, "GET", "/user/agents/sidebar"), http.StatusSeeOther) // signed out
-	assert.Contains(t, page(user2, "/user2/repo1/agents"), "data-only", "the AI tab narrows the list")
-	page(user2, "/")
-	assert.NotContains(t, page(user2, "/user2/repo1/agents/all"), "data-only", "Home shows every repo again, so a task opened from it keeps the list")
+
+	// the navbar's AI button: for whom Home is, with the sidebar's count, naming the page's repo where they may run agents
+	const aiCount = `class="navbar-ai-count" aria-hidden="true">2</span><span class="tw-sr-only">, 2 tasks need you</span>`
+	assert.NotContains(t, startPage, "navbar-ai", "signed out")
+	assert.Contains(t, body, `<a class="item navbar-ai active not-mobile" href="/" aria-current="page">`, "lit on Home")
+	assert.Contains(t, body, aiCount, "the sidebar's and the title's 2")
+	board := page(user2, "/user/dashboard")
+	assert.Contains(t, board, `<a class="item navbar-ai not-mobile" href="/">`, "on every page")
+	assert.Contains(t, board, `<a class="item navbar-ai " href="/">`, "and beside the bell on a phone")
+	assert.Contains(t, board, aiCount)
+	assert.Contains(t, page(user2, "/user2/repo2/issues"), `<a class="item navbar-ai not-mobile" href="/?repo=user2/repo2">`, "from a repo's page it names the repo")
+	assert.Contains(t, page(user2, "/user/agents/needs-you"), aiCount, "the count the pages ask for again")
+	repoPage := page(user2, "/user2/repo1/agents/all") // a repo's workspace page lists and counts every repo
+	assert.Contains(t, repoPage, `agent-sidebar-count-pill">2</span>`)
+	assert.Contains(t, repoPage, aiCount)
+	MakeRequest(t, NewRequest(t, "GET", "/user/agents/needs-you"), http.StatusSeeOther) // signed out
+
+	// Home picks the repo ?repo= names and opens its group, whatever the session remembers; a name Home doesn't offer is ignored
+	const repo1Group, repo1Open = ` data-open-url="/user2/repo1/agents/sidebar/open"`, `aria-expanded="true" data-forced`
+	picked := page(user2, "/?repo=user2/repo1")
+	assert.Contains(t, picked, `data-action="/user2/repo1/agents"`, "over the latest task's repo")
+	assert.Contains(t, picked, repo1Open+repo1Group)
+	assert.Contains(t, picked, `data-url="/user/agents/home?repo=user2%2frepo1"`, "which the refreshes keep")
+	assert.Contains(t, picked, `data-url="/user/agents/sidebar?sel=0&at=&repo=user2%2frepo1&opened=1"`)
+	user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/agents/sidebar/open", map[string]string{"open": "false"}), http.StatusNoContent)
+	assert.Contains(t, page(user2, "/user/agents/sidebar?repo=user2/repo1"), `aria-expanded="false"`+repo1Group, "closed by hand, it stays closed on that page")
+	assert.Contains(t, page(user2, "/?repo=user2/repo1"), repo1Open+repo1Group, "and opens again on coming from the repo")
+	issued := page(user2, "/?issue=user2/repo1%231") // an issue's Start a task picks the issue's repo, as ?repo= does
+	assert.Contains(t, issued, `data-action="/user2/repo1/agents"`)
+	assert.Contains(t, issued, repo1Open+repo1Group)
+	assert.Contains(t, issued, `data-url="/user/agents/home?repo=user2%2frepo1"`)
+	both := page(user2, "/?repo=user2/repo1&issue=user2/repo2%231")
+	assert.Contains(t, both, `data-action="/user2/repo1/agents"`, "?repo= wins over the issue's repo")
+	assert.Contains(t, both, `&#34;repo&#34;:&#34;user2/repo2&#34;,&#34;repo_id&#34;:2`, "and the issue stays attached")
+	loose := page(user2, "/?branch=branch2&path=README.md&pipeline=1")
+	assert.Contains(t, loose, `data-action="/user2/repo2/agents"`, "the branch and the prefills need ?repo=")
+	assert.Contains(t, loose, `<input type="hidden" name="base_branch" value="master">`)
+	assert.Contains(t, loose, `(/ to focus)"></textarea>`, "an empty box")
+	assert.Contains(t, page(user2, "/user2/repo1/pipelines"), `href="/?repo=user2/repo1&amp;pipeline=1"`, "the first-pipeline page's Ask an agent opens Home")
+	ignored := func(name string) {
+		t.Helper()
+		body := page(user2, "/?repo="+name)
+		assert.Contains(t, body, `data-action="/user2/repo2/agents"`, name)
+		assert.NotContains(t, body, "data-forced", name)
+	}
+	for _, name := range []string{"nope", "user2/", "/repo1", "user2/repo1/x", "user2/nope", "user2/repo16", "user10/repo6"} { // not a name, not there, no Agents unit, not theirs to read
+		ignored(name)
+	}
+	for _, c := range []struct {
+		col        string
+		val, reset any
+	}{{"is_empty", true, false}, {"is_mirror", true, false}, {"default_branch", "", "master"}} {
+		_, err := db.GetEngine(ctx).Table("repository").Where("id = 1").Update(map[string]any{c.col: c.val})
+		require.NoError(t, err)
+		ignored("user2/repo1")
+		_, err = db.GetEngine(ctx).Table("repository").Where("id = 1").Update(map[string]any{c.col: c.reset})
+		require.NoError(t, err)
+	}
+	store := &anorak_model.PipelineRepo{OwnerID: 2, RepoID: 1, CreatedFor: 2}
+	require.NoError(t, db.Insert(ctx, store))
+	ignored("user2/repo1") // a hidden pipeline store
+	_, err := db.DeleteByID[anorak_model.PipelineRepo](ctx, store.ID)
+	require.NoError(t, err)
+	admin := loginUser(t, "user1")
+	assert.NotContains(t, page(admin, "/"), repo1Group, "not among the admin's own repos")
+	picked = page(admin, "/?repo=user2/repo1")
+	assert.Contains(t, picked, `data-action="/user2/repo1/agents"`, "a repo outside Home's list that they may run agents in")
+	assert.Contains(t, picked, repo1Open+repo1Group)
+	assert.Contains(t, picked, `&#34;name&#34;:&#34;user2/repo1&#34;`, "which the box lists")
+	asked := &anorak_model.AgentTask{
+		OwnerID: 2, RepoID: 2, Index: 10, Title: "Admin's question", Phase: agent.PhasePlan, Status: agent.StatusNeedsYou, CreatorID: 1, DriverID: 1, Engine: "claude",
+		FoldVersion: 2, Headline: "Asks the admin", AskedMode: agent.PhasePlan,
+	}
+	require.NoError(t, db.Insert(ctx, asked))
+	adminHome := page(admin, "/") // a waiting task outside Home's list is in its inbox, and the three counts agree
+	adminList, adminInbox, _ := strings.Cut(adminHome, `id="agents-home-content"`)
+	assert.Contains(t, adminInbox, `href="/user2/repo2/agents/10"`)
+	assert.Contains(t, adminInbox, "1 needs you")
+	assert.Contains(t, adminList, `agent-sidebar-count-pill">1</span>`)
+	assert.Contains(t, adminHome, `class="navbar-ai-count" aria-hidden="true">1</span>`)
+	_, err = db.DeleteByID[anorak_model.AgentTask](ctx, asked.ID)
+	require.NoError(t, err)
+	anorak_service.ForgetNeedsYouCount(1)
 
 	start := func(session *TestSession, status int) (answer shared_anorak.StartAnswer) {
 		t.Helper()
@@ -135,6 +216,24 @@ func TestAnorakHome(t *testing.T) {
 	}
 	answer := start(user2, http.StatusOK)
 	assert.Equal(t, []string{"claude", "master", ""}, []string{answer.Engines[0].Name, answer.BaseBranch, answer.Error})
+	assert.Subset(t, answer.Branches, []string{"master", "branch2"}, "what the branch chip lists")
+	assert.Equal(t, "How is repo1 put together?", answer.Suggestions[len(answer.Suggestions)-1].Title, "the suggestions, a question last")
+	branchOf := func(query string) string {
+		t.Helper()
+		var named shared_anorak.StartAnswer
+		DecodeJSON(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/start?"+query), http.StatusOK), &named)
+		return named.BaseBranch
+	}
+	assert.Equal(t, []string{"branch2", "master"}, []string{branchOf("branch=branch2"), branchOf("branch=nope")}, "a re-read keeps the box's branch while it exists")
+	newer := make([]*git_model.Branch, 500) // the default branch past the chip's first 500
+	for i := range newer {
+		newer[i] = &git_model.Branch{RepoID: 1, Name: fmt.Sprintf("zz-%03d", i), CommitID: "65f1bf27bc3bf70f64657658635e66094edbcb4d", PusherID: 2, CommitTime: timeutil.TimeStampNow()}
+	}
+	require.NoError(t, db.Insert(ctx, newer))
+	answer = start(user2, http.StatusOK)
+	assert.Equal(t, []any{"master", 501, "master"}, []any{answer.BaseBranch, len(answer.Branches), answer.Branches[500]})
+	_, err = db.GetEngine(ctx).Where("repo_id = 1 AND name LIKE 'zz-%'").Delete(new(git_model.Branch))
+	require.NoError(t, err)
 	assert.True(t, answer.Engines[0].Connected)
 	assert.NotEmpty(t, answer.Engines[0].Models, "which name the agents' models")
 	require.Len(t, answer.Agents, 1, "Home gave user2 a starter agent")
@@ -143,12 +242,13 @@ func TestAnorakHome(t *testing.T) {
 	require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}), user5, perm_model.AccessModeWrite))
 	unmapped := start(loginUser(t, "user5"), http.StatusOK)
 	assert.Empty(t, unmapped.Engines, "the host's engines stay hidden from whom it doesn't list")
+	assert.Empty(t, unmapped.Suggestions, "nothing to suggest where no task can start")
 	assert.Equal(t, "not_mapped", unmapped.Error)
 	req = NewRequestWithJSON(t, "POST", "/user2/repo1/agents", map[string]any{"text": "Add a retry", "base_branch": "master", "agent": answer.Agents[0].ID, "mode": "plan", "title": "", "attachments": []string{}})
 	req.SetHeader("Idempotency-Key", "home-box")
 	resp := user2.MakeRequest(t, req, NoExpectedStatus) // what Home's box sends: no title, the default branch, the chip's agent
 	require.Equal(t, http.StatusCreated, resp.Code, resp.Body.String())
-	_, err := db.GetEngine(ctx).Where("owner_id = ?", 2).Delete(new(anorak_model.AgentConnection))
+	_, err = db.GetEngine(ctx).Where("owner_id = ?", 2).Delete(new(anorak_model.AgentConnection))
 	require.NoError(t, err)
 	answer = start(user2, http.StatusOK)
 	assert.Equal(t, []string{"not_connected", "/user/settings/agents"}, []string{answer.Error, answer.Link})
@@ -166,15 +266,37 @@ func TestAnorakHome(t *testing.T) {
 	assert.Contains(t, body, home)
 	assert.NotContains(t, body, "Add dark mode", "user4 reads repo1 but can't write to it")
 	assert.NotContains(t, page(user4, "/user/agents/sidebar/search?q=dark"), "Add dark mode", "nor finds it")
+	assert.Contains(t, page(user4, "/user2/repo1/issues"), `<a class="item navbar-ai not-mobile" href="/">`, "the AI button names no repo they can't run agents in")
+	assert.NotContains(t, page(user4, "/?repo=user2/repo1"), "data-forced", "nor does Home pick it")
+	mustChange := &user_model.User{ID: 4, MustChangePassword: true}
+	require.NoError(t, user_model.UpdateUserCols(ctx, mustChange, "must_change_password"))
+	assert.NotContains(t, page(user4, "/user/settings/change_password"), "navbar-ai", "no links while the password must change")
+	mustChange.MustChangePassword = false
+	require.NoError(t, user_model.UpdateUserCols(ctx, mustChange, "must_change_password"))
 	assert.Contains(t, page(user4, "/user/dashboard"), `href="/user/dashboard"`, "switching back to oneself stays on the dashboard")
 
 	repo1 := &repo_model.Repository{ID: 1, IsArchived: true}
 	_, err = db.GetEngine(ctx).ID(1).Cols("is_archived").Update(repo1)
 	require.NoError(t, err)
 	assert.NotContains(t, page(user2, "/"), "Add dark mode", "an archived repo runs no agents")
+	assert.NotContains(t, page(user2, "/?repo=user2/repo1"), "data-forced", "nor is picked")
+	enableAnorakAgents(t, 4) // user5's only repo, once repo1 is archived, has no commits: Home says why it has no box
+	_, err = db.GetEngine(ctx).Table("repository").Where("id = 4").Update(map[string]any{"is_empty": true})
+	require.NoError(t, err)
+	empty := page(loginUser(t, "user5"), "/")
+	assert.Contains(t, empty, `<div id="agents-home-composer" class="tw-hidden"`)
+	assert.Contains(t, empty, `repo4 has no commits yet, so a task has no branch to start from. <a href="/user5/repo4">Add a first commit to repo4</a>`)
+	assert.Contains(t, empty, `<p class="agents-inbox-empty">No open tasks.</p>`, "nothing above to ask")
+	_, err = db.GetEngine(ctx).Table("repository").Where("id = 4").Update(map[string]any{"is_empty": false, "default_branch": ""})
+	require.NoError(t, err)
+	assert.NotContains(t, page(loginUser(t, "user5"), "/"), "agents-home-nostart", "commits without a default branch aren't an empty repo")
+	_, err = db.GetEngine(ctx).Table("repository").Where("id = 4").Update(map[string]any{"default_branch": "master"})
+	require.NoError(t, err)
 
 	require.NoError(t, anorak_model.SetAgentInstance(ctx, 0, 1, anorak_model.AgentPolicyOwner))
 	assert.Contains(t, page(user2, "/"), dashboard, "the policy leaves user2 out")
+	assert.NotContains(t, page(user2, "/user/dashboard"), "navbar-ai", "and shows them no AI button")
+	user2.MakeRequest(t, NewRequest(t, "GET", "/user/agents/needs-you"), http.StatusNotFound)
 	user2.MakeRequest(t, NewRequest(t, "GET", "/user/agents/home"), http.StatusNotFound)
 	user2.MakeRequest(t, NewRequest(t, "GET", "/user/agents/sidebar"), http.StatusNotFound)
 	user2.MakeRequest(t, NewRequest(t, "GET", "/user/agents/sidebar/search?q=login"), http.StatusNotFound)

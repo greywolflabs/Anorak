@@ -201,6 +201,7 @@ func appendAgentTaskLocked(ctx context.Context, repo *repo_model.Repository, ind
 			return nil, err
 		}
 		// durable from here: a failure to project or publish is repaired by catch-up and reconciliation
+		pushTaskWrite(repo, next, p.events) // here, once per write: a rebuilt projection publishes its history again
 		c := &journal.Commit{ID: commit, Events: p.events, Meta: metaOf(next)}
 		if err := projectCommit(ctx, repo, head, c, true); err != nil {
 			logAgentError("project", repo, index, err)

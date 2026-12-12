@@ -267,12 +267,16 @@ func (r *Runner) openTerminal(ctx, session context.Context, control *websocket.C
 		r.terminalFailed(session, control, m.Attachment, code)
 		return
 	}
-	defer t.Close()
 	r.carryTerminal(ctx, session, control, m.Attachment, t)
 }
 
-// carryTerminal carries an attachment on a stream of its own until either ends.
+// carryTerminal carries an attachment on a stream of its own until either ends, then closes it.
 func (r *Runner) carryTerminal(ctx, session context.Context, control *websocket.Conn, attachment string, t Terminal) {
+	defer func() {
+		if err := t.Close(); err != nil && !t.Drained() { // a launcher's failure is in its standard error only
+			r.log.Warn("a terminal's launcher failed", "err", err)
+		}
+	}()
 	dialCtx, cancel := context.WithTimeout(ctx, terminalHelloTimeout)
 	stream, err := r.client.DialTerminalStream(dialCtx, attachment)
 	cancel()
@@ -306,7 +310,7 @@ func (r *Runner) signInEnded(k connKey) {
 func (r *Runner) openEngineLogin(ctx, session context.Context, control *websocket.Conn, m *agent.TerminalControlMessage) {
 	k := connKey{person: m.Person, engine: m.Login.Engine}
 	logins := r.engineLogins()
-	if _, has := r.engines[k.engine]; logins == nil || !has {
+	if _, has := r.engineMap()[k.engine]; logins == nil || !has {
 		r.terminalFailed(session, control, m.Attachment, agent.TerminalFailureError)
 		return
 	}
@@ -330,7 +334,6 @@ func (r *Runner) openEngineLogin(ctx, session context.Context, control *websocke
 		r.terminalFailed(session, control, m.Attachment, code)
 		return
 	}
-	defer t.Close()
 	r.carryTerminal(ctx, session, control, m.Attachment, t)
 }
 

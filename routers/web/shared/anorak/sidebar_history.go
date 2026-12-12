@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	repo_model "gitea.dev/models/repo"
+	anorak_model "gitea.dev/models/anorak"
 	user_model "gitea.dev/models/user"
 	docs_indexer "gitea.dev/modules/indexer/docs"
 	anorak_service "gitea.dev/services/anorak"
@@ -23,7 +23,6 @@ const sidebarHistoryShown = 4 // hits a search shows before Show more
 //. More is a later page, which brings only its hits.
 type SidebarHistory struct {
 	Query    string
-	Only     string // the narrowed list's repo
 	Hits     []SidebarHit
 	Total    int
 	Next     int
@@ -39,17 +38,18 @@ type SidebarHit struct {
 	Path, Link, Title, Dot, Status, Age, Where, Driver, Said string
 	Snippet                                                  []docs_indexer.SnippetPart
 	Folded                                                   bool
+	Mark                                                     anorak_model.AgentRepoMark
 }
 
 // SidebarSearch fills the sidebar search's answer: the doer's tasks whose title holds q and the past tasks whose
 // conversation matched (from two characters on) or, given skip, only the next page of the latter. False when it
 // answered with an error.
-func SidebarSearch(ctx *context.Context, narrowed bool) bool {
+func SidebarSearch(ctx *context.Context) bool {
 	q, skip := ctx.FormTrim("q"), ctx.FormInt("skip")
 	rows := []SidebarRow{}
 	if q != "" && skip <= 0 {
 		var err error
-		if rows, err = LoadSidebarMatches(ctx, q, narrowed); err != nil {
+		if rows, err = LoadSidebarMatches(ctx, q); err != nil {
 			ctx.ServerError("LoadSidebarMatches", err)
 			return false
 		}
@@ -58,7 +58,7 @@ func SidebarSearch(ctx *context.Context, narrowed bool) bool {
 	if utf8.RuneCountInString(q) < 2 || len(q) > 256 {
 		return true
 	}
-	history, err := LoadSidebarHistory(ctx, q, narrowed, skip)
+	history, err := LoadSidebarHistory(ctx, q, skip)
 	if err != nil {
 		ctx.ServerError("LoadSidebarHistory", err)
 		return false
@@ -67,16 +67,11 @@ func SidebarSearch(ctx *context.Context, narrowed bool) bool {
 	return true
 }
 
-// LoadSidebarHistory searches past tasks' conversations for the task list, in every repo the doer may read tasks of
-// or the page's when narrowed, from the skip-th index hit.
-func LoadSidebarHistory(ctx *context.Context, q string, narrowed bool, skip int) (*SidebarHistory, error) {
+// LoadSidebarHistory searches past tasks' conversations for the task list, in every repo the doer may read tasks of,
+// from the skip-th index hit.
+func LoadSidebarHistory(ctx *context.Context, q string, skip int) (*SidebarHistory, error) {
 	h := &SidebarHistory{Query: q, More: skip > 0}
-	var only *repo_model.Repository
-	if narrowed {
-		only = ctx.Repo.Repository
-		h.Only = only.Name
-	}
-	found, err := anorak_service.SearchTaskConversations(ctx, ctx.Doer, only, q, skip)
+	found, err := anorak_service.SearchTaskConversations(ctx, ctx.Doer, nil, q, skip)
 	if errors.Is(err, anorak_service.ErrDocsSearchNotReady) {
 		h.NotReady = true
 		return h, nil
@@ -99,7 +94,11 @@ func LoadSidebarHistory(ctx *context.Context, q string, narrowed bool, skip int)
 	if err != nil {
 		return nil, err
 	}
-	b := sidebarBuilder{locale: ctx.Locale, now: time.Now(), doerID: ctx.Doer.ID, repos: repos, where: !narrowed}
+	setups, err := anorak_model.AgentRepoSetupsOf(ctx, ctx.Doer.ID, repos.ids())
+	if err != nil {
+		return nil, err
+	}
+	b := sidebarBuilder{locale: ctx.Locale, now: time.Now(), doerID: ctx.Doer.ID, repos: repos, where: true}
 	for i, hit := range found.Hits {
 		row := b.row(hit.Task)
 		status, _ := taskStatus(ctx.Locale, hit.Task)
@@ -110,7 +109,7 @@ func LoadSidebarHistory(ctx *context.Context, q string, narrowed bool, skip int)
 		}
 		shown := SidebarHit{
 			Path: path, Link: link, Title: hit.Task.Title, Dot: row.Dot, Status: status, Age: row.Age, Where: row.Where,
-			Said: saidLabel(ctx, hit), Snippet: hit.Snippet, Folded: !h.More && i >= sidebarHistoryShown,
+			Said: saidLabel(ctx, hit), Snippet: hit.Snippet, Folded: !h.More && i >= sidebarHistoryShown, Mark: setups[hit.Repo.ID].Mark(),
 		}
 		if hit.Task.DriverID != ctx.Doer.ID {
 			shown.Driver = user_model.NewGhostUser().Name

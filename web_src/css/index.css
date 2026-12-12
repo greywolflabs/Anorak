@@ -46,6 +46,7 @@
 @import "./features/heatmap.css";
 @import "./features/imagediff.css";
 @import "./features/projects.css";
+@import "./features/acp-agents.css";
 @import "./features/expander.css";
 @import "./features/cropper.css";
 @import "./features/console.css";
@@ -73,6 +74,8 @@
 @import "./repo/home.css";
 @import "./repo/home-file-list.css";
 @import "./repo/agents.css";
+@import "./repo/repo-mark.css";
+@import "./repo/agent-hours.css";
 @import "./repo/docs.css";
 @import "./user/agent-profiles.css";
 @import "./user/agent-permissions.css";

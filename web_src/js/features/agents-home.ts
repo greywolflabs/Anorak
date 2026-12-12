@@ -1,6 +1,7 @@
 import {runCommand} from './agents/task-commands.ts';
 import {liveFragment} from './agents/live-fragment.ts';
 import {initHomeComposer} from './agents-home-composer.ts';
+import {repoMarkEvent} from './agents/repo-setup.ts';
 import {initTaskActions, renameTexts} from './agents/task-rename.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {showErrorToast} from '../modules/toast.ts';
@@ -49,6 +50,7 @@ export function initAgentsHome() {
     if (row && titleFocused && document.activeElement === document.body) row.querySelector<HTMLElement>('.agents-inbox-title')?.focus({preventScroll: true}); // a morph that replaced the focused title drops focus
   };
   const refresh = liveFragment(el, el.getAttribute('data-url')!, ['agent-tasks', 'agent-connections', 'agent-activity'], restore);
+  window.addEventListener(repoMarkEvent, () => refresh(true)); // a colour or icon picked in the sidebar's popup, live updates or not
   initTaskActions(el, '.agents-inbox-title', (title) => title, renameTexts(el), {
     deleted: (title) => {
       title.closest('.agents-inbox-row')?.remove();

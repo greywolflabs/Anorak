@@ -27,7 +27,7 @@ other pipelines call it.
 ![The Starts on page of a pipeline: Push and Pull request cards, + Add an event, the status and newer-run row, and the On switch](../../../assets/pipelines-starts-on.png)
 
 A shared pipeline that other repositories use gets its events from each of them instead (see
-[Use a shared pipeline](/pipelines/repositories/#use-a-shared-pipeline)), unless it
+[Use a shared pipeline](/pipelines/shared/)), unless it
 [runs in its own repository](/pipelines/repositories/#run-a-pipeline-in-its-own-repository) too.
 
 ## In the file
@@ -70,21 +70,12 @@ When the store's production branch moves (a promote, or a push by hand), Anorak 
 line with the files, and does it again when the **Pipelines** page opens, in case one was missed: a pipeline with events
 gets a start rule, one whose file changed gets it updated, and one whose file is gone or starts nothing any more loses it
 (its runs stay on **Runs**). A file renamed in one go keeps its start rule, runs and history. A new start rule is on,
-except after the merge of a [workflow move](/pipelines/#move-existing-workflows), which turns its pipelines on with the code
+except after the merge of a [workflow move](/pipelines/workflows/#move-them-to-anorak-pipelines), which turns its pipelines on with the code
 repository's pull request. If a push by hand breaks a start rule (`on:` can't be read, or another pipeline posts the same
-status), the pipeline keeps the rule it had. A pipeline file that a trigger made before start rules lived in files (see
-[Coming from a pipeline repo and triggers](/pipelines/#coming-from-a-pipeline-repo-and-triggers)) still runs
-from that trigger, and gets no start rule of its own until that trigger is gone.
-
-To move triggers made before start rules lived in files into them, a site administrator runs `anorak admin pipelines
-convert-triggers` once, with the server running: it prints what it would do, and with `--write` (and `--repo owner/name`
-to limit it, `--as username` for the commits' author) writes each trigger into its file, one commit per store, and makes
-it the file's start rule. A trigger it can't write that way keeps running as it is, and is listed with why: it runs a tag
-or another branch, its settings differ from the file's defaults, or another trigger already holds that file. It also
-lists files whose `on:` will start them for the first time.
+status), the pipeline keeps the rule it had.
 
 A pipeline's **On** switch, on its Starts on page, turns its start rule off or on at once (repository admins); there is no
-**Remove**, since its file would bring it back. The form of a [shared pipeline](/pipelines/repositories/#use-a-shared-pipeline), the
+**Remove**, since its file would bring it back. The form of a [shared pipeline](/pipelines/shared/#use-a-shared-pipeline), the
 REST API and the agents' tools refuse to change a start rule's events, name, source, settings or cancel older run, or to
 delete it, and say where to change it: *this pipeline's start rule is in its file: edit on: in build.yaml* (an agent
 is told to edit it on its pipeline branch). Over the API it has `start_rule_file` set and `kind: own`; a shared
@@ -330,11 +321,11 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
 Patterns are globs, such as `release/**`, and `!` excludes, such as `!docs/**`. An empty list means all, with the
 exceptions Gitea Actions has too: for a push, setting only **Branches** means tag pushes don't match, setting only
 **Tags** means branch pushes don't match, and **Paths** never filters tag pushes. On a new
-[shared pipeline use](/pipelines/repositories/#use-a-shared-pipeline) the events are copied from the file's
+[shared pipeline use](/pipelines/shared/#use-a-shared-pipeline) the events are copied from the file's
 `on:` once; check them, then save. A `pull_request_review` without `types` copies all three
 activity types, a `release` without `types` all five, a `registry_package` without `types` both, `issues`
 without `types` all ten, and `issue_comment` without `types` all three, as Actions runs them on all of them. `on: repository_dispatch` is copied with its `types`; whatever called GitHub's dispatch API needs the pipeline's URL, from **Create URL**. `on: drive` and `on: workflow_run` are copied with Anorak's
-filters; a workflow [moved from the code](/pipelines/#move-existing-workflows) can't bring either, since Actions
+filters; a workflow [moved from the code](/pipelines/workflows/#move-them-to-anorak-pipelines) can't bring either, since Actions
 waits for workflows by their `name:` and Anorak for pipelines.
 
 ## Scheduled runs

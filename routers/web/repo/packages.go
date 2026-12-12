@@ -25,16 +25,18 @@ func Packages(ctx *context.Context) {
 	query := ctx.FormTrim("q")
 	packageType := ctx.FormTrim("type")
 
+	hideFleet := !packages.CanSeeFleetImages(ctx.Doer, false)
 	pvs, total, err := packages.SearchLatestVersions(ctx, &packages.PackageSearchOptions{
 		Paginator: &db.ListOptions{
 			PageSize: setting.UI.PackagesPagingNum,
 			Page:     page,
 		},
-		OwnerID:    ctx.ContextUser.ID,
-		RepoID:     ctx.Repo.Repository.ID,
-		Type:       packages.Type(packageType),
-		Name:       packages.SearchValue{Value: query},
-		IsInternal: optional.Some(false),
+		OwnerID:         ctx.ContextUser.ID,
+		RepoID:          ctx.Repo.Repository.ID,
+		Type:            packages.Type(packageType),
+		Name:            packages.SearchValue{Value: query},
+		IsInternal:      optional.Some(false),
+		HideFleetImages: hideFleet,
 	})
 	if err != nil {
 		ctx.ServerError("SearchLatestVersions", err)
@@ -47,9 +49,9 @@ func Packages(ctx *context.Context) {
 		return
 	}
 
-	hasPackages, err := packages.HasRepositoryPackages(ctx, ctx.Repo.Repository.ID)
+	hasPackages, err := packages.ExistVersion(ctx, &packages.PackageSearchOptions{RepoID: ctx.Repo.Repository.ID, IsInternal: optional.Some(false), HideFleetImages: hideFleet})
 	if err != nil {
-		ctx.ServerError("HasRepositoryPackages", err)
+		ctx.ServerError("ExistVersion", err)
 		return
 	}
 

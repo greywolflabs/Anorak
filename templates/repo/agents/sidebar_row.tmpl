@@ -1,7 +1,7 @@
 <a class="agent-sidebar-item agent-sidebar-task{{if .Where}} agent-sidebar-two{{end}}{{if .Selected}} active{{end}}" href="{{.Link}}/agents/{{.Index}}" data-title="{{.Title}}"{{if .Reason}} data-tooltip-content="{{.Reason}}"{{end}}{{if .Selected}} aria-current="page"{{end}}{{if .Rename}} data-rename-url="{{.Link}}/agents/{{.Index}}/title" aria-keyshortcuts="F2"{{end}}{{if .Close}} data-close-url="{{.Link}}/agents/{{.Index}}/close"{{end}}{{if .Archive}} data-archive-url="{{.Link}}/agents/{{.Index}}/archive"{{end}}{{if .Delete}} data-delete-url="{{.Link}}/agents/{{.Index}}/delete" data-branch="{{.Branch}}"{{end}}{{if .Pinned}} data-unpin-url="{{.Link}}/agents/{{.Index}}/unpin"{{else}} data-pin-url="{{.Link}}/agents/{{.Index}}/pin"{{end}} aria-haspopup="menu">
 	<span class="agent-dot agent-dot-{{.Dot}}" aria-hidden="true"></span>
 	{{if .Where}}
-	<span class="agent-sidebar-title"><span class="agent-sidebar-name gt-ellipsis">{{.Title}}</span><span class="agent-sidebar-where gt-ellipsis">{{.Where}}{{if .PR}} · PR #{{.PR}}{{end}} · {{.Age}}{{if .Waits}} · <span class="agent-sidebar-waits">{{.Reason}}</span>{{end}}</span></span>
+	<span class="agent-sidebar-title"><span class="agent-sidebar-name gt-ellipsis">{{.Title}}</span><span class="agent-sidebar-where gt-ellipsis">{{template "shared/anorak/repo_square" (dict "Mark" .Mark "Name" .Where)}}{{.Where}}{{if .PR}} · PR #{{.PR}}{{end}} · {{.Age}}{{if .Waits}} · <span class="agent-sidebar-waits">{{.Reason}}</span>{{end}}</span></span>
 	{{else}}
 	<span class="agent-sidebar-title agent-sidebar-name gt-ellipsis">{{.Title}}</span>
 	{{end}}

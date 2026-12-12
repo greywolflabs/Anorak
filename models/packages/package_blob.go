@@ -156,6 +156,7 @@ func IsBlobAccessibleForUser(ctx context.Context, blobID int64, user *user_model
 	if publicOnly {
 		cond = cond.And(builder.Eq{"`user`.visibility": structs.VisibleTypePublic})
 	}
+	cond = cond.And(NotFleetImagesCond())
 
 	return db.GetEngine(ctx).
 		Table("package_blob").

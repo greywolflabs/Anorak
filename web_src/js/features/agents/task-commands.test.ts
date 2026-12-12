@@ -28,10 +28,8 @@ test('a session that ended sends the request to sign in, which says so', async (
 });
 
 test('a delete answers ok or the refusal\'s code', async () => {
-  post.mockReturnValueOnce(answer(200, {waiting: 2}));
-  expect(await deleteTask('/o/r/agents/1/delete', {post})).toEqual({ok: true, waiting: 2});
   post.mockReturnValueOnce(answer(204, null));
-  expect(await deleteTask('/o/r/agents/1/delete', {post})).toEqual({ok: true, waiting: undefined}); // an older server's
+  expect(await deleteTask('/o/r/agents/1/delete', {post})).toEqual({ok: true});
   post.mockReturnValueOnce(answer(409, {error: 'active'}));
   expect(await deleteTask('/o/r/agents/1/delete', {post})).toEqual({ok: false, error: 'active'});
   post.mockReturnValueOnce(answer(409, {error: 'pull_open'}));

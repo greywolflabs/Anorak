@@ -3,7 +3,7 @@
   border-top: 1px solid var(--color-secondary);
 }
 
-.memory-change:first-child {
+.memory-change:first-of-type {
   border-top: 0;
 }
 
@@ -32,6 +32,14 @@
 
 .memory-dot.remove {
   background: var(--color-red);
+}
+
+.memory-dot.replace {
+  background: var(--color-yellow);
+}
+
+.memory-dot.edit {
+  background: var(--color-primary);
 }
 
 .memory-when {
@@ -64,7 +72,6 @@
 }
 
 .memory-link {
-  margin-top: 8px;
   padding: 0;
   border: 0;
   background: none;
@@ -77,4 +84,20 @@
   display: inline-block;
   padding-top: 8px;
   font-size: 13px;
+}
+
+/* the shared note to read on a repo's Memory page */
+.memory-entries {
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+}
+
+.memory-entries > div {
+  padding: 6px 10px;
+  white-space: pre-wrap;
+}
+
+.memory-entries > div + div {
+  border-top: 1px solid var(--color-secondary);
 }

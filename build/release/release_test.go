@@ -4,6 +4,10 @@
 package release
 
 import (
+	"bytes"
+	"debug/elf"
+	"debug/macho"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
@@ -102,4 +106,48 @@ func TestManifest(t *testing.T) {
 	assert.Equal(t, *m, read)
 	assert.Equal(t, "anorak-0.1.0-linux-amd64", read.Assets[0].Name)
 	assert.Equal(t, "anorak-0.1.0-rc.1-linux-arm64", Targets[1].AssetName("0.1.0-rc.1"))
+	assert.Equal(t, "anorak-0.1.0-darwin-arm64", Targets[2].AssetName("0.1.0"))
+}
+
+func TestVerifyAssets(t *testing.T) {
+	header := func(v any, rest ...uint32) []byte {
+		var b bytes.Buffer
+		require.NoError(t, binary.Write(&b, binary.LittleEndian, v))
+		require.NoError(t, binary.Write(&b, binary.LittleEndian, rest))
+		return b.Bytes()
+	}
+	elfOf := func(m elf.Machine) []byte {
+		return header(elf.Header64{Ident: [16]byte{0x7f, 'E', 'L', 'F', 2, 1, 1}, Type: 2, Machine: uint16(m), Version: 1, Ehsize: 64, Phentsize: 56, Shentsize: 64})
+	}
+	machO := func(loads ...uint32) []byte { // a reserved word, then each load command with its size and two more words
+		h := macho.FileHeader{Magic: macho.Magic64, Cpu: macho.CpuArm64, Type: macho.TypeExec, Ncmd: uint32(len(loads)), Cmdsz: 16 * uint32(len(loads))}
+		words := []uint32{0}
+		for _, cmd := range loads {
+			words = append(words, cmd, 16, 0, 0)
+		}
+		return header(h, words...)
+	}
+	signed := machO(0x1b, loadCmdCodeSignature) // LC_UUID, LC_CODE_SIGNATURE
+	release := func(files ...[]byte) string {
+		dir := t.TempDir()
+		m := &Manifest{Schema: 1, Tag: "v0.1.0", Version: "0.1.0"}
+		for i, target := range Targets {
+			name := target.AssetName("0.1.0")
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), files[i], 0o755))
+			sum, size, err := FileSHA256(filepath.Join(dir, name))
+			require.NoError(t, err)
+			m.Assets = append(m.Assets, Asset{Name: name, OS: target.OS, Arch: target.Arch, Level: target.Level, Size: size, SHA256: sum})
+		}
+		require.NoError(t, WriteManifest(dir, m))
+		return dir
+	}
+
+	dir := release(elfOf(elf.EM_X86_64), elfOf(elf.EM_AARCH64), signed)
+	require.NoError(t, VerifyAssets(dir))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, Targets[2].AssetName("0.1.0")), machO(0x1b, 0x1b), 0o755))
+	assert.ErrorIs(t, VerifyAssets(dir), ErrAsset, "a changed binary")
+
+	assert.ErrorContains(t, VerifyAssets(release(elfOf(elf.EM_X86_64), elfOf(elf.EM_AARCH64), machO(0x1b))), "isn't signed")
+	assert.ErrorIs(t, VerifyAssets(release(elfOf(elf.EM_X86_64), elfOf(elf.EM_X86_64), signed)), ErrAsset, "amd64 as arm64")
+	assert.ErrorIs(t, VerifyAssets(release(elfOf(elf.EM_X86_64), elfOf(elf.EM_AARCH64), elfOf(elf.EM_AARCH64))), ErrAsset, "ELF for macOS")
 }

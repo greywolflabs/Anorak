@@ -476,6 +476,9 @@ func RepoPendingTransfer(ctx context.Context, doer, newOwner *user_model.User, r
 // PackageCreate notifies creation of a package to notifiers
 func PackageCreate(ctx context.Context, doer *user_model.User, pd *packages_model.PackageDescriptor) {
 	defer recoverPanic()
+	if packages_model.IsFleetImagePackage(pd.Package) { // its builds and prunes show on the Fleet page, to site admins only
+		return
+	}
 
 	for _, notifier := range notifiers {
 		notifier.PackageCreate(ctx, doer, pd)
@@ -485,6 +488,9 @@ func PackageCreate(ctx context.Context, doer *user_model.User, pd *packages_mode
 // PackageDelete notifies deletion of a package to notifiers
 func PackageDelete(ctx context.Context, doer *user_model.User, pd *packages_model.PackageDescriptor) {
 	defer recoverPanic()
+	if packages_model.IsFleetImagePackage(pd.Package) { // its builds and prunes show on the Fleet page, to site admins only
+		return
+	}
 
 	for _, notifier := range notifiers {
 		notifier.PackageDelete(ctx, doer, pd)

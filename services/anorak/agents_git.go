@@ -644,6 +644,7 @@ func AgentTaskGit(ctx context.Context, doer *user_model.User, perm access_model.
 	}
 	var ciSettling bool
 	out.CIBranches, ciSettling = taskCIBranchesGit(ctx, doer, task)
+	out.FleetDraft = taskFleetDraftGit(ctx, doer, task)
 	out.Settling = out.Settling || ciSettling
 
 	switch {

@@ -54,6 +54,10 @@ type AgentTaskAgent struct {
 	Engine string `json:"engine"`
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
+	// the model server of the task's agent host its model is on, empty for the engine's sign-in
+	ModelServer string `json:"model_server"`
+	// own or admin, set with model_server
+	ModelServerSource string `json:"model_server_source"`
 	// the agent was deleted since; the task keeps its copy
 	Deleted bool `json:"deleted"`
 }
@@ -83,6 +87,8 @@ type AgentTaskGit struct {
 	CommitChecks map[string]*AgentGitCommitChecks `json:"commit_checks,omitempty"`
 	// CIBranches are the task's branches in pipeline repos its repo links to, those the reader can read
 	CIBranches []*AgentGitCIBranch `json:"ci_branches,omitempty"`
+	// FleetDraft is the task's draft of the instance's fleet, for readers of the fleet repository
+	FleetDraft *AgentGitFleetDraft `json:"fleet_draft,omitempty"`
 }
 
 // AgentTaskDiff is what an agent task's branch changed since it left its base, as its pull request shows it
@@ -232,6 +238,39 @@ type AgentGitCIDraft struct {
 	OpenURL    string                   `json:"open_url"`
 	PromoteURL string                   `json:"promote_url,omitempty"`
 	TryURL     string                   `json:"try_url,omitempty"`
+}
+
+// AgentGitFleetDraft is a task's draft of the instance's fleet as its card in the chat shows it
+type AgentGitFleetDraft struct {
+	Branch string `json:"branch"`
+	// State is draft, waiting (a review was asked for), promoted (its pull request merged) or none (nothing to promote)
+	State   string              `json:"state"`
+	Head    string              `json:"head,omitempty"`
+	Behind  bool                `json:"behind,omitempty"` // production took changes since the draft started
+	Files   []AgentGitFleetFile `json:"files"`
+	Counts  []string            `json:"counts"`            // like "go 2 → 5"
+	Waiting []string            `json:"waiting,omitempty"` // who a waiting draft's review was asked of
+	Version int                 `json:"version,omitempty"` // production's, once promoted
+	// OpenURL is the Fleet page's Edit tab on the draft for a site administrator, else the fleet repository's compare page
+	OpenURL string `json:"open_url"`
+	// EditURL, PromoteURL and TryURL are a site administrator's, while there is something to promote
+	EditURL    string `json:"edit_url,omitempty"`
+	PromoteURL string `json:"promote_url,omitempty"`
+	TryURL     string `json:"try_url,omitempty"` // only when runner containers run on this machine
+	// Promoters names the site administrators who promote it, for anyone else
+	Promoters *AgentGitFleetPromoters `json:"promoters,omitempty"`
+}
+
+// AgentGitFleetFile is one file a task's fleet draft changes
+type AgentGitFleetFile struct {
+	Path string `json:"path"`
+	Op   string `json:"op"` // create, update or delete
+}
+
+// AgentGitFleetPromoters names up to three active site administrators, and how many more there are
+type AgentGitFleetPromoters struct {
+	Names []string `json:"names"`
+	More  int      `json:"more"`
 }
 
 // GetPipelines is the draft's pipelines, none for no draft.
@@ -636,11 +675,12 @@ const (
 // AgentSavedWork is agent work saved on the server, read-only, when its person lost access to a host or the host
 // retired
 type AgentSavedWork struct {
-	ID       int64  `json:"id"`
+	ID int64 `json:"id"`
+	// PersonID is whose work it is, 0 for a copy its host couldn't tell whose, which only admins see
 	PersonID int64  `json:"person_id"`
 	Kind     string `json:"kind"`
 	// Reason is why it was saved
-	// enum: removed,moved,transferred,remapped,retired
+	// enum: removed,moved,transferred,remapped,retired,cleared
 	Reason   string    `json:"reason"`
 	Tasks    []int64   `json:"tasks"`
 	Branch   string    `json:"branch,omitempty"`

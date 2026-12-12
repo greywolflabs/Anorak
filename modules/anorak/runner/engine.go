@@ -27,6 +27,23 @@ var ErrEffortUnsupported = errors.New("the engine takes no such effort")
 // as a version nobody checked; the turn fails for good.
 var ErrNodeUnsupported = errors.New("the engine can't run node turns")
 
+// ErrModeUnsupported is what an engine answers to a turn's mode it can't run as that mode promises, such as a planning
+// turn on a version nobody checked changes nothing in its planning mode; the turn fails for good.
+var ErrModeUnsupported = errors.New("the engine can't run this mode")
+
+// ErrProgramMissing is an engine's program that can't start on the host: missing, or not one its account may run.
+var ErrProgramMissing = errors.New("the engine's program can't start")
+
+// ErrNeedsSetup is an engine the host lacks the setup of that Anorak runs its program with.
+var ErrNeedsSetup = errors.New("the engine needs its host's setup")
+
+// ErrUnsupportedCPU is an engine whose program the host's processor can't run.
+var ErrUnsupportedCPU = errors.New("the host's processor can't run the engine's program")
+
+// ErrLoginRequired is an engine the sandbox didn't start, as the person isn't signed in to it; the turn fails with
+// login_required.
+var ErrLoginRequired = errors.New("the engine's program needs its sign-in first")
+
 // Engine is an engine adapter, with the operations of docs/anorak/agents.md ("Engine operations"). The Claude Code
 // and Codex adapters arrive with issue 83 and
 // issue 84; a runner advertises only the engines it has adapters for.
@@ -355,8 +372,15 @@ type ModelLister interface {
 	ListModels(ctx context.Context, start ProbeStart) ([]agent.ModelInfo, error)
 }
 
-// ProbeStart starts an engine's program with args as one person, in an empty folder of its own with no git credential.
+// ProbeStart starts an engine's program with args as one person, in an empty folder of its own, which the Process
+// names, with no git credential.
 type ProbeStart func(ctx context.Context, args ...string) (*Process, error)
+
+// ProbeSandbox is a sandbox that starts an engine's program for a probe, such as a model listing, as StartReview does
+// but in the same folder every time, as an agent such as OpenCode keeps a record of each folder it opened a session in.
+type ProbeSandbox interface {
+	StartProbe(ctx context.Context, person int64, stderr io.Writer, engine string, args ...string) (*Process, error)
+}
 
 // EngineSandbox is a sandbox that runs an engine's program as a person outside any workspace, for short checks.
 type EngineSandbox interface {
@@ -402,9 +426,11 @@ type RetirementSandbox interface {
 // SaveInstruction is the server's word to save a workspace or mirror, at the generation its subject names, under an
 // operation. The token it comes with stays with the runner.
 type SaveInstruction struct {
-	Subject   agent.WorkspaceReport `json:"subject"`
-	Reason    agent.SaveReason      `json:"reason"`
-	Operation string                `json:"operation"`
+	Subject agent.WorkspaceReport `json:"subject"`
+	// Quarantine names the quarantined folder of the subject a cleared save is of.
+	Quarantine string           `json:"quarantine,omitempty"`
+	Reason     agent.SaveReason `json:"reason"`
+	Operation  string           `json:"operation"`
 }
 
 // BoundSave is a bound save as its next step needs it: its record's entry, and where its tasks stand.
@@ -497,8 +523,30 @@ var (
 	ErrWorkspaceBusy = errors.New("your project folder has changes from another task: commit, stash or discard them first")
 )
 
+// BlockedError is ErrWorkspaceBlocked naming the blocker that holds the workspace, which the turn's failure says.
+type BlockedError struct {
+	Code   agent.BlockerCode
+	Detail string // for the host's log only
+}
+
+func (e *BlockedError) Error() string {
+	if e.Detail == "" {
+		return ErrWorkspaceBlocked.Error()
+	}
+	return ErrWorkspaceBlocked.Error() + ": " + e.Detail
+}
+
+func (e *BlockedError) Is(target error) bool { return target == ErrWorkspaceBlocked }
+
 // Sandbox runs turns as their person's OS user, each in a workspace of the task's own, so the runner never runs engine
 // code itself. issue 81 has the Unix-user one, in package sandbox.
+// ClearSandbox is a sandbox whose admin can clear blocked entries with `agent-runner clear`.
+type ClearSandbox interface {
+	// Clears carries out the admin's clear requests before a heartbeat, taking new ones only when the server said it
+	// takes clears, and answers the entries to ask the server about now.
+	Clears(ctx context.Context, entries []InventoryEntry, serverTakes bool) ([]InventoryEntry, error)
+}
+
 type Sandbox interface {
 	// Prepare makes the turn's workspace ready for the lease in the sandbox of the lease's credential owner, keeping
 	// what an earlier attempt left there. resume is true only when resuming a spooled attempt after a restart, which
@@ -553,6 +601,16 @@ type SavedWorkImporter interface {
 	ImportSavedWork(ctx context.Context, lease *agent.Lease, fetch func(io.Writer) (*agent.SavedWorkMetadata, error)) ([]agent.SavedRef, error)
 }
 
+// StartOptions are what a sandbox may need to start an engine's program beyond its arguments.
+type StartOptions struct {
+	Tools []string // the names of the tools bridge's tools, which the program's rules may have to name
+}
+
+// OptionsWorkspace is a workspace that starts an engine's program with StartOptions.
+type OptionsWorkspace interface {
+	StartWith(ctx context.Context, stderr io.Writer, opts StartOptions, engine string, args ...string) (*Process, error)
+}
+
 // Workspace is a task's worktree in its person's sandbox.
 type Workspace interface {
 	Dir() string
@@ -575,11 +633,22 @@ func (w *Worktree) Dir() string { return w.ws.Dir() }
 
 // Start starts one of the sandbox's engines in the worktree, as Workspace.Start does.
 func (w *Worktree) Start(ctx context.Context, engine string, args ...string) (*Process, error) {
+	return w.StartWith(ctx, StartOptions{}, engine, args...)
+}
+
+// StartWith is Start with opts, for a sandbox that takes them.
+func (w *Worktree) StartWith(ctx context.Context, opts StartOptions, engine string, args ...string) (*Process, error) {
+	start := func(stderr io.Writer) (*Process, error) {
+		if ow, ok := w.ws.(OptionsWorkspace); ok {
+			return ow.StartWith(ctx, stderr, opts, engine, args...)
+		}
+		return w.ws.Start(ctx, stderr, engine, args...)
+	}
 	if w.quiet {
-		return w.ws.Start(ctx, io.Discard, engine, args...)
+		return start(io.Discard)
 	}
 	stderr := newStderrLog(w.r, w.log.With("engine", engine))
-	p, err := w.ws.Start(ctx, stderr, engine, args...)
+	p, err := start(stderr)
 	if err != nil {
 		stderr.Close()
 		return nil, err
@@ -597,6 +666,8 @@ func (w *Worktree) Start(ctx context.Context, engine string, args ...string) (*P
 type Process struct {
 	Stdin  io.WriteCloser
 	Stdout io.ReadCloser
+	PID    int    // what the runner started for it, whose descendants the program's are; 0 when not known
+	Dir    string // the folder it runs in, when the sandbox names it
 	wait   func() error
 	stop   func() error
 }

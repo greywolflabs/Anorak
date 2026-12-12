@@ -64,11 +64,11 @@ func pickedWorkflowRun(ctx *context.Context, site *pipelineSite, file string) (*
 
 // setWorkflowTrace gives a workflow's Files page Show last run, or with ?wf_run= that run: the file at the run's commit
 // with each job's status, live while it runs. Only viewers who can read the repo's Actions see runs.
-func setWorkflowTrace(ctx *context.Context, site *pipelineSite, file string, last *actions_model.ActionRun) bool {
+func setWorkflowTrace(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, view *pipelineFileView, last *actions_model.ActionRun) bool {
 	if !ctx.Repo.Permission.CanRead(unit.TypeActions) {
 		return true
 	}
-	run, ok := pickedWorkflowRun(ctx, site, file)
+	run, ok := pickedWorkflowRun(ctx, site, view.Path)
 	if !ok {
 		return false
 	} else if run != nil {
@@ -123,7 +123,11 @@ func setWorkflowTrace(ctx *context.Context, site *pipelineSite, file string, las
 		ctx.Data["TraceLive"] = site.Page("/trace", url.Values{"file": {file}, workflowRunParam: {strconv.FormatInt(run.ID, 10)}})
 		ctx.Data["TraceLiveIntervalMs"] = shared_actions.RefreshIntervalMs(true)
 	}
-	return true
+	link := ""
+	if run.CommitSHA == ref.Commit {
+		link = workflowRunLink(site.NodeLink(ref.Type, ref.Name, view.Path, "{node}", 0), run)
+	}
+	return setTraceSince(ctx, site, view, run.CommitSHA, link)
 }
 
 // workflowTraceJSON answers the live trace's poll for a workflow run: its jobs' statuses and whether it has ended.
@@ -185,5 +189,8 @@ func setWorkflowNodeLastRun(ctx *context.Context, site *pipelineSite, ref anorak
 		return false
 	}
 	ctx.Data["NodeRun"] = nodeRun
+	if !run.Status.IsDone() && nodeRunLive(nodeRun) {
+		ctx.Data["NodeRunStarting"], ctx.Data["NodeRunRefresh"] = nodeRun == nil, lastRunPart(ctx, workflowRunParam, run.ID)
+	}
 	return true
 }

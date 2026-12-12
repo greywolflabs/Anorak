@@ -23,7 +23,7 @@
 			</form>
 			<div class="tw-flex-1"></div>
 			{{if .ShowAgentWorkspace}}
-			<a class="ui small primary button" href="{{.RepoLink}}/agents">{{svg "octicon-sparkle-fill"}} {{ctx.Locale.Tr "agents.tasks.new"}}</a>
+			<a class="ui small primary button" href="{{AppSubUrl}}/?repo={{.Repository.FullName}}">{{svg "octicon-sparkle-fill"}} {{ctx.Locale.Tr "agents.tasks.new"}}</a>
 			{{end}}
 		</div>
 		<div class="repo-agents-tasks">

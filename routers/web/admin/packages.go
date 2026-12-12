@@ -12,6 +12,7 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	packages_service "gitea.dev/services/packages"
 	packages_cleanup_service "gitea.dev/services/packages/cleanup"
@@ -87,6 +88,10 @@ func DeletePackageVersion(ctx *context.Context) {
 	}
 
 	if err := packages_service.RemovePackageVersion(ctx, ctx.Doer, pv); err != nil {
+		if errTr := util.ErrorAsTranslatable(err); errTr != nil {
+			ctx.JSONError(errTr.Translate(ctx.Locale))
+			return
+		}
 		ctx.ServerError("RemovePackageVersion", err)
 		return
 	}

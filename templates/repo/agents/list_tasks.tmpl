@@ -30,7 +30,7 @@
 				#{{.Index}} ·
 				{{if .Branch}}<span class="tw-font-mono">{{.Branch}}</span>{{else}}{{ctx.Locale.Tr "agents.tasks.no_branch"}}{{end}} ·
 				{{ctx.Locale.Tr "agents.tasks.driving" .Driver.GetDisplayName}} ·
-				{{if not .Agent.Name}}{{template "repo/agents/engine_name" .Engine}}{{else if .AgentDeleted}}{{ctx.Locale.Tr "agents.chat.agent_deleted" .Agent.Name}}{{else}}{{.Agent.Name}}{{end}} ·
+				{{if not .Agent.Name}}{{EngineDisplay .Engine}}{{else if .AgentDeleted}}{{ctx.Locale.Tr "agents.chat.agent_deleted" .Agent.Name}}{{else}}{{.Agent.Name}}{{end}} ·
 				{{DateUtils.TimeSince .UpdatedUnix}}
 			</div>
 		</div>

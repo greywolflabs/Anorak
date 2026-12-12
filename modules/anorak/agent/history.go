@@ -37,11 +37,8 @@ type HistorySummaryLease struct {
 
 // HistorySummaryModel is the model of an engine's summaries: a fixed one the server can change without a host update.
 func HistorySummaryModel(engine string) *HistorySummaryLease {
-	switch engine {
-	case "claude":
-		return &HistorySummaryLease{Model: "claude-sonnet-5-5", Effort: "medium"}
-	case "codex":
-		return &HistorySummaryLease{Model: "gpt-6-luna", Effort: "medium"}
+	if e, _ := EngineByName(engine); e.Summary.Model != "" {
+		return &HistorySummaryLease{Model: e.Summary.Model, Effort: e.Summary.Effort}
 	}
 	return nil
 }

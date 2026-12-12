@@ -1,36 +1,36 @@
 ---
 title: Install and upgrade
-description: Install Anorak on a Linux machine with its install script, invite people, upgrade, back up and restore.
+description: Install Anorak on Linux, on Windows through WSL2 or on a Mac with its install script, invite people, upgrade, back up, restore and remove it.
 ---
 
-Anorak installs with one script, on one Linux machine. Everything runs as your own account: the server, the
-built-in agent host and your agents. The script makes no system account.
+Anorak installs with one script on Linux, on Windows through WSL2 and on a Mac. Everything runs as your own account:
+the server, the built-in agent host and your agents. The script makes no system account.
 
-## Before you start
+## Pick your system
 
-You need:
+| | Linux | Windows (WSL2) | macOS |
+|---|---|---|---|
+| System | Debian 13, Ubuntu 24.04 or Ubuntu 26.04, with systemd | Windows 11, with Ubuntu 24.04 in WSL2 | macOS 13 or later |
+| Processor | `amd64` or `arm64` | a PC that runs WSL2 (checked on `amd64`) | Apple silicon (M1 or later) |
+| Packages | from `apt`, by the script | from `apt`, by the script | from Homebrew, which the script offers to install |
+| Codex's sandbox | `bubblewrap`, plus its AppArmor profile on Ubuntu 24.04 | `bubblewrap` | built into macOS |
+| Runner containers | yes | yes | no |
+| Starts | at boot | when you sign in to Windows, [if you let it](#keep-anorak-running) | at boot, with nobody logged in |
+| Address | `http://<your machine>:3000/` | `http://localhost:3000/` | `http://<your Mac's name>.local:3000/` |
+| | [Install on Linux](#install-on-linux) | [Install on Windows](#install-on-windows-wsl2) | [Install on macOS](#install-on-macos) |
 
-- Debian 13, Ubuntu 24.04 or Ubuntu 26.04, on `amd64` or `arm64`, with systemd
-- a normal account on it, not root, that owns its home folder and can log in. Anorak runs as this account.
+On every system you need:
+
+- a normal account, not root, that owns its home folder and can log in. Anorak runs as this account.
 - `sudo`, to run the install script: it installs the packages Anorak needs, its binary and its services, on every
   install, upgrade and restore. Nothing it installs runs as root.
-- free ports: 3000 for the web (or 443 and 80 with a domain) and 2222 for Git over SSH
+- free ports: 3000 for the web (or 443 and 80 with a domain) and 2222 for Git over SSH. If one is taken when Anorak
+  starts, Anorak stops and its service starts it again a few seconds later, until the port is free.
 
-If you plan to use Codex, install the `bubblewrap` package too: Codex runs a task's commands in a sandbox it builds.
-On Ubuntu 24.04 the sandbox also needs bubblewrap's AppArmor profile:
+## Install on Linux
 
-```sh
-sudo apt install bubblewrap apparmor-profiles
-sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
-sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
-```
-
-The script warns when Codex's sandbox doesn't start. Without it, a Codex task asks before every command, even one that
-only reads, and a planning turn can't run commands at all.
-
-## Install
-
-Run this on the machine, as the account Anorak will run as:
+On Debian 13, Ubuntu 24.04 or Ubuntu 26.04, on `amd64` or `arm64`, with systemd, run this on the machine, as the
+account Anorak will run as:
 
 ```bash
 wget -qO- https://anorak.sh/install | sudo bash
@@ -48,38 +48,234 @@ The script downloads the release's binary for your machine from
 [GitHub](https://github.com/greywolflabs/Anorak/releases) and checks it against the release's checksums before
 installing it.
 
+### Codex's sandbox
+
+If you plan to use Codex, install the `bubblewrap` package too: Codex runs a task's commands in a sandbox it builds.
+On Ubuntu 24.04 the sandbox also needs bubblewrap's AppArmor profile:
+
+```sh
+sudo apt install bubblewrap apparmor-profiles
+sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+The script warns when Codex's sandbox doesn't start. Without it, a Codex task asks before every command, even one that
+only reads, and a planning turn can't run commands at all. Windows (WSL2) runs without AppArmor, so it needs only the
+`bubblewrap` package, and a Mac needs neither: Codex uses macOS's own sandbox there.
+
 ### Check the script first
 
 To read the script before running it, or to install another release, download it from the release with its checksums
 and check it. Each release carries its own `install.sh`, which installs only that release:
 
 ```bash
-version=v0.2.0-beta.5   # the release to install
+version=v0.2.0-beta.9   # the release to install
 mkdir -p ~/anorak-"$version" && cd ~/anorak-"$version"
 wget -q https://github.com/greywolflabs/Anorak/releases/download/"$version"/{install.sh,SHA256SUMS}
 grep '  install.sh$' SHA256SUMS | sha256sum -c -
 sudo bash install.sh
 ```
 
-On a first install, the script asks for:
+## Install on Windows (WSL2)
+
+On Windows 11, Anorak runs inside WSL2, Windows' built-in Linux, in Ubuntu 24.04. It's the same install as on Linux,
+for you alone: inviting people works, but agents run only for you, as on Linux.
+
+1. Right-click Start, open **Terminal (Admin)** and install WSL with Ubuntu 24.04. Restart Windows if it asks.
+
+   ```powershell
+   wsl --install -d Ubuntu-24.04
+   ```
+
+2. Ubuntu opens and asks for a username and a password. That's the Linux account Anorak runs as.
+3. Check that Ubuntu runs systemd, which it does by default: `ps -p 1 -o comm=` prints `systemd`. If it prints
+   something else, add these two lines to `/etc/wsl.conf` (`sudo nano /etc/wsl.conf`), run `wsl --shutdown` in
+   PowerShell and open Ubuntu again:
+
+   ```ini
+   [boot]
+   systemd=true
+   ```
+
+4. In Ubuntu, run the one-line [Linux install](#install-on-linux).
+5. Open `http://localhost:3000/` in your Windows browser.
+
+The install sets Anorak's address to `http://localhost:3000/`, as Windows reaches WSL at `localhost` in both of WSL's
+networking modes, while WSL's own address depends on the mode. Only this PC opens that address. Git over SSH works at
+`ssh://git@localhost:2222/<owner>/<repo>.git`.
+
+### Keep Anorak running
+
+WSL stops Ubuntu, and Anorak with it, about 15 seconds after its last Ubuntu window closes, and it doesn't start
+Ubuntu when Windows starts. The install offers to change both, and asks first:
+
+- it sets `instanceIdleTimeout=-1` under `[general]` in your `%USERPROFILE%\.wslconfig`, so WSL doesn't stop a Linux
+  it runs when it's idle. That applies to every Linux in WSL on this PC, so they all keep their memory until
+  `wsl --shutdown`. When your `.wslconfig` sets `instanceIdleTimeout` under `[general]` already, the install leaves it as it is.
+- it adds an **Anorak (WSL)** shortcut to your Startup folder, which starts Ubuntu when you sign in to Windows.
+  **Task Manager → Startup apps** lists it, where you can turn it off.
+
+It takes hold the next time WSL starts: after a Windows restart, or once you run `wsl --shutdown` and open Ubuntu
+again. To make the same changes yourself, run these in PowerShell, as yourself rather than as admin (with your
+distro's name from `wsl -l` in place of `Ubuntu-24.04`):
+
+```powershell
+Add-Content "$env:USERPROFILE\.wslconfig" "`n[general]`ninstanceIdleTimeout=-1"
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Startup'))\Anorak (WSL).lnk"); $s.TargetPath = "$env:WINDIR\System32\wsl.exe"; $s.Arguments = '-d Ubuntu-24.04 --exec /bin/true'; $s.WindowStyle = 7; $s.Save()
+wsl --shutdown
+```
+
+### Change the address
+
+To reach Anorak at another address, change `ROOT_URL`, `DOMAIN` and `SSH_DOMAIN` in `/etc/anorak/app.ini`
+(`sudo nano /etc/anorak/app.ini`), then run `sudo systemctl restart anorak`.
+
+To reach Anorak from other devices on your network:
+
+1. Put WSL in mirrored mode, where it shares Windows' own network address: add these lines to
+   `%USERPROFILE%\.wslconfig`, then run `wsl --shutdown` and open Ubuntu again.
+
+   ```ini
+   [wsl2]
+   networkingMode=mirrored
+   ```
+
+2. Let other devices in, in PowerShell as admin:
+
+   ```powershell
+   New-NetFirewallHyperVRule -Name AnorakWeb -DisplayName "Anorak web" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 3000
+   ```
+
+3. Change the address to Windows' own, such as `http://192.168.1.20:3000/`, as above (`ipconfig` shows it).
+
+Right after switching modes, Anorak can take a few seconds longer to load: if its port is still taken when it starts,
+it stops and starts again by itself.
+
+### What's different on Windows
+
+- **Your home folder must be on Ubuntu's own filesystem**, such as `/home/<you>`, not on a Windows drive under
+  `/mnt/c`: Windows drives don't keep the permissions that protect your agents' sign-ins. Keep your repositories
+  there too.
+- **Runner containers** work as on Linux: the install asks about them (yes by default), and **Add runners** starts
+  [runners](#containers-for-actions-runners) in Ubuntu. Their jobs fetch code from the address WSL has on Windows'
+  internal network (such as `172.22.129.161`), as `localhost` inside a container is the container. That address can
+  change when WSL restarts, which Anorak follows by itself. You keep opening Anorak at `localhost`.
+- **WSL gets half of Windows' memory** by default, which runners share with Anorak and your agents: on a PC with
+  8 GB, WSL has about 4 GB. When it has less than 6 GB, the install says so: give each runner 1G or less
+  (**Memory each** in Add runners), or give WSL more: set `memory=` under `[wsl2]` in `%USERPROFILE%\.wslconfig`,
+  such as `memory=6GB` on a PC with 8 GB, then run `wsl --shutdown` in PowerShell and open Ubuntu again.
+- **Codex** needs only the `bubblewrap` package, no AppArmor profile: `sudo apt install bubblewrap`.
+- **Backups:** the upgrade backups and the nightly ones stay inside Ubuntu, in `/var/backups/anorak`. To copy or move
+  the whole of Ubuntu, Anorak included, use `wsl --export Ubuntu-24.04 <file>.tar` and `wsl --import`. The copy opens
+  as your account and runs Anorak with everything in it; the export only warns that it can't keep the terminal's
+  `tmux.sock`, which Anorak makes again. Stop the original (`wsl --terminate Ubuntu-24.04`) before you start a copy:
+  every Linux in WSL shares one network, so only one can have Anorak's ports.
+
+## Install on macOS
+
+On a Mac with Apple silicon (M1 or later) and macOS 13 or later, Anorak installs with the same script, for you
+alone, as on Linux: inviting people works, but agents run only for you.
+
+1. Install [Homebrew](https://brew.sh) if your Mac doesn't have it. Anorak gets git, tmux, jq and flock from it, and
+   the script offers to install Homebrew itself when it's missing.
+2. In Terminal, run:
+
+   ```bash
+   curl -fsSL https://anorak.sh/install | sudo bash
+   ```
+
+   `sudo` asks for your password. The script asks [what it asks](#what-the-install-does) on Linux, apart from containers.
+3. Open the address it ends with, `http://<your Mac's name>.local:3000/`.
+
+Releases up to 0.2.0-beta.5 have no macOS build, the file `anorak-<version>-darwin-arm64`: asked for one of them,
+the script says so and changes nothing. To check the script first on a Mac, download the files with `curl -fsSLO` and
+check them with `grep '  install.sh$' SHA256SUMS | shasum -a 256 -c -`.
+
+The address uses your Mac's network name, the **Local hostname** under **System Settings → General → Sharing**. It
+works on the Mac and from other devices on its network, and stays the same when a laptop moves between networks.
+Git over SSH works at `ssh://git@<your Mac's name>.local:2222/<owner>/<repo>.git`. To use another address, give
+`--root-url` on the first install, or change `ROOT_URL`, `DOMAIN` and `SSH_DOMAIN` in `/etc/anorak/app.ini` and
+restart Anorak.
+
+### Start at boot
+
+Anorak runs as three launchd jobs, background services that start with the Mac, with nobody logged in, as your
+account:
+
+| Job | What |
+|---|---|
+| `sh.anorak.server` | the server |
+| `sh.anorak.agent-host` | the built-in agent host |
+| `sh.anorak.dump` | the nightly backup, at 03:00 |
+
+- macOS says **Background Items Added** when they're installed, and lists them as `anorak` and `anorak-dump` under
+  **System Settings → General → Login Items & Extensions**. Keep them on: turned off there, they don't run.
+- With FileVault on, which new Macs have, a Mac that restarts waits for a password before it starts anything, so
+  Anorak starts once someone types it.
+- A Mac that sleeps doesn't answer. To keep Anorak reachable, stop the Mac sleeping by itself: on a desktop Mac, turn
+  on **Prevent automatic sleeping when the display is off** under **System Settings → Energy**.
+
+Where this page says `systemctl` or `journalctl`, a Mac uses:
+
+| On Linux | On a Mac |
+|---|---|
+| `sudo systemctl restart anorak` | `sudo launchctl kickstart -k system/sh.anorak.server` |
+| `sudo systemctl stop anorak` | `sudo launchctl bootout system/sh.anorak.server` |
+| `sudo systemctl start anorak` | `sudo launchctl bootstrap system /Library/LaunchDaemons/sh.anorak.server.plist` |
+| `journalctl -u anorak` | `/var/lib/anorak/log/anorak.log`, a new file each day, 7 days kept, and `server.log` beside it for what Anorak prints before its log starts |
+| `journalctl -u anorak-agent-host` | `/var/lib/anorak/log/agent-host.log` |
+
+The same `launchctl` commands take `sh.anorak.agent-host` for the agent host. The logs are your account's, so
+`tail -f /var/lib/anorak/log/anorak.log` needs no `sudo`.
+
+### What's different on macOS
+
+- **Connect Claude in Anorak.** Connect Claude and Codex under **Settings → Agents** once Anorak runs. The agent host
+  runs in the background, outside your login, so it may not see a Claude Code sign-in you made in Terminal, which
+  Claude Code keeps in your login Keychain, the Mac's own store for passwords. Codex keeps its sign-in in
+  `~/.codex/auth.json`, as on Linux.
+- **Homebrew's git first.** Anorak and your agents use Homebrew's git, as some of Anorak's features need a newer git
+  than Apple's.
+- **Runner containers aren't available on macOS**: they need systemd and rootless Podman, which macOS doesn't have.
+  **Add runners** shows greyed out with the reason; register runners on a Linux machine instead.
+- **Gemini CLI** needs Node.js on your login `PATH`, such as Homebrew's (`brew install node`), and its settings are in
+  `/Library/Application Support/GeminiCli/settings.json` (see [Gemini CLI](#gemini-cli)).
+- **The macOS firewall**, when you've turned it on, may keep other devices from reaching Anorak until you allow
+  `anorak` under **System Settings → Network → Firewall → Options**. An upgrade installs a new program, which you allow
+  again. The Mac itself always reaches Anorak.
+- **A task's programs.** On Linux the agent host adopts every program a task starts. macOS has no way to do that, so
+  the host follows them itself and ends them when the task stops. A program that leaves the task's group, whose
+  parent ends before the host sees it, and that clears the environment it was given can outlive the task. To find
+  one, run `ps -A -E -ww | grep '[A]NORAK_SUPERVISED'`: every program a task starts carries that name, so this lists
+  what's left.
+- **Upgrade backups go back only on the system that took them**: the script refuses to put a backup from Linux back
+  on a Mac, or the other way, before it stops anything.
+
+## What the install does
+
+On a first install, on every system, the script asks for:
 
 1. **Your email**, for the owner account.
 2. **A username**. It suggests one made from the email; press Enter to take it, or type another.
 3. **A password**, twice.
-4. **Whether to set up containers** for Actions runners (yes by default; see [Containers](#containers-for-actions-runners)).
+4. **Whether to set up containers** for Actions runners, on Linux and Windows (yes by default; see
+   [Containers](#containers-for-actions-runners)).
 
-It ends with the address Anorak answers on, such as `http://<your machine>:3000/`. Open it, sign in and go on with
-[Getting started](/getting-started/).
+It ends with the address Anorak answers on ([Pick your system](#pick-your-system) has each system's). Open it, sign in
+and go on with [Getting started](/getting-started/).
 
 The install also:
 
 - starts the built-in agent host, which runs your agents, and connects it to Anorak
 - installs Claude Code and Codex for your account with their official installers, unless your account already has
-  them (`--no-claude` and `--no-codex` skip that). It never signs in to them: you do that in Anorak.
+  them (`--no-claude` and `--no-codex` skip that), and OpenCode, Gemini CLI and Antigravity only when you
+  ask with `--opencode`, `--gemini` and `--antigravity` (or your account already has them). It never signs in to them: you do that in Anorak.
 - installs `tea`, Gitea's command-line tool, which agents use for pull requests and issues
 - turns sign-up off. People join with an [invite link](#invite-people).
 - runs Git over SSH through Anorak's own SSH server on port 2222, as `git@<your machine>:2222`, and leaves the
   system's SSH and your `~/.ssh` alone
+
+Anorak keeps its files in the same places on every system:
 
 | Where | What |
 |---|---|
@@ -88,11 +284,11 @@ The install also:
 | `/var/lib/anorak` | the database, repositories and logs |
 | `/var/backups/anorak` | backups |
 | `~/.anorak` | your agents' and terminals' folders |
-| `anorak.service`, `anorak-agent-host.service`, `anorak-dump.timer` | the server, the built-in agent host and the nightly backup |
+| `anorak.service`, `anorak-agent-host.service`, `anorak-dump.timer` on Linux and Windows, the `sh.anorak.server`, `sh.anorak.agent-host` and `sh.anorak.dump` launchd jobs on a Mac ([Start at boot](#start-at-boot)) | the server, the built-in agent host and the nightly backup |
 
 ### Options
 
-`wget -qO- https://anorak.sh/install | bash -s -- --help` lists all of them. The ones you're most likely to need:
+`wget -qO- https://anorak.sh/install | bash -s -- --help` (on a Mac, `curl -fsSL https://anorak.sh/install | bash -s -- --help`) lists all of them. The ones you're most likely to need:
 
 | Option | What it does |
 |---|---|
@@ -102,10 +298,14 @@ The install also:
 | `--ssh-port N` | the port for Git over SSH, 2222 by default (first install only) |
 | `--install-user NAME` | the account Anorak runs as, by default whoever ran `sudo` (first install only) |
 | `--containers`, `--no-containers` | set up containers for Actions runners, or stop using them |
+| `--opencode` | install OpenCode 2.5.0, the version Anorak was checked with, in `~/.opencode/bin`, when your account has none |
+| `--gemini` | install Gemini CLI 0.73.0, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin` with npm, when your account has none, and write Anorak's settings for it (see [Gemini CLI](#gemini-cli)) |
+| `--antigravity` | install Antigravity CLI 1.5.27, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin`, when your account has none (see [Antigravity](#antigravity)) |
 | `--admin-user`, `--admin-email`, `--admin-password-file` | the owner account, without being asked |
 | `--non-interactive` | never ask; fail instead |
 | `--allow-restart` | restart a running Anorak for an upgrade without asking |
 | `--full-backup` | back up the repositories too before an upgrade |
+| `--uninstall`, `--uninstall --purge` | remove Anorak, keeping its data or removing it too (see [Remove Anorak](#remove-anorak)) |
 
 Behind your own reverse proxy (Traefik, Caddy, nginx and others), set `--root-url` to the public address and forward
 it to the web port; Gitea's [reverse proxy docs](https://docs.gitea.com/28/administration/reverse-proxies/) have
@@ -115,6 +315,30 @@ doesn't need to reach its own public address. On an HTTPS install it uses `ROOT_
 To [mount the Drive](/drive/mount/), the proxy must also pass the WebDAV methods (`PROPFIND`,
 `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`) and the `Host` header unchanged, and allow request bodies and
 timeouts for files up to `MAX_FILE_SIZE`.
+
+### Gemini CLI
+
+Gemini CLI is for Gemini Code Assist Standard or Enterprise and Code Assist for GitHub. Personal Google accounts use
+[Antigravity](#antigravity) instead.
+
+`--gemini` needs Node.js 20 or later, found on your account's login `PATH`; without it, the script says so and
+installs the rest. It installs Gemini CLI 0.73.0 with `npm install -g --prefix ~/.local`, so the program is
+`~/.local/bin/gemini`. It then runs `anorak agent-runner gemini-setup` as root, which writes Anorak's settings where
+Gemini CLI reads them: `/etc/gemini-cli/settings.json`, or `/Library/Application Support/GeminiCli/settings.json` on
+macOS. That file applies to every Gemini CLI on the machine, including your own use of it outside Anorak. If the
+machine has a Gemini CLI policy in the `policies` folder beside it, the setup refuses and the agents don't get Gemini
+CLI. [What Gemini CLI may do](/agent-hosts/#what-gemini-cli-may-do) has what these settings change.
+
+### Antigravity
+
+Antigravity (Google's Antigravity CLI) is for everyone with a personal Google account. `--antigravity` installs its
+release 1.5.27 as `~/.local/bin/agy`, from Google's own download for that release, checked against its SHA-512. It
+doesn't run Google's installer or `agy install`, which take the newest release and change your shell's profile.
+Anorak turns Antigravity's own updates off, so a newer one arrives with the Anorak upgrade that was checked with it.
+On Linux, Antigravity needs a processor with PCLMUL: on a virtual machine whose CPU type doesn't pass it on, the
+script says so and installs the rest, and Antigravity doesn't show on the agents page. Change the VM's CPU type (for
+example to `host`) and run the script again. [What Antigravity may do](/agent-hosts/#what-antigravity-may-do) has how
+Anorak runs it.
 
 ## Containers for Actions runners
 
@@ -129,11 +353,14 @@ images (`ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.04`) or an image you name: s
 kept as files in a repository Anorak makes for you, and they take any repository's jobs that match their labels. The
 other runners pages link to it for site administrators.
 
-Runner containers outside the fleet, which an older Anorak's **Add runner (container)** made or scripts add with
-`POST /api/v1/admin/actions/runners/containers` (as the container check does), keep running, show as `Container` on
+Runner containers outside the fleet, which scripts add with `POST /api/v1/admin/actions/runners/containers` (as the
+container check does), keep running, show as `Container` on
 the Runners page and go with Delete. Each takes up to 3 GB of memory and 2 CPUs, at most 4 of them. They give jobs no
 Docker: `docker build` and `docker run` in a step fail, while service containers and `uses: docker://` steps still
 work. Add runners offers to remove one whose labels it takes, and the fleet counts each in its capacity check.
+
+[Removing Anorak](#remove-anorak) stops every runner container and keeps its files, which a reinstall starts again;
+`--purge` removes them with their volumes and caches.
 
 Fleet runners use Docker's containerd image store inside, which keeps an image both packed and unpacked, so each takes
 more disk than an older runner container. A template with an image recipe is built in a builder container,
@@ -141,11 +368,13 @@ more disk than an older runner container. A template with an image recipe is bui
 fuse-overlayfs dependency already uses, and packages turned on in Anorak, as built images are kept there. A template's
 [caches](/runner-templates/files/#caches) are Podman volumes of your account, which take disk until they're removed;
 `podman volume ls --filter label=anorak.fleet-cache` lists them. Runner containers, image builds and caches run on
-Linux only for now.
+Linux and on Windows in WSL2, not on macOS.
 
 On an HTTP install, runners reach Anorak at this machine's own address and web port, like the built-in agent host, so
-they start even when the machine can't reach its public address. Jobs still clone from `ROOT_URL`, so that address has
-to work from inside a container: `localhost` doesn't.
+they start even when the machine can't reach its public address. Their jobs clone from `ROOT_URL`, so that address has
+to work from inside a container. When `ROOT_URL` is `localhost`, as on Windows, jobs on these runners fetch code and
+call the API at the machine's own address instead, which job steps can see in `GITHUB_SERVER_URL`. Links in the
+event a job gets, and Git LFS and submodule URLs a repository names, still say `localhost`.
 
 On an upgrade the script doesn't ask about containers. Run it with `--containers` to turn them on, for example
 after upgrading from v0.1.0, which had none.
@@ -195,6 +424,56 @@ sudo bash install.sh --restore-last   # the last backup taken while Anorak was h
 
 What was there before moves to `/var/backups/anorak/failed`, which keeps the last 2.
 
+## Remove Anorak
+
+On Linux, Windows (WSL2) and macOS alike, the install script removes Anorak again:
+
+```bash
+sudo bash install.sh --uninstall                                    # the install.sh you have, or
+wget -qO- https://anorak.sh/install | sudo bash -s -- --uninstall   # Linux and WSL2
+curl -fsSL https://anorak.sh/install | sudo bash -s -- --uninstall  # macOS
+```
+
+It:
+
+1. stops Anorak's services: the `anorak`, `anorak-agent-host` and `anorak-dump` systemd units on Linux and WSL2, the
+   `sh.anorak.server`, `sh.anorak.agent-host` and `sh.anorak.dump` launchd jobs on macOS, where it also ends any
+   program an agent's task left running
+2. stops your [runner containers](#containers-for-actions-runners) and moves their unit files to
+   `~/.local/share/anorak/runners/.uninstalled`, so none runs or starts at boot
+3. backs up the settings and database into `/var/backups/anorak/upgrades`, as an upgrade does
+4. removes the services, `/usr/local/bin/anorak`, `/usr/local/lib/anorak`, the lock folder (`/run/anorak`, or
+   `/var/run/anorak` on macOS) and `/usr/local/bin/tea` when the script installed it. On WSL2 it also removes the
+   **Anorak (WSL)** shortcut from your Windows Startup folder. `instanceIdleTimeout=-1` stays in your `.wslconfig`, as
+   it keeps every WSL distro running: take that line out if you don't need it.
+
+Your data stays: `/etc/anorak`, `/var/lib/anorak`, `/var/backups/anorak` and your agents' `~/.anorak`. Running the
+install again brings Anorak back with it, with the same settings, owner account, repositories, tasks and runner
+containers, and updates the database when the release is newer. `--restore-last` puts back the backup the uninstall
+took.
+
+When you run it in a terminal, the script asks whether to remove the data too, naming each folder. `--purge` removes
+it without asking:
+
+```bash
+sudo bash install.sh --uninstall --purge
+```
+
+That removes `/etc/anorak`, `/var/lib/anorak`, `/var/backups/anorak`, with every backup and nightly dump, and your
+`~/.anorak`, always together: the agent host keeps its records in `/var/lib/anorak` and the folders they describe in
+`~/.anorak`, and it won't use folders no record explains. On Linux and Windows it also removes Anorak's runner
+containers, their volumes and caches, and `~/.local/share/anorak`. Copy what you want to keep first, such as a nightly dump.
+
+The script leaves Homebrew, Claude Code, Codex, the other agents' programs and their sign-ins, Podman and its packages,
+and your account's lingering and subordinate IDs as they are. Gemini CLI's `/etc/gemini-cli/settings.json` (on macOS
+`/Library/Application Support/GeminiCli/settings.json`) stays too: remove it if you used `--gemini` and no longer want
+Anorak's settings for every Gemini CLI on the machine. A run cut short carries on when you run it again. Afterwards no
+Anorak program runs: on macOS, `ps -A -E -ww | grep '[A]NORAK_SUPERVISED'` lists nothing.
+
+A first install that finds a `~/.anorak` but no `/var/lib/anorak`, as after removing Anorak by hand, moves the folder to
+`~/.anorak-old-<date>` and says so, as nothing explains the folders in it. Delete it once you've checked nothing in it
+is needed.
+
 ## Backups
 
 Every night around 03:00, `anorak dump` writes a backup into `/var/backups/anorak/nightly` and keeps the last 7. It runs
@@ -227,10 +506,10 @@ The `[anorak.docs]` section sets the limits:
 
 | Key | Default | What it does |
 |---|---|---|
-| `MAX_FILE_SIZE` | `100 MiB` | the largest file |
-| `MAX_DOCS_SIZE` | `1 GiB` | the space a repository's Drive may use, `-1` for no limit |
+| `MAX_FILE_SIZE` | `1 GiB` | the largest file |
+| `MAX_DOCS_SIZE` | `10 GiB` | the space a repository's Drive may use, `-1` for no limit |
 | `MAX_ARTIFACTS_SIZE` | `1 GiB` | the space a repository's artifacts may use, `-1` for no limit |
-| `MAX_PERSONAL_SIZE` | `1 GiB` | the space each person's own Drive may use, `-1` for no limit, `0` to turn personal Drives off |
+| `MAX_PERSONAL_SIZE` | `10 GiB` | the space each person's own Drive may use, `-1` for no limit, `0` to turn personal Drives off |
 | `MAX_REVISIONS` | `10` | the revisions kept of each file, `0` for all |
 | `BIN_DAYS` | `30` | the days a deleted Drive file stays in [Deleted files](/drive/#deleted-files), where it can be restored, before it's deleted for good; from `1` to `3650` |
 | `ALLOWED_TYPES` | empty: any type | a comma-separated list of the media types a Drive file may have, such as `application/pdf, text/markdown`; the type is read from the file's content. Artifacts take any |
@@ -240,6 +519,21 @@ The `[anorak.docs]` section sets the limits:
 | `MAX_SOURCE_PAGES` | `5000` | the highest page cap an [outside source](/drive/outside-sources/) may set, at most `100000`, `0` to turn outside sources off |
 | `MAX_SOURCES` | `20` | the outside sources each person may add, `0` to turn outside sources off |
 | `WEBDAV` | `true` | people can mount the Drive as a network drive at `/-/drive/` (see [Mount the Drive](/drive/mount/)); `false` turns that off |
+
+A site administrator can change the Drive limits without editing `app.ini` or restarting Anorak:
+
+- **Site Administration → Configuration → Settings → Drive** sets the largest file, the space of each repository's Drive
+  and the space of each person's own Drive for the whole site. Once saved, it replaces `MAX_FILE_SIZE`,
+  `MAX_DOCS_SIZE` and `MAX_PERSONAL_SIZE`. An empty field goes back to `app.ini`'s value, shown greyed.
+- **A repository's Settings → Drive limits** (at the bottom, only site administrators see it) sets that repository's own
+  largest file and Drive space.
+- **Site Administration → User Accounts → Edit → Drive** sets the same two for that person's own Drive.
+
+A repository's or person's own limit wins over the site's, and an empty field takes the site's. Sizes read like
+`500 MiB` or `2 GiB`, and `-1` means no limit on space (the largest file always needs a size). A repository's largest
+file covers its agents' artifacts too, but the artifacts' space stays `MAX_ARTIFACTS_SIZE`. Turning personal Drives off
+(`MAX_PERSONAL_SIZE = 0`) works only in `app.ini`. Large files take a while to move: an agent host has 30 minutes to
+fetch or save a Drive file, so very large limits need a fast link to the agent hosts.
 
 Markdown and text files in the Drive keep their older revisions on any storage. PDFs, images and agent artifacts keep older
 revisions only on object storage: in the local folder, Anorak keeps just their latest revision. Revisions beyond the
@@ -314,17 +608,6 @@ sudo systemctl stop anorak
 HOME=/var/lib/anorak/home GITEA_WORK_DIR=/var/lib/anorak \
   anorak admin docs convert-wikis --write --repo owner/name --server-stopped --config /etc/anorak/app.ini --work-path /var/lib/anorak
 sudo systemctl start anorak
-```
-
-`anorak admin pipelines convert-triggers` writes the triggers of each repository's own pipeline store into their
-pipeline files once ([What starts a store's pipelines](/pipelines/starts/#in-the-file)). It's a dry
-run unless you pass `--write`; keep the service running, since its commits go through it:
-
-```bash
-HOME=/var/lib/anorak/home GITEA_WORK_DIR=/var/lib/anorak \
-  anorak admin pipelines convert-triggers --config /etc/anorak/app.ini --work-path /var/lib/anorak
-HOME=/var/lib/anorak/home GITEA_WORK_DIR=/var/lib/anorak \
-  anorak admin pipelines convert-triggers --write --config /etc/anorak/app.ini --work-path /var/lib/anorak
 ```
 
 ## Running as your account

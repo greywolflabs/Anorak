@@ -11,14 +11,15 @@ import type {TaskArtifact} from './artifacts.ts';
 
 export type AgentUser = {name: string, full_name: string, avatar: string, url: string};
 export type EventsPage = {events: AgentEvent[], next: number, html: Record<string, string>, users: Record<string, AgentUser>, issues?: Record<string, {ref: string, title: string, url: string}>};
-export type AgentEngine = EngineChoices & {connected: boolean};
+export type AgentEngine = EngineChoices & {connected: boolean, signed_in: boolean};
 // engines come only for the driver: the repo host's engines with their sign-in to each, for the next turns' picks
-export type AIModel = {engine: string, model: string, effort: string};
+export type AIModel = {engine: string, model: string, effort: string, model_server: string, model_server_source: string}; // model_server: the model server the model is on, empty for the sign-in
 export type TaskAgent = AIModel & {id: number, name: string, deleted?: boolean}; // one of the driver's agents, or a task's copy of it; id 0 is a one-off model
 export type RepoMCP = {servers: string[] | null, digest: string, invalid: boolean}; // the repo's .mcp.json where the task's next turn starts
 export type PipelineRun = {id: number, pipeline: string, status: ActionsStatus, status_label: string, ref_label: string, created: string, url: string};
 export type PipelineRuns = {runs: PipelineRun[], all_url?: string}; // the task's branch's, pull request's and its own, newest first
-export type TaskState = {task: Record<string, any>, may: Record<string, boolean>, waiting?: number, users: Record<string, AgentUser>, engines?: AgentEngine[], coding_agents?: TaskAgent[], reviewer_agents?: TaskAgent[], repo_mcp?: RepoMCP, pipeline_runs?: PipelineRuns, artifacts?: TaskArtifact[], issues?: TaskIssue[], issue_lines_stale?: boolean, epic?: TaskEpic, node?: {ended: boolean}};
+export type TaskState = {task: Record<string, any>, may: Record<string, boolean>, users: Record<string, AgentUser>, engines?: AgentEngine[], coding_agents?: TaskAgent[], reviewer_agents?: TaskAgent[], repo_mcp?: RepoMCP, pipeline_runs?: PipelineRuns, artifacts?: TaskArtifact[], issues?: TaskIssue[], issue_lines_stale?: boolean, epic?: TaskEpic, node?: {ended: boolean}, blocked_host?: BlockedHost};
+export type BlockedHost = {turn: string, name: string, link?: string, own?: boolean}; // the host a blocked turn ran on, for whoever can act on it
 export type FeedConnection = 'connecting' | 'live' | 'reconnecting' | 'polling' | 'error' | 'gone' | 'signed_out';
 
 export type TaskFeedOptions = {

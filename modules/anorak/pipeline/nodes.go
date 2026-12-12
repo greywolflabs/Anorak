@@ -27,6 +27,9 @@ const (
 	InputDuration  InputType = "duration"
 )
 
+// NodeEngines are agent.NodeEngines, which this package can't import; agent's tests check they match.
+var NodeEngines = []string{"claude", "codex", "opencode", "gemini", "antigravity"}
+
 // NodeTools are the Anorak tools an agent node may list in its tools: the reads of the run's pipelines, then the tool
 // set's, all on the run's code repo.
 var NodeTools = []string{
@@ -73,9 +76,11 @@ func Kinds() map[Kind]KindSpec {
 		{Name: "when-no-starter", Description: "Who it runs as when no person started the run; empty fails the node", Type: InputUser},
 	}
 	model := []InputSpec{
-		{Name: "engine", Description: "The engine that runs it", Type: InputChoice, Required: true, Choices: []string{"claude", "codex"}},
+		{Name: "engine", Description: "The engine that runs it", Type: InputChoice, Required: true, Choices: slices.Clone(NodeEngines)},
 		{Name: "model", Description: "Empty uses the engine's default", Type: InputString, Dynamic: "models"},
 		{Name: "effort", Description: "Reasoning effort", Type: InputString, Dynamic: "efforts"},
+		{Name: "model-server", Description: "Runs the model on this model server of the agent host instead of the engine's sign-in", Type: InputString},
+		{Name: "model-server-source", Description: "Whose model server it is: your own, or the host admin's", Type: InputChoice, Default: "own", Choices: []string{"own", "admin"}},
 		{Name: "prompt", Description: "What to do, with ${{ }} values from earlier nodes", Type: InputText, Required: true},
 	}
 	returns := []InputSpec{

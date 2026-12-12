@@ -27,11 +27,15 @@ type FleetStatus struct {
 	Busy bool `json:"busy"`
 }
 
-// FleetRepository is the pipeline repository whose runners/ folder holds the fleet
+// FleetRepository is the hidden repository whose runners/ folder holds the fleet
 type FleetRepository struct {
 	ID       int64  `json:"id"`
 	FullName string `json:"full_name"`
 	HTMLURL  string `json:"html_url"`
+	// empty when HTTP git is off
+	CloneURL string `json:"clone_url"`
+	// empty when SSH is off
+	SSHURL string `json:"ssh_url"`
 }
 
 // FleetHeadStatus is the fleet repository's default branch against the applied fleet

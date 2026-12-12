@@ -16,7 +16,7 @@ export type GitPull = {index: number, title: string, state: string, url: string,
 export type TaskGit = {
   branch: GitBranch | null, commits: GitCommit[], more: number, merge?: GitMerge, checks?: GitChecks, pull?: GitPull,
   blocker?: string, settling: boolean, commit_checks?: Record<string, {state: string, context?: string}>,
-  ci_branches?: GitCIBranch[],
+  ci_branches?: GitCIBranch[], fleet_draft?: GitFleetDraft,
 };
 
 // A task's branch in a CI repo its repo links to, and its pull request there.
@@ -30,6 +30,13 @@ export type GitCIDraft = {
   state: 'draft' | 'waiting' | 'promoted' | 'none', head?: string, count: number, waiting?: string[], version?: number, mine: boolean,
   open_url: string, promote_url?: string, try_url?: string,
   pipelines: {file: string, name: string, tag: 'newdraft' | 'draft', starts_on: string, runs_as?: string[], nodes: string[], node_count: number}[],
+};
+
+// A task's draft of the instance's fleet as its chat card shows it; the links and promoters depend on the viewer.
+export type GitFleetDraft = {
+  branch: string, state: 'draft' | 'waiting' | 'promoted' | 'none', head?: string, behind?: boolean,
+  files: {path: string, op: string}[], counts: string[], waiting?: string[], version?: number,
+  open_url: string, edit_url?: string, promote_url?: string, try_url?: string, promoters?: {names: string[], more: number},
 };
 
 // The task's changes since its branch left its base, at the head the git answered.
@@ -77,7 +84,7 @@ const minGap = 1500; // between reads, whatever pokes them
 const failuresBeforeIdle = 4; // then a task that can't be read is asked as seldom as an idle one
 
 // kinds after which the task's git may have moved
-export const gitKinds = new Set(['checkpoint', 'turn.completed', 'turn.failed', 'attempt.started', 'plan.approved', 'message.user', 'pr.opened', 'task.takeover', 'task.closed', 'ci_pull.merged', 'pipeline_draft.ready']);
+export const gitKinds = new Set(['checkpoint', 'turn.completed', 'turn.failed', 'attempt.started', 'plan.approved', 'message.user', 'pr.opened', 'task.takeover', 'task.closed', 'ci_pull.merged', 'pipeline_draft.ready', 'fleet_draft.ready']);
 
 export class TaskGitFeed {
   private opts: TaskGitOptions;

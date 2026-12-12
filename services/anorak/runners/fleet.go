@@ -337,6 +337,10 @@ func (p *fleetPass) checkReady(slots []*anorak_model.FleetSlot) error {
 		if err != nil {
 			return err
 		}
+		// on its next start, as WSL's address can change with each boot
+		if err := setAddress(p.acc, s.Key); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Error("runner fleet: %s: %v", s.Key, err)
+		}
 		_, statErr := os.Stat(p.acc.unitFile(s.Key))
 		switch state := states[s.Key]; {
 		case exists && statErr == nil && (state == "active" || state == "activating" || state == "reloading"):

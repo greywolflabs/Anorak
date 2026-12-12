@@ -76,7 +76,7 @@ func (r *Runner) titles() bool {
 	if !r.reviews() {
 		return false
 	}
-	for _, e := range r.engines {
+	for _, e := range r.engineMap() {
 		if _, ok := e.(OneShotCaller); ok {
 			return true
 		}
@@ -128,7 +128,7 @@ func (r *Runner) startTitles(ctx context.Context, jobs ...agent.TitleJob) {
 // makeTitle runs the job's engine for a title that keeps the title rules, as the server cleans it.
 func (r *Runner) makeTitle(ctx context.Context, job *agent.TitleJob) agent.TitleResult {
 	sb, ok := r.sandbox.(ReviewSandbox)
-	maker, _ := r.engines[job.Engine].(OneShotCaller)
+	maker, _ := r.engineMap()[job.Engine].(OneShotCaller)
 	if !ok || maker == nil {
 		return agent.TitleResult{Error: agent.TitleErrorEngine}
 	}

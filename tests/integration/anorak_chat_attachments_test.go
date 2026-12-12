@@ -83,7 +83,6 @@ func TestAnorakChatAttachments(t *testing.T) {
 	mockup := testCreateAttachment(t, user2, "/user2/repo1", "agents", "mockup.png", []byte("\x89PNG mock"), http.StatusOK)
 	testCreateAttachment(t, user4, "/user2/repo1", "agents", "x.png", []byte("x"), http.StatusForbidden) // can't run its agents
 	start := api.CreateAgentTaskOption{BaseBranch: "master", Engine: "claude", Text: "match the mockup", Attachments: []string{mockup}}
-	assert.NotContains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body.String(), "agent-attach")
 	homeAttach := func() *shared_anorak.StartAttach { // what Home's box reads for the repo
 		return DecodeJSON(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/start"), http.StatusOK), &shared_anorak.StartAnswer{}).Attach
 	}
@@ -94,7 +93,6 @@ func TestAnorakChatAttachments(t *testing.T) {
 	host.Capabilities.Extensions = []string{agent.ExtensionFirstTurnAttachments}
 	_, err = db.GetEngine(t.Context()).ID(host.ID).Cols("capabilities").Update(host)
 	require.NoError(t, err)
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body.String(), `data-attach-url="/user2/repo1/agents/attachments"`)
 	assert.NotNil(t, homeAttach())
 	user4.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/agents/attachments/"+mockup+"/remove"), http.StatusNotFound) // not theirs
 	first := fmt.Sprintf("/user2/repo1/agents/%v", post("/user2/repo1/agents", "c2", start, http.StatusCreated)["index"])

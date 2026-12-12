@@ -6,9 +6,12 @@ package anorak
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
+	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -16,7 +19,11 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
 )
 
 // The home of docs/anorak/agents.md ("Home"): the agent inbox of the repos the doer may run agents in.
@@ -57,20 +64,31 @@ func AgentsHome(ctx context.Context, doer *user_model.User) (*AgentHome, error) 
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now()
+	waiting, listable, err := waitingRepos(ctx, doer, repos, now)
+	if err != nil {
+		return nil, err
+	}
+	inboxRepos := slices.Concat(repos, waiting)
+	for _, r := range waiting {
+		if listable[r.Repo.ID] {
+			repos = append(repos, r)
+		}
+	}
 	pullRepos := map[int64]bool{}
 	perms := map[int64]access_model.Permission{}
-	for _, r := range repos {
+	for _, r := range inboxRepos {
 		perms[r.Repo.ID] = r.Perm
 		if r.Perm.CanRead(unit_model.TypePullRequests) {
 			pullRepos[r.Repo.ID] = true
 		}
 	}
 	home := &AgentHome{More: more}
-	byID, admins := make(map[int64]*repo_model.Repository, len(repos)), map[int64]bool{}
-	for _, r := range repos {
+	byID, admins := make(map[int64]*repo_model.Repository, len(inboxRepos)), map[int64]bool{}
+	for _, r := range inboxRepos {
 		byID[r.Repo.ID], admins[r.Repo.ID] = r.Repo, r.Admin
 	}
-	if home.Inbox, err = readAgentInbox(ctx, doer, byID, pullRepos, admins, time.Now()); err != nil {
+	if home.Inbox, err = readAgentInbox(ctx, doer, byID, pullRepos, admins, now); err != nil {
 		return nil, err
 	}
 	if err = markInboxDeletable(ctx, doer, home.Inbox, byID, perms); err != nil {
@@ -88,11 +106,13 @@ func AgentsHome(ctx context.Context, doer *user_model.User) (*AgentHome, error) 
 	}
 	for group, rows := range home.Inbox.Groups {
 		for _, row := range rows {
-			switch InboxGroup(group) {
-			case InboxNeedsYou:
-				counts[row.Task.RepoID].NeedsYou++
-			case InboxRunning:
-				counts[row.Task.RepoID].Running++
+			if r := counts[row.Task.RepoID]; r != nil { // a store's rows count for no listed repo
+				switch InboxGroup(group) {
+				case InboxNeedsYou:
+					r.NeedsYou++
+				case InboxRunning:
+					r.Running++
+				}
 			}
 			updated[row.Task.RepoID] = max(updated[row.Task.RepoID], row.Task.UpdatedUnix)
 		}
@@ -142,6 +162,48 @@ func AgentRepos(ctx context.Context, doer *user_model.User) (repos []*HomeRepo, 
 	return repos, len(found) == homeReposLooked, nil
 }
 
+// waitingRepos are the repos past listed with a task asking the doer something where they may run agents, which the
+// AI sidebar's Needs you counts wherever they are; listable
+// are those Home may list among its repos, every one but an own pipeline store, as AgentRepos leaves those out.
+func waitingRepos(ctx context.Context, doer *user_model.User, listed []*HomeRepo, now time.Time) (waiting []*HomeRepo, listable map[int64]bool, err error) {
+	counts, err := TasksNeedingByRepo(ctx, doer.ID, 0, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range listed {
+		delete(counts, r.Repo.ID)
+	}
+	if len(counts) == 0 {
+		return nil, nil, nil
+	}
+	ids := slices.Sorted(maps.Keys(counts))
+	found, err := repo_model.GetRepositoriesMapByIDs(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	var plain []int64
+	if err := db.GetEngine(ctx).Table("repository").Where(builder.In("`repository`.id", ids).And(repo_model.NotHiddenRepoCond())).Cols("`repository`.id").Find(&plain); err != nil {
+		return nil, nil, err
+	}
+	listable = make(map[int64]bool, len(plain))
+	for _, id := range plain {
+		listable[id] = true
+	}
+	for _, id := range ids {
+		if found[id] == nil {
+			continue
+		}
+		r, err := homeRepoOf(ctx, doer, found[id])
+		if err != nil {
+			return nil, nil, err
+		}
+		if r != nil {
+			waiting = append(waiting, r)
+		}
+	}
+	return waiting, listable, nil
+}
+
 // homeRepoOf is the repo as Home lists it, nil when the doer may not run its agents.
 func homeRepoOf(ctx context.Context, doer *user_model.User, repo *repo_model.Repository) (*HomeRepo, error) {
 	if !repo.UnitEnabled(ctx, unit_model.TypeAgents) {
@@ -155,6 +217,35 @@ func homeRepoOf(ctx context.Context, doer *user_model.User, repo *repo_model.Rep
 		return nil, err
 	}
 	return &HomeRepo{Repo: repo, Perm: perm, Admin: perm.IsAdmin(), ReadsActions: perm.CanRead(unit_model.TypeActions), ReadsCode: perm.CanRead(unit_model.TypeCode)}, nil
+}
+
+// HomeRepoLink is Home with the repo picked in its prompt box, for the doer to add its other ?query to.
+func HomeRepoLink(repo *repo_model.Repository) string {
+	return setting.AppSubURL + "/?repo=" + util.PathEscapeSegments(repo.FullName())
+}
+
+// HomeRepoNamed is the repo named owner/name as Home offers it for a new task, wherever it stands among the doer's
+// repos; nil for any other: a name that isn't one, a repo that isn't there or that the doer may not run agents in, an
+// own pipeline store, an empty repo or one with no default branch.
+func HomeRepoNamed(ctx context.Context, doer *user_model.User, fullName string) (*HomeRepo, error) {
+	owner, name, ok := strings.Cut(fullName, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return nil, nil //nolint:nilnil // nil is "not offered"
+	}
+	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, owner, name)
+	if err != nil {
+		if repo_model.IsErrRepoNotExist(err) {
+			err = nil
+		}
+		return nil, err
+	}
+	if repo.IsEmpty || repo.DefaultBranch == "" {
+		return nil, nil //nolint:nilnil // nil is "not offered"
+	}
+	if code, err := anorak_model.CreatedFor(ctx, repo.ID); err != nil || code != 0 {
+		return nil, err
+	}
+	return homeRepoOf(ctx, doer, repo)
 }
 
 // SortHomeRepos orders the repos with a task needing the doer first, then those running one, then by their latest

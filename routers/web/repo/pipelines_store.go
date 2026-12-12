@@ -35,7 +35,7 @@ func setPipelinesWelcome(ctx *context.Context) (*pipelinesWelcome, bool) {
 			return nil, false
 		}
 		if can {
-			w.AgentLink = code.Link() + "/agents?pipeline=1"
+			w.AgentLink = anorak_service.HomeRepoLink(code) + "&pipeline=1"
 		}
 	}
 	ctx.Data["PipelinesWelcome"] = w

@@ -142,8 +142,12 @@ func docsData(ctx *context.Context, p string) {
 	ctx.Data["DocsLink"] = docsLink(ctx, "")
 	ctx.Data["CanWriteDocs"] = canWriteDocs(ctx)
 	ctx.Data["DocsArchived"] = !personal && ctx.Repo.Repository.IsArchived
-	ctx.Data["DocsMaxFileSize"] = setting.AnorakDocs.MaxFileSize
-	ctx.Data["DocsMaxSize"] = anorak_service.DriveLimit(docsDrive(ctx), docs.KindDoc)
+	limits, err := anorak_service.GetDriveLimits(ctx, docsDrive(ctx), docs.KindDoc)
+	if err != nil {
+		log.Error("drive limits: %v", err)
+	}
+	ctx.Data["DocsMaxFileSize"] = limits.File
+	ctx.Data["DocsMaxSize"] = limits.Space
 	ctx.Data["DocsAllowedNames"] = docsAllowedNames()
 	ctx.Data["DocsArtifactsShown"] = !personal && anorak_service.CanReadAgents(ctx, ctx.Repo.Permission)
 	if n, err := anorak_model.CountBinDocs(ctx, docsDrive(ctx).Scope()); err == nil {
@@ -347,7 +351,7 @@ func docsDisplay(kind docs.Kind, mediaType string) string {
 		return "text"
 	case "audio/mpeg", "audio/aac", "audio/mp4", "audio/ogg", "audio/flac", "audio/wave":
 		return "audio"
-	case "video/mp4", "video/webm":
+	case "video/mp4", "video/webm", "video/ogg", "video/quicktime":
 		return "video"
 	case "text/html":
 		return util.Iif(kind == docs.KindArtifact, "page", "")
@@ -378,6 +382,8 @@ func docsServe(ctx *context.Context, doc *anorak_model.Doc, download bool) {
 		csp = artifactSVGCSP
 	case display == "", display == "page", display == "svg":
 		contentType, inline = typesniffer.MimeTypeApplicationOctetStream, false
+	case inline && rev.MediaType == "video/quicktime":
+		contentType = "video/mp4" // the same ISO media format; Firefox refuses to play video/quicktime
 	}
 	_, obj, err := anorak_service.OpenDocRevision(ctx, doc, rev.ID)
 	if err != nil {
@@ -643,10 +649,12 @@ func docsErrorMessage(ctx *context.Context, err error) (string, bool) {
 	switch {
 	case errors.Is(err, docs.ErrType):
 		return ctx.Locale.TrString("repo.docs.error_type", docsAllowedNames()), true
-	case errors.Is(err, anorak_service.ErrDocTooLarge):
-		return ctx.Locale.TrString("repo.docs.error_too_large", util.FormatByteSize(setting.AnorakDocs.MaxFileSize)), true
-	case errors.Is(err, anorak_service.ErrDocQuota):
-		return ctx.Locale.TrString("repo.docs.error_quota", util.FormatByteSize(anorak_service.DriveLimit(docsDrive(ctx), docs.KindDoc))), true
+	case errors.Is(err, anorak_service.ErrDocTooLarge), errors.Is(err, anorak_service.ErrDocQuota):
+		var limit *anorak_service.DriveLimitError
+		if !errors.As(err, &limit) {
+			return err.Error(), true
+		}
+		return ctx.Locale.TrString(util.Iif(errors.Is(err, anorak_service.ErrDocQuota), "repo.docs.error_quota", "repo.docs.error_too_large"), util.FormatByteSize(limit.Limit)), true
 	case errors.Is(err, docs.ErrPath):
 		return ctx.Locale.TrString("repo.docs.error_path", err.Error()), true
 	case errors.Is(err, anorak_service.ErrDocFolderClash):
@@ -679,6 +687,7 @@ var driveTypeNames = map[string]string{
 	"application/vnd.oasis.opendocument.presentation": "OpenDocument presentation",
 	"audio/mpeg": "MP3 audio", "audio/aac": "AAC audio", "audio/mp4": "M4A audio", "audio/ogg": "Ogg audio", "audio/flac": "FLAC audio",
 	"audio/wave": "WAV audio", "video/mp4": "MP4 video", "video/webm": "WebM video", "video/ogg": "Ogg video",
+	"video/quicktime": "QuickTime video",
 	"application/zip": "ZIP archive", "application/x-gzip": "gzip archive", "application/x-tar": "tar archive",
 	"application/x-7z-compressed": "7z archive", "application/x-xz": "xz archive", "application/x-bzip2": "bzip2 archive",
 	"application/zstd": "Zstandard archive", "application/x-rar-compressed": "RAR archive",

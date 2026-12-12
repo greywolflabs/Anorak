@@ -17,6 +17,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/pipeline"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/globallock"
@@ -78,6 +79,28 @@ func NodeMarks(file string, base, cur []byte) *DraftMarks {
 		}
 	}
 	return m
+}
+
+// RunNodeChanges is how cur differs, node by node, from file as a run ran it at runCommit: "changed" for a node edited
+// since, "new" for one added since. Not ok when either version can't be read or parsed, so nothing can be told.
+func RunNodeChanges(ctx context.Context, ciRepo *repo_model.Repository, runCommit, file string, cur []byte) (map[string]string, bool, error) {
+	if !fullCommitID.MatchString(runCommit) {
+		return nil, false, nil
+	}
+	ran, err := ReadPipelineSource(ctx, ciRepo, runCommit, file)
+	if errors.Is(err, util.ErrNotExist) || errors.Is(err, ErrPipelineFileTooLarge) || git.IsErrNotExist(err) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	parses := func(b []byte) bool {
+		_, err := pipeline.ParseGraph(file, b)
+		return err == nil
+	}
+	if !parses(ran) || !parses(cur) {
+		return nil, false, nil
+	}
+	return NodeMarks(file, ran, cur).Nodes, true, nil
 }
 
 // countChange counts what a changed pipeline file changes inside, at least 1.
@@ -159,7 +182,7 @@ func doerDraft(ctx context.Context, repo *repo_model.Repository, doer *user_mode
 	return ref, nil
 }
 
-// TaskDrafts are the drafts in repo of the agent tasks userID drives, newest first.
+// TaskDrafts are the drafts in repo of the agent tasks userID drives (every driver's for 0), newest first.
 func TaskDrafts(ctx context.Context, repo *repo_model.Repository, userID int64) ([]DraftRef, error) {
 	rows, err := anorak_model.ListDriverCIBranches(ctx, repo.ID, userID)
 	if err != nil || len(rows) == 0 {
@@ -172,7 +195,7 @@ func TaskDrafts(ctx context.Context, repo *repo_model.Repository, userID int64) 
 			return nil, err
 		}
 		if has {
-			out = append(out, DraftRef{Branch: row.Branch, OwnerID: userID, Task: task})
+			out = append(out, DraftRef{Branch: row.Branch, OwnerID: task.DriverID, Task: task})
 		}
 	}
 	return out, nil
@@ -194,6 +217,15 @@ func pipelinesPageOf(ctx context.Context, ci *repo_model.Repository) string {
 
 // ReadDraft reads the draft at branch in repo.
 func ReadDraft(ctx context.Context, repo *repo_model.Repository, branch string) (*Draft, error) {
+	return readDraft(ctx, repo, branch, pipelineFile, true)
+}
+
+// pipelineFile is a pipeline repository's own file: a pipeline, node or server file, not a workflow.
+func pipelineFile(p string) bool { k := fileKind(p); return k != "" && k != kindWorkflow }
+
+// readDraft reads the draft at branch in repo, listing the files ours takes, with the nodes a pipeline file changes
+// counted when countNodes.
+func readDraft(ctx context.Context, repo *repo_model.Repository, branch string, ours func(string) bool, countNodes bool) (*Draft, error) {
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
 	if err != nil {
 		return nil, err
@@ -216,18 +248,20 @@ func ReadDraft(ctx context.Context, repo *repo_model.Repository, branch string) 
 	} else if !errors.Is(err, util.ErrNotExist) { // unrelated histories compare against production as it is
 		return nil, err
 	}
-	if d.Changes, err = draftChanges(ctx, gitRepo, d.Base, d.Head); err != nil {
+	if d.Changes, err = draftChanges(ctx, gitRepo, d.Base, d.Head, ours); err != nil {
 		return nil, err
 	}
 	for i := range d.Changes {
-		countChange(ctx, repo, d.Base, d.Head, &d.Changes[i])
+		if d.Changes[i].Changes = 1; countNodes {
+			countChange(ctx, repo, d.Base, d.Head, &d.Changes[i])
+		}
 	}
 	return d, nil
 }
 
-// draftChanges are the pipeline repository's own files that head changes since base: a rename across kinds is a delete
-// and a create, and workflow files and other paths don't count.
-func draftChanges(ctx context.Context, gitRepo *git.Repository, base, head string) ([]DraftChange, error) {
+// draftChanges are the files ours takes that head changes since base: a rename between a file ours takes and one it
+// doesn't is a delete or a create.
+func draftChanges(ctx context.Context, gitRepo *git.Repository, base, head string, ours func(string) bool) ([]DraftChange, error) {
 	if base == head {
 		return nil, nil
 	}
@@ -235,7 +269,6 @@ func draftChanges(ctx context.Context, gitRepo *git.Repository, base, head strin
 	if err != nil {
 		return nil, err
 	}
-	ours := func(p string) bool { k := fileKind(p); return k != "" && k != kindWorkflow }
 	var out []DraftChange
 	for _, f := range tree.Files {
 		switch {

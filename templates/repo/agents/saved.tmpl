@@ -26,7 +26,7 @@
 					{{range .AgentSaves}}
 					<tr>
 						<td>{{DateUtils.TimeSince .CompletedUnix}}</td>
-						<td>{{with index $.AgentSavePersons .UserID}}{{.Name}}{{else}}{{ctx.Locale.Tr "agents.host.person_gone" .UserID}}{{end}}</td>
+						<td>{{if not .UserID}}{{ctx.Locale.Tr "agents.saved.nobody"}}{{else}}{{with index $.AgentSavePersons .UserID}}{{.Name}}{{else}}{{ctx.Locale.Tr "agents.host.person_gone" .UserID}}{{end}}{{end}}</td>
 						<td class="tw-font-mono">{{.Kind}}</td>
 						<td>{{range .Tasks}}#{{.}} {{else}}-{{end}}</td>
 						<td>{{ctx.Locale.Tr (print "agents.saved.reason." .Reason)}}</td>

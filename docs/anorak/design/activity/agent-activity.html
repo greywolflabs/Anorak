@@ -1,0 +1,287 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak agent activity mockup</title>
+<style>
+  /* web_src/css/themes/theme-gitea-dark.css, the repository header and Activity pages, Site Administration as built */
+  :root{--body:#14151b;--box-header:#22232d;--box-body:#1b1c24;--secondary:#2a2c3a;--nav:#101117;--button:#252630;--input:#1b1c24;
+    --text:#e6e6ef;--text-dark:#f8f8fc;--light:#c6c7d4;--light2:#9a9bb0;--light3:#888aa0;--primary:#4183c4;--green:#87ab63;--label:#7e7f954b;--hover:#f3f3f419;--active:#f3f3f424;
+    --plan:#4183c4;--build:#2fb5a3;--review:#d29922;--fix:#a371f7;--node:#db6d9c;--byagent:#87ab63;--bypeople:#5c5e72;--busy:#4183c4}
+  body{margin:0;background:#0d0e12;color:var(--text);font:14px/1.5 -apple-system,"Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif}
+  *{box-sizing:border-box}
+  .page{display:flex;flex-direction:column;gap:36px;padding:24px}
+  .cap{font-weight:600;font-size:12px;color:var(--light2);letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px 2px}
+  .note{color:var(--light2);margin:8px 2px 0;max-width:1180px}
+  .note b{color:var(--text)}
+  .shot{width:1280px;background:var(--body);border:1px solid var(--secondary);border-radius:8px;overflow:hidden}
+  .shot.narrow{width:900px}
+  .navbar{display:flex;align-items:center;gap:30px;height:49px;padding:0 22px;background:var(--nav);border-bottom:1px solid var(--secondary)}
+  .logo{font:800 26px/1 system-ui;color:#925beb;letter-spacing:-2px}
+  .navbar .sp{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--secondary);border-radius:99px;padding:2px 10px;font-size:12px;color:var(--light)}
+  .gdot{width:7px;height:7px;border-radius:50%;background:#3fb950;display:inline-block}
+  .avatar{width:28px;height:28px;border-radius:4px;background:#2b2c33 url(avatar.png) center/cover}
+  /* repository header */
+  .rhead{padding:14px 32px 0}
+  .title{display:flex;align-items:center;gap:8px;font-size:18px;padding:0 0 10px}
+  .title .own{color:var(--primary)} .title b{font-weight:600;color:var(--primary)}
+  .title .lbl{font-size:12px;border:1px solid var(--secondary);border-radius:4px;padding:2px 6px;color:var(--light)}
+  .tabs{display:flex;border-bottom:1px solid var(--secondary)}
+  .tab{padding:12px 16px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+  .tab.on{border-color:currentcolor;font-weight:500;color:var(--text-dark)}
+  .tab .n{background:var(--label);border-radius:4px;padding:2px 6px;font-size:11px;margin-left:4px}
+  .tabs .sp{flex:1}
+  /* page body: the Activity and Site Administration layouts */
+  .wrap{display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;padding:16px 32px 24px}
+  .menu{border:1px solid var(--secondary);border-radius:6px;background:var(--box-body);align-self:start;overflow:hidden}
+  .menu div{padding:10px 16px;border-top:1px solid var(--secondary)}
+  .menu div:first-child{border-top:0}
+  .menu .on{background:var(--active);font-weight:600}
+  .menu .h{font-size:16px;font-weight:500;padding:14px 18px;background:var(--box-header)}
+  .menu .grp{color:var(--text)}
+  .menu .sub{padding:6px 16px 6px 32px;border-top:0;font-size:13px;color:var(--light2)}
+  .menu .sub.on{color:var(--text);font-weight:600;background:var(--active)}
+  .new{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:600;color:#fff;background:var(--primary);border-radius:3px;padding:0 5px;vertical-align:1px}
+  .box{border:1px solid var(--secondary);border-radius:6px;overflow:hidden;margin-bottom:16px;background:var(--box-body)}
+  .box>.hd{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--box-header);border-bottom:1px solid var(--secondary);font-weight:600}
+  .box>.hd .sp{flex:1}
+  .box>.bd{padding:14px}
+  .dim{color:var(--light2)} .faint{color:var(--light3)} .small{font-size:12px}
+  .seg{display:inline-flex;border:1px solid var(--secondary);border-radius:4px;overflow:hidden;font-weight:400;font-size:13px}
+  .seg span{padding:4px 12px;border-left:1px solid var(--secondary)}
+  .seg span:first-child{border-left:0}
+  .seg .on{background:var(--primary);color:#fff}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .tile{border:1px solid var(--secondary);border-radius:6px;background:var(--box-body);padding:12px 14px}
+  .tile .v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+  .tile .l{font-size:12.5px;color:var(--light2)}
+  .tile .sv{font-size:12px;color:var(--light3);margin-top:2px}
+  .legend{display:flex;gap:16px;font-size:12.5px;color:var(--light);margin-bottom:10px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+  .chart{position:relative;display:grid;grid-template-columns:repeat(7,1fr);gap:16px;align-items:end;border-bottom:1px solid var(--secondary);padding:18px 8px 0}
+  .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;position:relative}
+  .bar{width:62%;max-width:54px;display:flex;flex-direction:column-reverse;border-radius:3px 3px 0 0;overflow:hidden}
+  .bar div{width:100%}
+  .track{width:62%;max-width:54px;background:#f3f3f40d;border-radius:3px 3px 0 0;display:flex;flex-direction:column-reverse;overflow:hidden}
+  .val{font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--light);margin-bottom:4px}
+  .days{display:grid;grid-template-columns:repeat(7,1fr);gap:16px;padding:0 8px;font-size:11.5px;color:var(--light2);text-align:center;margin-top:6px}
+  .tip{position:absolute;z-index:3;top:-6px;left:calc(50% + 34px);width:190px;background:#22232d;border:1px solid #3a3c50;border-radius:6px;box-shadow:0 8px 24px #0009;padding:8px 10px;font-size:12px;line-height:1.6}
+  .tip b{display:block;font-size:12.5px;margin-bottom:2px}
+  .tip .r{display:flex;align-items:center;gap:6px}
+  .tip .r span:last-child{margin-left:auto;font-variant-numeric:tabular-nums}
+  .tip i{width:8px;height:8px;border-radius:2px;display:inline-block}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .two .box{margin-bottom:0}
+  table.list{border-collapse:collapse;width:100%;font-size:13px}
+  table.list th{font-weight:600;color:var(--light2);font-size:12px;text-align:left;padding:0 10px 8px}
+  table.list td{border-top:1px solid var(--secondary);padding:8px 10px;vertical-align:middle}
+  table.list td.num,table.list th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .split{display:flex;height:8px;border-radius:4px;overflow:hidden;width:160px;background:#f3f3f40d}
+  a,.link{color:var(--primary);text-decoration:none}
+  .pr{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#a371f7}
+  .empty{text-align:center;padding:44px 20px}
+  .empty .big{font-size:16px;font-weight:600;margin:10px 0 4px}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--secondary);background:var(--button);color:var(--text);border-radius:4px;padding:7px 18px;font-size:13px}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .ghost{width:100%;height:150px;border-bottom:1px solid var(--secondary);display:grid;grid-template-columns:repeat(7,1fr);gap:16px;align-items:end;padding:0 8px}
+  .ghost div{height:10px;border-radius:3px 3px 0 0;background:#f3f3f41c;width:62%;max-width:54px;justify-self:center}
+  table.sum{border-collapse:collapse;width:100%;max-width:1180px}
+  table.sum td{border-top:1px solid var(--secondary);padding:7px 10px;vertical-align:top}
+  table.sum td:first-child{color:var(--light2);width:280px}
+  code{background:#f3f3f428;border-radius:4px;padding:1px 5px;font-size:12.5px}
+</style></head>
+<body>
+<div class="page">
+
+  <div>
+    <div class="cap">Agent activity · how agents spend their time, per repository and for the whole site</div>
+    <p class="note" style="margin-top:0">Anorak already knows what every agent turn was for: <b>planning</b>, the <b>first build</b>, a
+      <b>review</b>, <b>fixing</b> what a review found, or a <b>pipeline step</b>. These two pages turn that into graphs. Each repository gets an
+      <b>Agents</b> page inside its Activity tab, for anyone who can see the repository's agent tasks. Site admins get the
+      same graphs for every repository at once under Site Administration → Monitoring → <b>Agent activity</b>. Both show the last
+      7 days, with 30 and 90 days a click away. The numbers below are made up to show the layout.</p>
+  </div>
+
+  <!-- 1 -->
+  <div>
+    <div class="cap">1 · Repository → Activity → Agents: where this repository's agent time went</div>
+    <div class="shot" id="repo">
+      <div class="navbar"><span class="logo">A</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span><span class="sp"></span><span class="chip"><span class="gdot"></span>Agents ok</span><span>🔔</span><span>＋ ▾</span><span class="avatar"></span></div>
+      <div class="rhead">
+        <div class="title"><span class="own">admin1</span>/<b>website</b><span class="lbl">Private</span></div>
+        <div class="tabs"><span class="tab">✦ AI</span><span class="tab">Code</span><span class="tab">Drive</span><span class="tab">Issues<span class="n">12</span></span><span class="tab">Pull Requests<span class="n">3</span></span><span class="tab">Pipelines</span><span class="tab">Projects</span><span class="tab">Releases</span><span class="tab">Packages</span><span class="tab on">Activity</span><span class="tab">Wiki</span><span class="sp"></span><span class="tab">Settings</span></div>
+      </div>
+      <div class="wrap">
+        <div class="menu"><div>Pulse</div><div>Contributors</div><div>Code Frequency</div><div>Recent Commits</div><div class="on">Agents<span class="new">New</span></div></div>
+        <div>
+          <div class="tiles" data-tiles="repo"></div>
+          <div class="box"><div class="hd">Agent hours by phase<span class="sp"></span><span class="seg"><span class="on">7 days</span><span>30 days</span><span>90 days</span></span></div><div class="bd">
+            <div class="legend" data-legend="phase"></div>
+            <div class="chart" data-phase="repo" data-tip="4" data-head="0.62" style="height:270px"></div><div class="days" data-days></div>
+            <p class="small faint" style="margin:10px 0 0">Agents working side by side each count, so a busy day can go past 24 hours. Hover a day for its numbers.</p>
+          </div></div>
+          <div class="two">
+            <div class="box"><div class="hd">Hours of the day agents were working</div><div class="bd">
+              <div class="chart" data-busy="repo" style="height:150px"></div><div class="days" data-days></div>
+              <p class="small faint" style="margin:10px 0 0">Out of 24: the time at least one agent was running.</p>
+            </div></div>
+            <div class="box"><div class="hd">Pull requests merged</div><div class="bd">
+              <div class="legend" data-legend="prs"></div>
+              <div class="chart" data-prs="repo" style="height:124px"></div><div class="days" data-days></div>
+            </div></div>
+          </div>
+          <div class="box" style="margin-top:16px"><div class="hd">Tasks that took the most time</div><div class="bd" style="padding-top:12px">
+            <table class="list" data-tasks></table>
+          </div></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">The page reads only tasks in this repository. Each task row opens the task, so a long fix loop is one click from
+      its chat. On 90 days the bars become one per week.</p>
+  </div>
+
+  <!-- 2 -->
+  <div>
+    <div class="cap">2 · Site Administration → Monitoring → Agent activity: every repository at once</div>
+    <div class="shot" id="admin">
+      <div class="navbar"><span class="logo">A</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span><span class="sp"></span><span class="chip"><span class="gdot"></span>Agents ok</span><span>🔔</span><span>＋ ▾</span><span class="avatar"></span></div>
+      <div class="wrap">
+        <div class="menu"><div class="h">Site Administration</div><div class="grp">Maintenance</div><div class="grp">Identity &amp; Access</div><div class="grp">Code Assets</div><div class="grp">Integrations</div><div class="grp">Agents</div><div class="grp">Actions</div><div class="grp">Configuration</div><div class="grp">System Notices</div><div class="grp" style="font-weight:600">Monitoring</div>
+          <div class="sub">Audit Logs</div><div class="sub">Stats</div><div class="sub on">Agent activity<span class="new">New</span></div><div class="sub">Cron Tasks</div><div class="sub">Queues</div><div class="sub">Stacktrace</div></div>
+        <div>
+          <div class="tiles" data-tiles="site"></div>
+          <div class="box"><div class="hd">Agent hours by phase, all repositories<span class="sp"></span><span class="seg"><span class="on">7 days</span><span>30 days</span><span>90 days</span></span></div><div class="bd">
+            <div class="legend" data-legend="phase"></div>
+            <div class="chart" data-phase="site" style="height:230px"></div><div class="days" data-days></div>
+          </div></div>
+          <div class="two" style="margin-bottom:16px">
+            <div class="box"><div class="hd">Hours of the day agents were working</div><div class="bd">
+              <div class="chart" data-busy="site" style="height:150px"></div><div class="days" data-days></div>
+            </div></div>
+            <div class="box"><div class="hd">Pull requests merged</div><div class="bd">
+              <div class="legend" data-legend="prs"></div>
+              <div class="chart" data-prs="site" style="height:124px"></div><div class="days" data-days></div>
+            </div></div>
+          </div>
+          <div class="box"><div class="hd">By repository<span class="sp"></span><span class="small dim" style="font-weight:400">Most agent time first</span></div><div class="bd" style="padding-top:12px">
+            <table class="list" data-repos></table>
+          </div></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">Each repository name opens that repository's Agents page. Only site admins see this page, the same as the rest of
+      Site Administration.</p>
+  </div>
+
+  <!-- 3 -->
+  <div>
+    <div class="cap">3 · No agent work yet in the chosen time</div>
+    <div class="shot narrow" id="empty">
+      <div class="wrap" style="grid-template-columns:200px minmax(0,1fr)">
+        <div class="menu"><div>Pulse</div><div>Contributors</div><div>Code Frequency</div><div>Recent Commits</div><div class="on">Agents</div></div>
+        <div class="box" style="margin:0"><div class="hd">Agent hours by phase<span class="sp"></span><span class="seg"><span class="on">7 days</span><span>30 days</span><span>90 days</span></span></div><div class="bd">
+          <div class="empty">
+            <div class="ghost"><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+            <div class="big">No agent work in the last 7 days</div>
+            <div class="dim">Start a task in the AI tab and its time shows up here as it runs.</div>
+            <div style="margin-top:14px"><span class="btn primary">✦ Open the AI tab</span> <span class="btn">Show 90 days</span></div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- summary -->
+  <div>
+    <div class="cap">How it's counted</div>
+    <table class="sum">
+      <tr><td>Planning</td><td>Turns in Plan mode.</td></tr>
+      <tr><td>First build</td><td>Build turns before the task's first review.</td></tr>
+      <tr><td>Review</td><td>Review turns: the reviewer model reading the change.</td></tr>
+      <tr><td>Fixing after review</td><td>Fix turns, plus any build turn after the task's first review (follow-up asks, CI fixes).</td></tr>
+      <tr><td>Pipeline steps</td><td>Agent steps that pipelines ran. Counted only for people who can see the repository's pipelines.</td></tr>
+      <tr><td>How long a turn ran</td><td>Clock time from the turn starting until it finished, failed or was stopped. If the agent host drops out and the turn is picked up again, it stays one turn and the gap counts. Time spent waiting for someone to answer an approval card or a question is left out. A turn still running counts up to now.</td></tr>
+      <tr><td>Agent hours</td><td>How long each turn ran, added up. Two agents working at once count twice.</td></tr>
+      <tr><td>Hours of the day agents were working</td><td>Clock time with at least one turn running, out of 24. Two agents at once count once.</td></tr>
+      <tr><td>Pull requests merged</td><td>Every pull request merged into the repository, counted once, on the day it merged. <b>By agents</b> means an agent task or a pipeline step opened it, even if people pushed to it later; a task with three merged pull requests counts three. The rest are <b>by people</b>.</td></tr>
+      <tr><td>Tasks</td><td>Tasks with agent time in the chosen range, wherever they started.</td></tr>
+      <tr><td>Days</td><td>In the viewer's time zone. Today counts up to now and is left out of the a-day averages.</td></tr>
+    </table>
+  </div>
+
+  <div>
+    <div class="cap">What changes where</div>
+    <table class="sum">
+      <tr><td>Repository → Activity</td><td>New page in the left menu: <b>Agents</b>, after Recent Commits. Shown to anyone who can see the repository's agent tasks: code read access while agents are on, the same rule as the AI tab. The page counts only tasks that viewer could open, so pipeline steps need pipeline access too and hidden pipeline tasks never show up in the task table. The table shows a task's title, time, reviews and pull request, never its chat. The repository tabs drawn above are an example; real ones follow what the repository has turned on.</td></tr>
+      <tr><td>Site Administration → Monitoring</td><td>New page: <b>Agent activity</b>, after Stats. Site admins only.</td></tr>
+      <tr><td>Time range</td><td>7 days by default; 30 and 90 days one click away. The choice stays in the address, so a link shares the same view.</td></tr>
+      <tr><td>Docs</td><td>The pull request that builds this adds a docs page with the counting rules and who can see what.</td></tr>
+      <tr><td>Agents</td><td>Nothing changes for agents. Turns already say what they were for; Anorak starts saving when each turn ended so their length can be added up.</td></tr>
+    </table>
+  </div>
+
+</div>
+
+<script>
+const DAYS = ['Thu 3', 'Fri 4', 'Sat 5', 'Sun 6', 'Mon 7', 'Tue 8', 'Today'];
+const PH = [['plan', 'Planning'], ['build', 'First build'], ['review', 'Review'], ['fix', 'Fixing after review'], ['node', 'Pipeline steps']];
+const D = {
+  repo: {plan: [0.6, 0.8, 0.5, 0.9, 0.7, 1.0, 0.4], build: [3.1, 4.0, 4.8, 2.6, 4.2, 2.5, 1.4], review: [0.6, 0.8, 0.6, 0.9, 1.1, 0.7, 0.4],
+    fix: [3.4, 5.6, 3.9, 5.0, 5.2, 2.4, 2.0], node: [0.3, 0.2, 0, 0.4, 0.3, 0.2, 0.1], busy: [5.2, 7.1, 7.8, 6.3, 8.0, 5.5, 3.1], agents: [12, 16, 15, 14, 17, 11, 6], people: [2, 1, 3, 0, 2, 1, 1], tasks: 23},
+  site: {plan: [1.5, 1.7, 1.5, 1.7, 1.9, 2.0, 0.9], build: [7.1, 8.2, 10.5, 6.0, 9.1, 5.2, 3.1], review: [1.3, 1.7, 1.3, 1.8, 2.3, 1.6, 0.9],
+    fix: [7.8, 12.2, 8.4, 10.8, 11.2, 5.1, 4.3], node: [0.8, 0.6, 0.3, 0.9, 0.7, 0.5, 0.2], busy: [9.9, 13.6, 14.5, 11.8, 15.3, 10.8, 6.4], agents: [38, 52, 49, 50, 53, 37, 19], people: [4, 4, 5, 2, 4, 3, 3], tasks: 61},
+};
+const sum = (a) => a.reduce((s, x) => s + x, 0);
+const h = (x) => `${x.toFixed(1)} h`;
+for (const el of document.querySelectorAll('[data-days]')) el.innerHTML = DAYS.map((d) => `<div>${d}</div>`).join('');
+for (const el of document.querySelectorAll('[data-legend=phase]')) el.innerHTML = PH.map(([k, n]) => `<span><i style="background:var(--${k})"></i>${n}</span>`).join('');
+for (const el of document.querySelectorAll('[data-legend=prs]')) el.innerHTML = '<span><i style="background:var(--byagent)"></i>By agents</span><span><i style="background:var(--bypeople)"></i>By people</span>';
+for (const el of document.querySelectorAll('[data-tiles]')) {
+  const d = D[el.dataset.tiles];
+  const total = sum(PH.map(([k]) => sum(d[k])));
+  const pct = (k) => Math.round(sum(d[k]) / total * 100);
+  const merged = sum(d.agents) + sum(d.people);
+  const full = d.busy.slice(0, 6);
+  el.innerHTML = `
+    <div class="tile"><div class="v">${Math.round(total)} h</div><div class="l">agent hours</div><div class="sv">${d.tasks} tasks worked on</div></div>
+    <div class="tile"><div class="v">${pct('fix')} %</div><div class="l">went to fixing after review</div><div class="sv">planning ${pct('plan')} · first build ${pct('build')} · review ${pct('review')} · pipeline ${pct('node')} %</div></div>
+    <div class="tile"><div class="v">${(sum(full) / full.length).toFixed(1)} h a day</div><div class="l">agents working</div><div class="sv">${Math.round(sum(full) / full.length / 24 * 100)}% of the day, today left out</div></div>
+    <div class="tile"><div class="v">${merged}</div><div class="l">pull requests merged</div><div class="sv">${sum(d.agents)} by agents · ${sum(d.people)} by people</div></div>`;
+}
+for (const el of document.querySelectorAll('[data-phase]')) {
+  const d = D[el.dataset.phase];
+  const room = (el.clientHeight - 18 - 22) * Number(el.dataset.head || 1);
+  const max = Math.max(...DAYS.map((_, i) => sum(PH.map(([k]) => d[k][i]))));
+  el.innerHTML = DAYS.map((_, i) => {
+    const t = sum(PH.map(([k]) => d[k][i]));
+    const segs = PH.map(([k]) => `<div style="height:${d[k][i] / max * room}px;background:var(--${k})"></div>`).join('');
+    const tip = String(i) === el.dataset.tip ? `<div class="tip"><b>Mon 7 Dec · ${h(t)}</b>${PH.map(([k, n]) => `<div class="r"><i style="background:var(--${k})"></i><span>${n}</span><span>${h(d[k][i])}</span></div>`).join('')}</div>` : '';
+    return `<div class="col"><div class="val">${h(t)}</div><div class="bar">${segs}</div>${tip}</div>`;
+  }).join('');
+}
+for (const el of document.querySelectorAll('[data-busy]')) {
+  const d = D[el.dataset.busy];
+  const room = el.clientHeight - 18 - 22;
+  el.innerHTML = d.busy.map((b) => `<div class="col"><div class="val">${h(b)}</div><div class="track" style="height:${room}px"><div style="height:${b / 24 * room}px;background:var(--busy)"></div></div></div>`).join('');
+}
+for (const el of document.querySelectorAll('[data-prs]')) {
+  const d = D[el.dataset.prs];
+  const room = el.clientHeight - 18 - 22;
+  const max = Math.max(...d.agents.map((a, i) => a + d.people[i]));
+  el.innerHTML = d.agents.map((a, i) => `<div class="col"><div class="val">${a + d.people[i]}</div><div class="bar"><div style="height:${a / max * room}px;background:var(--byagent)"></div><div style="height:${d.people[i] / max * room}px;background:var(--bypeople)"></div></div></div>`).join('');
+}
+const split = (p) => `<div class="split">${PH.map(([k], i) => `<div style="width:${p[i]}%;background:var(--${k})"></div>`).join('')}</div>`;
+document.querySelector('[data-tasks]').innerHTML = '<tr><th>Task</th><th>Where the time went</th><th class="num">Agent hours</th><th class="num">Reviews</th><th>Pull request</th></tr>' + [
+  ['Homepage: real recording and close-ups', [6, 30, 10, 54, 0], 6.8, 3, '#983 merged'],
+  ['Copy button says Copied after a click', [0, 38, 9, 53, 0], 3.9, 2, '#998 merged'],
+  ['Install page: Windows steps', [12, 44, 8, 36, 0], 3.4, 2, '#989 merged'],
+  ['Docs: dark screenshots everywhere', [5, 61, 9, 25, 0], 2.6, 1, '#951 merged'],
+  ['Nightly link check (pipeline)', [0, 0, 0, 0, 100], 1.2, 0, '#1006 merged'],
+].map(([t, p, hr, r, pr]) => `<tr><td><a>${t}</a></td><td>${split(p)}</td><td class="num">${h(hr)}</td><td class="num">${r}</td><td><span class="pr">⇄ ${pr}</span></td></tr>`).join('');
+document.querySelector('[data-repos]').innerHTML = '<tr><th>Repository</th><th>Where the time went</th><th class="num">Agent hours</th><th class="num">Agents working a day</th><th class="num">Pull requests merged</th><th class="num">Tasks</th></tr>' + [
+  ['admin1/website', [8, 37, 8, 45, 2], 61.6, '6.7 h', '101 (10 by people)', 23],
+  ['greywolf/anorak-docs', [10, 33, 9, 45, 3], 38.0, '3.9 h', '101 (5 by people)', 17],
+  ['greywolf/installer', [8, 41, 7, 42, 2], 23.4, '2.6 h', '70 (3 by people)', 12],
+  ['admin1/homelab-ci', [9, 28, 9, 46, 8], 8.5, '1.4 h', '43 (6 by people)', 7],
+  ['admin1/notes', [0, 100, 0, 0, 0], 3.6, '0.6 h', '8 (1 by people)', 2],
+].map(([n, p, hr, busy, prs, t]) => `<tr><td><a>${n}</a></td><td>${split(p)}</td><td class="num">${h(hr)}</td><td class="num">${busy}</td><td class="num">${prs}</td><td class="num">${t}</td></tr>`).join('');
+</script>
+</body></html>

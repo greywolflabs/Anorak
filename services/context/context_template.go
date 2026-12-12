@@ -13,6 +13,7 @@ import (
 	"time"
 
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/public"
 	"gitea.dev/modules/reqctx"
@@ -165,6 +166,7 @@ func (c TemplateContext) WindowConfig() map[string]any {
 		"mermaidMaxSourceCharacters": setting.MermaidMaxSourceCharacters,
 		"sharedWorkerUri":            public.AssetURI("web_src/js/user-events.sharedworker.ts"),
 		"serviceWorker":              setting.UI.ServiceWorker && !public.IsViteDevMode(), // the dev server has no built worker to serve
+		"engines":                    windowEngines(),
 		"notificationSettings": map[string]any{
 			"MinTimeout":  int(setting.UI.Notification.MinTimeout / time.Millisecond),
 			"TimeoutStep": int(setting.UI.Notification.TimeoutStep / time.Millisecond),
@@ -187,4 +189,16 @@ func (c TemplateContext) WindowConfig() map[string]any {
 			"copy_error":       locale.Tr("copy_error"),
 		},
 	}
+}
+
+// windowEngines are what the pages' scripts know of each engine: whether a site admin added it from the ACP list, and
+// whether it has a planning mode Anorak checked, for the pickers.
+func windowEngines() []map[string]any {
+	var out []map[string]any
+	for _, e := range agent.Engines() {
+		out = append(out, map[string]any{
+			"name": e.Name, "display": e.Display, "letter": e.Letter, "from_list": e.FromList, "plans": e.ACP == nil || len(e.ACP.PlanVersions) > 0,
+		})
+	}
+	return out
 }

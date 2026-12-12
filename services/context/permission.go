@@ -11,6 +11,7 @@ import (
 	auth_model "gitea.dev/models/auth"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	"gitea.dev/modules/reqctx"
 )
 
 // isOwnerHidden reports whether repo's owner is not publicly visible (a limited or private owner), so
@@ -35,7 +36,11 @@ func publicOnlyTokenDeniedRepo(ctx context.Context, repo *repo_model.Repository)
 // TokenIsPublicOnly reports whether the request is authenticated by a public-only API token. A
 // non-token request, or a token with no recorded scope, is not public-only.
 func TokenIsPublicOnly(ctx *Context) bool {
-	scope, hasApiTokenScope := ctx.Data["ApiTokenScope"].(auth_model.AccessTokenScope)
+	return tokenScopePublicOnly(ctx.Data)
+}
+
+func tokenScopePublicOnly(data reqctx.ContextData) bool {
+	scope, hasApiTokenScope := data["ApiTokenScope"].(auth_model.AccessTokenScope)
 	if !hasApiTokenScope {
 		return false
 	}

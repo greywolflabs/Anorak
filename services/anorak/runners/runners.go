@@ -62,7 +62,7 @@ var DefaultLabels = []string{
 var (
 	ErrNotEnabled = util.NewInvalidArgumentErrorf("runner containers need the install's containers with Podman, in single-user mode")
 	ErrTooMany    = util.NewInvalidArgumentErrorf("at most %d runner containers", MaxManaged)
-	ErrLoopback   = util.NewInvalidArgumentErrorf("ROOT_URL points at this machine's loopback, which a container can't reach")
+	ErrLoopback   = util.NewInvalidArgumentErrorf("ROOT_URL points at this machine's loopback, which a container can't reach, and containers can't reach this machine's own address instead, as the server doesn't serve plain HTTP on every interface or has no default route")
 	// ErrUnsupported is a machine systemd doesn't run, which can't run them at all; it unwraps as ErrNotEnabled
 	ErrUnsupported error = unsupportedError{}
 )
@@ -210,33 +210,95 @@ var routeIP = func() (net.IP, error) {
 	return net.ParseIP(host), nil
 }
 
-// address is where a runner container reaches the server. A plain-HTTP server on every interface is reached at this
-// machine's own address, as ROOT_URL may name a proxy the machine can't reach (like the built-in agent host). It is an
-// address, not a name, so the jobs inside reach it too (ACTIONS_RUNTIME_URL); slirp4netns, which the units name, sends
-// it to the host, where pasta would keep it inside the container.
+// address is where a runner container reaches the server: containerAddress, else ROOT_URL
 func address() string {
-	if setting.Protocol != setting.HTTP || setting.HTTPAddr != "" && setting.HTTPAddr != "0.0.0.0" && setting.HTTPAddr != "::" {
+	a, err := containerAddress()
+	if err != nil {
+		log.Warn("runner containers: they use ROOT_URL, as %v", err)
 		return setting.AppURL
+	}
+	return a
+}
+
+// containerAddress is where a container reaches a plain-HTTP server on every interface: this machine's own address, as
+// ROOT_URL may name a proxy the machine can't reach (like the built-in agent host). It is an address, not a name, so
+// the jobs inside reach it too (ACTIONS_RUNTIME_URL); slirp4netns, which the units name, sends it to the host, where
+// pasta would keep it inside the container.
+func containerAddress() (string, error) {
+	if setting.Protocol != setting.HTTP || setting.HTTPAddr != "" && setting.HTTPAddr != "0.0.0.0" && setting.HTTPAddr != "::" {
+		return "", errors.New("the server doesn't serve plain HTTP on every interface")
 	}
 	ip, err := routeIP()
 	if err != nil {
-		log.Warn("runner containers: no default route, so they use ROOT_URL: %v", err)
-		return setting.AppURL
+		return "", fmt.Errorf("there's no default route: %w", err)
 	}
-	return "http://" + net.JoinHostPort(ip.String(), setting.HTTPPort) + "/"
+	if ip == nil || ip.IsUnspecified() || ip.IsLoopback() {
+		return "", fmt.Errorf("the default route's address %v isn't one a container reaches", ip)
+	}
+	return "http://" + net.JoinHostPort(ip.String(), setting.HTTPPort) + setting.AppSubURL + "/", nil
 }
 
-// CheckAddress refuses a ROOT_URL a container can't reach, which jobs still clone from
-func CheckAddress() error {
+// loopbackRoot reports a ROOT_URL on this machine's loopback, which inside a container is the container
+func loopbackRoot() (bool, error) {
 	u, err := url.Parse(setting.AppURL)
 	if err != nil {
-		return err
+		return false, err
 	}
 	host := u.Hostname()
-	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback(), nil
+}
+
+// CheckAddress refuses a loopback ROOT_URL when jobs can't fetch from containerAddress instead (JobURL)
+func CheckAddress() error {
+	loopback, err := loopbackRoot()
+	if err != nil || !loopback {
+		return err
+	}
+	if _, err := containerAddress(); err != nil {
 		return ErrLoopback
 	}
 	return nil
+}
+
+// JobURL is the server's URL for a job on the runner, which it fetches code from and calls the API at: ROOT_URL, but on a
+// loopback ROOT_URL (WSL's localhost) the address Anorak's own runner containers reach the server at. Only then, so
+// links jobs write keep ROOT_URL wherever it works.
+func JobURL(ctx context.Context, runnerID int64) (string, error) {
+	if loopback, err := loopbackRoot(); err != nil || !loopback {
+		return setting.AppURL, err
+	}
+	r, err := actions_model.GetRunnerByID(ctx, runnerID)
+	if errors.Is(err, util.ErrNotExist) {
+		return setting.AppURL, nil
+	} else if err != nil {
+		return "", err
+	}
+	if !ownContainer(r) {
+		return setting.AppURL, nil
+	}
+	if a, err := containerAddress(); err == nil {
+		return a, nil
+	}
+	return setting.AppURL, nil // CheckAddress refused to add it then
+}
+
+// ownContainer reports one of Anorak's runner containers, Add, fleet or trial: a site runner named by one of their keys
+// whose state folder in the account holds its registration, which only the server writes
+func ownContainer(r *actions_model.ActionRunner) bool {
+	if r.OwnerID != 0 || r.RepoID != 0 || !anorak_model.IsRunnerContainerKey(r.Name) && !fleetKeyRE.MatchString(r.Name) && !trialKeyRE.MatchString(r.Name) {
+		return false
+	}
+	acc, err := CurrentAccount()
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(acc.stateDir(r.Name), ".runner"))
+	if err != nil {
+		return false
+	}
+	var reg registration
+	return json.Unmarshal(data, &reg) == nil && reg.ID == r.ID && reg.UUID == r.UUID
 }
 
 // labelNames checks labels, `name` or `name:docker://image`, and gives the names the runner row keeps

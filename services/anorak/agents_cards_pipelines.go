@@ -468,33 +468,6 @@ func mergeCIChangeCard(ctx context.Context, c *cardCall, input json.Value, _ *ag
 		agent.LeaseRequest{Method: http.MethodPost, Path: "/ci-merges", Body: body}, err
 }
 
-func proposeRunnerChangeCard(ctx context.Context, c *cardCall, input json.Value, _ *agent.CardContent) (string, agent.LeaseRequest, error) {
-	var in agent.RunnerChange
-	if json.Unmarshal(input, &in) != nil || len(in.Templates)+len(in.Counts) == 0 {
-		return "", agent.LeaseRequest{}, cardInvalid("give templates, file texts by template name (null removes one), or counts, runners by template name, or both")
-	}
-	change := &agent.RunnerChange{Templates: in.Templates, Counts: in.Counts, Title: in.Title}
-	check, _, err := AgentLeaseProposeRunnerChange(ctx, c.runner, c.attemptID, c.gen, change, true)
-	if err != nil {
-		return "", agent.LeaseRequest{}, err
-	}
-	parts := make([]string, 0, len(check.Files))
-	for _, f := range check.Files {
-		part := cmp.Or(map[string]string{"create": "adds", "delete": "removes"}[f.Op], "changes") + " " + f.Path
-		if strings.HasSuffix(f.Path, "/fleet.yaml") && len(check.Counts) > 0 {
-			part += " (" + strings.Join(check.Counts, ", ") + ")"
-		}
-		parts = append(parts, part)
-	}
-	summary := fmt.Sprintf("Open a pull request in %s from %s to %s: %q: %s.", check.Repo, check.Branch, check.BaseBranch, check.Title, strings.Join(parts, "; "))
-	if before := slices.Concat(check.ApplyNotes, check.ApplyConfirms); len(before) > 0 {
-		summary += " Before it applies: " + strings.Join(before, "; ") + "."
-	}
-	expect := check.Expect
-	body, err := json.Marshal(agent.RunnerChange{Templates: in.Templates, Counts: in.Counts, Title: check.Title, NewBranch: check.Branch, Expect: &expect})
-	return summary, agent.LeaseRequest{Method: http.MethodPost, Path: "/runner-changes", Body: body}, err
-}
-
 func testNodeCard(ctx context.Context, c *cardCall, input json.Value, _ *agent.CardContent) (string, agent.LeaseRequest, error) {
 	var in struct {
 		RunID        int64  `json:"run_id"`

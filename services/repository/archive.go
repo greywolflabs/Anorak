@@ -15,6 +15,11 @@ import (
 // in the same transaction, so their runners are fenced at once.
 // It holds the repo's agent lock and catches the tasks up first, so a turn already written cannot escape the fence.
 func SetArchiveRepoState(ctx context.Context, repo *repo_model.Repository, isArchived bool) error {
+	if isArchived {
+		if err := anorak_model.CheckFleetRepoChange(ctx, repo.ID, "archived"); err != nil {
+			return err
+		}
+	}
 	release, err := anorak_model.LockAgentRepoForFence(ctx, repo.ID)
 	if err != nil {
 		return err

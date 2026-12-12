@@ -7,7 +7,7 @@
 
 		<!-- mobile right menu, it must be here because in mobile view, each item is a flex column, the first item is a full row column -->
 		<div class="ui secondary menu navbar-mobile-right only-mobile">
-			{{template "base/head_navbar_icons" dict "PageGlobalData" .PageGlobalData}}
+			{{template "base/head_navbar_icons" dict "PageGlobalData" .PageGlobalData "AI" true}}
 			<button type="button" class="item ui icon mini button tw-m-0" id="navbar-expand-toggle" aria-label="{{ctx.Locale.Tr "home.nav_menu"}}">{{svg "octicon-three-bars"}}</button>
 		</div>
 
@@ -15,6 +15,8 @@
 		{{if and .IsSigned .MustChangePassword}}
 			{{/* No links */}}
 		{{else if .IsSigned}}
+			{{$ai := and .PageGlobalData (call .PageGlobalData.GetAINav)}}
+			{{if $ai}}{{template "base/head_navbar_ai" dict "AI" $ai "ItemExtraClass" "not-mobile"}}{{end}}
 			{{if not ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled}}
 				<a class="item{{if .PageIsIssues}} active{{end}}" href="{{AppSubUrl}}/issues">{{ctx.Locale.Tr "issues"}}</a>
 			{{end}}

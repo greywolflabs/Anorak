@@ -5,10 +5,13 @@ package admin
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"strings"
+	"time"
 
 	anorak_model "gitea.dev/models/anorak"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
@@ -26,7 +29,7 @@ const (
 	tplFleetEdit   templates.TplName = "admin/fleet_edit"
 )
 
-// Fleet shows the instance fleet's CI repo, its head against the applied fleet, the image builds, the runners and the
+// Fleet shows the instance fleet's hidden repo, its head against the applied fleet, the image builds, the runners and the
 // capacity. The page polls itself: with refresh=1 it answers the status part only.
 func Fleet(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("actions.fleet")
@@ -61,14 +64,9 @@ func Fleet(ctx *context.Context) {
 		ctx.HTML(http.StatusOK, tplFleetStatus)
 		return
 	}
-	repos, err := anorak_model.ListPipelineRepos(ctx)
-	if err != nil {
-		ctx.ServerError("ListPipelineRepos", err)
+	if !setFleetHeader(ctx, s.Repo, s.RepoGone) || !setFleetMoved(ctx, s.Repo) || !setFleetDraftLines(ctx, s.Repo, s.RepoGone) {
 		return
 	}
-	ctx.Data["CIRepos"] = repos
-	ctx.Data["FleetRepo"] = s.Repo
-	ctx.Data["FleetRepoGone"] = s.RepoGone
 	if v.Trials != nil && !v.Trials.Off && !v.Trials.NoRepo {
 		if ctx.Data["FleetTry"], err = fleetTryData(ctx); err != nil {
 			ctx.ServerError("fleetTryData", err)
@@ -76,6 +74,72 @@ func Fleet(ctx *context.Context) {
 		}
 	}
 	ctx.HTML(http.StatusOK, tplFleet)
+}
+
+// fleetClone is the bar's Clone box, as repo/pipelines/store_clone shows it
+type fleetClone struct {
+	*repo_model.CloneLink
+	Link, Title string
+	Desc        template.HTML
+}
+
+// setFleetHeader fills the Fleet page's repository bar: the hidden repo, its production version and its Clone box
+func setFleetHeader(ctx *context.Context, repo *repo_model.Repository, gone bool) bool {
+	ctx.Data["FleetRepo"] = repo
+	ctx.Data["FleetRepoGone"] = gone
+	if repo == nil {
+		return true
+	}
+	if !repo.IsEmpty {
+		version, err := anorak_service.ProductionVersion(ctx, repo)
+		if err != nil {
+			ctx.ServerError("ProductionVersion", err)
+			return false
+		}
+		ctx.Data["FleetVersion"] = version
+	}
+	hidden, err := repo_model.IsHiddenRepo(ctx, repo.ID)
+	if err != nil {
+		ctx.ServerError("IsHiddenRepo", err)
+		return false
+	}
+	ctx.Data["FleetRepoHidden"] = hidden
+	ctx.Data["FleetClone"] = &fleetClone{
+		CloneLink: repo.CloneLink(ctx, ctx.Doer),
+		Link:      repo.Link(),
+		Title:     ctx.Locale.TrString("actions.fleet.clone_title"),
+		Desc:      ctx.Locale.Tr("actions.fleet.clone_desc", repo.DefaultBranch),
+	}
+	return true
+}
+
+// setFleetMoved fills the Status tab's one-time line about the move into the hidden repo at upgrade, or why it failed
+func setFleetMoved(ctx *context.Context, repo *repo_model.Repository) bool {
+	row, err := anorak_model.GetFleet(ctx, 0)
+	if err != nil {
+		ctx.ServerError("GetFleet", err)
+		return false
+	}
+	switch {
+	case row == nil || repo == nil:
+	case row.MoveError != "":
+		ctx.Data["FleetMoveFailed"] = ctx.Locale.Tr("actions.fleet.move_failed", repo.FullName(), row.MoveError)
+	case row.MovedSeen:
+	case row.MovedHow == anorak_model.FleetMovedTucked:
+		ctx.Data["FleetMoved"] = ctx.Locale.Tr("actions.fleet.moved_tucked", row.MovedFrom, repo.FullName())
+	case row.MovedHow == anorak_model.FleetMovedCopied:
+		ctx.Data["FleetMoved"] = ctx.Locale.Tr("actions.fleet.moved_copied", repo.FullName(), row.MovedFrom)
+	}
+	return true
+}
+
+// FleetMovedDismissPost hides the line about the move for good
+func FleetMovedDismissPost(ctx *context.Context) {
+	if err := anorak_model.UpdateFleet(ctx, 0, &anorak_model.Fleet{MovedSeen: true}, "moved_seen"); err != nil {
+		ctx.ServerError("UpdateFleet", err)
+		return
+	}
+	ctx.Redirect(setting.AppSubURL + "/-/admin/actions/fleet")
 }
 
 // FleetApplyPost applies the fleet at the commit the page showed, with the confirmations the admin ticked.
@@ -102,19 +166,48 @@ func FleetApplyPost(ctx *context.Context) {
 	ctx.Redirect(setting.AppSubURL + "/-/admin/actions/fleet")
 }
 
-// FleetPost saves the instance fleet's CI repo.
-func FleetPost(ctx *context.Context) {
-	repoID := ctx.FormInt64("repo_id")
-	switch err := anorak_service.SetFleetRepo(ctx, ctx.Doer, repoID); {
-	case errors.Is(err, util.ErrInvalidArgument):
-		ctx.Flash.Error(ctx.Tr("actions.fleet.not_ci_repo"))
-	case err != nil:
-		ctx.ServerError("SetFleetRepo", err)
-		return
-	case repoID == 0:
-		ctx.Flash.Success(ctx.Tr("actions.fleet.cleared"))
-	default:
-		ctx.Flash.Success(ctx.Tr("actions.fleet.saved"))
+// fleetDraftLine is a draft of the fleet the Status tab points to
+type fleetDraftLine struct {
+	Agent, Title, Link string
+	Saved              time.Time
+	Changes            int
+}
+
+// maxFleetTaskDraftLines bounds the agent task drafts the Status tab lists
+const maxFleetTaskDraftLines = 3
+
+// setFleetDraftLines tells the Status tab about the doer's draft and the agent tasks' drafts with changes
+func setFleetDraftLines(ctx *context.Context, repo *repo_model.Repository, gone bool) bool {
+	if repo == nil || gone || repo.IsEmpty {
+		return true
 	}
-	ctx.Redirect(setting.AppSubURL + "/-/admin/actions/fleet")
+	own, err := anorak_service.FleetDraftAt(ctx, repo, anorak_service.OwnDraft(ctx.Doer.ID).Branch)
+	if err != nil {
+		ctx.ServerError("FleetDraftAt", err)
+		return false
+	}
+	if own.Exists() {
+		ctx.Data["FleetYourDraft"] = &fleetDraftLine{Saved: own.SavedUnix.AsTime(), Changes: len(own.Changes)}
+	}
+	tasks, err := anorak_service.TaskDrafts(ctx, repo, 0)
+	if err != nil {
+		ctx.ServerError("TaskDrafts", err)
+		return false
+	}
+	var lines []*fleetDraftLine
+	for _, t := range tasks {
+		if len(lines) == maxFleetTaskDraftLines {
+			break
+		}
+		d, err := anorak_service.FleetDraftAt(ctx, repo, t.Branch)
+		if err != nil {
+			ctx.ServerError("FleetDraftAt", err)
+			return false
+		}
+		if len(d.Changes) > 0 {
+			lines = append(lines, &fleetDraftLine{Agent: anorak_service.TaskAgentName(t.Task), Title: t.Task.Title, Link: fleetTaskDraftLink(t.Branch)})
+		}
+	}
+	ctx.Data["FleetTaskDraftLines"] = lines
+	return true
 }

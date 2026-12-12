@@ -162,7 +162,7 @@ func setSelectedWorkflow(ctx *context.Context, ref anorak_service.PipelineRef, f
 	sel.View = view
 	ctx.Data["GraphFile"] = view
 	ctx.Data["GraphNodeLink"] = site.NodeLink(ref.Type, ref.Name, sel.Path, "{node}", 0)
-	if !view.TooLarge && (!setCanvasEditor(ctx, site, ref, view, nil, nil) || !setWorkflowTrace(ctx, site, sel.Path, sel.LastRun)) {
+	if !view.TooLarge && (!setCanvasEditor(ctx, site, ref, view, nil, nil) || !setWorkflowTrace(ctx, site, ref, view, sel.LastRun)) {
 		return false
 	}
 	if ref.Type == "branch" && ctx.Repo.Permission.CanWrite(unit.TypeCode) && !repo.IsArchived {

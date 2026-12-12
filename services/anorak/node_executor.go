@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,6 +66,12 @@ func readNode(kind pipeline.Kind, in map[string]string) (*agentNode, error) {
 	n := &agentNode{model: agent.AIModel{Engine: in["engine"], Model: in["model"], Effort: in["effort"]}, prompt: in["prompt"], failIf: strings.TrimSpace(in["fail-if"])}
 	if n.model.Engine == "" || strings.TrimSpace(n.prompt) == "" {
 		return nil, fmt.Errorf("a %s node needs an engine and a prompt", kind)
+	}
+	if server := strings.TrimSpace(in["model-server"]); server != "" {
+		n.model.Server, n.model.ServerSource = server, cmp.Or(strings.TrimSpace(in["model-server-source"]), agent.ServerOwn)
+		if !n.model.Valid() {
+			return nil, errors.New("model-server names a model server and a model of it, own or admin by model-server-source, with no effort")
+		}
 	}
 	if kind == pipeline.KindPrompt {
 		for _, name := range []string{"tools", "max-turns", "secrets"} { // the agent node's, which a prompt node never gets
@@ -212,7 +219,7 @@ func (e nodeExecutor) Run(stop context.Context, job *builtin.Job) (builtin.Resul
 	if res == nil {
 		actor, err := NodeActor(ctx, run, file, job.Task.Job.JobID)
 		if err == nil {
-			err = CheckNodeActor(ctx, actor, run.Repo, n.model.Engine)
+			err = CheckNodeActor(ctx, actor, run.Repo, n.model)
 		}
 		if err == nil {
 			err = checkNodeHost(ctx, run.Repo, actor.ID, &n.turn)

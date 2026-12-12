@@ -56,7 +56,8 @@ func newAgentsFixture(t *testing.T) *agentsFixture {
 	f.repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	// the agents tables have no fixtures and the repo's git outlives a test, so start each test clean
 	require.NoError(t, anorak_model.DeleteAgentRowsByRepo(ctx, f.repo.ID))
-	require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.AgentConnection), new(anorak_model.AgentRunner), new(anorak_model.AgentHostWorkspace), new(anorak_model.AgentProfile), new(anorak_model.AgentRepoDefault)))
+	require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.AgentConnection), new(anorak_model.AgentRunner), new(anorak_model.AgentHostWorkspace), new(anorak_model.AgentProfile), new(anorak_model.AgentRepoDefault),
+		new(anorak_model.ModelServer), new(anorak_model.ModelServerCheck), new(anorak_model.ModelServerOff)))
 	_, err := db.GetEngine(ctx).In("setting_key", settingCodingAgents, settingReviewerAgents, settingCodingModels, settingReviewerModels).Delete(new(user_model.Setting))
 	require.NoError(t, err)
 	// task branches too: a test's cleanup that deletes one may lose a ref lock to a write it left running
@@ -517,6 +518,11 @@ func TestAgentLeaseExpiryAndPendingStop(t *testing.T) {
 	assertAgentErr(t, err, "fenced")
 	require.NoError(t, ReconcileAgents(f.ctx))
 	assert.Equal(t, agent.StatusQueued, f.task(index).Status, "a lost lease queues the turn again")
+	turn, has, err := anorak_model.GetAgentTurn(f.ctx, f.task(index).TurnID)
+	require.NoError(t, err)
+	require.True(t, has)
+	assert.Positive(t, turn.StartedUnix)
+	assert.Zero(t, turn.EndedUnix, "the turn queued again still runs, the gap counted")
 
 	stale := &anorak_model.AgentLease{TaskID: f.task(index).ID, AttemptID: attempt, Gen: gen, State: anorak_model.LeaseExpiring}
 	attempt2, gen2 := f.lease(index)
@@ -536,6 +542,10 @@ func TestAgentLeaseExpiryAndPendingStop(t *testing.T) {
 	task = f.task(index)
 	assert.Equal(t, agent.StatusStopped, task.Status)
 	assert.Empty(t, task.PendingStop)
+	turn, _, err = anorak_model.GetAgentTurn(f.ctx, task.TurnID)
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, turn.EndedUnix, turn.StartedUnix, "the stop ends it")
+	assert.Positive(t, turn.EndedUnix)
 	_, _, _, err = GrantLease(f.ctx, f.repo, index, 1, 1)
 	assertAgentErr(t, err, "not_queued")
 }

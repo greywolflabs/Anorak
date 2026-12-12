@@ -128,7 +128,10 @@ func PipelinesRepoPost(ctx *context.Context) {
 		ctx.JSONError(ctx.Tr("repo.settings.pipelines_store_stays"))
 		return
 	}
-	if err := anorak_service.SetPipelineRepo(ctx, ctx.Repo.Repository, ctx.FormBool("pipeline_repo")); err != nil {
+	if err := anorak_service.SetPipelineRepo(ctx, ctx.Repo.Repository, ctx.FormBool("pipeline_repo")); errors.Is(err, util.ErrInvalidArgument) {
+		ctx.JSONError(err.Error())
+		return
+	} else if err != nil {
 		ctx.ServerError("SetPipelineRepo", err)
 		return
 	}

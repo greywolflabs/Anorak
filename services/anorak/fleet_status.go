@@ -93,10 +93,11 @@ type FleetTemplateStatus struct {
 }
 
 type FleetRunnerStatus struct {
-	Slot   *anorak_model.FleetSlot
-	Runner *actions_model.ActionRunner // nil before its row exists or once it's gone
-	Commit string                      // the applied commit its slot came from
-	Task   *actions_model.ActionTask   // its running job, with Job, Run and Repo; nil when idle
+	Slot    *anorak_model.FleetSlot
+	Runner  *actions_model.ActionRunner // nil before its row exists or once it's gone
+	Commit  string                      // the applied commit its slot came from
+	OldRepo bool                        // the commit is in a fleet repo the fleet has since moved out of
+	Task    *actions_model.ActionTask   // its running job, with Job, Run and Repo; nil when idle
 }
 
 type FleetLastStatus struct {
@@ -323,7 +324,11 @@ func fleetAppliedStatus(ctx context.Context, applied *anorak_model.FleetApply, s
 		default:
 			t.Leaving++
 		}
-		t.Runners = append(t.Runners, FleetRunnerStatus{Slot: s, Runner: byID[s.RunnerID], Commit: commits[s.ApplyID], Task: tasks[s.RunnerID]})
+		r := FleetRunnerStatus{Slot: s, Runner: byID[s.RunnerID], Task: tasks[s.RunnerID]}
+		if c := commits[s.ApplyID]; c != nil {
+			r.Commit, r.OldRepo = c.CommitSHA, repo == nil || c.RepoID != repo.ID
+		}
+		t.Runners = append(t.Runners, r)
 	}
 	for i := range a.Templates {
 		slices.SortStableFunc(a.Templates[i].Runners, func(x, y FleetRunnerStatus) int {

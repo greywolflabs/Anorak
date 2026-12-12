@@ -3,6 +3,7 @@
 - Read relevant developer documentation in the `docs` folder
 - A change to user-facing behaviour that the user docs in `docs/site` describe updates the page that describes it in the same PR
 - PR descriptions: minimal, only what and why, no task or file listings. Include screenshots for UI changes, before and after when modifying existing UI. Aim for less than 1000 characters
+- Every plan and PR says what it does on Linux, macOS and Windows (WSL2), also when that is "no change"
 - Reference issues and PRs by full URL, not by number
 - Use Conventional Commits for commit messages and PR titles, plus Gitea's `enhance` type for user-facing enhancements
 - Add an `Assisted-by: AGENT_NAME:MODEL_VERSION` trailer to commit messages, never `Co-Authored-By` or `Signed-off-by`

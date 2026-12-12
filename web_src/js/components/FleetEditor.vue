@@ -1,26 +1,37 @@
 <script setup lang="ts">
-import {computed, nextTick, onMounted, ref, watch} from 'vue';
-import {POST} from '../modules/fetch.ts';
+import {computed, onMounted, ref, watch} from 'vue';
+import {GET, POST} from '../modules/fetch.ts';
 import SvgIcon from './SvgIcon.vue';
 import FleetChips from './FleetChips.vue';
-import {loadChangeset, saveChangeset, type Changeset, type DiffRow} from './PipelineNodeEditor.utils.ts';
+import FleetDraftBar from './FleetDraftBar.vue';
+import FleetPromoteDialog from './FleetPromoteDialog.vue';
+import FleetTrialDialog from './FleetTrialDialog.vue';
+import {goTo, guardFleetUnload} from './fleetPage.ts';
+import {loadChangeset, saveChangeset, type Changeset} from './PipelineNodeEditor.utils.ts';
 import {
-  canCount, cardOrder, changedFiles, countTotal, fieldFindings, fileDiffs, fleetDraftKey, fleetFile, maxTotal, staleDrafts,
-  summary, templateName, templatePath, tryLink, validName, withDraft, mergeLocal, planPrefill, readPrefill, type Prefill, type FileDiff, type LocalFields, type FleetFile, type FleetFinding, type FleetForm, type FleetView,
+  canCount, cardOrder, changedFiles, countTotal, fieldFindings, fleetDraftKey, fleetFile, maxTotal, sameChangeset, staleDrafts,
+  summary, templateName, templatePath, tryTemplate, validName, withDraft, mergeLocal, planPrefill, readPrefill,
+  type FleetBar, type FleetCheck, type Prefill, type LocalFields, type FleetFile, type FleetFinding, type FleetForm, type FleetView,
 } from './FleetEditor.utils.ts';
 
 type Editor = {repo: string; repo_id: number; repo_link: string; branch: string; commit: string; refused: string; files: FleetFile[]};
 type Op = {op: string; template?: string; count?: number; field?: string; value?: string; values?: string[]; fields?: Record<string, unknown>};
-type Proposal = {branch: string; title: string; diffs: FileDiff[]; notes: string[]; confirms: string[]; snap: Changeset; error: string; fields: Record<string, string>; sending: boolean; version: number};
 
-const props = defineProps<{data: {editor: Editor; edit_link: string; propose_link: string; try_link: string; events: string[]; texts: Record<string, string>}}>();
+const props = defineProps<{data: {
+  editor: Editor; production: Editor | null; bar: FleetBar; edit_link: string; draft_link: string; promote_link: string; status_link: string;
+  events: string[]; texts: Record<string, string>; try?: string;
+}}>();
 const t = props.data.texts;
 const summaryTexts = {packages_one: t.packages_one, packages: t.packages, cpu_one: t.cpu_one, cpus: t.cpus, restricted: t.restricted};
 const ed = props.data.editor;
+const bar = props.data.bar;
+const readOnly = Boolean(bar.read_only);
 const heads: Record<string, FleetFile> = Object.fromEntries(ed.files.map((f) => [f.path, f]));
+// production's files, which the cards' marks compare with: the page's own when it shows production
+const prodHeads: Record<string, FleetFile> = props.data.production ? Object.fromEntries(props.data.production.files.map((f) => [f.path, f])) : heads;
 const key = fleetDraftKey(ed.repo, ed.branch);
 
-const stored = loadChangeset(key);
+const stored = readOnly ? {} : loadChangeset(key);
 const drafts = ref<Changeset>(stored);
 const views = ref<Record<string, FleetView>>(Object.fromEntries(ed.files.map((f) => [f.path, f])));
 const lastCounts = ref<Record<string, number>>(heads[fleetFile]?.counts ?? {});
@@ -28,19 +39,23 @@ const open = ref(''); // the template whose form is open
 const adding = ref(false); // the form is open for a new template without a name yet
 const tab = ref<'form' | 'yaml'>('form');
 const editError = ref(''); // the open form's own refusals, such as deleting a template with a folder
-const notice = ref(''); // why a pipeline page's Create link opened nothing
+const notice = ref(''); // why a pipeline page's Create link or a chat card's link opened nothing
 let prefillLabels: string[] | null = null; // a prefill's labels for the new template the person names
 let countAfterRetry = ''; // a new template whose count waits for its file's failed edit to be retried
 // by file: its last edit failed, which locks the file until that edit is retried or discarded
 const editErrors = ref<Record<string, {message: string; ops: Op[]; content: string}>>({});
 const lockOf = (path: string) => editErrors.value[path]?.message ?? '';
 const stale = ref<string[]>(staleDrafts(stored, heads));
-const proposal = ref<Proposal | null>(null);
 const findings = ref<FleetFinding[]>([]);
-const proposeError = ref('');
-const opened = ref<{number: number; url: string; title: string; try: string} | null>(null);
+const proposeError = ref(''); // why the last save, discard, update or promote didn't go through
 const busy = ref(0);
-const dialog = ref<HTMLDialogElement | null>(null);
+const leaving = ref(false); // a change went through and the page goes to its result
+const promoteCheck = ref<FleetCheck | null>(null);
+const promoteError = ref('');
+const promoting = ref(false);
+const tryDialog = ref<InstanceType<typeof FleetTrialDialog> | null>(null);
+const tryData = props.data.try ? JSON.parse(props.data.try) : null;
+const tried = ref(false);
 let chain = Promise.resolve();
 
 const fmt = (s: string, ...args: (string | number)[]) => args.reduce<string>((r, a) => r.replace(/%[sd]/, () => String(a)), s);
@@ -50,6 +65,7 @@ const contentOf = (path: string): string | null => {
   return heads[path]?.content ?? null;
 };
 const headCounts = heads[fleetFile]?.counts ?? {};
+const prodCounts = prodHeads[fleetFile]?.counts ?? {};
 const counts = computed(() => views.value[fleetFile]?.counts ?? lastCounts.value);
 const templates = computed(() => {
   const names = new Set<string>();
@@ -63,12 +79,11 @@ const total = computed(() => countTotal(counts.value));
 const addCard = computed(() => templates.value.length % 4 !== 0 || !templates.value.length); // a card while the row has room, else a link
 const changed = computed(() => changedFiles(drafts.value));
 const failed = computed(() => changedFiles(Object.fromEntries(Object.keys(editErrors.value).map((p) => [p, drafts.value[p]]))));
-const saving = ref(false); // set by Save until its dialog opens or the attempt ends: more clicks do nothing
-const version = ref(0); // the drafts' version: each applied edit and Discard bumps it, so a check of an older one is dropped
+const saving = ref(false); // set by Save draft until it ends: the editor takes no more edits meanwhile
 const saveBlocked = computed(() => failed.value.length ? fmt(t.edit_failed, failed.value.join(', ')) : '');
 const formLock = computed(() => lockOf(openPath.value));
 const refused = computed(() => ed.refused);
-const frozen = computed(() => busy.value > 0 || proposal.value !== null);
+const frozen = computed(() => busy.value > 0 || saving.value || leaving.value || readOnly || promoteCheck.value !== null);
 const openPath = computed(() => templatePath(open.value));
 const openView = computed(() => views.value[openPath.value]);
 const form = computed<FleetForm | null>(() => openView.value?.form ?? null);
@@ -95,7 +110,6 @@ function commitFleetYaml() {
 }
 
 function store(next: Changeset) {
-  version.value++;
   drafts.value = next;
   saveChangeset(key, next);
 }
@@ -388,47 +402,69 @@ function discard() {
   closeForm();
 }
 
+// forget drops the stored changes once the server has them: only those sent, so another tab's newer ones stay
+function forget(snap: Changeset | null) {
+  if (!snap || sameChangeset(loadChangeset(key), snap)) saveChangeset(key, {});
+}
+
 function cardSummary(name: string): [string, string] {
   const f = views.value[templatePath(name)]?.form;
   return f ? summary(f, summaryTexts) : ['', ''];
 }
-const cardChanged = (name: string) => (counts.value[name] ?? 0) !== (headCounts[name] ?? 0) || templatePath(name) in drafts.value;
-const filesNow = () => changed.value.map((path) => {
-  const d = drafts.value[path];
-  return {path, op: d.op, content: d.content, blob: d.blob};
-});
+// a card is marked while it differs from production: its count or its file, saved in the draft or not
+const countChanged = (name: string) => (counts.value[name] ?? 0) !== (prodCounts[name] ?? 0);
+const cardChanged = (name: string) => countChanged(name) || contentOf(templatePath(name)) !== (prodHeads[templatePath(name)]?.content ?? null);
+const cardNew = (name: string) => !prodHeads[templatePath(name)];
 
-// propose sends the unsent fields and waits for them, then checks the drafts as they are at that version; the dialog
-// opens only if no edit applied while the check ran, so it never shows an older draft
-async function propose() {
-  if (saving.value || proposal.value || refused.value || stale.value.length || saveBlocked.value) return;
-  saving.value = true;
-  proposeError.value = '';
-  try {
-    flush();
-    if (!await settle() || formDirty.value || fleetDirty.value || !changed.value.length) return;
-    const at = version.value;
-    const snap = {...drafts.value};
-    let answer = null as Proposal | null;
-    await queue(async () => {
-      const resp = await POST(props.data.propose_link, {data: {repo_id: ed.repo_id, branch: ed.branch, files: filesNow(), check: true}});
+// clean sends the unsent fields and waits for every queued edit: true when they all applied and nothing is left unsent
+async function clean(): Promise<boolean> {
+  flush();
+  return await settle() && !formDirty.value && !fleetDirty.value;
+}
+
+// call runs one of the bar's requests in the queue, behind any edit, and answers its JSON, or null with the error shown
+async function call(send: () => Promise<Response>, onError?: (status: number, json: any) => boolean): Promise<any> {
+  let out = null;
+  await queue(async () => {
+    proposeError.value = '';
+    try {
+      const resp = await send();
       const json = await resp.json();
-      if (resp.status === 409 && json.stale) {
-        stale.value = [json.file];
-        return;
-      }
-      findings.value = json.errors ?? [];
-      if (!resp.ok) {
+      if (resp.ok) {
+        out = json;
+      } else if (!onError?.(resp.status, json)) {
+        findings.value = json.errors ?? [];
         if (!json.errors) proposeError.value = json.errorMessage ?? resp.statusText;
-        return;
       }
-      answer = {branch: json.branch, title: json.title, diffs: fileDiffs(snap), notes: json.apply_notes ?? [], confirms: json.apply_confirms ?? [], snap, error: '', fields: {}, sending: false, version: at};
+    } catch (err) { // shown by the bar and its dialogs, not as an edit's error
+      proposeError.value = String(err);
+    }
+  });
+  return out;
+}
+
+const draftBranch = bar.on === 'task' ? bar.branch : ''; // the server's name for the draft: "" is the doer's own
+
+// saveDraft freezes the editor, sends what was typed and waits for it, then saves exactly those changes into the draft
+// and opens it
+async function saveDraft() {
+  if (saving.value || !bar.can_save || refused.value || stale.value.length || saveBlocked.value) return;
+  saving.value = true;
+  try {
+    if (!await clean() || !changed.value.length) return;
+    const snap = {...drafts.value};
+    const files = changedFiles(snap).map((path) => ({path, op: snap[path].op, content: snap[path].content, blob: snap[path].blob}));
+    const out = await call(() => POST(`${props.data.draft_link}`, {data: {branch: draftBranch, head: bar.on === 'production' ? '' : bar.head, files}}), (status, json) => {
+      if (status === 409 && json.stale && json.file) {
+        stale.value = [json.file];
+        return true;
+      }
+      return false;
     });
-    await settle(); // edits clicked during the check apply now
-    if (!answer || version.value !== at) return; // the draft moved on: this answer is for an older one
-    proposal.value = answer;
-    await nextTick();
-    dialog.value!.showModal();
+    if (!out) return;
+    forget(snap);
+    leaving.value = true;
+    goTo(bar.on === 'production' ? bar.draft_link : bar.page_link);
   } catch (err) {
     proposeError.value = String(err);
   } finally {
@@ -436,66 +472,113 @@ async function propose() {
   }
 }
 
-function endDialog() {
-  dialog.value?.close();
-  proposal.value = null;
-}
-function cancel() {
-  if (proposal.value && !proposal.value.sending) endDialog();
+async function discardDraft(): Promise<boolean> {
+  const out = await call(() => POST(`${props.data.draft_link}/discard`, {data: {branch: draftBranch, head: bar.head}}));
+  if (!out) return false;
+  forget({...drafts.value}); // another tab's unsaved edits stay
+  leaving.value = true;
+  goTo(bar.draft_link);
+  return true;
 }
 
-async function send() {
-  const p = proposal.value!;
-  if (p.version !== version.value) { // an edit applied after the check: its dialog shows an older draft
-    p.error = t.draft_moved;
+async function updateDraft(choices?: Record<string, string>): Promise<string[] | null> {
+  if (!await clean() || unsaved.value.length) return null;
+  let conflicts: string[] = [];
+  const out = await call(() => POST(`${props.data.draft_link}/update`, {data: {branch: draftBranch, head: bar.head, choices}}), (status, json) => {
+    if (status === 409 && json.conflicts) {
+      conflicts = json.conflicts;
+      return true;
+    }
+    return false;
+  });
+  if (out) {
+    leaving.value = true;
+    goTo(bar.page_link);
+    return [];
+  }
+  return conflicts.length ? conflicts : null;
+}
+
+// checkPromote reads what the dialog shows for the draft as saved; the bar offers Promote only with nothing unsaved
+async function checkPromote(): Promise<FleetCheck | null> {
+  return call(() => GET(`${props.data.promote_link}?${new URLSearchParams({branch: draftBranch})}`));
+}
+let cardHead = ''; // the head a chat card's Promote asked for: the dialog never shows a later one
+
+// pinned refuses a check of another head than the card's, with the notice why
+function pinned(c: FleetCheck | null): FleetCheck | null {
+  if (!c || !cardHead || c.head === cardHead) return c;
+  cardHead = '';
+  notice.value = t.card_moved;
+  return null;
+}
+
+async function openPromote(pin = '') {
+  if (!await clean() || unsaved.value.length) return;
+  cardHead = pin;
+  promoteError.value = '';
+  promoteCheck.value = pinned(await checkPromote());
+}
+
+function closePromote() {
+  promoteCheck.value = null;
+  cardHead = '';
+}
+
+async function sendPromote(p: {note: string; confirm: string[]; reviewers: number[]; teams: number[]}) {
+  const c = promoteCheck.value!;
+  promoting.value = true;
+  promoteError.value = '';
+  try {
+    const resp = await POST(props.data.promote_link, {data: {branch: draftBranch, head: c.head, base: c.base, ...p}});
+    const json = await resp.json();
+    if (resp.ok || (resp.status === 409 && json.behind)) { // behind: the page reloads to offer Update draft
+      leaving.value = true;
+      goTo(resp.ok ? json.redirect : bar.page_link);
+      return;
+    }
+    if (resp.status === 422 && json.needs) { // the machine changed since the check: show what it needs now
+      const again = await checkPromote();
+      if (again) promoteCheck.value = pinned(again);
+    }
+    promoteError.value = resp.status === 409 && json.stale ? t.draft_changed : json.errorMessage ?? resp.statusText;
+  } catch (err) {
+    promoteError.value = String(err);
+  } finally {
+    promoting.value = false;
+  }
+}
+
+function tryDraft() {
+  tryDialog.value!.open({branch: bar.branch, template: tryTemplate(bar.changes, counts.value, prodCounts, templates.value), fixed: true});
+}
+
+// openAsked opens what a task's card in the chat asked for: Try (?try=1) or the Promote dialog (?promote=1), once
+async function openAsked() {
+  const u = new URL(window.location.href);
+  const asked = u.searchParams.get('try') === '1' ? 'try' : u.searchParams.get('promote') === '1' ? 'promote' : '';
+  if (!asked) return;
+  const head = u.searchParams.get('head');
+  for (const k of ['try', 'promote', 'head']) u.searchParams.delete(k);
+  window.history.replaceState(window.history.state, '', u);
+  if (bar.on === 'production' || !bar.changes.length) return;
+  if (head && head !== bar.head) {
+    notice.value = t.card_moved;
     return;
   }
-  p.sending = true;
-  p.error = '';
-  p.fields = {};
-  await queue(async () => {
-    try {
-      const files = Object.entries(p.snap).map(([path, d]) => ({path, op: d.op, content: d.content, blob: d.blob}));
-      const resp = await POST(props.data.propose_link, {data: {repo_id: ed.repo_id, branch: ed.branch, files, new_branch: p.branch, title: p.title}});
-      const json = await resp.json();
-      if (resp.status === 409 && json.stale) {
-        stale.value = [json.file];
-        endDialog();
-      } else if (!resp.ok && json.errors) {
-        findings.value = json.errors;
-        endDialog();
-      } else if (!resp.ok && json.field && json.field !== 'content') {
-        p.fields = {[json.field]: json.errorMessage};
-      } else if (!resp.ok) {
-        p.error = json.errorMessage ?? resp.statusText;
-      } else {
-        opened.value = {number: json.number, url: json.url, title: p.title, try: props.data.try_link ? tryLink(props.data.try_link, p.branch, p.snap) : ''};
-        endDialog();
-        discard();
-      }
-    } catch (err) {
-      p.error = String(err);
-    } finally {
-      if (proposal.value) proposal.value.sending = false;
-    }
-  });
+  if (asked === 'try' && tryData) tryDraft();
+  else if (asked === 'promote' && !bar.production_moved) await openPromote(head ?? '');
 }
 
-const diffPrefix = (row: DiffRow) => ({c: '  ', a: '+ ', r: '- ', gap: '', nonl: ''})[row.kind];
-const mergeNote = computed(() => {
-  const p = proposal.value;
-  if (!p) return '';
-  if (p.notes.length) return fmt(t.merge_notes, p.notes.join('; '));
-  if (p.confirms.length) return fmt(t.merge_confirm, p.confirms.join('; '));
-  return t.merge_applies;
-});
+guardFleetUnload(() => !leaving.value && (unsaved.value.length > 0 || busy.value > 0));
 
 onMounted(async () => { // a restored draft's form and problems come from the server, as they may have changed
   for (const path of Object.keys(drafts.value)) {
     if (drafts.value[path].op !== 'delete' && !stale.value.includes(path)) edit(path, [], drafts.value[path].content);
   }
+  await openAsked();
   const prefill = readPrefill(window.location.search);
-  if (!prefill || refused.value) return;
+  if (!prefill || refused.value || readOnly) return;
   if (!await settle() || stale.value.length || fleetBroken.value) { // kept in the address, so a reload tries again
     notice.value = fmt(t.prefill_wait, prefill.label);
     return;
@@ -511,12 +594,14 @@ onMounted(async () => { // a restored draft's form and problems come from the se
 
 <template>
   <div class="fl-stack" :aria-busy="busy > 0">
-    <div v-if="opened" class="fl-ok fl-row fl-top tw-mb-0">
-      <span class="fl-green tw-flex tw-mt-0.5"><SvgIcon name="octicon-git-pull-request" :size="12"/></span>
-      <span>{{ t.opened_before }}<a :href="opened.url">#{{ opened.number }} {{ opened.title }}</a>{{ t.opened_after }}</span>
-      <span class="tw-flex-1"/>
-      <a v-if="opened.try" :href="opened.try" class="tw-whitespace-nowrap">{{ t.try_it }}</a>
-      <button type="button" class="fl-x fl-faint" :aria-label="t.close" @click="opened = null"><SvgIcon name="octicon-x" :size="12"/></button>
+    <div v-if="bar.read_only" class="fl-save fl-readonly tw-mt-0" data-testid="fleet-read-only">
+      <SvgIcon name="octicon-lock" :size="12"/>
+      <span class="tw-flex-1">{{ bar.read_only === 'production' ? t.read_only_production : fmt(t.read_only_task, bar.task?.agent ?? '') }}</span>
+      <a v-if="bar.read_only === 'production'" class="fl-btn fl-sm" :href="bar.draft_link">{{ t.open_draft }}</a>
+    </div>
+    <div v-if="tried" class="fl-ok fl-row fl-top tw-mb-0" data-testid="fleet-tried">
+      <span class="tw-flex-1"><a :href="data.status_link">{{ t.try_started }}</a></span>
+      <button type="button" class="fl-x fl-faint" :aria-label="t.close" @click="tried = false"><SvgIcon name="octicon-x" :size="12"/></button>
     </div>
     <div v-if="refused" class="fl-card fl-bad"><div class="fl-b">{{ refused }}</div></div>
     <div v-if="stale.length" class="fl-card fl-pend">
@@ -561,16 +646,16 @@ onMounted(async () => { // a restored draft's form and problems come from the se
             :aria-expanded="open === name" @click="openTemplate(name)" @keydown.enter.self="openTemplate(name)"
           >
             <div class="fl-t">
-              <b>{{ name }}</b><span v-if="cardChanged(name)" class="fl-cdot"/><span class="tw-flex-1"/>
+              <b>{{ name }}</b><span v-if="cardChanged(name)" class="fl-cdot"/><span v-if="cardNew(name) && bar.on !== 'production'" class="fl-tag fl-tag-new">{{ t.new_tag }}</span><span class="tw-flex-1"/>
               <span class="fl-chips"><span v-for="l in views[templatePath(name)]?.form?.labels ?? []" :key="l" class="fl-chip">{{ l }}</span></span>
             </div>
             <div class="fl-row">
-              <span class="fl-ctr" :title="lockOf(fleetFile)" :class="{'fl-changed': (counts[name] ?? 0) !== (headCounts[name] ?? 0)}" @click.stop>
+              <span class="fl-ctr" :title="lockOf(fleetFile)" :class="{'fl-changed': countChanged(name)}" @click.stop>
                 <button type="button" :aria-label="fmt(t.fewer, name)" :disabled="frozen || !!refused || fleetBroken || !!lockOf(fleetFile) || !canCount(counts, name, (counts[name] ?? 0) - 1)" @click="setCount(name, (counts[name] ?? 0) - 1)">−</button>
                 <b :aria-label="fmt(t.count_of, name)">{{ counts[name] ?? 0 }}</b>
                 <button type="button" :aria-label="fmt(t.more, name)" :disabled="frozen || !!refused || fleetBroken || !!lockOf(fleetFile) || !canCount(counts, name, (counts[name] ?? 0) + 1)" @click="setCount(name, (counts[name] ?? 0) + 1)">+</button>
               </span>
-              <span v-if="heads[templatePath(name)] && (counts[name] ?? 0) !== (headCounts[name] ?? 0)" class="fl-faint tw-text-[10.5px]">{{ fmt(t.was, headCounts[name] ?? 0) }}</span>
+              <span v-if="prodHeads[templatePath(name)] && countChanged(name)" class="fl-faint tw-text-[10.5px]">{{ fmt(t.was, prodCounts[name] ?? 0) }}</span>
             </div>
             <div class="fl-sum">{{ cardSummary(name)[0] }}<br>{{ cardSummary(name)[1] }}</div>
             <div v-for="p in countProblems[name]" :key="p.message" class="fl-err">{{ p.message }}</div>
@@ -717,51 +802,13 @@ onMounted(async () => { // a restored draft's form and problems come from the se
       </div>
     </div>
 
-    <div v-if="unsaved.length" class="fl-save tw-mt-0">
-      <span class="fl-dot fl-d-wait"/><span>{{ unsaved.length === 1 ? t.changes_one : fmt(t.changes, unsaved.length) }}</span>
-      <span class="fl-faint">· {{ unsaved.join(', ') }}</span>
-      <span v-if="saveBlocked" class="fl-err">{{ saveBlocked }}</span>
-      <span class="tw-flex-1"/>
-      <button type="button" class="fl-btn" :disabled="frozen" @click="discard">{{ t.discard }}</button>
-      <button
-        type="button" class="fl-btn fl-bp" :disabled="!!proposal || saving || !!refused || stale.length > 0 || !!saveBlocked" :title="saveBlocked"
-        :aria-busy="saving" @click="propose"
-      >
-        {{ saving ? t.flushing : t.save }}
-      </button>
-    </div>
-
-    <dialog v-if="proposal" ref="dialog" class="fl-mbox" aria-labelledby="fl-propose-h" @cancel.prevent="cancel">
-      <div id="fl-propose-h" class="fl-mh">{{ fmt(t.dialog_title, ed.repo) }}</div>
-      <div class="fl-mb">
-        <div>
-          <label class="fl-lbl" for="fl-propose-branch">{{ t.branch }}</label>
-          <input id="fl-propose-branch" v-model="proposal.branch" class="fl-in fl-mono" :disabled="proposal.sending">
-          <div v-if="proposal.fields.branch" class="fl-err">{{ proposal.fields.branch }}</div>
-        </div>
-        <div>
-          <label class="fl-lbl" for="fl-propose-title">{{ t.title }}</label>
-          <input id="fl-propose-title" v-model="proposal.title" class="fl-in" :disabled="proposal.sending">
-          <div v-if="proposal.fields.title" class="fl-err">{{ proposal.fields.title }}</div>
-        </div>
-        <span class="fl-lbl fl-diff-lbl">{{ t.changes_label }}</span>
-        <div class="fl-diff" data-testid="fleet-diff">
-          <template v-for="d in proposal.diffs" :key="d.path">
-            <div class="fl-dh">{{ d.path }}<span v-if="d.op !== 'update'" class="fl-faint">{{ d.op === 'create' ? t.new_file : t.deleted_file }}</span></div>
-            <template v-if="d.rows">
-              <div v-for="(row, i) in d.rows" :key="i" :class="`fl-d${row.kind}`">{{ row.kind === 'nonl' ? '' : diffPrefix(row) + row.text }}</div>
-            </template>
-            <div v-else class="fl-dc">{{ t.too_many }}</div>
-          </template>
-        </div>
-        <div class="fl-pnote">{{ mergeNote }}</div>
-        <div v-if="proposal.error" class="fl-err">{{ proposal.error }}</div>
-        <div class="fl-row">
-          <span class="tw-flex-1"/>
-          <button type="button" class="fl-btn" :disabled="proposal.sending" @click="cancel">{{ t.cancel }}</button>
-          <button type="button" class="fl-btn fl-bp" :disabled="proposal.sending" @click="send">{{ proposal.sending ? t.opening : t.open }}</button>
-        </div>
-      </div>
-    </dialog>
+    <FleetDraftBar
+      :bar="bar" :texts="t" :unsaved="readOnly ? [] : unsaved" :save-blocked="saveBlocked" :save-off="Boolean(refused) || stale.length > 0"
+      :frozen="busy > 0 || saving || leaving || promoteCheck !== null"
+      :saving="saving" :can-try="Boolean(tryData)" :error="proposeError" :discard-draft="discardDraft" :update="updateDraft"
+      @discard="discard" @save="saveDraft" @try="tryDraft" @promote="openPromote()"
+    />
+    <FleetPromoteDialog :check="promoteCheck" :texts="t" :sending="promoting" :error="promoteError" @send="sendPromote" @close="closePromote"/>
+    <FleetTrialDialog v-if="tryData" ref="tryDialog" :data="tryData" @started="tried = true"/>
   </div>
 </template>

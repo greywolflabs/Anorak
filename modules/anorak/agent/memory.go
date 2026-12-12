@@ -5,15 +5,21 @@ package agent
 
 // The memory calls of docs/anorak/agents.md ("Memory"), which a turn of the instance owner makes through its lease.
 
+// ExtensionSharedMemory is a host whose turns and reviews know a repo's shared note: their snapshot holds four notes
+// (user, memory, repo: the shared one, mine: the person's own note of the repo) and their memory tool names them so.
+// An older host's turns keep the person's own note as their repo note, at 5,000 characters.
+const ExtensionSharedMemory = ExtensionCapabilityPrefix + "shared-memory"
+
 // MemorySnapshot is the owner's notes as the turn starts, for its first message: USER.md, MEMORY.md and its repo's.
 type MemorySnapshot struct {
-	Head  string       `json:"head"`
-	Notes []MemoryNote `json:"notes"`
+	Head   string       `json:"head"`
+	Notes  []MemoryNote `json:"notes"`
+	Shared bool         `json:"shared,omitzero"` // its repo note is the repo's shared note, its mine the person's own
 }
 
 // MemoryNote is one note with its usage, such as "MEMORY 67% — 3,350/5,000".
 type MemoryNote struct {
-	Note    string   `json:"note"`           // user, memory or repo
+	Note    string   `json:"note"`           // user, memory, repo or mine
 	Repo    string   `json:"repo,omitempty"` // owner/name of a repo's note
 	Entries []string `json:"entries"`
 	Gauge   string   `json:"gauge"`
@@ -30,7 +36,11 @@ type MemoryRequest struct {
 	Content string `json:"content,omitempty"`
 	OldText string `json:"old_text,omitempty"`
 	Repo    string `json:"repo,omitempty"` // owner/name, to read another repo's note
+	Call    string `json:"call,omitempty"` // the call's ID as the journal keeps it, which a shared note's change names
 }
+
+// MaxMemoryCallLen bounds a MemoryRequest's call ID, as the engines' adapters cut it.
+const MaxMemoryCallLen = 128
 
 // MemoryAnswer is a note after the call, with its usage, and the commit of the change it made, which the owner's chat
 // links to.
@@ -69,4 +79,20 @@ type MemoryReviewed struct {
 	Entry  string `json:"entry,omitzero"`  // what was added or put in place, cut to 500 bytes
 	Match  string `json:"match,omitzero"`  // the piece of the entry replaced or removed, cut to 500 bytes
 	Commit string `json:"commit,omitzero"` // the change in the owner's memory store, which their Memory page opens
+}
+
+// KindMemoryShared is a change of the repo's shared note an agent's memory tool or a background review made, which
+// everyone reading the task sees: an extension kind, so an older server skips it.
+const KindMemoryShared Kind = ExtensionPrefix + "memory.shared"
+
+// MemoryShared is what a change of the repo's shared note did, which anyone who reads the repo's code can read in the
+// note's Changes too.
+type MemoryShared struct {
+	Action  string   `json:"action"` // add, replace or remove
+	Added   []string `json:"added"`  // each cut to 500 bytes
+	Removed []string `json:"removed"`
+	Commit  string   `json:"commit"`
+	By      int64    `json:"by"` // the person whose turn or review made it
+	Review  bool     `json:"review,omitzero"`
+	Call    string   `json:"call,omitzero"` // the tool call's ID, or the memory.reviewed event's, which the chat shows it with
 }

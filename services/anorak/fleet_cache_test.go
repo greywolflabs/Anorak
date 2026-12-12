@@ -42,7 +42,5 @@ func TestFleetSpecCaches(t *testing.T) {
 	assert.NotEqual(t, c.Volume, spec("user2/repo1,user2/repo2", "refs/heads/main", "/root/.cache/go-build").Caches[0].Volume)
 	assert.NotEqual(t, one.PolicyHash, spec("user2/repo1,user2/repo2", "").PolicyHash, "caches replace the runners")
 
-	problems, err := FleetGates(t.Context(), &runnerfleet.Fleet{Templates: []*runnerfleet.Template{{Name: "ci", Repos: []string{"user2/repo1"}, Cache: []string{"/root/.cache"}}}}, nil)
-	require.NoError(t, err)
-	assert.Empty(t, problems)
+	assert.Empty(t, FleetGates(&runnerfleet.Fleet{Templates: []*runnerfleet.Template{{Name: "ci", Repos: []string{"user2/repo1"}, Cache: []string{"/root/.cache"}}}}))
 }

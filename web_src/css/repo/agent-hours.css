@@ -1,0 +1,364 @@
+/* The agent activity pages, with the mockup's own values: docs/anorak/design/activity/agent-activity.html */
+.agent-hours.is-loading {
+  min-height: 400px;
+}
+
+.agent-hours-new {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10.5px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-white);
+  background: var(--color-primary);
+  border-radius: 3px;
+  padding: 0 5px;
+  vertical-align: 1px;
+  line-height: 1.5;
+  text-indent: 0; /* the admin sub-menu indents its items' text */
+}
+
+.agent-hours-box {
+  border: 1px solid var(--color-secondary);
+  border-radius: 6px;
+  overflow: visible;
+  margin-bottom: 16px;
+  background: var(--color-box-body);
+}
+
+.agent-hours-hd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--color-box-header);
+  border-bottom: 1px solid var(--color-secondary);
+  border-radius: 6px 6px 0 0;
+  font-weight: var(--font-weight-semibold);
+}
+
+.agent-hours-bd {
+  padding: 14px;
+}
+
+.agent-hours-seg {
+  display: inline-flex;
+  border: 1px solid var(--color-secondary);
+  border-radius: 4px;
+  overflow: hidden;
+  font-weight: var(--font-weight-normal);
+  font-size: 13px;
+}
+
+.agent-hours-seg a {
+  padding: 4px 12px;
+  border-left: 1px solid var(--color-secondary);
+  color: var(--color-text);
+}
+
+.agent-hours-seg a:first-child {
+  border-left: 0;
+}
+
+.agent-hours-seg a.active {
+  background: var(--color-primary);
+  color: var(--color-white);
+}
+
+.agent-hours-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.agent-hours-tiles.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.agent-hours-tile {
+  border: 1px solid var(--color-secondary);
+  border-radius: 6px;
+  background: var(--color-box-body);
+  padding: 12px 14px;
+}
+
+.agent-hours-tile .v {
+  font-size: 24px;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.agent-hours-tile .l {
+  font-size: 12.5px;
+  color: var(--color-text-light-2);
+}
+
+.agent-hours-tile .sv {
+  font-size: 12px;
+  color: var(--color-text-light-3);
+  margin-top: 2px;
+}
+
+.agent-hours-legend {
+  display: flex;
+  gap: 16px;
+  font-size: 12.5px;
+  color: var(--color-text-light);
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.agent-hours-legend i,
+.agent-hours-chart .tip i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+.agent-hours-chart {
+  --cols: 7; /* the page sets each chart's own */
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  gap: 16px;
+  align-items: end;
+  border-bottom: 1px solid var(--color-secondary);
+  padding: 18px 8px 0;
+  height: 230px;
+}
+
+.agent-hours-chart.tall {
+  height: 270px;
+}
+
+.agent-hours-chart.short {
+  height: 150px;
+}
+
+.agent-hours-chart.shorter {
+  height: 124px;
+}
+
+.agent-hours-days {
+  --cols: 7;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  gap: 16px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  color: var(--color-text-light-2);
+  text-align: center;
+  white-space: nowrap;
+  margin-top: 6px;
+}
+
+.agent-hours-chart.weekly,
+.agent-hours-days.weekly {
+  gap: 8px;
+}
+
+.agent-hours-chart.dense,
+.agent-hours-days.dense {
+  gap: 4px;
+}
+
+.agent-hours-chart .col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  position: relative;
+}
+
+.agent-hours-chart .bar,
+.agent-hours-chart .track {
+  width: 62%;
+  max-width: 54px;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: 3px 3px 0 0;
+  overflow: hidden;
+}
+
+.agent-hours-chart .bar div,
+.agent-hours-chart .track div {
+  width: 100%;
+}
+
+.agent-hours-chart .track {
+  background: var(--color-agent-track);
+}
+
+.agent-hours-chart .val {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-light);
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+
+.agent-hours-chart .tip {
+  display: none;
+  position: absolute;
+  z-index: 3;
+  top: -6px;
+  left: calc(50% + 34px);
+  width: 190px;
+  background: var(--color-box-header);
+  border: 1px solid var(--color-agent-tip-border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px var(--color-agent-tip-shadow);
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.agent-hours-chart .tip.left {
+  left: auto;
+  right: calc(50% + 34px);
+}
+
+.agent-hours-chart .col:hover .tip,
+.agent-hours-chart .col:focus .tip {
+  display: block;
+}
+
+.agent-hours-chart .tip b {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+
+.agent-hours-chart .tip .r {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-hours-chart .tip .r i {
+  width: 8px;
+  height: 8px;
+  margin-right: 0;
+  vertical-align: 0;
+}
+
+.agent-hours-chart .tip .r span:last-child {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-hours-foot {
+  font-size: 12px;
+  color: var(--color-text-light-3);
+  margin: 10px 0 0;
+}
+
+.agent-hours-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.agent-hours-two.one {
+  grid-template-columns: 1fr;
+}
+
+.agent-hours-two .agent-hours-box {
+  margin-bottom: 0;
+}
+
+.agent-hours-list {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+
+.agent-hours-list th {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-light-2);
+  font-size: 12px;
+  text-align: left;
+  padding: 0 10px 8px;
+}
+
+.agent-hours-list td {
+  border-top: 1px solid var(--color-secondary);
+  padding: 8px 10px;
+  vertical-align: middle;
+}
+
+.agent-hours-list .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.agent-hours-split {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  width: 160px;
+  background: var(--color-agent-track);
+}
+
+.agent-hours-pr {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--color-agent-fix);
+}
+
+.agent-hours-empty {
+  text-align: center;
+  padding: 44px 20px;
+}
+
+.agent-hours-big {
+  font-size: 16px;
+  font-weight: var(--font-weight-semibold);
+  margin: 10px 0 4px;
+}
+
+.agent-hours-ghost {
+  width: 100%;
+  height: 150px;
+  border-bottom: 1px solid var(--color-secondary);
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 16px;
+  align-items: end;
+  padding: 0 8px;
+}
+
+.agent-hours-ghost div {
+  height: 10px;
+  border-radius: 3px 3px 0 0;
+  background: var(--color-agent-ghost);
+  width: 62%;
+  max-width: 54px;
+  justify-self: center;
+}
+
+.agent-hours-plan { background: var(--color-agent-plan); }
+.agent-hours-build { background: var(--color-agent-build); }
+.agent-hours-review { background: var(--color-agent-review); }
+.agent-hours-fix { background: var(--color-agent-fix); }
+.agent-hours-node { background: var(--color-agent-node); }
+.agent-hours-byagent { background: var(--color-agent-byagent); }
+.agent-hours-bypeople { background: var(--color-agent-bypeople); }
+.agent-hours-busy { background: var(--color-agent-busy); }
+
+@media (max-width: 767.98px) {
+  .agent-hours-tiles,
+  .agent-hours-tiles.three,
+  .agent-hours-two {
+    grid-template-columns: 1fr;
+  }
+}

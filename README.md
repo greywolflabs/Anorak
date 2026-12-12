@@ -37,17 +37,26 @@ to Gitea.
 - **On your phone.** Install Anorak from the browser as an app on Android or iPhone, with no separate app.
   See [the phone app docs](https://docs.anorak.sh/phone-app/).
 - **Packages and wiki.** A package registry for the common formats and a wiki for every repository.
-- **Self-hosted.** One binary on your own Linux machine, running as the account that installs it.
+- **Self-hosted.** One binary on your own Linux machine, on a Mac with Apple silicon, or on Windows through WSL2,
+  running as the account that installs it.
 
 ## Install
 
 Each release carries an `install.sh`, which installs that release and upgrades to it in place on Debian 13 or Ubuntu
-24.04 or 26.04, `amd64` or `arm64`, with systemd. It downloads the release's binary, checks it against the release's
-checksums, and runs the server, the built-in agent host and the agents as the installing account, without making any
-system account. The latest release's is at https://anorak.sh/install:
+24.04 or 26.04, `amd64` or `arm64`, with systemd, in Ubuntu 24.04 under WSL2 on Windows 11 (see [Install on
+Windows](https://docs.anorak.sh/install-and-upgrade/#install-on-windows-wsl2)), or on macOS 13 or later on Apple silicon
+(see [Install on macOS](https://docs.anorak.sh/install-and-upgrade/#install-on-macos)). It downloads the release's
+binary, checks it against the release's checksums, and runs the server, the built-in agent host and the agents as the
+installing account, without making any system account. The latest release's is at https://anorak.sh/install:
 
 ```bash
 wget -qO- https://anorak.sh/install | sudo bash
+```
+
+On a Mac, which has no `wget`:
+
+```bash
+curl -fsSL https://anorak.sh/install | sudo bash
 ```
 
 See [docs/anorak/install.md](docs/anorak/install.md) for the options, upgrades, backups and restores, and
@@ -61,7 +70,8 @@ source. `make help` lists the targets.
 
 `TAGS="bindata" make build` builds the binary as `./anorak`; run `./anorak web` to start the server, or
 `./anorak help` for every command. `make release-anorak` builds the release assets, see
-[docs/anorak/releases.md](docs/anorak/releases.md).
+[docs/anorak/releases.md](docs/anorak/releases.md), and [docs/anorak/release-checks.md](docs/anorak/release-checks.md)
+for how each release is checked on Linux, Windows and macOS.
 
 ## Contributing
 

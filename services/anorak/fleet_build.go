@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	anorak_model "gitea.dev/models/anorak"
@@ -189,6 +190,8 @@ func (errImageFailed) Unwrap() error { return util.ErrInvalidArgument }
 // buildFleetImages builds the recipe templates' images of a building apply's commit, each only when no image of its
 // recipe hash is there yet. The apply must still be building and its commit the head before each build.
 func buildFleetImages(ctx context.Context, doer *user_model.User, row *anorak_model.FleetApply) (map[string]*builtImage, error) {
+	fleetBuildsRunning.Add(1)
+	defer fleetBuildsRunning.Add(-1)
 	var repo *repo_model.Repository
 	var fleet *runnerfleet.Fleet
 	check := func() error {
@@ -240,6 +243,10 @@ func buildFleetImages(ctx context.Context, doer *user_model.User, row *anorak_mo
 	}
 	return built, nil
 }
+
+// fleetBuildsRunning counts buildFleetImages calls still running, a cancelled one included, as they reuse and import
+// images outside the fleet lock. It goes up before their first check under the lock.
+var fleetBuildsRunning atomic.Int32
 
 // buildFleetImage resolves a template's bases, renders its Containerfile and builds it, unless its recipe hash is
 // built already, then publishes the image as the fleet repo owner's anorak-fleet:<recipe hash>
@@ -432,39 +439,9 @@ func writeBlob(ctx context.Context, blob *git.Blob, target string, mode os.FileM
 // lock, so no apply or new slot can take an image while it goes.
 func pruneFleetImages(ctx context.Context) error {
 	return anorak_model.WithFleet(ctx, func(ctx context.Context) error {
-		keepHash, keepDigest := map[string]bool{}, map[string]bool{}
-		applied, err := anorak_model.LatestFleetApplies(ctx, 0, anorak_model.FleetApplyApplied, 3)
+		keepHash, keepDigest, err := fleetImagesKept(ctx)
 		if err != nil {
 			return err
-		}
-		for _, a := range applied {
-			spec, err := a.LoadSpec()
-			if err != nil {
-				return err
-			}
-			for _, t := range spec.Templates {
-				keepHash[t.Recipe] = true
-			}
-		}
-		for _, state := range []string{anorak_model.FleetApplyPending, anorak_model.FleetApplyBuilding, anorak_model.FleetApplyWaiting} {
-			rows, err := anorak_model.ListFleetApplies(ctx, 0, state)
-			if err != nil {
-				return err
-			}
-			for _, a := range rows {
-				for _, h := range a.Images {
-					keepHash[h] = true
-				}
-			}
-		}
-		slots, err := anorak_model.ListFleetSlots(ctx, 0)
-		if err != nil {
-			return err
-		}
-		for _, s := range slots {
-			if _, d, ok := cutDigest(s.Image); ok {
-				keepDigest[d] = true
-			}
 		}
 		imgs, err := anorak_model.ListFleetImages(ctx, 0)
 		if err != nil {
@@ -490,6 +467,46 @@ func pruneFleetImages(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// fleetImagesKept are the recipe hashes and digests of the images something refers to: a slot, one of the last three
+// applied fleets, an apply still pending, building or waiting. Callers hold the fleet lock.
+func fleetImagesKept(ctx context.Context) (keepHash, keepDigest map[string]bool, _ error) {
+	keepHash, keepDigest = map[string]bool{}, map[string]bool{}
+	applied, err := anorak_model.LatestFleetApplies(ctx, 0, anorak_model.FleetApplyApplied, 3)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, a := range applied {
+		spec, err := a.LoadSpec()
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, t := range spec.Templates {
+			keepHash[t.Recipe] = true
+		}
+	}
+	for _, state := range []string{anorak_model.FleetApplyPending, anorak_model.FleetApplyBuilding, anorak_model.FleetApplyWaiting} {
+		rows, err := anorak_model.ListFleetApplies(ctx, 0, state)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, a := range rows {
+			for _, h := range a.Images {
+				keepHash[h] = true
+			}
+		}
+	}
+	slots, err := anorak_model.ListFleetSlots(ctx, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, s := range slots {
+		if _, d, ok := cutDigest(s.Image); ok {
+			keepDigest[d] = true
+		}
+	}
+	return keepHash, keepDigest, nil
 }
 
 func cutDigest(ref string) (name, digest string, ok bool) { return strings.Cut(ref, "@") }

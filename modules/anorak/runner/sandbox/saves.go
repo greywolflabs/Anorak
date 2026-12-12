@@ -120,26 +120,15 @@ func (u *UnixUser) bindingIn(e runner.InventoryEntry, fn func(save *SaveBinding,
 	if !agent.ValidOperation(e.Operation) { // a record from before operations were checked: no step reaches the spool
 		return fmt.Errorf("a save operation %q that names no directory of the spool", e.Operation)
 	}
-	key := entryKey(e)
-	defer u.lockScope(key)()
-	if e.Kind == agent.WorkspaceMirror {
-		m, has, err := u.records.loadMirror(key.Mirror())
-		if err != nil || !has || m.Gen != e.Gen || m.Save == nil || m.Save.Operation != e.Operation || m.Removal != nil {
-			return cmp.Or(err, errSaveNotReady)
-		}
-		if write, err := fn(m.Save, &m.Blocker, m.State); err != nil || !write {
-			return err
-		}
-		return u.records.saveMirror(m)
-	}
-	rec, has, err := u.records.load(key)
-	if err != nil || !has || rec.Gen != e.Gen || rec.Save == nil || rec.Save.Operation != e.Operation || rec.Removal != nil {
+	defer u.lockScope(entryKey(e))()
+	r, has, err := u.loadEntry(e.Identity())
+	if err != nil || !has || *r.save == nil || (*r.save).Operation != e.Operation || *r.removal != nil {
 		return cmp.Or(err, errSaveNotReady)
 	}
-	if write, err := fn(rec.Save, &rec.Blocker, rec.State); err != nil || !write {
+	if write, err := fn(*r.save, r.blocker, r.state); err != nil || !write {
 		return err
 	}
-	return u.records.save(rec)
+	return r.write()
 }
 
 // block records a blocker on a bound save's record, leaving where the save stands, unless the step ended first.
@@ -192,7 +181,12 @@ func (u *UnixUser) ExportSave(ctx context.Context, e runner.InventoryEntry, limi
 		beforeExportAdmit()
 	}
 	err := u.exportIntoSpool(ctx, e, limits, tasks, reason)
+	var failed exportFailed
 	switch {
+	case errors.As(err, &failed):
+		return u.block(ctx, e, agent.BlockerExportFailed, string(failed))
+	case err == nil:
+		return u.recheckClear(ctx, e) // a clear's folder is checked again once its export is published
 	case errors.Is(err, errOversized):
 		return u.block(ctx, e, agent.BlockerOversized, fmt.Sprintf("the bundle is larger than the %d bytes the server takes", limits.MaxSize))
 	case diskFull(err):
@@ -232,13 +226,16 @@ func (u *UnixUser) exportIntoSpool(ctx context.Context, e runner.InventoryEntry,
 	defer tmp.Close()
 	w := &spoolWriter{f: tmp, s: u.saves, limit: limits.MaxSize, hash: sha256.New()}
 	message := fmt.Sprintf("Saved by the agent host for the server\n\nReason: %s\nOperation: %s\n", reason, e.Operation)
-	res, err := u.exportLocked(ctx, e, message, tasks, w)
+	res, err := u.exportLocked(ctx, e, message, tasks, reason, w)
 	if err != nil {
 		return err
 	}
+	if res.Failed != "" {
+		return exportFailed(res.Failed)
+	}
 	var detail string
 	if !res.Quarantined && res.TooMany == "" && !res.Empty {
-		detail = checkArtifact(ctx, tmp, res.Manifest, e.Kind, limits)
+		detail = checkArtifact(ctx, tmp, res.Manifest, e.Kind, reason, limits)
 	}
 	if afterExportCheck != nil {
 		afterExportCheck()
@@ -310,10 +307,15 @@ func (s *saveSpool) makeDir(dir string) error {
 // syncParent syncs a directory that links a new one; a test makes it fail.
 var syncParent = syncDir
 
+// exportFailed is what keeps an export from being saved at all, which blocks its save export_failed.
+type exportFailed string
+
+func (e exportFailed) Error() string { return string(e) }
+
 // checkArtifact checks a bundle and its manifest as the server will, so an upload never carries what it refuses. It
 // answers what is wrong, "oversized: ..." for an object larger than the server takes, or "" when nothing is.
-func checkArtifact(ctx context.Context, f *os.File, m *agent.SaveManifest, kind agent.WorkspaceKind, limits agent.SaveLimits) string {
-	if err := m.Validate(kind); err != nil {
+func checkArtifact(ctx context.Context, f *os.File, m *agent.SaveManifest, kind agent.WorkspaceKind, reason agent.SaveReason, limits agent.SaveLimits) string {
+	if err := m.ValidateFor(kind, reason); err != nil {
 		return "the export's manifest: " + err.Error()
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -415,15 +417,15 @@ func (u *UnixUser) reconcileSpool() error {
 	u.saves.mu.Lock()
 	u.saves.retained = retained
 	u.saves.mu.Unlock()
-	return u.checkPublished(recs, mirrors)
+	return u.checkPublished(recs, mirrors, damaged)
 }
 
 // checkPublished blocks every artifact_ready save whose bundle is gone or changed: another size or checksum than
 // published, or a manifest that no longer reads.
-func (u *UnixUser) checkPublished(recs []*Record, mirrors []*MirrorRecord) error {
+func (u *UnixUser) checkPublished(recs []*Record, mirrors []*MirrorRecord, damaged []*Damaged) error {
 	intact := func(save *SaveBinding, kind agent.WorkspaceKind) bool {
 		a := save.Artifact
-		if a.Manifest == nil || a.Manifest.Validate(kind) != nil {
+		if a.Manifest == nil || a.Manifest.ValidateFor(kind, save.Reason) != nil {
 			return false
 		}
 		f, err := os.Open(filepath.Join(u.saves.dir, a.File))
@@ -453,6 +455,14 @@ func (u *UnixUser) checkPublished(recs []*Record, mirrors []*MirrorRecord) error
 		if s := m.Save; s != nil && s.Phase == SavePhaseArtifactReady && s.Artifact != nil && !intact(s, agent.WorkspaceMirror) {
 			m.Blocker = newBlocker(agent.BlockerArtifactMissing, "the published bundle "+s.Artifact.File+" is gone or changed")
 			if err := u.records.saveMirror(m); err != nil {
+				return err
+			}
+		}
+	}
+	for _, d := range damaged {
+		if s := d.ownSave(); s != nil && s.Phase == SavePhaseArtifactReady && s.Artifact != nil && !intact(s, d.Kind) {
+			d.Blocker = newBlocker(agent.BlockerArtifactMissing, "the published bundle "+s.Artifact.File+" is gone or changed")
+			if err := u.records.saveDamaged(d); err != nil {
 				return err
 			}
 		}

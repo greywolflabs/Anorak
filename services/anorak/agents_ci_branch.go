@@ -123,7 +123,7 @@ func AgentLeaseStartCIBranch(ctx context.Context, runner *anorak_model.AgentRunn
 	}
 	var b *anorak_model.AgentCIBranch
 	err = globallock.LockAndDo(ctx, fmt.Sprintf("anorak_ci_branch_%d_%s", ci.ID, name), func(ctx context.Context) error {
-		b, err = startCIBranch(ctx, d, ci, name)
+		b, err = startCIBranch(ctx, d.taskID, d.repo, d.driver, ci, name)
 		return err
 	})
 	if err != nil {
@@ -136,8 +136,16 @@ var errCIBranchCollision = agentErr(http.StatusConflict, "collision", "a branch 
 
 // startCIBranch reserves the row first and makes the ref after, so a crash in between leaves a row a retry recovers
 // from: it takes a ref only at the reserved commit and pushed by the driver, as the agent acts as the driver anyway.
-func startCIBranch(ctx context.Context, d *pipelineDriver, ci *repo_model.Repository, name string) (*anorak_model.AgentCIBranch, error) {
-	b, has, err := anorak_model.GetAgentCIBranch(ctx, d.taskID, ci.ID)
+func startCIBranch(ctx context.Context, taskID int64, code *repo_model.Repository, driver *user_model.User, ci *repo_model.Repository, name string) (*anorak_model.AgentCIBranch, error) {
+	release, err := globallock.Lock(ctx, taskCIBranchesLockKey(taskID))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if _, has, err := anorak_model.GetAgentTaskByID(ctx, taskID); err != nil || !has { // deleted since the lease check
+		return nil, cmp.Or[error](err, agentErr(http.StatusNotFound, "not_found", "the task is gone"))
+	}
+	b, has, err := anorak_model.GetAgentCIBranch(ctx, taskID, ci.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -151,10 +159,10 @@ func startCIBranch(ctx context.Context, d *pipelineDriver, ci *repo_model.Reposi
 		if err != nil || base == "" {
 			return nil, cmp.Or[error](err, agentErr(http.StatusConflict, "no_base", "%s has no default branch yet", ci.FullName()))
 		}
-		if err := anorak_model.ResetAgentCIBranch(ctx, b.ID, base, d.driver.ID); err != nil {
+		if err := anorak_model.ResetAgentCIBranch(ctx, b.ID, base, driver.ID); err != nil {
 			return nil, err
 		}
-		b.BaseSHA, b.MakerID, b.State = base, d.driver.ID, anorak_model.CIBranchReserved
+		b.BaseSHA, b.MakerID, b.State = base, driver.ID, anorak_model.CIBranchReserved
 	case has && b.State == anorak_model.CIBranchCollision:
 		return nil, errCIBranchCollision
 	case !has:
@@ -169,7 +177,7 @@ func startCIBranch(ctx context.Context, d *pipelineDriver, ci *repo_model.Reposi
 		if err != nil || base == "" {
 			return nil, cmp.Or[error](err, agentErr(http.StatusConflict, "no_base", "%s has no default branch yet", ci.FullName()))
 		}
-		b = &anorak_model.AgentCIBranch{TaskID: d.taskID, RepoID: d.repo.ID, CIRepoID: ci.ID, Branch: name, BaseSHA: base, MakerID: d.driver.ID}
+		b = &anorak_model.AgentCIBranch{TaskID: taskID, RepoID: code.ID, CIRepoID: ci.ID, Branch: name, BaseSHA: base, MakerID: driver.ID}
 		if err := anorak_model.InsertAgentCIBranch(ctx, b); err != nil {
 			return nil, err
 		}
@@ -180,16 +188,16 @@ func startCIBranch(ctx context.Context, d *pipelineDriver, ci *repo_model.Reposi
 			return nil, err
 		}
 		if head == "" {
-			if b.MakerID != d.driver.ID { // the task changed hands since the reservation
-				if err := anorak_model.SetAgentCIBranchMaker(ctx, b.ID, d.driver.ID); err != nil {
+			if b.MakerID != driver.ID { // the task changed hands since the reservation
+				if err := anorak_model.SetAgentCIBranchMaker(ctx, b.ID, driver.ID); err != nil {
 					return nil, err
 				}
-				b.MakerID = d.driver.ID
+				b.MakerID = driver.ID
 			}
 			err = git.PushManaged(ctx, ci, ci, git.PushOptions{
 				Branch:         b.BaseSHA + ":" + git.BranchPrefix + name,
 				ForceWithLease: git.BranchPrefix + name + ":", // only if the branch is still absent
-				Env:            repo_module.PushingEnvironment(d.driver, ci),
+				Env:            repo_module.PushingEnvironment(driver, ci),
 			})
 			if git.IsErrPushRejected(err) || git.IsErrPushOutOfDate(err) {
 				continue
@@ -223,7 +231,9 @@ func leaseCIBranch(ctx context.Context, d *pipelineDriver, repoName string) (*an
 		if lerr != nil {
 			return nil, nil, lerr
 		}
-		ready := slices.DeleteFunc(branches, func(b *anorak_model.AgentCIBranch) bool { return b.State != anorak_model.CIBranchReady })
+		ready := slices.DeleteFunc(branches, func(b *anorak_model.AgentCIBranch) bool {
+			return b.State != anorak_model.CIBranchReady || isFleetRow(ctx, b)
+		})
 		if len(ready) != 1 {
 			return nil, nil, err
 		}
@@ -452,12 +462,31 @@ func ciChangeCheck(ctx context.Context, ci *repo_model.Repository, branch, base,
 	return &agent.CIChangeCheck{Repo: ci.FullName(), Branch: branch, BaseBranch: base, Commits: commits, Files: files[:min(len(files), agent.MaxCIChangeFiles)], At: at}, nil
 }
 
-// deleteTaskCIBranches deletes a deleted task's branches in CI repos, as its own branch is, and always its rows.
-func deleteTaskCIBranches(ctx context.Context, doer *user_model.User, task *anorak_model.AgentTask, withBranch bool) {
-	branches, err := anorak_model.ListAgentCIBranches(ctx, task.ID)
+// taskCIBranchesLockKey is held while a task's CI branch rows are made and while a deleted task's are taken away, so a
+// call that passed its lease check before the delete makes no row after it.
+func taskCIBranchesLockKey(taskID int64) string {
+	return fmt.Sprintf("anorak_ci_branches_task_%d", taskID)
+}
+
+// takeTaskCIBranches deletes a deleted task's CI branch rows, answering them.
+func takeTaskCIBranches(ctx context.Context, taskID int64) ([]*anorak_model.AgentCIBranch, error) {
+	release, err := globallock.Lock(ctx, taskCIBranchesLockKey(taskID))
 	if err != nil {
-		log.Error("list the CI branches of task %d: %v", task.ID, err)
-		return
+		return nil, err
+	}
+	defer release()
+	branches, err := anorak_model.ListAgentCIBranches(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return branches, anorak_model.DeleteAgentCIBranches(ctx, taskID)
+}
+
+// deleteTaskCIBranches deletes a deleted task's rows and, with withBranch, its branches in CI repos, as its own branch is.
+func deleteTaskCIBranches(ctx context.Context, doer *user_model.User, task *anorak_model.AgentTask, withBranch bool) {
+	branches, err := takeTaskCIBranches(ctx, task.ID)
+	if err != nil {
+		log.Error("delete the CI branch rows of task %d: %v", task.ID, err) // the branches of the rows read still go
 	}
 	for _, b := range branches {
 		if !withBranch || b.State == anorak_model.CIBranchCollision {
@@ -475,9 +504,6 @@ func deleteTaskCIBranches(ctx context.Context, doer *user_model.User, task *anor
 			continue
 		}
 		deleteTaskBranch(ctx, doer, ci, b.Branch) // which keeps one an open pull request uses
-	}
-	if err := anorak_model.DeleteAgentCIBranches(ctx, task.ID); err != nil {
-		log.Error("delete the CI branch rows of task %d: %v", task.ID, err)
 	}
 }
 
@@ -544,7 +570,7 @@ func noteCIPullMergedLocked(ctx context.Context, rowID int64, pr *issues_model.P
 	if err := pr.Issue.LoadRepo(ctx); err != nil {
 		return err
 	}
-	data, err := json.Marshal(agent.CIPullMerged{Repo: pr.Issue.Repo.FullName(), Index: pr.Index, URL: pr.Issue.HTMLURL(ctx)})
+	data, err := json.Marshal(agent.CIPullMerged{Repo: pr.Issue.Repo.FullName(), Index: pr.Index, URL: pr.Issue.HTMLURL(ctx), Fleet: isFleetRow(ctx, b)})
 	if err != nil {
 		return err
 	}
@@ -607,7 +633,7 @@ func taskCIBranchesGit(ctx context.Context, doer *user_model.User, task *anorak_
 	var out []*api.AgentGitCIBranch
 	settling := false
 	for _, b := range rows {
-		if b.State != anorak_model.CIBranchReady {
+		if b.State != anorak_model.CIBranchReady || isFleetRow(ctx, b) { // the fleet draft is taskFleetDraftGit's
 			continue
 		}
 		ci, err := repo_model.GetRepositoryByID(ctx, b.CIRepoID)

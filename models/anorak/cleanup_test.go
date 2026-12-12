@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/anorak/agent"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,4 +47,17 @@ func TestDropPublishedPipelines(t *testing.T) {
 			assert.NotEmpty(t, table.Indexes, "indexes are restored")
 		}
 	}
+}
+
+func TestDropOldConnectionIndex(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	e := db.GetEngine(t.Context())
+	_, err := e.Exec("CREATE UNIQUE INDEX `UQE_anorak_agent_connection_owner_runner_engine` ON `anorak_agent_connection` (`owner_id`, `runner_id`, `engine`)")
+	require.NoError(t, err)
+	for range 2 {
+		require.NoError(t, DropOldConnectionIndex(t.Context()))
+	}
+	require.NoError(t, db.Insert(t.Context(), &AgentConnection{OwnerID: 2, RunnerID: 1, Engine: "claude", Login: agent.LoginSubscription, Status: ConnectionConnected}))
+	require.NoError(t, db.Insert(t.Context(), &AgentConnection{OwnerID: 2, RunnerID: 1, Engine: "claude", ModelServerID: 1, Login: agent.LoginModelServer, Status: ConnectionConnected}))
+	assert.Error(t, db.Insert(t.Context(), &AgentConnection{OwnerID: 2, RunnerID: 1, Engine: "claude", ModelServerID: 1, Login: agent.LoginModelServer}), "one row per server")
 }

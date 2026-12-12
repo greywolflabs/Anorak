@@ -6,10 +6,10 @@ import SvgIcon from './SvgIcon.vue';
 import PipelineFileMenu from './PipelineFileMenu.vue';
 import PipelineGraph from './PipelineGraph.vue';
 import PipelineProposeBar from './PipelineProposeBar.vue';
-import {usePipelineDraft} from './pipelineDraft.ts';
+import {leavePage, usePipelineDraft} from './pipelineDraft.ts';
 import {format, paletteNodes, type PaletteEntry} from './PipelineNodeEditor.utils.ts';
 import {
-  focusFirstItem, freeSpot, joinNames, layoutPipeline, menuKeydown, newNodeSpot, pipelineIcons, removalEffect, rowHeight, snap, spotsOf,
+  focusFirstItem, freeSpot, joinNames, layoutPipeline, menuKeydown, newNodeSpot, pipelineIcons, removalEffect, rowHeight, runNodeHref, snap, spotsOf,
   type MenuItem, type NodeRun, type PipelineGraphData, type Point,
 } from './PipelineGraph.utils.ts';
 import type {PipelineFleet} from './pipelineFleet.ts';
@@ -18,6 +18,7 @@ type Finding = {field: string; message: string; code?: string; label?: string};
 type GraphData = {
   graph: PipelineGraphData | null; errors: Finding[] | null; warnings: Finding[] | null; calledBy?: string[] | null; startedBy?: number;
   startsOn?: {summary: string; link: string; action: string}; fleet?: PipelineFleet | null;
+  since?: Record<string, string> | null; // an edit's answer: the nodes edited or added since the drawn run
 };
 type Kind = PaletteEntry;
 type CanvasEditorData = {
@@ -27,10 +28,10 @@ type CanvasEditorData = {
 };
 type FileOp = Record<string, unknown>;
 
-type Trace = {data: GraphData; nodeLink: string; statuses: Record<string, NodeRun>};
+type Trace = {data: GraphData; nodeLink: string; statuses: Record<string, NodeRun>; commit: string; since: Record<string, string> | null; runNodeLink: string};
 const props = defineProps<{
   data: GraphData; texts: Record<string, string>; nodeLink: string; editor: CanvasEditorData; page: HTMLElement;
-  trace: Trace | null; traceOn: Ref<boolean>; // Show last run draws the trace here instead of the draft
+  trace: Trace | null; traceOn: Ref<boolean>; // Show run results draws the run's results on the graph being edited
 }>();
 const t = props.editor.texts;
 const graph = ref<GraphData>(props.data);
@@ -65,7 +66,7 @@ function edit(build: () => FileOp[] | null, done?: (json: Record<string, any>) =
     const ops = build();
     try {
       if (!ops) return; // nothing left to do, as when a move's nodes are gone
-      const resp = await POST(props.editor.edit_link!, {data: {branch: props.editor.branch, file: props.editor.file, content: draft.value.content, file_ops: ops, overlay: d.overlay()}});
+      const resp = await POST(props.editor.edit_link!, {data: {branch: props.editor.branch, file: props.editor.file, content: draft.value.content, file_ops: ops, overlay: d.overlay(), run_commit: props.trace?.commit}});
       const json = await resp.json();
       if (!live()) return;
       if (!resp.ok) {
@@ -153,7 +154,13 @@ const groups = computed(() => {
   ].filter((g) => g.items.length);
 });
 const blankShown = computed(() => blankNode && `${st.blank_agent} ${st.blank_agent_desc}`.toLowerCase().includes(nodeFilter.value.trim().toLowerCase()));
-const showDraft = () => props.trace && props.traceOn.value && props.page.querySelector<HTMLButtonElement>('#pb-trace-toggle')!.click(); // the shared toggle, so its buttons follow
+// the run's results on the graph being edited: a node the run had shows its status and opens with the run, on this
+// branch when unchanged since, else at the version that ran; one added since opens as usual
+const runShown = computed(() => Boolean(props.trace && props.traceOn.value));
+const ran = computed(() => new Set((props.trace?.data.graph?.nodes ?? []).map((n) => n.id)));
+const since = computed(() => (graph.value.since !== undefined ? graph.value.since : props.trace?.since ?? null));
+const ranShown = computed(() => runShown.value && since.value === null); // nothing tells what changed since: the version that ran instead
+const showDraft = () => ranShown.value && props.page.querySelector<HTMLButtonElement>('#pb-trace-toggle')!.click(); // the shared toggle, so its buttons follow
 function addFromSide(k: Kind) {
   if (k.off || frozen.value) return;
   showDraft(); // the new card shows on the draft
@@ -228,7 +235,7 @@ const dialog = ref<HTMLDialogElement | null>(null);
 async function openWhenSaved(href: string) {
   const before = failures;
   await d.drain();
-  if (failures === before) window.location.assign(href);
+  if (failures === before) leavePage(href);
 }
 function openCard(e: MouseEvent) {
   const card = (e.target as Element).closest<HTMLAnchorElement>('a.pb-node');
@@ -274,9 +281,11 @@ function confirmAsk() {
 
 // the file bar's ⋯ menu: Make a copy opens the file list's dialog on this file, Rename opens the file at its new path
 const calledBy = computed(() => graph.value.calledBy ?? []);
+
+const runHref = (id: string) => runNodeHref(id, ran.value, since.value, {node: props.nodeLink, run: props.trace!.runNodeLink, ranAt: props.trace!.nodeLink});
 const makeCopy = () => d.cs.copyOf.value = props.editor.file;
-const fileRenamed = (to: string) => window.location.assign(props.editor.files_link! + encodeURIComponent(to));
-const fileDeleted = (created: boolean) => created && window.location.assign(props.editor.files_link!);
+const fileRenamed = (to: string) => leavePage(props.editor.files_link! + encodeURIComponent(to));
+const fileDeleted = (created: boolean) => created && leavePage(props.editor.files_link!);
 
 // a wire is a need: the node it goes to runs after the one it comes from
 const addWire = (from: string, to: string) => edit(() => [{op: 'add_need', node: to, need: from}]);
@@ -329,9 +338,10 @@ onBeforeUnmount(() => {
       <div v-else-if="d.renamedTo.value" class="pb-warn">
         <a :href="editor.files_link + encodeURIComponent(d.renamedTo.value)">{{ format(t.file_renamed, d.renamedTo.value) }}</a>
       </div>
-      <PipelineGraph v-if="trace && traceOn.value" :data="trace.data" :texts="texts" :node-link="trace.nodeLink" :statuses="trace.statuses"/>
+      <PipelineGraph v-if="ranShown" :data="trace!.data" :texts="texts" :node-link="trace!.nodeLink" :statuses="trace!.statuses"/>
       <PipelineGraph
-        v-else :data="graph" :texts="texts" :node-link="nodeLink" :menu="editsOff ? undefined : menu" :menu-label="t.node_menu" :min-height="kinds.length ? 380 : undefined"
+        v-else :data="graph" :texts="texts" :node-link="nodeLink" :menu="editsOff ? undefined : menu"
+        :statuses="runShown ? trace!.statuses : undefined" :ran="runShown ? ran : undefined" :since="runShown ? since : undefined" :href-for="runShown ? runHref : undefined" :menu-label="t.node_menu" :min-height="kinds.length ? 380 : undefined"
         building :wiring="!editsOff" :placing="!editsOff" :snap-on="snapOn" :moved="moved" :inert="editsOff || undefined" :drop-type="sidePane && !editsOff ? dropType : undefined"
         @pick="onPick" @wire="addWire" @unwire="removeWire" @move="moveNodes" @place="placeNode"
       >

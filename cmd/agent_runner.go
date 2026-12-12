@@ -15,6 +15,7 @@ import (
 
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/runner"
+	"gitea.dev/modules/anorak/runner/acp"
 	"gitea.dev/modules/anorak/runner/claude"
 	"gitea.dev/modules/anorak/runner/codex"
 	"gitea.dev/modules/anorak/runner/conversation"
@@ -52,11 +53,33 @@ func newAgentRunnerCommand() *cli.Command {
 				Action: runAgentRunnerRun,
 			},
 			{
+				Name:   "blockers",
+				Usage:  "List what the running runner left for its admin, with each one's step",
+				Flags:  []cli.Flag{configFlag, &cli.BoolFlag{Name: "json", Usage: "Print JSON"}},
+				Action: runAgentRunnerBlockers,
+			},
+			{
+				Name:      "clear",
+				Usage:     "Have the running runner save a blocked folder to the server as Saved work, then remove it",
+				ArgsUsage: "<entry-id>",
+				Flags: []cli.Flag{
+					configFlag,
+					&cli.BoolFlag{Name: "wait", Usage: "Follow the clear until it ends"},
+					&cli.BoolFlag{Name: "cancel", Usage: "Withdraw the entry's clear, while the runner hasn't taken it"},
+				},
+				Action: runAgentRunnerClear,
+			},
+			{
 				Name:            "sandbox",
 				Usage:           "The sandbox launcher, which the runner starts through sudo as a person's OS user",
 				Hidden:          true,
 				SkipFlagParsing: true,
 				Action:          runAgentRunnerSandbox,
+			},
+			{
+				Name:   "gemini-setup",
+				Usage:  "Write the system settings Anorak runs Gemini CLI with, for every Gemini CLI on this machine (run as root)",
+				Action: runAgentRunnerGeminiSetup,
 			},
 			{
 				Name:   "unregister",
@@ -126,12 +149,15 @@ func runAgentRunnerRun(ctx context.Context, c *cli.Command) error {
 	r := runner.New(cfg, agentEngines(sb), os.Stderr).WithHistory(conversation.Rules{})
 	if sb != nil {
 		sb.KeepRecordsIn(filepath.Join(cfg.SpoolDir, "workspace-records"))
+		sb.TakeClearsFrom(filepath.Join(cfg.SpoolDir, sandbox.ClearDirName))
 		reserve := int64(sandbox.DefaultSpoolReserve)
 		if cfg.SaveSpoolReserve != nil {
 			reserve = *cfg.SaveSpoolReserve
 		}
 		sb.KeepSavesIn(filepath.Join(cfg.SpoolDir, "saved-work"), reserve, cfg.SaveSpoolMax)
-		r.WithSandbox(sb)
+		r.WithSandbox(sb).WithACPAgents(func(e agent.Engine) runner.Engine {
+			return &acp.Engine{Spec: e, Logins: []agent.Login{agent.LoginSubscription, agent.LoginAPIKey}, ClientVersion: setting.AppVer}
+		})
 	}
 	return r.Run(ctx)
 }
@@ -139,12 +165,24 @@ func runAgentRunnerRun(ctx context.Context, c *cli.Command) error {
 // agentEngines are the adapters of the engines the sandbox's config names a program for; a host without a sandbox
 // runs none.
 func agentEngines(sb *sandbox.UnixUser) []runner.Engine {
-	var engines []runner.Engine
-	if sb != nil && slices.Contains(sb.Engines(), claude.Name) {
-		engines = append(engines, &claude.Engine{Logins: []agent.Login{agent.LoginSubscription, agent.LoginAPIKey}})
+	adapters := map[string]func() runner.Engine{
+		claude.Name: func() runner.Engine {
+			return &claude.Engine{Logins: []agent.Login{agent.LoginSubscription, agent.LoginAPIKey}}
+		},
+		codex.Name: func() runner.Engine {
+			return &codex.Engine{Logins: []agent.Login{agent.LoginSubscription, agent.LoginAPIKey}, ClientVersion: setting.AppVer}
+		},
 	}
-	if sb != nil && slices.Contains(sb.Engines(), codex.Name) {
-		engines = append(engines, &codex.Engine{Logins: []agent.Login{agent.LoginSubscription, agent.LoginAPIKey}, ClientVersion: setting.AppVer})
+	var engines []runner.Engine
+	for _, e := range agent.Engines() {
+		if e.ACP != nil {
+			adapters[e.Name] = func() runner.Engine {
+				return &acp.Engine{Spec: e, Logins: []agent.Login{agent.LoginSubscription, agent.LoginAPIKey}, ClientVersion: setting.AppVer}
+			}
+		}
+		if sb != nil && adapters[e.Name] != nil && slices.Contains(sb.Engines(), e.Name) {
+			engines = append(engines, adapters[e.Name]())
+		}
 	}
 	return engines
 }
@@ -158,6 +196,19 @@ func runAgentRunnerSandbox(ctx context.Context, c *cli.Command) error {
 		return cli.Exit("", exit.Code)
 	}
 	return err
+}
+
+func runAgentRunnerGeminiSetup(_ context.Context, c *cli.Command) error {
+	changed, err := sandbox.GeminiSetup()
+	if err != nil {
+		return err
+	}
+	if changed {
+		_, _ = fmt.Fprintf(c.Root().Writer, "Wrote Anorak's settings into %s/settings.json. They apply to every Gemini CLI on this machine.\n", agent.GeminiSystemDir)
+	} else {
+		_, _ = fmt.Fprintf(c.Root().Writer, "%s/settings.json already holds Anorak's settings.\n", agent.GeminiSystemDir)
+	}
+	return nil
 }
 
 // runAgentRunnerUnregister asks the server to remove the host, which retires it: the host keeps its credentials, so

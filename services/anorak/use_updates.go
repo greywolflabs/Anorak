@@ -239,7 +239,7 @@ func UseUpdateFiles(ctx context.Context, ciRepo *repo_model.Repository, t *anora
 		return nil, false, err
 	}
 	defer closer.Close()
-	changes, err := draftChanges(ctx, gitRepo, from, to)
+	changes, err := draftChanges(ctx, gitRepo, from, to, pipelineFile)
 	if err != nil {
 		return nil, false, err
 	}

@@ -91,7 +91,22 @@ type Record struct {
 	Removal *Removal `json:"removal,omitempty"`
 	// Terminal is the folder's terminal window, while its launcher may run. Unlike Execs, it holds no turn back.
 	Terminal *TerminalWindow `json:"terminal,omitempty"`
+	Clear    *ClearState     `json:"clear,omitempty"`
 }
+
+// ClearState is the host's admin's clear of a blocked entry (agent-runner clear), kept on its record once the runner
+// takes the request, so it outlasts a restart: the entry is saved to the server and goes on that save's receipt.
+type ClearState struct {
+	Request string `json:"request,omitempty"` // the request being carried out; empty once it ended
+	// Attempt rises each time the clear needs a new save on the server, never falling, so a late answer for an earlier
+	// one is told apart.
+	Attempt int64 `json:"attempt"`
+	// Dropped are the operations of the saves a later attempt replaced, which never bind again.
+	Dropped []string `json:"dropped,omitempty"`
+}
+
+// clearing reports whether a record carries a clear the runner is carrying out.
+func clearing(c *ClearState) bool { return c != nil && c.Request != "" }
 
 // Removal is the server's word to remove a workspace, mirror or quarantined folder: for its deleted repo, or for a
 // save the server confirmed, with the receipt it holds. It is kept on the record before anything goes, so a restart
@@ -132,6 +147,11 @@ type SaveBinding struct {
 	Artifact *SaveArtifact `json:"artifact,omitempty"`
 	// Receipt is the server's, once receipt_durable or empty_durable.
 	Receipt *agent.SaveReceipt `json:"receipt,omitempty"`
+	// Rechecked is a clear's save whose folder was found quiet after its export was published: only then is it uploaded.
+	Rechecked bool `json:"rechecked,omitempty"`
+	// Quarantine is the quarantined folder a cleared save was bound to as itself, never one it carried from the
+	// workspace it was: only such a save's receipt removes a quarantined folder.
+	Quarantine string `json:"quarantine,omitempty"`
 }
 
 // SaveArtifact is a bundle published in the spool, with what the upload sends alongside it.
@@ -166,6 +186,7 @@ type MirrorRecord struct {
 	Blocker *agent.Blocker `json:"blocker,omitempty"`
 	Save    *SaveBinding   `json:"save,omitempty"`
 	Removal *Removal       `json:"removal,omitempty"`
+	Clear   *ClearState    `json:"clear,omitempty"`
 }
 
 // addTask adds a task to a sorted list of tasks, once.
@@ -182,10 +203,24 @@ type Damaged struct {
 	Gen  int64  `json:"gen"`
 	Path string `json:"path"`
 	Head string `json:"head,omitempty"` // the commit its HEAD named, kept under refs/anorak/saved
-	// Save is the binding of the workspace this folder was when it was quarantined, kept so the save isn't lost; a
-	// quarantined folder is never exported, and blocks until the host's admin removes it.
-	Save    *SaveBinding `json:"save,omitempty"`
-	Removal *Removal     `json:"removal,omitempty"` // only for its deleted repo
+	// Save is the binding of the workspace this folder was when it was quarantined, kept so the save isn't lost, until
+	// the host's admin clears the folder: then it is the save of the folder itself (Quarantine set), exported whole.
+	Save *SaveBinding `json:"save,omitempty"`
+	// Removal is the server's word for its deleted repo, or for its own cleared save.
+	Removal *Removal `json:"removal,omitempty"`
+	// Tasks are the workspace's when it was quarantined, which the folder's save names.
+	Tasks   []int64        `json:"tasks,omitempty"`
+	Blocker *agent.Blocker `json:"blocker,omitempty"` // its own save's, beside being quarantined
+	Clear   *ClearState    `json:"clear,omitempty"`
+}
+
+// ownSave is a quarantined folder's save of itself, nil while it has none: a save it carried from the workspace it
+// was is never driven, and goes when the folder's own binds.
+func (d *Damaged) ownSave() *SaveBinding {
+	if d.Save != nil && d.Save.Quarantine == filepath.Base(d.Path) {
+		return d.Save
+	}
+	return nil
 }
 
 // records keeps the host's workspace records in a directory of the runner's. Every write is synced, with its

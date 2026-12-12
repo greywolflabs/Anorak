@@ -24,14 +24,17 @@ account that runs agents.
 
 After you sign in, Anorak opens **Home**: the [AI workspace](/ai-workspace/) with no task open. On the left is
 [the task list](/ai-workspace/#the-task-list) every AI page shows, with all your repositories; **New task** at its
-top is Home's own prompt box. In the middle is one inbox of the open tasks in the repositories where you can run agents,
+top is Home's own prompt box. Click a repository's icon there to give it a colour and an icon, for you alone, so a
+list that mixes repositories is easy to scan ([Set up a repository](/ai-workspace/#set-up-a-repository)). In the
+middle is one inbox of the open tasks in the repositories where you can run agents,
 your own, ones you collaborate on and your organizations', among the 100 most recently updated (archived ones and
-mirrors left out), grouped by what each needs from you:
+mirrors left out), plus any other repository where a task of yours waits for you, so Home's count matches the task
+list's **Needs you** and the **AI** button's. The tasks are grouped by what each needs from you:
 
 - **Running**: what each running agent is doing right now. It comes first, right under the prompt box, so a task you
   start shows up there.
 - **Needs you**: the agent asked you something, wants a plan approved or a tool allowed, its review loop stopped for
-  you, or its turn failed in the last three days. A [shared pipeline](/pipelines/repositories/#a-shared-pipelines-page)
+  you, or its turn failed in the last three days. A [shared pipeline](/pipelines/shared/#a-shared-pipelines-page)
   set to **Ask me** shows here too when a newer version is out, for the repository's admins who can read its pipeline
   repository: tagged *update*, with the new version's note and the one the repository runs. Click it to open its
   update box (the changes, then **Update**); hover or select it for **Try it first** (the box, ready to try the new version), **Update** and **×** for "not now", which hides it
@@ -40,15 +43,18 @@ mirrors left out), grouped by what each needs from you:
   adds and removes.
 - **Quiet**: everything else, folded.
 
-Above the inbox, a prompt box starts a task without leaving Home. It's the same box as a repository's
-[AI tab](/ai-workspace/#start-a-task), except that its chip picks the repository instead of the branch: type what
-the agent should do, pick the repository, the agent and **Work** or **Plan**, and press **Start task** or `Enter`. **+**
-attaches files when the picked repository's agent host takes them; pick another repository and they go with the task
-there, or the box asks you to remove them when its host takes none. The task starts on the repository's default branch.
-The box starts on the repository of your latest task, and lists the same repositories as the task list, without empty
-ones. If the repository can't run a task for you yet, for
+Above the inbox, a prompt box [starts a task](/ai-workspace/#start-a-task) without leaving Home: type what the agent
+should do, pick the repository, the branch, the agent and **Work** or **Plan**, and press **Start task** or `Enter`.
+The branch chip starts on the repository's default branch and lists its other branches; picking another repository
+puts it back on that one's default. Under the box, suggestions for the picked repository offer a start from its newest
+open issue, pull request or failing run, or a question about it. **+** attaches files when the picked repository's
+agent host takes them; pick another repository and they go with the task there, or the box asks you to remove them
+when its host takes none. The box starts on the repository of your latest task, or on the repository you were in when
+you clicked **AI** in the top bar, and lists the same repositories as the task list, without empty ones. If the repository can't run a task for you yet, for
 example because it has no agent host or you aren't signed in to an engine there, the box says why under it, with a link
-to fix it when you can.
+to fix it when you can. When every repository Home lists is empty, Home shows no box. It says instead that a task
+needs a commit to start from, with a link to an empty repository, where **New File** or **Upload File** adds the first
+one.
 
 The agent chip shows the engine and name of the agent the task runs as. It starts on your
 [default for the repository](/agent-hosts/#repository-defaults) when you have one, else on the first of your
@@ -78,12 +84,17 @@ Beside the inbox, **Waiting for your approval** lists up to ten [approval nodes]
 decide now, each with its repository, node, message and time left, linking to its card. **Agent pull requests** lists the open pull requests of your tasks, red when CI failed, and
 **Failing pipelines** the workflows and pipelines that failed on a repository's default branch in the last 30 days
 and haven't passed there since, each only where you can see its runs. **Agent hosts** shows, on one line per host,
-whether it is online and which of Claude and Codex are connected, with **Sign-ins** to manage them.
+whether it is online and which of its engines are connected, with **Sign-ins** to manage them.
 
 On every page, a pill in the top bar sums up your agent hosts: **Agents ok** while one that's online has Claude or
 Codex connected, **Host offline** when the hosts you're signed in on are all offline, and **Not signed in** when a
 host is online but nothing is connected. Hover it for each host, or click it to manage your sign-ins. It covers the
 hosts you may sign in on, and catches up within about two minutes when a host stops answering.
+
+Also on every page, **AI** in the top bar is the way back to Home. It's the first button after the logo, and the
+number on it is how many tasks need you across all your repositories, the same number as **Needs you** in the task
+list. It changes by itself when a task starts or stops needing you. Clicked from inside a repository where you can
+run agents, it opens Home with that repository already picked in the prompt box and its group open in the task list.
 
 When a task of yours is queued but its agent host can't start it, for example because the host is offline or you
 aren't signed in to the engine there, its row says why, and a red line at the top of Home names the problem and how
@@ -93,24 +104,33 @@ Your repositories are in the task list's **Repositories**, up to 30 of them, the
 Under them are **New repository**, **Import** and **Git dashboard**, Gitea's own dashboard with your activity feed and
 every repository you can see.
 
-![Home: the task list on the left, the prompt box and the inbox with one task running, one that needs you and one to review in the middle, agent pull requests and hosts on the right](../../assets/home.png)
+![Home: the task list on the left with each repository's colour and icon, the prompt box on webapp's blue rocket and the inbox with one task running, three that need you and one to review in the middle, each with its repository's coloured square, agent pull requests and hosts on the right](../../assets/home.png)
 
 People who don't use agents get Gitea's dashboard instead of Home.
 
-## 3. Connect Claude or Codex
+## 3. Connect Claude, Codex, OpenCode, Gemini CLI or Antigravity
 
-Agents run with your own Claude or ChatGPT account. Anorak runs each tool's own sign-in on the agent host, and the
-tool keeps its sign-in where it always does, in your account's home folder there: `~/.claude` for Claude Code and
-`~/.codex` for Codex, or where your login shell's `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed when the install ran.
+Agents run with your own Claude or ChatGPT account, with OpenCode and your own provider's account or API key, or with
+Gemini CLI and your Gemini Code Assist Standard or Enterprise or Code Assist for GitHub sign-in, or with Antigravity
+and your personal Google account.
+Anorak runs each tool's own sign-in on the agent host, and the tool keeps its sign-in where it always does, in your
+account's home folder there: `~/.claude` for Claude Code, `~/.codex` for Codex, `~/.local/share/opencode` for
+OpenCode, `~/.gemini` for Gemini CLI and `~/.gemini/antigravity-cli` for Antigravity, or where your login shell's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or
+`GEMINI_CLI_HOME` pointed when the install ran. OpenCode is there only if the install was run with `--opencode`, and
+Gemini CLI only with `--gemini`, Antigravity only with `--antigravity`.
 Anorak's server never gets your tokens: it keeps only whether you're connected, the kind of sign-in and plan, and
 when it last checked.
 
 1. Open **Settings → AI → Agents**, or click **Connect** under **Agent hosts** on Home.
-2. Under **Built-in**, the agent host that came with your install, click **Connect** next to Claude or Codex.
+2. Under **Built-in**, the agent host that came with your install, click **Connect** next to Claude, Codex, OpenCode, Gemini CLI or Antigravity.
 3. A terminal opens on the page and runs that tool's sign-in. Click **Open the sign-in page** above the terminal
    and sign in there.
    - Codex shows a one-time code to enter on that page. **Copy** copies it.
    - Claude may show a code after you sign in. Paste it back into the terminal.
+   - OpenCode asks in the terminal which provider to use, then for its API key or its own sign-in.
+   - Gemini CLI asks for the code the sign-in page gives you. Paste it into the terminal, and once Gemini CLI has
+     started, type `/quit`.
+   - Antigravity asks for the code the sign-in page gives you. Paste it into the terminal; it ends by itself.
 4. When the sign-in program ends, the page shows **Connected** within a few seconds.
 
 ![Claude connected on the built-in host, with Reconnect and Disconnect](../../assets/settings-agents-connected.png)
@@ -128,23 +148,22 @@ There's nothing to set up for CI here: the repository's pipelines get a place of
 
 The import page also has **Offer to move workflows to pipelines**, ticked by default: if the imported repository has
 workflow files, its **Pipelines** tab offers to have an agent move them into pipelines (see
-[Move existing workflows](/pipelines/#move-existing-workflows)). Nothing moves until you click it.
+[Move them to Anorak pipelines](/pipelines/workflows/#move-them-to-anorak-pipelines)). Nothing moves until you click it.
 
-Every repository gets an **AI** tab, where its tasks live. When you can run a repository's agents, the repository
-opens on its AI tab, with [the task list](/ai-workspace/#the-task-list) on the left narrowed to that repository:
-**Show all** lists your tasks and repositories of every repository. To open repositories on their code instead, change **Settings → Appearance → Open
-repositories on** to Code. The AI tab is still there. The AI pages leave out the repository's header: the purple box
-with the repository's name, under a task's title, opens its code and tabs.
+A repository opens on its code. Its tasks live on Home, in [the task list](/ai-workspace/#the-task-list) with your
+tasks of every repository: **AI** in the top bar, clicked inside a repository, opens Home with that repository picked
+and its group open in the list. A task's page leaves out the repository's header: the purple box with the repository's
+name, under the task's title, opens its code and tabs.
 
 ## 5. Start a first task
 
-1. Open the repository's **AI** tab. It asks "What should we work on?".
+1. In the repository, click **AI** in the top bar: Home opens with the repository picked in its prompt box.
 2. Describe what you want, in your own words.
 3. Pick **Work** to have the agent change the code, or **Plan** to have it read the code, answer and suggest a plan
    first.
 4. Press **Start task** or `Enter`.
 
-![The AI tab of a new repository, asking what to work on](../../assets/ai-tab.png)
+![Home with a new repository picked in the prompt box, on its default branch, with suggestions under it](../../assets/home-repo.png)
 
 In Work mode, the agent works on a new branch named after the task, such as `task/1-fix-login`. When it wants to run
 a command, it may ask first, and the task shows **Needs you** until you answer. When it's done, the task shows
@@ -156,7 +175,7 @@ covers tasks in full.
 ## 6. Set up CI (optional)
 
 Every repository has pipelines, with nothing to set up. Workflow files already in the code keep running as they are
-(see [Workflows in the code](/pipelines/#workflows-in-the-code)). Your first pipeline:
+(see [Traditional pipelines](/pipelines/workflows/)). Your first [Anorak pipeline](/pipelines/anorak/):
 
 1. Open your repository's **Pipelines** tab. It says *Build this repo's first pipeline*: click **+ New pipeline**, or
    **Ask an agent to write one**.
@@ -167,9 +186,9 @@ Every repository has pipelines, with nothing to set up. Workflow files already i
    production** puts it live.
 5. Each run reports one commit status, `anorak/<name>`, which branch protection can require.
 
-[Your first pipeline](/pipelines/#your-first-pipeline) walks through it with pictures, and
-[Pipelines](/pipelines/) covers the rest: history and roll back, shared pipelines, what starts a pipeline, runs
-and nodes.
+[Your first pipeline](/pipelines/anorak/#your-first-pipeline) walks through it with pictures, and
+[Pipelines](/pipelines/) explains the three kinds a repository can run: traditional pipelines, Anorak pipelines and
+shared pipeline repositories.
 
 Workflows still need an Actions runner to run on. When the install set up containers with rootless Podman (on a
 single-user install), a site administrator clicks **Add runners** under **Site Administration → Actions → Runners**,

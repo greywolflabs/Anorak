@@ -29,12 +29,12 @@
 						{{template "repo/pipelines/show_side" (ctx.Locale.Tr "repo.pipelines_side_show_used_by")}}
 					</div>
 				</div>
+				<div id="pb-save-slot"></div>
 				{{if .MCPServerTooLarge}}
 					<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" .MCPServerPath}}</div>
 				{{else}}
 					<div id="pb-mcp-server-editor" role="tabpanel" aria-labelledby="{{if .MCPServerVisual}}pb-tab-form{{else}}pb-tab-yaml{{end}}" data-editor="{{.MCPServerEditor}}"></div>
 				{{end}}
-				<div id="pb-save-slot"></div>
 				{{if .FilesEditor}}<div id="pb-files-app" data-files="{{.FilesEditor}}"></div>{{end}}
 			</div>
 			{{template "repo/pipelines/side_handle"}}

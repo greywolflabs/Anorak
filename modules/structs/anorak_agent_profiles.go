@@ -15,6 +15,10 @@ type AgentProfile struct {
 	Model string `json:"model"`
 	// empty for the engine's own
 	Effort string `json:"effort"`
+	// the model server of the task's agent host its model is on, empty for the engine's sign-in
+	ModelServer string `json:"model_server"`
+	// own or admin, set with model_server
+	ModelServerSource string `json:"model_server_source"`
 	// added to the system prompt after Anorak's own rules; at most 8,000 characters
 	Instructions string `json:"instructions"`
 	// swagger:strfmt date-time

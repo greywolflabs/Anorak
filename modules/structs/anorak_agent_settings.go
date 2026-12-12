@@ -44,7 +44,7 @@ type AgentMemory struct {
 
 // AgentMemoryNote is one note with its latest changes
 type AgentMemoryNote struct {
-	Note    string               `json:"note"`  // user (USER.md), memory (MEMORY.md) or repo (a repository's)
+	Note    string               `json:"note"`  // user (USER.md), memory (MEMORY.md) or repo (your own note of a repository at /agents/memory, its shared note at /agents/memories)
 	Text    string               `json:"text"`  // its entries, each after a line of §
 	Gauge   string               `json:"gauge"` // how full it is
 	Changes []*AgentMemoryChange `json:"changes"`
@@ -55,12 +55,13 @@ type AgentMemoryNote struct {
 type AgentMemoryChange struct {
 	Commit string    `json:"commit"`
 	When   time.Time `json:"when"`
-	// Action is add, replace, remove, edit, undo or restore; By is task, review or owner
+	// Action is add, replace, remove, edit, undo, restore, copy (into a shared note) or move (out of a person's own note); By is task, review or owner
 	Action  string   `json:"action,omitempty"`
 	By      string   `json:"by,omitempty"`
 	Message string   `json:"message"`
 	Task    string   `json:"task,omitempty"`     // the task that made it, owner/repo#12
 	TaskURL string   `json:"task_url,omitempty"` // while you can read its code
+	Person  string   `json:"person,omitempty"`   // who made a shared note's change: a user's name, or Ghost
 	Added   []string `json:"added"`
 	Removed []string `json:"removed"`
 	Latest  bool     `json:"latest"`

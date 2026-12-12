@@ -42,10 +42,10 @@ var AnorakDocs AnorakDocsSettings
 
 func loadAnorakDocsFrom(rootCfg ConfigProvider) (err error) {
 	sec := rootCfg.Section("anorak.docs")
-	if AnorakDocs.MaxFileSize, err = anorakDocsBytes(sec, "MAX_FILE_SIZE", 100*1024*1024, false); err != nil {
+	if AnorakDocs.MaxFileSize, err = anorakDocsBytes(sec, "MAX_FILE_SIZE", 1024*1024*1024, false); err != nil {
 		return err
 	}
-	if AnorakDocs.MaxDocsSize, err = anorakDocsBytes(sec, "MAX_DOCS_SIZE", 1024*1024*1024, true); err != nil {
+	if AnorakDocs.MaxDocsSize, err = anorakDocsBytes(sec, "MAX_DOCS_SIZE", 10*1024*1024*1024, true); err != nil {
 		return err
 	}
 	if AnorakDocs.MaxArtifactsSize, err = anorakDocsBytes(sec, "MAX_ARTIFACTS_SIZE", 1024*1024*1024, true); err != nil {
@@ -53,7 +53,7 @@ func loadAnorakDocsFrom(rootCfg ConfigProvider) (err error) {
 	}
 	if strings.TrimSpace(sec.Key("MAX_PERSONAL_SIZE").String()) == "0" {
 		AnorakDocs.MaxPersonalSize = 0
-	} else if AnorakDocs.MaxPersonalSize, err = anorakDocsBytes(sec, "MAX_PERSONAL_SIZE", 1024*1024*1024, true); err != nil {
+	} else if AnorakDocs.MaxPersonalSize, err = anorakDocsBytes(sec, "MAX_PERSONAL_SIZE", 10*1024*1024*1024, true); err != nil {
 		return err
 	}
 	AnorakDocs.MaxRevisions = 10

@@ -118,6 +118,10 @@ body:has(.agent-workspace) #navbar {
 }
 
 .agent-sidebar {
+  --agent-setup-accent: #7d48d8; /* the "+" and its popup, in the purple of the AI button */
+  --agent-setup-tick: #8a5cf0;
+  --agent-setup-surface: rgba(146, 91, 235, .1);
+  --agent-setup-line: rgba(146, 91, 235, .45);
   position: sticky;
   top: calc(var(--agent-navbar-height) + 14px); /* where the page puts it, under the top bar */
   width: clamp(200px, var(--agent-sidebar-width, 260px), min(560px, 50%)); /* the bounds of side-width.ts */
@@ -352,21 +356,13 @@ body:has(.agent-workspace) #navbar {
   display: none;
 }
 
-.agent-sidebar-more-hits,
-.agent-sidebar-history-all {
+.agent-sidebar-more-hits {
+  display: block;
   border: none;
   background: none;
   font-size: 12px;
   color: var(--color-purple-light);
   cursor: pointer;
-}
-
-.agent-sidebar-history-all {
-  padding: 0;
-}
-
-.agent-sidebar-more-hits {
-  display: block;
 }
 
 .agent-sidebar-history-none {
@@ -399,70 +395,43 @@ body:has(.agent-workspace) #navbar {
   margin-top: 3px;
 }
 
-.agent-sidebar-only {
-  margin-top: 6px;
-  padding: 7px 8px 8px;
-  border: 1px solid var(--color-purple);
-  border-radius: var(--border-radius-medium);
-  background: color-mix(in srgb, var(--color-purple) 12%, transparent);
-}
-
-.agent-sidebar-only-head {
+.agent-sidebar-repo-line { /* chevron, tile and name: a click outside the tile opens or closes the group */
   display: flex;
   align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.agent-sidebar-only-head > .svg {
-  flex-shrink: 0;
-  color: var(--color-text-light-2);
-}
-
-.agent-sidebar-show-all {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--color-purple-light);
-  font: inherit;
-  font-size: 12px;
+  gap: 7px;
+  padding-left: 6px;
+  border-radius: var(--border-radius-medium);
   cursor: pointer;
 }
 
-.agent-sidebar-only .agent-sidebar-links {
-  padding: 6px 0 0;
+.agent-sidebar-repo-line:hover {
+  background: var(--color-hover);
 }
 
-.agent-sidebar-only .agent-sidebar-links a {
-  background: var(--color-body);
+.agent-sidebar-repo-tile { /* opens the repo's popup */
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
 }
 
 .agent-sidebar-repo {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 7px;
-  width: 100%;
-  padding: 7px 10px 7px 6px;
+  min-width: 0;
+  padding: 7px 10px 7px 0;
   border: none;
-  border-radius: var(--border-radius-medium);
   background: none;
   color: var(--color-text);
   font: inherit;
   text-align: left;
   white-space: nowrap;
-}
-
-.agent-sidebar-repo > .svg {
-  flex-shrink: 0;
-  color: var(--color-text-light-2);
-}
-
-button.agent-sidebar-repo:hover {
-  background: var(--color-hover);
+  cursor: pointer;
 }
 
 .agent-sidebar-chev {
@@ -514,6 +483,194 @@ button.agent-sidebar-repo:hover {
   color: var(--color-text);
 }
 
+/* a repo's "+" and its popup (repo-setup.ts) */
+:root[data-theme^="gitea-dark"] .agent-sidebar {
+  --agent-setup-accent: #bd96fa;
+  --agent-setup-tick: #925beb;
+  --agent-setup-surface: rgba(146, 91, 235, .14);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme^="gitea-auto"] .agent-sidebar {
+    --agent-setup-accent: #bd96fa;
+    --agent-setup-tick: #925beb;
+    --agent-setup-surface: rgba(146, 91, 235, .14);
+  }
+}
+
+.agent-sidebar-links .agent-sidebar-setup {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  border: 1px dashed var(--color-secondary);
+  border-radius: 5px;
+  background: none;
+  color: var(--agent-setup-accent);
+  cursor: pointer;
+}
+
+.agent-sidebar-links .agent-sidebar-setup:hover,
+.agent-sidebar-links .agent-sidebar-setup.active {
+  border-style: solid;
+  border-color: var(--agent-setup-line);
+  background: var(--agent-setup-surface);
+}
+
+.agent-setup {
+  position: absolute; /* in the sidebar, which scrolls and is positioned, under its "+" */
+  z-index: 10;
+  width: min(204px, calc(100% - 8px)); /* the list is 200px at its narrowest */
+  max-height: calc(100dvh - 32px); /* a phone's drawer: it scrolls inside itself */
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--color-secondary-dark-2);
+  border-radius: 9px;
+  background: var(--color-box-body);
+  box-shadow: 0 10px 28px var(--color-shadow);
+  font-size: 12px;
+}
+
+.agent-setup-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 5px;
+  font-size: 12.5px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.agent-setup-label {
+  padding: 5px 6px 3px;
+  font-size: 10px;
+  color: var(--color-text-light-3);
+}
+
+.agent-setup-colors {
+  display: flex;
+  gap: 6px;
+  padding: 2px 6px 4px;
+}
+
+.agent-setup-swatch,
+.agent-setup-icon {
+  position: relative;
+  cursor: pointer;
+}
+
+.agent-setup-swatch input,
+.agent-setup-icon input { /* the native radio, under the swatch or icon, keeps the arrow keys and the screen reader's name */
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+}
+
+.agent-setup-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+.agent-setup-swatch:has(input:focus-visible),
+.agent-setup-icon:has(input:focus-visible) {
+  outline: 2px solid var(--agent-setup-accent);
+  outline-offset: 3px;
+}
+
+.agent-setup-icons {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  padding: 2px 6px 4px;
+}
+
+.agent-setup-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--color-text-light);
+}
+
+.agent-setup-icon:hover {
+  background: var(--color-hover);
+}
+
+.agent-setup-icon:has(input:focus-visible) {
+  outline-offset: 1px;
+}
+
+.agent-setup-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  line-height: 15.5px;
+  color: var(--color-text-light);
+  cursor: pointer;
+}
+
+.agent-setup-row:hover {
+  background: var(--color-hover);
+}
+
+.agent-setup-row.off {
+  color: var(--color-text-light-2);
+}
+
+.agent-setup-row .svg {
+  color: var(--color-text-light-3);
+}
+
+.agent-setup-row input { /* the shared checkbox, which draws the tick, at the mockup's size and purple */
+  --checkbox-size: 13px;
+  flex: none;
+  margin: 0;
+  border-color: var(--color-secondary-dark-2);
+  background: none;
+  cursor: pointer;
+}
+
+.agent-setup-row input:checked {
+  border-color: var(--agent-setup-tick);
+  background: var(--agent-setup-tick);
+}
+
+.agent-setup-row input:focus-visible {
+  outline: 2px solid var(--agent-setup-accent);
+  outline-offset: 1px;
+}
+
+.agent-setup-sep {
+  height: 1px;
+  margin: 5px 0;
+  background: var(--color-secondary);
+}
+
+.agent-setup-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 1px;
+  font-size: 10.5px;
+  color: var(--color-text-light-3);
+}
+
+.agent-setup-foot button {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: inherit;
+  color: var(--agent-setup-accent);
+  cursor: pointer;
+}
+
 .agent-sidebar-sub {
   display: flex;
   flex-direction: column;
@@ -535,12 +692,8 @@ button.agent-sidebar-repo:hover {
   padding: 5px 10px 6px 29px;
 }
 
-.agent-sidebar-more.agent-sidebar-all,
 .agent-sidebar-new-links {
   padding-left: 10px;
-}
-
-.agent-sidebar-new-links {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
@@ -614,47 +767,6 @@ button.agent-sidebar-repo:hover {
   display: none;
 }
 
-/* the workspace's home: one composer that starts a task */
-.agent-start {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 60vh;
-  padding: 24px 0;
-}
-
-.agent-start-title {
-  margin: 10px 0 2px;
-  font-size: 28px;
-  font-weight: var(--font-weight-semibold);
-}
-
-.agent-start-repo {
-  margin: 0 0 22px;
-  color: var(--color-text-light-2);
-}
-
-.agent-start-form {
-  width: 100%;
-  max-width: 720px;
-}
-
-.agent-composer-empty {
-  width: 100%;
-  max-width: 720px;
-  padding: 16px;
-  border: 1px solid var(--color-secondary);
-  border-radius: 12px;
-  background: var(--color-box-body);
-  text-align: center;
-  color: var(--color-text-light-2);
-}
-
-.agent-composer-empty p {
-  margin: 0;
-}
-
 .agent-seg {
   display: inline-flex;
   overflow: hidden;
@@ -674,6 +786,11 @@ button.agent-sidebar-repo:hover {
 .agent-seg button:focus-visible { /* the pill clips an outside outline */
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
+}
+
+.agent-seg button[aria-disabled="true"] { /* Plan for an engine without a checked planning mode: its title says why */
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .agent-seg button.active {
@@ -751,10 +868,11 @@ button.agent-sidebar-repo:hover {
   font-size: 16px;
 }
 
-.agent-prompt-row { /* one row: the chips shrink to … before Start task would wrap, except on a phone */
+.agent-prompt-row { /* what doesn't fit wraps, Work / Plan and Start task first, so no chip is cut to … */
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 6px;
   margin-top: 6px;
 }
 
@@ -762,20 +880,39 @@ button.agent-sidebar-repo:hover {
   flex: none;
 }
 
-@media (max-width: 640px) {
-  .agent-prompt-row {
-    flex-wrap: wrap;
-  }
-}
-
-.agent-prompt-row > .agent-prompt-chip.agents-home-repo.ui.dropdown,
-.agent-prompt-row > .agent-prompt-chip.agent-prompt-branch.ui.dropdown { /* where gives way first: the agent keeps its name */
-  flex: 0 1 auto;
-  min-width: 64px;
+.agent-prompt-row > .agent-prompt-chip.ui.dropdown {
+  flex: 0 1 auto; /* shrinks only alone on its line */
+  min-width: 0;
 }
 
 .agent-prompt-row > .agent-prompt-chip.agent-pick.ui.dropdown {
   max-width: 180px;
+}
+
+.agent-prompt-row > .agent-prompt-chip.agent-pick.ui.dropdown:has(.agent-menu-server) { /* the name, then its model and server */
+  max-width: 380px;
+}
+
+.agent-prompt-chip.agent-pick.ui.dropdown > .text:has(.agent-menu-server) > .gt-ellipsis {
+  flex-shrink: 0;
+}
+
+.agent-prompt-break {
+  display: none;
+}
+
+@media (max-width: 640px) { /* two rows, as Home's phone mockup: where on the first, who and how on the second */
+  .agent-prompt-row > .agent-prompt-break {
+    display: block;
+    flex: 0 0 100%;
+    height: 0;
+  }
+  .agent-prompt-send {
+    padding: 6px 10px;
+  }
+  .agent-prompt-send kbd {
+    display: none;
+  }
 }
 
 .agent-prompt-chip.ui.dropdown {
@@ -795,7 +932,16 @@ button.agent-sidebar-repo:hover {
 
 .agent-prompt-chip.agents-home-repo.ui.dropdown,
 .agent-prompt-chip.agent-prompt-branch.ui.dropdown {
-  max-width: 240px; /* a long name ends in …, so Start task keeps its row */
+  max-width: 240px; /* a long name ends in … */
+}
+
+@media (max-width: 640px) {
+  .agent-prompt-row > .agent-prompt-chip.agents-home-repo.ui.dropdown,
+  .agent-prompt-row > .agent-prompt-chip.agent-prompt-branch.ui.dropdown,
+  .agent-prompt-row > .agent-prompt-chip.agent-pick.ui.dropdown { /* a zero basis keeps each of the two rows whole: its chips share it, at most their own width */
+    flex: 1 1 0;
+    max-width: max-content;
+  }
 }
 
 .agent-prompt-go { /* the switch and Start task wrap as one, on the right */
@@ -823,6 +969,22 @@ button.agent-sidebar-repo:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: inherit;
+}
+
+.agents-home-repo-tile {
+  display: inline-flex;
+  flex: none;
+}
+
+.agents-home-repo-tile .repo-tile,
+.agents-home-repo-items .repo-tile {
+  width: 15px;
+  height: 15px;
+}
+
+.agent-prompt-chip.agents-home-repo.ui.dropdown > .text,
+.agent-prompt-chip.agent-prompt-branch.ui.dropdown > .text {
+  display: block; /* text-overflow needs a block box, so a long name ends in … */
 }
 
 .agent-prompt-chip.ui.dropdown > .text small {
@@ -1133,10 +1295,6 @@ button.agent-sidebar-repo:hover {
   padding: 8px 6px;
   font-size: 13px;
   color: var(--color-text-light-2);
-}
-
-.agent-start-form .agent-task-new-error {
-  margin-top: 8px;
 }
 
 .agent-start-suggestions {
@@ -1528,6 +1686,35 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 }
 .agents-home-compose {
   margin-bottom: 22px;
+}
+.agents-home-compose .agent-start-under {
+  padding: 8px 4px 0;
+  font-size: 12.5px;
+}
+.agents-home-nostart { /* stands where the prompt box would, in its frame */
+  margin-bottom: 22px;
+  padding: 12px 14px;
+  background: var(--color-box-body);
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 12px;
+  color: var(--color-text-light-1);
+}
+.agents-home-nostart a {
+  color: var(--inbox-purple2);
+}
+.agents-home-suggestions { /* Home's mockup: left under the box, smaller than the AI page's */
+  justify-content: flex-start;
+  gap: 6px;
+  margin-top: 10px;
+}
+.agents-home-suggestions .agent-start-suggestion {
+  padding: 5px 10px;
+  border-color: var(--color-secondary-dark-1);
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.agents-home-suggestions .agent-start-suggestion-kind {
+  color: var(--color-text-light-3);
 }
 .agents-home-block {
   display: flex;

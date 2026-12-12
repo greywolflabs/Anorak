@@ -150,6 +150,14 @@ type ExecHeader struct {
 	Author *agent.LeaseAuthor `json:"author,omitempty"`
 	// Claude is set for a Claude Code turn, which reads none of the folder's own settings (see claudeArgs).
 	Claude *ClaudeExec `json:"claude,omitempty"`
+	Node   bool        `json:"node,omitempty"` // a pipeline node's turn, which an ACP engine's Env may run differently
+	// ReadOnly is a planning or review turn, which Antigravity CLI runs with its file reads alone (see antigravityTurn).
+	ReadOnly bool `json:"read_only,omitempty"`
+	// ModelServer is the model server the turn runs on, its key included, and Model the turn's model there.
+	ModelServer *agent.LeaseModelServer `json:"model_server,omitempty"`
+	Model       string                  `json:"model,omitempty"`
+	// Tools are the names of the tools bridge's tools, which an engine's rules may have to name (see geminiTurn).
+	Tools []string `json:"tools,omitempty"`
 }
 
 // Launch is `agent-runner sandbox <op>`, which the runner starts with sudo as a person's OS user. It does only these
@@ -173,21 +181,26 @@ type ExecHeader struct {
 //   - review runs one of the admin's engines for a background memory review, in an empty folder of its own and with
 //     no git credential;
 //   - mcp runs a pipeline repository's program MCP server, found on the config's path, in an empty folder of its own,
-//     with the environment its header line sets.
+//     with the environment its header line sets;
+//   - model-server checks a model server from the person's account, as their engines would call it;
+//   - bridge listens for a turn's tools bridge in a private folder of its own and carries its connections to the
+//     runner, and bridge-dial is the stub the person's agent runs itself to connect to it;
+//   - processes lists the account's programs holding a record's folder open, before a clear saves and removes it.
 //
-// With --os-user and --uid instead of --user, probe, settle, export and remove act for the OS user a record names,
-// which the config may no longer map: the launcher must run as exactly that account, and acts only on that account's
-// own folders. prepare and exec always follow the config.
+// With --os-user and --uid instead of --user, probe, settle, export, remove and processes act for the OS user a record
+// names, which the config may no longer map: the launcher must run as exactly that account, and acts only on that
+// account's own folders. prepare and exec always follow the config.
 func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: sandbox prepare|cleanup|settle|exec|probe|export|import|drive-put|artifact-read|remove|inventory|terminal-server|terminal-ensure|terminal-window|terminal-attach|terminal-close|engine-login|review|mcp [flags]")
+		return errors.New("usage: sandbox prepare|cleanup|settle|exec|probe|processes|export|import|drive-put|artifact-read|remove|inventory|terminal-server|terminal-ensure|terminal-window|terminal-attach|terminal-close|engine-login|review|mcp|model-server|bridge|bridge-dial [flags]")
 	}
 	flags := flag.NewFlagSet("sandbox "+args[0], flag.ContinueOnError)
 	configPath := flags.String("config", DefaultConfigPath, "the admin's sandbox config")
 	anorakUser := flags.Int64("user", 0, "the Anorak user whose OS user this is")
 	dir := flags.String("dir", "", "exec: the workspace")
-	execID := flags.String("exec", "", "exec: the execution, whose lock says its programs may still run; review and mcp: their folder's ID")
-	runnerPID := flags.Int("runner-pid", 0, "exec, engine, engine-login, review and mcp: the runner process, whose end ends the program")
+	execID := flags.String("exec", "", "exec: the execution, whose lock says its programs may still run; review, mcp, bridge and bridge-dial: their folder's ID")
+	runnerPID := flags.Int("runner-pid", 0, "exec, engine, engine-login, review, mcp and bridge: the runner process, whose end ends the program")
+	within := flags.Int("within", 0, "bridge: the process whose descendants alone may connect, the turn's engine as the runner started it")
 	fromStderr := flags.Bool("stderr", false, "engine: answer the program's standard error, and drop its standard output")
 	recordedUser := flags.String("os-user", "", "probe, settle, export, remove: the OS user the record names")
 	recordedUID := flags.Int("uid", -1, "with --os-user: that account's UID, as the record names it")
@@ -196,6 +209,9 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 	rows := flags.Int("rows", 0, "terminal-attach and engine-login: the terminal's rows")
 	cols := flags.Int("cols", 0, "terminal-attach and engine-login: the terminal's columns")
 	nowait := flags.Bool("nowait", false, "terminal-close: ask the window to end and say where it stands, without waiting")
+	acpAgent := flags.String("acp-agent", "", "exec, engine, engine-login and review: the agent from the ACP list to run, installed under --acp-root")
+	acpRoot := flags.String("acp-root", "", "with --acp-agent: the folder the runner installs agents from the ACP list in")
+	acpDigest := flags.String("acp-digest", "", "with --acp-agent: the sha256 of its install's record, as the runner installed it")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -206,8 +222,8 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 	var osUser string
 	uid := os.Getuid()
 	if *recordedUser != "" {
-		if *anorakUser != 0 || !agent.ValidOSUser(*recordedUser) || *recordedUID < 0 || !slices.Contains([]string{"probe", "settle", "export", "remove", "inventory", "terminal-close"}, args[0]) {
-			return errors.New("--os-user and --uid, without --user, are only for probe, settle, export, remove, inventory and terminal-close")
+		if *anorakUser != 0 || !agent.ValidOSUser(*recordedUser) || *recordedUID < 0 || !slices.Contains([]string{"probe", "settle", "export", "remove", "inventory", "terminal-close", "processes"}, args[0]) {
+			return errors.New("--os-user and --uid, without --user, are only for probe, settle, export, remove, inventory, terminal-close and processes")
 		}
 		osUser = *recordedUser
 		if err := runningAsUID(c, osUser, *recordedUID); err != nil {
@@ -224,6 +240,16 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 	l, err := c.sandboxOf(osUser)
 	if err != nil {
 		return err
+	}
+	if *acpAgent != "" {
+		if !slices.Contains([]string{"exec", "engine", "engine-login", "review"}, args[0]) {
+			return errors.New("--acp-agent is only for exec, engine, engine-login and review")
+		}
+		release, err := c.useACPAgent(*acpAgent, *acpRoot, *acpDigest)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	var owner *int // set for an operation acting for the OS user a record names
 	if *recordedUser != "" {
@@ -271,9 +297,15 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 		return l.review(c, osUser, *execID, *runnerPID, flags.Args(), stdin, stdout)
 	case "mcp":
 		return l.mcp(c, osUser, *execID, *runnerPID, stdin, stdout)
+	case "model-server":
+		return modelServer(ctx, stdin, stdout)
+	case "bridge":
+		return l.bridge(*execID, *runnerPID, *within, stdin, stdout)
+	case "bridge-dial":
+		return l.bridgeDial(*execID, stdin, stdout)
 	case "export":
-		var req ExportRequest // its tasks make it up to a manifest's size
-		if err := json.NewDecoder(io.LimitReader(stdin, agent.MaxSaveManifestBytes)).Decode(&req); err != nil {
+		var req ExportRequest // its tasks make it up to a cleared manifest's size
+		if err := json.NewDecoder(io.LimitReader(stdin, agent.MaxClearedManifestBytes)).Decode(&req); err != nil {
 			return fmt.Errorf("export reads a request: %w", err)
 		}
 		return l.export(ctx, c, osUser, uid, &req, stdout)
@@ -340,6 +372,19 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 			return fmt.Errorf("remove reads a request: %w", err)
 		}
 		return l.remove(uid, &req)
+	case "processes":
+		if owner == nil {
+			return errors.New("processes is for the OS user a record names, with --os-user and --uid")
+		}
+		var req RemoveRequest
+		if err := json.NewDecoder(io.LimitReader(stdin, 64*1024)).Decode(&req); err != nil {
+			return fmt.Errorf("processes reads a request: %w", err)
+		}
+		resp, err := l.processes(uid, &req, c.Mode != ModeAccount)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(resp)
 	case "probe":
 		var req ProbeRequest
 		if err := json.NewDecoder(io.LimitReader(stdin, 64*1024)).Decode(&req); err != nil {
@@ -543,7 +588,10 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 	if err := json.Unmarshal(line, &header); err != nil {
 		return fmt.Errorf("exec reads a header line: %w", err)
 	}
-	env := l.engineEnv(c, osUser, &header)
+	env := append(l.engineEnv(c, osUser, &header), acpEnv(args[0], dir, header.Node)...)
+	if header.ModelServer != nil {
+		env = withModelServer(env, args[0], &header, l.home(), dir)
+	}
 	drive := l.driveDirOf(dir) // for docs_fetch, made before the engine starts so Claude Code can be given it
 	if drive != "" {
 		l.sweepDriveDirs()
@@ -551,16 +599,27 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 			return err
 		}
 	}
+	if err := engineReady(args[0], env); err != nil {
+		return err
+	}
+	if args[0] == agent.EngineGemini {
+		more, err := l.geminiTurn(dir, env, &header)
+		if err != nil {
+			return err
+		}
+		args = append(args, more...)
+	}
+	if args[0] == agent.EngineAntigravity {
+		more, done, err := l.antigravityTurn(dir, env, &header)
+		if err != nil {
+			return err
+		}
+		defer done()
+		args = append(args, more...)
+	}
 	if header.Claude != nil {
-		own := l.claudeDir(dir)
-		if err := l.private(filepath.Dir(own)); err != nil {
-			return err
-		}
-		l.sweepClaudeDirs()
-		if err := os.RemoveAll(own); err != nil { // a workspace runs one turn at a time
-			return err
-		}
-		if err := os.Mkdir(own, 0o700); err != nil {
+		own, err := l.newTurnDir("claude", dir)
+		if err != nil {
 			return err
 		}
 		more, moreEnv, err := claudeArgs(dir, own, header.Claude, slices.Contains(args, "--strict-mcp-config"), slices.Contains(args, "--setting-sources"))
@@ -653,7 +712,7 @@ func (l layout) review(c *AdminConfig, osUser, id string, runnerPID int, args []
 		}
 	}()
 	cmd := exec.Command(program, args[1:]...)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, l.engineEnv(c, osUser, &ExecHeader{}), stdout, os.Stderr
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, append(l.engineEnv(c, osUser, &ExecHeader{}), acpEnv(args[0], "", false)...), stdout, os.Stderr
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -683,7 +742,8 @@ const (
 )
 
 // engine runs an engine's program as the OS user outside any workspace, for a short check such as whether the person
-// is signed in to it: in their home, with the engine's environment but no git credential. Its standard output, its
+// is signed in to it: in their home, with the engine's environment but no git credential. With no arguments, for an
+// engine whose sign-in is a file, it answers fileStatus instead, running nothing. Its standard output, its
 // first engineOutput bytes, is the launcher's; its standard error is dropped, as it may name the account, unless
 // fromStderr asks for it instead, for a program that answers there. It ends,
 // with whatever it started, after engineTimeout. The output goes through a pipe of the launcher's own, which exec
@@ -703,6 +763,18 @@ func (l layout) engine(c *AdminConfig, osUser string, runnerPID int, fromStderr 
 	if err := l.setUp(); err != nil { // a home of the sandbox's own, before any workspace made it
 		return err
 	}
+	if err := cpuReady(args[0]); err != nil {
+		return err
+	}
+	env := append(l.engineEnv(c, osUser, &ExecHeader{}), acpEnv(args[0], "", false)...)
+	if e, _ := agent.EngineByName(args[0]); len(args) == 1 && e.ACP != nil && e.ACP.Status.File != "" {
+		status, err := fileStatus(e, env)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(stdout, status)
+		return err
+	}
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err
@@ -716,7 +788,7 @@ func (l layout) engine(c *AdminConfig, osUser string, runnerPID int, fromStderr 
 		_, _ = io.Copy(out, pr) // all of it, keeping the head, so the program never blocks on a full pipe
 	}()
 	cmd := exec.Command(program, args[1:]...)
-	cmd.Dir, cmd.Env = l.home(), l.engineEnv(c, osUser, &ExecHeader{})
+	cmd.Dir, cmd.Env = l.home(), env
 	if fromStderr {
 		cmd.Stderr = pw
 	} else {
@@ -727,6 +799,9 @@ func (l layout) engine(c *AdminConfig, osUser string, runnerPID int, fromStderr 
 	timeout := time.AfterFunc(engineTimeout, func() { stop <- os.Interrupt })
 	defer timeout.Stop()
 	code, err := superviseWith(cmd, runnerPID, superviseOpts{stop: stop})
+	if cantStart(err) {
+		err = fmt.Errorf("%w: %w", errProgramMissing, err)
+	}
 	_ = pw.Close() // supervision ended what the program left, so nothing else writes to it now
 	select {
 	case <-drained:
@@ -745,6 +820,10 @@ func (l layout) engine(c *AdminConfig, osUser string, runnerPID int, fromStderr 
 	}
 	return nil
 }
+
+// errProgramMissing is an engine's program that can't start, which the launcher says on its own standard error, where
+// nothing of the program's goes.
+var errProgramMissing = errors.New("the engine's program can't start")
 
 // headBuffer keeps the first n bytes written to it, and takes the rest without keeping it. It has only Write, so
 // io.Copy can't bypass the bound through a ReadFrom.

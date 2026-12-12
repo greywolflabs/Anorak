@@ -16,7 +16,7 @@ that says exactly what will change or run; with **Do it** it goes ahead, and wit
 [try their own draft](/pipelines/build/#try-a-draft), as you, after you approve a card.
 
 An agent in a code repository can also write pipelines in the repository's own
-[pipeline store](/pipelines/repositories/#a-repositorys-own-pipeline-store), made the first time it starts a pipeline change, or in a shared pipeline
+[pipeline store](/pipelines/anorak/#the-pipeline-store), made the first time it starts a pipeline change, or in a shared pipeline
 repository you name, in [a draft of its own](/pipelines/build/#an-agents-draft) there. When it's ready, the
 chat shows the draft's card, and you open, try and promote it there or on the **Pipelines** tab. Once it's live, the
 chat offers **It's live: carry on**.
@@ -48,8 +48,9 @@ review:
         fail-if: outputs.verdict == 'fail'
 ```
 
-- `engine` is `claude` or `codex`; `model` and `effort` are optional, as on an agent, and a node gets no instructions.
-  The person the node [runs as](#who-an-agent-node-runs-as) must be signed in to that engine on the code repository's agent host.
+- `engine` is `claude`, `codex`, `opencode`, `gemini` or `antigravity`; `model` and `effort` are optional, as on an agent, and a node gets no instructions.
+- `model-server` runs the model on that [model server](/agent-hosts/#model-servers) of the agent host instead of the engine's sign-in (Claude, Codex or OpenCode only); `model-server-source` is `own` (the default) or `admin`, for the host admin's server.
+  Without `model-server`, the person the node [runs as](#who-an-agent-node-runs-as) must be signed in to that engine on the code repository's agent host.
 - `prompt` says what to do. Its `${{ }}` values, such as `github.sha` or what earlier jobs returned, are filled in
   before the agent reads it, and Anorak adds a line asking the agent to return its outputs when it's done.
 - `outputs` lists what the agent must return, up to 20; none gives you a summary. One `name: type` per line:
@@ -97,7 +98,7 @@ request's run, that's the pull request's head, from a fork too. It can read, lis
 `.git` or anything outside the copy. Besides that it has only the `tools` the node lists, so it runs no commands,
 reaches no web page, other repository or API but the MCP tools it lists, gets no secrets, memory or other tasks, and
 changes no file. It writes
-only through the write tools its node lists. Claude Code and Codex get the same tools, with their own turned off.
+only through the write tools its node lists. Claude Code, Codex, OpenCode, Gemini CLI and Antigravity get the same tools, with their own turned off.
 
 #### Tools in an agent node
 
@@ -162,11 +163,10 @@ summarize:
   When it passes, Anorak stops the session and fails the node.
 - It takes no `tools`, `max-turns` or `secrets`: a prompt node that sets one fails.
 - `chat` (default `false`; **Show as a chat task** on the card) lists the node's task among the code repository's tasks,
-  in the AI tab's list, **All tasks** and search. Without it, the task is still made, but only its run leads to it: the
+  in the task list, **All tasks** and search. Without it, the task is still made, but only its run leads to it: the
   log's link and the node page's **Transcript**. Its page has **Delete** once the run is done with it, as any node
-  task's. Either way it never shows under **Needs you**, on Home or in the AI tab's count: the run reads its answer.
-  A task you pin from its page stays in your pinned tasks. Prompt node tasks made before this setting stay listed
-  until you delete them.
+  task's. Either way it never shows under **Needs you**, on Home or in the count on **AI** in the top bar: the run reads its answer.
+  A task you pin from its page stays in your pinned tasks.
 - The model gets the prompt, with its `${{ }}` values filled in, and one tool, which returns the outputs. Claude Code
   and Codex run through their command line on the person's subscription with their own tools, web search, MCP servers,
   hooks and memory turned off, start in an empty folder the agent host makes for the node, and keep no session

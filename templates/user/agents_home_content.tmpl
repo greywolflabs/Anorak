@@ -13,6 +13,9 @@
 			</span>
 		</div>
 		{{template "user/agents_home_composer" .}}
+		{{with .HomeNoStart}}
+		<p class="agents-home-nostart tw-flex tw-items-center tw-gap-2" role="status">{{svg "octicon-git-commit" 16}}<span>{{if .One}}{{ctx.Locale.Tr "agents.home.no_start_1" .Name}}{{else}}{{ctx.Locale.Tr "agents.home.no_start_n"}}{{end}} <a href="{{.Link}}">{{ctx.Locale.Tr "agents.home.no_start_link" .Name}}</a></span></p>
+		{{end}}
 		<div class="agents-inbox-head">
 			<h2>{{ctx.Locale.Tr "agents.home.inbox"}}</h2>
 			<div class="agents-inbox-keys">
@@ -42,7 +45,7 @@
 		</details>
 		{{end}}
 		{{if not (or $needs.Count $review.Rows $running.Rows .HomeQuiet.Rows)}}
-		<p class="agents-inbox-empty">{{if .HomeRepos}}{{ctx.Locale.Tr "agents.home.empty"}}{{else}}{{ctx.Locale.Tr "agents.home.no_repos_desc"}}{{end}}</p>
+		<p class="agents-inbox-empty">{{if .HomeNoStart}}{{ctx.Locale.Tr "agents.home.empty_no_start"}}{{else if .HomeRepos}}{{ctx.Locale.Tr "agents.home.empty"}}{{else}}{{ctx.Locale.Tr "agents.home.no_repos_desc"}}{{end}}</p>
 		{{end}}
 	</div>
 	<aside class="agents-home-side">
@@ -97,7 +100,7 @@
 				<span class="agents-home-dot{{if not $host.Online}} agents-home-dot-off{{end}}" aria-hidden="true"></span>{{if $host.Online}}<span class="tw-sr-only">{{ctx.Locale.Tr "agents.home.online"}}</span>{{end}}
 				<span class="agents-home-host-t">{{if $host.Builtin}}{{ctx.Locale.Tr "agents.home.builtin_host"}}{{else if $host.Name}}{{$host.Name}}{{else}}{{ctx.Locale.Tr "agents.connections.unnamed"}}{{end}}
 					{{- if not $host.Online}} · {{ctx.Locale.Tr "agents.connections.offline"}}{{end}}
-					{{- $first := true}}{{range $host.Engines}}{{if and .Connection .Connection.Connected}}{{if $first}} · {{else}}, {{end}}{{$first = false}}{{template "repo/agents/engine_name" .Name}}{{end}}{{end}}</span>
+					{{- $first := true}}{{range $host.Engines}}{{if and .Connection .Connection.Connected}}{{if $first}} · {{else}}, {{end}}{{$first = false}}{{EngineDisplay .Name}}{{end}}{{end}}</span>
 				{{if and (eq $h 0) $.HomeConnected}}<a href="{{AppSubUrl}}/user/settings/agents">{{ctx.Locale.Tr "agents.home.sign_ins"}}</a>{{end}}
 			</div>
 			{{else}}

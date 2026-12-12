@@ -106,9 +106,9 @@ func TestAnorakNodeTurn(t *testing.T) {
 		assert.Nil(t, lease.Tasks)
 		assert.Equal(t, []string{"read_file", "list_files", "search_files", "read_pipeline", "submit_outputs"}, tools)
 		assert.Equal(t, http.StatusForbidden, apiStatus, "a node turn's token has no API access")
-		require.NoError(t, anorak_service.CheckNodeActor(ctx, user2, repo, "claude"), "the node's person may run its engine there")
-		assert.ErrorContains(t, anorak_service.CheckNodeActor(ctx, user2, repo, "codex"), "Connect your agents: user2 isn't signed in to codex")
-		assert.ErrorContains(t, anorak_service.CheckNodeActor(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), repo, "claude"), "user4 can't run agents in user2/repo1")
+		require.NoError(t, anorak_service.CheckNodeActor(ctx, user2, repo, agent.AIModel{Engine: "claude"}), "the node's person may run its engine there")
+		assert.ErrorContains(t, anorak_service.CheckNodeActor(ctx, user2, repo, agent.AIModel{Engine: "codex"}), "Connect your agents: user2 isn't signed in to codex")
+		assert.ErrorContains(t, anorak_service.CheckNodeActor(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), repo, agent.AIModel{Engine: "claude"}), "user4 can't run agents in user2/repo1")
 
 		task, _, err := anorak_model.GetAgentTask(ctx, repo.ID, started.Index)
 		require.NoError(t, err)

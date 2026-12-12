@@ -24,6 +24,7 @@
 					</div>
 					<div class="pb-acts">
 						<div class="pb-bar">
+							{{template "repo/pipelines/back_button" .}}
 							{{template "repo/pipelines/draft_switch" .}}
 							<div class="pb-seg" role="tablist" aria-label="{{$node.ID}}">
 								<button type="button" class="on" role="tab" id="pb-tab-form" aria-selected="true" data-pb-view="form">{{ctx.Locale.Tr "repo.pipelines_node_visual"}}</button>
@@ -39,6 +40,7 @@
 						{{template "repo/pipelines/show_side" (ctx.Locale.Tr (Iif .NodeTest "repo.pipelines_side_show_test" "repo.pipelines_side_show_last_run"))}}
 					</div>
 				</div>
+				<div id="pb-save-slot"></div>
 				<div class="pb-sub pb-test-error" data-pb-test-error aria-live="polite"></div>
 				{{if and .NodeTest .NodeRunElsewhere}}<div class="pb-sub"><span>{{ctx.Locale.Tr "repo.pipelines_node_run_elsewhere" .NodeRunElsewhere .NodeRunNumber}}</span></div>{{end}}
 				<div id="pb-node-editor" role="tabpanel" aria-labelledby="pb-tab-form" data-editor="{{.NodeEditor}}"></div>
@@ -88,7 +90,6 @@
 						</div>
 					</div>
 				{{end}}
-				<div id="pb-save-slot"></div>
 				{{if .FilesEditor}}<div id="pb-files-app" data-files="{{.FilesEditor}}"></div>{{end}}
 			</div>
 			{{template "repo/pipelines/side_handle"}}

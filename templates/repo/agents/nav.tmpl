@@ -1,7 +1,7 @@
 {{if .ShowAgentsNav}}
 <nav class="ui secondary menu tw-mb-4" aria-label="{{ctx.Locale.Tr "agents.ai.title"}}">
-	{{if .ShowAgentsTab}}
-	<a class="{{if .PageIsAgentTasks}}active {{end}}item" href="{{.RepoLink}}/agents"{{if .PageIsAgentTasks}} aria-current="page"{{end}}>{{svg "octicon-tasklist"}} {{ctx.Locale.Tr "agents.ai.tasks"}}</a>
+	{{if .ShowAgentTasks}}
+	<a class="{{if .PageIsAgentTasks}}active {{end}}item" href="{{.RepoLink}}/agents/all"{{if .PageIsAgentTasks}} aria-current="page"{{end}}>{{svg "octicon-tasklist"}} {{ctx.Locale.Tr "agents.ai.tasks"}}</a>
 	{{end}}
 	{{if .CanRunAgents}}
 	<a class="{{if .PageIsAgentTerminal}}active {{end}}item" href="{{.RepoLink}}/agents/shell"{{if .PageIsAgentTerminal}} aria-current="page"{{end}}>{{svg "octicon-terminal"}} {{ctx.Locale.Tr "agents.terminal.title"}}</a>

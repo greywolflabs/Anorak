@@ -87,6 +87,26 @@ func answerApprovals(f *fakeServer, decide func(tool string) agent.ApprovalDecis
 	}
 }
 
+// answerLaterCards allows once every card but the first, which its engine gives up.
+func answerLaterCards(f *fakeServer) {
+	f.renew = func(agent.RenewRequest) (int, any) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		resp := agent.RenewResponse{ExpiresAt: time.Now().Add(time.Minute)}
+		cards := 0
+		for _, e := range f.events {
+			var d agent.ApprovalRequested
+			if e.Kind == agent.KindApprovalRequested && json.Unmarshal(e.Data, &d) == nil {
+				if cards++; cards > 1 {
+					resp.Cursor++
+					resp.Commands = append(resp.Commands, agent.Command{ID: e.ID, Seq: resp.Cursor, Op: agent.CommandAnswer, RequestID: d.RequestID, Decision: agent.AllowOnce})
+				}
+			}
+		}
+		return 200, resp
+	}
+}
+
 // sent are the events the server got, by kind, decoded as T.
 func sent[T any](f *fakeServer, kind agent.Kind) []T {
 	f.mu.Lock()
@@ -403,6 +423,26 @@ func TestClaudeTurnEnds(t *testing.T) {
 		assert.Equal(t, []agent.TurnFailed{{Reason: "login_required"}}, sent[agent.TurnFailed](f, agent.KindTurnFailed))
 	})
 
+	t.Run("ModelServerGone", func(t *testing.T) {
+		for server, want := range map[bool]agent.TurnFailed{
+			true:  {Reason: agent.FailModelServerUnreachable, Retryable: true},
+			false: {Reason: "engine_error", Retryable: true}, // a sign-in turn's connection error stays an engine error
+		} {
+			f := newFakeServer(t)
+			if server {
+				f.lease.Login, f.lease.ModelServer = agent.LoginModelServer, &agent.LeaseModelServer{Name: "home-ollama", URL: "http://gpu.lan:11434", Kind: agent.KindAnthropic}
+			}
+			runClaude(t, f, nil, &claudetest.Fake{SessionID: "s", Turn: func(turn *claudetest.Turn, _ string) {
+				turn.End(map[string]any{
+					"subtype": claude.ResultSuccess, "is_error": true, "terminal_reason": "api_error",
+					"result": "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)",
+				})
+			}})
+			require.Equal(t, agent.KindTurnFailed, waitEnd(t, f))
+			assert.Equal(t, []agent.TurnFailed{want}, sent[agent.TurnFailed](f, agent.KindTurnFailed), "server %v", server)
+		}
+	})
+
 	t.Run("Interrupt", func(t *testing.T) {
 		f := newFakeServer(t)
 		f.lease.Mode = agent.PhaseBuild
@@ -633,6 +673,29 @@ func TestClaudeTurnEnds(t *testing.T) {
 		answering.Store(true)
 		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
 		assert.Equal(t, 1, asked(), "the grant covered the new call")
+		require.Len(t, decisions, 2)
+		assert.True(t, decisions[0].Interrupted)
+		assert.Equal(t, claude.Allow, decisions[1].Behavior)
+	})
+
+	t.Run("WithdrawnWhenGivenUp", func(t *testing.T) {
+		// the CLI gives its request up: the card comes off the person's screen, and the next call asks on its own
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.WithdrawApprovals = agent.PhaseBuild, true
+		answerLaterCards(f)
+		giveUp := make(chan struct{})
+		var decisions []claudetest.Decision
+		fake := &claudetest.Fake{SessionID: "s", Turn: func(turn *claudetest.Turn, _ string) {
+			decisions = append(decisions, turn.ToolUseUntil(giveUp, "toolu_1", "Edit", map[string]string{"file_path": "a.go"}))
+			decisions = append(decisions, turn.ToolUse("toolu_2", "Edit", map[string]string{"file_path": "b.go"}))
+		}}
+		runClaude(t, f, nil, fake)
+		require.Eventually(t, func() bool { return len(sent[agent.ApprovalRequested](f, agent.KindApprovalRequested)) == 1 }, 5*time.Second, 10*time.Millisecond)
+		close(giveUp)
+		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
+		cards := sent[agent.ApprovalRequested](f, agent.KindApprovalRequested)
+		require.Len(t, cards, 2)
+		assert.Equal(t, []agent.ApprovalVoided{{RequestID: cards[0].RequestID, Reason: agent.VoidGivenUp}}, sent[agent.ApprovalVoided](f, agent.KindApprovalVoided))
 		require.Len(t, decisions, 2)
 		assert.True(t, decisions[0].Interrupted)
 		assert.Equal(t, claude.Allow, decisions[1].Behavior)

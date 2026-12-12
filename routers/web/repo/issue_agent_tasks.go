@@ -10,6 +10,7 @@ import (
 
 	anorak_model "gitea.dev/models/anorak"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
@@ -121,19 +122,10 @@ func issueTasksIssue(ctx *context.Context) (*issues_model.Issue, bool) {
 	return issue, true
 }
 
-// startTaskLink is where Start a task opens a composer with the issue picked: the AI tab's when the doer may run agents
-// in the issue's repo and it has code, else Home's prompt box, which picks the repo.
-func startTaskLink(ctx *context.Context, issue *issues_model.Issue) (string, error) {
-	repo := ctx.Repo.Repository
-	ref := "%23" + strconv.FormatInt(issue.Index, 10)
-	can, err := anorak_service.CanRunAgents(ctx, ctx.Doer, ctx.Repo.Permission, repo)
-	if err != nil {
-		return "", err
-	}
-	if can && !repo.IsEmpty && repo.DefaultBranch != "" {
-		return repo.Link() + "/agents?issue=" + ref, nil
-	}
-	return setting.AppSubURL + "/?issue=" + repo.FullName() + ref, nil
+// startTaskLink is where Start a task opens Home's prompt box with the issue attached, which picks its repo when the
+// doer may run agents there.
+func startTaskLink(repo *repo_model.Repository, issue *issues_model.Issue) string {
+	return setting.AppSubURL + "/?issue=" + repo.FullName() + "%23" + strconv.FormatInt(issue.Index, 10)
 }
 
 func prepareIssueViewSidebarAgentTasks(ctx *context.Context, issue *issues_model.Issue) {
@@ -161,10 +153,7 @@ func prepareIssueViewSidebarAgentTasks(ctx *context.Context, issue *issues_model
 	}
 	if canLink {
 		props["linkableUrl"] = listURL + "/linkable"
-		if props["startUrl"], err = startTaskLink(ctx, issue); err != nil {
-			ctx.ServerError("startTaskLink", err)
-			return
-		}
+		props["startUrl"] = startTaskLink(ctx.Repo.Repository, issue)
 	}
 	data, err := json.Marshal(props)
 	if err != nil {

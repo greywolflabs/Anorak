@@ -92,6 +92,7 @@ function guardUnload() {
   window.addEventListener('beforeunload', (e) => {
     const quiet = leaving || inSite;
     inSite = false;
+    setTimeout(() => leaving = false, 0); // after every handler has asked: a page that stays warns again
     if (!quiet && Array.from(changesets.values()).some((c) => c.total.value > 0)) e.preventDefault();
   });
 }
@@ -135,7 +136,12 @@ function newChangeset(key: string) {
   function set(next: Changeset) {
     files.value = next;
     storable.value = saveChangeset(key, next);
-    if (switchTo && Object.keys(next).length) leavePage(switchTo);
+    if (switchTo && Object.keys(next).length) switchWhenDrained();
+  }
+  // once nothing is in flight, so no editor warns; a page another action opens goes first
+  async function switchWhenDrained() {
+    await drain();
+    if (!leaving) leavePage(switchTo);
   }
   function switchOnEdit(link: string) {
     switchTo = link;

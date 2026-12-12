@@ -102,7 +102,7 @@ type backoff struct {
 
 // reservation is the workspace an operation is bound, or being bound, to: no other takes it.
 type reservation struct {
-	subject agent.WorkspaceReport
+	subject entryID
 	pending int  // instructions binding it now
 	bound   bool // one of them bound it
 }
@@ -256,11 +256,11 @@ func (c *saveCoordinator) instruct(ctx context.Context, inst SaveInstruction, to
 	case c.gate == nil:
 		c.mu.Unlock()
 		return errors.New("save instructions wait for protocol 3")
-	case r != nil && r.subject != inst.Subject:
+	case r != nil && r.subject != idOf(inst.Subject, inst.Quarantine):
 		c.mu.Unlock()
 		return fmt.Errorf("the operation %s is another workspace's", op)
 	case r == nil:
-		r = &reservation{subject: inst.Subject} // so no other workspace binds the operation meanwhile
+		r = &reservation{subject: idOf(inst.Subject, inst.Quarantine)} // so no other workspace binds the operation meanwhile
 		c.subjects[op] = r
 	}
 	r.pending++

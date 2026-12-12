@@ -90,7 +90,7 @@ func refuseWaitingRestore(ctx context.Context, repo *repo_model.Repository, user
 // one file, as it was then (removed when the version had none).
 func restoreChanges(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, production, version, file string) ([]DraftChange, error) {
 	if file == "" {
-		return draftChanges(ctx, gitRepo, production, version)
+		return draftChanges(ctx, gitRepo, production, version, pipelineFile)
 	}
 	if k := fileKind(file); k == "" || k == kindWorkflow {
 		return nil, util.ErrNotExist

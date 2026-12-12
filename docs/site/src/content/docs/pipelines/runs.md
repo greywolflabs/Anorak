@@ -19,8 +19,8 @@ On a pipeline repository, Runs lists its `self-` workflows' runs and the runs of
 repository that started them, only from code repositories you can read. **Started from** filters by that repository.
 
 **Show on graph** on a pipeline run opens its pipeline with that run drawn on the graph: an own pipeline on Pipelines, a
-shared one on [its page](/pipelines/repositories/#a-shared-pipelines-page) (see [Show last run](/pipelines/build/#the-list-and-the-graph)). Runs from an older stage line, which ran several files, have none.
-On a workflow run it opens the workflow on Pipelines with that run drawn (see [Workflows in the code](/pipelines/#workflows-in-the-code)).
+shared one on [its page](/pipelines/shared/#a-shared-pipelines-page) (see [Show last run](/pipelines/build/#the-list-and-the-graph)).
+On a workflow run it opens the workflow on Pipelines with that run drawn (see [Traditional pipelines](/pipelines/workflows/)).
 
 The filter's list names the repository's own pipelines and the shared ones it uses, *Pipeline · name*, and the run's tag
 says *pipeline* where a workflow run's says *workflow*.
@@ -36,7 +36,7 @@ its status badge and how long it took, updating live while the run goes. A pipel
 nodes, and an approval waiting on someone shows *waiting*: approve it on that job's page. Click a card to open its job's
 log; a matrix job is one card. **Open in Pipelines** opens the pipeline with this run drawn, for people who can open the
 Pipelines tab. Anyone who can see the run sees its graph, also without read access to the pipeline repository. A run the graph
-can't draw, such as an older stage line or a file it can't read or understand, shows the plain job graph instead.
+can't draw, such as one whose file it can't read or understand, shows the plain job graph instead.
 
 ![The Actions run page of a pipeline run: the pipeline graph with the run's trace](../../../assets/run-page.png)
 
@@ -61,9 +61,6 @@ On that page the buttons act on the whole pipeline run:
   no secrets and a read-only token either way. The agent, prompt and tool nodes of an approved pipeline file run as
   the writer who approved it, not as the pull request's author; re-running such a run approves it as the person
   re-running it.
-
-Runs from before stage lines went keep their files: each file was its own Actions run, and such a run opens on the file
-that failed or was cancelled, else the last one.
 
 ## Statuses and branch protection
 
@@ -90,7 +87,7 @@ To require a pipeline before merging, add `anorak/<name>` (or `anorak/*`) as a r
 
 ## Activity
 
-A [shared pipeline's page](/pipelines/repositories/#a-shared-pipelines-page) links its **Activity**, which lists
+A [shared pipeline's page](/pipelines/shared/#a-shared-pipelines-page) links its **Activity**, which lists
 every change to the use, with who made it and each field before and after, every run
 started by hand, and every run no commit status points to (*caused run*, with the event, the ref it was about and the
 commit it ran on; for a package, also the package and its version; for Drive files, how many and the first three
@@ -100,8 +97,8 @@ change it. A pipeline's file changes are in its [History](/pipelines/build/#hist
 ## Over the REST API
 
 The REST API under `/api/v1/repos/<owner>/<repo>/pipelines` reads and changes what starts a repository's pipelines (its
-own pipelines' start rules and the shared pipelines it uses), as the token's user, with the same permissions; there
-each is called a pipeline and its events its triggers. It lists and reads triggers and their runs, creates,
+own pipelines' start rules and the shared pipelines it uses), as the token's user, with the same permissions. There
+each is called a pipeline and its events its triggers, the words the agents' tools use too. It lists and reads triggers and their runs, creates,
 changes and deletes triggers (repository admins), runs one by hand (a debug run for repository admins), and re-runs,
 cancels or approves a run (write access to Actions, and to the code to re-run or cancel). Your instance's API browser
 at `/api/swagger` lists every route with its fields. With the [tea](https://gitea.com/gitea/tea) CLI:

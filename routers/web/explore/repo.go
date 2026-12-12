@@ -145,6 +145,10 @@ func RenderRepoSearch(ctx *context.Context, opts *RepoSearchOptions) {
 			ctx.ServerError("OwnStoreNames", err)
 			return
 		}
+		if ctx.Data["FleetRepoID"], err = anorak_model.GetFleetRepoID(ctx, 0); err != nil {
+			ctx.ServerError("GetFleetRepoID", err)
+			return
+		}
 	}
 
 	ctx.Data["Keyword"] = keyword

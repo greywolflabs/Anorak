@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
@@ -166,9 +167,8 @@ func hashJSON(v any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// FleetGates lists what can't be applied: image recipes without the packages registry their images are kept in, or
-// whose images people who can't read the fleet repo could read
-func FleetGates(ctx context.Context, f *runnerfleet.Fleet, repo *repo_model.Repository) ([]string, error) {
+// FleetGates lists what can't be applied: image recipes without the packages registry their images are kept in
+func FleetGates(f *runnerfleet.Fleet) []string {
 	var problems []string
 	for _, t := range f.Templates {
 		file := runnerfleet.TemplatesDir + "/" + t.Name + ".yaml"
@@ -176,15 +176,7 @@ func FleetGates(ctx context.Context, f *runnerfleet.Fleet, repo *repo_model.Repo
 			problems = append(problems, file+": image recipes need packages turned on, as their images are kept there")
 		}
 	}
-	if fleetHasRecipes(f) {
-		if err := repo.LoadOwner(ctx); err != nil {
-			return nil, err
-		}
-		if problem := fleetVisibilityProblem(repo); problem != "" {
-			problems = append(problems, problem)
-		}
-	}
-	return problems, nil
+	return problems
 }
 
 // appliedImagesMissing reports whether an image the applied fleet's runners take is gone from the registry, as a
@@ -220,9 +212,22 @@ func ApplyFleet(ctx context.Context, doer *user_model.User, repoID int64, commit
 }
 
 // noteFleetMerge applies a site admin's merge into the fleet repository's default branch by itself. It's recorded
-// first, so a restart before it's applied applies it at the next start.
+// first, so a restart before it's applied applies it at the next start. A promote's merge only records its commit on
+// the promote's row: the promote applies it with its confirmations once the merge returns.
 func noteFleetMerge(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
-	if doer == nil || !doer.IsAdmin || pr.MergedCommitID == "" {
+	if pr.MergedCommitID == "" {
+		return
+	}
+	if row, err := anorak_model.GetMergingFleetApply(ctx, pr.ID); err != nil {
+		log.Error("%s fleet: the promote of #%d: %v", logPrefix, pr.Index, err)
+		return
+	} else if row != nil {
+		if _, err := anorak_model.MergedFleetApply(ctx, row, pr.MergedCommitID); err != nil {
+			log.Error("%s fleet: recording the promote of %s: %v", logPrefix, pr.MergedCommitID, err)
+		}
+		return
+	}
+	if doer == nil || !doer.IsAdmin {
 		return
 	}
 	repoID, err := anorak_model.GetFleetRepoID(ctx, 0)
@@ -243,8 +248,11 @@ func noteFleetMerge(ctx context.Context, doer *user_model.User, pr *issues_model
 	applyFleetMerge(ctx, row)
 }
 
-// ApplyPendingFleetMerges applies the merges a restart cut short, oldest first; only the head's can still apply
+// ApplyPendingFleetMerges applies the merges a restart cut short, oldest first; only the head's can still apply. A
+// promote cut short between its merge and recording it takes its pull request's merge commit first; one whose pull
+// request never merged is dropped.
 func ApplyPendingFleetMerges(ctx context.Context) {
+	settleMergingFleetApplies(ctx)
 	rows, err := anorak_model.ListFleetApplies(ctx, 0, anorak_model.FleetApplyPending)
 	if err != nil {
 		log.Error("%s fleet: pending merges: %v", logPrefix, err)
@@ -252,6 +260,36 @@ func ApplyPendingFleetMerges(ctx context.Context) {
 	}
 	for _, row := range rows {
 		applyFleetMerge(ctx, row)
+	}
+}
+
+// promotesMerging holds the pull requests this process's promotes are merging; any other merging row was cut short
+var promotesMerging sync.Map
+
+func settleMergingFleetApplies(ctx context.Context) {
+	rows, err := anorak_model.ListFleetApplies(ctx, 0, anorak_model.FleetApplyMerging)
+	if err != nil {
+		log.Error("%s fleet: promotes cut short: %v", logPrefix, err)
+		return
+	}
+	for _, row := range rows {
+		if _, ours := promotesMerging.Load(row.PullID); ours {
+			continue
+		}
+		pr, err := issues_model.GetPullRequestByID(ctx, row.PullID)
+		if err != nil && !issues_model.IsErrPullRequestNotExist(err) {
+			log.Error("%s fleet: the promote of pull request %d: %v", logPrefix, row.PullID, err)
+			continue
+		}
+		if err == nil && pr.HasMerged && pr.MergedCommitID != "" {
+			if _, err := anorak_model.MergedFleetApply(ctx, row, pr.MergedCommitID); err != nil {
+				log.Error("%s fleet: recording the promote of %s: %v", logPrefix, pr.MergedCommitID, err)
+			}
+			continue
+		}
+		if _, err := db.GetEngine(ctx).Where("id = ? AND state = ?", row.ID, anorak_model.FleetApplyMerging).Delete(new(anorak_model.FleetApply)); err != nil {
+			log.Error("%s fleet: %v", logPrefix, err)
+		}
 	}
 }
 
@@ -278,7 +316,7 @@ func settleFleetApply(ctx context.Context, row *anorak_model.FleetApply, err err
 			log.Error("%s fleet: %v", logPrefix, err)
 		}
 		return
-	case waits:
+	case waits, errors.Is(err, runners.ErrNotEnabled): // no runner containers here: Apply takes it once there are
 		row.State = anorak_model.FleetApplyWaiting
 	case errors.Is(err, ErrFleetMoved), errors.Is(err, ErrFleetNoRepo), errors.Is(err, errFleetBuildStale):
 		row.State = anorak_model.FleetApplySkipped
@@ -355,11 +393,7 @@ func applyFleetTo(ctx context.Context, repo *repo_model.Repository, row *anorak_
 	if err != nil {
 		return err
 	}
-	gates, err := FleetGates(ctx, fleet, repo)
-	if err != nil {
-		return err
-	}
-	if gates = append(gates, missing...); len(gates) > 0 {
+	if gates := append(FleetGates(fleet), missing...); len(gates) > 0 {
 		return FleetRefused{Problems: gates}
 	}
 	data, err := json.Marshal(spec)
@@ -632,11 +666,7 @@ func CheckFleetHead(ctx context.Context, fleet *runnerfleet.Fleet, repo *repo_mo
 		h.Err = err
 		return h
 	}
-	if h.Gates, err = FleetGates(ctx, fleet, repo); err != nil {
-		h.Err = err
-		return h
-	}
-	h.Gates = append(h.Gates, missing...)
+	h.Gates = append(FleetGates(fleet), missing...)
 	applied, err := anorak_model.LatestFleetApply(ctx, 0, anorak_model.FleetApplyApplied)
 	if err != nil {
 		h.Err = err

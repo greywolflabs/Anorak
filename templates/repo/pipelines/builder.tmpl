@@ -50,7 +50,7 @@
 									{{$n := len .SelectedRuns.Triggers}}
 									<span class="pb-hchip">{{svg "octicon-zap" 13}} {{ctx.Locale.Tr "repo.pipelines_builder_started_by"}} <b>{{if eq $n 1}}{{ctx.Locale.Tr "repo.pipelines_builder_started_by_one"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_started_by_many" $n}}{{end}}</b></span>
 								{{end}}
-								{{with .TraceDraftOn}}<span class="pb-hchip pb-hchip-draft" data-testid="draft-run-chip">{{ctx.Locale.Tr "repo.pipelines_builder_draft_run" .}}</span>{{end}}
+								{{with .TraceDraftOn}}<span class="pb-hchip pb-hchip-draft" data-testid="draft-run-chip">{{ctx.Locale.Tr "repo.pipelines_builder_draft_run" $.SelectedRuns.LastRun.ID .}}</span>{{end}}
 								{{if .TraceLive}}{{$run := .SelectedRuns.LastRun}}{{$link := HTMLFormat `<a href="%s/triggers/runs/%d">#%d</a>` .SelectedRuns.LastRunRepo.Link $run.ID $run.ID}}
 									<span class="pb-hchip pb-live" id="pb-live"><i></i>{{ctx.Locale.Tr "repo.pipelines_builder_live" $run.ID}}</span>
 									<span class="pb-hchip">{{if $site.Code}}{{ctx.Locale.Tr "repo.pipelines_builder_live_run" $link (DateUtils.TimeSince $run.CreatedUnix)}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_live_run_from" $link (HTMLFormat `<a class="muted" href="%s">%s</a>` .SelectedRuns.LastRunRepo.Link .SelectedRuns.LastRunRepo.FullName) (DateUtils.TimeSince $run.CreatedUnix)}}{{end}}</span>
@@ -74,8 +74,8 @@
 									</div>
 								{{end}}
 								{{if .TraceGraphJSON}}
-									{{$show := ctx.Locale.Tr (Iif .TracePicked "repo.pipelines_builder_show_run" "repo.pipelines_builder_show_last_run")}}
-									<button type="button" class="pb-btn" id="pb-trace-toggle" aria-pressed="false" data-show="{{$show}}" data-hide="{{ctx.Locale.Tr "repo.pipelines_builder_hide_run"}}"{{if or .TracePicked .TraceLive}} data-open{{end}}{{if .TraceLive}} data-live="{{.TraceLive}}" data-live-interval="{{.TraceLiveIntervalMs}}"{{end}}>{{$show}}</button>
+									{{$show := ctx.Locale.Tr (Iif .CanvasEditable "repo.pipelines_builder_show_results" (Iif .TracePicked "repo.pipelines_builder_show_run" "repo.pipelines_builder_show_last_run"))}}
+									<button type="button" class="pb-btn" id="pb-trace-toggle" aria-pressed="false" data-show="{{$show}}" data-hide="{{ctx.Locale.Tr (Iif .CanvasEditable "repo.pipelines_builder_hide_results" "repo.pipelines_builder_hide_run")}}"{{if or .TracePicked .TraceLive}} data-open{{end}}{{if .TraceLive}} data-live="{{.TraceLive}}" data-live-interval="{{.TraceLiveIntervalMs}}"{{end}}>{{$show}}</button>
 								{{end}}
 								{{with .RunnableTriggers}}
 									{{if eq (len .) 1}}
@@ -93,6 +93,8 @@
 							<button type="button" class="pb-btn pb-show-side" aria-controls="pb-side" aria-expanded="false" data-details="{{ctx.Locale.Tr "repo.pipelines_side_show_details"}}">{{svg "octicon-sidebar-expand" 14}} <span>{{ctx.Locale.Tr (Iif .CanvasEditable "repo.pipelines_side_show_nodes" "repo.pipelines_side_show_details")}}</span></button>
 						</div>
 					</div>
+					<div id="pb-save-slot"></div>
+					{{with .PipelineAskBar}}<div id="pb-ask-bar" data-bar="{{.}}"></div>{{end}}
 					{{if and .PipelineFile.Missing (not .CanvasEditable)}}
 						<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_missing" .PipelineFile.Path}}</div>
 					{{else if .PipelineFile.TooLarge}}
@@ -102,8 +104,6 @@
 						{{if .PipelineFile.Missing}}<div class="pb-empty tw-hidden" id="pb-missing">{{ctx.Locale.Tr "repo.pipelines_builder_missing" .PipelineFile.Path}}</div>{{end}}
 					{{end}}
 				{{end}}
-				<div id="pb-save-slot"></div>
-				{{with .PipelineAskBar}}<div id="pb-ask-bar" data-bar="{{.}}"></div>{{end}}
 				{{if $newFile}}<div id="pb-files-app" data-files="{{.FilesEditor}}"></div>{{end}}
 			</div>
 			{{if $details}}

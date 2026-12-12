@@ -76,13 +76,10 @@ func MarkPipelineRepoFor(ctx context.Context, repo *repo_model.Repository, creat
 	})
 }
 
-// UnmarkPipelineRepo also removes the links to the repo, which no longer count, and clears it as the fleet's repo.
+// UnmarkPipelineRepo also removes the links to the repo, which no longer count.
 func UnmarkPipelineRepo(ctx context.Context, repoID int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(&PipelineRepo{}); err != nil {
-			return err
-		}
-		if err := clearFleetRepo(ctx, repoID); err != nil {
 			return err
 		}
 		return DeleteCILinksTo(ctx, repoID)

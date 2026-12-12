@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/db"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
@@ -24,6 +25,8 @@ import (
 	"gitea.dev/modules/anorak/memory"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
+
+	"xorm.io/builder"
 )
 
 // The background memory review of docs/anorak/agents.md ("Memory"): after a turn of a person with memory that did real work and
@@ -36,9 +39,28 @@ const (
 	maxReviewPages      = 40 // of the turn's events, looked through for its tool calls
 )
 
-var memoryReviewDefaults = map[string]MemoryReviewModel{
-	"claude": {Model: "claude-sonnet-5-5", Effort: "medium"},
-	"codex":  {Model: "gpt-6-luna", Effort: "low"},
+var memoryReviewDefaults = enginePicks(func(e agent.Engine) agent.ModelPick { return e.Review })
+
+// enginePicks are the engines' picks of one kind, by engine name, for those that have one.
+func enginePicks(pick func(agent.Engine) agent.ModelPick) map[string]MemoryReviewModel {
+	out := map[string]MemoryReviewModel{}
+	for _, e := range agent.Engines() {
+		if p := pick(e); p.Model != "" {
+			out[e.Name] = MemoryReviewModel(p)
+		}
+	}
+	return out
+}
+
+// MemoryReviewEngines are the engines with a memory review, in the engine list's order.
+func MemoryReviewEngines() []string {
+	var out []string
+	for _, e := range agent.Engines() {
+		if e.Review.Model != "" {
+			out = append(out, e.Name)
+		}
+	}
+	return out
 }
 
 // WithReviewDefault adds the engine's default review model to its choices, so the default never reads as unlisted.
@@ -147,6 +169,14 @@ func grantMemoryReview(ctx context.Context, runner *anorak_model.AgentRunner, at
 	def, ok := memoryReviewDefaults[turn.Identity.Engine]
 	if !has || !ok || turn.Mode == agent.PhaseReview || turn.Mode == agent.PhaseNode { // a reviewer's or a pipeline's reading teaches nothing about the person
 		return nil, errNoReview
+	}
+	if turn.Identity.Login == agent.LoginModelServer { // the review runs on the engine's sign-in, which a model server's turn may not have
+		signedIn, err := db.Exist[anorak_model.AgentConnection](ctx, builder.Eq{
+			"owner_id": turn.Identity.CredentialOwnerID, "runner_id": runner.ID, "engine": turn.Identity.Engine, "status": anorak_model.ConnectionConnected, "model_server_id": 0,
+		})
+		if err != nil || !signedIn {
+			return nil, cmp.Or(err, errNoReview)
+		}
 	}
 	owner, err := user_model.GetUserByID(ctx, turn.Identity.CredentialOwnerID)
 	if user_model.IsErrUserNotExist(err) {
@@ -271,7 +301,7 @@ func leaseReviewMemory(ctx context.Context, runner *anorak_model.AgentRunner, at
 	if err != nil {
 		return nil, err
 	}
-	return &leaseMemory{repo: repo, index: index, owner: owner, readable: perm.CanRead(unit_model.TypeCode)}, nil
+	return &leaseMemory{repo: repo, index: index, owner: owner, readable: perm.CanRead(unit_model.TypeCode), shared: hostKnowsSharedMemory(runner)}, nil
 }
 
 // AgentReviewMemory is the owner's notes as they stand, for the review's first message.
@@ -283,7 +313,9 @@ func AgentReviewMemory(ctx context.Context, runner *anorak_model.AgentRunner, at
 	return memorySnapshotOf(ctx, l)
 }
 
-// AgentReviewMemoryCall answers the review's memory tool as a turn's, and notes each change in the task's chat.
+// AgentReviewMemoryCall answers the review's memory tool as a turn's, and notes each change in the task's chat. It
+// never writes the person's own note of a repo, which only they fill; a change of the shared note names the chat line
+// of its review as its call.
 func AgentReviewMemoryCall(ctx context.Context, runner *anorak_model.AgentRunner, attemptID string, req *agent.MemoryRequest) (*agent.MemoryAnswer, error) {
 	l, err := leaseReviewMemory(ctx, runner, attemptID)
 	if err != nil {
@@ -291,6 +323,13 @@ func AgentReviewMemoryCall(ctx context.Context, runner *anorak_model.AgentRunner
 	}
 	if req.Action != "read" && req.Key == "" {
 		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a review's change needs a key")
+	}
+	if l.shared && req.Note == string(memory.NoteMine) && req.Action != "read" {
+		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "the background review never writes your own note")
+	}
+	req.Call = ""
+	if l.shared && req.Note == string(memory.NoteRepo) {
+		req.Call = memoryReviewedID(attemptID, req)
 	}
 	answer, err := memoryCallOf(ctx, l, attemptID, "review", req, fmt.Sprintf("review of task %s#%d", l.repo.FullName(), l.index))
 	if err != nil || !answer.Changed {
@@ -320,7 +359,7 @@ func noteMemoryReviewed(ctx context.Context, l *leaseMemory, attemptID string, r
 	if err != nil {
 		return err
 	}
-	id := digestID("memory.reviewed", attemptID, req.Key, req.Action, req.Note, req.Content, req.OldText)
+	id := memoryReviewedID(attemptID, req)
 	_, err = appendAgentTask(ctx, l.repo, l.index, func(task *anorak_model.AgentTask) (*writePlan, error) {
 		if task == nil {
 			return &writePlan{done: true}, nil
@@ -334,6 +373,11 @@ func noteMemoryReviewed(ctx context.Context, l *leaseMemory, attemptID string, r
 		}, nil
 	})
 	return err
+}
+
+// memoryReviewedID is the ID of the memory.reviewed line of a review's change.
+func memoryReviewedID(attemptID string, req *agent.MemoryRequest) string {
+	return digestID("memory.reviewed", attemptID, req.Key, req.Action, req.Note, req.Content, req.OldText)
 }
 
 // AgentReviewConversation pages through the attempt's turn for its review: what started it (the person's message, or

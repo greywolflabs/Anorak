@@ -18,6 +18,7 @@ export async function initRepoAgentTask() {
       artifactsUrl: el.getAttribute('data-artifacts-url')!,
       memoryUrl: el.getAttribute('data-memory-url') ?? '',
       repoMemoryUrl: el.getAttribute('data-repo-memory-url') ?? '',
+      repoName: el.getAttribute('data-repo-name')!,
       texts: JSON.parse(el.getAttribute('data-texts')!),
       where: el.hasAttribute('data-where') ? JSON.parse(el.getAttribute('data-where')!) : null,
     }).mount(el);

@@ -10,6 +10,8 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -86,4 +88,30 @@ func TestRunnerWorkflowPayload(t *testing.T) {
 	assert.Equal(t, "ci", swf.Name)
 	assert.Equal(t, "always()", parsedJob.If.Value)
 	assert.Len(t, parsedJob.Steps, 1)
+}
+
+func TestSetJobURL(t *testing.T) {
+	defer test.MockVariableValue(&setting.AppURL, "http://localhost:3000/")()
+	ctx := func() GiteaContext {
+		return GiteaContext{
+			"server_url": "http://localhost:3000/", "api_url": "http://localhost:3000/api/v1",
+			"repositoryUrl": "http://localhost:3000/o/r", "gitea_default_actions_url": "https://github.com",
+			"event": map[string]any{"compare": "http://localhost:3000/o/r/compare/a...b"},
+		}
+	}
+	got := ctx()
+	setJobURL(got, "http://172.22.129.161:3000/")
+	assert.Equal(t, "http://172.22.129.161:3000/", got["server_url"])
+	assert.Equal(t, "http://172.22.129.161:3000/api/v1", got["api_url"])
+	assert.Equal(t, "http://172.22.129.161:3000/o/r", got["repositoryUrl"])
+	assert.Equal(t, "https://github.com", got["gitea_default_actions_url"])
+	assert.Equal(t, ctx()["event"], got["event"], "the event payload's links keep ROOT_URL")
+	got = ctx()
+	setJobURL(got, setting.AppURL)
+	assert.Equal(t, ctx(), got)
+
+	defer test.MockVariableValue(&setting.AppURL, "http://localhost:3000/anorak/")()
+	got = GiteaContext{"server_url": "http://localhost:3000/anorak/", "repositoryUrl": "http://localhost:3000/anorak/o/r"}
+	setJobURL(got, "http://172.22.129.161:3000/anorak/")
+	assert.Equal(t, GiteaContext{"server_url": "http://172.22.129.161:3000/anorak/", "repositoryUrl": "http://172.22.129.161:3000/anorak/o/r"}, got)
 }

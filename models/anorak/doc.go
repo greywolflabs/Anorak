@@ -418,6 +418,9 @@ func DeleteDocRowsByRepo(ctx context.Context, repoID int64) error {
 	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(&DriveChange{}); err != nil {
 		return err
 	}
+	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(&DriveLimit{}); err != nil {
+		return err
+	}
 	return deleteDocRows(ctx, RepoDocScope(repoID))
 }
 
@@ -425,6 +428,9 @@ func DeleteDocRowsByRepo(ctx context.Context, repoID int64) error {
 // the scope's lock; RemoveDocBlobs removes its blobs once that commits, and the sources' index entries go after.
 func DeleteDocRowsByOwner(ctx context.Context, userID int64) error {
 	if err := markDocSourcesDeletedByOwner(ctx, userID); err != nil {
+		return err
+	}
+	if _, err := db.GetEngine(ctx).Where("user_id = ?", userID).Delete(&DriveLimit{}); err != nil {
 		return err
 	}
 	return deleteDocRows(ctx, PersonDocScope(userID))

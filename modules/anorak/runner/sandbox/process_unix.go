@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -32,6 +33,17 @@ type superviseOpts struct {
 	stop chan os.Signal
 }
 
+// startError is a program that didn't start.
+type startError struct{ error }
+
+func (e *startError) Unwrap() error { return e.error }
+
+// cantStart reports whether a program didn't start because it is missing, or isn't one this account may run.
+func cantStart(err error) bool {
+	_, ok := errors.AsType[*startError](err)
+	return ok && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.ENOEXEC))
+}
+
 // superviseWith runs cmd in a process group of its own and returns its exit code. It ends cmd, with every process it
 // started, when cmd ends, when this launcher is told to stop, when the launcher's parent goes, or when the runner
 // process goes, and returns only once it confirmed them gone: each system's tree says how it finds them.
@@ -51,7 +63,7 @@ func superviseWith(cmd *exec.Cmd, runnerPID int, opts superviseOpts) (int, error
 	}
 	t, err := startTree(cmd, &syscall.SysProcAttr{Setpgid: true, Foreground: opts.foreground})
 	if err != nil {
-		return -1, err
+		return -1, &startError{err}
 	}
 	if opts.started != nil {
 		opts.started()

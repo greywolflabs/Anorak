@@ -83,7 +83,7 @@
     },
     "/admin/actions/fleet/deploy": {
       "post": {
-        "description": "Writes the template and its count in runners/ of the fleet repository as one commit by you on its default branch, after making a private fleet repository of yours when there is none, and applies that commit. A default branch that takes no direct commit gets a pull request instead. With check, answers what a deploy would do and writes nothing.",
+        "description": "Writes the template and its count in runners/ of the fleet repository as one commit by you on its default branch, after making the hidden fleet repository (yours, fleet-\u003chex\u003e) when there is none, and applies that commit. A default branch that takes no direct commit gets a pull request instead. With check, answers what a deploy would do and writes nothing.",
         "consumes": [
           "application/json"
         ],
@@ -119,6 +119,317 @@
           },
           "422": {
             "$ref": "#/responses/FleetDeployResult"
+          }
+        }
+      }
+    },
+    "/admin/actions/fleet/draft": {
+      "get": {
+        "description": "The draft's head against production with the files in runners/ it changes, the Fleet page's files at its head (production's while you have no draft) with the blob each save starts from, its pull request when one waits for approvals, and the agent tasks' drafts.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get your draft of the instance runner fleet, or an agent task's",
+        "operationId": "adminGetFleetDraft",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "an agent task's draft branch; yours when left out",
+            "name": "branch",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/FleetDraft"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          }
+        }
+      },
+      "put": {
+        "description": "One commit by you on the draft, on the head you read, or for files read from production as your new draft; the fleet's first save makes its hidden repository. Files that don't validate save as they are, and nothing applies until you promote.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Save changes into your draft of the instance runner fleet, or an agent task's you drive",
+        "operationId": "adminSaveFleetDraft",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/SaveFleetDraftOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/FleetDraftHead"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/FleetDraftError"
+          },
+          "422": {
+            "$ref": "#/responses/FleetDraftError"
+          }
+        }
+      },
+      "delete": {
+        "description": "Its branch is deleted, which closes its open pull request, as long as its head is the one you read.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Discard your draft of the instance runner fleet, or an agent task's you drive",
+        "operationId": "adminDiscardFleetDraft",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "an agent task's draft branch; yours when left out",
+            "name": "branch",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "the draft's head you read",
+            "name": "head",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/FleetDraftError"
+          }
+        }
+      }
+    },
+    "/admin/actions/fleet/draft/update": {
+      "post": {
+        "description": "One merge commit by you on the head you read. A file both changed in ways that don't combine takes the version choices names for it; without a choice for each, the answer lists them and nothing changes.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Bring production's changes into your draft of the instance runner fleet, or an agent task's you drive",
+        "operationId": "adminUpdateFleetDraft",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/UpdateFleetDraftOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/FleetDraftHead"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/FleetDraftError"
+          },
+          "422": {
+            "$ref": "#/responses/FleetDraftError"
+          }
+        }
+      }
+    },
+    "/admin/actions/fleet/promote": {
+      "get": {
+        "description": "What the Promote dialog shows, the files it changes with their text before and after, what applying it on this machine needs confirmed, the version production becomes, whether runner containers start here, and who can be asked when production asks for approvals first. Nothing is written. A draft with problems in its files, or that Apply would refuse, answers why.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "What promoting a draft of the instance runner fleet would do",
+        "operationId": "adminCheckFleetPromote",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "an agent task's draft branch; yours when left out",
+            "name": "branch",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/FleetPromoteCheck"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/FleetDraftError"
+          },
+          "422": {
+            "$ref": "#/responses/FleetDraftError"
+          }
+        }
+      },
+      "post": {
+        "description": "Only while the draft and production are still what GET /admin/actions/fleet/promote answered, and with what applying needs confirmed. Its pull request is merged as you (one new version) and the merge applied; on a machine without runner containers it's merged and the apply waits. When production asks for approvals first, the people picked are asked and it merges by itself once approved.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Promote a draft of the instance runner fleet to production, which applies it",
+        "operationId": "adminPromoteFleet",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/PromoteFleetOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/FleetPromoteResult"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/FleetDraftError"
+          },
+          "422": {
+            "$ref": "#/responses/FleetDraftError"
+          }
+        }
+      }
+    },
+    "/admin/actions/fleet/restore": {
+      "get": {
+        "description": "As GET /admin/actions/fleet/promote answers for a draft, for runners/ put back as it was in the version. Nothing is written.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "What restoring one of the instance runner fleet's versions would do",
+        "operationId": "adminCheckFleetRestore",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "the version's commit",
+            "name": "commit",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/FleetPromoteCheck"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/FleetDraftError"
+          },
+          "422": {
+            "$ref": "#/responses/FleetDraftError"
+          }
+        }
+      },
+      "post": {
+        "description": "One commit by you from production's head with runners/ as it was in the version (the rest of the repository left as it is), then what a promote does. Only while production is still what GET /admin/actions/fleet/restore answered. Nothing is lost, as the restore is a new version.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Restore one of the instance runner fleet's versions, as a promote",
+        "operationId": "adminRestoreFleet",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/RestoreFleetOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/FleetPromoteResult"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/FleetDraftError"
+          },
+          "422": {
+            "$ref": "#/responses/FleetDraftError"
           }
         }
       }
@@ -256,6 +567,40 @@
           },
           "422": {
             "$ref": "#/responses/validationError"
+          }
+        }
+      }
+    },
+    "/admin/actions/fleet/versions": {
+      "get": {
+        "description": "Every first-parent commit on the fleet repository's default branch, newest first, numbered from the oldest (promotes, merges and pushes), with who made each, its note, who approved it and the agent it came from. 30 a page.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the instance runner fleet's versions",
+        "operationId": "adminListFleetVersions",
+        "parameters": [
+          {
+            "type": "integer",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "only the versions changing this file",
+            "name": "file",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/FleetVersionList"
+          },
+          "403": {
+            "$ref": "#/responses/forbidden"
           }
         }
       }
@@ -5873,6 +6218,9 @@
           },
           "404": {
             "$ref": "#/responses/notFound"
+          },
+          "422": {
+            "$ref": "#/responses/validationError"
           }
         }
       }
@@ -6098,6 +6446,9 @@
           },
           "404": {
             "$ref": "#/responses/notFound"
+          },
+          "422": {
+            "$ref": "#/responses/validationError"
           }
         }
       }
@@ -9854,16 +10205,232 @@
         }
       }
     },
-    "/repos/{owner}/{repo}/agents/memory": {
+    "/repos/{owner}/{repo}/agents/memories": {
       "get": {
-        "description": "Your own note of a repository whose code you read; an account without agent memory gets 404, and an agent's token 403.",
+        "description": "Anyone who reads the repository's code reads it; an agent's token gets 403.",
         "produces": [
           "application/json"
         ],
         "tags": [
           "repository"
         ],
-        "summary": "Get the repository's memory note with its latest changes",
+        "summary": "Get the repository's shared memory note with its latest changes",
+        "operationId": "repoGetAgentMemories",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "repo, to list up to 100 changes rather than 20",
+            "name": "older",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "a commit to list among the note's changes, also when it is older than the list",
+            "name": "change",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/AgentMemory"
+          },
+          "403": {
+            "$ref": "#/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          }
+        }
+      },
+      "put": {
+        "description": "Needs write access to the code and the repository's Agents unit on, or answers 404; otherwise as PUT /user/agents/memory/{note}.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Replace the repository's shared memory note",
+        "operationId": "repoEditAgentMemories",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/AgentMemoryNoteOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/AgentMemory"
+          },
+          "403": {
+            "$ref": "#/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/responses/AgentError"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/agents/memories/restore": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Put the repository's shared memory note back as one of its changes left it",
+        "operationId": "repoRestoreAgentMemoriesChange",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/AgentMemoryChangeOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/AgentMemory"
+          },
+          "403": {
+            "$ref": "#/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/responses/AgentError"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/agents/memories/undo": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Undo one of the latest 20 changes of the repository's shared memory note",
+        "operationId": "repoUndoAgentMemoriesChange",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/AgentMemoryChangeOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/AgentMemory"
+          },
+          "403": {
+            "$ref": "#/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/responses/AgentError"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/agents/memory": {
+      "get": {
+        "description": "Your own note of a repository whose code you read; an account without agent memory gets 404, and an agent's token 403. The repository's shared note is at /repos/{owner}/{repo}/agents/memories.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Get your own note of the repository with its latest changes",
         "operationId": "repoGetAgentMemory",
         "parameters": [
           {
@@ -9916,7 +10483,7 @@
         "tags": [
           "repository"
         ],
-        "summary": "Replace the repository's memory note",
+        "summary": "Replace your own note of the repository",
         "operationId": "repoEditAgentMemory",
         "parameters": [
           {
@@ -9971,7 +10538,7 @@
         "tags": [
           "repository"
         ],
-        "summary": "Put the repository's memory note back as one of its changes left it",
+        "summary": "Put your own note of the repository back as one of its changes left it",
         "operationId": "repoRestoreAgentMemoryChange",
         "parameters": [
           {
@@ -10026,7 +10593,7 @@
         "tags": [
           "repository"
         ],
-        "summary": "Undo one of the latest 20 changes of the repository's memory note",
+        "summary": "Undo one of the latest 20 changes of your own note of the repository",
         "operationId": "repoUndoAgentMemoryChange",
         "parameters": [
           {
@@ -35893,6 +36460,111 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "AgentGitFleetDraft": {
+      "description": "AgentGitFleetDraft is a task's draft of the instance's fleet as its card in the chat shows it",
+      "type": "object",
+      "properties": {
+        "behind": {
+          "type": "boolean",
+          "x-go-name": "Behind"
+        },
+        "branch": {
+          "type": "string",
+          "x-go-name": "Branch"
+        },
+        "counts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Counts"
+        },
+        "edit_url": {
+          "description": "EditURL, PromoteURL and TryURL are a site administrator's, while there is something to promote",
+          "type": "string",
+          "x-go-name": "EditURL"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AgentGitFleetFile"
+          },
+          "x-go-name": "Files"
+        },
+        "head": {
+          "type": "string",
+          "x-go-name": "Head"
+        },
+        "open_url": {
+          "description": "OpenURL is the Fleet page's Edit tab on the draft for a site administrator, else the fleet repository's compare page",
+          "type": "string",
+          "x-go-name": "OpenURL"
+        },
+        "promote_url": {
+          "type": "string",
+          "x-go-name": "PromoteURL"
+        },
+        "promoters": {
+          "$ref": "#/definitions/AgentGitFleetPromoters"
+        },
+        "state": {
+          "description": "State is draft, waiting (a review was asked for), promoted (its pull request merged) or none (nothing to promote)",
+          "type": "string",
+          "x-go-name": "State"
+        },
+        "try_url": {
+          "type": "string",
+          "x-go-name": "TryURL"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Version"
+        },
+        "waiting": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Waiting"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "AgentGitFleetFile": {
+      "description": "AgentGitFleetFile is one file a task's fleet draft changes",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "x-go-name": "Op"
+        },
+        "path": {
+          "type": "string",
+          "x-go-name": "Path"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "AgentGitFleetPromoters": {
+      "description": "AgentGitFleetPromoters names up to three active site administrators, and how many more there are",
+      "type": "object",
+      "properties": {
+        "more": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "More"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Names"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "AgentGitMerge": {
       "description": "AgentGitMerge is how a branch would merge into its base",
       "type": "object",
@@ -36122,7 +36794,7 @@
       "type": "object",
       "properties": {
         "action": {
-          "description": "Action is add, replace, remove, edit, undo or restore; By is task, review or owner",
+          "description": "Action is add, replace, remove, edit, undo, restore, copy (into a shared note) or move (out of a person's own note); By is task, review or owner",
           "type": "string",
           "x-go-name": "Action"
         },
@@ -36148,6 +36820,10 @@
         "message": {
           "type": "string",
           "x-go-name": "Message"
+        },
+        "person": {
+          "type": "string",
+          "x-go-name": "Person"
         },
         "removed": {
           "type": "array",
@@ -36404,6 +37080,16 @@
           "description": "empty for the engine's default",
           "type": "string",
           "x-go-name": "Model"
+        },
+        "model_server": {
+          "description": "the model server of the task's agent host its model is on, empty for the engine's sign-in",
+          "type": "string",
+          "x-go-name": "ModelServer"
+        },
+        "model_server_source": {
+          "description": "own or admin, set with model_server",
+          "type": "string",
+          "x-go-name": "ModelServerSource"
         },
         "name": {
           "description": "unique among your agents, whatever its case; at most 64 characters",
@@ -36913,6 +37599,7 @@
           "x-go-name": "Kind"
         },
         "person_id": {
+          "description": "PersonID is whose work it is, 0 for a copy its host couldn't tell whose, which only admins see",
           "type": "integer",
           "format": "int64",
           "x-go-name": "PersonID"
@@ -36925,7 +37612,8 @@
             "moved",
             "transferred",
             "remapped",
-            "retired"
+            "retired",
+            "cleared"
           ],
           "x-go-name": "Reason"
         },
@@ -37194,6 +37882,16 @@
           "type": "string",
           "x-go-name": "Model"
         },
+        "model_server": {
+          "description": "the model server of the task's agent host its model is on, empty for the engine's sign-in",
+          "type": "string",
+          "x-go-name": "ModelServer"
+        },
+        "model_server_source": {
+          "description": "own or admin, set with model_server",
+          "type": "string",
+          "x-go-name": "ModelServerSource"
+        },
         "name": {
           "type": "string",
           "x-go-name": "Name"
@@ -37316,6 +38014,9 @@
             "$ref": "#/definitions/AgentGitCommit"
           },
           "x-go-name": "Commits"
+        },
+        "fleet_draft": {
+          "$ref": "#/definitions/AgentGitFleetDraft"
         },
         "merge": {
           "$ref": "#/definitions/AgentGitMerge"
@@ -42260,6 +42961,22 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "FleetConfirm": {
+      "description": "FleetConfirm is a confirmation a promote needs",
+      "type": "object",
+      "properties": {
+        "need": {
+          "description": "limits or capacity",
+          "type": "string",
+          "x-go-name": "Need"
+        },
+        "text": {
+          "type": "string",
+          "x-go-name": "Text"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "FleetDeployClash": {
       "description": "FleetDeployClash is a runner outside the fleet that carries one of the template's labels",
       "type": "object",
@@ -42481,6 +43198,287 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "WasCount"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetDraft": {
+      "description": "FleetDraft is a draft of the instance runner fleet: yours, or an agent task's",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "where the draft left production",
+          "type": "string",
+          "x-go-name": "Base"
+        },
+        "branch": {
+          "description": "the draft's branch in it",
+          "type": "string",
+          "x-go-name": "Branch"
+        },
+        "changes": {
+          "description": "the files in runners/ the draft changes",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetDraftChange"
+          },
+          "x-go-name": "Changes"
+        },
+        "files": {
+          "description": "the Fleet page's files at the draft's head, or production's without a draft, with the blob each save starts from",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetDraftFile"
+          },
+          "x-go-name": "Files"
+        },
+        "head": {
+          "description": "the draft's head, \"\" while there is none",
+          "type": "string",
+          "x-go-name": "Head"
+        },
+        "problems": {
+          "description": "why runners/ can't be read there, \"\" when it can",
+          "type": "string",
+          "x-go-name": "Problems"
+        },
+        "production": {
+          "description": "production's head: the fleet repository's default branch",
+          "type": "string",
+          "x-go-name": "Production"
+        },
+        "production_moved": {
+          "description": "production took changes since the draft left it: update the draft before promoting it",
+          "type": "boolean",
+          "x-go-name": "ProductionMoved"
+        },
+        "pull": {
+          "$ref": "#/definitions/FleetDraftPull"
+        },
+        "repository": {
+          "description": "the fleet repository, \"\" before the fleet's first save",
+          "type": "string",
+          "x-go-name": "Repository"
+        },
+        "saved_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "SavedAt"
+        },
+        "task": {
+          "$ref": "#/definitions/FleetTaskDraft"
+        },
+        "task_drafts": {
+          "description": "the agent tasks' drafts in the fleet repository",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetTaskDraft"
+          },
+          "x-go-name": "TaskDrafts"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetDraftChange": {
+      "description": "FleetDraftChange is one file a draft changes",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "a rename's old path",
+          "type": "string",
+          "x-go-name": "From"
+        },
+        "op": {
+          "description": "create, update, delete or rename",
+          "type": "string",
+          "x-go-name": "Op"
+        },
+        "path": {
+          "type": "string",
+          "x-go-name": "Path"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetDraftError": {
+      "description": "FleetDraftError is a draft, promote or Restore refused",
+      "type": "object",
+      "properties": {
+        "behind": {
+          "description": "production changed: update the draft first",
+          "type": "boolean",
+          "x-go-name": "Behind"
+        },
+        "conflicts": {
+          "description": "files both changed that need a choice",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Conflicts"
+        },
+        "draft_exists": {
+          "description": "you have a draft already: save into it",
+          "type": "boolean",
+          "x-go-name": "DraftExists"
+        },
+        "field": {
+          "type": "string",
+          "x-go-name": "Field"
+        },
+        "file": {
+          "type": "string",
+          "x-go-name": "File"
+        },
+        "findings": {
+          "description": "problems in the files",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetFinding"
+          },
+          "x-go-name": "Findings"
+        },
+        "message": {
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "needs": {
+          "description": "the confirmations it needs: limits, capacity",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Needs"
+        },
+        "problems": {
+          "description": "what Apply would refuse",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Problems"
+        },
+        "pull": {
+          "$ref": "#/definitions/FleetDraftPull"
+        },
+        "stale": {
+          "description": "the draft or its file changed since you read it",
+          "type": "boolean",
+          "x-go-name": "Stale"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetDraftFile": {
+      "description": "FleetDraftFile is one of the Fleet page's files",
+      "type": "object",
+      "properties": {
+        "blob": {
+          "type": "string",
+          "x-go-name": "Blob"
+        },
+        "content": {
+          "type": "string",
+          "x-go-name": "Content"
+        },
+        "path": {
+          "type": "string",
+          "x-go-name": "Path"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetDraftFileOption": {
+      "description": "FleetDraftFileOption is one file of a save",
+      "type": "object",
+      "required": [
+        "path",
+        "op"
+      ],
+      "properties": {
+        "blob": {
+          "description": "the blob the file started from, as GET /admin/actions/fleet/draft answers it; \"\" for create",
+          "type": "string",
+          "x-go-name": "Blob"
+        },
+        "content": {
+          "type": "string",
+          "x-go-name": "Content"
+        },
+        "op": {
+          "description": "create, update or delete",
+          "type": "string",
+          "x-go-name": "Op"
+        },
+        "path": {
+          "description": "runners/fleet.yaml or runners/templates/\u003cname\u003e.yaml",
+          "type": "string",
+          "x-go-name": "Path"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetDraftHead": {
+      "description": "FleetDraftHead is a draft's new head",
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "string",
+          "x-go-name": "Head"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetDraftPull": {
+      "description": "FleetDraftPull is a draft's or Restore's open pull request into production",
+      "type": "object",
+      "properties": {
+        "auto": {
+          "description": "it merges by itself once production's rules let it",
+          "type": "boolean",
+          "x-go-name": "Auto"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Number"
+        },
+        "state": {
+          "description": "waiting, changes, blocked or approved",
+          "type": "string",
+          "x-go-name": "State"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "URL"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetFinding": {
+      "description": "FleetFinding is a problem in a fleet file",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "x-go-name": "Field"
+        },
+        "file": {
+          "type": "string",
+          "x-go-name": "File"
+        },
+        "line": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Line"
+        },
+        "message": {
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "template": {
+          "type": "string",
+          "x-go-name": "Template"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -42720,10 +43718,197 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
-    "FleetRepository": {
-      "description": "FleetRepository is the pipeline repository whose runners/ folder holds the fleet",
+    "FleetPromoteApply": {
+      "description": "FleetPromoteApply is how a promote's apply stands: applied, building, waiting (Apply on the Status tab), refused or\nskipped",
       "type": "object",
       "properties": {
+        "message": {
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Needs"
+        },
+        "state": {
+          "type": "string",
+          "x-go-name": "State"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetPromoteCheck": {
+      "description": "FleetPromoteCheck is what a promote or Restore would do, as its dialog shows it",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "production's head, which the promote must still find",
+          "type": "string",
+          "x-go-name": "Base"
+        },
+        "confirms": {
+          "description": "what applying it on this machine needs confirmed",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetConfirm"
+          },
+          "x-go-name": "Confirms"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetPromoteFile"
+          },
+          "x-go-name": "Files"
+        },
+        "head": {
+          "description": "the draft's head, or the restored version's commit",
+          "type": "string",
+          "x-go-name": "Head"
+        },
+        "not_here": {
+          "description": "why nothing starts on this machine: production still takes it",
+          "type": "string",
+          "x-go-name": "NotHere"
+        },
+        "note": {
+          "description": "the suggested note",
+          "type": "string",
+          "x-go-name": "Note"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Notes"
+        },
+        "review": {
+          "$ref": "#/definitions/FleetPromoteReview"
+        },
+        "runs_here": {
+          "description": "runner containers start on this machine",
+          "type": "boolean",
+          "x-go-name": "RunsHere"
+        },
+        "version": {
+          "description": "the version production becomes",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Version"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetPromoteFile": {
+      "description": "FleetPromoteFile is one file a promote changes",
+      "type": "object",
+      "properties": {
+        "binary": {
+          "description": "not text or over 64 KiB, so old and new are left out",
+          "type": "boolean",
+          "x-go-name": "Binary"
+        },
+        "from": {
+          "type": "string",
+          "x-go-name": "From"
+        },
+        "new": {
+          "type": "string",
+          "x-go-name": "New"
+        },
+        "old": {
+          "type": "string",
+          "x-go-name": "Old"
+        },
+        "op": {
+          "type": "string",
+          "x-go-name": "Op"
+        },
+        "path": {
+          "type": "string",
+          "x-go-name": "Path"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetPromoteResult": {
+      "description": "FleetPromoteResult is a promote or Restore: merged with its apply, or its pull request waiting for approvals",
+      "type": "object",
+      "properties": {
+        "apply": {
+          "$ref": "#/definitions/FleetPromoteApply"
+        },
+        "commit": {
+          "description": "the new version's commit and number, once merged",
+          "type": "string",
+          "x-go-name": "Commit"
+        },
+        "not_here": {
+          "type": "string",
+          "x-go-name": "NotHere"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Number"
+        },
+        "runs_here": {
+          "type": "boolean",
+          "x-go-name": "RunsHere"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "URL"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Version"
+        },
+        "waiting": {
+          "type": "boolean",
+          "x-go-name": "Waiting"
+        },
+        "why": {
+          "description": "what it waits for besides the approvals",
+          "type": "string",
+          "x-go-name": "Why"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetPromoteReview": {
+      "description": "FleetPromoteReview is who a promote can ask when production asks for approvals first",
+      "type": "object",
+      "properties": {
+        "approvals": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Approvals"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetReviewCandidate"
+          },
+          "x-go-name": "Candidates"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetRepository": {
+      "description": "FleetRepository is the hidden repository whose runners/ folder holds the fleet",
+      "type": "object",
+      "properties": {
+        "clone_url": {
+          "description": "empty when HTTP git is off",
+          "type": "string",
+          "x-go-name": "CloneURL"
+        },
         "full_name": {
           "type": "string",
           "x-go-name": "FullName"
@@ -42736,6 +43921,31 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "ID"
+        },
+        "ssh_url": {
+          "description": "empty when SSH is off",
+          "type": "string",
+          "x-go-name": "SSHURL"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetReviewCandidate": {
+      "description": "FleetReviewCandidate is a person or team a promote can ask",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "team": {
+          "type": "boolean",
+          "x-go-name": "Team"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -42862,6 +44072,33 @@
         "repository_gone": {
           "type": "boolean",
           "x-go-name": "RepositoryGone"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetTaskDraft": {
+      "description": "FleetTaskDraft is an agent task's draft of the fleet",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "x-go-name": "Agent"
+        },
+        "branch": {
+          "type": "string",
+          "x-go-name": "Branch"
+        },
+        "driver": {
+          "$ref": "#/definitions/User"
+        },
+        "task_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TaskID"
+        },
+        "title": {
+          "type": "string",
+          "x-go-name": "Title"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -43121,6 +44358,85 @@
         "template": {
           "type": "string",
           "x-go-name": "Template"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetVersion": {
+      "description": "FleetVersion is one version of the fleet: a first-parent commit on the fleet repository's default branch",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "the agent whose task's draft it came from",
+          "type": "string",
+          "x-go-name": "Agent"
+        },
+        "by": {
+          "$ref": "#/definitions/User"
+        },
+        "by_name": {
+          "type": "string",
+          "x-go-name": "ByName"
+        },
+        "commit": {
+          "type": "string",
+          "x-go-name": "Commit"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Files"
+        },
+        "note": {
+          "type": "string",
+          "x-go-name": "Note"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Number"
+        },
+        "pull": {
+          "description": "its pull request, 0 for a push",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Pull"
+        },
+        "reviewed_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "ReviewedBy"
+        },
+        "when": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "When"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "FleetVersionList": {
+      "description": "FleetVersionList is a page of the fleet's versions, newest first",
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Total"
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetVersion"
+          },
+          "x-go-name": "Versions"
+        },
+        "waiting_restore": {
+          "$ref": "#/definitions/FleetDraftPull"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -46414,6 +47730,65 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "PromoteFleetOption": {
+      "description": "PromoteFleetOption makes a draft of the fleet production and applies it",
+      "type": "object",
+      "required": [
+        "head",
+        "base"
+      ],
+      "properties": {
+        "base": {
+          "description": "production's head it answered; a moved production is refused",
+          "type": "string",
+          "x-go-name": "Base"
+        },
+        "branch": {
+          "description": "the draft: yours when empty, else an agent task's",
+          "type": "string",
+          "x-go-name": "Branch"
+        },
+        "confirm_capacity": {
+          "description": "the fleet's peak is more than the machine has, and that's fine",
+          "type": "boolean",
+          "x-go-name": "ConfirmCapacity"
+        },
+        "confirm_limits": {
+          "description": "the machine doesn't enforce runner limits, and that's fine",
+          "type": "boolean",
+          "x-go-name": "ConfirmLimits"
+        },
+        "head": {
+          "description": "the draft's head GET /admin/actions/fleet/promote answered",
+          "type": "string",
+          "x-go-name": "Head"
+        },
+        "note": {
+          "description": "the version's note; the suggested one when empty",
+          "type": "string",
+          "x-go-name": "Note"
+        },
+        "reviewers": {
+          "description": "people to ask, when production asks for approvals first",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Reviewers"
+        },
+        "teams": {
+          "description": "teams to ask, when production asks for approvals first",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Teams"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "PublicKey": {
       "description": "PublicKey publickey is a user key to push code to repository",
       "type": "object",
@@ -47667,6 +49042,55 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "RestoreFleetOption": {
+      "description": "RestoreFleetOption puts runners/ back as it was in one of the fleet's versions, as a promote",
+      "type": "object",
+      "required": [
+        "commit",
+        "base"
+      ],
+      "properties": {
+        "base": {
+          "description": "production's head GET /admin/actions/fleet/restore answered; a moved production is refused",
+          "type": "string",
+          "x-go-name": "Base"
+        },
+        "commit": {
+          "description": "the version's commit",
+          "type": "string",
+          "x-go-name": "Commit"
+        },
+        "confirm_capacity": {
+          "type": "boolean",
+          "x-go-name": "ConfirmCapacity"
+        },
+        "confirm_limits": {
+          "type": "boolean",
+          "x-go-name": "ConfirmLimits"
+        },
+        "note": {
+          "type": "string",
+          "x-go-name": "Note"
+        },
+        "reviewers": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Reviewers"
+        },
+        "teams": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Teams"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "RunAsOK": {
       "description": "RunAsOK is a person's OK for a pipeline node to run as them when no person starts its run, for one version of the\nnode, on one branch or on the repository's tags",
       "type": "object",
@@ -47756,6 +49180,33 @@
           "description": "a branch or tag of the repository, by its full or short name; the default branch when left out",
           "type": "string",
           "x-go-name": "Ref"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SaveFleetDraftOption": {
+      "description": "SaveFleetDraftOption saves changes into a draft of the fleet",
+      "type": "object",
+      "required": [
+        "files"
+      ],
+      "properties": {
+        "branch": {
+          "description": "the draft: yours when empty, else an agent task's you drive",
+          "type": "string",
+          "x-go-name": "Branch"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FleetDraftFileOption"
+          },
+          "x-go-name": "Files"
+        },
+        "head": {
+          "description": "the draft's head the files were read at; empty for files read from production, which start your draft",
+          "type": "string",
+          "x-go-name": "Head"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -48498,6 +49949,34 @@
           "description": "Add a Signed-off-by trailer by the committer at the end of the commit log message.",
           "type": "boolean",
           "x-go-name": "Signoff"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "UpdateFleetDraftOption": {
+      "description": "UpdateFleetDraftOption brings production's changes into a draft of the fleet",
+      "type": "object",
+      "required": [
+        "head"
+      ],
+      "properties": {
+        "branch": {
+          "description": "the draft: yours when empty, else an agent task's you drive",
+          "type": "string",
+          "x-go-name": "Branch"
+        },
+        "choices": {
+          "description": "for each file both changed in ways that don't combine, the version to keep: mine or production",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-go-name": "Choices"
+        },
+        "head": {
+          "description": "the draft's head you read",
+          "type": "string",
+          "x-go-name": "Head"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -49663,6 +51142,36 @@
         "$ref": "#/definitions/FleetDeployResult"
       }
     },
+    "FleetDraft": {
+      "description": "FleetDraft",
+      "schema": {
+        "$ref": "#/definitions/FleetDraft"
+      }
+    },
+    "FleetDraftError": {
+      "description": "FleetDraftError",
+      "schema": {
+        "$ref": "#/definitions/FleetDraftError"
+      }
+    },
+    "FleetDraftHead": {
+      "description": "FleetDraftHead",
+      "schema": {
+        "$ref": "#/definitions/FleetDraftHead"
+      }
+    },
+    "FleetPromoteCheck": {
+      "description": "FleetPromoteCheck",
+      "schema": {
+        "$ref": "#/definitions/FleetPromoteCheck"
+      }
+    },
+    "FleetPromoteResult": {
+      "description": "FleetPromoteResult",
+      "schema": {
+        "$ref": "#/definitions/FleetPromoteResult"
+      }
+    },
     "FleetStatus": {
       "description": "FleetStatus",
       "schema": {
@@ -49688,6 +51197,12 @@
         "items": {
           "$ref": "#/definitions/FleetTrial"
         }
+      }
+    },
+    "FleetVersionList": {
+      "description": "FleetVersionList",
+      "schema": {
+        "$ref": "#/definitions/FleetVersionList"
       }
     },
     "GPGKey": {

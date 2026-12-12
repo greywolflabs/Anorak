@@ -71,6 +71,44 @@ func idleSession(t *testing.T) (*session, *memStore, func() []agent.Kind) {
 	}
 }
 
+// TestModelServerDown ends a model server turn only once Codex has failed to reach the server for serverDownAfter with
+// no progress between its tries: a stream that dropped once and came back goes on, and a sign-in turn never ends so.
+func TestModelServerDown(t *testing.T) {
+	disconnected := &Notification{Method: NotifyError, Params: json.Value(`{"threadId":"thread-1","willRetry":true,` +
+		`"error":{"message":"Reconnecting... waiting for network","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":null}}}}`)}
+	withStatus := &Notification{Method: NotifyError, Params: json.Value(`{"threadId":"thread-1","willRetry":true,` +
+		`"error":{"codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":502}}}}`)}
+	delta := &Notification{Method: NotifyMessageDelta, Params: json.Value(`{"threadId":"thread-1","itemId":"msg_1","delta":"back"}`)}
+	run := func(t *testing.T, server bool, steps ...any) func() []agent.Kind {
+		s, _, kinds := idleSession(t)
+		clock := time.Unix(1_800_000_000, 0)
+		s.modelServer, s.now = server, func() time.Time { return clock }
+		for _, step := range steps {
+			require.NoError(t, s.inOrder(t.Context(), func() {
+				switch st := step.(type) {
+				case time.Duration:
+					clock = clock.Add(st)
+				case *Notification:
+					s.handle(st)
+				}
+			}))
+		}
+		return func() []agent.Kind {
+			return slices.DeleteFunc(kinds(), func(k agent.Kind) bool { return k != agent.KindTurnFailed })
+		}
+	}
+	failed := run(t, true, disconnected, 38*time.Second, disconnected)
+	assert.Eventually(t, func() bool { return slices.Equal(failed(), []agent.Kind{agent.KindTurnFailed}) }, 5*time.Second, 10*time.Millisecond, "a server that's gone")
+	// handled on the loop, so a failure would already be out; none is
+	assert.Empty(t, run(t, true, disconnected, 38*time.Second, delta, disconnected, 20*time.Second, delta)(), "a drop it came back from")
+	assert.Empty(t, run(t, true, disconnected, 29*time.Second, disconnected)(), "within the window")
+	assert.Empty(t, run(t, true, withStatus, time.Minute, withStatus)(), "the server answered, with an error")
+	assert.Empty(t, run(t, false, disconnected, time.Minute, disconnected)(), "a sign-in turn is Codex's own to end")
+	reason, retryable := failure(&TurnError{CodexErrorInfo: json.Value(`"modelServerUnreachable"`)})
+	assert.Equal(t, agent.FailModelServerUnreachable, reason)
+	assert.True(t, retryable)
+}
+
 // TestStateKeepsPublication keeps a publication the loop marked while the turn started: the turn reaching the thread
 // must not clear it, or a restart would resume past it.
 func TestStateKeepsPublication(t *testing.T) {

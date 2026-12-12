@@ -103,7 +103,11 @@ export function initPipelinesWorkspace(ws: HTMLElement, changed: () => void) {
 function initSideTabs(side: HTMLElement, showSide: HTMLButtonElement) {
   const tabs = Array.from(side.querySelectorAll<HTMLElement>('[data-pb-rtab]'));
   if (!tabs.length) return;
-  const select = initTabs(tabs, (tab) => localUserSettings.setString(pipelinesSideTab, tab.getAttribute('data-pb-rtab')!));
+  let runPicked = side.hasAttribute('data-pb-run-picked'); // its nodes on Details, for this load only
+  const select = initTabs(tabs, (tab) => {
+    runPicked = false;
+    localUserSettings.setString(pipelinesSideTab, tab.getAttribute('data-pb-rtab')!);
+  });
   const tablist = side.querySelector<HTMLElement>('[role="tablist"]')!, title = side.querySelector<HTMLElement>('#pb-side-h')!;
   const showText = showSide.querySelector('span')!, nodesText = showText.textContent;
   side.addEventListener('pb-add-nodes', (e) => {
@@ -113,7 +117,8 @@ function initSideTabs(side: HTMLElement, showSide: HTMLButtonElement) {
     showText.textContent = on ? nodesText : showSide.getAttribute('data-details');
     if (on) {
       side.removeAttribute('aria-labelledby');
-      select(tabs.find((t) => t.getAttribute('data-pb-rtab') === localUserSettings.getString(pipelinesSideTab, 'nodes')) ?? tabs[0]);
+      const tab = runPicked ? 'details' : localUserSettings.getString(pipelinesSideTab, 'nodes');
+      select(tabs.find((t) => t.getAttribute('data-pb-rtab') === tab) ?? tabs[0], runPicked);
     } else {
       side.setAttribute('aria-labelledby', title.id); // named by its title, over the tab list's label
       for (const t of tabs) side.querySelector(`#${t.getAttribute('aria-controls')}`)!.classList.toggle('tw-hidden', t.getAttribute('data-pb-rtab') !== 'details');
@@ -122,9 +127,9 @@ function initSideTabs(side: HTMLElement, showSide: HTMLButtonElement) {
 }
 
 // initTabs wires a WAI-ARIA tab list: a click, the arrow keys, Home or End pick a tab and show the panel it controls.
-// It returns the pick, for a page that switches tabs itself.
-export function initTabs(tabs: HTMLElement[], picked?: (tab: HTMLElement) => void): (tab: HTMLElement) => void {
-  const select = (tab: HTMLElement) => {
+// It returns the pick, for a page that switches tabs itself; a quiet one doesn't tell picked.
+export function initTabs(tabs: HTMLElement[], picked?: (tab: HTMLElement) => void): (tab: HTMLElement, quiet?: boolean) => void {
+  const select = (tab: HTMLElement, quiet = false) => {
     for (const t of tabs) {
       const on = t === tab;
       t.classList.toggle('on', on);
@@ -132,7 +137,7 @@ export function initTabs(tabs: HTMLElement[], picked?: (tab: HTMLElement) => voi
       t.tabIndex = on ? 0 : -1;
       document.querySelector(`#${t.getAttribute('aria-controls')}`)?.classList.toggle('tw-hidden', !on);
     }
-    picked?.(tab);
+    if (!quiet) picked?.(tab);
   };
   const keys: Record<string, (i: number) => number> = {
     ArrowRight: (i) => (i + 1) % tabs.length,

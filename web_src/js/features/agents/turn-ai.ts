@@ -3,7 +3,7 @@ import type {AgentEvent} from './chat-model.ts';
 export type ContextWindow = {used: number, window: number};
 export type LiveContext = {turn: string, used: number, window: number};
 export type TurnAI = {
-  turn: string, agent: number, engine: string, model: string, login: string, effort: string, // agent: the copy's ID, 0 for none or a one-off model
+  turn: string, agent: number, engine: string, model: string, login: string, effort: string, server: string, // agent: the copy's ID, 0 for none or a one-off model; server: the model server it runs on
   running: boolean, context: ContextWindow | null,
 };
 
@@ -27,7 +27,7 @@ export function latestTurnAI(events: AgentEvent[], live: LiveContext | null): Tu
       const id = d.identity ?? {};
       asked = id.model_requested ?? '';
       const own = e.turn && live?.turn === e.turn ? {used: live.used, window: live.window} : null;
-      ai = {turn: e.turn ?? '', agent: id.agent?.id ?? 0, engine: id.engine ?? '', model: asked, login: id.login ?? '', effort: id.effort_requested ?? '', running: true, context: own};
+      ai = {turn: e.turn ?? '', agent: id.agent?.id ?? 0, engine: id.engine ?? '', model: asked, login: id.login ?? '', effort: id.effort_requested ?? '', server: id.model_server ?? '', running: true, context: own};
     } else if (ai && e.turn === ai.turn && e.kind === 'turn.completed') {
       const claims = d.claims ?? {};
       ai.model = claims.model_reported || ai.model;

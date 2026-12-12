@@ -24,7 +24,6 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/anorak/runners"
-	repo_service "gitea.dev/services/repository"
 	files_service "gitea.dev/services/repository/files"
 )
 
@@ -48,8 +47,6 @@ var FleetDeployPresets = []FleetDeployPreset{
 	}},
 	{ID: "custom", Fields: pipeline.RunnerTemplateFields{CPU: "2", Memory: "3G", Lifetime: string(runnerfleet.LongLived)}},
 }
-
-const fleetRepoName = "fleet"
 
 // FleetDeployInput is the Add runners form: one template, new or one the fleet has, and its count
 type FleetDeployInput struct {
@@ -147,8 +144,8 @@ func templateNameFor(label string) string {
 	return name
 }
 
-// DeployFleet checks the form and, unless in.Check, deploys it for a site admin: it makes the fleet repository when
-// there is none, writes the template and its count as one commit by the admin on the default branch and applies that
+// DeployFleet checks the form and, unless in.Check, deploys it for a site admin: it makes the hidden fleet repository
+// when there is none, writes the template and its count as one commit by the admin on the default branch and applies that
 // commit, or opens a pull request when the branch takes no direct commit. The check, the repository it makes and the
 // apply hold the fleet lock, so they take turns with applies, merges' applies and repository changes; the commit is
 // written between them, as its push's hooks take the lock too. The runner containers it retires are disabled by the
@@ -174,9 +171,9 @@ func DeployFleet(ctx context.Context, in *FleetDeployInput) (*FleetDeployResult,
 		if d, err = readFleetDeploy(ctx, in, res); err != nil || !res.Ready() || in.Check || d.repo != nil {
 			return err
 		}
-		d.repo, err = makeFleetRepo(ctx, in.Doer, res.Repo) // its own pushes come before it's the fleet repository
+		d.repo, err = EnsureFleetRepo(ctx, in.Doer) // its own push comes before it's the fleet repository
 		if err == nil {
-			res.RepoLink = d.repo.Link()
+			res.Repo, res.RepoLink = d.repo.FullName(), d.repo.Link()
 		}
 		return err
 	})
@@ -266,11 +263,7 @@ func readFleetDeploy(ctx context.Context, in *FleetDeployInput, res *FleetDeploy
 	case repo == nil && in.RepoID != 0, repo != nil && in.RepoID != repo.ID:
 		return nil, ErrFleetDeployStale
 	case repo == nil:
-		name, err := freeFleetRepoName(ctx, in.Doer)
-		if err != nil {
-			return nil, err
-		}
-		res.Repo, res.NewRepo = in.Doer.Name+"/"+name, true
+		res.Repo, res.NewRepo = newFleetRepoName(in.Doer), true
 	default:
 		res.Repo, res.RepoLink = repo.FullName(), repo.Link()
 		if !repo.IsEmpty {
@@ -328,11 +321,7 @@ func readFleetDeploy(ctx context.Context, in *FleetDeployInput, res *FleetDeploy
 		return nil, err
 	}
 	if repo != nil {
-		gates, err := FleetGates(ctx, fleet, repo)
-		if err != nil {
-			return nil, err
-		}
-		res.Refusals = append(res.Refusals, gates...)
+		res.Refusals = append(res.Refusals, FleetGates(fleet)...)
 	}
 	res.Refusals = append(res.Refusals, missing...)
 
@@ -514,61 +503,16 @@ func templateEdits(content []byte, f pipeline.RunnerTemplateFields) ([]FleetEdit
 	return ops, true
 }
 
-// freeFleetRepoName is the first of fleet, fleet-2 … fleet-9 the admin can create
-func freeFleetRepoName(ctx context.Context, doer *user_model.User) (string, error) {
-	for i := 1; i <= 9; i++ {
-		name := util.Iif(i == 1, fleetRepoName, fmt.Sprintf("%s-%d", fleetRepoName, i))
-		err := repo_service.CheckCreateRepository(ctx, doer, doer, name, false)
-		if repo_model.IsErrRepoAlreadyExist(err) || repo_model.IsErrRepoFilesAlreadyExist(err) {
-			continue
-		}
-		return name, err
-	}
-	return "", util.NewInvalidArgumentErrorf("%s/%s to %s-9 are all taken: pick a pipeline repository on the Fleet page", doer.Name, fleetRepoName, fleetRepoName)
-}
-
-// makeFleetRepo makes the admin's private fleet repository named full, a pipeline repository with a README, and makes
-// it the fleet repository. A step that fails once it exists leaves it, and the next deploy picks a free name again.
-func makeFleetRepo(ctx context.Context, doer *user_model.User, full string) (*repo_model.Repository, error) {
-	_, name, _ := strings.Cut(full, "/")
-	repo, err := repo_service.CreateRepository(ctx, doer, doer, repo_service.CreateRepoOptions{
-		Name:        name,
-		Description: "The runner fleet Anorak keeps for this instance",
-		Readme:      "Default",
-		AutoInit:    true,
-		IsPrivate:   true,
-		TrustModel:  repo_model.DefaultTrustModel,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := files_service.ChangeRepoFiles(ctx, repo, doer, &files_service.ChangeRepoFilesOptions{
-		OldBranch: repo.DefaultBranch,
-		Message:   "Explain the fleet repository",
-		Files:     []*files_service.ChangeRepoFile{{Operation: "update", TreePath: "README.md", ContentReader: strings.NewReader(fleetRepoReadme(repo.Name))}},
-	}); err != nil {
-		return nil, fmt.Errorf("write the README of %s: %w", repo.FullName(), err)
-	}
-	if err := setPipelineRepo(ctx, repo, true, 0); err != nil {
-		return nil, fmt.Errorf("mark %s as a pipeline repository: %w", repo.FullName(), err)
-	}
-	if err := setFleetRepoLocked(ctx, doer, repo.ID); err != nil {
-		return nil, err
-	}
-	return repo_model.GetRepositoryByID(ctx, repo.ID) // with the commits it has now
-}
-
-func fleetRepoReadme(name string) string {
-	return "# " + name + "\n\n" +
-		"Anorak keeps this instance's runner fleet here: `runners/templates/` holds a template per kind of runner and " +
-		"`runners/fleet.yaml` how many of each. **Add runners** on Site Administration › Actions › Runners writes them, " +
-		"and the Fleet page shows and edits them. Every change is a commit, so you can see and undo it.\n"
+// newFleetRepoName is how the form names the hidden repo a first deploy makes, whose name is picked when it is made
+func newFleetRepoName(doer *user_model.User) string {
+	return doer.Name + "/" + fleetRepoPrefix + "…"
 }
 
 // writeFleetDeploy commits the files on the default branch at the head the check read, by the admin: a fast-forward
 // that a branch that moved refuses, or the first commit of an empty repository
 func writeFleetDeploy(ctx context.Context, doer *user_model.User, d *fleetDeploy, message string) (string, error) {
 	target := func(ctx context.Context) error { return checkFleetTarget(ctx, d.repo.ID, d.repo.DefaultBranch) }
+	message += "\n\n" + FleetTrailer + ": add-runners"
 	if d.head != "" {
 		return commitOnBranch(ctx, doer, d.repo, d.repo.DefaultBranch, message, d.head, d.files, target)
 	}
@@ -602,7 +546,7 @@ func proposeFleetDeploy(ctx context.Context, doer *user_model.User, d *fleetDepl
 	if err != nil {
 		return nil, err
 	}
-	return ProposeFleet(ctx, &FleetProposalInput{
+	return openFleetPull(ctx, &fleetPullInput{
 		Doer: doer, RepoID: d.repo.ID, Branch: d.repo.DefaultBranch, Files: d.files, NewBranch: branch, Title: title, Commit: d.head,
 	})
 }
@@ -648,12 +592,7 @@ func ReadFleetDeployForm(ctx context.Context, doer *user_model.User) (*FleetDepl
 		return nil, err
 	}
 	if repo == nil || gone {
-		name, err := freeFleetRepoName(ctx, doer)
-		if err != nil {
-			f.Refused = err.Error()
-			return f, nil //nolint:nilerr // shown in the form
-		}
-		f.Repo, f.NewRepo = doer.Name+"/"+name, true
+		f.Repo, f.NewRepo = newFleetRepoName(doer), true
 		return f, nil
 	}
 	f.Repo, f.RepoID, f.RepoLink = repo.FullName(), repo.ID, repo.Link()

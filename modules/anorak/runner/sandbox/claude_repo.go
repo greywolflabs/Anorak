@@ -28,7 +28,7 @@ import (
 const (
 	maxRepoSkills     = 200
 	maxSkillFileBytes = 1024 * 1024
-	claudeDirMaxAge   = 7 * 24 * time.Hour // past any turn
+	turnDirMaxAge     = 7 * 24 * time.Hour // past any turn
 )
 
 // ClaudeExec is what a Claude Code turn's exec needs beyond the program's arguments.
@@ -36,25 +36,40 @@ type ClaudeExec struct {
 	MCPAllowed string `json:"mcp_allowed,omitempty"` // the digest of the .mcp.json servers the task's driver allowed
 }
 
-// claudeDir is the workspace's own folder for its turns, the same for each, as a resumed session's skills name it.
-func (l layout) claudeDir(workspace string) string {
+// turnDir is the workspace's own folder for an engine's turns, kind, the same for each, as a resumed Claude Code
+// session's skills name it.
+func (l layout) turnDir(kind, workspace string) string {
 	sum := sha256.Sum256([]byte(workspace))
-	return filepath.Join(l.root, "claude", hex.EncodeToString(sum[:16]))
+	return filepath.Join(l.root, kind, hex.EncodeToString(sum[:16]))
 }
 
-// sweepClaudeDirs removes those of workspaces no turn ran in for a while.
-func (l layout) sweepClaudeDirs() {
-	entries, err := os.ReadDir(filepath.Join(l.root, "claude"))
+// sweepTurnDirs removes the kind's folders of workspaces no turn ran in for a while.
+func (l layout) sweepTurnDirs(kind string) {
+	entries, err := os.ReadDir(filepath.Join(l.root, kind))
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && execIDRe.MatchString(e.Name()) && time.Since(info.ModTime()) > claudeDirMaxAge {
-			if err := os.RemoveAll(filepath.Join(l.root, "claude", e.Name())); err != nil {
-				fmt.Fprintf(os.Stderr, "remove a stale turn's Claude folder: %v\n", err)
+		if info, err := e.Info(); err == nil && execIDRe.MatchString(e.Name()) && time.Since(info.ModTime()) > turnDirMaxAge {
+			if err := os.RemoveAll(filepath.Join(l.root, kind, e.Name())); err != nil {
+				fmt.Fprintf(os.Stderr, "remove a stale turn's %s folder: %v\n", kind, err)
 			}
 		}
 	}
+}
+
+// newTurnDir is the workspace's own folder for an engine's turns, kind, made empty and private for the turn, as a
+// workspace runs one turn at a time.
+func (l layout) newTurnDir(kind, workspace string) (string, error) {
+	own := l.turnDir(kind, workspace)
+	if err := l.private(filepath.Dir(own)); err != nil {
+		return "", err
+	}
+	l.sweepTurnDirs(kind)
+	if err := os.RemoveAll(own); err != nil {
+		return "", err
+	}
+	return own, os.Mkdir(own, 0o700)
 }
 
 // claudeArgs are Claude Code's arguments and environment for a turn in the folder dir, with what they name put in

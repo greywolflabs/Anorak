@@ -760,6 +760,9 @@
 			</form>
 
 			<div class="divider"></div>
+			{{template "shared/drive_limits" (dict "Limits" .DriveLimits "Action" "admin_drive")}}
+
+			<div class="divider"></div>
 			<form class="ui form" method="post">
 				<input type="hidden" name="action" value="admin_index">
 				{{if .IsRepoIndexerEnabled}}

@@ -9,6 +9,7 @@
 .pipelines-versions,
 .pipelines-restore,
 .agent-draft-card,
+.agent-fleet-card,
 .pipelines-versions-page .pb-restore-waiting,
 .action-run-pipeline-graph {
   --pb-purple: #925beb;
@@ -26,6 +27,8 @@
   --pb-st-text: #0b0b10;
   --pb-on-amber: #1a1202;
   --pb-on-green: #08130a;
+  --pb-go-bg: #238636; /* the fleet mockup's .btn.bg */
+  --pb-go-line: #2ea043;
   --pb-bsurf: rgba(91, 141, 239, 0.14);
   --pb-wsurf: rgba(154, 155, 176, 0.14);
   --pb-dash: #7a5bb5;
@@ -42,6 +45,8 @@
   --pb-live-ring: rgba(189, 150, 250, 0.25);
   --pb-ok-text: #8fdc9b;
   --pb-fail-text: #ffa198;
+  --pb-amber-text: #e3b341;
+  --pb-amber-bold: #f0c661;
 }
 
 .pipeline-builder {
@@ -502,6 +507,7 @@ a.pb-node:hover {
   font-size: 8.5px;
   line-height: 1;
   color: var(--color-white);
+  background: var(--color-grey);
   border-radius: 4px;
   padding: 2px 4px;
 }
@@ -558,6 +564,16 @@ a.pb-node:hover {
   background: var(--pb-panel);
   border: 1px solid var(--pb-line);
   color: var(--pb-faint);
+}
+
+/* the #1135 mockup's .since: a node changed after the run on the graph started */
+.pb-since {
+  padding: 2px 5px;
+  border: 1px dashed var(--pb-amber);
+  border-radius: 4px;
+  background: var(--color-body);
+  color: var(--pb-amber);
+  font: var(--font-weight-semibold) 9px/1 system-ui;
 }
 
 .pb-elabel {
@@ -950,7 +966,7 @@ div.pb-node {
   min-width: 0;
 }
 
-.pb-node-page:has(#pb-save-slot:empty) .pb-side {
+.pb-node-page .pb-side {
   border-bottom-right-radius: 9px;
 }
 
@@ -973,6 +989,39 @@ div.pb-node {
   font-size: 10.5px;
   color: var(--pb-faint);
   margin-top: 6px;
+}
+
+/* the #1135 mockup's .ro: a read-only node page, said where it can't be missed */
+.pb-ro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--pb-amber);
+  border-radius: 8px;
+  background: var(--pb-asurf);
+  color: var(--pb-amber-text);
+  font-size: 13.5px;
+}
+
+.pb-ro svg {
+  flex: none;
+}
+
+.pb-ro-msg {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text);
+}
+
+.pb-ro-msg b {
+  margin-right: 4px;
+  color: var(--pb-amber-bold);
+}
+
+.pb-ro .pb-btn {
+  padding: 5px 10px;
+  font-size: 12.5px;
 }
 
 .pb-transcript {
@@ -1402,6 +1451,12 @@ input.pb-in.tw-font-mono {
   background: var(--color-box-header);
   border-radius: 0 0 9px 9px;
   flex-wrap: wrap;
+}
+
+.pb-node-page .pb-save { /* under the page's top bar, not closing the card */
+  border-top: 0;
+  border-bottom: 1px solid var(--pb-line);
+  border-radius: 0;
 }
 
 /* the bar's words take two lines before the buttons wrap below them, which they do on a phone */
@@ -3186,6 +3241,34 @@ textarea.pb-in.pb-prompt-file {
   color: var(--color-text);
 }
 
+.pb-rnode-g {
+  width: 14px;
+  text-align: center;
+  font-weight: var(--font-weight-bold);
+  color: var(--pb-faint);
+}
+
+.pb-rnode-g.st-ok {
+  color: var(--pb-green);
+}
+
+.pb-rnode-g.st-run {
+  color: var(--pb-purple2);
+}
+
+.pb-rnode-g.st-fail {
+  color: var(--pb-red);
+}
+
+.pb-rnode-g.st-wait {
+  color: var(--pb-amber);
+}
+
+.pb-rnode-tm {
+  margin-left: auto;
+  color: var(--pb-faint);
+}
+
 .pb-rlinks {
   margin-top: 8px;
   font-size: 13px;
@@ -3214,6 +3297,32 @@ textarea.pb-in.pb-prompt-file {
 
 .pb-rnone + .pb-rlinks {
   margin-top: 6px;
+}
+
+.pb-runwhat {
+  color: var(--pb-dim);
+  font-size: 12.5px;
+}
+
+.pb-draft-runs {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pb-line);
+}
+
+.pb-draft-runs-h {
+  margin-bottom: 6px;
+  color: var(--pb-faint);
+  font-size: 11.5px;
+}
+
+.pb-draft-runs .pb-runrow {
+  padding: 3px 0;
+}
+
+.pb-draft-runs .pb-draft-run-show {
+  margin-left: auto;
+  font-size: 12.5px;
 }
 
 /* node, node file and MCP server pages in the same layout, as the #715 mockup's workspace-node.html: the form in the
@@ -3333,6 +3442,25 @@ textarea.pb-in.pb-prompt-file {
   font-size: 12.5px;
   font-weight: var(--font-weight-normal);
   white-space: nowrap;
+}
+
+/* the #1135 mockup's .pend-chip: a node or test still going */
+.pb-pend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pb-purple2);
+  font-size: 12.5px;
+  font-weight: var(--font-weight-normal);
+  white-space: nowrap;
+}
+
+.pb-pend-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pb-purple2);
+  box-shadow: 0 0 0 3px var(--pb-live-ring);
 }
 
 .pb-rhead .pb-st-ok {
@@ -4173,6 +4301,41 @@ textarea.pb-in.pb-prompt-file {
   flex-basis: 100%;
   color: var(--pb-red);
   font-size: 11px;
+}
+
+/* a task's fleet draft in the chat, mockup frame 7's .acard */
+.agent-fleet-card {
+  max-width: min(640px, 86%);
+  border-color: var(--pb-line);
+}
+
+.agent-fleet-card .agent-draft-h,
+.agent-fleet-card .agent-draft-b,
+.agent-fleet-card .agent-draft-ft {
+  padding: 8px 12px;
+}
+
+.agent-fleet-card .agent-draft-b {
+  gap: 4px;
+}
+
+.agent-fleet-card .pb-ftag {
+  margin-left: 0;
+  font-size: 10.5px;
+  font-weight: var(--font-weight-medium);
+  border-radius: 10px;
+  padding: 1px 7px;
+}
+
+.agent-fleet-card .pb-btn.go {
+  background: var(--pb-go-bg);
+  border-color: var(--pb-go-line);
+  color: var(--color-white);
+}
+
+.agent-fleet-mark {
+  color: var(--pb-purple2);
+  font-size: 10px;
 }
 
 @media (max-width: 767.98px) {

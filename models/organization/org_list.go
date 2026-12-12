@@ -10,6 +10,7 @@ import (
 
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
+	"gitea.dev/models/repo/hiddenrepo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/structs"
 
@@ -160,7 +161,7 @@ func GetUserOrgsList(ctx context.Context, user *user_model.User) ([]*MinimalOrg,
 			builder.In("repository.id", builder.Select("repo_id").From("collaboration").
 				Where(builder.Eq{"user_id": user.ID})),
 		)).
-		And(builder.NotIn("repository.id", builder.Select("repo_id").From("branci_pipeline_repo").Where(builder.Neq{"created_for_repo_id": 0}))). // own pipeline stores aren't listed
+		And(hiddenrepo.NotIn("repository.id")). // own pipeline stores and the fleet repo aren't listed
 		GroupBy("owner_id").Find(&orgCounts); err != nil {
 		return nil, err
 	}

@@ -33,8 +33,8 @@ test('the driver allows the repo MCP servers for a task, and turns them off', as
   await page.keyboard.type('e2e-code\n');
   await expect(claude.getByText('Connected', {exact: true})).toBeVisible({timeout: 20000 * timeoutFactor});
 
-  await page.goto(`/${host!.username}/${host!.repo}/agents`);
-  await page.getByLabel('Describe a task or ask a question').fill('Use the docs\nLook something up in the docs.');
+  await page.goto(`/?repo=${host!.username}/${host!.repo}`);
+  await page.getByLabel('What an agent should do').fill('Use the docs\nLook something up in the docs.');
   await page.getByRole('group', {name: 'How the first turn runs'}).getByRole('button', {name: 'Plan'}).click();
   await page.getByRole('button', {name: 'Start task'}).click();
   await page.waitForURL(/\/agents\/\d+$/);

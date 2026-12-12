@@ -10,10 +10,8 @@ import (
 	"strings"
 
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unit"
 	"gitea.dev/modules/anorak/runnerfleet"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/util"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -26,7 +24,7 @@ type FleetEditor struct {
 	RepoLink string            `json:"repo_link"`
 	Branch   string            `json:"branch"`
 	Commit   string            `json:"commit"`
-	Refused  string            `json:"refused"` // why Save can't open a pull request, "" when it can
+	Refused  string            `json:"refused"` // why the files can't be edited: they don't read as a fleet
 	Files    []FleetEditorFile `json:"files"`   // fleet.yaml when it exists, then the templates by name
 }
 
@@ -54,34 +52,30 @@ type FleetTemplateForm struct {
 	Cache         []string `json:"cache"`
 }
 
-// ReadFleetEditor reads the fleet files at the fleet repository's default branch, util.ErrNotExist without one
+// ReadFleetEditor reads the fleet files at the fleet repository's default branch: none, with RepoID 0, before there is
+// a fleet repository, whose first save makes it
 func ReadFleetEditor(ctx context.Context) (*FleetEditor, error) {
 	repo, gone, err := FleetRepo(ctx)
 	if err != nil {
 		return nil, err
 	} else if repo == nil || gone {
-		return nil, util.ErrNotExist
+		return &FleetEditor{Files: []FleetEditorFile{}}, nil
 	}
 	e := &FleetEditor{Repo: repo.FullName(), RepoID: repo.ID, RepoLink: repo.Link(), Branch: repo.DefaultBranch, Files: []FleetEditorFile{}}
-	switch {
-	case repo.IsEmpty:
-		e.Refused = "the fleet repository has no commits yet: push a first commit to its default branch"
+	if repo.IsEmpty { // its first save writes the README first
 		return e, nil
-	case repo.IsArchived:
-		e.Refused = "the fleet repository is archived"
-	case !repo.UnitEnabled(ctx, unit.TypePullRequests):
-		e.Refused = "pull requests are off in " + repo.FullName()
 	}
-	return e, e.read(ctx, repo)
+	return e, e.read(ctx, repo, repo.DefaultBranch)
 }
 
-func (e *FleetEditor) read(ctx context.Context, repo *repo_model.Repository) error {
+// read reads the Fleet page's files at branch's head
+func (e *FleetEditor) read(ctx context.Context, repo *repo_model.Repository, branch string) error {
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
 	if err != nil {
 		return err
 	}
 	defer closer.Close()
-	commit, err := gitRepo.GetBranchCommit(ctx, repo.DefaultBranch)
+	commit, err := gitRepo.GetBranchCommit(ctx, branch)
 	if err != nil {
 		return err
 	}

@@ -226,7 +226,7 @@ func TestHistoricalMode(t *testing.T) {
 	_, err = run(u.historical(t.Context(), me.Username, uid+1, "export"), req)
 	assert.ErrorContains(t, err, "not "+strconv.Itoa(uid+1), "a reused name with another account behind it")
 	_, err = run(u.historical(t.Context(), me.Username, uid, "prepare"), req)
-	assert.ErrorContains(t, err, "only for probe, settle, export, remove, inventory and terminal-close")
+	assert.ErrorContains(t, err, "only for probe, settle, export, remove, inventory, terminal-close and processes")
 
 	mirror := c.layout(c.Users["2"]).mirror(7)
 	require.NoError(t, os.Rename(mirror, mirror+".real"))

@@ -11,6 +11,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,7 +41,7 @@ func TestRepoStartState(t *testing.T) {
 	start = state(f.user)
 	assert.Equal(t, StartNotConnected, start.Code)
 	assert.False(t, start.Engines[0].Connected)
-	require.ErrorContains(t, checkRepoAgent(f.ctx, f.repo, f.user.ID, "claude"), "not_connected", "the create refuses it too")
+	require.ErrorContains(t, checkRepoAgent(f.ctx, f.repo, f.user.ID, agent.AIModel{Engine: "claude"}), "not_connected", "the create refuses it too")
 
 	latest, err := LatestDrivenTaskRepo(f.ctx, f.user.ID, []int64{f.repo.ID})
 	require.NoError(t, err)

@@ -22,6 +22,9 @@ const (
 	SaveCancelled SaveState = "cancelled" // its repo was deleted or, still pending, its host forgotten: no upload is taken
 	// SaveEmpty is a save the host found nothing to save in: resolved, with no bundle, never listed.
 	SaveEmpty SaveState = "empty"
+	// SaveSuperseded is a pending save a newer save of the same subject replaced, when its host's admin cleared it again:
+	// no upload or empty resolution is taken, nothing is removed for it, and it is never listed.
+	SaveSuperseded SaveState = "superseded"
 )
 
 // AgentSave is one save of a workspace's or mirror's work to the server, created when the server first tells a host
@@ -34,16 +37,19 @@ type AgentSave struct {
 	OwnerID    int64               `xorm:"INDEX NOT NULL"`
 	RepoID     int64               `xorm:"INDEX NOT NULL"`
 	HostID     int64               `xorm:"INDEX NOT NULL"`
-	UserID     int64               `xorm:"INDEX NOT NULL"` // the person whose work it is
+	UserID     int64               `xorm:"INDEX NOT NULL"` // the person whose work it is; 0 for a mirror no one could be told of
 	OSUser     string              `xorm:"VARCHAR(32) NOT NULL"`
 	OSUID      int                 `xorm:"NOT NULL"`
 	Kind       agent.WorkspaceKind `xorm:"VARCHAR(16) NOT NULL"`
 	Task       int64               `xorm:"NOT NULL DEFAULT 0"` // the task index, 0 for a project folder or mirror
 	Gen        int64               `xorm:"NOT NULL"`
-	Reason     agent.SaveReason    `xorm:"VARCHAR(16) NOT NULL"`
+	Quarantine string              `xorm:"NOT NULL DEFAULT ''"` // the quarantined folder it saves, if it is one
+	// Attempt is the clear that made it, 0 for any other save: a clear of a higher attempt replaces it.
+	Attempt int64            `xorm:"NOT NULL DEFAULT 0"`
+	Reason  agent.SaveReason `xorm:"VARCHAR(16) NOT NULL"`
 	// Tasks are the indexes of the tasks the host knows used it: from its report, until the host freezes them before
 	// it exports, after which the manifest must name exactly them.
-	Tasks         []int64             `xorm:"JSON TEXT"`
+	Tasks         []int64             `xorm:"JSON LONGTEXT"`
 	TasksFrozen   bool                `xorm:"NOT NULL DEFAULT false"`
 	State         SaveState           `xorm:"VARCHAR(16) INDEX NOT NULL"`
 	Checksum      string              `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"` // the bundle's SHA-256
@@ -95,7 +101,7 @@ func deleteClaims(ctx context.Context, cond builder.Cond) (bool, error) {
 func FindStaleAgentSaveUploads(ctx context.Context, before timeutil.TimeStamp, limit int) ([]*AgentSaveUpload, error) {
 	var rows []*AgentSaveUpload
 	return rows, db.GetEngine(ctx).Where(builder.Lt{"created_unix": before}.Or(
-		builder.NotIn("save_id", builder.Select("id").From("anorak_agent_save").Where(builder.Neq{"state": SaveCancelled})))).
+		builder.NotIn("save_id", builder.Select("id").From("anorak_agent_save").Where(builder.NotIn("state", SaveCancelled, SaveSuperseded))))).
 		OrderBy("id").Limit(limit).Find(&rows)
 }
 
@@ -120,6 +126,28 @@ func CompleteAgentSavePaths(ctx context.Context) (map[string]bool, error) {
 // AgentSaveSubjectKey names the workspace or mirror a save is of, on its host.
 func AgentSaveSubjectKey(hostID int64, r agent.WorkspaceReport) string {
 	return fmt.Sprintf("%d/%d/%d/%s/%d/%s/%d/%d", hostID, r.Repo, r.Person, r.OSUser, r.OSUID, r.Kind, r.Task, r.Gen)
+}
+
+// AgentSaveEntryKey names what a save is of, a quarantined folder apart from the workspace it was.
+func AgentSaveEntryKey(hostID int64, e agent.InventoryEntry) string {
+	key := AgentSaveSubjectKey(hostID, e.WorkspaceReport)
+	if e.Quarantine != "" {
+		key += "/q/" + e.Quarantine
+	}
+	return key
+}
+
+// SupersedeAgentSave moves a save's subject key aside, in the caller's transaction, so a newer save of the subject can
+// take it, turning it superseded while still pending: its uploads are refused from then on, as a cancelled save's. A
+// complete or empty save keeps its state, and stays listed.
+func SupersedeAgentSave(ctx context.Context, save *AgentSave) error {
+	save.SubjectKey = fmt.Sprintf("%s#%d", save.SubjectKey, save.ID)
+	if _, err := db.GetEngine(ctx).ID(save.ID).Where("state <> ?", SavePending).Cols("subject_key").Update(save); err != nil {
+		return err
+	}
+	_, err := db.GetEngine(ctx).ID(save.ID).Where("state = ?", SavePending).Cols("subject_key", "state").
+		Update(&AgentSave{SubjectKey: save.SubjectKey, State: SaveSuperseded})
+	return err
 }
 
 // StoragePrefix is where a save's bundles are kept in storage.AnorakSavedWork.
@@ -190,6 +218,12 @@ func HasVisibleAgentSave(ctx context.Context, repoID, doerID int64, admin, reads
 		return false, nil
 	}
 	return db.Exist[AgentSave](ctx, cond)
+}
+
+// AgentSaveRepoIDs are the repos the person has complete saves of.
+func AgentSaveRepoIDs(ctx context.Context, userID int64) ([]int64, error) {
+	var ids []int64
+	return ids, db.GetEngine(ctx).Table(new(AgentSave)).Where(builder.Eq{"user_id": userID, "state": SaveComplete}).Distinct("repo_id").Find(&ids)
 }
 
 // FindUnnotifiedAgentSaves lists complete saves whose workspace.saved events aren't all written yet, the oldest

@@ -8,6 +8,7 @@ type Login string
 const (
 	LoginSubscription Login = "subscription"
 	LoginAPIKey       Login = "api_key"
+	LoginModelServer  Login = "model_server" // the server's own: no host reports it
 )
 
 type PayerType string
@@ -46,6 +47,30 @@ type TurnIdentity struct {
 	Policy            Policy  `json:"policy"`
 	// Agent is the agent the turn runs as, copied when it was queued; none in a node turn or an older journal.
 	Agent *Copy `json:"agent,omitzero"`
+	// ModelServer and ModelServerSource name the model server of the credential owner's the turn runs on, for Login
+	// LoginModelServer, resolved on the task's agent host when it is granted.
+	ModelServer       string `json:"model_server,omitzero"`
+	ModelServerSource string `json:"model_server_source,omitzero"`
+	// Fallback says the turn runs on the driver's next agent because the one it would have run as couldn't.
+	Fallback *TurnFallback `json:"fallback,omitzero"`
+}
+
+// Why a turn moved to the driver's next agent.
+const (
+	FallbackServerMissing     = "model_server_missing"     // its model server isn't set up on the task's host
+	FallbackServerUnreachable = "model_server_unreachable" // its model server didn't answer
+)
+
+// TurnFallback is how a turn came to run on the driver's next agent: From couldn't run because its model server
+// Server (of ServerSource) is missing or doesn't answer. FromTurn is the turn that failed on it, empty when the turn
+// was moved before it started. Tried are the agent IDs the chain went through, each tried once.
+type TurnFallback struct {
+	FromTurn     string  `json:"from_turn,omitzero"`
+	From         Copy    `json:"from"`
+	Server       string  `json:"server"`
+	ServerSource string  `json:"server_source"`
+	Reason       string  `json:"reason"`
+	Tried        []int64 `json:"tried,omitzero"`
 }
 
 // RunnerClaims are what the runner reports about a turn. They are recorded as claims, not verified.

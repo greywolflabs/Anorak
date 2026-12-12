@@ -1,7 +1,7 @@
 import {codingOptions, mergeRows, reviewerChoices, reviewerSummary, rowError, rowsDirty, rowsPayload, textParts, toggleReviewer, type Row} from './repo-defaults.ts';
 import type {Agent} from './agent-profiles.ts';
 
-const agent = (id: number, name: string, engine = 'claude'): Agent => ({id, name, engine, model: '', effort: '', instructions: ''});
+const agent = (id: number, name: string, engine = 'claude'): Agent => ({id, name, engine, model: '', effort: '', model_server: '', model_server_source: '', instructions: ''});
 const agents = [agent(1, 'Go'), agent(2, 'Sec'), agent(3, 'Docs'), agent(4, 'Perf', 'codex')];
 const lists = {coding: [1], reviewers: [2, 3, 4]};
 const texts = {your_default: 'Your default', your_reviewers: 'Your reviewers', reviewers_one: '%[1]d reviewer', reviewers_other: '%[1]d reviewers'};

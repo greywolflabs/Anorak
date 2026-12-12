@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/organization"
 	perm_model "gitea.dev/models/perm"
 	"gitea.dev/models/unit"
+	shared_anorak "gitea.dev/routers/web/shared/anorak"
 	"gitea.dev/tests"
 
 	"github.com/PuerkitoBio/goquery"
@@ -23,8 +24,9 @@ import (
 	"xorm.io/builder"
 )
 
-// TestAnorakWorkspaceSuggestions checks the starters under the workspace's composer: the newest open issue and pull
-// request and the default branch's failing run, each for whom may read it, then always a question about the repo.
+// TestAnorakWorkspaceSuggestions checks the starters under Home's box, which the start check hands it per repo: the
+// newest open issue and pull request and the default branch's failing run, each for whom may read it, then always a
+// question about the repo.
 func TestAnorakWorkspaceSuggestions(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	ctx := t.Context()
@@ -34,11 +36,10 @@ func TestAnorakWorkspaceSuggestions(t *testing.T) {
 	owner, member := loginUser(t, "user2"), loginUser(t, "user4") // org3's owner, and a member of its team1
 	chips := func(session *TestSession) (texts, prompts []string) {
 		t.Helper()
-		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/agents"), http.StatusOK).Body)
-		doc.Find(".agent-start-suggestion").Each(func(_ int, s *goquery.Selection) {
-			texts = append(texts, strings.Join(strings.Fields(s.Text()), " "))
-			prompts = append(prompts, s.AttrOr("data-prompt", ""))
-		})
+		answer := DecodeJSON(t, session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/agents/start"), http.StatusOK), &shared_anorak.StartAnswer{})
+		for _, s := range answer.Suggestions {
+			texts, prompts = append(texts, s.Kind+" "+s.Title), append(prompts, s.Prompt)
+		}
 		return texts, prompts
 	}
 	ask := "Ask How is repo3 put together?"
@@ -46,6 +47,11 @@ func TestAnorakWorkspaceSuggestions(t *testing.T) {
 	texts, prompts := chips(owner)
 	assert.Equal(t, []string{"Issue #1 issue6", "PR #2 pull6", ask}, texts)
 	assert.Contains(t, prompts[0], "/org3/repo3/issues/1), and plan how to resolve it.")
+	var shown []string // Home renders the picked repo's, as the start check gives them
+	NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/?repo=org3/repo3"), http.StatusOK).Body).Find(".agent-start-suggestion").Each(func(_ int, s *goquery.Selection) {
+		shown = append(shown, strings.Join(strings.Fields(s.Text()), " "))
+	})
+	assert.Equal(t, texts, shown)
 	_, err := db.GetEngine(ctx).ID(2).Cols("authorize").Update(&organization.Team{AccessMode: perm_model.AccessModeNone}) // per-unit access, as the UI makes teams
 	require.NoError(t, err)
 	_, err = db.GetEngine(ctx).Where(builder.Eq{"team_id": 2}.And(builder.In("type", unit.TypeIssues, unit.TypePullRequests))).

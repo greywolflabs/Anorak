@@ -3,7 +3,7 @@ import {newIdempotencyKey} from './idempotency.ts';
 
 // The chat's operations, through the routes of routers/web/repo/agents_tasks.go, which answer as the API does.
 
-export type CommandResult = {ok: true, seq?: number, status: string, waiting?: number, title?: string} | {ok: false, error: string, current?: Record<string, any>};
+export type CommandResult = {ok: true, seq?: number, status: string, title?: string} | {ok: false, error: string, current?: Record<string, any>};
 
 const tries = 3;
 
@@ -20,7 +20,7 @@ export async function runCommand(url: string, body: Record<string, any>, {wait =
       try {
         answer = await resp.json();
       } catch {} // a refusal the web layer answered before the route
-      if (resp.ok) return {ok: true, seq: answer.seq, status: answer.status, waiting: answer.waiting, title: answer.title};
+      if (resp.ok) return {ok: true, seq: answer.seq, status: answer.status, title: answer.title};
       error = answer.error ?? 'failed';
       if (resp.status < 500 && error !== 'in_progress') return {ok: false, error, current: answer.current};
     } catch {} // the network: try again
@@ -29,16 +29,12 @@ export async function runCommand(url: string, body: Record<string, any>, {wait =
   }
 }
 
-// deleteTask deletes a task that runs nothing, and its branch when asked, answering the doer's waiting count after it,
-// or the refusal's code
-export async function deleteTask(url: string, {post = POST, branch = false} = {}): Promise<{ok: boolean, waiting?: number, error?: string}> {
+// deleteTask deletes a task that runs nothing, and its branch when asked, answering the refusal's code
+export async function deleteTask(url: string, {post = POST, branch = false} = {}): Promise<{ok: boolean, error?: string}> {
   try {
     const resp = await post(branch ? `${url}?branch=true` : url);
     if (resp.redirected) return {ok: false, error: 'signed_out'};
-    if (resp.ok) {
-      const body = await resp.text(); // empty from an older server's 204
-      return {ok: true, waiting: body ? JSON.parse(body).waiting : undefined};
-    }
+    if (resp.ok) return {ok: true};
     return {ok: false, error: (await resp.json()).error ?? 'failed'};
   } catch {
     return {ok: false, error: 'failed'}; // the network, or a refusal the web layer answered before the route

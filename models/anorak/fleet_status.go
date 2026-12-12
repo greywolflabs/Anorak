@@ -26,18 +26,18 @@ func RunningTasksOfRunners(ctx context.Context, runnerIDs []int64) (map[int64]*a
 	return out, nil
 }
 
-// FleetApplyCommits is the commit of each of the applies, by ID
-func FleetApplyCommits(ctx context.Context, ids []int64) (map[int64]string, error) {
-	out := map[int64]string{}
+// FleetApplyCommits is the repo and commit of each of the applies, by ID
+func FleetApplyCommits(ctx context.Context, ids []int64) (map[int64]*FleetApply, error) {
+	out := map[int64]*FleetApply{}
 	if len(ids) == 0 {
 		return out, nil
 	}
 	var applies []*FleetApply
-	if err := db.GetEngine(ctx).In("id", ids).Cols("id", "commit_sha").Find(&applies); err != nil {
+	if err := db.GetEngine(ctx).In("id", ids).Cols("id", "repo_id", "commit_sha").Find(&applies); err != nil {
 		return nil, err
 	}
 	for _, a := range applies {
-		out[a.ID] = a.CommitSHA
+		out[a.ID] = a
 	}
 	return out, nil
 }

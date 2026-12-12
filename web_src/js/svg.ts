@@ -12,6 +12,7 @@ import octiconArrowDown from '../../public/assets/img/svg/octicon-arrow-down.svg
 import octiconArrowLeft from '../../public/assets/img/svg/octicon-arrow-left.svg';
 import octiconArrowSwitch from '../../public/assets/img/svg/octicon-arrow-switch.svg';
 import octiconArrowUp from '../../public/assets/img/svg/octicon-arrow-up.svg';
+import octiconBeaker from '../../public/assets/img/svg/octicon-beaker.svg';
 import octiconBlocked from '../../public/assets/img/svg/octicon-blocked.svg';
 import octiconBold from '../../public/assets/img/svg/octicon-bold.svg';
 import octiconBook from '../../public/assets/img/svg/octicon-book.svg';
@@ -29,6 +30,7 @@ import octiconCode from '../../public/assets/img/svg/octicon-code.svg';
 import octiconColumns from '../../public/assets/img/svg/octicon-columns.svg';
 import octiconCopy from '../../public/assets/img/svg/octicon-copy.svg';
 import octiconDash from '../../public/assets/img/svg/octicon-dash.svg';
+import octiconDeviceMobile from '../../public/assets/img/svg/octicon-device-mobile.svg';
 import octiconDiffAdded from '../../public/assets/img/svg/octicon-diff-added.svg';
 import octiconDiffModified from '../../public/assets/img/svg/octicon-diff-modified.svg';
 import octiconDiffRemoved from '../../public/assets/img/svg/octicon-diff-removed.svg';
@@ -119,6 +121,7 @@ import octiconWrap from '../../public/assets/img/svg/octicon-wrap.svg';
 import octiconX from '../../public/assets/img/svg/octicon-x.svg';
 import octiconXCircle from '../../public/assets/img/svg/octicon-x-circle.svg';
 import octiconXCircleFill from '../../public/assets/img/svg/octicon-x-circle-fill.svg';
+import octiconZap from '../../public/assets/img/svg/octicon-zap.svg';
 import octiconZoomIn from '../../public/assets/img/svg/octicon-zoom-in.svg';
 import octiconZoomOut from '../../public/assets/img/svg/octicon-zoom-out.svg';
 
@@ -135,6 +138,7 @@ const svgs = {
   'octicon-arrow-left': octiconArrowLeft,
   'octicon-arrow-switch': octiconArrowSwitch,
   'octicon-arrow-up': octiconArrowUp,
+  'octicon-beaker': octiconBeaker,
   'octicon-blocked': octiconBlocked,
   'octicon-bold': octiconBold,
   'octicon-book': octiconBook,
@@ -152,6 +156,7 @@ const svgs = {
   'octicon-columns': octiconColumns,
   'octicon-copy': octiconCopy,
   'octicon-dash': octiconDash,
+  'octicon-device-mobile': octiconDeviceMobile,
   'octicon-diff-added': octiconDiffAdded,
   'octicon-diff-modified': octiconDiffModified,
   'octicon-diff-removed': octiconDiffRemoved,
@@ -242,6 +247,7 @@ const svgs = {
   'octicon-x': octiconX,
   'octicon-x-circle': octiconXCircle,
   'octicon-x-circle-fill': octiconXCircleFill,
+  'octicon-zap': octiconZap,
   'octicon-zoom-in': octiconZoomIn,
   'octicon-zoom-out': octiconZoomOut,
 };

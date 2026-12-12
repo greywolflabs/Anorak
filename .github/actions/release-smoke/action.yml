@@ -1,5 +1,5 @@
 name: release-smoke
-description: Try out a release's binaries (tools/release-smoke.sh), amd64 natively and arm64 under a pinned static QEMU
+description: Try out a release's binaries (tools/release-smoke.sh), amd64 natively and arm64 under a pinned static QEMU, and check the darwin-arm64 one, which no runner can run
 
 inputs:
   version:
@@ -45,3 +45,12 @@ runs:
         RELEASE_SMOKE_EMULATOR_ARGS: -cpu cortex-a53 # an ARMv8.0 core: QEMU's default model has every newer feature
         RELEASE_SMOKE_WAIT: "300"
       run: tools/release-smoke.sh "$DIR/anorak-$VERSION-linux-arm64" "$VERSION"
+    # a signed Mach-O arm64 executable with release.json's size and digest; the by-hand macOS check runs it
+    - name: The darwin-arm64 binary
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIR: ${{ inputs.dir }}
+      run: |
+        go run build/anorak-release.go -verify "$DIR"
+        echo "::notice::anorak-$VERSION-darwin-arm64 is checked, not run: the by-hand macOS check runs it (docs/anorak/releases.md)"

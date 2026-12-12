@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -57,6 +58,13 @@ func TestHomePaused(t *testing.T) {
 	assert.Equal(t, PausedHostCantRun, reason)
 	_, err = DispatchAgentTurn(f.ctx, fixtureRunner(t, f))
 	require.ErrorIs(t, err, ErrNoAgentWork)
+	runner.Capabilities = claude
+	runner.Capabilities.Engines = slices.Clone(claude.Engines)
+	runner.Capabilities.Engines[0].Problem = agent.EngineTooOld
+	_, err = db.GetEngine(f.ctx).ID(1).Cols("capabilities").Update(runner)
+	require.NoError(t, err)
+	reason, _ = paused()
+	assert.Equal(t, PausedHostCantRun, reason, "its program is too old")
 	runner.Capabilities = claude
 	_, err = db.GetEngine(f.ctx).ID(1).Cols("capabilities").Update(runner)
 	require.NoError(t, err)

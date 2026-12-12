@@ -1,0 +1,442 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak ACP agents mockup</title>
+<style>
+  /* web_src/css/themes/theme-gitea-dark.css and the Settings → AI → Agents page as built (#1006, #1007) */
+  :root{--body:#14151b;--box-header:#22232d;--box-body:#1b1c24;--secondary:#2a2c3a;--nav:#101117;--button:#252630;--input:#1b1c24;
+    --text:#e6e6ef;--light:#c6c7d4;--light2:#9a9bb0;--light3:#888aa0;--primary:#4183c4;--green:#87ab63;--red:#cc4848;--orange:#cc580c;
+    --grey:#3d3f44;--black:#202225;--label:#7e7f954b;--hover:#f3f3f419;
+    --warn-bg:#342e1f;--warn-border:#5f481a;--warn-text:#d29922;--ok-bg:#1c3329;--ok-text:#3fb950;--err-bg:#322226;--err-border:#763232;--err-text:#f85149;
+    --info-bg:#1b283a;--info-border:#254a7e}
+  body{margin:0;background:#0d0e12;color:var(--text);font:14px/1.5 -apple-system,"Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif}
+  *{box-sizing:border-box}
+  .mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}
+  .page{display:flex;flex-direction:column;gap:36px;padding:24px}
+  .cap{font-weight:600;font-size:12px;color:var(--light2);letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px 2px}
+  .note{color:var(--light2);margin:8px 2px 0;max-width:1180px}
+  .note b{color:var(--text)}
+  .shot{width:1280px;background:var(--body);border:1px solid var(--secondary);border-radius:8px;overflow:hidden}
+  .shot.narrow{width:900px}
+  /* navbar */
+  .navbar{display:flex;align-items:center;gap:30px;height:49px;padding:0 22px;background:var(--nav);border-bottom:1px solid var(--secondary)}
+  .logo{font:800 26px/1 system-ui;color:#925beb;letter-spacing:-2px}
+  .navbar .sp{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--secondary);border-radius:99px;padding:2px 10px;font-size:12px;color:var(--light)}
+  .gdot{width:7px;height:7px;border-radius:50%;background:var(--ok-text);display:inline-block}
+  .avatar{width:28px;height:28px;border-radius:4px;background:#2b2c33 url(avatar.png) center/cover}
+  /* settings layout */
+  .wrap{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;padding:16px 32px 24px}
+  .menu{border:1px solid var(--secondary);border-radius:6px;background:var(--box-body);align-self:start;overflow:hidden}
+  .menu div{padding:10px 16px;border-top:1px solid var(--secondary);color:var(--text)}
+  .menu .h{border-top:0;font-size:16px;font-weight:500;padding:14px 18px;background:var(--box-header)}
+  .menu .sub{padding:6px 16px 6px 32px;border-top:0;font-size:13px;color:var(--light2)}
+  .menu .sub.on{color:var(--text);font-weight:600}
+  .box{border:1px solid var(--secondary);border-radius:6px;overflow:hidden;margin-bottom:16px;background:var(--box-body)}
+  .box>.hd{padding:10px 14px;background:var(--box-header);border-bottom:1px solid var(--secondary);font-weight:600}
+  .box>.bd{padding:12px 14px}
+  .box>.bd>p:first-child{margin-top:0}
+  .crumb a{color:var(--text);text-decoration:none}
+  .dim{color:var(--light2)} .faint{color:var(--light3)} .small{font-size:12px}
+  .host{display:flex;align-items:center;gap:8px;font-weight:600;padding:2px 0 6px}
+  .lbl{display:inline-block;border-radius:4px;background:var(--label);padding:1px 6px;font-size:12px;font-weight:500;color:var(--text);line-height:18px}
+  .lbl.basic{background:none;border:1px solid var(--secondary);color:var(--light)}
+  .lbl.yours{background:#4183c433;color:#9ec3ea}
+  .row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--secondary)}
+  .row .t{flex:1;min-width:0}
+  .row .t small{display:block;font-size:12px;color:var(--light)}
+  .tile{width:24px;height:24px;border-radius:4px;display:inline-grid;place-items:center;font-weight:600;color:#fff;flex:none;font-size:13px}
+  .claude{background:var(--orange)} .codex{background:var(--grey)} .opencode{background:#d6d6dc;color:#202225}
+  .srv{background:#2f3a52;color:#9ec3ea;font-size:12px}
+  .state{white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+  .ok{color:var(--green)} .off{color:var(--light2)} .warn{color:var(--warn-text)}
+  .d{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--secondary);background:var(--button);color:var(--text);border-radius:4px;padding:7px 18px;font-size:13px;line-height:1.2;white-space:nowrap}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .btn.red{color:var(--red);border-color:var(--red)}
+  .btn.dis{opacity:.45}
+  .btn.tiny{padding:5px 12px}
+  .section{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--light);margin:16px 0 4px}
+  .toggle{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--light);white-space:nowrap}
+  .sw{width:30px;height:17px;border-radius:9px;background:var(--primary);position:relative;display:inline-block}
+  .sw::after{content:"";position:absolute;top:2px;left:15px;width:13px;height:13px;border-radius:50%;background:#fff}
+  .sw.offsw{background:var(--grey)} .sw.offsw::after{left:2px}
+  /* form */
+  .panel{margin-top:8px;border:1px solid var(--secondary);border-radius:4px;overflow:hidden}
+  .panel>.ph{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--box-header);border-bottom:1px solid var(--secondary);font-weight:600}
+  .panel>.pb{padding:12px}
+  .field{margin-bottom:12px}
+  .field>label{display:block;font-weight:600;font-size:13px;margin-bottom:4px}
+  .field>label .opt{font-weight:400;color:var(--light2)}
+  .input{border:1px solid #33354a;background:var(--input);border-radius:4px;padding:7px 10px;color:var(--text);min-height:34px}
+  .input.ph{color:var(--light3)}
+  .help{font-size:12px;color:var(--light2);margin-top:4px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .checks{display:flex;gap:18px;flex-wrap:wrap}
+  .cb{display:inline-flex;align-items:center;gap:6px}
+  .box-cb{width:15px;height:15px;border-radius:3px;border:1px solid #4a4c60;background:var(--input);display:inline-grid;place-items:center;font-size:11px;line-height:1}
+  .box-cb.on{background:var(--primary);border-color:var(--primary);color:#fff}
+  .box-cb.dis{opacity:.4}
+  .msg{border:1px solid;border-radius:4px;padding:10px 12px;margin:0 0 12px}
+  .msg.ok{background:var(--ok-bg);border-color:#2b5a3f;color:var(--text)}
+  .msg.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--text)}
+  .msg.err{background:var(--err-bg);border-color:var(--err-border);color:var(--text)}
+  .msg.info{background:var(--info-bg);border-color:var(--info-border);color:var(--text)}
+  .msg b.okc{color:var(--ok-text)} .msg b.wc{color:var(--warn-text)} .msg b.ec{color:var(--err-text)}
+  .msg ul{margin:6px 0 0;padding-left:18px}
+  .actions{display:flex;gap:8px;align-items:center}
+  .actions .sp{flex:1}
+  code{background:#f3f3f428;border-radius:4px;padding:1px 5px;font-size:12.5px}
+  /* admin host page */
+  .facts{display:flex;gap:40px;flex-wrap:wrap}
+  .facts .k{color:var(--light2);font-size:13px}
+  /* pickers */
+  .cols{display:grid;grid-template-columns:1.1fr 1fr;gap:16px;padding:16px 24px 24px}
+  .dd{position:relative}
+  .dd .input{display:flex;align-items:center;gap:8px}
+  .dd .caret{margin-left:auto;color:var(--light2);font-size:11px}
+  .list{margin-top:4px;border:1px solid #33354a;border-radius:4px;background:var(--box-body);box-shadow:0 8px 24px #0008;overflow:hidden}
+  .grp{padding:7px 12px 3px;font-size:11.5px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--light2);display:flex;gap:6px;align-items:center}
+  .grp+.it,.it+.it{border-top:0}
+  .it{padding:6px 12px 6px 22px;display:flex;align-items:center;gap:8px}
+  .it .h{margin-left:auto;font-size:12px;color:var(--light3)}
+  .it.sel{background:var(--hover)}
+  .it.dis{color:var(--light3)}
+  .sep{border-top:1px solid var(--secondary);margin:4px 0}
+  .composer{border:1px solid var(--secondary);border-radius:8px;background:var(--box-body);padding:12px}
+  .composer .ph{color:var(--light3);min-height:44px}
+  .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--secondary);background:var(--button);border-radius:6px;padding:3px 9px;font-size:12.5px}
+  .pill small{color:var(--light3);font-size:12px}
+  .mini{width:16px;height:16px;font-size:10px;border-radius:3px}
+  .send{margin-left:auto;width:28px;height:28px;border-radius:50%;background:var(--primary);display:grid;place-items:center;color:#fff;font-weight:700}
+  .strip{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:16px}
+  .strip .panel{margin:0}
+  table.sum{border-collapse:collapse;width:100%;max-width:1180px}
+  table.sum td{border-top:1px solid var(--secondary);padding:7px 10px;vertical-align:top}
+  table.sum td:first-child{color:var(--light2);width:280px}
+  /* agents from the ACP list */
+  .goose{background:#ece6d6;color:#202225} .qwen{background:#6f4fd8} .vibe{background:#d9a400;color:#202225} .kilo{background:#f2d43d;color:#202225} .cursor{background:#4a4c55} .amp{background:#b33a3a}
+  .lbl.list{background:#87ab6333;color:#b6d494}
+  .lbl.built{background:none;border:1px solid var(--secondary);color:var(--light3)}
+  .cant{display:block;font-size:12px;color:var(--light3)}
+  table.hosts{border-collapse:collapse;width:100%;font-size:13px}
+  table.hosts td,table.hosts th{border-top:1px solid var(--secondary);padding:6px 8px;text-align:left;vertical-align:top}
+  table.hosts th{font-weight:600;color:var(--light2);font-size:12px;border-top:0}
+  .search{display:flex;align-items:center;gap:8px}
+  .pick{border:1px solid #33354a;border-radius:4px;overflow:hidden}
+  .pick .it{display:block;padding:7px 10px;border-top:1px solid var(--secondary)}
+  .pick .it:first-child{border-top:0}
+  .pick .it small{display:block;font-size:12px;color:var(--light3)}
+  .kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 12px;font-size:13px;margin:0 0 12px}
+  .kv .k{color:var(--light2)}
+  .hash{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--light);word-break:break-all}
+  .feat{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+  .feat span{border:1px solid var(--secondary);border-radius:99px;padding:1px 9px;font-size:12px}
+  .feat .y{color:var(--green);border-color:#3c5a2b}
+  .feat .n{color:var(--light3);text-decoration:line-through}
+  .strip.two{grid-template-columns:repeat(3,1fr);padding-top:0}
+  .menu2{margin-top:4px;border:1px solid #33354a;border-radius:4px;background:var(--box-body);box-shadow:0 8px 24px #0008;overflow:hidden;width:300px}
+</style></head>
+<body>
+<div class="page">
+
+  <div>
+    <div class="cap">Agents from the ACP list · run more coding agents than the ones Anorak ships with</div>
+    <p class="note" style="margin-top:0">The <b>ACP list</b> is the official list of coding agents that speak the Agent Client Protocol, the
+      common language Anorak already uses for OpenCode (47 agents on 2026-12-09: goose, Qwen Code, Mistral Vibe, Kilo, Cursor
+      and more). A site admin picks an agent from it, Anorak pins the exact version and its checksum (a fingerprint
+      of the file), and agent hosts then run it like any other engine: same private space, same approval questions. What
+      Anorak hasn't checked for that agent, like planning or pipeline nodes, is greyed out.</p>
+  </div>
+
+  <!-- 1 -->
+  <div>
+    <div class="cap">1 · Site Administration → Agents: the agents admins allowed, each pinned to one version</div>
+    <div class="shot" id="admin">
+      <div class="navbar"><span class="logo">A</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span><span class="sp"></span><span class="chip"><span class="gdot"></span>Agents ok</span><span>🔔</span><span>＋ ▾</span><span class="avatar"></span></div>
+      <div class="wrap">
+        <div class="menu"><div class="h">Site Administration</div><div>Dashboard</div><div>Identity &amp; Access</div><div>Code Assets</div><div>Integrations</div><div style="background:var(--box-header);font-weight:600;box-shadow:inset 2px 0 var(--primary)">Agents</div><div>Actions</div><div>Configuration</div><div>Monitoring</div></div>
+        <div>
+          <div class="box"><div class="hd">Agents from the ACP list</div><div class="bd">
+            <p>Agents a site admin allowed from the official ACP list. Each is pinned to one version and checked against its checksum
+              before it's installed and before every start. Agent hosts that take agents from the list install them from the source the
+              list names, and never update them by themselves.</p>
+            <div class="row">
+              <span class="tile goose">g</span>
+              <div class="t"><b>goose</b> <span class="dim small">1.62.0</span> <span class="lbl list">From the list</span><small>Download from github.com/block/goose · checksum from the list · added by admin1 2 days ago · used by 3 people</small></div>
+              <span class="state ok"><span class="d"></span>On 2 of 3 hosts</span><span class="btn tiny">Hosts ▾</span><span class="btn red tiny">Remove</span>
+            </div>
+            <div class="row">
+              <span class="tile qwen">Q</span>
+              <div class="t"><b>Qwen Code</b> <span class="dim small">0.29.7</span> <span class="lbl list">From the list</span><small>npm package @qwen-code/qwen-code · no other packages needed · checksum from npm · added by admin1 2 days ago · used by 1 person</small></div>
+              <span class="state warn"><span class="d"></span>On 1 of 3 hosts</span><span class="btn tiny">Hosts ▾</span><span class="btn red tiny">Remove</span>
+            </div>
+            <div class="row">
+              <span class="tile vibe">M</span>
+              <div class="t"><b>Mistral Vibe</b> <span class="dim small">3.2.1</span> <span class="lbl list">From the list</span> <span class="lbl basic">Version 3.3.0 on the list</span><small>Download from github.com/mistralai/mistral-vibe · checksum from the list · added by admin1 today · used by nobody yet</small></div>
+              <span class="state ok"><span class="d"></span>On 2 of 3 hosts</span><span class="btn tiny">Update to 3.3.0</span><span class="btn red tiny">Remove</span>
+            </div>
+            <div class="panel" style="margin-top:10px">
+              <div class="ph"><span class="tile qwen mini">Q</span><span style="flex:1">Qwen Code 0.29.7 on each host</span></div>
+              <div class="pb" style="padding:4px 8px">
+                <table class="hosts">
+                  <tr><th>Host</th><th>State</th><th></th></tr>
+                  <tr><td><b>workstation</b> <span class="dim small">Linux x86-64</span></td><td><span class="ok">● Installed</span> <span class="dim">· checksum matches · checked before the last start, 5 minutes ago</span></td><td></td></tr>
+                  <tr><td><b>gpu-box</b> <span class="dim small">Linux arm64</span></td><td><span class="warn">● Not installed:</span> needs Node.js 22 or later, which this host doesn't have</td><td style="text-align:right"><span class="btn tiny">Try again</span></td></tr>
+                  <tr><td><b>build-01</b> <span class="dim small">Linux x86-64</span></td><td><span class="off">● Doesn't take agents from the list</span> <span class="dim">· whoever set up this host hasn't turned it on</span></td><td></td></tr>
+                </table>
+              </div>
+            </div>
+            <div style="padding-top:12px" class="actions"><span class="btn primary">＋ Add from the ACP list</span><span class="faint small">Only site admins see this box.</span></div>
+          </div></div>
+          <p class="faint small" style="margin:0">Each host's page lists the agents it runs; "Engines" there reads claude, codex, opencode, goose, mistral-vibe.</p>
+        </div>
+      </div>
+    </div>
+    <p class="note"><b>Only site admins add, update or remove an agent.</b> The list itself isn't a promise that an agent is safe, so
+      nothing on it runs until an admin picks it. <b>Each agent is pinned</b>: one version, from the one source the list
+      names, with a checksum written down when it was added. A host installs it the first time a task needs it (or right away
+      with <b>Try again</b>), checks the checksum, and checks the installed files again before every start, so an agent that
+      changed its own files is stopped. <b>Version 3.3.0 on the list</b> is only a notice: nothing changes until an admin clicks
+      Update, which pins the new version and its checksum. <b>Hosts ▾</b> opens the per-host table shown for Qwen Code.
+      A host whose owner hasn't turned list agents on in its settings file never installs one.</p>
+  </div>
+
+  <!-- 2 -->
+  <div>
+    <div class="cap">2 · Add from the ACP list: pick, read what you're allowing, pin the version and checksum</div>
+    <div class="shot" id="add">
+      <div style="display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;padding:16px">
+        <div class="box" style="margin:0"><div class="hd">Add from the ACP list</div><div class="bd">
+          <div class="input search"><span class="faint">⌕</span><span>goo</span></div>
+          <div class="pick" style="margin-top:8px">
+            <div class="it" style="background:var(--hover)"><span class="tile goose mini">g</span> <b>goose</b> <span class="dim small">1.62.0 · Block · Apache-2.0</span><small>A local, extensible, open source AI agent that automates engineering tasks</small></div>
+            <div class="it"><span class="tile amp mini">A</span> <b>Amp</b> <span class="dim small">0.13.0 · Apache-2.0</span><small>ACP wrapper for Amp - the frontier coding agent</small></div>
+            <div class="it dis" style="color:var(--light3)"><span class="tile codex mini">G</span> Gemini CLI <span class="lbl built">Built in</span><small>Anorak runs Gemini CLI as its own engine, with checked settings.</small></div>
+            <div class="it dis" style="color:var(--light3)"><span class="tile cursor mini">C</span> Cursor <span class="lbl built">No checksum</span><small>The list gives no checksum for its download.</small></div>
+          </div>
+          <p class="faint small" style="margin:10px 0 0">The official list from agentclientprotocol.com, read 3 minutes ago. Claude Agent, Codex, OpenCode, Gemini CLI and GitHub Copilot are Anorak's own engines and show as Built in.</p>
+        </div></div>
+        <div class="box" style="margin:0"><div class="hd" style="display:flex;align-items:center;gap:8px"><span class="tile goose mini">g</span><span style="flex:1">goose</span><span class="btn tiny">✕ Cancel</span></div><div class="bd">
+          <div class="kv">
+            <span class="k">Made by</span><span>Block · Apache-2.0 · <span class="mono small">github.com/block/goose</span></span>
+            <span class="k">Version</span><span><b>1.62.0</b> <span class="dim">(pinned: hosts install this one and only this one)</span></span>
+            <span class="k">Comes from</span><span>Download from GitHub, one file per kind of machine: <span class="dim">Linux x86-64, Linux arm64, macOS, Windows</span></span>
+            <span class="k">Checksum</span><span class="hash"><span class="dim" style="font-family:inherit">Linux x86-64:</span> sha256 f161f421c5ccf604b344d750dbeab85fa1b651a2fe6ea6e697f0b7a0762acdb2</span>
+            <span class="k">Runs</span><span class="mono small">./goose acp</span>
+          </div>
+          <div class="msg ok"><b class="okc">✓ Checked on workstation</b>: the download matched its checksum, and goose 1.62.0 answered in the ACP language. Each person sees its models after signing in.</div>
+          <div class="field"><label>How people sign in</label><div class="input mono">goose configure</div>
+            <div class="help">goose didn't name a sign-in command in its answer, so type the one its own docs give. People run it in the private sign-in terminal, as for Claude and Codex. Leave it empty if people sign in from the Terminal themselves.</div></div>
+          <div class="field" style="margin-bottom:6px"><label>In Anorak, goose can</label>
+            <div class="feat"><span class="y">✓ Work turns</span><span class="y">✓ Pick a model</span><span class="y">✓ Anorak's tools</span><span class="y">✓ Approval questions</span>
+              <span class="n">Plan</span><span class="n">Reviews</span><span class="n">Pipeline agent nodes</span><span class="n">Reasoning effort</span><span class="n">Carry on after a host restart</span></div>
+            <div class="help">Crossed out: Anorak hasn't checked these for goose, so they're greyed out wherever people pick them. A turn cut off by a host restart starts again from the chat.</div></div>
+          <div class="field"><span class="cb"><span class="box-cb on">✓</span>goose's terms let each person use their own account through Anorak</span>
+            <div class="help">Anorak never keeps anyone's sign-in. Each person signs in to goose with their own account, on each host.</div></div>
+          <div class="actions"><span class="btn">Check again</span><span class="sp"></span><span class="btn">Cancel</span><span class="btn primary">Allow goose 1.62.0</span></div>
+        </div></div>
+      </div>
+    </div>
+    <p class="note"><b>The picker is the official list</b>, searched as you type. Anorak's own engines show as <b>Built in</b> and can't be added
+      a second time: Anorak runs them with settings it checked (and Claude Agent on the list isn't Anthropic's own
+      program, which Anorak's sign-in rule needs). <b>For a download, the checksum comes from the list.</b> For an npm or PyPI package the list gives only a name and
+      version, so on Add Anorak works out every package it needs, the agent's and everything it pulls in, and writes down
+      each one's checksum from npm or PyPI. Hosts install exactly that set and nothing else. <b>The check runs on one host</b> before you allow it: download, compare the checksum, start it, ask it
+      to say hello in ACP, then remove it again. <b>The tick box</b> is the admin saying the agent's terms allow this; an
+      agent's terms can forbid it, the way Copilot's forbid sharing one login.</p>
+  </div>
+
+  <!-- 3 -->
+  <div>
+    <div class="cap">3 · When something's wrong: in plain words, with what to try</div>
+    <div class="shot" id="problems">
+      <div class="strip">
+        <div class="panel"><div class="ph">The download doesn't match</div><div class="pb">
+          <div class="msg err"><b class="ec">✕ Mistral Vibe is blocked on gpu-box.</b> The file gpu-box downloaded doesn't match the checksum pinned when it
+            was added. Nothing ran, and the file was thrown away.
+            <ul><li>Someone may have changed the file at its source after it was added.</li><li>Try again later; if it still doesn't match, remove it and ask its makers.</li></ul></div>
+          <div class="actions"><span class="btn">Try again</span><span class="sp"></span><span class="btn red">Remove</span></div>
+        </div></div>
+        <div class="panel"><div class="ph">No file for this machine</div><div class="pb">
+          <div class="msg warn"><b class="wc">Mistral Vibe isn't on build-02.</b> The list has no download for this kind of machine (Linux x86-64 with musl, like Alpine). Its other hosts are fine.</div>
+          <div class="help">People with agents on build-02 see Mistral Vibe as Not installed on this host.</div>
+        </div></div>
+        <div class="panel"><div class="ph">The host is missing something</div><div class="pb">
+          <div class="msg warn"><b class="wc">Qwen Code isn't on gpu-box:</b> it's an npm package and needs Node.js 22 or later, which gpu-box doesn't have.
+            Whoever looks after gpu-box can install it; then click Try again.</div>
+          <div class="actions"><span class="btn">Try again</span></div>
+        </div></div>
+      </div>
+      <div class="strip two">
+        <div class="panel"><div class="ph">The host doesn't take list agents</div><div class="pb">
+          <div class="msg info"><b>build-01 doesn't take agents from the list.</b> Whoever set it up decides. They add one line to the host's
+            settings file, <code>"acp_agents": true</code>, and restart it. The built-in host has it on from the install.</div>
+        </div></div>
+        <div class="panel"><div class="ph">The list gives no checksum</div><div class="pb">
+          <div class="msg err"><b class="ec">✕ Cursor can't be added.</b> The list has no checksum for its download, so Anorak can't tell whether a
+            host got the right file. 7 agents on the list are like this today.</div>
+          <div class="help">Option 2b in the questions: paste a checksum from the maker's own release page instead.</div>
+        </div></div>
+        <div class="panel"><div class="ph">Installing it downloads more</div><div class="pb">
+          <div class="msg err"><b class="ec">✕ Kilo's npm package can't be added:</b> while installing it runs a step that downloads more files, and
+            those have no checksum. Kilo is also on the list as a GitHub download, which works.</div>
+          <div class="actions"><span class="btn primary">Use Kilo's download instead</span></div>
+        </div></div>
+      </div>
+    </div>
+    <p class="note">Every problem says what happened and what to try. <b>A mismatch blocks the agent on that host</b> until a download
+      matches; on its other hosts it keeps running. npm and PyPI agents install only the set of packages written down on Add, each checked against its checksum, and never
+      run a package's own install steps, because those can fetch anything. An agent whose packages can't all be pinned this way
+      can't be added. A host
+      without Node.js (npm agents) or uv (PyPI agents) shows that agent as not installed until its owner adds them.</p>
+  </div>
+
+  <!-- 4 -->
+  <div>
+    <div class="cap">4 · Settings → AI → Agents: list agents sit next to Claude, Codex and OpenCode</div>
+    <div class="shot" id="settings">
+      <div class="navbar"><span class="logo">A</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span><span class="sp"></span><span class="chip"><span class="gdot"></span>Agents ok</span><span>🔔</span><span>＋ ▾</span><span class="avatar"></span></div>
+      <div class="wrap">
+        <div class="menu"><div class="h">User Settings</div><div>Profile</div><div>Account</div><div>Notifications</div><div>Appearance</div><div>Security</div><div>Applications</div><div>AI <span style="float:right" class="dim">⌄</span></div><div class="sub on">Agents</div><div class="sub">Memory</div><div class="sub">Drive</div><div class="sub" style="padding-bottom:12px">Sources</div><div>SSH / GPG Keys</div></div>
+        <div>
+          <div class="box"><div class="hd">Agents</div><div class="bd">
+            <p>Sign in to your coding agents on the agent hosts that run them. A sign-in is yours on that host: nobody else on it uses it.</p>
+            <div class="host">🖥 workstation</div>
+            <div class="row">
+              <span class="tile claude">C</span>
+              <div class="t"><b>Claude</b> <span class="dim small">2.1.323</span><small>Subscription · Max · checked now</small></div>
+              <span class="state ok"><span class="d"></span>Connected</span><span class="btn">Reconnect</span><span class="btn red">Disconnect</span>
+            </div>
+            <div class="row">
+              <span class="tile opencode">O</span>
+              <div class="t"><b>OpenCode</b> <span class="dim small">2.5.0</span><small>API key · checked now</small></div>
+              <span class="state ok"><span class="d"></span>Connected</span><span class="btn">Reconnect</span><span class="btn red">Disconnect</span>
+            </div>
+            <div class="row">
+              <span class="tile goose">g</span>
+              <div class="t"><b>goose</b> <span class="dim small">1.62.0</span> <span class="lbl list">From the ACP list</span><small>Signed in · checked 1 minute ago<span class="cant">Work turns only: no Plan, reviews, pipeline nodes or effort in Anorak yet</span></small></div>
+              <span class="state ok"><span class="d"></span>Connected</span><span class="btn">Reconnect</span><span class="btn red">Disconnect</span>
+            </div>
+            <div class="row">
+              <span class="tile qwen">Q</span>
+              <div class="t"><b>Qwen Code</b> <span class="dim small">0.29.7</span> <span class="lbl list">From the ACP list</span><small>Not signed in<span class="cant">Work turns only: no Plan, reviews, pipeline nodes or effort in Anorak yet</span></small></div>
+              <span class="state off"><span class="d"></span>Not connected</span><span class="btn primary">Connect</span>
+            </div>
+            <div class="host" style="margin-top:12px">🖥 gpu-box</div>
+            <div class="row">
+              <span class="tile goose">g</span>
+              <div class="t"><b>goose</b> <span class="dim small">1.62.0</span> <span class="lbl list">From the ACP list</span><small>Signed in · checked 3 minutes ago</small></div>
+              <span class="state ok"><span class="d"></span>Connected</span><span class="btn">Reconnect</span><span class="btn red">Disconnect</span>
+            </div>
+            <div class="row">
+              <span class="tile vibe">M</span>
+              <div class="t"><b>Mistral Vibe</b> <span class="dim small">3.2.1</span> <span class="lbl list">From the ACP list</span><small>Blocked on this host: its download didn't match. Your admin has been told.</small></div>
+              <span class="state warn"><span class="d"></span>Not available here</span>
+            </div>
+            <div class="row">
+              <span class="tile qwen">Q</span>
+              <div class="t"><b>Qwen Code</b> <span class="dim small">0.29.7</span> <span class="lbl list">From the ACP list</span><small>Not installed on this host yet. Tasks for it wait until it is.</small></div>
+              <span class="state off"><span class="d"></span>Not installed on this host</span>
+            </div>
+            <p class="faint" style="margin:14px 0 0">Signing in runs the engine's own program in a private terminal on the host. Anorak keeps only whether you're connected.</p>
+          </div></div>
+        </div>
+      </div>
+    </div>
+    <p class="note"><b>A list agent is one more engine row</b>, labelled <b>From the ACP list</b>. <b>Connect</b> opens the same private
+      sign-in terminal and runs the sign-in command the admin set (goose: <code>goose configure</code>). Anorak can't read a
+      plan name from these agents, so it shows only <b>Signed in</b>: new for list agents, the host checks by starting the agent and
+      asking for a new chat in an empty folder (as it already does to list an agent's models); "sign in first" means Not
+      connected. Claude, Codex and OpenCode keep their own status commands. The grey line says up front what the agent can't do here.
+      Blocked and not installed use the words the page already uses for Claude, Codex and OpenCode.</p>
+  </div>
+
+  <!-- 5 -->
+  <div>
+    <div class="cap">5 · Pickers: list agents can be chosen, and what they can't do is greyed with the reason</div>
+    <div class="shot" id="pickers">
+      <div class="cols">
+        <div>
+          <div class="box" style="margin:0"><div class="hd">Your agents → Agent details</div><div class="bd">
+            <div class="grid2" style="grid-template-columns:1fr 1.2fr 1.2fr">
+              <div class="field"><label>Name</label><div class="input">Goose helper</div></div>
+              <div class="field"><label>Engine</label><div class="dd"><div class="input" style="border-color:var(--primary)"><span class="tile goose mini">g</span>goose<span class="caret">▲</span></div>
+                <div class="list">
+                  <div class="grp">Anorak's engines</div>
+                  <div class="it"><span class="tile claude mini">C</span>Claude</div><div class="it"><span class="tile codex mini">X</span>Codex</div><div class="it"><span class="tile opencode mini">O</span>OpenCode</div>
+                  <div class="sep"></div>
+                  <div class="grp">From the ACP list</div>
+                  <div class="it sel"><span class="tile goose mini">g</span>goose <span class="h">✓</span></div>
+                  <div class="it dis" style="white-space:nowrap"><span class="tile qwen mini">Q</span>Qwen Code <span class="h">Sign in first</span></div>
+                </div></div></div>
+              <div class="field"><label>Model</label><div class="input">claude-sonnet-5-5 <span class="faint small">via goose</span></div>
+                <div class="field" style="margin:12px 0 0"><label class="dim">Reasoning effort</label><div class="input" style="opacity:.45">Not available</div>
+                  <div class="help">goose has no effort setting in Anorak.</div></div></div>
+            </div>
+          </div></div>
+          <div class="box" style="margin:16px 0 0"><div class="hd">Pipeline builder → agent node → Engine</div><div class="bd">
+            <div class="menu2" style="margin-top:0;box-shadow:none">
+              <div class="it"><span class="tile claude mini">C</span>Claude</div><div class="it"><span class="tile codex mini">X</span>Codex</div><div class="it"><span class="tile opencode mini">O</span>OpenCode</div>
+              <div class="it dis"><span class="tile goose mini" style="opacity:.5">g</span>goose</div>
+              <div class="it dis" style="font-size:12px;padding-top:0">Pipeline nodes need an engine Anorak checked.</div>
+            </div>
+          </div></div>
+        </div>
+        <div>
+          <div class="cap" style="margin-top:2px">Starting a task</div>
+          <div class="composer">
+            <div class="ph">Ask an agent to do something…</div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <span class="pill">admin1/webapp ▾</span>
+              <span class="pill"><span class="tile goose mini">g</span>Goose helper <small>claude-sonnet-5-5</small> ▾</span>
+              <span class="pill" style="border-color:var(--primary)">Work ▴</span>
+              <span class="send">↑</span>
+            </div>
+            <div class="menu2" style="margin-left:auto;margin-right:36px;width:280px">
+              <div class="it sel">Work <span class="h">✓</span></div>
+              <div class="it dis">Plan</div>
+              <div class="it dis" style="font-size:12px;padding-top:0">goose can't plan in Anorak yet: nobody checked that its planning mode changes nothing.</div>
+            </div>
+          </div>
+          <div class="cap" style="margin-top:16px">In the chat, on the agent's reply</div>
+          <div class="composer" style="padding:10px 12px">
+            <div style="display:flex;gap:8px;align-items:center"><b>Anorak</b><span class="pill">goose · claude-sonnet-5-5</span></div>
+            <div class="dim" style="margin-top:6px">I'd like to run <span class="mono">make test</span>. Allow?</div>
+            <div class="actions" style="margin-top:8px"><span class="btn tiny primary">Allow once</span><span class="btn tiny">Allow for this task</span><span class="btn tiny">Deny</span></div>
+          </div>
+          <p class="faint small" style="margin:8px 2px 0">The same approval card as every engine. "Always" answers stay in Anorak; the agent itself only ever hears "once".</p>
+        </div>
+      </div>
+    </div>
+    <p class="note"><b>Anywhere you pick an engine</b> (Your agents, repository defaults, the task composer) list agents come after
+      Anorak's own, under <b>From the ACP list</b>. Their models come from the agent's own list once you've signed in. What it
+      can't do is greyed with the reason instead of failing later: <b>Plan</b> in the composer, <b>Reasoning effort</b>, <b>pipeline
+      agent nodes</b> and reviews. An agent gets those when Anorak gives it its own engine step, as OpenCode had.</p>
+  </div>
+
+  <!-- summary -->
+  <div>
+    <div class="cap">What changes where</div>
+    <table class="sum">
+      <tr><td>Site Administration → Agents</td><td>New box: <b>Agents from the ACP list</b>. Add from the list, see each host's state, Update when a newer version is on the list, Remove. Site admins only.</td></tr>
+      <tr><td>Agent host settings file</td><td>One line, <code>"acp_agents": true</code>, lets a host install agents from the list. On for the built-in host; off for others until their owner adds it.</td></tr>
+      <tr><td>Settings → AI → Agents</td><td>Each allowed agent is one more engine row per host, labelled From the ACP list, with Connect through its own sign-in.</td></tr>
+      <tr><td>Engine and mode pickers</td><td>List agents under their own heading; Plan, effort, reviews and pipeline nodes greyed with the reason.</td></tr>
+      <tr><td>What runs where</td><td>The host downloads the pinned file from the listed source, checks it, and runs it as the person in their private space, with every request to act going through Anorak's approval card. No self-updates; nothing from the repository runs first.</td></tr>
+    </table>
+  </div>
+
+  <div>
+    <div class="cap">Checked about the ACP list (2026-12-09)</div>
+    <table class="sum">
+      <tr><td>Where it is</td><td><span class="mono small">cdn.agentclientprotocol.com/registry/v1/latest/registry.json</span>, with its JSON schemas next to it (<span class="mono small">registry.schema.json</span>, <span class="mono small">agent.schema.json</span>). Registry format 1.0.0, 47 agents.</td></tr>
+      <tr><td>What an entry says</td><td>id, name, version (x.y.z), description, and usually repository, website, authors, license, an icon; an optional preview version.</td></tr>
+      <tr><td>Three ways to get an agent</td><td>Counts are agents. <b>Download</b> (25 agents): one archive per kind of machine (Linux, macOS, Windows; x86-64 and arm64; musl), the command to run and its arguments, an <i>optional</i> sha256. <b>npm package</b> (23) and <b>PyPI package</b> (2): name with a pinned version, arguments, settings. Some offer more than one way.</td></tr>
+      <tr><td>Checksums</td><td>18 of the 25 downloads give a sha256; 7 don't (Cursor, Devin, Junie, Cortex Code, Corust, Stakpak, VT Code). Packages carry no checksum in the list: npm (sha512 per package version) and PyPI (sha256 per file) give them separately, and an agent's packages pull in others (Nova: 39).</td></tr>
+      <tr><td>Install steps</td><td>7 of the 23 npm agents' packages run their own install step (Kilo, Cline, Factory Droid, Grok Build, Kimi Code, Qoder, Agoragentic); Kilo's fetches more files.</td></tr>
+      <tr><td>Already Anorak engines</td><td>Claude Agent (a wrapper, not the claude program), Codex (a wrapper), OpenCode, Gemini CLI, GitHub Copilot are on the list too.</td></tr>
+      <tr><td>Sign-in</td><td>Not in the list. Each agent names its sign-in methods when started (ACP <span class="mono small">authMethods</span>); Copilot names its command, OpenCode only describes it, Gemini asks for keys inside the protocol.</td></tr>
+    </table>
+  </div>
+
+</div>
+</body></html>

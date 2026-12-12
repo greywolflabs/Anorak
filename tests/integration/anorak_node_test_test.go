@@ -153,8 +153,8 @@ func TestAnorakNodeTest(t *testing.T) {
 		loginUser(t, user2.Name).MakeRequest(t, NewRequest(t, "GET", page), http.StatusNotFound) // only the tester sees it
 		panel := "/" + ciRepo.FullName() + "/pipelines/node/test/" + strconv.FormatInt(second.ID, 10) + "?ref_type=branch&ref=main&file=" + url.QueryEscape(file) + "&node=review"
 		doc := NewHTMLParser(t, loginUser(t, tester.Name).MakeRequest(t, NewRequest(t, "GET", panel), http.StatusOK).Body)
-		assert.Contains(t, doc.Find("[data-pb-test-status]").Text(), "pinned from")
-		assert.Equal(t, 0, doc.Find("[data-pb-test-refresh]").Length(), "a done test stops refreshing")
+		assert.Contains(t, doc.Find("[data-pb-side-status]").Text(), "pinned from")
+		assert.Equal(t, 0, doc.Find("[data-pb-side-refresh]").Length(), "a done test stops refreshing")
 
 		upto := body("prompt: coverage ${{ needs.test.outputs.seen }} v3")
 		upto["kind"], upto["step"] = anorak_model.NodeTestUpTo, 0
@@ -167,7 +167,7 @@ func TestAnorakNodeTest(t *testing.T) {
 		assert.Equal(t, anorak_model.NodeTestUpTo, uptoTest.Kind)
 		panel = "/" + ciRepo.FullName() + "/pipelines/node/test/" + strconv.FormatInt(uptoID, 10) + "?ref_type=branch&ref=main&file=" + url.QueryEscape(file) + "&node=review"
 		doc = NewHTMLParser(t, loginUser(t, tester.Name).MakeRequest(t, NewRequest(t, "GET", panel), http.StatusOK).Body)
-		assert.Contains(t, doc.Find("[data-pb-test-status]").Text(), "Test up to step 1")
+		assert.Contains(t, doc.Find("[data-pb-side-status]").Text(), "Test up to step 1")
 		assert.Contains(t, doc.Find("[data-pb-test-panel]").Text(), "Unsaved changes were tested")
 		loginUser(t, user2.Name).MakeRequest(t, NewRequest(t, "GET", panel), http.StatusNotFound)
 		nodePage := "/" + ciRepo.FullName() + "/pipelines/" + file + "/review"

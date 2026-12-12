@@ -73,6 +73,8 @@ async function initConnections() {
       signInUrl: el.getAttribute('data-sign-in-url')!,
       loginUrl: el.getAttribute('data-login-url')!,
       texts: JSON.parse(el.getAttribute('data-texts')!),
+      serverTexts: JSON.parse(el.getAttribute('data-server-texts')!),
+      serversUrl: el.getAttribute('data-servers-url')!,
       terminalTexts: JSON.parse(el.getAttribute('data-terminal-texts')!),
     }).mount(el);
   } catch (err) {

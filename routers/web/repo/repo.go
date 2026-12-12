@@ -288,6 +288,12 @@ func CreatePost(ctx *context.Context) {
 	handleCreateError(ctx, ctxUser, err, "CreatePost", tplCreate, &form)
 }
 
+// isFleetRepoLocked is a change the instance's fleet repo refuses while it is the fleet's
+func isFleetRepoLocked(err error) bool {
+	_, ok := errors.AsType[anorak_model.ErrFleetRepoLocked](err)
+	return ok
+}
+
 func handleRepoActionError(ctx *context.Context, err error) {
 	var errLimitReached repo_service.LimitReachedError
 	switch {
@@ -298,6 +304,8 @@ func handleRepoActionError(ctx *context.Context, err error) {
 		ctx.JSONError(ctx.TrN(limit, "repo.form.reach_limit_of_creation_1", "repo.form.reach_limit_of_creation_n", limit))
 	case errors.Is(err, util.ErrPermissionDenied):
 		ctx.JSONError(ctx.Tr("error.permission_denied"))
+	case isFleetRepoLocked(err):
+		ctx.JSONError(err.Error())
 	default:
 		ctx.ServerError(fmt.Sprintf("Action (%s)", ctx.PathParam("action")), err)
 	}

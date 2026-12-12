@@ -117,11 +117,15 @@ func (l *loop) review(ctx context.Context, change agent.ReviewRange) (bool, erro
 		if err != nil {
 			return false, err
 		}
+		if !agent.Reviews(reviewer.Engine) {
+			l.skip(reviewer, agent.ReviewNoReviews)
+			continue
+		}
 		if !l.hostRuns(agent.ExtensionReviewTurns) {
 			l.skip(reviewer, agent.ReviewHostUnsupported) // once: no reviewer of the round runs
 			return false, nil
 		}
-		login, err := reviewLogin(ctx, l.repo, l.task.DriverID, reviewer.Engine)
+		login, err := reviewLogin(ctx, l.repo, l.task.DriverID, reviewer.AIModel)
 		if err != nil {
 			return false, err
 		}
@@ -173,7 +177,7 @@ func (l *loop) fix(ctx context.Context, turn *anorak_model.AgentTurn, answer *ag
 	if err != nil {
 		return err
 	}
-	login, err := reviewLogin(ctx, l.repo, l.task.DriverID, coding.Engine)
+	login, err := reviewLogin(ctx, l.repo, l.task.DriverID, coding.AIModel)
 	if err != nil || login == "" {
 		l.stall(agent.StalledNotConnected)
 		return err
@@ -195,10 +199,20 @@ func (l *loop) fix(ctx context.Context, turn *anorak_model.AgentTurn, answer *ag
 	return nil
 }
 
-// reviewLogin is the login the driver's review turns on engine run with, as driverLogin picks it, or empty when they
-// have none connected on the repo's host, since a review never waits for one.
-func reviewLogin(ctx context.Context, repo *repo_model.Repository, driverID int64, engine string) (agent.Login, error) {
-	logins, err := eligibleLogins(ctx, repo, driverID, engine)
+// reviewLogin is the login the driver's review turns on m run with, as driverLogin picks it, or empty when they have
+// none connected on the repo's host, or m's model server isn't set up there, since a review never waits for one.
+func reviewLogin(ctx context.Context, repo *repo_model.Repository, driverID int64, m agent.AIModel) (agent.Login, error) {
+	if m.Server != "" {
+		host, err := hostFor(ctx, repo, driverID)
+		if err != nil || host == nil {
+			return "", err
+		}
+		if s, err := resolveServer(ctx, host, driverID, m); err != nil || s == nil {
+			return "", err
+		}
+		return agent.LoginModelServer, nil
+	}
+	logins, err := eligibleLogins(ctx, repo, driverID, m.Engine)
 	if err != nil || len(logins) == 0 {
 		return "", err
 	}
@@ -217,7 +231,7 @@ func resumeReview(ctx context.Context, repo *repo_model.Repository, task *anorak
 	if err != nil {
 		return agent.Envelope{}, err
 	}
-	login, err := reviewLogin(ctx, repo, task.DriverID, reviewer.Engine)
+	login, err := reviewLogin(ctx, repo, task.DriverID, reviewer.AIModel)
 	if err != nil {
 		return agent.Envelope{}, err
 	}
@@ -235,7 +249,7 @@ func resumeFix(ctx context.Context, repo *repo_model.Repository, task *anorak_mo
 	if err != nil {
 		return agent.Envelope{}, err
 	}
-	login, err := reviewLogin(ctx, repo, task.DriverID, coding.Engine)
+	login, err := reviewLogin(ctx, repo, task.DriverID, coding.AIModel)
 	if err != nil {
 		return agent.Envelope{}, err
 	}

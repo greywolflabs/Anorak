@@ -12,6 +12,57 @@
 		<div><div class="tw-text-text-light">{{ctx.Locale.Tr "agents.hosts.last_online"}}</div>{{if $host.LastOnlineUnix}}{{DateUtils.TimeSince $host.LastOnlineUnix}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</div>
 	</div>
 </div>
+{{with .AgentHostServer}}
+<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.model_servers.admin_title"}}</h4>
+<div class="ui attached segment">
+	<p>{{ctx.Locale.Tr "agents.model_servers.admin_desc" $host.Name (HTMLFormat "<strong>%s</strong>" (ctx.Locale.Tr "agents.model_servers.from_admin"))}}</p>
+	<div id="agent-host-model-server"
+		data-host="{{JsonUtils.EncodeToString .}}"
+		data-servers-url="{{$.AgentHostServerURL}}"
+		data-texts="{{JsonUtils.EncodeToString $.AgentHostServerTexts}}"
+		data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}"
+	>
+		<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
+	</div>
+</div>
+{{end}}
+{{if or $host.BlockedWorkspaces (and $host.Blockers $host.Blockers.Total)}}
+<h4 class="ui top attached header" id="needs-admin">{{ctx.Locale.Tr "agents.host.needs_admin"}}</h4>
+{{if not $host.Blockers}}
+<div class="ui attached segment"><p>{{ctx.Locale.Tr "agents.host.blockers_unlisted"}}</p></div>
+{{else}}
+<div class="ui attached segment"><p>{{ctx.Locale.Tr "agents.host.blockers_desc" (DateUtils.TimeSince $host.BlockersUnix)}}</p></div>
+<div class="ui attached table segment">
+	<table class="ui very basic table unstackable">
+		<thead>
+			<tr>
+				<th>{{ctx.Locale.Tr "agents.host.entry_id"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.person"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.repo"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.workspace"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.blocker_what"}}</th>
+				<th>{{ctx.Locale.Tr "agents.host.blocker_clears"}}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{{range $.AgentHostBlockers}}{{$code := .Code}}
+			<tr>
+				<td class="tw-font-mono">{{.ID}}</td>
+				<td>{{or .PersonName (ctx.Locale.Tr "agents.host.person_id" .Person)}} <span class="tw-text-text-light tw-font-mono">{{.OSUser}}</span></td>
+				<td>{{or .RepoName (ctx.Locale.Tr "agents.host.repo_id" .Repo)}}</td>
+				<td><span class="tw-font-mono">{{.Kind}}{{if .Task}} #{{.Task}}{{end}}</span> <span class="tw-text-text-light">{{ctx.Locale.Tr "agents.host.gen" .Gen}}</span>{{if .Quarantine}} <span class="ui basic label">{{ctx.Locale.Tr "agents.host.quarantine" .Quarantine}}</span>{{end}}</td>
+				<td><span class="tw-font-mono">{{$code}}</span> {{ctx.Locale.Tr (print "agents.host.blocker_meaning." $code)}}{{if .Detail}}<div class="tw-text-text-light tw-break-anywhere">{{.Detail}}</div>{{end}}{{if and .Blocker .Blocker.Since}}<div class="tw-text-text-light">{{ctx.Locale.Tr "agents.host.blocked_since" (DateUtils.TimeSince .Blocker.Since)}}</div>{{end}}</td>
+				<td>{{ctx.Locale.Tr (print "agents.host.blocker_clear." $code)}}</td>
+			</tr>
+			{{end}}
+		</tbody>
+	</table>
+</div>
+{{if gt $host.Blockers.Total (len $host.Blockers.Entries)}}
+<div class="ui attached segment"><p class="tw-text-text-light">{{ctx.Locale.Tr "agents.host.blockers_more" (Eval $host.Blockers.Total "-" (len $host.Blockers.Entries))}}</p></div>
+{{end}}
+{{end}}
+{{end}}
 {{with $host.Retirement}}
 <h4 class="ui top attached header">{{ctx.Locale.Tr "agents.host.retirement"}}</h4>
 <div class="ui attached segment">
@@ -40,11 +91,11 @@
 		<tbody>
 			{{range $.AgentHostRecords}}{{$e := .Current}}
 			<tr>
-				<td>{{with index $.AgentHostPersons $e.Person}}{{.Name}}{{else}}{{ctx.Locale.Tr "agents.host.person_gone" $e.Person}}{{end}} <span class="tw-text-text-light tw-font-mono">{{$e.OSUser}}</span></td>
-				<td>{{with index $.AgentHostRepos $e.Repo}}{{.FullName}}{{else}}{{ctx.Locale.Tr "agents.host.repo_gone" $e.Repo}}{{end}}</td>
+				<td>{{with index $.AgentHostPersons $e.Person}}{{.Name}}{{else}}{{if $.AgentHostDetails}}{{ctx.Locale.Tr "agents.host.person_gone" $e.Person}}{{else}}{{ctx.Locale.Tr "agents.host.person_id" $e.Person}}{{end}}{{end}} <span class="tw-text-text-light tw-font-mono">{{$e.OSUser}}</span></td>
+				<td>{{with index $.AgentHostRepos $e.Repo}}{{.FullName}}{{else}}{{if $.AgentHostDetails}}{{ctx.Locale.Tr "agents.host.repo_gone" $e.Repo}}{{else}}{{ctx.Locale.Tr "agents.host.repo_id" $e.Repo}}{{end}}{{end}}</td>
 				<td><span class="tw-font-mono">{{$e.Kind}}{{if $e.Task}} #{{$e.Task}}{{end}}</span> <span class="tw-text-text-light">{{ctx.Locale.Tr "agents.host.gen" $e.Gen}}</span>{{if $e.Quarantine}} <span class="ui basic label">{{ctx.Locale.Tr "agents.host.quarantine" $e.Quarantine}}</span>{{end}}</td>
 				<td>{{or $e.State "-"}}</td>
-				<td>{{with $e.Blocker}}<span class="tw-font-mono">{{.Code}}</span>{{if .Detail}} <span class="tw-text-text-light">{{.Detail}}</span>{{end}}{{else}}-{{end}}</td>
+				<td>{{with $e.Blocker}}<span class="tw-font-mono">{{.Code}}</span>{{if and .Detail $.AgentHostDetails}} <span class="tw-text-text-light">{{.Detail}}</span>{{end}} <div class="tw-text-text-light">{{ctx.Locale.Tr (print "agents.host.blocker_clear." .Code)}}</div>{{else}}-{{end}}</td>
 				<td>{{if .ObservedUnix}}{{DateUtils.TimeSince .ObservedUnix}}{{else}}{{ctx.Locale.Tr "agents.host.not_reported"}}{{end}}</td>
 				<td>{{if .Save}}{{ctx.Locale.Tr (print "agents.host.save." .Save)}}{{else}}-{{end}}</td>
 			</tr>

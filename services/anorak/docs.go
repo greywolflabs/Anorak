@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/setting/config"
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
@@ -43,8 +44,8 @@ var (
 	ErrDocExists       = util.NewAlreadyExistErrorf("a doc already has that path")
 	ErrDocFolderClash  = util.NewAlreadyExistErrorf("a folder and a doc can't have the same path")
 	ErrDocConflict     = util.NewAlreadyExistErrorf("the doc changed since the revision given")
-	ErrDocTooLarge     = util.ErrorWrap(util.ErrContentTooLarge, "the file is larger than [anorak.docs] MAX_FILE_SIZE allows")
-	ErrDocQuota        = util.ErrorWrap(util.ErrContentTooLarge, "the Drive has no room left for this file ([anorak.docs] MAX_DOCS_SIZE, MAX_ARTIFACTS_SIZE or MAX_PERSONAL_SIZE)")
+	ErrDocTooLarge     = util.ErrorWrap(util.ErrContentTooLarge, "the file is larger than the Drive's limit per file")
+	ErrDocQuota        = util.ErrorWrap(util.ErrContentTooLarge, "the Drive has no room left for this file")
 	ErrDocPermission   = util.NewPermissionDeniedErrorf("not allowed to change this doc")
 	ErrDocRepoArchived = util.NewPermissionDeniedErrorf("the repository is archived")
 	ErrDocBlobGone     = errors.New("the uploaded file was removed before it was recorded")
@@ -238,11 +239,16 @@ func putDoc(ctx context.Context, d Drive, w DocWriter, kind docs.Kind, opts PutD
 	if kind == docs.KindDoc {
 		opts.Title = ""
 	}
-	blob, err := stageDocBlob(d.Scope(), kind, p.Name, opts.Content, opts.Size)
+	site := siteDriveLimits(ctx, d, kind)
+	limits, err := driveOverride(ctx, d, kind, site)
 	if err != nil {
 		return nil, nil, err
 	}
-	return commitDocRevision(ctx, d, w, kind, p, opts, blob)
+	blob, err := stageDocBlob(d.Scope(), kind, p.Name, opts.Content, opts.Size, limits.File)
+	if err != nil {
+		return nil, nil, err
+	}
+	return commitDocRevision(ctx, d, w, kind, p, opts, blob, site)
 }
 
 type docBlob struct {
@@ -254,10 +260,9 @@ type docBlob struct {
 
 // stageDocBlob checks a file's type from its content and streams it into a new blob, hashing it on the way. It
 // holds no lock: commitDocRevision records the blob or removes it.
-func stageDocBlob(scope anorak_model.DocScope, kind docs.Kind, name string, r io.Reader, size int64) (*docBlob, error) {
-	limit := setting.AnorakDocs.MaxFileSize
+func stageDocBlob(scope anorak_model.DocScope, kind docs.Kind, name string, r io.Reader, size, limit int64) (*docBlob, error) {
 	if size > limit {
-		return nil, ErrDocTooLarge
+		return nil, &DriveLimitError{ErrDocTooLarge, limit}
 	}
 	head := make([]byte, typesniffer.SniffContentSize)
 	n, err := io.ReadFull(r, head)
@@ -274,7 +279,7 @@ func stageDocBlob(scope anorak_model.DocScope, kind docs.Kind, name string, r io
 	blob := &docBlob{path: anorak_model.NewDocBlobPath(scope)}
 	blob.size, err = storage.AnorakDocs.Save(blob.path, io.TeeReader(body, io.MultiWriter(hash, detector)), size)
 	if err == nil && blob.size > limit {
-		err = ErrDocTooLarge
+		err = &DriveLimitError{ErrDocTooLarge, limit}
 	}
 	if err == nil {
 		err = storage.Sync(storage.AnorakDocs, blob.path)
@@ -299,7 +304,8 @@ func removeDocBlob(path string) {
 // commitDocRevision records a staged blob as the doc's new revision, under the Drive's lock. First it checks again that
 // the blob is there, as the doctor removes blobs no revision records, and then, in the transaction, that the repo or
 // person is there (a repo not archived) and that the writer may still write. A blob it doesn't record, it removes.
-func commitDocRevision(ctx context.Context, d Drive, w DocWriter, kind docs.Kind, p docs.Path, opts PutDocOptions, blob *docBlob) (doc *anorak_model.Doc, rev *anorak_model.DocRevision, err error) {
+// site is the Drive's limits as siteDriveLimits read them before; an override is read again in the transaction.
+func commitDocRevision(ctx context.Context, d Drive, w DocWriter, kind docs.Kind, p docs.Path, opts PutDocOptions, blob *docBlob, site DriveLimits) (doc *anorak_model.Doc, rev *anorak_model.DocRevision, err error) {
 	var pruned []string
 	same, signaled := false, false
 	scope := d.Scope()
@@ -405,7 +411,14 @@ func commitDocRevision(ctx context.Context, d Drive, w DocWriter, kind docs.Kind
 				return err
 			}
 			// after pruning, so a write that replaces enough old revisions fits
-			limit := DriveLimit(d, kind)
+			limits, err := driveOverride(ctx, d, kind, site)
+			if err != nil {
+				return err
+			}
+			if blob.size > limits.File {
+				return &DriveLimitError{ErrDocTooLarge, limits.File}
+			}
+			limit := limits.Space
 			if limit < 0 {
 				return nil
 			}
@@ -414,7 +427,7 @@ func commitDocRevision(ctx context.Context, d Drive, w DocWriter, kind docs.Kind
 				return err
 			}
 			if used > limit {
-				return ErrDocQuota
+				return &DriveLimitError{ErrDocQuota, limit}
 			}
 			return nil
 		})
@@ -439,15 +452,71 @@ func commitDocRevision(ctx context.Context, d Drive, w DocWriter, kind docs.Kind
 	return doc, rev, nil
 }
 
-// DriveLimit is the space a Drive's kept revisions of one kind may use, -1 for no limit.
-func DriveLimit(d Drive, kind docs.Kind) int64 {
+// DriveLimitError is ErrDocTooLarge or ErrDocQuota with the limit the write met.
+type DriveLimitError struct {
+	Err   error
+	Limit int64
+}
+
+func (e *DriveLimitError) Error() string {
+	if e.Err == ErrDocTooLarge {
+		return "the file is larger than " + util.FormatByteSize(e.Limit) + ", the Drive's limit per file"
+	}
+	return "the Drive has no room left for this file: it holds " + util.FormatByteSize(e.Limit)
+}
+
+func (e *DriveLimitError) Unwrap() error { return e.Err }
+
+// DriveLimits is what a Drive takes of one kind: its largest file, and the space its kept revisions may use (-1 for no
+// limit). A site admin's override of the Drive wins, then Site Administration's, then [anorak.docs]. A repo's
+// override of the largest file covers its artifacts too; their space is always MAX_ARTIFACTS_SIZE.
+type DriveLimits struct {
+	File, Space int64
+}
+
+// GetDriveLimits answers the Drive's limits for one kind. It reads the site's values, so never call it in a
+// transaction: the config cache would keep what the transaction sees.
+func GetDriveLimits(ctx context.Context, d Drive, kind docs.Kind) (DriveLimits, error) {
+	site := siteDriveLimits(ctx, d, kind)
+	return driveOverride(ctx, d, kind, site)
+}
+
+func siteDriveLimits(ctx context.Context, d Drive, kind docs.Kind) DriveLimits {
+	cfg := setting.Config().AnorakDrive
+	site := DriveLimits{File: siteDriveLimit(ctx, cfg.MaxFileSize, setting.AnorakDocs.MaxFileSize)}
 	switch {
 	case d.Person != nil:
-		return setting.AnorakDocs.MaxPersonalSize
+		site.Space = siteDriveLimit(ctx, cfg.MaxPersonalSize, setting.AnorakDocs.MaxPersonalSize)
 	case kind == docs.KindArtifact:
-		return setting.AnorakDocs.MaxArtifactsSize
+		site.Space = setting.AnorakDocs.MaxArtifactsSize
+	default:
+		site.Space = siteDriveLimit(ctx, cfg.MaxDocsSize, setting.AnorakDocs.MaxDocsSize)
 	}
-	return setting.AnorakDocs.MaxDocsSize
+	return site
+}
+
+// siteDriveLimit is the value saved in Site Administration, else [anorak.docs]'s as loaded (what tests change).
+func siteDriveLimit(ctx context.Context, opt *config.Option[int64], loaded int64) int64 {
+	if v, _, has := opt.ValueRevision(ctx); has {
+		return v
+	}
+	return loaded
+}
+
+// driveOverride applies the Drive's override, if any, to the site's limits.
+func driveOverride(ctx context.Context, d Drive, kind docs.Kind, site DriveLimits) (DriveLimits, error) {
+	repoID, userID := driveLimitIDs(d)
+	o, err := anorak_model.GetDriveLimit(ctx, repoID, userID)
+	if err != nil {
+		return DriveLimits{}, err
+	}
+	if o.MaxFileSize > 0 {
+		site.File = o.MaxFileSize
+	}
+	if o.MaxDriveSize != 0 && (d.Person != nil || kind == docs.KindDoc) {
+		site.Space = o.MaxDriveSize
+	}
+	return site, nil
 }
 
 // pruneDocRevisions deletes the doc's older revisions that aren't kept, never the latest, answering their blobs to
@@ -780,11 +849,16 @@ func RestoreDocRevision(ctx context.Context, d Drive, w DocWriter, docID, revisi
 		return nil, nil, err
 	}
 	defer f.Close()
-	blob, err := stageDocBlob(d.Scope(), docs.KindDoc, doc.Name, f, rev.Size)
+	site := siteDriveLimits(ctx, d, docs.KindDoc)
+	limits, err := driveOverride(ctx, d, docs.KindDoc, site)
 	if err != nil {
 		return nil, nil, err
 	}
-	return commitDocRevision(ctx, d, w, docs.KindDoc, doc.Path(), PutDocOptions{BaseRevisionID: baseRevisionID, DocID: doc.ID}, blob)
+	blob, err := stageDocBlob(d.Scope(), docs.KindDoc, doc.Name, f, rev.Size, limits.File)
+	if err != nil {
+		return nil, nil, err
+	}
+	return commitDocRevision(ctx, d, w, docs.KindDoc, doc.Path(), PutDocOptions{BaseRevisionID: baseRevisionID, DocID: doc.ID}, blob, site)
 }
 
 // DeleteDoc moves a Drive doc to Deleted files, or deletes an artifact with its revisions. Their blobs go once that

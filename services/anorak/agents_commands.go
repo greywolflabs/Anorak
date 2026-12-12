@@ -75,6 +75,8 @@ type AgentCommand struct {
 	Engine         string                 `json:"engine,omitzero"` // or a one-off pick of the engine and model
 	Model          string                 `json:"model,omitzero"`
 	Effort         string                 `json:"effort,omitzero"` // a node task's, from its pipeline: a person's one-off pick takes the engine's
+	ModelServer    string                 `json:"-"`               // a node task's model server and its source, from its pipeline
+	ServerSource   string                 `json:"-"`
 	PRIndex        int64                  `json:"pr_index,omitzero"`
 	Open           bool                   `json:"open,omitzero"`             // OpOpenPR records the task's standing pull request, which OpenTaskPull opened or found
 	Attachments    []string               `json:"attachments,omitzero"`      // UUIDs of the doer's uploads, sent with a create or message
@@ -506,11 +508,12 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 	// the turn a command queues runs as the task's agent as it is now (a create picks it below), on its engine's login;
 	// a turn's driver is the doer for a create or takeover, else the task's driver
 	var coding agent.Copy
+	var fallback *agent.TurnFallback // the turn moved to the driver's next agent as it queued
 	logins := map[int64]agent.Login{}
-	takeLogins := func(engine string) error {
+	takeLogins := func(m agent.AIModel) error {
 		for _, id := range []int64{doer.ID, cmp.Or(driverOf(task), doer.ID)} {
 			if _, done := logins[id]; !done {
-				login, err := driverLogin(ctx, repo, id, engine)
+				login, err := driverLogin(ctx, repo, id, m)
 				if err != nil {
 					return err
 				}
@@ -524,14 +527,42 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		if coding, err = currentCopy(ctx, task.DriverID, task.Agent); err != nil {
 			return nil, err
 		}
-		if err := takeLogins(coding.Engine); err != nil {
+		if err := takeLogins(coding.AIModel); err != nil {
 			return nil, err
 		}
 	}
+	// skipServer moves the turn the driver queues to their next agent when the one it would run as is on a model server
+	// that isn't set up on the host or didn't answer its last check
+	skipServer := func(driverID int64) error {
+		if fallback != nil {
+			return nil
+		}
+		next, skipped, err := queueSkip(ctx, repo, driverID, coding)
+		if err != nil || skipped == nil {
+			return err
+		}
+		coding, fallback = next, skipped
+		clear(logins)
+		return takeLogins(coding.AIModel)
+	}
 	turnStart := func(mode agent.Phase, driverID int64) agent.Envelope {
-		e := ev(agent.KindTurnStarted, system, agent.TurnStarted{Mode: mode, Identity: turnIdentity(repo, coding, doer.ID, driverID, logins[driverID])})
+		id := turnIdentity(repo, coding, doer.ID, driverID, logins[driverID])
+		id.Fallback = fallback
+		e := ev(agent.KindTurnStarted, system, agent.TurnStarted{Mode: mode, Identity: id})
 		e.Turn = newAgentID()
 		return e
+	}
+	// queueTurn is start and the turn it queues, recording first, when it moved, that the task runs as the next agent now
+	queueTurn := func(start agent.Envelope, mode agent.Phase, driverID int64) ([]agent.Envelope, error) {
+		if err := skipServer(driverID); err != nil {
+			return nil, err
+		}
+		batch := startsTurn(start, turnStart(mode, driverID))
+		if fallback != nil {
+			moved := coding
+			batch = slices.Insert(batch, 1, ev(agent.KindTaskSettings, system, agent.TaskSettings{Engine: moved.Engine, Model: moved.Model, Effort: moved.Effort, Agent: &moved}))
+		}
+		return batch, nil
 	}
 	voidApproval := func(reason string) []agent.Envelope {
 		if task.PendingApproval == "" {
@@ -567,7 +598,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		}
 		var err error
 		if cmd.Node != nil { // a pipeline's node runs its YAML's engine, model and effort, with no person's instructions
-			coding, err = oneOffCopy(ctx, doer, cmd.Engine, cmd.Model)
+			coding, err = oneOffCopy(ctx, doer, agent.AIModel{Engine: cmd.Engine, Model: cmd.Model, Server: cmd.ModelServer, ServerSource: cmd.ServerSource})
 			coding.Effort = cmd.Effort
 		} else if picked, ok, pickErr := pickedCopy(ctx, doer, cmd); pickErr != nil || ok {
 			coding, err = picked, pickErr
@@ -577,10 +608,16 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		if err != nil {
 			return nil, err
 		}
-		if err := checkSettings(ctx, repo, doer.ID, coding.Engine, coding.Model, coding.Effort, true); err != nil {
+		picked := coding
+		if cmd.Node == nil {
+			if err := skipServer(doer.ID); err != nil {
+				return nil, err
+			}
+		}
+		if err := checkSettings(ctx, repo, doer.ID, coding.AIModel, true); err != nil {
 			return nil, err
 		}
-		if err := takeLogins(coding.Engine); err != nil {
+		if err := takeLogins(coding.AIModel); err != nil {
 			return nil, err
 		}
 		if len(cmd.Issues) > agent.MaxIssueLinks {
@@ -629,12 +666,12 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return nil, err
 		}
 		task = &anorak_model.AgentTask{
-			Index: index, Title: title, BaseBranch: cmd.BaseBranch, DriverID: doer.ID, Engine: coding.Engine, Model: coding.Model,
-			Effort: coding.Effort, Agent: coding, WorkspaceMode: mode,
+			Index: index, Title: title, BaseBranch: cmd.BaseBranch, DriverID: doer.ID, Engine: picked.Engine, Model: picked.Model,
+			Effort: picked.Effort, Agent: picked, WorkspaceMode: mode,
 		}
 		created := agent.TaskCreated{
-			Title: title, BaseBranch: cmd.BaseBranch, Engine: coding.Engine, Model: coding.Model, DriverID: doer.ID, Text: cmd.Text,
-			WorkspaceMode: mode, AllowAll: perms[agent.GroupCommands] == agent.PermissionDo, Permissions: perms, Effort: coding.Effort, Agent: &coding, Reviewers: reviewers, Reviews: len(reviewers) > 0,
+			Title: title, BaseBranch: cmd.BaseBranch, Engine: picked.Engine, Model: picked.Model, DriverID: doer.ID, Text: cmd.Text,
+			WorkspaceMode: mode, AllowAll: perms[agent.GroupCommands] == agent.PermissionDo, Permissions: perms, Effort: picked.Effort, Agent: &picked, Reviewers: reviewers, Reviews: len(reviewers) > 0,
 			Attachments: attachments, AutoTitle: autoTitle, Issues: cmd.Issues, Autopilot: cmd.Autopilot,
 		}
 		if first == agent.PhaseBuild {
@@ -649,15 +686,16 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 				return nil, err
 			}
 		}
-		started := turnStart(first, doer.ID)
 		if cmd.Node != nil {
+			started := turnStart(first, doer.ID)
 			created.Origin = &cmd.Node.Origin
 			node := cmd.Node.Turn
 			d := agent.TurnStarted{Mode: first, Identity: turnIdentity(repo, coding, doer.ID, doer.ID, logins[doer.ID]), Node: &node}
 			d.Identity.Agent = nil
 			started.Data, _ = json.Marshal(d)
+			return startsTurn(ev(agent.KindTaskCreated, user, created), started), nil
 		}
-		return startsTurn(ev(agent.KindTaskCreated, user, created), started), nil
+		return queueTurn(ev(agent.KindTaskCreated, user, created), first, doer.ID)
 	}
 	if task == nil {
 		return nil, errAgentsNotFound
@@ -710,7 +748,10 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 				return nil, err
 			}
 		}
-		batch := startsTurn(ev(agent.KindMessageUser, user, message), turnStart(cmd.Mode, task.DriverID))
+		batch, err := queueTurn(ev(agent.KindMessageUser, user, message), cmd.Mode, task.DriverID)
+		if err != nil {
+			return nil, err
+		}
 		if reopens {
 			batch = append([]agent.Envelope{ev(agent.KindTaskReopened, user, struct{}{})}, batch...)
 		}
@@ -759,7 +800,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 				return nil, err
 			}
 		}
-		return startsTurn(ev(agent.KindPlanApproved, user, approved), turnStart(agent.PhaseBuild, task.DriverID)), nil
+		return queueTurn(ev(agent.KindPlanApproved, user, approved), agent.PhaseBuild, task.DriverID)
 
 	case OpAnswer:
 		if err := isDriver(); err != nil {
@@ -843,7 +884,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		if has && turn.Mode == agent.PhaseBuild {
 			mode = agent.PhaseBuild
 		}
-		return startsTurn(ev(agent.KindTaskResumed, user, struct{}{}), turnStart(mode, task.DriverID)), nil
+		return queueTurn(ev(agent.KindTaskResumed, user, struct{}{}), mode, task.DriverID)
 
 	case OpTakeover:
 		if task.DriverID == doer.ID {
@@ -934,7 +975,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return noop(), nil
 		}
 		if pickedNew {
-			if err := checkSettings(ctx, repo, doer.ID, picked.Engine, picked.Model, picked.Effort, picked.Engine != task.Engine); err != nil {
+			if err := checkSettings(ctx, repo, doer.ID, picked.AIModel, picked.Engine != task.Engine); err != nil {
 				return nil, err
 			}
 		}
@@ -1078,7 +1119,7 @@ func eligibleLogins(ctx context.Context, repo *repo_model.Repository, userID int
 		return nil, err
 	}
 	var conns []*anorak_model.AgentConnection
-	if err := db.GetEngine(ctx).Where(builder.Eq{"owner_id": userID, "runner_id": host.ID, "engine": engine, "status": anorak_model.ConnectionConnected}).Find(&conns); err != nil {
+	if err := db.GetEngine(ctx).Where(builder.Eq{"owner_id": userID, "runner_id": host.ID, "engine": engine, "status": anorak_model.ConnectionConnected, "model_server_id": 0}).Find(&conns); err != nil {
 		return nil, err
 	}
 	var logins []agent.Login
@@ -1090,10 +1131,11 @@ func eligibleLogins(ctx context.Context, repo *repo_model.Repository, userID int
 	return logins, nil
 }
 
-// checkRepoAgent refuses a task or takeover the repo's host can't run for the person: the repo has no host, the host
-// doesn't list them in its latest report, or they haven't connected the engine on it. A host that is offline still
-// lists them, so their task waits for it.
-func checkRepoAgent(ctx context.Context, repo *repo_model.Repository, userID int64, engine string) error {
+// checkRepoAgent refuses a task or takeover the repo's host can't run m on for the person: the repo has no host, the
+// host doesn't list them in its latest report, they haven't connected the engine on it, or m's model server isn't set
+// up there for it. A host that is offline still lists them, so their task waits for it, as a server that doesn't
+// answer does.
+func checkRepoAgent(ctx context.Context, repo *repo_model.Repository, userID int64, m agent.AIModel) error {
 	code, err := repoStartCode(ctx, repo, userID)
 	if err != nil {
 		return err
@@ -1102,13 +1144,25 @@ func checkRepoAgent(ctx context.Context, repo *repo_model.Repository, userID int
 	case StartNoHost:
 		return agentErr(http.StatusConflict, StartNoHost, "this repository has no agent host; a repository admin picks one in its Agents settings")
 	case StartNoOwnHost:
-		e := agentErr(http.StatusConflict, StartNoOwnHost, "this repository runs agents in each person's own container, and yours isn't set up yet: sign in to Claude or Codex in Settings → Agents")
+		e := agentErr(http.StatusConflict, StartNoOwnHost, "this repository runs agents in each person's own container, and yours isn't set up yet: sign in to %s in Settings → Agents", engineDisplays("or"))
 		e.ConnectURL = setting.AppURL + "user/settings/agents"
 		return e
 	case StartNotMapped:
 		return agentErr(http.StatusConflict, StartNotMapped, "the agent host's admin needs to add you")
 	}
-	logins, err := eligibleLogins(ctx, repo, userID, engine)
+	if m.Server != "" {
+		host, err := hostFor(ctx, repo, userID)
+		if err != nil {
+			return err
+		}
+		if s, err := resolveServer(ctx, host, userID, m); err != nil || s != nil {
+			return err
+		}
+		e := agentErr(http.StatusConflict, "no_server", "%s isn't set up for %s on this repository's agent host", m.Server, agent.EngineDisplay(m.Engine))
+		e.ConnectURL = setting.AppURL + "user/settings/agents"
+		return e
+	}
+	logins, err := eligibleLogins(ctx, repo, userID, m.Engine)
 	if err != nil {
 		return err
 	}
@@ -1120,13 +1174,15 @@ func checkRepoAgent(ctx context.Context, repo *repo_model.Repository, userID int
 	return nil
 }
 
-// checkSettings checks the requested effort against the host's model or engine capabilities.
-func checkSettings(ctx context.Context, repo *repo_model.Repository, userID int64, engine, model, effort string, newEngine bool) error {
-	if !agent.ValidModel(model) || !agent.ValidEffort(effort) {
+// checkSettings checks the requested effort against the host's model or engine capabilities, and a model server's
+// model's server on the host.
+func checkSettings(ctx context.Context, repo *repo_model.Repository, userID int64, m agent.AIModel, newEngine bool) error {
+	engine, model, effort := m.Engine, m.Model, m.Effort
+	if !m.Valid() {
 		return agentErr(http.StatusUnprocessableEntity, "invalid", "the model or the effort is not one")
 	}
-	if newEngine {
-		if err := checkRepoAgent(ctx, repo, userID, engine); err != nil {
+	if newEngine || m.Server != "" {
+		if err := checkRepoAgent(ctx, repo, userID, m); err != nil {
 			return err
 		}
 	}
@@ -1137,7 +1193,7 @@ func checkSettings(ctx context.Context, repo *repo_model.Repository, userID int6
 	if err != nil {
 		return err
 	} else if host == nil {
-		if err := checkRepoAgent(ctx, repo, userID, engine); err != nil { // says why there is none
+		if err := checkRepoAgent(ctx, repo, userID, m); err != nil { // says why there is none
 			return err
 		}
 		return agentErr(http.StatusConflict, StartNoHost, "this repository has no agent host; a repository admin picks one in its Agents settings")
@@ -1161,24 +1217,33 @@ func checkSettings(ctx context.Context, repo *repo_model.Repository, userID int6
 }
 
 // takeoverSettings are the settings a takeover moves the task to, since the old driver's agents are theirs: a one-off
-// pick of the task's model while the new driver can run its engine, else of the first engine of the repo's host they
-// can, with its default model; and the new driver's first Reviewers, reviewing only when the task did and there are any.
+// pick of the task's model while the new driver can run it (on a model server of theirs of its name), else of the
+// first engine of the repo's host they're signed in to, with its default model, else the first model of the first
+// model server of theirs there that answers; and the new driver's first Reviewers, reviewing only when the task did and
+// there are any.
 func takeoverSettings(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, task *anorak_model.AgentTask) (*agent.TaskSettings, error) {
-	engine, model := task.Engine, task.Model
-	err := checkRepoAgent(ctx, repo, doer.ID, task.Engine)
-	if ae, ok := errors.AsType[*AgentError](err); ok && ae.Code == "not_connected" {
+	m := agent.AIModel{Engine: task.Engine, Model: task.Model, Server: task.Agent.Server, ServerSource: task.Agent.ServerSource}
+	err := checkRepoAgent(ctx, repo, doer.ID, m)
+	if ae, ok := errors.AsType[*AgentError](err); ok && (ae.Code == "not_connected" || ae.Code == "no_server") {
 		engines, listErr := RepoAgentEngines(ctx, repo, doer)
 		if listErr != nil {
 			return nil, listErr
 		}
-		if i := slices.IndexFunc(engines, func(e RepoEngine) bool { return e.Connected }); i >= 0 {
-			engine, model, err = engines[i].Name, "", nil
+		if i := slices.IndexFunc(engines, func(e RepoEngine) bool { return e.SignedIn }); i >= 0 {
+			m, err = agent.AIModel{Engine: engines[i].Name}, nil
+		} else {
+			for _, e := range engines {
+				if i := slices.IndexFunc(e.Groups, func(g ModelGroup) bool { return g.Answers && len(g.Models) > 0 }); i >= 0 && err != nil {
+					g := e.Groups[i]
+					m, err = agent.AIModel{Engine: e.Name, Model: g.Models[0].ID, Server: g.Server, ServerSource: g.Source}, nil
+				}
+			}
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	coding, err := oneOffCopy(ctx, doer, engine, model)
+	coding, err := oneOffCopy(ctx, doer, m)
 	if err != nil {
 		return nil, err
 	}
@@ -1190,10 +1255,13 @@ func takeoverSettings(ctx context.Context, repo *repo_model.Repository, doer *us
 	return &agent.TaskSettings{Engine: coding.Engine, Model: coding.Model, Agent: &coding, Reviewers: &reviewers, Reviews: &reviews}, nil
 }
 
-// driverLogin is the login a user's turns on engine record: their subscription when they have it connected on the
-// repo's host, else an API key they have connected there. Without either the turn waits for one.
-func driverLogin(ctx context.Context, repo *repo_model.Repository, userID int64, engine string) (agent.Login, error) {
-	logins, err := eligibleLogins(ctx, repo, userID, engine)
+// driverLogin is the login a user's turns on m record: its model server's, else their subscription when they have it
+// connected on the repo's host, else an API key they have connected there. Without either the turn waits for one.
+func driverLogin(ctx context.Context, repo *repo_model.Repository, userID int64, m agent.AIModel) (agent.Login, error) {
+	if m.Server != "" {
+		return agent.LoginModelServer, nil
+	}
+	logins, err := eligibleLogins(ctx, repo, userID, m.Engine)
 	if err != nil || len(logins) == 0 || slices.Contains(logins, agent.LoginSubscription) {
 		return agent.LoginSubscription, err
 	}
@@ -1214,6 +1282,9 @@ func turnIdentity(repo *repo_model.Repository, c agent.Copy, requesterID, driver
 	if m.Effort != "" {
 		snapshot["effort"] = m.Effort
 	}
+	if m.Server != "" {
+		snapshot["model_server"], snapshot["model_server_source"] = m.Server, m.ServerSource
+	}
 	b, _ := json.MarshalDeterministic(snapshot)
 	sum := sha256.Sum256(b)
 	id := agent.TurnIdentity{
@@ -1221,6 +1292,9 @@ func turnIdentity(repo *repo_model.Repository, c agent.Copy, requesterID, driver
 		Payer: agent.Payer{Type: agent.PayerUser, ID: driverID}, OwnerID: repo.OwnerID,
 		Engine: m.Engine, Login: login, ModelRequested: m.Model, EffortRequested: m.Effort,
 		Policy: agent.Policy{Hash: "sha256:" + hex.EncodeToString(sum[:]), Snapshot: snapshot}, Agent: &c,
+	}
+	if login == agent.LoginModelServer {
+		id.ModelServer, id.ModelServerSource = m.Server, m.ServerSource
 	}
 	if repo.Owner != nil && repo.Owner.IsOrganization() {
 		id.OrgID = repo.OwnerID
@@ -1264,4 +1338,16 @@ func newTaskBranch(ctx context.Context, repo *repo_model.Repository, task *anora
 		name = agent.TaskBranch(task.Index, task.Title) + "-" + strconv.Itoa(i)
 	}
 	return name, sha, nil
+}
+
+// engineDisplays are the engines' display names, the last two joined by word, like "Claude or Codex".
+func engineDisplays(word string) string {
+	var names []string
+	for _, e := range agent.Engines() {
+		names = append(names, e.Display)
+	}
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " " + word + " " + names[len(names)-1]
 }

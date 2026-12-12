@@ -10,6 +10,7 @@ import (
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/modules/anorak/pipeline"
 	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/anorak/builtin"
@@ -53,7 +54,16 @@ func Init(ctx context.Context) error {
 	if err := registerReportJournalMemoryTask(); err != nil {
 		return err
 	}
+	if err := registerSweepSharedMemoryTask(); err != nil {
+		return err
+	}
 	if err := registerSweepAgentTitleJobsTask(); err != nil {
+		return err
+	}
+	if err := registerCheckModelServersTask(); err != nil {
+		return err
+	}
+	if err := registerACPListTask(); err != nil {
 		return err
 	}
 	if err := registerEndForgottenTurnsTask(); err != nil { // as do a forgotten host's turns
@@ -74,6 +84,7 @@ func Init(ctx context.Context) error {
 	if err := DropUnusedCILinks(ctx); err != nil { // after the store is known, whose link stays
 		return err
 	}
+	MoveFleetIntoHiddenRepo(ctx) // before the fleet's runners and merges start; a failure leaves the old repo working
 	if err := FollowProductionForNamedBranches(ctx); err != nil {
 		return err
 	}
@@ -103,6 +114,12 @@ func Init(ctx context.Context) error {
 	}
 	if err := anorak_model.DeleteOrphanTaskPolicies(ctx); err != nil {
 		return err
+	}
+	if err := anorak_model.DropOldConnectionIndex(ctx); err != nil {
+		return err
+	}
+	if err := LoadACPAgents(ctx); err != nil {
+		log.Error("%s agents from the ACP list: %v", logPrefix, err) // a bad row mustn't stop the server
 	}
 	if err := registerRecoverRunsTask(); err != nil {
 		return err

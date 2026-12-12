@@ -221,6 +221,8 @@ func binaryType(sniffed, ext string, head []byte) string {
 		return ""
 	}
 	switch {
+	case has(4, "ftypqt  "), ext == ".mov" && (has(4, "moov") || has(4, "mdat") || has(4, "wide") || has(4, "free")):
+		return "video/quicktime" // Go's sniffer takes only an ftyp naming an mp4 brand as video
 	case has(0, "fLaC"):
 		return "audio/flac"
 	case ext == ".mp3" && len(head) >= 3 && head[0] == 0xff && head[1]&0xe0 == 0xe0 && head[1]&0x18 != 0x08 && head[1]&0x06 == 0x02 && head[2]>>4 != 0x0f && head[2]&0x0c != 0x0c:

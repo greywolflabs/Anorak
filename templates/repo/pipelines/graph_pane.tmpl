@@ -3,6 +3,7 @@
 	{{if .CanvasEditable}}data-editor="{{.CanvasEditor}}"{{end}}
 	data-node-link="{{.GraphNodeLink}}"
 	{{if .TraceGraphJSON}}data-trace-graph="{{.TraceGraphJSON}}" data-trace-statuses="{{.TraceStatuses}}" data-trace-node-link="{{.TraceNodeLink}}"{{end}}
+	{{with .TraceCommit}}data-trace-commit="{{.}}"{{end}} {{with .TraceSince}}data-trace-since="{{.}}"{{end}} {{with .TraceRunNodeLink}}data-trace-run-node-link="{{.}}"{{end}}
 	data-texts="{{JsonUtils.EncodeToString (dict
 		"job" "Job" "workflow" "Workflow" "agent" "Agent" "prompt" "Prompt" "approval" "Approval" "tool" "Tool"
 		"calledBy" (ctx.Locale.Tr "repo.pipelines_builder_called_by")
@@ -20,6 +21,8 @@
 		"port" (ctx.Locale.Tr "repo.pipelines_canvas_port")
 		"first" (ctx.Locale.Tr "repo.pipelines_canvas_first")
 		"first_title" (ctx.Locale.Tr "repo.pipelines_canvas_first_title")
+		"since_run" (ctx.Locale.Tr "repo.pipelines_canvas_since_run")
+		"since_run_title" (ctx.Locale.Tr "repo.pipelines_canvas_since_run_title")
 		"moved" (ctx.Locale.Tr "repo.pipelines_canvas_moved")
 		"traceRunning" (ctx.Locale.Tr "repo.pipelines_builder_trace_running")
 		"traceWaiting" (ctx.Locale.Tr "repo.pipelines_builder_trace_waiting")

@@ -22,7 +22,7 @@ function mount(props: Record<string, any> = {}) {
   document.body.append(root);
   const app = createApp(IssueAgentTasks, {
     tasks: [row(9, 'newest')], issueId: 3, signedIn: true, canLink: true, listUrl: '/o/r/issues/1/agent-tasks',
-    linkableUrl: '/o/r/issues/1/agent-tasks/linkable', startUrl: '/o/r/agents?issue=%231', texts, ...props,
+    linkableUrl: '/o/r/issues/1/agent-tasks/linkable', startUrl: '/?issue=o/r%231', texts, ...props,
   });
   app.mount(root);
   return {root, unmount: () => { app.unmount(); root.remove() }};
@@ -43,7 +43,7 @@ beforeEach(() => {
 
 test('linking an older task shows it at once and asks the list again', async () => {
   const {root, unmount} = mount();
-  expect(root.querySelector<HTMLAnchorElement>('a.ui.button')!.getAttribute('href')).toBe('/o/r/agents?issue=%231');
+  expect(root.querySelector<HTMLAnchorElement>('a.ui.button')!.getAttribute('href')).toBe('/?issue=o/r%231');
   const older = row(2, 'older', 'org/other');
   vi.mocked(GET).mockImplementation(() => json({tasks: [row(9, 'newest'), older]})); // the picker leaves out the shown one
   vi.mocked(runCommand).mockResolvedValue({ok: true, status: 'idle'});

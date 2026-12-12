@@ -539,6 +539,12 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/tokens", shared_anorak.AgentHostTokenPost)
 			m.Post("/tokens/{token_id}/delete", shared_anorak.AgentHostTokenDeletePost)
 			m.Post("/hosts/{host_id}/delete", shared_anorak.AgentHostDeletePost)
+			m.Group("/hosts/{host_id}/model-server", func() {
+				m.Post("", shared_anorak.AgentHostModelServerPost)
+				m.Post("/check", shared_anorak.AgentHostModelServerCheckPost)
+				m.Get("/checks/{id}", shared_anorak.AgentHostModelServerCheck)
+				m.Post("/delete", shared_anorak.AgentHostModelServerDeletePost)
+			})
 		}, shared_anorak.AgentsOn)
 	}
 
@@ -679,12 +685,18 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/language", web.Bind[*forms.UpdateLanguageForm](), user_setting.UpdateUserLang)
 			m.Post("/hidden_comments", user_setting.UpdateUserHiddenComments)
 			m.Post("/theme", web.Bind[*forms.UpdateThemeForm](), user_setting.UpdateUIThemePost)
-			m.Post("/repo_landing", user_setting.RepoLandingPost)
 		})
 		m.Group("/notifications", func() {
 			m.Get("", user_setting.Notifications)
 			m.Post("/email", user_setting.NotificationsEmailPost)
 			m.Post("/actions", user_setting.NotificationsActionsEmailPost)
+			m.Group("/push", func() {
+				m.Post("/subscribe", user_setting.NotificationsPushSubscribePost)
+				m.Post("/remove", user_setting.NotificationsPushRemovePost)
+				m.Post("/test", user_setting.NotificationsPushTestPost)
+				m.Post("/events", user_setting.NotificationsPushEventsPost)
+				m.Post("/viewing", user_setting.NotificationsPushViewingPost)
+			})
 		})
 		m.Group("/security", func() {
 			m.Get("", security.Security)
@@ -780,6 +792,13 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Group("/agents", func() {
 			m.Get("", user_setting.Agents)
 			m.Get("/connections", user_setting.AgentsConnections)
+			m.Group("/model-servers", func() {
+				m.Post("", user_setting.AgentModelServersPost)
+				m.Post("/check", user_setting.AgentModelServerCheckPost)
+				m.Get("/checks/{id}", user_setting.AgentModelServerCheck)
+				m.Post("/{id}/delete", user_setting.AgentModelServerDeletePost)
+				m.Post("/{id}/off", user_setting.AgentModelServerOffPost)
+			})
 			m.Post("/permissions", user_setting.AgentsPermissionsPost)
 			m.Post("/profiles", user_setting.AgentProfilesPost)
 			m.Get("/profiles/{id}/uses", user_setting.AgentProfileUses)
@@ -854,6 +873,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("/agents/sidebar", reqSignIn, user.AgentsSidebar)
 		m.Get("/agents/sidebar/search", reqSignIn, user.AgentsSidebarSearch)
 		m.Get("/agents/pill", reqSignIn, user.AgentsPill)
+		m.Get("/agents/needs-you", reqSignIn, user.AgentsNeedsYou)
 		m.Get("/search_candidates", optExploreSignIn, user.SearchCandidates)
 		m.Group("/oauth2", func() {
 			m.Get("/{provider}", auth.SignInOAuth)
@@ -881,12 +901,14 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/test_mail", admin.SendTestMail)
 			m.Post("/test_cache", admin.TestCache)
 			m.Get("/settings", admin.ConfigSettings)
+			m.Post("/drive", admin.ChangeDriveConfig)
 		})
 
 		m.Group("/monitor", func() {
 			m.Get("/audit_logs", admin.ViewAuditLogs)
 			m.Get("/audit_logs/export", admin.ExportAuditLogs)
 			m.Get("/stats", admin.MonitorStats)
+			m.Get("/agent-activity", admin.AgentActivity)
 			m.Get("/cron", admin.CronTasks)
 			m.Get("/perftrace", admin.PerfTrace)
 			m.Get("/stacktrace", admin.Stacktrace)
@@ -912,6 +934,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/{userid}/delete", admin.DeleteUser)
 			m.Post("/{userid}/avatar", web.Bind[*forms.AvatarForm](), admin.AvatarPost)
 			m.Post("/{userid}/avatar/delete", admin.DeleteAvatar)
+			m.Post("/{userid}/drive", admin.UserDrivePost)
 			m.Post("/{userid}/access_tokens", admin.NewBotTokenPost)
 			m.Post("/{userid}/access_tokens/delete", admin.DeleteBotToken)
 			m.Post("/{userid}/orgs/{org_id}/remove", admin.RemoveUserFromOrg)
@@ -992,12 +1015,19 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get("", misc.LocationRedirect("./actions/runners"))
 			addSettingsRunnersRoutes()
 			m.Post("/runners/bulk", shared_actions.RunnerBulkActionPost)
-			m.Combo("/fleet").Get(admin.Fleet).Post(admin.FleetPost)
+			m.Get("/fleet", admin.Fleet)
 			m.Post("/fleet/apply", admin.FleetApplyPost)
+			m.Post("/fleet/moved/dismiss", admin.FleetMovedDismissPost)
 			m.Combo("/fleet/deploy").Get(admin.FleetDeploy).Post(admin.FleetDeployPost)
 			m.Get("/fleet/deploy/status", admin.FleetDeployStatus)
 			m.Combo("/fleet/edit").Get(admin.FleetEdit).Post(admin.FleetEditPost)
-			m.Post("/fleet/propose", admin.FleetProposePost)
+			m.Post("/fleet/draft", admin.FleetDraftSavePost)
+			m.Post("/fleet/draft/discard", admin.FleetDraftDiscardPost)
+			m.Post("/fleet/draft/update", admin.FleetDraftUpdatePost)
+			m.Combo("/fleet/promote").Get(admin.FleetPromoteCheck).Post(admin.FleetPromotePost)
+			m.Get("/fleet/history", admin.FleetHistory)
+			m.Combo("/fleet/restore").Get(admin.FleetRestoreCheck).Post(admin.FleetRestorePost)
+			m.Post("/fleet/restore/take-back", admin.FleetRestoreTakeBackPost)
 			m.Get("/fleet/trials/branches", admin.FleetTrialBranches)
 			m.Get("/fleet/trials/templates", admin.FleetTrialTemplates)
 			m.Get("/fleet/trials/jobs", admin.FleetTrialJobs)
@@ -1011,6 +1041,18 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Group("/agents", func() {
 			addAgentHostRoutes()
 			m.Post("/settings", shared_anorak.AgentSettingsPost)
+			m.Group("/acp", func() { // agents from the ACP list, site admins only
+				m.Get("", shared_anorak.ACPAgents)
+				m.Get("/add", shared_anorak.ACPAgentsAdd)
+				m.Get("/list", shared_anorak.ACPAgentsList)
+				m.Post("/checks", shared_anorak.ACPAgentsCheckPost)
+				m.Get("/checks/{id}", shared_anorak.ACPAgentsCheck)
+				m.Post("/allow", shared_anorak.ACPAgentsAllowPost)
+				m.Post("/{agent}/update", shared_anorak.ACPAgentsUpdatePost)
+				m.Post("/{agent}/retry", shared_anorak.ACPAgentsRetryPost)
+				m.Post("/{agent}/edit", shared_anorak.ACPAgentsEditPost)
+				m.Post("/{agent}/delete", shared_anorak.ACPAgentsDeletePost)
+			}, shared_anorak.AgentsOn)
 		})
 	}, adminReq, ctxDataSet(reqctx.ContextData{"EnableOAuth2": setting.OAuth2.Enabled, "EnablePackages": setting.Packages.Enabled}))
 	// ***** END: Admin *****
@@ -1423,6 +1465,9 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		reqSignIn, context.RepoAssignment, reqRepoAdmin,
 		ctxDataSet(reqctx.ContextData{"PageIsRepoSettings": true, "LFSStartServer": setting.LFS.StartServer}),
 	)
+	// the one settings page writers open too
+	m.Combo("/{username}/{reponame}/settings/agents/memories", reqSignIn, context.RepoAssignment, reqRepoCodeWriter, repo_setting.AgentsMemoriesOn,
+		ctxDataSet(reqctx.ContextData{"PageIsRepoSettings": true})).Get(repo_setting.AgentsMemories).Post(repo_setting.AgentsMemoriesPost)
 	// end "/{username}/{reponame}/settings"
 
 	// user/org home, including rss feeds like "/{username}/{reponame}.rss"
@@ -1529,11 +1574,11 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	m.Group("/{username}/{reponame}/agents", func() {
 		m.Get("", repo.AgentHome)
 		m.Get("/all", repo.AgentTasks)
-		m.Get("/new", reqSignIn, repo.AgentTaskNew)
+		m.Get("/new", repo.AgentTaskNew)
 		m.Get("/sidebar", reqSignIn, repo.AgentSidebar)
 		m.Get("/sidebar/search", reqSignIn, repo.AgentSidebarSearch)
-		m.Post("/sidebar/all", reqSignIn, repo.AgentSidebarAll)
 		m.Post("/sidebar/open", reqSignIn, repo.AgentSidebarOpen)
+		m.Combo("/sidebar/setup", reqSignIn).Get(repo.AgentSidebarSetup).Post(repo.AgentSidebarSetupPost)
 		m.Get("/{index}", repo.AgentTaskVisible, repo.AgentTaskPage)
 	}, optSignIn, context.RepoAssignment, repo.AgentsWebReadable)
 	m.Group("/{username}/{reponame}/agents", func() {
@@ -1935,6 +1980,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Get("", repo.RecentCommits)
 				m.Get("/data", repo.CodeFrequencyData) // "recent-commits" also uses the same data as "code-frequency"
 			})
+			m.Get("/agents", repo.ActivityAgents)
 		}, reqUnitCodeReader)
 	},
 		optSignIn, context.RepoAssignment, repo.MustBeNotEmpty,

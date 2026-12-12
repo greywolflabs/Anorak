@@ -27,6 +27,23 @@ func rootOwned(path string) error {
 	return nil
 }
 
+// rootOnlyChain requires the path and every directory above it to belong to root and be writable by no one else.
+func rootOnlyChain(path string) error {
+	for p := filepath.Clean(path); ; p = filepath.Dir(p) {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		st, ok := fi.Sys().(*syscall.Stat_t)
+		if !ok || st.Uid != 0 || fi.Mode().Perm()&0o022 != 0 || fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s must belong to root and be writable by root only", p)
+		}
+		if filepath.Dir(p) == p {
+			return nil
+		}
+	}
+}
+
 // ownedBy refuses a path that is a symlink or belongs to another uid, so an operation for an OS user the config no
 // longer maps acts only on that account's own folders.
 func ownedBy(uid int, paths ...string) error {
@@ -66,3 +83,5 @@ func sameFilesystem(a, b string) (bool, error) {
 	}
 	return sa.Dev == sb.Dev, nil
 }
+
+const openNonBlock = syscall.O_NONBLOCK // a FIFO swapped in never blocks the read

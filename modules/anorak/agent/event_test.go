@@ -133,7 +133,7 @@ func TestKindCatalogue(t *testing.T) {
 		KindToolResult:        {"", false, true},
 		KindApprovalRequested: {TriggerApprovalRequested, false, true},
 		KindApprovalAnswered:  {TriggerApprovalAnswered, false, false},
-		KindApprovalVoided:    {"", false, false},
+		KindApprovalVoided:    {"", false, true},
 		KindPlanRevised:       {"", false, true},
 		KindPlanApproved:      {TriggerPlanApproved, false, false},
 		KindCheckpoint:        {"", false, true},
@@ -162,6 +162,7 @@ func TestKindCatalogue(t *testing.T) {
 		KindUpstreamSent:      {"", false, false},
 		KindCIPullMerged:      {"", false, false},
 		KindPipelineDraft:     {"", false, false},
+		KindFleetDraft:        {"", false, false},
 		KindIssueLinked:       {"", false, false},
 		KindIssueUnlinked:     {"", false, false},
 		KindIssueCreated:      {"", false, false},
@@ -197,6 +198,8 @@ func TestTriggerOfPayload(t *testing.T) {
 	assert.Equal(t, TriggerLeaseLost, triggerOf(t, KindLeaseLost, ActorSystem, `{"losses":2}`))
 	assert.Equal(t, TriggerLeaseLostFinal, triggerOf(t, KindLeaseLost, ActorSystem, `{"losses":3}`))
 	assert.Equal(t, TriggerPlanEdited, triggerOf(t, KindPlanRevised, ActorUser, `{}`), "the driver's edit; the agent's counts at turn.completed")
+	assert.Equal(t, TriggerApprovalWithdrawn, triggerOf(t, KindApprovalVoided, ActorRunner, `{"request_id":"r","reason":"given_up"}`))
+	assert.Empty(t, triggerOf(t, KindApprovalVoided, ActorSystem, `{"request_id":"r","reason":"stopped"}`), "the server's void rides on the change that voids it")
 
 	_, _, err := TriggerOf(&Envelope{Kind: KindLeaseLost, Data: json.Value(`[`)})
 	assert.ErrorIs(t, err, ErrDamaged)
@@ -241,6 +244,26 @@ func TestAgentCopyReadsBareModels(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"id":3,"name":"Security","engine":"codex"}`, string(b))
 	assert.False(t, Copy{AIModel: AIModel{Engine: "codex"}, Instructions: "a one-off pick has none"}.Valid())
+
+	server := AIModel{Engine: "claude", Model: "qwen3-coder:30b", Server: "home-ollama", ServerSource: ServerOwn}
+	b, err = json.Marshal(Copy{ID: 4, Name: "Local", AIModel: server})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"id":4,"name":"Local","engine":"claude","model":"qwen3-coder:30b","server":"home-ollama","server_source":"own"}`, string(b))
+	assert.True(t, server.Valid())
+	for _, m := range []AIModel{
+		{Engine: "claude", Model: "qwen3", Server: "gpu"},
+		{Engine: "claude", Model: "qwen3", Server: "gpu", ServerSource: "team"},
+		{Engine: "claude", Model: "qwen3", ServerSource: ServerAdmin},
+		{Engine: "claude", Server: "gpu", ServerSource: ServerOwn},
+		{Engine: "claude", Model: "qwen3", Effort: "high", Server: "gpu", ServerSource: ServerOwn},
+		{Engine: "claude", Model: "qwen3", Server: "a\nb", ServerSource: ServerOwn},
+		{Engine: "claude", Model: "qwen3", Server: strings.Repeat("g", 65), ServerSource: ServerOwn},
+	} {
+		assert.False(t, m.Valid(), "%+v: a server with its source, a model of it and no effort", m)
+	}
+	assert.True(t, server.SameServer(AIModel{Server: "HOME-OLLAMA", ServerSource: ServerOwn}))
+	assert.False(t, server.SameServer(AIModel{Server: "home-ollama", ServerSource: ServerAdmin}), "the admin's of that name is another")
+	assert.False(t, AIModel{}.SameServer(AIModel{}))
 }
 
 func TestHistoryContextItems(t *testing.T) {

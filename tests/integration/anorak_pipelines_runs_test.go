@@ -226,7 +226,7 @@ func TestAnorakPipelinesRuns(t *testing.T) {
 			doc = NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/"+ci.FullName()+"/pipelines?file=build.yaml"), http.StatusOK).Body)
 			toggle := doc.Find("#pb-trace-toggle[data-open]")
 			assert.Equal(t, link, toggle.AttrOr("data-live", ""), "a run still going opens with its trace, following it")
-			assert.Equal(t, []string{"Show last run", "Hide run"}, []string{toggle.AttrOr("data-show", ""), toggle.AttrOr("data-hide", "")})
+			assert.Equal(t, []string{"Show run results", "Hide run results"}, []string{toggle.AttrOr("data-show", ""), toggle.AttrOr("data-hide", "")}, "on the graph its owner edits")
 			assert.Equal(t, fmt.Sprintf("Live · run #%d", live.ID), strings.TrimSpace(doc.Find("#pb-live").Text()))
 			assert.Contains(t, doc.Find(".pb-hchips").Text(), fmt.Sprintf("Run #%d from %s ·", live.ID, code.FullName()))
 

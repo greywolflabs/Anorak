@@ -7,9 +7,9 @@ import {showErrorToast, showSuccessToast} from '../modules/toast.ts';
 import {confirmModal} from '../features/comp/ConfirmModal.ts';
 import {createElementFromHTML} from '../utils/dom.ts';
 import {html, htmlRaw} from '../utils/html.ts';
-import {effortOptions, modelEfforts, modelOptions, type EngineChoices, type ModelChoice, type PickTexts} from '../features/agents/model-choices.ts';
+import {effortOptions, modelEfforts, modelGroups as pickGroups, parseValue, serverValue, type EngineChoices, type ModelChoice, type PickTexts} from '../features/agents/model-choices.ts';
 import {
-  badges, changeSummary, cloneState, copyName, deleteLines, engineLetter, fill, isDirty, maxInstructions, maxName, mergeAfterDelete,
+  badges, changeSummary, cloneState, copyName, deleteLines, engineLetter, engineName, fill, isDirty, maxInstructions, maxName, mergeAfterDelete,
   modelAgent, modelLabel, nameError, runes, savePayload, usedIn, valid, type Agent, type CardState, type Lists, type Texts, type Uses,
 } from '../features/agents/agent-profiles.ts';
 
@@ -40,18 +40,29 @@ const canSave = computed(() => dirty.value && valid(working.value) && !saving.va
 const lang = document.documentElement.lang;
 const summary = computed(() => changeSummary(saved.value, working.value, props.texts, lang));
 const byID = (agentID: number) => working.value.agents.find((a) => a.id === agentID);
-const engineTitle = (engine: string) => engine.charAt(0).toUpperCase() + engine.slice(1);
 const label = (a: Agent) => modelLabel(a, props.choices, props.pickTexts.default);
 const hint = (a: Agent) => label(a) === a.name.trim() ? '' : label(a); // a fresh model pick is named after its model
 const shownName = (a: Agent) => a.name.trim() || props.texts.new_name;
 const engineOptions = (a: Agent) => props.engines.includes(a.engine) || !a.engine ? props.engines : [...props.engines, a.engine];
 const choicesOf = (a: Agent) => props.choices.find((c) => c.name === a.engine);
+const fromList = (engine: string) => window.config.engines.find((e) => e.name === engine)?.from_list ?? false;
+// Anorak's own engines, then the agents admins added from the ACP list under their own heading
+const engineGroups = (a: Agent) => [
+  {label: props.texts.engines_own, engines: engineOptions(a).filter((e) => !fromList(e))},
+  {label: props.texts.engines_list, engines: engineOptions(a).filter((e) => fromList(e))},
+].filter((g) => g.engines.length);
+
+const serverTexts = computed(() => ({sign_in: props.texts.model_sign_in, yours: props.texts.model_yours, admin: props.texts.model_admin}));
+const modelValue = (a: Agent) => serverValue({model: a.model, server: a.model_server, source: a.model_server_source});
 
 function modelGroups(a: Agent): PickGroup[] {
-  return [{label: engineTitle(a.engine), options: modelOptions(choicesOf(a), a.model, props.pickTexts)}];
+  const current = {model: a.model, server: a.model_server, source: a.model_server_source};
+  return pickGroups(engineName(a.engine), choicesOf(a), current, {...props.pickTexts, ...serverTexts.value});
 }
 
 function effortGroups(a: Agent): PickGroup[] {
+  if (fromList(a.engine)) return [{label: props.texts.effort, options: [{value: '', label: props.texts.effort_none}]}];
+  if (a.model_server) return [{label: props.texts.effort, options: [{value: '', label: props.pickTexts.default}]}]; // a model server's model takes none
   const options = effortOptions(modelEfforts(choicesOf(a), a.model), a.effort, props.pickTexts);
   return [{label: props.texts.effort, options: options.length ? options : [{value: '', label: props.pickTexts.default}]}];
 }
@@ -60,11 +71,16 @@ function setEngine(a: Agent, engine: string) {
   a.engine = engine;
   a.model = '';
   a.effort = '';
+  a.model_server = '';
+  a.model_server_source = '';
 }
 
-function setModel(a: Agent, model: string) {
-  a.model = model;
-  if (!modelEfforts(choicesOf(a), model).includes(a.effort)) a.effort = '';
+function setModel(a: Agent, value: string) {
+  const picked = parseValue(value);
+  a.model = picked.model;
+  a.model_server = picked.server;
+  a.model_server_source = picked.source;
+  if (picked.server || !modelEfforts(choicesOf(a), picked.model).includes(a.effort)) a.effort = '';
 }
 
 function toggle(agentID: number) {
@@ -230,9 +246,14 @@ function move(list: keyof Lists, i: number, by: number) {
   [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
 }
 
-const addable = (list: keyof Lists) => working.value.agents.filter((a) => !working.value.lists[list].includes(a.id));
+const offList = (list: keyof Lists, engine: string) => list === 'reviewers' && fromList(engine); // Anorak runs no reviews on it
+const addable = (list: keyof Lists) => working.value.agents.filter((a) => !working.value.lists[list].includes(a.id) && !offList(list, a.engine));
 const connected = shallowRef(props.connected);
 const addModels = computed(() => props.choices.filter((c) => connected.value.includes(c.name) && c.models.length));
+// the answering model servers' models, a group per server and engine
+const addServerModels = computed(() => props.choices.flatMap((c) => (c.groups ?? []).filter((g) => g.answers && g.models.length).map((g) => ({engine: c.name, group: g}))));
+const menuModels = (list: keyof Lists) => addModels.value.filter((c) => !offList(list, c.name));
+const menuServerModels = (list: keyof Lists) => addServerModels.value.filter((s) => !offList(list, s.engine));
 const onConnections = (e: Event) => connected.value = (e as CustomEvent<{connected: string[]}>).detail.connected;
 
 async function toggleAdd(list: keyof Lists) {
@@ -251,8 +272,8 @@ async function addTo(list: keyof Lists, agentID: number) {
   focusInList(list, working.value.lists[list].length - 1);
 }
 
-function addModel(list: keyof Lists, engine: string, m: ModelChoice) {
-  addTo(list, pushDraft(modelAgent(engine, m, working.value.agents)).id);
+function addModel(list: keyof Lists, engine: string, m: ModelChoice, server = '', source = '') {
+  addTo(list, pushDraft(modelAgent(engine, m, working.value.agents, server, source)).id);
 }
 
 function addMenuKey(e: KeyboardEvent, list: keyof Lists) {
@@ -299,12 +320,13 @@ onBeforeUnmount(() => {
           <li v-for="(agentID, i) in working.lists[l.key]" :key="agentID" class="agent-card-row" :class="{sel: open === agentID, new: agentID < 0}">
             <span class="agent-card-n" aria-hidden="true">{{ i + 1 }}</span>
             <button type="button" class="agent-card-open" :aria-pressed="open === agentID" :aria-controls="open === agentID ? `${id}-edit` : undefined" @click="toggle(agentID)">
-              <span class="agent-eng" :class="{claude: byID(agentID)!.engine === 'claude'}" aria-hidden="true">{{ engineLetter(byID(agentID)!.engine) }}</span>
+              <span class="agent-eng" :class="`agent-eng-${byID(agentID)!.engine}`" aria-hidden="true">{{ engineLetter(byID(agentID)!.engine) }}</span>
               <span class="agent-card-nm">{{ shownName(byID(agentID)!) }}</span>
               <span v-if="hint(byID(agentID)!)" class="agent-card-hint">{{ hint(byID(agentID)!) }}</span>
             </button>
             <span v-if="l.key === 'coding' && i === 0" class="agent-profiles-badge default">{{ texts.badge_default }}</span>
             <span v-if="agentID < 0" class="agent-profiles-badge new">{{ texts.badge_new }}</span>
+            <span v-if="offList(l.key, byID(agentID)!.engine)" class="agent-profiles-badge none">{{ texts.badge_no_reviews }}</span>
             <span class="tw-flex">
               <button type="button" class="agent-card-ib" :disabled="i === 0" :aria-label="fill(texts.move_up, shownName(byID(agentID)!))" @click="move(l.key, i, -1)">↑</button>
               <button type="button" class="agent-card-ib" :disabled="i === working.lists[l.key].length - 1" :aria-label="fill(texts.move_down, shownName(byID(agentID)!))" @click="move(l.key, i, 1)">↓</button>
@@ -315,7 +337,7 @@ onBeforeUnmount(() => {
         <div class="tw-relative">
           <button
             :id="`${id}-add-button-${l.key}`" type="button" class="agent-profiles-btn agent-card-add" :aria-label="l.add" aria-haspopup="menu" :aria-expanded="addOpen === l.key"
-            :disabled="working.lists[l.key].length >= limit || (!addable(l.key).length && !addModels.length)" @click="toggleAdd(l.key)"
+            :disabled="working.lists[l.key].length >= limit || (!addable(l.key).length && !menuModels(l.key).length && !menuServerModels(l.key).length)" @click="toggleAdd(l.key)"
           >
             + {{ texts.add }}
           </button>
@@ -323,16 +345,24 @@ onBeforeUnmount(() => {
             <div v-if="addable(l.key).length" role="group" :aria-label="texts.add_agents">
               <div class="agent-card-mh" aria-hidden="true">{{ texts.add_agents }}</div>
               <button v-for="a in addable(l.key)" :key="a.id" type="button" class="agent-profiles-it" role="menuitem" @click="addTo(l.key, a.id)">
-                <span class="agent-eng" :class="{claude: a.engine === 'claude'}" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
+                <span class="agent-eng" :class="`agent-eng-${a.engine}`" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
                 <span class="gt-ellipsis">{{ shownName(a) }}</span>
                 <small>{{ label(a) }}</small>
               </button>
             </div>
-            <div v-for="c in addModels" :key="c.name" role="group" :aria-label="fill(texts.add_models, engineTitle(c.name))">
+            <div v-for="c in menuModels(l.key)" :key="c.name" role="group" :aria-label="fill(texts.add_models, engineName(c.name))">
               <div class="agent-card-mh" aria-hidden="true">
-                <span class="agent-eng" :class="{claude: c.name === 'claude'}">{{ engineLetter(c.name) }}</span>{{ fill(texts.add_models, engineTitle(c.name)) }}
+                <span class="agent-eng" :class="`agent-eng-${c.name}`">{{ engineLetter(c.name) }}</span>{{ fill(texts.add_models, engineName(c.name)) }}
               </div>
               <button v-for="m in c.models" :key="m.id" type="button" class="agent-profiles-it" role="menuitem" @click="addModel(l.key, c.name, m)">
+                <span class="gt-ellipsis">{{ m.name || m.id }}</span>
+              </button>
+            </div>
+            <div v-for="s in menuServerModels(l.key)" :key="`${s.engine}:${s.group.source}:${s.group.server}`" role="group" :aria-label="fill(texts.add_models, `${engineName(s.engine)} · ${s.group.server}`)">
+              <div class="agent-card-mh" aria-hidden="true">
+                <span class="agent-eng" :class="`agent-eng-${s.engine}`">{{ engineLetter(s.engine) }}</span>{{ fill(texts.add_models, `${engineName(s.engine)} · ${s.group.server}`) }}
+              </div>
+              <button v-for="m in s.group.models" :key="m.id" type="button" class="agent-profiles-it" role="menuitem" @click="addModel(l.key, s.engine, m, s.group.server, s.group.source)">
                 <span class="gt-ellipsis">{{ m.name || m.id }}</span>
               </button>
             </div>
@@ -350,7 +380,7 @@ onBeforeUnmount(() => {
           v-for="a in working.agents" :key="a.id" type="button" class="agent-card-chip" :class="{sel: open === a.id}" :aria-pressed="open === a.id"
           :aria-controls="open === a.id ? `${id}-edit` : undefined" @click="toggle(a.id)"
         >
-          <span class="agent-eng" :class="{claude: a.engine === 'claude'}" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
+          <span class="agent-eng" :class="`agent-eng-${a.engine}`" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
           <span class="gt-ellipsis">{{ shownName(a) }}</span>
           <span v-for="b in badges(a.id, working.lists)" :key="b" class="agent-profiles-badge" :class="b">{{ texts[`badge_${b}`] }}</span>
         </button>
@@ -358,7 +388,7 @@ onBeforeUnmount(() => {
       <p v-else class="agent-card-help">{{ texts.no_agents }}</p>
       <template v-for="a in working.agents" :key="a.id">
         <div v-if="open === a.id" :id="`${id}-edit`" class="agent-card-edit" role="group" :aria-label="shownName(a)">
-          <div class="agent-card-grid">
+          <div class="agent-card-grid" :class="{'on-server': a.model_server}">
             <div>
               <label class="agent-card-label" :for="`${id}-name-${a.id}`">{{ texts.name }}</label>
               <input :id="`${id}-name-${a.id}`" v-model="a.name" class="agent-profiles-in" :aria-invalid="Boolean(nameError(a, working.agents))" autocomplete="off">
@@ -367,7 +397,12 @@ onBeforeUnmount(() => {
               <label class="agent-card-label" :for="`${id}-engine-${a.id}`">{{ texts.engine }}</label>
               <div class="tw-relative">
                 <select :id="`${id}-engine-${a.id}`" class="agent-profiles-in agent-profiles-select" :value="a.engine" @change="setEngine(a, ($event.target as HTMLSelectElement).value)">
-                  <option v-for="e in engineOptions(a)" :key="e" :value="e">{{ engineTitle(e) }}</option>
+                  <template v-if="engineGroups(a).length > 1">
+                    <optgroup v-for="g in engineGroups(a)" :key="g.label" :label="g.label">
+                      <option v-for="e in g.engines" :key="e" :value="e">{{ engineName(e) }}</option>
+                    </optgroup>
+                  </template>
+                  <option v-for="e in engineOptions(a)" v-else :key="e" :value="e">{{ engineName(e) }}</option>
                 </select>
                 <SvgIcon name="octicon-triangle-down" :size="14" class="agent-profiles-car"/>
               </div>
@@ -375,16 +410,17 @@ onBeforeUnmount(() => {
             <div>
               <span class="agent-card-label" aria-hidden="true">{{ texts.model }}</span>
               <AgentPickMenu
-                class="tw-w-full" downward button-class="agent-profiles-in agent-profiles-pick" :groups="modelGroups(a)" :value="a.model" :label="texts.model"
-                :filter-placeholder="texts.model_filter" :none-text="texts.model_none" @pick="setModel(a, $event)"
+                class="tw-w-full" downward button-class="agent-profiles-in agent-profiles-pick" :groups="modelGroups(a)" :value="modelValue(a)" :label="texts.model"
+                :filter-placeholder="texts.model_filter" :none-text="texts.model_none" :no-answer="texts.model_no_answer" :checked-text="texts.model_checked" @pick="setModel(a, $event)"
               />
             </div>
-            <div>
+            <div v-if="!a.model_server">
               <span class="agent-card-label" aria-hidden="true">{{ texts.effort }}</span>
               <AgentPickMenu
                 class="tw-w-full" downward button-class="agent-profiles-in agent-profiles-pick" :groups="effortGroups(a)" :value="a.effort" :label="texts.effort"
                 :filter-placeholder="texts.effort_filter" :none-text="texts.model_none" :disabled="effortGroups(a)[0].options.length < 2" @pick="a.effort = $event"
               />
+              <p v-if="fromList(a.engine)" class="agent-profiles-help">{{ fill(texts.effort_none_help, engineName(a.engine)) }}</p>
             </div>
           </div>
           <p v-if="nameError(a, working.agents)" class="agent-profiles-err">{{ fill(texts[nameError(a, working.agents)], maxName) }}</p>

@@ -5,6 +5,8 @@ import PipelineInsertValue from './PipelineInsertValue.vue';
 import PipelineRunsAs from './PipelineRunsAs.vue';
 import {budgetOptions, choiceOps, durationLabel, durationValue, fieldLabel, format, listItems, mcpConnectForm, mcpToolLabel, nodeInputs, outputRows, outputsText, removeOp, toolSwitchOps, usedValues} from './PipelineNodeEditor.utils.ts';
 import {startMCPConnect} from '../features/mcp-connect.ts';
+import {engineName} from '../features/agents/agent-profiles.ts';
+import {parseValue, serverValue, type ModelGroup} from '../features/agents/model-choices.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {followRename} from './pipelineNodeFile.ts';
 import type {TypedFields} from './pipelineNodeFile.ts';
@@ -95,7 +97,6 @@ function toggle(name: string) {
 }
 
 // Engine, Model, Effort: choices from the hosts the viewer may sign in on; an engine change drops the old one's model
-const engineNames: Record<string, string> = {claude: 'Claude', codex: 'Codex'};
 const engines = computed(() => inp('engine')?.choices ?? []);
 const engineChoices = computed(() => props.models?.[val('engine')] ?? {models: [], efforts: []});
 const engineModels = computed(() => engineChoices.value.models);
@@ -104,7 +105,19 @@ const efforts = computed(() => {
   return m?.efforts.length ? m.efforts : engineChoices.value.efforts;
 });
 function setEngine(engine: string) {
-  props.edit(() => [{op: 'set_field', field: 'with.engine', value: engine}, ...['model', 'effort'].filter((n) => inp(n)?.set).map(removeOp)], 'with.engine', false, '', 1);
+  props.edit(() => [{op: 'set_field', field: 'with.engine', value: engine}, ...['model', 'effort', 'model-server', 'model-server-source'].filter((n) => inp(n)?.set).map(removeOp)], 'with.engine', false, '', 1);
+}
+// a model server's models, under its name; picking one sets model-server too, and its models take no effort
+const serverGroups = computed(() => engineChoices.value.groups ?? []);
+const serverPicked = computed(() => ({model: val('model'), server: val('model-server'), source: valOr('model-server-source')}));
+const modelValue = computed(() => serverValue(serverPicked.value));
+const groupLabel = (g: ModelGroup) => format(g.answers ? t.model_server_group : t.model_server_group_down, g.server, t[`model_server_${g.source}`] ?? g.source);
+function setModel(value: string) {
+  const picked = parseValue(value);
+  props.edit(() => picked.server ? [
+    {op: 'set_field', field: 'with.model', value: picked.model}, {op: 'set_field', field: 'with.model-server', value: picked.server},
+    ...choiceOps(inp('model-server-source'), 'model-server-source', picked.source), ...(inp('effort')?.set ? [removeOp('effort')] : []),
+  ] : [...choiceOps(inp('model'), 'model', picked.model), ...['model-server', 'model-server-source'].filter((n) => inp(n)?.set).map(removeOp)], 'with.model');
 }
 
 // Tools it may use
@@ -258,22 +271,28 @@ const takesInsert = (i: NodeInput) => !i.raw && i.type !== 'boolean' && i.type !
             <code v-if="raw('engine')" class="pb-val">{{ t.in_yaml }}</code>
             <select v-else id="pb-f-engine" class="pb-in" :disabled="!editable" :value="val('engine')" @change="setEngine(($event.target as HTMLSelectElement).value)">
               <option v-if="!engines.includes(val('engine'))" :value="val('engine')">{{ val('engine') }}</option>
-              <option v-for="e in engines" :key="e" :value="e">{{ engineNames[e] ?? e }}</option>
+              <option v-for="e in engines" :key="e" :value="e">{{ engineName(e) }}</option>
             </select>
           </div>
           <div>
             <label class="pb-lbl" for="pb-f-model">{{ t.model }}</label>
-            <code v-if="raw('model')" class="pb-val">{{ t.in_yaml }}</code>
-            <select v-else id="pb-f-model" class="pb-in" :disabled="!editable" :value="val('model')" @change="setChoice('model', ($event.target as HTMLSelectElement).value)">
+            <code v-if="raw('model', 'model-server', 'model-server-source')" class="pb-val">{{ t.in_yaml }}</code>
+            <select v-else id="pb-f-model" class="pb-in" :disabled="!editable" :value="modelValue" @change="setModel(($event.target as HTMLSelectElement).value)">
               <option value="">{{ t.default }}</option>
-              <option v-if="val('model') && !engineModels.some((m) => m.id === val('model'))" :value="val('model')">{{ val('model') }}</option>
+              <option v-if="val('model') && !val('model-server') && !engineModels.some((m) => m.id === val('model'))" :value="val('model')">{{ val('model') }}</option>
+              <option v-if="val('model-server') && !serverGroups.some((g) => g.server === val('model-server') && g.source === serverPicked.source && g.models.some((m) => m.id === val('model')))" :value="modelValue">
+                {{ val('model') }} · {{ val('model-server') }}
+              </option>
               <option v-for="m in engineModels" :key="m.id" :value="m.id">{{ m.name }}</option>
+              <optgroup v-for="g in serverGroups" :key="`${g.source}:${g.server}`" :label="groupLabel(g)">
+                <option v-for="m in g.models" :key="m.id" :value="serverValue({model: m.id, server: g.server, source: g.source})" :disabled="!g.answers">{{ m.name }}</option>
+              </optgroup>
             </select>
           </div>
           <div>
             <label class="pb-lbl" for="pb-f-effort">{{ t.effort }}</label>
             <code v-if="raw('effort')" class="pb-val">{{ t.in_yaml }}</code>
-            <select v-else id="pb-f-effort" class="pb-in" :disabled="!editable" :value="val('effort')" @change="setChoice('effort', ($event.target as HTMLSelectElement).value)">
+            <select v-else id="pb-f-effort" class="pb-in" :disabled="!editable || Boolean(val('model-server'))" :value="val('effort')" @change="setChoice('effort', ($event.target as HTMLSelectElement).value)">
               <option value="">{{ t.default }}</option>
               <option v-if="val('effort') && !efforts.includes(val('effort'))" :value="val('effort')">{{ val('effort') }}</option>
               <option v-for="e in efforts" :key="e" :value="e">{{ e }}</option>

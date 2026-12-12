@@ -1,0 +1,38 @@
+{{template "admin/layout_head" (dict "pageClass" "admin actions")}}
+	<div class="admin-setting-content admin-fleet">
+		{{template "admin/fleet_header" .}}
+		{{with .FleetRestoreWaiting}}
+			<form class="fl-save fl-save-moved fl-restore-waiting" method="post" action="{{AppSubUrl}}/-/admin/actions/fleet/restore/take-back" data-testid="fleet-restore-waiting">
+				{{$.CsrfTokenHtml}}
+				<span class="fl-dot fl-d-wait"></span><span class="tw-flex-1">{{ctx.Locale.Tr "actions.fleet.history.waiting" .Title}}</span>
+				<a class="fl-btn" href="{{.URL}}">{{ctx.Locale.Tr "actions.fleet.editor.open_review"}}</a>
+				<button type="submit" class="fl-btn">{{ctx.Locale.Tr "actions.fleet.history.take_back"}}</button>
+			</form>
+		{{end}}
+		{{with .FleetRestore}}<div id="fleet-restore" data-global-init="initAdminFleetHistory" data-restore="{{.}}"></div>{{end}}
+		<div class="fl-card">
+			<div class="fl-h">
+				{{ctx.Locale.Tr "actions.fleet.history.versions"}}
+				<span class="tw-flex-1"></span>
+				{{with .FleetRepo}}<span class="fl-hint">{{.FullName}} · {{.DefaultBranch}}</span>{{end}}
+			</div>
+			<div data-testid="fleet-versions">
+				{{range .FleetVersions}}
+					<div class="fl-vr" data-version="{{.Number}}">
+						<span><b>{{ctx.Locale.Tr "actions.fleet.history.version" .Number}}</b>{{if .Live}} <span class="fl-tag fl-tag-live">{{ctx.Locale.Tr "actions.fleet.history.production"}}</span>{{end}}</span>
+						<span class="fl-vnote">{{.Note}}
+							{{- if .Agent}} <span class="fl-faint">· {{ctx.Locale.Tr "actions.fleet.history.drafted_by" .Agent .AgentFor}}</span>{{end}}
+							{{- if .ReviewedBy}} <span class="fl-faint">· {{ctx.Locale.Tr "actions.fleet.history.reviewed_by" (StringUtils.Join .ReviewedBy ", ")}}</span>{{end}}
+							{{- if .Pushed}} <span class="fl-faint">· {{ctx.Locale.Tr "actions.fleet.history.pushed"}}</span>{{end -}}
+						</span>
+						<span class="fl-faint fl-vby">{{if .By}}{{ctx.AvatarUtils.Avatar .By 16 "fl-av16"}}{{end}}{{.ByName}} · {{DateUtils.TimeSince .When}}</span>
+						<span>{{if .CanRestore}}<button type="button" class="fl-btn fl-sm" data-fleet-restore="{{.Commit}}" data-fleet-restore-number="{{.Number}}">{{ctx.Locale.Tr "actions.fleet.history.restore"}}</button>{{end}}</span>
+					</div>
+				{{else}}
+					<div class="fl-vempty fl-faint">{{ctx.Locale.Tr "actions.fleet.history.none"}}</div>
+				{{end}}
+			</div>
+		</div>
+		{{with .Page}}{{template "base/paginate" dict "Page" .}}{{end}}
+	</div>
+{{template "admin/layout_footer" .}}

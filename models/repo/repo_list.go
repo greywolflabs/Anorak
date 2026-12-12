@@ -563,7 +563,7 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 	}
 
 	if opts.HideOwnStores {
-		cond = cond.And(NotOwnStoreCond())
+		cond = cond.And(NotHiddenRepoCond())
 	}
 
 	return cond
@@ -829,7 +829,7 @@ func GetUserRepositories(ctx context.Context, opts SearchRepoOptions) (Repositor
 		cond = cond.And(builder.In("lower_name", opts.LowerNames))
 	}
 	if opts.HideOwnStores {
-		cond = cond.And(NotOwnStoreCond())
+		cond = cond.And(NotHiddenRepoCond())
 	}
 
 	sess := db.GetEngine(ctx)

@@ -57,7 +57,7 @@ func (r *Runner) historySummaries() bool {
 	if r.history == nil || !r.reviews() {
 		return false
 	}
-	for _, e := range r.engines {
+	for _, e := range r.engineMap() {
 		if _, ok := e.(OneShotCaller); ok {
 			return true
 		}
@@ -85,7 +85,7 @@ func (a *attempt) summarize(conv []agent.Envelope) ([]agent.Envelope, bool) {
 	if cut == nil {
 		return conv, true
 	}
-	caller, _ := a.r.engines[a.lease.Engine].(OneShotCaller)
+	caller, _ := a.r.engineMap()[a.lease.Engine].(OneShotCaller)
 	sb, ok := a.r.sandbox.(ReviewSandbox)
 	if caller == nil || !ok {
 		return conv, true

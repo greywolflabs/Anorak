@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/tests"
 
@@ -117,7 +118,22 @@ func TestAnorakAgentHostPages(t *testing.T) {
 	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), "is offline", "a host that stopped reporting")
 	_, err = db.GetEngine(t.Context()).ID(own).Cols("blocked_workspaces").Update(&anorak_model.AgentRunner{BlockedWorkspaces: 2})
 	require.NoError(t, err)
-	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), "2 workspaces need its admin")
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusOK).Body.String(), "2 folders need its admin")
+	ownPage := fmt.Sprintf("%s/hosts/%d", repoPage, own)
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", ownPage), http.StatusOK).Body.String(), "version doesn", "an older host only counts them")
+	blockers := &agent.BlockerReport{Total: 2, Entries: []agent.InventoryEntry{{
+		WorkspaceReport: agent.WorkspaceReport{Person: 2, OSUser: "anorak-u2", OSUID: 1002, Repo: 1, Kind: agent.WorkspaceMirror, Gen: 3},
+		State:           "refused", Blocker: &agent.Blocker{Code: agent.BlockerAccountCollision, Detail: "/srv/sandboxes/hidden-path"},
+	}}}
+	_, err = db.GetEngine(t.Context()).ID(own).Cols("blockers", "blockers_unix").Update(&anorak_model.AgentRunner{Blockers: blockers, BlockersUnix: timeutil.TimeStampNow()})
+	require.NoError(t, err)
+	body := owner.MakeRequest(t, NewRequest(t, "GET", ownPage), http.StatusOK).Body.String()
+	assert.Contains(t, body, `id="needs-admin"`)
+	assert.Contains(t, body, "user2/repo1")
+	assert.Contains(t, body, "Give the person an OS user of their own", "with the step that clears it")
+	assert.Contains(t, body, "1 more")
+	assert.NotContains(t, body, "hidden-path", "the host's own words are for site admins")
+	assert.Contains(t, admin.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/hosts/%d", instancePage, own)), http.StatusOK).Body.String(), "hidden-path")
 
 	// where agents work: a worktree per task until the owner picks the project folder, and nothing else
 	assert.Contains(t, page, `value="worktree" id="workspace-worktree" checked`)
@@ -177,11 +193,12 @@ func TestAnorakRetiringHostPages(t *testing.T) {
 	assert.Contains(t, page, "0 of 2 accounted for")
 	page = owner.MakeRequest(t, NewRequest(t, "GET", hostPage), http.StatusOK).Body.String()
 	for _, want := range []string{
-		"spool_full", "no &lt;b&gt;room&lt;/b&gt; left", "user2/repo1", "generation 1", "Deleted user 999", "Deleted repository 999",
-		"the host to register everything it holds", "Forget it now",
+		"spool_full", "user2/repo1", "generation 1", "User 2", "User 999", "Repository 999", "the host to register everything it holds", "Forget it now",
 	} {
 		assert.Contains(t, page, want)
 	}
+	assert.NotContains(t, page, "room&lt;", "the host's own words are for site admins")
+	assert.NotContains(t, page, "Deleted user", "nor whether someone the host doesn't map still exists")
 	assert.Equal(t, hostPage+"?page=1", owner.MakeRequest(t, NewRequest(t, "GET", hostPage+"?page=5"), http.StatusSeeOther).Header().Get("Location"), "a page past the end")
 	outsider.MakeRequest(t, NewRequest(t, "GET", hostPage), http.StatusNotFound)
 	outsider.MakeRequest(t, NewRequest(t, "POST", hostPage+"/forget?retirement_id="+id), http.StatusNotFound)
@@ -197,7 +214,10 @@ func TestAnorakRetiringHostPages(t *testing.T) {
 	assert.Contains(t, page, "Retiring agent hosts no other page lists")
 	assert.Contains(t, page, "old-laptop")
 	adminHost := fmt.Sprintf("%s/hosts/%d", instancePage, reg.ID)
-	admin.MakeRequest(t, NewRequest(t, "GET", adminHost), http.StatusOK)
+	page = admin.MakeRequest(t, NewRequest(t, "GET", adminHost), http.StatusOK).Body.String()
+	for _, want := range []string{"no &lt;b&gt;room&lt;/b&gt; left", "Deleted user 999", "Deleted repository 999"} {
+		assert.Contains(t, page, want)
+	}
 	admin.MakeRequest(t, NewRequest(t, "POST", adminHost+"/forget?retirement_id=01a1eb52-d2a5-71c2-82d5-86848515dcf0"), http.StatusOK)
 	unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: reg.ID}) // a stale confirmation forgets nothing
 	admin.MakeRequest(t, NewRequest(t, "POST", adminHost+"/forget?retirement_id="+id), http.StatusOK)

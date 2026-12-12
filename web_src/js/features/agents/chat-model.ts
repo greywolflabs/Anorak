@@ -18,7 +18,7 @@ export type AgentEvent = {
 export type AttachmentRef = {id: string, name: string, size: number};
 // a turn's agent: the copy its turn.started or review.requested names it by; a turn from before agents, or a pipeline
 // node's, names only its model
-export type TurnAgent = {id?: number, name?: string, engine: string, model?: string, effort?: string};
+export type TurnAgent = {id?: number, name?: string, engine: string, model?: string, effort?: string, server?: string}; // server: the model server it ran on
 export type ReviewFinding = {severity: string, file?: string, line?: number, text: string};
 
 // PermissionCard is what an ask_permission card shows (docs/anorak/agents.md, "The `ask_permission` card").
@@ -30,12 +30,16 @@ export type PermissionCard = {
 // PlanStep is one step of a plan that is to be an epic: its issue's title and what it does
 export type PlanStep = {title: string, text?: string};
 
+// MemoryCard is which note a memory save went to, as its card says: the repo's shared note, which an x.memory.shared
+// event names the call of, or the person's own note of the repo
+export type MemoryCard = {note: 'repo' | 'mine', added: string[], removed: string[], commit: string};
+
 export type ChatItem =
   {type: 'user', key: string, time: string, userId: number, text: string, mode: string, attachments: AttachmentRef[]} |
   {type: 'comment', key: string, time: string, userId: number, text: string} |
   {type: 'agent', key: string, time: string, id: string, text: string, agent?: TurnAgent, reviewer?: TurnAgent} |
   {type: 'thinking', key: string, time: string, text: string} |
-  {type: 'tool', key: string, time: string, end: string, callId: string, tool: string, title: string, input: string, status: string, output: string, omitted: number} |
+  {type: 'tool', key: string, time: string, end: string, callId: string, tool: string, title: string, input: string, status: string, output: string, omitted: number, memory?: MemoryCard} |
   {type: 'plan', key: string, id: string, revisionId: string, number: number, text: string, steps: PlanStep[], latest: boolean, approvedBy: number, approvedAt: string, branch: string} |
   {type: 'approval', key: string, time: string, end: string, requestId: string, callId: string, tool: string, summary: string, options: string[], state: 'pending' | 'answered' | 'voided', decision: string, reason: string, permission: PermissionCard | null} |
   {type: 'checkpoint', key: string, time: string, sha: string, branch: string, adopted: boolean} |
@@ -43,14 +47,19 @@ export type ChatItem =
   {type: 'system', key: string, time: string, kind: string, userId: number, data: any} |
   {type: 'artifact', key: string, time: string, docId: number, revisionId: number, number: number, path: string, title: string, mediaType: string, size: number, latest: boolean, gone: boolean, deletedBy: number} |
   {type: 'pipeline_draft', key: string, time: string, repo: string, branch: string, head: string, files: string[], note: string, latest: boolean} |
+  {type: 'fleet_draft', key: string, time: string, branch: string, head: string, files: {path: string, op: string}[], counts: string[], note: string, latest: boolean} |
   {type: 'streaming', key: string, kind: 'message' | 'thinking', text: string, agent?: TurnAgent, reviewer?: TurnAgent};
 export type ArtifactItem = Extract<ChatItem, {type: 'artifact'}>;
 export type PipelineDraftItem = Extract<ChatItem, {type: 'pipeline_draft'}>;
+export type FleetDraftItem = Extract<ChatItem, {type: 'fleet_draft'}>;
 
 // the kinds of docs/anorak/agents.md that show as a line of their own; bookkeeping and context.loaded (#85) show none
 const systemKinds = new Set(['turn.failed', 'lease.lost', 'workspace.saved', 'task.stopped', 'task.resumed', 'task.takeover', 'task.closed', 'task.reopened', 'pr.opened', 'task.settings', 'memory.reviewed', 'review.requested', 'review.skipped', 'review.fixes', 'review.disputed', 'review.stalled', 'upstream.sent', 'ci_pull.merged', 'history.summarized']);
 // what ends every attempt's live text: the lease ended, or a new attempt began
 const endsAllDeltas = new Set(['turn.failed', 'lease.lost', 'task.stopped', 'task.takeover', 'task.closed', 'attempt.started']);
+
+// the runner's memory tool, as either engine names it
+export const isMemoryTool = (tool: unknown) => typeof tool === 'string' && /^(mcp__anorak__)?memory$/.test(tool);
 
 // the runner's suggest_replies, as either engine names it
 const isSuggestReplies = (tool: unknown) => typeof tool === 'string' && /^(mcp__anorak__)?suggest_replies$/.test(tool);
@@ -134,18 +143,29 @@ export class ChatModel {
     let latestPlan: Extract<ChatItem, {type: 'plan'}> | undefined;
     const reviewers = new Map<string, TurnAgent>(); // review turns, by turn
     const agents = new Map<string, TurnAgent>(); // every turn's, by turn
+    const ownTurns = new Set<string>(); // the task's own plan and build turns, which move to the next agent when their server stops answering
+    const serverFailures = new Map<string, ChatItem>(); // each turn's failure on its model server, by turn
     this.latest = {};
     const requestedEfforts = new Map<string, string>();
     const linked = new Map<number, boolean>(); // each linked issue's closes
     const artifacts = new Map<number, ArtifactItem[]>(); // each artifact's publishes, by doc
     const drafts = new Map<string, PipelineDraftItem>(); // each pipeline repository's latest draft card
+    let fleetDraft: FleetDraftItem | undefined; // the task's latest fleet draft card
     let summarized: any; // the latest history.summarized's data
+    const sharedLines = new Map<string, Extract<ChatItem, {type: 'system'}>>(); // x.memory.shared lines, by the call they name
+    const reviewedLines = new Map<string, Extract<ChatItem, {type: 'system'}>>(); // memory.reviewed lines, by event
     for (const e of this.events) {
       const key = `e${e.seq}`, d = e.data ?? {}, userId = e.actor.user_id ?? 0;
       switch (e.kind) {
         case 'turn.started':
           if (e.turn && d.identity?.effort_requested) requestedEfforts.set(e.turn, d.identity.effort_requested);
           if (e.turn && d.identity) agents.set(e.turn, turnAgent(d.identity));
+          if (e.turn && (d.mode === 'plan' || d.mode === 'build') && !d.fix) ownTurns.add(e.turn);
+          if (d.identity?.fallback) {
+            const failed = serverFailures.get(d.identity.fallback.from_turn ?? '');
+            if (failed) items.splice(items.indexOf(failed), 1); // the move's banner tells it
+            items.push({type: 'system', key, time: e.time, kind: 'turn.fallback', userId, data: {...d.identity.fallback, to: agents.get(e.turn ?? '')}});
+          }
           if (e.turn && d.mode === 'review' && !reviewers.has(e.turn)) reviewers.set(e.turn, agents.get(e.turn) ?? {engine: ''}); // a resumed review has no request of its own
           this.latest = {agent: agents.get(e.turn ?? ''), reviewer: reviewers.get(e.turn ?? '')};
           break;
@@ -241,9 +261,11 @@ export class ChatModel {
         case 'approval.answered':
           Object.assign(approvals.get(d.request_id) ?? {}, {state: 'answered', decision: d.decision ?? '', end: e.time});
           break;
-        case 'approval.voided':
-          Object.assign(approvals.get(d.request_id) ?? {}, {state: 'voided', reason: d.reason ?? '', end: e.time});
+        case 'approval.voided': { // a runner's withdrawal can follow the driver's answer, which stays
+          const a = approvals.get(d.request_id);
+          if (a && a.state !== 'answered') Object.assign(a, {state: 'voided', reason: d.reason ?? '', end: e.time});
           break;
+        }
         case 'artifact.published': { // the page marks those of an artifact deleted since gone
           const a: ArtifactItem = {type: 'artifact', key, time: e.time, docId: d.doc_id ?? 0, revisionId: d.revision_id ?? 0, number: d.number ?? 0, path: d.path ?? '',
             title: d.title ?? '', mediaType: d.media_type ?? '', size: d.size ?? 0, latest: false, gone: Boolean(d.gone), deletedBy: 0};
@@ -257,6 +279,11 @@ export class ChatModel {
           items.push(p);
           break;
         }
+        case 'fleet_draft.ready': { // a later card of the task's fleet draft takes over its buttons
+          fleetDraft = {type: 'fleet_draft', key, time: e.time, branch: d.branch ?? '', head: d.head ?? '', files: d.files ?? [], counts: d.counts ?? [], note: d.note ?? '', latest: false};
+          items.push(fleetDraft);
+          break;
+        }
         case 'artifact.deleted':
           for (const a of artifacts.get(d.doc_id) ?? []) Object.assign(a, {gone: true, deletedBy: userId});
           break;
@@ -267,29 +294,72 @@ export class ChatModel {
         case 'checkpoint':
           items.push({type: 'checkpoint', key, time: e.time, sha: d.sha ?? '', branch: d.branch ?? '', adopted: Boolean(d.adopted)});
           break;
+        case 'memory.reviewed':
+        case 'x.memory.shared': { // a shared note's change joins the card of its call, or the review's line, wherever it lands
+          const line = {type: 'system' as const, key, time: e.time, kind: e.kind, userId, data: d};
+          if (e.kind === 'memory.reviewed') reviewedLines.set(e.id ?? '', line);
+          else if (d.call) sharedLines.set(d.call, line);
+          items.push(line);
+          break;
+        }
         default:
           if (e.kind === 'review.requested' && e.turn) reviewers.set(e.turn, d.reviewer ?? {engine: ''});
+          if ((e.kind === 'task.settings' || e.kind === 'task.resumed') && e.actor.type === 'system') break; // a turn moving to the next agent, which its turn.started's line tells
+          if (e.kind === 'turn.failed' && d.reason === 'model_server_unreachable' && e.turn && agents.get(e.turn)?.server) {
+            const item: ChatItem = {type: 'system', key, time: e.time, kind: e.kind, userId, data: {...d, server: agents.get(e.turn)!.server, none_left: ownTurns.has(e.turn)}};
+            serverFailures.set(e.turn, item);
+            items.push(item);
+            break;
+          }
           if (systemKinds.has(e.kind) || e.kind.startsWith('x.') || (e.kind === 'task.renamed' && e.actor.type === 'user')) { // an automatic title stays silent
-            items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
+            items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: e.kind === 'turn.failed' ? {...d, turn: e.turn} : d});
           }
           if (e.kind === 'task.takeover' && d.allow_all) items.push({type: 'system', key: `${key}a`, time: e.time, kind: 'allow_all', userId, data: d});
       }
     }
+    for (const [call, line] of sharedLines) {
+      const card: MemoryCard = {note: 'repo', added: line.data.added ?? [], removed: line.data.removed ?? [], commit: line.data.commit ?? ''};
+      const tool = tools.get(call), reviewed = reviewedLines.get(call);
+      if (tool) tool.memory = card;
+      else if (reviewed) reviewed.data = {...reviewed.data, shared: card};
+      else continue; // its own line, as a call the chat doesn't show
+      items.splice(items.indexOf(line), 1);
+    }
+    for (const tool of tools.values()) { // a save to the person's own note, which only a host that knows shared notes makes
+      if (tool.memory || !isMemoryTool(tool.tool) || tool.status !== 'ok') continue;
+      let input: any;
+      try {
+        input = JSON.parse(tool.input);
+      } catch {
+        continue;
+      }
+      if (input?.note !== 'mine' || !['add', 'replace', 'remove'].includes(input.action)) continue;
+      tool.memory = {note: 'mine', added: input.action !== 'remove' && input.content ? [input.content] : [], removed: input.action === 'remove' && input.old_text ? [input.old_text] : [], commit: ''};
+    }
     if (latestPlan) latestPlan.latest = true;
     for (const list of artifacts.values()) list.at(-1)!.latest = true;
     for (const p of drafts.values()) p.latest = true;
+    if (fleetDraft) fleetDraft.latest = true;
     return items;
   }
 }
 
 function turnAgent(identity: any): TurnAgent {
   const a = identity.agent;
-  if (a?.name) return {id: a.id ?? 0, name: a.name, engine: a.engine ?? '', model: a.model ?? '', effort: a.effort ?? ''};
-  return {engine: identity.engine ?? '', model: identity.model_requested ?? '', effort: identity.effort_requested ?? ''};
+  const server = identity.model_server ? {server: identity.model_server} : {};
+  if (a?.name) return {id: a.id ?? 0, name: a.name, engine: a.engine ?? '', model: a.model ?? '', effort: a.effort ?? '', ...server};
+  return {engine: identity.engine ?? '', model: identity.model_requested ?? '', effort: identity.effort_requested ?? '', ...server};
 }
 
 // agentName names a message's agent by its copy, "<name> (deleted)" once the task says it's gone; a turn without a copy by
 // its model
+// failedLine says in words why a turn failed, from the page's texts, for the reasons that have words; empty for the rest.
+export function failedLine(texts: Record<string, string>, d: {reason?: string, blocker?: string}): string {
+  const line = texts[`failed_${d.reason}`];
+  if (!line || d.reason !== 'workspace_blocked') return line ?? '';
+  return line.replace('%[1]s', () => texts[`blocked_${d.blocker}`] ?? texts.blocked_unknown);
+}
+
 export function agentName(a: TurnAgent, deleted: ReadonlySet<number>, deletedText: string, modelName: (a: TurnAgent) => string): string {
   if (!a.name) return modelName(a);
   return a.id && deleted.has(a.id) ? deletedText.replace('%[1]s', () => a.name!) : a.name;
@@ -320,9 +390,9 @@ export function chatRows(items: ChatItem[]): ChatRow[] {
   const rows: ChatRow[] = [];
   let run: WorkRun | undefined;
   let before = '';
-  let published: (ArtifactItem | PipelineDraftItem)[] = [];
+  let published: (ArtifactItem | PipelineDraftItem | FleetDraftItem)[] = [];
   for (const item of items) {
-    if (run && (item.type === 'artifact' || item.type === 'pipeline_draft')) {
+    if (run && (item.type === 'artifact' || item.type === 'pipeline_draft' || item.type === 'fleet_draft')) {
       published.push(item);
       continue;
     }

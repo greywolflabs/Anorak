@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/pipeline"
 )
 
@@ -148,7 +149,7 @@ func addCanvasNode(file string, content []byte, op FileEditOp, d NewNodeDefaults
 		n.Uses = spec.Uses
 		switch kind {
 		case pipeline.KindAgent, pipeline.KindPrompt:
-			n.With = []pipeline.Input{{Name: "engine", Value: cmp.Or(d.Engine, "claude")}}
+			n.With = []pipeline.Input{{Name: "engine", Value: cmp.Or(d.Engine, agent.NodeEngines()[0])}}
 		case pipeline.KindApproval:
 			if d.Login != "" {
 				n.With = []pipeline.Input{{Name: "approvers", Value: d.Login}}

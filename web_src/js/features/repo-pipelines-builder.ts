@@ -1,7 +1,7 @@
 import {createApp, h, reactive, ref} from 'vue';
-import {traceSubtitle, type NodeRun, type PipelineGraphData} from '../components/PipelineGraph.utils.ts';
+import {traceGlyphs, traceSubtitle, type NodeRun, type PipelineGraphData} from '../components/PipelineGraph.utils.ts';
 import {followTrace} from './repo-pipelines-trace.ts';
-import {refreshTestPanel, selectSideTab} from './repo-pipelines-test.ts';
+import {refreshSidePanel, selectSideTab} from './repo-pipelines-test.ts';
 import {initPipelinesWorkspace, initTabs} from './repo-pipelines-workspace.ts';
 
 // initRepoPipelinesBuilder mounts the graph and wires the Graph | YAML (or Visual | Edit in YAML) switch of the
@@ -50,12 +50,12 @@ export async function initRepoPipelinesBuilder() {
   }
   const viewTabs = editor || startsOn ? [] : Array.from(page.querySelectorAll<HTMLElement>('[data-pb-view]'));
   const selectView = initTabs(viewTabs);
-  page.addEventListener('click', (e) => { // delegated, so a refreshed test panel's tabs work too
+  page.addEventListener('click', (e) => { // delegated, so a refreshed side panel's tabs work too
     const tab = (e.target as Element).closest<HTMLButtonElement>('[data-pb-side]');
     if (tab) selectSideTab(page, tab.getAttribute('data-pb-side')!);
   });
-  const testPanel = page.querySelector<HTMLElement>('[data-pb-test-panel][data-pb-test-refresh]');
-  if (testPanel) refreshTestPanel(testPanel);
+  const sidePanel = page.querySelector<HTMLElement>('#pb-side[data-pb-side-refresh]');
+  if (sidePanel) refreshSidePanel(sidePanel);
   const filter = page.querySelector<HTMLInputElement>('.pb-search');
   filter?.addEventListener('input', () => {
     const q = filter.value.trim().toLowerCase();
@@ -74,10 +74,14 @@ export async function initRepoPipelinesBuilder() {
   const plain = {data: JSON.parse(el.getAttribute('data-graph')!), texts, nodeLink: el.getAttribute('data-node-link')!};
   const toggle = page.querySelector<HTMLButtonElement>('#pb-trace-toggle');
   // the last run is drawn on the file as it was at that run's commit, with links that carry the run
+  const since = el.getAttribute('data-trace-since');
   const trace = toggle ? reactive({
     data: JSON.parse(el.getAttribute('data-trace-graph')!),
     nodeLink: el.getAttribute('data-trace-node-link')!,
     statuses: JSON.parse(el.getAttribute('data-trace-statuses')!) as Record<string, NodeRun>,
+    commit: el.getAttribute('data-trace-commit') ?? '', // an editable canvas's: its edits answer what changed since
+    since: since ? JSON.parse(since) as Record<string, string> : null, // null: nothing can be told
+    runNodeLink: el.getAttribute('data-trace-run-node-link') ?? '', // an unchanged node's page on this ref, with the run
   }) : null;
   const traceOn = ref(false);
   const askBar = page.querySelector<HTMLElement>('#pb-ask-bar');
@@ -90,7 +94,7 @@ export async function initRepoPipelinesBuilder() {
     const {default: PipelineCanvas} = await import('../components/PipelineCanvas.vue');
     createApp(PipelineCanvas, {...plain, editor: JSON.parse(canvasData), page, trace, traceOn}).mount(el);
   } else {
-    createApp({render: () => (traceOn.value ? h(PipelineGraph, {key: 'trace', ...trace!, texts}) : h(PipelineGraph, {key: 'file', ...plain}))}).mount(el);
+    createApp({render: () => (traceOn.value ? h(PipelineGraph, {key: 'trace', data: trace!.data, nodeLink: trace!.nodeLink, statuses: trace!.statuses, texts}) : h(PipelineGraph, {key: 'file', ...plain}))}).mount(el);
   }
   // Show last run in the header and Show on graph in Details draw the same trace
   const showOnGraph = page.querySelector<HTMLButtonElement>('#pb-trace-show');
@@ -119,13 +123,12 @@ export async function initRepoPipelinesBuilder() {
 // traceNodeRows lists the trace's nodes in Details' Last run, each with its status and time, linking to its page at
 // that run; the live trace's updates and clock tick them on.
 function traceNodeRows(trace: {data: {graph: PipelineGraphData | null}, nodeLink: string, statuses: Record<string, NodeRun>}, texts: Record<string, string>) {
-  const dots: Record<string, string> = {ok: 'd-ok', fail: 'd-fail', run: 'd-run', wait: 'd-wait'};
   return (trace.data.graph?.nodes ?? []).map((n) => {
     const run = trace.statuses[n.id] ?? trace.statuses[''] ?? {st: 'pend'}; // '' stands for every node Actions hasn't expanded yet
-    const time = traceSubtitle(run, texts);
     return h('a', {class: 'pb-rnode', href: trace.nodeLink.replace('{node}', () => encodeURIComponent(n.id))}, [
-      h('span', {class: ['pb-dot', dots[run.st] ?? '']}),
-      time ? `${n.id} · ${time}` : n.id,
+      h('span', {class: ['pb-rnode-g', `st-${run.st}`]}, traceGlyphs[run.st] ?? traceGlyphs.pend),
+      h('span', {class: 'tw-font-mono'}, n.id),
+      h('span', {class: 'pb-rnode-tm'}, traceSubtitle(run, texts)),
     ]);
   });
 }
@@ -171,8 +174,8 @@ export async function initRepoPipelinesVersions() {
   }
 }
 
-// initStoreClone opens the foot line's Clone box with the store's address, closed again by Escape or a click outside
-function initStoreClone(page: HTMLElement) {
+// initStoreClone opens the Clone box with the repository's addresses, closed again by Escape or a click outside
+export function initStoreClone(page: HTMLElement) {
   const button = page.querySelector<HTMLButtonElement>('[data-store-clone]');
   const box = page.querySelector<HTMLElement>('#pb-store-clone');
   if (!button || !box) return;

@@ -231,7 +231,7 @@ onBeforeUnmount(() => {
           <SvgIcon name="octicon-repo" :size="14" class="tw-text-text-light-3"/>
           <b class="gt-ellipsis">{{ row.repository }}</b>
           <span v-if="byID(row.coding_agent)" class="agent-repo-coding">
-            <span class="agent-eng" :class="{claude: byID(row.coding_agent)!.engine === 'claude'}" aria-hidden="true">{{ engineLetter(byID(row.coding_agent)!.engine) }}</span>
+            <span class="agent-eng" :class="`agent-eng-${byID(row.coding_agent)!.engine}`" aria-hidden="true">{{ engineLetter(byID(row.coding_agent)!.engine) }}</span>
             <span class="gt-ellipsis">{{ byID(row.coding_agent)!.name }}</span>
           </span>
           <span v-else class="agent-repo-coding tw-text-text-light-2">{{ texts.your_default }}</span>
@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
                   type="checkbox" :checked="Boolean(row.reviewers?.includes(a.id))" :disabled="atLimit(row, a.id)"
                   @change="tick(row, a.id, ($event.target as HTMLInputElement).checked)"
                 >
-                <span class="agent-eng" :class="{claude: a.engine === 'claude'}" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
+                <span class="agent-eng" :class="`agent-eng-${a.engine}`" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
                 <span class="gt-ellipsis">{{ a.name }}</span>
                 <small>{{ label(a) }}</small>
               </label>

@@ -78,7 +78,7 @@
 			</form>
 		</div>
 	{{end}}
-	{{if not .AnorakIsStore}}{{/* last: the store card comes first (scene 8); a store can't be unmarked by accident */}}
+	{{if not (or .AnorakIsStore .AnorakFleetRepo)}}{{/* last: the store card comes first (scene 8); a store can't be unmarked by accident, the fleet repo never becomes one */}}
 	<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.pipelines_repo"}}</h4>
 	<div class="ui attached segment">
 		<form class="ui form form-fetch-action" action="{{.Link}}/repo" method="post">

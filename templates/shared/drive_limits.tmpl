@@ -1,0 +1,19 @@
+{{/* A site admin's override of one Drive's limits. Limits: anorak_service.DriveLimitFields; URL: where it posts (the page itself when empty); Action: the action field, if any; NoHeading: the page heads it */}}
+<form class="ui form" method="post"{{if .URL}} action="{{.URL}}"{{end}}>
+	{{if .Action}}<input type="hidden" name="action" value="{{.Action}}">{{end}}
+	{{if not .NoHeading}}<h4 class="ui header">{{ctx.Locale.Tr "repo.settings.admin_drive"}}</h4>{{end}}
+	<p class="help">{{ctx.Locale.Tr "repo.settings.admin_drive_help"}}</p>
+	<div class="two fields">
+		<div class="field{{if eq .Limits.Err "file"}} error{{end}}">
+			<label for="drive-file">{{ctx.Locale.Tr "admin.config.drive_file"}}</label>
+			<input id="drive-file" name="drive_file" value="{{.Limits.File}}" placeholder="{{.Limits.FileFallback}}" maxlength="32">
+		</div>
+		<div class="field{{if eq .Limits.Err "space"}} error{{end}}">
+			<label for="drive-space">{{ctx.Locale.Tr "repo.settings.admin_drive_space"}}</label>
+			<input id="drive-space" name="drive_space" value="{{.Limits.Space}}" placeholder="{{.Limits.SpaceFallback}}" maxlength="32">
+		</div>
+	</div>
+	<div class="field">
+		<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+	</div>
+</form>

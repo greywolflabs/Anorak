@@ -15,16 +15,18 @@ import (
 // AgentProfile is one of a person's agents: a named engine, model and effort with their own instructions
 //.
 type AgentProfile struct {
-	ID           int64              `xorm:"pk autoincr"`
-	OwnerID      int64              `xorm:"UNIQUE(owner_name) INDEX NOT NULL"`
-	Name         string             `xorm:"VARCHAR(128) NOT NULL"`
-	LowerName    string             `xorm:"VARCHAR(128) UNIQUE(owner_name) NOT NULL"` // names are unique per person, whatever their case
-	Engine       string             `xorm:"VARCHAR(64) NOT NULL"`
-	Model        string             `xorm:"VARCHAR(128) NOT NULL DEFAULT ''"`
-	Effort       string             `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
-	Instructions string             `xorm:"TEXT NOT NULL"`
-	CreatedUnix  timeutil.TimeStamp `xorm:"created"`
-	UpdatedUnix  timeutil.TimeStamp `xorm:"updated"`
+	ID                int64              `xorm:"pk autoincr"`
+	OwnerID           int64              `xorm:"UNIQUE(owner_name) INDEX NOT NULL"`
+	Name              string             `xorm:"VARCHAR(128) NOT NULL"`
+	LowerName         string             `xorm:"VARCHAR(128) UNIQUE(owner_name) NOT NULL"` // names are unique per person, whatever their case
+	Engine            string             `xorm:"VARCHAR(64) NOT NULL"`
+	Model             string             `xorm:"VARCHAR(128) NOT NULL DEFAULT ''"`
+	Effort            string             `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
+	ModelServer       string             `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"` // a model server's name on the task's host, empty for the sign-in
+	ModelServerSource string             `xorm:"VARCHAR(8) NOT NULL DEFAULT ''"`  // own or admin, set with ModelServer
+	Instructions      string             `xorm:"TEXT NOT NULL"`
+	CreatedUnix       timeutil.TimeStamp `xorm:"created"`
+	UpdatedUnix       timeutil.TimeStamp `xorm:"updated"`
 }
 
 func (*AgentProfile) TableName() string {
@@ -69,7 +71,7 @@ func InsertAgentProfile(ctx context.Context, p *AgentProfile) error {
 // UpdateAgentProfile saves every field of the agent but its owner.
 func UpdateAgentProfile(ctx context.Context, p *AgentProfile) error {
 	_, err := db.GetEngine(ctx).ID(p.ID).Where(builder.Eq{"owner_id": p.OwnerID}).
-		Cols("name", "lower_name", "engine", "model", "effort", "instructions").Update(p)
+		Cols("name", "lower_name", "engine", "model", "effort", "model_server", "model_server_source", "instructions").Update(p)
 	return err
 }
 

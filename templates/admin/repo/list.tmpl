@@ -68,6 +68,9 @@
 								{{with index $.StoreOf .ID}}
 									<span class="ui basic label">{{ctx.Locale.Tr "admin.repos.store_of" .}}</span>
 								{{end}}
+								{{if and $.FleetRepoID (eq $.FleetRepoID .ID)}}
+									<span class="ui basic label">{{ctx.Locale.Tr "admin.repos.fleet_repo"}}</span>
+								{{end}}
 								{{if .IsMirror}}
 									{{svg "octicon-mirror"}}
 								{{else if .IsFork}}

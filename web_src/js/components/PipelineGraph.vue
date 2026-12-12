@@ -2,9 +2,10 @@
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import {
   clampSpot, columnWidth, dropSpot, edge, focusFirstItem, gridStep, layoutPipeline, maxScale, menuKeydown, minScale, pipelineZoom, wireFocusMoves, wireTargets, nodeHeight, nodeWidth,
-  pipelineNodeEngine, pipelineNodeSummary, pipelineIcons, snapWithin, traceSubtitle, type MenuItem, type NodeRun, type PipelineGraphData, type PipelineLayout, type PipelineNode, type Point,
+  pipelineNodeEngine, pipelineNodeSummary, pipelineIcons, snapWithin, traceGlyphs, traceSubtitle, type MenuItem, type NodeRun, type PipelineGraphData, type PipelineLayout, type PipelineNode, type Point,
 } from './PipelineGraph.utils.ts';
 import {format} from './PipelineNodeEditor.utils.ts';
+import {engineName} from '../features/agents/agent-profiles.ts';
 import {findingHint, fleetTemplateFor, runsOnLabels, type PipelineFleet, type PipelineFleetTemplate} from './pipelineFleet.ts';
 
 type Finding = {field: string; message: string; code?: string; label?: string};
@@ -18,6 +19,9 @@ const props = defineProps<{
   texts: Record<string, string>;
   nodeLink: string;
   statuses?: Record<string, NodeRun> | null; // a run's trace: each node's status, linking to its job's log
+  ran?: ReadonlySet<string>; // with statuses on the graph being edited: the nodes the run had, the only ones with a status
+  since?: Record<string, string> | null; // and the nodes edited ('changed') or added ('new') since the run
+  hrefFor?: (id: string) => string; // where a node's card goes, over nodeLink
   jobLink?: string;
   menu?: MenuItem[]; // each node's ⋯ menu, for a page that edits the file
   menuLabel?: string;
@@ -52,11 +56,11 @@ function pick(key: string, node: string) {
   emit('pick', key, node);
 }
 
-// the mockup's trace badges
-const glyphs: Record<string, string> = {ok: '✓', fail: '✕', run: '●', wait: '…', skip: '–', pend: '·'};
 const nodeRun = (id: string): NodeRun => props.statuses?.[id] ?? props.statuses?.[''] ?? {st: 'pend', job: 0}; // '' stands for every node of a file Actions hasn't expanded yet
-const nodeSmall = (n: PipelineNode) => (props.statuses && traceSubtitle(nodeRun(n.id), props.texts)) || pipelineNodeSummary(n); // a trace says how long each node ran
+const hasRun = (id: string) => Boolean(props.statuses) && (!props.ran || props.ran.has(id));
+const nodeSmall = (n: PipelineNode) => (props.statuses && !props.building && traceSubtitle(nodeRun(n.id), props.texts)) || pipelineNodeSummary(n); // a trace says how long each node ran
 const nodeHref = (id: string) => {
+  if (props.hrefFor) return props.hrefFor(id);
   if (props.statuses && props.jobLink) { // a run page: the node's job log
     const {job} = nodeRun(id);
     return job ? `${props.jobLink}${job}` : '';
@@ -396,20 +400,21 @@ onBeforeUnmount(() => clearTimeout(keyTimer));
         <template v-for="n in nodes" :key="n.id">
           <component
             :is="nodeHref(n.id) ? 'a' : 'div'" :href="nodeHref(n.id) || undefined"
-            :class="['pb-node', `k-${n.base || n.kind}`, marks[n.id] ? `pb-mark-${marks[n.id]}` : '', statuses ? `s-${nodeRun(n.id).st}` : '', drag && n.id !== drag.from ? (drag.targets.has(n.id) ? 'pb-drop' : 'pb-no-drop') : '', {'pb-over': drag?.over === n.id && drag.targets.has(n.id), 'pb-movable': placing, 'pb-moving': moving?.id === n.id}]"
+            :class="['pb-node', `k-${n.base || n.kind}`, marks[n.id] && !hasRun(n.id) ? `pb-mark-${marks[n.id]}` : '', hasRun(n.id) ? `s-${nodeRun(n.id).st}` : '', drag && n.id !== drag.from ? (drag.targets.has(n.id) ? 'pb-drop' : 'pb-no-drop') : '', {'pb-over': drag?.over === n.id && drag.targets.has(n.id), 'pb-movable': placing, 'pb-moving': moving?.id === n.id}]"
             :style="{left: `${layout.pos.get(n.id)!.x}px`, top: `${layout.pos.get(n.id)!.y}px`}"
             :draggable="placing ? 'false' : undefined" :aria-keyshortcuts="placing ? 'Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight' : undefined"
             @pointerdown="startMove($event, n.id)" @keydown="onCardKey($event, n.id)"
           >
             <span class="pb-ic"><svg viewBox="0 0 16 16"><component :is="p.tag" v-for="(p, i) in iconFor(n.base || n.kind)" :key="i" v-bind="p.attrs"/></svg></span>
             <span class="pb-t"><b class="tw-font-mono">{{ n.id }}</b><small>{{ nodeSmall(n) }}</small></span>
-            <span v-if="pipelineNodeEngine(n)" :class="['pb-eng', pipelineNodeEngine(n)]">{{ pipelineNodeEngine(n) === 'codex' ? 'Codex' : 'Claude' }}</span>
+            <span v-if="pipelineNodeEngine(n)" :class="['pb-eng', pipelineNodeEngine(n)]">{{ engineName(pipelineNodeEngine(n)) }}</span>
             <span v-else-if="cardTemplate(n)" class="pb-tpl" :title="templateTitle(cardTemplate(n)!, runsOnLabels(n.runs_on)[0])">{{ cardTemplate(n)!.name }}</span>
-            <span v-if="unavailable.has(n.id) || building && !n.needs?.length" class="pb-tags">
+            <span v-if="unavailable.has(n.id) || building && !n.needs?.length || since?.[n.id] === 'changed'" class="pb-tags">
               <span v-if="building && !n.needs?.length" class="pb-first" :title="texts.first_title">{{ texts.first }}</span>
               <span v-if="unavailable.has(n.id)" class="pb-coming">{{ texts.coming }}</span>
+              <span v-if="since?.[n.id] === 'changed'" class="pb-since" :title="texts.since_run_title">{{ texts.since_run }}</span>
             </span>
-            <span v-if="statuses" :class="['pb-st', `st-${nodeRun(n.id).st}`]" :title="texts[`st-${nodeRun(n.id).st}`]" role="img" :aria-label="texts[`st-${nodeRun(n.id).st}`]">{{ glyphs[nodeRun(n.id).st] }}</span>
+            <span v-if="hasRun(n.id)" :class="['pb-st', `st-${nodeRun(n.id).st}`]" :title="texts[`st-${nodeRun(n.id).st}`]" role="img" :aria-label="texts[`st-${nodeRun(n.id).st}`]">{{ traceGlyphs[nodeRun(n.id).st] }}</span>
             <span v-else-if="marks[n.id]" :class="['pb-mark', `pb-mark-${marks[n.id]}`]">{{ texts[`mark_${marks[n.id]}`] }}</span>
           </component>
           <button

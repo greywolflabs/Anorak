@@ -1,4 +1,4 @@
-import {lineDiff, type Changeset, type DiffRow, type FileDraft} from './PipelineNodeEditor.utils.ts';
+import type {Changeset} from './PipelineNodeEditor.utils.ts';
 
 export type FleetFinding = {file: string; line?: number; node: string; field: string; message: string};
 export type FleetForm = {
@@ -55,13 +55,62 @@ export function changedFiles(drafts: Changeset): string[] {
   return Object.keys(drafts).sort((a, b) => Number(b === fleetFile) - Number(a === fleetFile) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
-// tryLink opens the Status tab's Try dialog on a proposal's branch and its first changed template that it keeps
-export function tryLink(statusLink: string, branch: string, drafts: Changeset): string {
-  const template = changedFiles(drafts).map((p) => drafts[p].op === 'delete' ? '' : templateName(p)).find(Boolean);
-  const q = new URLSearchParams({try: branch});
-  if (template) q.set('template', template);
-  return `${statusLink}?${q}`;
+// FleetBar is what the Edit tab's bar knows about the version on the page, as the server fills it
+export type FleetBar = {
+  on: 'production' | 'draft' | 'task'; branch: string; head?: string; production_moved?: boolean; saved_unix?: number;
+  changes: string[]; pull?: {number: number; url: string}; review?: {state: string; names: string[]; why?: string; auto?: boolean};
+  task?: {agent: string; title: string; link: string}; can_save: boolean; read_only?: 'production' | 'task';
+  version?: number; promoted_unix?: number; promoted_by?: string; promoted_by_you?: boolean;
+  draft_link: string; production_link: string; page_link: string; history_link?: string;
+};
+export type BarState = 'unsaved' | 'production' | 'waiting' | 'saved';
+
+// fleetBarState is which bar the Edit tab shows: unsaved changes first, then production when the page shows it or
+// there's no draft, a draft whose pull request waits for a review, or a saved draft
+export function fleetBarState(unsaved: number, bar: FleetBar): BarState {
+  if (unsaved > 0) return 'unsaved';
+  if (bar.on === 'production' || !bar.head) return 'production';
+  if (bar.pull && bar.review) return 'waiting';
+  return 'saved';
 }
+
+// FleetCheck is what the Promote dialog shows, as GET promote answers it
+export type FleetCheck = {
+  head: string; base: string; note: string; version: number; runs_here: boolean; not_here?: string;
+  files: {path: string; from?: string; op: string; old: string; new: string; binary?: boolean}[];
+  confirms: {need: string; text: string}[]; notes: string[] | null;
+  review?: {approvals: number; candidates: {id: number; name: string; team?: boolean}[]} | null;
+};
+
+// promoteBoxes are the dialog's checkboxes, each a confirmation Apply needs here or a note to acknowledge
+export const promoteBoxes = (c: FleetCheck): string[] => [...c.confirms.map((x) => `need:${x.need}`), ...(c.notes ?? []).map((_, i) => `note:${i}`)];
+
+// promoteReady says whether Promote may go: every box ticked, and someone asked when production wants a review
+export function promoteReady(c: FleetCheck, ticked: Record<string, boolean>, asked: number): boolean {
+  return promoteBoxes(c).every((b) => ticked[b]) && (!c.review || asked > 0);
+}
+
+// promoteLabel is the dialog's button: asks for a review, promotes on a machine where nothing starts, or applies too
+export function promoteLabel(c: FleetCheck): 'promote_ask' | 'promote_here' | 'promote_go' {
+  if (c.review) return 'promote_ask';
+  return c.runs_here ? 'promote_go' : 'promote_here';
+}
+
+// tryTemplate is the template Try opens on for a draft: the first changed template it keeps, else the first whose count
+// changed, else the first template
+export function tryTemplate(changes: string[], counts: Record<string, number>, prodCounts: Record<string, number>, templates: string[]): string {
+  const changed = changes.map(templateName).find((n) => n && templates.includes(n));
+  if (changed) return changed;
+  return templates.find((n) => (counts[n] ?? 0) !== (prodCounts[n] ?? 0)) ?? templates[0] ?? '';
+}
+
+// sameChangeset says whether two stored changesets hold the same files and texts, so a save clears only what it sent
+export function sameChangeset(a: Changeset, b: Changeset): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((p) => b[p] && a[p].op === b[p].op && a[p].content === b[p].content && a[p].blob === b[p].blob);
+}
+
+export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // withDraft is the drafts after path took content: create for a file the branch doesn't have, update else; null drops
 // it, and so does content equal to the branch's
@@ -104,13 +153,6 @@ export function summary(f: FleetForm, t: SummaryTexts): [string, string] {
   if (f.repos?.length) parts.push(t.restricted);
   return [image, parts.join(' · ')];
 }
-
-export type FileDiff = {path: string; op: FileDraft['op']; rows: DiffRow[] | null};
-
-export const fileDiffs = (drafts: Changeset): FileDiff[] => changedFiles(drafts).map((path) => {
-  const d = drafts[path];
-  return {path, op: d.op, rows: lineDiff(d.original, d.op === 'delete' ? '' : d.content)};
-});
 
 // fieldFindings is a template's problems by the form field they belong to; the rest come under ''
 export function fieldFindings(problems: FleetFinding[] | null | undefined): Record<string, FleetFinding[]> {

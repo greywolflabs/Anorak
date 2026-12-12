@@ -3,17 +3,18 @@
 `tools/install.sh` installs Anorak on a machine and upgrades it in place
 . Everything Anorak runs, the server, the built-in agent host and
 the agents, runs as the account that installs it, as T3 Code runs as whoever starts it: the script makes no account.
-The install sets the account up with Claude Code and Codex for the agents, and with rootless containers when asked
+The install sets the account up with Claude Code and Codex for the agents (and OpenCode with `--opencode`, Gemini CLI with `--gemini`), and with rootless containers when asked
 (see [Containers](#containers)); Actions runners come later.
 
 ## Requirements
 
-A machine running Debian 13 or Ubuntu 24.04 or 26.04, `amd64` or `arm64`, with systemd, and bash, and an account on it
-that isn't root, owns its home and can log in. The script needs root once, to install what Anorak needs
-(ca-certificates, curl, git, iproute2, jq, and with containers rootless Podman, subordinate IDs and lingering for the
-account), its binary and its services, and asks for `sudo` when it isn't root; nothing it installs runs as root. Anorak
-runs as `--install-user`, or as whoever ran `sudo`, or the account it asks for, and stays that account: an upgrade never
-moves it to another, or to an account whose UID changed.
+A machine running Debian 13 or Ubuntu 24.04 or 26.04, `amd64` or `arm64`, with systemd, or Ubuntu 24.04 in WSL2 on
+Windows 11 (see [Windows (WSL2)](#windows-wsl2)), or a Mac with Apple silicon on macOS 13 or later (see
+[macOS](#macos)), and bash, and an account on it that isn't root, owns its home and can log in. The script needs root once, to install what Anorak needs (ca-certificates, curl, git, iproute2, jq, and with
+containers rootless Podman, subordinate IDs and lingering for the account), its binary and its services, and asks for
+`sudo` when it isn't root; nothing it installs runs as root. Anorak runs as `--install-user`, or as whoever ran `sudo`,
+or the account it asks for, and stays that account: an upgrade never moves it to another, or to an account whose UID
+changed.
 
 The system `bubblewrap` package is recommended on hosts running Codex, and on Ubuntu 24.04 its AppArmor profile
 (`bwrap-userns-restrict` from `apparmor-profiles`) too. The installer runs `codex sandbox -- true` as the account, with
@@ -76,34 +77,160 @@ A first install:
    anything listens; Site Administration > Agents changes both later, and `anorak admin agents enable` or `disable`
    switches agents from the server, refusing while `ENABLED` in app.ini's `[anorak.agents]` keeps them the other way;
 5. installs and starts `anorak.service` and `anorak-dump.timer`, and checks Anorak answers healthy with its database
-   as the version it installed;
+   as the version it installed; `anorak.service` restarts 2 seconds after Anorak exits, as `anorak web` does when a
+   port it needs is taken, with no start limit (`StartLimitIntervalSec=0`), so it keeps trying until the port is free;
 6. sets up the built-in agent host, the default host of every repository, which runs as the account too, with its
    agents and terminals in the account's `~/.anorak` (docs/anorak/agents.md, the sandbox's account mode): it makes the
    host's UUID and token once into `/var/lib/anorak/agent-host/runner.json` (the account's, 0600), records them with
    `anorak admin agents builtin-host`, the token on a pipe, writes `/etc/anorak/agent-runner-sandbox.json` (root's,
-   0644, as the sandbox needs: the owner mapped to the account, tmux, Claude Code and Codex, and a `PATH` with
+   0644, as the sandbox needs: the owner mapped to the account, tmux, Claude Code, Codex, OpenCode and Gemini CLI when found, and a `PATH` with
    `~/.local/bin`), and installs and starts `anorak-agent-host.service`. It needs no sudo rule: the host starts the
    sandbox's launcher itself. Claude Code and Codex are the account's own: each the one its login shell finds from a
    clean environment, or else, unless `--no-claude` or `--no-codex`, the one its official installer puts in
    `~/.local/bin`, run as the account: Anthropic's from its stable channel, and OpenAI's
    (`curl -fsSL https://chatgpt.com/codex/install.sh | sh`, without prompts), which also adds `~/.local/bin` to the
-   `PATH` in the account's shell profile. Their folders go first on the agents' `PATH`, as an npm install keeps its
-   `node` there. One that doesn't run on the machine is left out, and the host runs no agents with it. It also
-   puts tea, Gitea's command line, in `/usr/local/bin`, a pinned version checked against its pinned checksum, which the
-   agents use for pull requests and issues; a failed download only means agents can't use it yet. When the
-   account's login shell sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, as its terminal runs it (`-l -i`, inside tmux),
-   the sandbox's config keeps them as `engine_env`, so the agents use the logins its terminal signs in to; when the
-   shell doesn't answer, the config keeps what it named before. The install never signs in: the owner connects Claude
-   and Codex on **Settings → Agents**, which runs each one's own sign-in in a private terminal on the built-in host,
-   or runs `claude` or `codex` once on the Terminal page under the AI tab of any repository, and the host finds that sign-in by itself
-   within two minutes.
+   `PATH` in the account's shell profile. OpenCode is found the same way, or else, only with `--opencode`, installed by
+   its own installer (`curl -fsSL https://opencode.ai/v2/install | bash -s -- --version 2.5.0 --no-modify-path`, the
+   release its config was checked on, pinned in `opencode_version`) into `~/.opencode/bin`, leaving the shell profile
+   alone; it is in the config's engines when found. Gemini CLI needs Node.js 20 or later, which the account's login
+   shell finds as it finds the engines; without it, `--gemini` says so and leaves Gemini CLI out. Gemini CLI is found
+   the same way, or else, only with `--gemini`, installed with that `npm` as the account
+   (`npm install -g --prefix ~/.local @google/gemini-cli@0.73.0`, pinned in `gemini_version`) into `~/.local/bin`, and
+   the `node` folder joins the agents' `PATH`, as its program starts with `#!/usr/bin/env node`. With `--gemini` the
+   install then runs `anorak agent-runner gemini-setup` as root, which writes `agent.GeminiSystemDir`'s `settings.json`
+   (`/etc/gemini-cli`, on macOS `/Library/Application Support/GeminiCli`, where Gemini CLI 0.73.0 reads them) for every
+   Gemini CLI on the machine, the account's own use too; when it refuses, as with a system policy in that folder's
+   `policies`, it says why and leaves Gemini CLI out of the engines. Their folders go first on the agents' `PATH`, as an
+   npm install keeps its `node` there. One that doesn't run on the machine is left out, and the host runs no agents with
+   it. It also puts tea, Gitea's command line, in `/usr/local/bin`, a pinned version checked against its pinned
+   checksum, which the agents use for pull requests and issues; a failed download only means agents can't use it yet.
+   When the account's login shell sets `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GEMINI_CLI_HOME`, as its terminal runs it
+   (`-l -i`, inside tmux), the sandbox's config keeps them as `engine_env`, so the agents use the logins its terminal
+   signs in to; when the shell doesn't answer, the config keeps what it named before. The install never signs in: the
+   owner connects Claude and Codex on **Settings → Agents**, which runs each one's own sign-in in a private terminal on
+   the built-in host, or runs `claude` or `codex` once on the Terminal page of any repository (among its links in the
+   task list on Home), and the host finds that sign-in by itself within two minutes.
 
 A later run never rewrites `app.ini`, creates the owner account only when it is missing, never changing a password,
 and leaves the agents switch and who uses agents as the admin set them. It keeps the built-in host's credentials,
-records them again, writes the sandbox's config anew for the owner saved and the Claude Code and Codex it finds or installs, and
+records them again, writes the sandbox's config anew for the owner saved and the Claude Code, Codex, OpenCode and Gemini CLI it finds or installs, and
 restarts the host with an upgrade, or when its config or service changed, as with a Claude Code found since, which
 stops it with the server and backs up its folder with the data (a full backup adds the account's `~/.anorak`, never
 the rest of its home).
+
+### Windows (WSL2)
+
+On Windows, Anorak installs in Ubuntu 24.04 inside WSL2, single-user only, with the same script
+(issue 594; native Windows is parked in
+issue 593). The script takes a kernel whose
+`/proc/sys/kernel/osrelease` holds `microsoft` (WSL 2's is `<version>-microsoft-standard-WSL2`) as WSL; everything
+it does differently there runs only then, so Linux runs what it ran before:
+
+- **No systemd:** instead of "this machine doesn't run systemd", it says how to turn systemd on (`[boot]`
+  `systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown`) and that a distro on WSL 1 needs
+  `wsl --set-version <distro> 2` first. Ubuntu installed with `wsl --install` runs systemd by default.
+- **Home:** it refuses an account whose home is on a Windows drive (`findmnt` type `9p`, `drvfs` or `virtiofs`), which
+  doesn't keep the 0700 folders the agents' sign-ins live in.
+- **Address:** a first install without `--domain` or `--root-url` writes `http://localhost:<port>/` as `ROOT_URL`, and
+  `localhost` as `DOMAIN` and `SSH_DOMAIN`: Windows reaches WSL at `localhost` in both NAT and mirrored networking,
+  while WSL's own address depends on the mode (Microsoft doesn't promise the NAT one; on WSL 3.0.5 it kept the same
+  across restarts). The built-in host uses `127.0.0.1` on HTTP anyway. As every
+  later run keeps `app.ini`, each run on WSL warns when `ROOT_URL` names an IPv4 address the machine no longer has
+  (`hostname -I`), as an install from before this kept WSL's address of the day, which mirrored mode replaces.
+- **Containers:** asked as on Linux, and set up the same way:
+  WSL with systemd has cgroup v2 with the memory, cpu and pids controllers, `/dev/fuse` and unprivileged user
+  namespaces. Before the question (or when `--containers` turns them on) a WSL with less than 6 GB of memory hears what it has and
+  how to raise it (`memory=` under `[wsl2]` in `.wslconfig`), as WSL takes half of Windows' and a runner's memory is a
+  limit, not a reservation. Runners reach the server at WSL's own address on Windows' internal network (172.x in NAT
+  mode, see Runner containers below), and their jobs fetch from it too, as `ROOT_URL` is `localhost`.
+- **Afterwards** it says where Windows opens Anorak. WSL stops a distro about 15 seconds after its last window closes
+  ("systemd services will NOT keep your WSL instance alive", Microsoft's WSL docs) and starts none with Windows, so an
+  interactive run offers to keep Anorak running and changes Windows only on a yes: `instanceIdleTimeout=-1` under
+  `[general]` in the Windows account's `%USERPROFILE%\.wslconfig` (added under its `[general]`, or as a new one, and
+  kept as it is when `[general]` sets one already, as WSL reads it nowhere else), and an
+  `Anorak (WSL).lnk` shortcut in its Startup folder running `wsl.exe -d <distro> --exec /bin/true`, minimized. It runs
+  PowerShell through WSL's interop as the account, with `-EncodedCommand`, taking the distro's name from the nearest
+  process up the tree that has `WSL_DISTRO_NAME`, as sudo drops it (interop works without `WSL_INTEROP`). A
+  "no" is kept as `keep_running=no` in the install state and not asked again; a `--non-interactive` run, a "no", a
+  distro name that isn't plain letters, digits, `.`, `_` and `-`, or Windows not answering gets a pointer to the user
+  docs' "Keep Anorak running" instead.
+
+The by-hand check on the Windows 11 test VM is in [release-checks.md](release-checks.md#windows-wsl2).
+
+### macOS
+
+On a Mac with Apple silicon, Anorak installs single-user with the same script
+, in step 3's layout
+([Where Anorak keeps things](#where-anorak-keeps-things-on-linux-and-macos)). `uname -s` saying `Darwin` sets
+`macos=true`, and every macOS line runs only then; a command that differs goes through a small helper whose Linux
+branch is the command Linux ran before, so Linux and WSL run what they ran before.
+
+- **bash 3.2.** `sudo bash` on macOS is `/bin/bash` 3.2, and a piped script can't start itself again under Homebrew's
+  bash, so what runs on macOS uses nothing newer (no `mapfile`), and an array that may be empty expands as
+  `${a[@]+"${a[@]}"}` under `set -u`.
+- **Preflight:** `arm64` only (an Intel Mac is refused), macOS 13 or later (`readlink -f` came with 12.3), and from
+  Homebrew in `/opt/homebrew`: git 2.40 or later (the server's draft updates; Apple's is 2.39), tmux 3.2 or later, jq
+  and flock (Homebrew's `flock` formula, for the install's lock). What's missing or too old is installed with
+  `brew install` (which upgrades an old one) as the account that owns `/opt/homebrew`, as brew refuses root, and
+  checked again. Without Homebrew, an interactive run offers to run Homebrew's own installer as whoever ran `sudo`, on
+  the terminal, where it asks for their password itself; otherwise the script stops and points at https://brew.sh. The
+  script then puts `/opt/homebrew/bin` first on its own `PATH`, and once it knows the account, checks the account runs
+  Homebrew's git and tmux.
+- **Accounts** come from Directory Services: `id` for the name, UID, group and its name, and `dscl -plist /Search -read`
+  read with `plutil` for the home and login shell; the home's owner from `stat -f`.
+- **Commands macOS lacks or takes differently:** `runuser` becomes `sudo -u` with the install's `PATH`, `timeout` a perl
+  `alarm`, `env -C` a `cd` (macOS's `env` took `-C` only lately), `setsid -w` for the login shell's environment a perl
+  fork with `POSIX::setsid` that ends the group after 30 seconds, `sha256sum` `shasum -a 256`, `stat -c` `stat -f`,
+  `mv -T` a plain rename (the target is a link to a file), `realpath -ms` perl's `File::Spec->canonpath`, `find -printf`
+  in `rotate` the names in order (each starts with the UTC time it was made), the kernel's UUID `uuidgen`, and
+  `/proc/<pid>/exe` in the health check the program `lsof` lists among the server's text files under
+  `/usr/local/lib/anorak`. `xargs -r` is a no-op flag there; its uses get macOS branches anyway.
+- **Address:** a first install without `--domain` or `--root-url` uses the Mac's Bonjour name,
+  `http://<LocalHostName>.local:3000/` in lower case as browsers send it (`scutil --get LocalHostName`), which works on
+  the Mac and from its network and stays when a laptop changes networks; without one, the default route's address.
+- **Logs:** `app.ini` gets `[log] MODE = file` with `[log.file] FILE_NAME = anorak.log`, Anorak's own daily rotation
+  keeping 7 days, as launchd keeps no journal and appends a job's output to its file for ever. The server's and the host's
+  output files (`server.log` and `agent-host.log` in `/var/lib/anorak/log`) are moved to `.1` when they're over 10 MB
+  as their job starts; the dump's (`dump.log`) takes a few lines a night.
+- **launchd jobs** in `/Library/LaunchDaemons`, root's (`wheel`), 0644, checked with `plutil -lint`, start at boot with
+  nobody logged in (a LaunchAgent would wait for a login), and run as the account (`UserName`, `GroupName`,
+  `InitGroups`):
+  - `sh.anorak.server`: `anorak web`, `RunAtLoad`, `KeepAlive`, `ThrottleInterval` 2 and `ExitTimeOut` 90 (systemd's
+    `RestartSec` and `TimeoutStopSec`), `HOME`, `USER`, `GITEA_WORK_DIR` and a `PATH` with `/opt/homebrew/bin` first,
+    so the server finds Homebrew's git. Like systemd's `Restart=always`, `KeepAlive` restarts a server that exits, which
+    `anorak web` does when a port it needs is taken.
+  - `sh.anorak.agent-host`: `anorak agent-runner run`, `ThrottleInterval` 5, `ExitTimeOut` 60, and
+    `AbandonProcessGroup`: the launchers sit in the host's process group, and launchd would otherwise kill what's left
+    of the group when the host ends, so a SIGKILLed launcher would leave its workspace `recovery_required`; with it,
+    they see the host go through kqueue and end their programs ([agents.md](agents.md#the-sandbox), Processes on macOS).
+    No `SessionCreate`: the job runs outside the account's login session, so its programs don't reach the login
+    Keychain, which stays locked after a restart until someone logs in. The macOS by-hand check records where Claude
+    Code keeps a sign-in made with **Connect** under the job.
+  - `sh.anorak.dump`: `StartCalendarInterval` 03:00 (launchd runs one missed while the Mac slept when it wakes, as
+    `Persistent=true`), running as root `/usr/local/lib/anorak/anorak-dump`, a script the install writes, which makes
+    `/var/run/anorak` and the lock (macOS has no `systemd-tmpfiles`, and may clear `/var/run` at boot), takes the lock
+    with Homebrew's `flock`, runs `anorak dump` as the account with `sudo -u`, and keeps the last 7. Login Items shows it
+    as `anorak-dump`. The upgrade's clean-up removes only `anorak-<version>-<digest>` binaries, so the script stays.
+  - Starting a job loads it (`launchctl enable`, then `bootstrap`, or `kickstart` when it's loaded), stopping one boots
+    it out and waits until `launchctl print` no longer finds it (`ExitTimeOut` and 10 seconds), so a changed plist
+    takes effect when its job next starts, as a changed unit does after `daemon-reload`. Running is `state = running`
+    in `launchctl print`, and the main process its `pid`.
+- **Not on macOS:** runner containers (no question; `--containers` says why and leaves them off; no
+  `containers.json`) and the Codex sandbox check (macOS's own sandbox, Seatbelt, needs no package). tea is pinned for
+  `darwin-arm64` too, and so is Antigravity CLI (`darwin-arm/cli_mac_arm64.tar.gz`, checked with `shasum -a 512`, as
+  macOS has no `sha512sum`).
+- **Releases:** the binary is `anorak-<version>-darwin-arm64`, in `stage` and `verify` alike; a release without one
+  makes the script say it has no macOS build and change nothing. A `--local-binary` macOS marked as downloaded
+  (`com.apple.quarantine`) is refused with the `xattr -d` line to run once the person trusts it, rather than lifting
+  Gatekeeper's mark for them; curl downloads carry none.
+- **Backups:** the install state records `os=macos`; `--restore` reads the backup's state and refuses another system's
+  before it stops anything, on both systems. bsdtar won't extract through `/etc` and `/var`, links into `/private`, so it
+  puts the files back with `-s` mapping `etc/` and `var/` to `private/etc/` and `private/var/`, keeping bsdtar's refusal
+  of `..`, absolute paths and links the archive makes, as GNU tar refuses them on Linux.
+- **Afterwards** a first install says where macOS lists the jobs (**Login Items & Extensions**, where turning them off
+  stops Anorak), and that a Mac with FileVault on starts Anorak only once someone types the password after a restart.
+
+The by-hand check on the macOS test VM is in [release-checks.md](release-checks.md#macos).
 
 ## Containers
 
@@ -143,8 +270,15 @@ takes act_runner's default labels (`ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.0
 bash). It starts in the background, its first start downloading the image; the runner's page shows the unit's state, and
 `journalctl --user -u <name>` its log. Deleting the runner, alone, in bulk or through the API, stops it and removes its
 container, volume, files and unit, ending a job it runs. At most 4 such runners, as each takes up to 3 GB and 2 CPUs. A
-runner reaches Anorak at its ROOT_URL, which has to be reachable from a container: a loopback ROOT_URL is refused, and
-Podman 5's pasta networking (Debian 13, Ubuntu 26.04) and a `--domain` without hairpin NAT are untested. With the account's rootless
+runner reaches Anorak at the machine's own address (`runners.address`: the default route's source address and
+`HTTP_PORT` with ROOT_URL's path, on a plain-HTTP server on every interface, else ROOT_URL), over `Network=slirp4netns`; Reconcile and the
+fleet pass write a changed address into `.runner` for the runner's next start, as WSL's can change with each boot. Its
+jobs fetch code and call the API at ROOT_URL, as the task context's `server_url`, `api_url` and `repositoryUrl` say,
+except on a loopback ROOT_URL (WSL's `localhost`), where jobs on Anorak's own runners (Add, fleet and trial: a site
+runner with one of their names whose state folder holds its `.runner`) get that address instead (`runners.JobURL`),
+so a ROOT_URL that works keeps the links jobs write. A loopback ROOT_URL with no such address (HTTPS, one listen
+address, no default route) is refused. The event payload, LFS and submodule URLs keep ROOT_URL. Podman 5's pasta
+networking (Debian 13, Ubuntu 26.04) and a `--domain` without hairpin NAT are untested. With the account's rootless
 Docker there is no Add runner, as Quadlet is Podman's; `--no-containers` hides it, while runners added before keep
 running until deleted. A newer Anorak with a newer image rewrites their units at startup, and each takes the image at
 its next restart. A job's Docker reaches the runner's own credentials, so these runners give their jobs none: their
@@ -175,8 +309,8 @@ seconds), backs up `/etc/anorak`, `/var/lib/anorak/data` (with `--full-backup`,
 all of `/var/lib/anorak`) and the binary into `/var/backups/anorak/upgrades`, keeping 3, and reads the backup back. A
 backup that fails changes nothing and starts the old version again. Then it switches the binary, migrates and starts
 it, and checks the service runs that binary and answers healthy with its database as the new version. The previous
-binary stays. `--result-file FILE` writes what the run did: `outcome=` `fresh`, `unchanged`, `upgraded`, `restored`,
-`failed-before-change` or `failed-after-change`, and `snapshot=` the backup it took.
+binary stays. `--result-file FILE` writes what the run did: `outcome=` `fresh`, `unchanged`, `upgraded`, `reinstalled`,
+`restored`, `failed-before-change` or `failed-after-change`, and `snapshot=` the backup it took.
 
 When the migration or the health check fails, Anorak stays stopped and the script names the backup to put back. It
 never starts the old binary on a database the new one may have migrated. `--restore FILE` puts a backup back: it first
@@ -184,7 +318,7 @@ checks the backup holds its install state and binary, then what is there moves t
 last 2 kept), the backup's files return (all of `/var/lib/anorak` for a full backup, its data folder otherwise), and
 its binary starts again. `--restore-last` puts back the last backup taken while the install answered healthy.
 
-Every run holds `/run/anorak/install.lock`, which the nightly dump also takes, so two never overlap; the folder is root's own, made at each boot by `systemd-tmpfiles`.
+Every run holds `/run/anorak/install.lock` (`/var/run/anorak/install.lock` on macOS), which the nightly dump also takes, so two never overlap; the folder is root's own, made at each boot by `systemd-tmpfiles` on Linux and by the dump job's script on macOS.
 
 An install from before, whose server ran as a `git` account, is refused: `--reset-legacy` stops it and moves its
 `/etc/anorak`, `/var/lib/anorak` and nightly dumps to `/var/backups/anorak/legacy-<time>`, keeping them and the `git`
@@ -193,9 +327,38 @@ options checked out, so a run that would fail leaves the old install running; a 
 same folder (`/var/backups/anorak/legacy-reset` names it), moving the settings, which mark the install as from before,
 last. A first install that stops halfway carries on, as the same account, when the script runs again.
 
+## Uninstalling
+
+`--uninstall` removes Anorak on Linux, WSL2 and macOS, keeping its data unless `--purge` (or a yes at the prompt that
+names each folder) removes it too; it takes no install option. It finds the account as the state's `user`, which must
+still have its `uid` (`--install-user` naming another account fails), else `--install-user`, else `SUDO_USER`, and holds
+the install lock when `flock` is there. Before anything stops it writes `phase=uninstalling`
+in `install.state`; then it stops the services (systemd units, or the launchd jobs and, on macOS, every program left
+with `ANORAK_SUPERVISED` in its environment or running one of Anorak's binaries), stops the account's runner
+containers and moves their Quadlet files, matched by the exact names `services/anorak/runners` gives them, to
+`~/.local/share/anorak/runners/.uninstalled` (the server's `Reconcile` drops a runner whose unit file is missing),
+backs up the data as an upgrade does, noting it as `last_good_backup` and `uninstall_backup`, and removes the
+services, the binary, its link, `$libdir`, the lock folder and `tea` when it's the very file the script downloads and
+wasn't there before the first install (`tea=theirs`). Kept data ends at `phase=uninstalled`.
+
+The next install run on an `uninstalling` or `uninstalled` state reinstalls: it first stops Anorak and backs the data
+up when an uninstall cut short didn't, then binary, services, the parked runner files put back before the server
+starts, migration, the built-in host, `phase=installed`, outcome `reinstalled`. `--restore` on such a state, or with
+the uninstall's own backup, keeps `phase=uninstalled` until the services, the parked runner files and the built-in
+host are back, so a retry brings them back too; `/var/backups/anorak/restore-pending` names the backup meanwhile,
+outside the `/etc/anorak` it moves aside, and an install finding it says to run that restore again. A reinstall
+whose Anorak doesn't stop changes nothing.
+
+`--purge` writes `phase=purging`, removes the runner containers (live and parked unit files, containers, their
+`-docker` volumes and the fleet's cache volumes), `~/.local/share/anorak`, `~/.anorak`, `/var/lib/anorak`,
+`/var/backups/anorak`, and `/etc/anorak` last, each only at its exact path. Until it finishes, an install or a restore
+refuses to run and says to finish the purge, and a plain `--uninstall` finishes it; a purge whose account's home can't be found stops before removing anything, as the
+records and the folders go together. A fresh install that finds `~/.anorak` without `/var/lib/anorak` moves it to
+`~/.anorak-old-<date>` (with `-2`, `-3`, … when taken) before it makes anything.
+
 ## Backups
 
-`anorak-dump.timer` runs `anorak dump` every night at 03:00, as the account, into `/var/backups/anorak/nightly` (0700), keeping
+`anorak-dump.timer` (the `sh.anorak.dump` job on macOS) runs `anorak dump` every night at 03:00, as the account, into `/var/backups/anorak/nightly` (0700), keeping
 the last 7. It runs while Anorak does, so it isn't one consistent snapshot of the database and the repositories; the
 upgrade backups, taken while Anorak is stopped, are. Both hold secrets, so only `root` and the account read them.
 
@@ -205,9 +368,8 @@ account everything of Anorak's: it is the person's own system, trusted as their 
 ## Where Anorak keeps things on Linux and macOS
 
 Anorak keeps the same paths on every system it installs on
-, so the docs, support and agents learn one layout. Linux is
-what ships today; the macOS column is what the macOS steps of issue 592
-build, single-user only. On macOS, `/etc` and `/var` are links into `/private` on the writable data volume, outside
+, so the docs, support and agents learn one layout. The macOS
+column is what `install.sh` sets up on a Mac ([macOS](#macos)), single-user only. On macOS, `/etc` and `/var` are links into `/private` on the writable data volume, outside
 the paths System Integrity Protection guards, and `/usr/local` is left to other software; `/run` can't be made there,
 so only the install's lock moves, to `/var/run/anorak`, the same folder as `/run/anorak` on Linux.
 
@@ -220,7 +382,7 @@ so only the install's lock moves, to `/var/run/anorak`, the same folder as `/run
 | the terminal socket | `~/.anorak/run/terminal/tmux.sock` | the same | the account, in a 0700 folder |
 | backups | `/var/backups/anorak`: `upgrades`, `failed`, `nightly` | the same | root, 0711; `upgrades` and `failed` root's, `nightly` the account's, 0700 |
 | the install's lock | `/run/anorak/install.lock` | `/var/run/anorak/install.lock` | root |
-| services | systemd units in `/etc/systemd/system` | launchd jobs in `/Library/LaunchDaemons` | root |
+| services | systemd units in `/etc/systemd/system` | launchd jobs `sh.anorak.server`, `sh.anorak.agent-host` and `sh.anorak.dump` in `/Library/LaunchDaemons`, and the dump's script `/usr/local/lib/anorak/anorak-dump` | root |
 
 Root's files are group `root` on Linux and `wheel` on macOS, which has no `root` group; the sandbox checks only that
 root owns its config. An account's own group is `staff` on macOS, shared by every account there, so the 0700 folders
@@ -242,22 +404,23 @@ where only its system accounts are. The login shell a terminal runs, which `os/u
 `/etc/passwd` on Linux and from `dscl /Search -read /Users/<account> UserShell` on macOS; either way the terminal
 runs it only when `/etc/shells` lists it, and `/bin/sh` otherwise. An account name the sandbox maps is lowercase
 letters, digits, `_`, `-` and `.`, not first, at most 32 characters, so `first.last` accounts work. `install.sh`
-looks accounts up with `getent`, which macOS lacks: the macOS installer uses `dscl` or `id`.
+looks accounts up with `getent` on Linux, and with `id` and `dscl` on macOS, which has no `getent`.
 
 **Backups across systems.** An upgrade backup is a rollback point for the machine that took it, holding the binary
-that ran there, so it is put back only on the same system: the macOS installer records the system in the install
-state, and both refuse another system's backup before they stop anything (a state that records none is Linux's). The
-nightly dump is the copy that moves between machines: since the paths are the same, a Linux dump is meant to be put
-back on macOS, and the other way, as the dump docs describe, with `RUN_USER` set to the new machine's account. The
-macOS installer's checks try that on the macOS test machine before the user docs say so.
+that ran there, so it is put back only on the same system: `install.sh` records `os=macos` in the install state on a Mac,
+and refuses another system's backup on either before it stops anything (a state that records none is Linux's). The
+nightly dump is the copy meant to move between machines: since the paths are the same, a Linux dump should go back on
+macOS, and the other way, as the dump docs describe, with `RUN_USER` set to the new machine's account. That is untried
+until the macOS by-hand check on issue 600 does it, and the user docs
+don't say it until then.
 
 **Terminals and sign-ins.** macOS hosts have terminals and sign-in terminals as Linux hosts do
 . tmux 3.2 or later comes from Homebrew: the sandbox config's
 `tmux` is `/opt/homebrew/bin/tmux` on Apple silicon, and its `path` has `/opt/homebrew/bin`, before the system's
-folders, for git and the engines too; the macOS installer
-installs them and writes both. Claude Code keeps its sign-in in the account's login Keychain on macOS, which a host
-started from a Terminal window reaches; a launchd job runs outside that login session, so the macOS installer's checks
-confirm that a sign-in made through Anorak is kept, and read back by turns, under its job. Codex keeps
+folders, for git and the engines too; `install.sh` installs
+them and writes both. Claude Code keeps its sign-in in the account's login Keychain on macOS, which a host started from
+a Terminal window reaches; the host's launchd job runs outside that login session, so the macOS by-hand check confirms
+where a sign-in made through Anorak is kept, and that turns read it back, under the job. Codex keeps
 `~/.codex/auth.json` on both systems.
 
 **Runner containers.** They run as Quadlet units under the account's systemd user manager, so where systemd doesn't run
@@ -274,10 +437,10 @@ and its `path` defaults to `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`. Mul
 and would need more: every macOS account belongs to `staff`, `everyone` and `localaccounts`, which the launcher's
 own-group check refuses; git resolves a sandbox root under `/var` or `/tmp` to `/private/...`, which the workspace check
 refuses; a config placed directly in `/etc`, a link to `/private/etc`, is refused (`/etc/anorak` works). The server's git
-must be 2.40 or later for draft updates (`merge-tree --merge-base`), which Apple's `/usr/bin/git` (2.39) isn't: the
-macOS installer puts Homebrew's first.
+must be 2.40 or later for draft updates (`merge-tree --merge-base`), which Apple's `/usr/bin/git` (2.39) isn't:
+`install.sh` puts Homebrew's first on the server job's `PATH` and the sandbox config's `path`.
 
-**A turn's processes.** macOS has no subreaper, so the agent host follows a turn's processes, and a terminal's or a sign-in's, through the process table and ends them before it lets the workspace go. What that can miss, and how an admin finds what a killed launcher left running, is in [agents.md](agents.md#the-sandbox) (Processes on macOS); the macOS install docs repeat it for users.
+**A turn's processes.** macOS has no subreaper, so the agent host follows a turn's processes, and a terminal's or a sign-in's, through the process table and ends them before it lets the workspace go. What that can miss, and how an admin finds what a killed launcher left running, is in [agents.md](agents.md#the-sandbox) (Processes on macOS); the user docs' "Install on macOS" repeats it for users.
 
 ## The test node
 
@@ -334,7 +497,7 @@ each engine, Drive files fetched with `docs_fetch`, and artifacts published with
 path, revised) and downloaded from the web, and the Drive mounted over WebDAV (`webdav`, issue 643): a throwaway
 account with read-write and read-only tokens lists, writes, reads and moves files with a pinned, SHA256-checked rclone
 downloaded into the check's folder (and `rclone mount` or `gio` when the node has FUSE or gvfs), checking each write's
-revision on the Drive tab and the 403/404 refusals; it installs nothing. `tools/real-cli-check.sh` runs `tools/real-cli-check.go` on the node under the deploys' lock, as the
+revision on the Drive tab and the 403/404 refusals; it installs nothing. `engines` (issue 1012; `acp` is its old name) runs last and alone, for each engine the owner is signed in to on the built-in host, Claude Code, Codex, the ACP engines and agents from the ACP list alike: the sign-in as Settings shows it, a task whose first command card is allowed and must run and whose second is denied, each card matched to its command, a pipeline agent node (on the ACP engine one saying it has no tools of its own, elsewhere one giving an output back), a planning turn that asks to change nothing, a turn stopped in its middle after which the next message's turn runs, and a turn the same attempt finishes after `sudo -n systemctl restart anorak-agent-host`, only while the host's spool (`-spool`) holds no attempt but the probe's (one it takes in the moment before the restart is named in the report and resumed like the probe's), waiting for the host to be online again; a route starts only in the check's first 60 minutes and stops at its 72nd, leaving cleanup its time before the unit's 80, and says so; node, planning and restart only on versions the engine list checked, never for agents from the ACP list, and each step it can't try says why. `model-servers`, named only, runs after it, the same steps for Claude Code, Codex and OpenCode on model servers: on a fake the check serves on loopback (`services/anorak/modelfake`, scripted by probe words in the prompt), which it adds as the owner's model server with an agent per engine for the run and removes after, with any an earlier run cut off left (the owner's own servers named `real-cli-check real-cli-check-…` on loopback, where only the fake serves, and their agents; when those can't all go, the scenario doesn't run), and on every agent the owner has on a model server of their own, so a real model's run needs one; for each route it reports whether the engine's requests reached the fake and the header names of any that carried a credential other than the fake's own key, such as a sign-in of the same person, and keeps no header value. `tools/real-cli-check.sh` runs `tools/real-cli-check.go` on the node under the deploys' lock, as the
 admin, in a private repo it makes and deletes at the end, with the task's build reviews off; its `scenarios` input runs
 some of them. `workflow-move`, run only when named (`all` leaves it out), moves a migrated repo's workflows to pipelines
 end to end: the Triggers card's button making the pipeline repo,

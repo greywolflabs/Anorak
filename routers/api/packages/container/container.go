@@ -139,8 +139,18 @@ func ReqContainerAccess(ctx *context.Context) {
 
 // VerifyImageName is a middleware which checks if the image name is allowed
 func VerifyImageName(ctx *context.Context) {
-	if !globalVars().imageNamePattern.MatchString(ctx.PathParam("image")) {
+	image := ctx.PathParam("image")
+	if !globalVars().imageNamePattern.MatchString(image) {
 		apiErrorDefined(ctx, errNameInvalid)
+		return
+	}
+	if !strings.EqualFold(image, packages_model.FleetImagePackage) {
+		return
+	}
+	if ctx.Req.Method != http.MethodGet && ctx.Req.Method != http.MethodHead {
+		apiErrorDefined(ctx, errDenied.WithMessage(packages_model.FleetImagePackage+" holds the runner fleet's images, which only Anorak writes"))
+	} else if !packages_model.CanSeeFleetImages(ctx.Doer, context.TokenIsPublicOnly(ctx)) {
+		apiErrorDefined(ctx, errNameUnknown)
 	}
 }
 
@@ -206,7 +216,7 @@ func GetRepositoryList(ctx *context.Context) {
 	}
 	last := ctx.FormTrim("last")
 
-	repositories, err := container_model.GetRepositories(ctx, ctx.Doer, n, last)
+	repositories, err := container_model.GetRepositories(ctx, ctx.Doer, context.TokenIsPublicOnly(ctx), n, last)
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return

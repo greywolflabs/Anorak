@@ -1,6 +1,5 @@
 import {confirmModal, createConfirmModal} from '../comp/ConfirmModal.ts';
 import {deleteTask} from './task-commands.ts';
-import {setWaitingCount} from './waiting-count.ts';
 import {showErrorToast} from '../../modules/toast.ts';
 import {createElementFromHTML} from '../../utils/dom.ts';
 import {html} from '../../utils/html.ts';
@@ -37,6 +36,5 @@ export async function deleteTaskAt(el: HTMLElement, url: string, busy?: (on: boo
     showErrorToast(texts.getAttribute(deleteRefusals.has(result.error!) ? `data-delete-${result.error!.replaceAll('_', '-')}` : 'data-delete-failed')!);
     return false;
   }
-  setWaitingCount(result.waiting);
   return true;
 }

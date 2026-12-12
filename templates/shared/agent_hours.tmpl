@@ -1,0 +1,129 @@
+{{/* An agent activity page's numbers: docs/anorak/design/activity/agent-activity.html */}}
+{{$h := .Hours}}
+{{define "shared/agent_hours/range"}}
+	<span class="agent-hours-seg">{{range .Ranges}}<a class="{{if eq . $.Range}}active{{end}}" href="?range={{.}}">{{ctx.Locale.Tr "agents.hours.days" .}}</a>{{end}}</span>
+{{end}}
+{{define "shared/agent_hours/days"}}
+	<div class="agent-hours-days {{.Density}}" style="--cols:{{.Columns}}">{{range .Labels}}<div>{{.}}</div>{{end}}</div>
+{{end}}
+{{define "shared/agent_hours/split"}}
+	<div class="agent-hours-split">{{range .}}<div class="agent-hours-{{.Key}}" style="width:{{.Height}}%" data-tooltip-content="{{.Name}} {{.Value}}"></div>{{end}}</div>
+{{end}}
+{{$range := dict "Ranges" .HoursRanges "Range" $h.Range}}
+{{$phaseTitle := ctx.Locale.Tr "agents.hours.by_phase"}}{{if not $h.Repo}}{{$phaseTitle = ctx.Locale.Tr "agents.hours.by_phase_site"}}{{end}}
+{{if $h.Empty}}
+	<div class="agent-hours-box">
+		<div class="agent-hours-hd">{{$phaseTitle}}<span class="tw-flex-1"></span>{{template "shared/agent_hours/range" $range}}</div>
+		<div class="agent-hours-bd">
+			<div class="agent-hours-empty">
+				<div class="agent-hours-ghost">{{range 7}}<div></div>{{end}}</div>
+				<div class="agent-hours-big">{{ctx.Locale.Tr "agents.hours.empty" $h.Range}}</div>
+				<div class="tw-text-text-light-2">{{if $h.Repo}}{{ctx.Locale.Tr "agents.hours.empty_hint"}}{{else}}{{ctx.Locale.Tr "agents.hours.empty_hint_site"}}{{end}}</div>
+				<div class="tw-mt-[14px]">
+					{{if and $h.Repo $.CanRunAgents}}<a class="ui small primary button" href="{{$.RepoLink}}/agents">✦ {{ctx.Locale.Tr "agents.hours.open_ai"}}</a>{{end}}
+					{{if ne $h.Range 90}}<a class="ui small button" href="?range=90">{{ctx.Locale.Tr "agents.hours.show_90"}}</a>{{end}}
+				</div>
+			</div>
+		</div>
+	</div>
+{{else}}
+	<div class="agent-hours-tiles{{if not $h.Pulls}} three{{end}}">
+		<div class="agent-hours-tile"><div class="v">{{$h.TotalHours}} h</div><div class="l">{{ctx.Locale.Tr "agents.hours.tile_hours"}}</div><div class="sv">{{ctx.Locale.TrN $h.Tasks "agents.hours.tile_task" "agents.hours.tile_tasks" $h.Tasks}}</div></div>
+		<div class="agent-hours-tile"><div class="v">{{index $h.Pct 3}} %</div><div class="l">{{ctx.Locale.Tr "agents.hours.tile_fix"}}</div><div class="sv">{{ctx.Locale.Tr "agents.hours.tile_fix_rest" (index $h.Pct 0) (index $h.Pct 1) (index $h.Pct 2) (index $h.Pct 4)}}</div></div>
+		<div class="agent-hours-tile"><div class="v">{{ctx.Locale.Tr "agents.hours.tile_busy" $h.BusyDay}}</div><div class="l">{{ctx.Locale.Tr "agents.hours.tile_busy_label"}}</div><div class="sv">{{ctx.Locale.Tr "agents.hours.tile_busy_pct" $h.BusyPct}}</div></div>
+		{{if $h.Pulls}}<div class="agent-hours-tile"><div class="v">{{$h.PullsTotal}}</div><div class="l">{{ctx.Locale.Tr "agents.hours.tile_pulls"}}</div><div class="sv">{{ctx.Locale.Tr "agents.hours.tile_pulls_split" $h.Pulls.ByAgents $h.Pulls.ByPeople}}</div></div>{{end}}
+	</div>
+	<div class="agent-hours-box">
+		<div class="agent-hours-hd">{{$phaseTitle}}<span class="tw-flex-1"></span>{{template "shared/agent_hours/range" $range}}</div>
+		<div class="agent-hours-bd">
+			<div class="agent-hours-legend">{{range $h.Legend}}<span><i class="agent-hours-{{.Key}}"></i>{{.Name}}</span>{{end}}</div>
+			<div class="agent-hours-chart {{$h.Density}}{{if $h.Repo}} tall{{end}}" style="--cols:{{$h.Columns}}">
+				{{range $h.Phase}}
+					<div class="col" tabindex="0">
+						{{if $h.Values}}<div class="val">{{.Value}}</div>{{end}}
+						<div class="bar">{{range .Segs}}<div class="agent-hours-{{.Key}}" style="height:{{.Height}}px"></div>{{end}}</div>
+						<div class="tip{{if .Left}} left{{end}}"><b>{{.Title}}</b>{{range .Segs}}<div class="r"><i class="agent-hours-{{.Key}}"></i><span>{{.Name}}</span><span>{{.Value}}</span></div>{{end}}</div>
+					</div>
+				{{end}}
+			</div>
+			{{template "shared/agent_hours/days" $h}}
+			{{if $h.Repo}}<p class="agent-hours-foot">{{ctx.Locale.Tr "agents.hours.side_by_side"}}</p>{{end}}
+		</div>
+	</div>
+	<div class="agent-hours-two{{if not $h.Pulls}} one{{end}}">
+		<div class="agent-hours-box">
+			<div class="agent-hours-hd">{{ctx.Locale.Tr "agents.hours.busy"}}</div>
+			<div class="agent-hours-bd">
+				<div class="agent-hours-chart {{$h.Density}} short" style="--cols:{{$h.Columns}}">
+					{{range $h.Busy}}
+						<div class="col" tabindex="0">
+							{{if $h.Values}}<div class="val">{{.Value}}</div>{{end}}
+							<div class="track" style="height:{{.Track}}px"><div class="agent-hours-busy" style="height:{{.Height}}px"></div></div>
+							<div class="tip{{if .Left}} left{{end}}"><b>{{.Title}}</b><div class="r"><i class="agent-hours-busy"></i><span>{{ctx.Locale.Tr "agents.hours.busy_tip"}}</span><span>{{.Value}}</span></div></div>
+						</div>
+					{{end}}
+				</div>
+				{{template "shared/agent_hours/days" $h}}
+				{{if $h.Repo}}<p class="agent-hours-foot">{{ctx.Locale.Tr "agents.hours.busy_foot"}}</p>{{end}}
+			</div>
+		</div>
+		{{if $h.Pulls}}
+			<div class="agent-hours-box">
+				<div class="agent-hours-hd">{{ctx.Locale.Tr "agents.hours.pulls"}}</div>
+				<div class="agent-hours-bd">
+					<div class="agent-hours-legend"><span><i class="agent-hours-byagent"></i>{{ctx.Locale.Tr "agents.hours.by_agents"}}</span><span><i class="agent-hours-bypeople"></i>{{ctx.Locale.Tr "agents.hours.by_people"}}</span></div>
+					<div class="agent-hours-chart {{$h.Density}} shorter" style="--cols:{{$h.Columns}}">
+						{{range $h.PullCols}}
+							<div class="col" tabindex="0">
+								{{if $h.Values}}<div class="val">{{.Value}}</div>{{end}}
+								<div class="bar">{{range .Segs}}<div class="agent-hours-{{.Key}}" style="height:{{.Height}}px"></div>{{end}}</div>
+								<div class="tip{{if .Left}} left{{end}}"><b>{{.Title}}</b>{{range $i, $s := .Segs}}<div class="r"><i class="agent-hours-{{$s.Key}}"></i><span>{{if eq $i 0}}{{ctx.Locale.Tr "agents.hours.by_agents"}}{{else}}{{ctx.Locale.Tr "agents.hours.by_people"}}{{end}}</span><span>{{$s.Value}}</span></div>{{end}}</div>
+							</div>
+						{{end}}
+					</div>
+					{{template "shared/agent_hours/days" $h}}
+				</div>
+			</div>
+		{{end}}
+	</div>
+	{{if $h.Repo}}
+		{{if $h.TaskRows}}
+			<div class="agent-hours-box tw-mt-4">
+				<div class="agent-hours-hd">{{ctx.Locale.Tr "agents.hours.top_tasks"}}</div>
+				<div class="agent-hours-bd tw-pt-3">
+					<div class="tw-overflow-x-auto"><table class="agent-hours-list">
+						<tr><th>{{ctx.Locale.Tr "agents.hours.col_task"}}</th><th>{{ctx.Locale.Tr "agents.hours.col_split"}}</th><th class="num">{{ctx.Locale.Tr "agents.hours.col_hours"}}</th><th class="num">{{ctx.Locale.Tr "agents.hours.col_reviews"}}</th>{{if $h.Pulls}}<th>{{ctx.Locale.Tr "agents.hours.col_pull"}}</th>{{end}}</tr>
+						{{range $h.TaskRows}}
+							<tr>
+								<td><a href="{{.Link}}">{{.Name}}</a></td>
+								<td>{{template "shared/agent_hours/split" .Split}}</td>
+								<td class="num">{{.Hours}}</td>
+								<td class="num">{{.Reviews}}</td>
+								{{if $h.Pulls}}<td>{{with .Pull}}<a class="agent-hours-pr" href="{{.Link}}">⇄ {{ctx.Locale.Tr (printf "agents.hours.pull_%s" .State) .Index}}</a>{{else}}<span class="tw-text-text-light-3">—</span>{{end}}</td>{{end}}
+							</tr>
+						{{end}}
+					</table></div>
+				</div>
+			</div>
+		{{end}}
+	{{else}}
+		<div class="agent-hours-box tw-mt-4">
+			<div class="agent-hours-hd">{{ctx.Locale.Tr "agents.hours.by_repo"}}<span class="tw-flex-1"></span><span class="tw-text-12 tw-text-text-light-2 tw-font-normal">{{ctx.Locale.Tr "agents.hours.by_repo_order"}}</span></div>
+			<div class="agent-hours-bd tw-pt-3">
+				<div class="tw-overflow-x-auto"><table class="agent-hours-list">
+					<tr><th>{{ctx.Locale.Tr "agents.hours.col_repo"}}</th><th>{{ctx.Locale.Tr "agents.hours.col_split"}}</th><th class="num">{{ctx.Locale.Tr "agents.hours.col_hours"}}</th><th class="num">{{ctx.Locale.Tr "agents.hours.col_busy"}}</th><th class="num">{{ctx.Locale.Tr "agents.hours.col_pulls"}}</th><th class="num">{{ctx.Locale.Tr "agents.hours.col_tasks"}}</th></tr>
+					{{range $h.Repos}}
+						<tr>
+							<td><a href="{{.Link}}">{{.Name}}</a></td>
+							<td>{{template "shared/agent_hours/split" .Split}}</td>
+							<td class="num">{{.Hours}}</td>
+							<td class="num">{{.Busy}}</td>
+							<td class="num">{{ctx.Locale.Tr "agents.hours.repo_pulls" (Eval .Pulls.ByAgents "+" .Pulls.ByPeople) .Pulls.ByPeople}}</td>
+							<td class="num">{{.Tasks}}</td>
+						</tr>
+					{{end}}
+				</table></div>
+			</div>
+		</div>
+	{{end}}
+{{end}}

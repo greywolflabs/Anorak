@@ -11,45 +11,27 @@ import (
 	"testing"
 
 	anorak_model "gitea.dev/models/anorak"
-	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/setting"
-	"gitea.dev/modules/test"
 	files_service "gitea.dev/services/repository/files"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestAnorakFleetSetting saves the instance fleet's CI repo on the admin Fleet page, which checks the runner templates
-// on its default branch.
-func TestAnorakFleetSetting(t *testing.T) {
+// TestAnorakFleetPage shows the empty state with no fleet repository, then the instance fleet's repository with the
+// runner templates on its default branch.
+func TestAnorakFleetPage(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
-		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 		ctx := t.Context()
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-		require.NoError(t, anorak_model.UnmarkPipelineRepo(ctx, repo.ID))
-		t.Cleanup(func() {
-			require.NoError(t, anorak_model.UnmarkPipelineRepo(context.Background(), repo.ID))
-			require.NoError(t, db.TruncateBeans(context.Background(), new(anorak_model.Fleet)))
-		})
+		t.Cleanup(func() { require.NoError(t, db.TruncateBeans(context.Background(), new(anorak_model.Fleet))) })
 		admin, owner := loginUser(t, "user1"), loginUser(t, "user2")
 		const page = "/-/admin/actions/fleet"
-		save := func(repoID string) string {
-			admin.MakeRequest(t, NewRequestWithValues(t, "POST", page, map[string]string{"repo_id": repoID}), http.StatusSeeOther)
-			flash := admin.GetCookieFlashMessage()
-			return flash.SuccessMsg + flash.ErrorMsg
-		}
 		show := func() string { return admin.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String() }
-		fleetRepoID := func() int64 {
-			id, err := anorak_model.GetFleetRepoID(ctx, 0)
-			require.NoError(t, err)
-			return id
-		}
 		push := func(files ...*files_service.ChangeRepoFile) {
 			_, err := files_service.ChangeRepoFiles(ctx, repo, user2, &files_service.ChangeRepoFilesOptions{OldBranch: repo.DefaultBranch, Files: files})
 			require.NoError(t, err)
@@ -59,19 +41,29 @@ func TestAnorakFleetSetting(t *testing.T) {
 		}
 
 		owner.MakeRequest(t, NewRequest(t, "GET", page), http.StatusForbidden)
-		assert.Equal(t, "Pick a pipeline repository.", save("1"))
-		assert.Zero(t, fleetRepoID())
-
-		require.NoError(t, anorak_model.MarkPipelineRepo(ctx, repo))
-		assert.Contains(t, show(), `<option value="1">user2/repo1</option>`)
-		assert.Equal(t, "The fleet repository is saved.", save("1"))
-		assert.EqualValues(t, 1, fleetRepoID())
 		body := show()
-		assert.Contains(t, body, `<option value="1" selected>user2/repo1</option>`)
+		assert.Contains(t, body, "No fleet yet")
+		assert.Contains(t, body, `href="/-/admin/actions/fleet/edit">`, "Write templates opens the Edit tab")
+		assert.NotContains(t, body, "pipeline repositor", "no picker, no pipeline repository needed")
+		admin.MakeRequest(t, NewRequestWithValues(t, "POST", page, map[string]string{"repo_id": "1"}), http.StatusMethodNotAllowed)
+
+		require.NoError(t, anorak_model.SetFleetRepoID(ctx, 0, repo.ID))
+		body = show()
+		assert.NotContains(t, body, "No fleet yet")
 		assert.Contains(t, body, "has no templates yet. No fleet is applied yet.")
-		assert.Equal(t, 1, unittest.GetCount(t, &audit_model.Event{Action: audit_model.SystemAnorakFleetRepoSet}))
-		owner.MakeRequest(t, NewRequestWithValues(t, "POST", page, map[string]string{"repo_id": "0"}), http.StatusForbidden)
-		assert.EqualValues(t, 1, fleetRepoID(), "a non-admin changes nothing")
+		assert.Contains(t, body, "hidden from lists")
+		assert.Regexp(t, `production: version [0-9]+`, body)
+		assert.Contains(t, body, "Clone the fleet repository")
+		assert.Contains(t, body, repo.CloneLink(ctx, nil).HTTPS)
+
+		// the one-time line about the move at upgrade, until dismissed; a failed move says why
+		require.NoError(t, anorak_model.UpdateFleet(ctx, 0, &anorak_model.Fleet{MovedHow: anorak_model.FleetMovedCopied, MovedFrom: "org3/ci"}, "moved_how", "moved_from"))
+		assert.Contains(t, show(), "The fleet moved into its own hidden repository, user2/repo1. org3/ci keeps its pipelines")
+		admin.MakeRequest(t, NewRequest(t, "POST", page+"/moved/dismiss"), http.StatusSeeOther)
+		assert.NotContains(t, show(), "moved into its own hidden repository")
+		require.NoError(t, anorak_model.UpdateFleet(ctx, 0, &anorak_model.Fleet{MoveError: "the old repo moved on"}, "move_error"))
+		assert.Contains(t, show(), "until the next start tries again: the old repo moved on")
+		require.NoError(t, anorak_model.UpdateFleet(ctx, 0, &anorak_model.Fleet{}, "move_error"))
 
 		push(file("create", "runners/fleet.yaml", "go: 2\n"),
 			file("create", "runners/templates/go.yaml", "labels: [go]\nimage: {from: golang:1.27}\n"),
@@ -86,9 +78,5 @@ func TestAnorakFleetSetting(t *testing.T) {
 		assert.NotContains(t, fragment, "<html")
 		push(file("update", "runners/fleet.yaml", "go: 3\n"))
 		assert.Contains(t, admin.MakeRequest(t, NewRequest(t, "GET", page+"?refresh=1"), http.StatusOK).Body.String(), `<span>new, 3 runners</span>`, "and sees a push without a reload")
-
-		assert.Equal(t, "The instance has no fleet repository now.", save("0"))
-		assert.Zero(t, fleetRepoID())
-		assert.Equal(t, 1, unittest.GetCount(t, &audit_model.Event{Action: audit_model.SystemAnorakFleetRepoClear}))
 	})
 }

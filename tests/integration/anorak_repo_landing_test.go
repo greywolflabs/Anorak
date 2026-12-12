@@ -7,22 +7,23 @@ import (
 	"net/http"
 	"testing"
 
-	auth_model "gitea.dev/models/auth"
-	api "gitea.dev/modules/structs"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-// TestAnorakRepoLanding opens a repo on its AI workspace for whom may run its agents, on a browser's plain visit to
-// its root, with the AI tab first and the Code tab on the default branch's files, unless they chose Code; everyone and
-// everything else gets the code page, which has an Ask Anorak button on a branch.
+// TestAnorakRepoLanding opens every repo on Code, its first tab, for everyone
+//: the code page has an Ask Anorak button on a branch, and the
+// old AI page's address sends whom may run the repo's agents to Home with the repo picked and shows readers the list.
 func TestAnorakRepoLanding(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	enableAnorakAgents(t, 1)
-	user2 := loginUser(t, "user2")
+	require.NoError(t, user_model.SetUserSetting(t.Context(), 2, "anorak.repo_landing", "ai")) // a choice from before stays unread
+	user2, user4, anon := loginUser(t, "user2"), loginUser(t, "user4"), emptyTestSession(t)
 	const files = `<div id="repo-files-table"`
 	tabs := func(session *TestSession, path string) []string {
 		t.Helper()
@@ -30,34 +31,37 @@ func TestAnorakRepoLanding(t *testing.T) {
 			Map(func(_ int, s *goquery.Selection) string { return s.AttrOr("href", "") })
 	}
 
-	assert.Equal(t, "/user2/repo1/agents", test.RedirectURL(user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusSeeOther)))
-	assert.Equal(t, []string{"/user2/repo1/agents", "/user2/repo1/src/branch/master"}, tabs(user2, "/user2/repo1/issues")[:2], "AI first, Code on the files")
-	code := user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/master"), http.StatusOK).Body.String()
-	assert.Contains(t, code, files)
-	assert.Contains(t, code, `href="/user2/repo1/agents?branch=master"`, "Ask Anorak")
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/master/README.md"), http.StatusOK).Body.String(), `href="/user2/repo1/agents?branch=master&amp;path=README.md"`)
-	assert.NotContains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/tag/v1.1"), http.StatusOK).Body.String(), "agent-ask-button", "a tag isn't a branch to work on")
-
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1?x=1"), http.StatusOK).Body.String(), files, "a query")
-	assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", "/user2/repo1").AddBasicAuth("user2"), http.StatusOK).Body.String(), files, "a script")
-	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
-	assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", "/user2/repo1").AddTokenAuth(token), http.StatusOK).Body.String(), files, "a bearer token, which the root doesn't take")
-	for _, session := range []*TestSession{emptyTestSession(t), loginUser(t, "user4")} { // can't run the repo's agents
+	for _, session := range []*TestSession{user2, user4, anon} {
 		page := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusOK).Body.String()
 		assert.Contains(t, page, files)
-		assert.NotContains(t, page, "agent-ask-button")
+		links := tabs(session, "/user2/repo1/issues")
+		assert.Equal(t, "/user2/repo1", links[0], "Code first, on the front page")
+		assert.NotContains(t, links, "/user2/repo1/agents", "no AI tab")
 	}
-	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/user/repos", &api.CreateRepoOption{Name: "empty"}).
-		AddTokenAuth(token), http.StatusCreated)
-	user2.MakeRequest(t, NewRequest(t, "GET", "/user2/empty"), http.StatusOK) // nothing to work on yet
+	code := user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/master"), http.StatusOK).Body.String()
+	assert.Contains(t, code, `href="/?repo=user2%2frepo1&amp;branch=master"`, "Ask Anorak")
+	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/master/README.md"), http.StatusOK).Body.String(), `href="/?repo=user2%2frepo1&amp;branch=master&amp;path=README.md"`)
+	assert.NotContains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/tag/v1.1"), http.StatusOK).Body.String(), "agent-ask-button", "a tag isn't a branch to work on")
+	assert.NotContains(t, user4.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusOK).Body.String(), "agent-ask-button", "they can't run its agents")
 
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user/settings/appearance"), http.StatusOK).Body.String(), `value="ai" checked`)
-	user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/appearance/repo_landing", map[string]string{"repo_landing": "ai"}), http.StatusSeeOther)
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusOK).Body.String(), files, "a message to show stays with the code page")
-	user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/appearance/repo_landing", map[string]string{"repo_landing": "code"}), http.StatusSeeOther)
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusOK).Body.String(), files, "they open repos on Code")
-	assert.Equal(t, "/user2/repo1", tabs(user2, "/user2/repo1/issues")[0], "Code first")
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body.String(), `<a class="agent-where" href="/user2/repo1">`, "the box opens the root, which is Code for them")
-	user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/appearance/repo_landing", map[string]string{"repo_landing": "files"}), http.StatusSeeOther)
-	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user/settings/appearance"), http.StatusOK).Body.String(), `value="code" checked`, "an unknown choice changes nothing")
+	assert.NotContains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user/settings/appearance"), http.StatusOK).Body.String(), "repo_landing")
+	user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/appearance/repo_landing", map[string]string{"repo_landing": "ai"}), http.StatusNotFound)
+
+	for _, path := range []string{"/user2/repo1/agents", "/user2/repo1/agents/new"} {
+		assert.Equal(t, "/?repo=user2/repo1&branch=branch2&ci_repo=user2%2Frepo2&issue=user2%2Frepo1%231&issue=org3%2Frepo3%232&path=README.md&pipeline=1",
+			test.RedirectURL(user2.MakeRequest(t, NewRequest(t, "GET", path+"?branch=branch2&path=README.md&pipeline=1&ci_repo=user2/repo2&issue=%231&issue=org3/repo3%232&all=1"), http.StatusSeeOther)),
+			"Home with the repo picked, what the box takes carried over and a bare issue number named in full")
+		assert.Equal(t, "/?repo=user2/repo1", test.RedirectURL(user2.MakeRequest(t, NewRequest(t, "GET", path), http.StatusSeeOther)))
+	}
+	for _, path := range []string{"/user2/repo1/agents", "/user2/repo1/agents/new"} {
+		for _, session := range []*TestSession{user2, user4} {
+			assert.Equal(t, "/user2/repo1/agents/all?state=completed", test.RedirectURL(session.MakeRequest(t, NewRequest(t, "GET", path+"?state=completed"), http.StatusSeeOther)), "an old list link")
+		}
+	}
+	for _, session := range []*TestSession{user4, anon} { // they read the code but can't run its agents
+		assert.Contains(t, session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents"), http.StatusOK).Body.String(), `id="repo-agent-tasks-wrap"`, "the task list")
+		assert.Equal(t, "/user2/repo1/agents?issue=%231", test.RedirectURL(session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/new?issue=%231"), http.StatusSeeOther)))
+	}
+	user4.MakeRequest(t, NewRequest(t, "GET", "/user2/repo2/agents"), http.StatusNotFound) // a private repo they can't see
+	user4.MakeRequest(t, NewRequest(t, "GET", "/user2/repo2/agents/new"), http.StatusNotFound)
 }

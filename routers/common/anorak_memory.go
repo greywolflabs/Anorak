@@ -5,6 +5,7 @@ package common
 
 import (
 	"net/http"
+	"slices"
 
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/memory"
@@ -13,8 +14,8 @@ import (
 	"gitea.dev/services/context"
 )
 
-// The memory routes of the API (docs/anorak/agents.md, "Memory"): the doer's own notes, as their Memory pages show and
-// change them.
+// The memory routes of the API (docs/anorak/agents.md, "Memory"): the doer's own notes and a repo's shared note, as
+// their pages show and change them.
 
 // AgentMemoryHolder answers 404 unless the doer has memory; the caller answers an error.
 func AgentMemoryHolder(ctx *context.Base, doer *user_model.User) (bool, error) {
@@ -26,20 +27,36 @@ func AgentMemoryHolder(ctx *context.Base, doer *user_model.User) (bool, error) {
 }
 
 // WriteAgentMemory answers the notes as the Memory page shows them: ?older=<note> lists more of that note's changes,
-// ?change=<commit> lists that change of its note too. The caller answers an error.
+// ?change=<commit> lists that change of its note too. A refusal is answered here, any other error is the caller's.
 func WriteAgentMemory(ctx *context.Base, doer *user_model.User, repoID int64, notes ...memory.Note) error {
-	head, views, err := anorak_service.ReadMemoryNotes(ctx, doer, repoID, memory.Note(ctx.FormString("older")), ctx.FormString("change"), notes...)
+	older := memory.Note(ctx.FormString("older"))
+	ownRepoNote := slices.Equal(notes, []memory.Note{memory.NoteMine}) // /repos/{o}/{r}/agents/memory keeps calling it repo for its clients
+	if ownRepoNote && older == memory.NoteRepo {
+		older = memory.NoteMine
+	}
+	head, views, err := anorak_service.ReadMemoryNotes(ctx, doer, repoID, older, ctx.FormString("change"), notes...)
 	if err != nil {
+		if AgentRefusal(ctx, err) {
+			return nil
+		}
 		return err
 	}
 	out := &api.AgentMemory{Head: head, Notes: make([]*api.AgentMemoryNote, 0, len(views))}
 	for _, v := range views {
-		n := &api.AgentMemoryNote{Note: string(v.Note), Text: v.Text, Gauge: v.Gauge, More: v.Older, Changes: make([]*api.AgentMemoryChange, 0, len(v.Changes))}
+		name := string(v.Note)
+		if ownRepoNote {
+			name = string(memory.NoteRepo)
+		}
+		n := &api.AgentMemoryNote{Note: name, Text: v.Text, Gauge: v.Gauge, More: v.Older, Changes: make([]*api.AgentMemoryChange, 0, len(v.Changes))}
 		for _, c := range v.Changes {
-			n.Changes = append(n.Changes, &api.AgentMemoryChange{
+			change := &api.AgentMemoryChange{
 				Commit: c.Commit, When: c.When, Action: c.Author.Action, By: c.Author.By, Message: c.Message, Task: c.Task, TaskURL: c.TaskURL,
 				Added: nonNil(c.Added), Removed: nonNil(c.Removed), Latest: c.Latest,
-			})
+			}
+			if c.Person != nil {
+				change.Person = c.Person.Name
+			}
+			n.Changes = append(n.Changes, change)
 		}
 		out.Notes = append(out.Notes, n)
 	}

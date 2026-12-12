@@ -131,6 +131,17 @@ func OlderDraftRunsOf(ctx context.Context, run *Run) ([]*Run, error) {
 	}.And(builder.Lt{"id": run.ID})).Asc("id").Find(&runs)
 }
 
+// DraftRunsOf are a person's draft runs of one pipeline file from one draft, newest first, a page of limit from start;
+// codeRepoID narrows them to one code repo when not 0.
+func DraftRunsOf(ctx context.Context, userID, ciRepoID, codeRepoID int64, file, branch string, start, limit int) ([]*Run, error) {
+	cond := builder.Eq{"draft": true, "trigger_user_id": userID, "ci_repo_id": ciRepoID, "pipeline_path": file, "draft_branch": branch}
+	if codeRepoID != 0 {
+		cond["repo_id"] = codeRepoID
+	}
+	runs := make([]*Run, 0, limit)
+	return runs, db.GetEngine(ctx).Where(cond).Desc("id").Limit(limit, start).Find(&runs)
+}
+
 // OlderUpdateTriesOf are the person's update tries of run's use still running, inserted before it, which a new try
 // replaces.
 func OlderUpdateTriesOf(ctx context.Context, run *Run) ([]*Run, error) {

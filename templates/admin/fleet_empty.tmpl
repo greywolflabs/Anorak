@@ -1,0 +1,13 @@
+<div class="fl-card">
+	<div class="fl-h">{{ctx.Locale.Tr "actions.fleet.deploy.none_yet"}}</div>
+	<div class="fl-b">
+		<div class="fl-big">{{ctx.Locale.Tr "actions.fleet.deploy.none_yet_desc"}}</div>
+		{{if .FleetRepoGone}}<div class="fl-red">{{ctx.Locale.Tr "actions.fleet.repo_gone"}}</div>{{end}}
+		<div class="fl-row"><a class="fl-btn fl-bp" href="{{AppSubUrl}}/-/admin/actions/fleet/edit">{{svg "octicon-pencil" 13}} {{ctx.Locale.Tr "actions.fleet.write_templates"}}</a><span class="fl-dim">{{ctx.Locale.Tr "actions.fleet.write_templates_hint"}}</span></div>
+		{{if .AddRunners}}
+			<div class="fl-row"><button type="button" class="fl-btn" data-add-runners>{{svg "octicon-container" 13}} {{ctx.Locale.Tr "actions.runners.add_runners"}}</button><span class="fl-dim">{{ctx.Locale.Tr "actions.fleet.deploy.none_yet_button"}}</span></div>
+		{{else if .AddRunnersOff}}
+			<div class="fl-row">{{template "shared/actions/add_runners_off" dict "Off" .AddRunnersOff "Class" "fl-btn" "Size" 13}}<span class="fl-faint">{{.AddRunnersOff}}</span></div>
+		{{end}}
+	</div>
+</div>

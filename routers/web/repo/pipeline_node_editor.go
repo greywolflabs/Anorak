@@ -11,8 +11,11 @@ import (
 
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/unit"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/pipeline"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
 	shared_anorak "gitea.dev/routers/web/shared/anorak"
 	anorak_service "gitea.dev/services/anorak"
@@ -33,7 +36,7 @@ type pipelineEditing struct {
 	NodeLink    string `json:"node_link,omitempty"`  // another node of the file on this branch, {node} replaced by its ID
 	FilesLink   string `json:"files_link,omitempty"` // another file's page on this branch, its path appended
 	FilesPost   string `json:"files_post,omitempty"` // POST: a file operation's changes to the changeset
-	ReadOnly    string `json:"read_only,omitempty"`  // why the viewer can't edit: sign_in, no_fork, archived, not_branch
+	ReadOnly    string `json:"read_only,omitempty"`  // why the viewer can't edit: sign_in, no_fork, archived, not_branch, draft_run, ...
 	ReadOnlyWhy string `json:"read_only_why,omitempty"`
 	Fork        string `json:"fork,omitempty"` // the viewer can't write the repo: Propose goes through this fork of theirs
 	ForkNew     bool   `json:"fork_new,omitempty"`
@@ -59,8 +62,10 @@ func siteEditingFor(ctx *context.Context, site *pipelineSite, ref anorak_service
 		e.ReadOnly = "sign_in"
 	case site.Repo.IsArchived, site.Code != nil && site.Code.IsArchived: // an archived repo's pipelines are read-only too
 		e.ReadOnly = "archived"
+	case ref.Type == "tag":
+		e.ReadOnly, e.ReadOnlyWhy = "not_branch", ctx.Locale.TrString("repo.pipelines_editor_ref_tag", ref.Name)
 	case ref.Type != "branch":
-		e.ReadOnly = "not_branch"
+		e.ReadOnly, e.ReadOnlyWhy = "not_branch", ctx.Locale.TrString("repo.pipelines_editor_ref_commit", base.ShortSha(ref.Name))
 	case why != "":
 		e.ReadOnly, e.ReadOnlyWhy = "no_fork", why
 	default:
@@ -114,9 +119,11 @@ type nodeEditorData struct {
 	// FilesLink opens another file's graph at the same ref, with its path appended
 	FilesLink string            `json:"files_link"`
 	Texts     map[string]string `json:"texts"`
-	// BranchLink opens the node on the default branch, for a page at a tag or commit
-	BranchLink string `json:"branch_link,omitempty"`
-	Login      string `json:"login,omitempty"`
+	// EditAt is where a read-only page's node can be edited, EditAtLabel its button
+	EditAt      string `json:"edit_at,omitempty"`
+	EditAtLabel string `json:"edit_at_label,omitempty"`
+	ReadOnlyRun int64  `json:"read_only_run,omitempty"` // draft_run: the doer's draft run whose version the page shows
+	Login       string `json:"login,omitempty"`
 	// Org is the CI repo's owner when it's an organization, whose teams the approvers picker offers
 	Org          string                                  `json:"org,omitempty"`
 	Tools        []pipeline.ToolSpec                     `json:"tools,omitempty"`
@@ -137,6 +144,7 @@ func actionInputs(ctx *context.Context, read pipeline.Reader) func([]string) map
 // nodeEditorTexts are the form's strings, each repo.pipelines_editor_<key>.
 var nodeEditorTexts = []string{
 	"production_moved",
+	"engines_unchecked",
 	"update_draft",
 	"update_save_first",
 	"update_title",
@@ -278,11 +286,12 @@ var nodeEditorTexts = []string{
 	"propose_fork_oks",
 	"stale_reload",
 	"test_node",
+	"read_only",
 	"read_only_sign_in",
 	"read_only_no_fork",
 	"read_only_archived",
 	"read_only_not_branch",
-	"open_on_branch",
+	"read_only_draft_run",
 	"stale",
 	"runs_after",
 	"runs_first",
@@ -350,6 +359,10 @@ var nodeEditorTexts = []string{
 	"inputs_unreadable",
 	"engine",
 	"model",
+	"model_server_group",
+	"model_server_group_down",
+	"model_server_own",
+	"model_server_admin",
 	"effort",
 	"default",
 	"prompt",
@@ -457,13 +470,19 @@ func setNodeEditor(ctx *context.Context, ref anorak_service.PipelineRef, view *p
 	data.pipelineEditing = pipelineEditingFor(ctx, ref, view.Path)
 	data.Content, data.Blob = string(view.Content), blob
 	if data.ReadOnly == "not_branch" {
-		data.BranchLink = site.NodeLink("", "", view.Path, id, 0)
+		if run := changedSinceDraftRun(ctx, site, ref, view.Path, id); run != 0 {
+			data.ReadOnly, data.ReadOnlyWhy, data.ReadOnlyRun = "draft_run", id, run
+		}
+	}
+	if data.ReadOnly == "not_branch" || data.ReadOnly == "draft_run" || data.ReadOnly == "in_draft" {
+		data.EditAt, data.EditAtLabel = readOnlyEditAt(ctx, site, view.Path, id, data.ReadOnly == "in_draft")
 	}
 	kind := pipeline.Kind("") // any kind, for a node the draft has
 	data.NodeFileLink = site.Page("/{path}", url.Values{"ref_type": {ref.Type}, "ref": {ref.Name}, "file": {view.Path}, "node": {id}})
 	if nv != nil {
 		kind = nv.Kind
-		ctx.Data["NodeEngine"] = map[string]string{"claude": "Claude", "codex": "Codex"}[nv.Engine]
+		engine, _ := agent.EngineByName(nv.Engine)
+		ctx.Data["NodeEngine"] = engine.Display
 	}
 	if ctx.Doer != nil {
 		data.Login = ctx.Doer.Name
@@ -514,6 +533,8 @@ type nodeEditRequest struct {
 	MCPOps []anorak_service.MCPServerEditOp `json:"mcp_ops"`
 	// Overlay is the changeset's other files, which validation and the files a workflow node may call read
 	Overlay map[string]anorak_service.FileDraft `json:"overlay"`
+	// RunCommit is the CI commit of the run the canvas draws, whose nodes it answers as edited or added since
+	RunCommit string `json:"run_commit"`
 	// StartsOn is a workflow file's Starts on page, whose edits are OnOps; it answers the file's on: as the page shows it
 	StartsOn bool                      `json:"starts_on"`
 	OnOps    []anorak_service.OnEditOp `json:"on_ops"`
@@ -691,10 +712,22 @@ func canvasEdit(ctx *context.Context, ref anorak_service.PipelineRef, req nodeEd
 	}
 	g, errs, warnings := anorak_service.BuildGraphView(req.File, content, read, labels)
 	graph := map[string]any{"graph": g, "errors": errs, "warnings": warnings}
+	site := pipelineSiteOf(ctx)
 	if anorak_service.IsWorkflowFilePath(req.File) {
-		graph["startsOn"] = startsOnCard(ctx, pipelineSiteOf(ctx), ref, req.File, content)
-	} else if site := pipelineSiteOf(ctx); isPipelineFile(req.File) {
+		graph["startsOn"] = startsOnCard(ctx, site, ref, req.File, content)
+	} else if isPipelineFile(req.File) {
 		graph["marks"] = draftMarks(ctx, site, site.draftShown(ctx, ref), req.File, content)
+	}
+	if req.RunCommit != "" {
+		since, ok, err := anorak_service.RunNodeChanges(ctx, site.Repo, req.RunCommit, req.File, content)
+		if err != nil {
+			ctx.ServerError("RunNodeChanges", err)
+			return
+		}
+		graph["since"] = map[string]string(nil)
+		if ok {
+			graph["since"] = since
+		}
 	}
 	ctx.JSON(http.StatusOK, map[string]any{"content": string(content), "graph": graph, "added": added})
 }
@@ -869,4 +902,66 @@ func PipelineFilesPost(ctx *context.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, map[string]any{"entries": map[string]anorak_service.FileDraft{req.Path: d}})
+}
+
+// readOnlyEditAt is where a read-only node page's node can be edited, and its button: the doer's own draft when they
+// have one with the file, else the default branch, unless the page is on it (inDraft). A node gone there opens its file.
+func readOnlyEditAt(ctx *context.Context, site *pipelineSite, file, node string, inDraft bool) (string, string) {
+	d, err := site.draft(ctx)
+	if err != nil {
+		log.Error("draft of %s in %s: %v", ctx.Doer.Name, site.Repo.FullName(), err)
+	}
+	branch, label := site.Repo.DefaultBranch, "repo.pipelines_editor_edit_current"
+	var commit string
+	switch {
+	case d != nil && d.Exists() && !slices.ContainsFunc(d.Changes, func(c anorak_service.DraftChange) bool {
+		return c.Op == "delete" && c.Path == file || c.Op == "rename" && c.From == file
+	}):
+		branch, commit, label = d.Branch, d.Head, "repo.pipelines_editor_edit_in_draft"
+	case inDraft:
+		return "", ""
+	default:
+		ref, err := anorak_service.ResolvePipelineRef(ctx, site.Repo, "branch", branch)
+		if err != nil {
+			return "", ""
+		}
+		commit = ref.Commit
+	}
+	content, err := anorak_service.ReadPipelineSource(ctx, site.Repo, commit, file)
+	if err != nil {
+		return "", ""
+	}
+	if g, err := pipeline.ParseGraph(file, content); err != nil || !slices.ContainsFunc(g.Nodes, func(n pipeline.Node) bool { return n.ID == node }) {
+		return site.FileLink("branch", branch, file), ctx.Locale.TrString(label)
+	}
+	return site.NodeLink("branch", branch, file, node, 0), ctx.Locale.TrString(label)
+}
+
+// changedSinceDraftRun is the doer's draft run (run=) whose version a commit page shows, when they have changed the
+// node in their draft since; 0 otherwise.
+func changedSinceDraftRun(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, file, node string) int64 {
+	id := ctx.FormInt64("run")
+	if id == 0 || ref.Type != "commit" {
+		return 0
+	}
+	d, err := site.draft(ctx)
+	if err != nil || d == nil || !d.Exists() {
+		return 0
+	}
+	fr, err := anorak_service.PickedDraftRun(ctx, ctx.Doer, site.Repo, site.Code, file, d.Branch, id)
+	if err != nil || fr.LastRun.CICommitSHA != ref.Commit {
+		return 0
+	}
+	cur, err := anorak_service.ReadPipelineSource(ctx, site.Repo, d.Head, file)
+	if err != nil {
+		return 0
+	}
+	since, ok, err := anorak_service.RunNodeChanges(ctx, site.Repo, ref.Commit, file, cur)
+	if err != nil {
+		log.Error("RunNodeChanges(%s, %s): %v", site.Repo.FullName(), file, err)
+	}
+	if !ok || since[node] != "changed" {
+		return 0
+	}
+	return id
 }

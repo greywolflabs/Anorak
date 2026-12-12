@@ -15,9 +15,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/json"
 )
 
 // Version is the runner's build, reported on registration and every heartbeat.
@@ -34,7 +36,9 @@ var heartbeatEvery = agent.Heartbeat
 type Runner struct {
 	cfg     *Config
 	client  *Client
-	engines map[string]Engine
+	engines atomic.Pointer[map[string]Engine] // swapped whole, as agents from the ACP list come and go
+	base    map[string]Engine                 // the adapters it was made with
+	acp     *acpAgents                        // when the host runs agents from the ACP list
 	log     *slog.Logger
 	redact  *redactor
 	spool   *spool
@@ -51,6 +55,7 @@ type Runner struct {
 	terminalsFrom int
 	// protocol is the one the last heartbeat's answer confirmed, which picks the next report's format.
 	protocol int
+	clears   bool // the server's last answer said it takes clears
 	// retiring is the host's retirement, once the server said so: it takes no new work and finishes what it holds.
 	// retiringKept is whether the spool keeps it yet; until then every heartbeat tries again.
 	retiring     string
@@ -59,6 +64,7 @@ type Runner struct {
 	retired      chan struct{}                      // closed once the server deleted the host
 	connections  map[connKey]agent.ConnectionReport // the people's engine sign-ins as last checked
 	models       map[string]*engineModels           // what each engine's program listed, by its name
+	problems     map[string]string                  // engines' problems the last check of them found: agent.EngineMissing, agent.EngineNeedsSetup or agent.EngineBadCPU
 	signingIn    map[connKey]bool                   // sign-in terminals open
 	rechecks     map[connKey]bool                   // sign-ins to check again at once, as one just ended
 	recheckNow   chan struct{}                      // has a value while rechecks may wait
@@ -70,19 +76,21 @@ type Runner struct {
 	reviewSlot      chan struct{} // held by the one background memory review that runs
 	titleSlot       chan struct{} // held by the one title job that runs
 	mcpSlot         chan struct{} // held by the one MCP job that runs
+	modelCheckSlots chan struct{} // one per model server check that runs
 }
 
 // New makes a runner. Its log, written to logOut, is sanitized like everything else it sends.
 func New(cfg *Config, engines []Engine, logOut io.Writer) *Runner {
 	r := &Runner{
-		cfg: cfg, client: NewClient(cfg.URL, cfg.UUID, cfg.Token), engines: map[string]Engine{}, redact: newRedactor(), connections: map[connKey]agent.ConnectionReport{}, models: map[string]*engineModels{},
+		cfg: cfg, client: NewClient(cfg.URL, cfg.UUID, cfg.Token), base: map[string]Engine{}, redact: newRedactor(), connections: map[connKey]agent.ConnectionReport{}, models: map[string]*engineModels{}, problems: map[string]string{},
 		signingIn: map[connKey]bool{}, rechecks: map[connKey]bool{}, recheckNow: make(chan struct{}, 1), beatNow: make(chan struct{}, 1),
-		spool: &spool{dir: cfg.SpoolDir}, attempts: map[string]*attempt{}, retired: make(chan struct{}), reviewSlot: make(chan struct{}, 1), titleSlot: make(chan struct{}, 1), mcpSlot: make(chan struct{}, 1),
+		spool: &spool{dir: cfg.SpoolDir}, attempts: map[string]*attempt{}, retired: make(chan struct{}), reviewSlot: make(chan struct{}, 1), titleSlot: make(chan struct{}, 1), mcpSlot: make(chan struct{}, 1), modelCheckSlots: make(chan struct{}, agent.MaxModelChecks),
 	}
 	r.log = slog.New(slog.NewTextHandler(&logWriter{r: r.redact, out: logOut}, nil))
 	for _, e := range engines {
-		r.engines[e.Info().Name] = e
+		r.base[e.Info().Name] = e
 	}
+	r.engines.Store(&r.base)
 	return r
 }
 
@@ -94,6 +102,9 @@ func (r *Runner) WithSandbox(s Sandbox) *Runner {
 	}
 	return r
 }
+
+// engineMap is the engines the runner has now, never changed once answered.
+func (r *Runner) engineMap() map[string]Engine { return *r.engines.Load() }
 
 func capabilities(maxParallel int, engines []Engine) agent.Capabilities {
 	c := agent.Capabilities{
@@ -107,12 +118,30 @@ func capabilities(maxParallel int, engines []Engine) agent.Capabilities {
 }
 
 func (r *Runner) capabilities() agent.Capabilities {
-	engines := make([]Engine, 0, len(r.engines))
-	for _, name := range slices.Sorted(maps.Keys(r.engines)) { // in the same order every time, so the server sees no change
-		engines = append(engines, r.engines[name])
+	all := r.engineMap()
+	engines := make([]Engine, 0, len(all))
+	for _, name := range slices.Sorted(maps.Keys(all)) { // in the same order every time, so the server sees no change
+		engines = append(engines, all[name])
 	}
 	c := capabilities(r.cfg.MaxParallel, engines)
 	r.withModels(c.Engines)
+	r.mu.Lock()
+	for i := range c.Engines {
+		if p := r.problems[c.Engines[i].Name]; p != "" {
+			c.Engines[i].Problem = p
+		}
+	}
+	r.mu.Unlock()
+	if r.acp != nil {
+		c.Extensions, c.Platform = append(c.Extensions, agent.ExtensionACPAgents), r.acp.platform
+		for i := range c.Engines {
+			p, checked := r.acpProblem(c.Engines[i].Name)
+			c.Engines[i].Problem = cmp.Or(p, c.Engines[i].Problem)
+			if !checked.IsZero() {
+				c.Engines[i].Checked = checked.Unix()
+			}
+		}
+	}
 	if r.saves != nil {
 		c.Extensions = append(c.Extensions, agent.ExtensionSaveIntake)
 	}
@@ -137,7 +166,10 @@ func (r *Runner) capabilities() agent.Capabilities {
 	if r.mcpJobs() {
 		c.Extensions = append(c.Extensions, agent.ExtensionMCPPrograms, agent.ExtensionNodeMCPPrograms)
 	}
-	c.Extensions = append(c.Extensions, agent.ExtensionReviewTurns, agent.ExtensionReviewFixes, agent.ExtensionFirstTurnAttachments, agent.ExtensionNodeTurns, agent.ExtensionNodeMCPTools, agent.ExtensionAgentInstructions)
+	if r.modelChecks() {
+		c.Extensions = append(c.Extensions, agent.ExtensionModelServers)
+	}
+	c.Extensions = append(c.Extensions, agent.ExtensionReviewTurns, agent.ExtensionReviewFixes, agent.ExtensionFirstTurnAttachments, agent.ExtensionNodeTurns, agent.ExtensionNodeMCPTools, agent.ExtensionAgentInstructions, agent.ExtensionSharedMemory)
 	return c
 }
 
@@ -216,7 +248,7 @@ func (r *Runner) recheckConnections(ctx context.Context) {
 		return
 	}
 	for _, k := range slices.SortedFunc(maps.Keys(keys), cmpConnKey) {
-		if checker, ok := r.engines[k.engine].(ConnectionChecker); ok {
+		if checker, ok := r.engineMap()[k.engine].(ConnectionChecker); ok && !r.acpPending(k.engine) && r.acpSessionDue(k, true) {
 			r.checkConnection(ctx, es, checker, k)
 		}
 	}
@@ -236,16 +268,19 @@ func (r *Runner) checkConnections(ctx context.Context) {
 		r.log.Warn("check engine sign-ins: the sandbox's people", "err", err)
 		return
 	}
-	keys := map[connKey]ConnectionChecker{}
+	keys, live := map[connKey]ConnectionChecker{}, map[connKey]bool{}
 	for _, p := range people {
-		for name, e := range r.engines {
-			if checker, ok := e.(ConnectionChecker); ok {
-				keys[connKey{p.ID, name}] = checker
+		for name, e := range r.engineMap() {
+			k := connKey{p.ID, name}
+			if checker, ok := e.(ConnectionChecker); ok && !r.acpPending(name) {
+				if live[k] = true; r.acpSessionDue(k, false) {
+					keys[k] = checker
+				}
 			}
 		}
 	}
 	r.mu.Lock()
-	maps.DeleteFunc(r.connections, func(k connKey, _ agent.ConnectionReport) bool { return keys[k] == nil })
+	maps.DeleteFunc(r.connections, func(k connKey, _ agent.ConnectionReport) bool { return !live[k] })
 	r.mu.Unlock()
 	slots := make(chan struct{}, connectionChecksAtOnce)
 	var wg sync.WaitGroup
@@ -266,9 +301,21 @@ func (r *Runner) checkConnections(ctx context.Context) {
 func (r *Runner) checkConnection(ctx context.Context, es EngineSandbox, checker ConnectionChecker, k connKey) {
 	checkCtx, cancel := context.WithTimeout(ctx, connectionCheckTimeout)
 	defer cancel()
-	conn, err := checker.CheckConnection(checkCtx, func(ctx context.Context, stderr bool, args ...string) ([]byte, error) {
-		return es.RunEngine(ctx, k.person, k.engine, stderr, args...)
-	})
+	var conn Connection
+	var err error
+	if sc, ok := checker.(SessionChecker); ok && sc.ChecksBySession() {
+		rs, ok := r.sandbox.(ReviewSandbox)
+		if !ok {
+			return
+		}
+		conn, err = sc.CheckSession(checkCtx, func(ctx context.Context, args ...string) (*Process, error) {
+			return rs.StartReview(ctx, k.person, io.Discard, k.engine, args...)
+		})
+	} else {
+		conn, err = checker.CheckConnection(checkCtx, func(ctx context.Context, stderr bool, args ...string) ([]byte, error) {
+			return es.RunEngine(ctx, k.person, k.engine, stderr, args...)
+		})
+	}
 	report := agent.ConnectionReport{Person: k.person, Engine: k.engine, Connected: conn.Connected, Account: conn.Account}
 	if conn.Connected {
 		report.Login = conn.Login
@@ -278,6 +325,16 @@ func (r *Runner) checkConnection(ctx context.Context, es EngineSandbox, checker 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	switch { // the host's, whoever's check found it
+	case errors.Is(err, ErrProgramMissing):
+		r.problems[k.engine] = agent.EngineMissing
+	case errors.Is(err, ErrNeedsSetup):
+		r.problems[k.engine] = agent.EngineNeedsSetup
+	case errors.Is(err, ErrUnsupportedCPU):
+		r.problems[k.engine] = agent.EngineBadCPU
+	default:
+		delete(r.problems, k.engine)
+	}
 	if err == nil {
 		err = agent.ValidateConnections([]agent.ConnectionReport{report})
 	}
@@ -386,9 +443,15 @@ func (r *Runner) Run(ctx context.Context) error {
 		defer close(checksDone)
 		r.checkConnectionsEvery(checksCtx)
 	}()
+	installsDone := make(chan struct{})
+	go func() {
+		defer close(installsDone)
+		r.installACPAgents(checksCtx)
+	}()
 	defer func() {
 		stopChecks()
 		<-checksDone
+		<-installsDone
 	}()
 	if err := r.heartbeat(ctx); err != nil {
 		return r.redact.sanitizeError(err)
@@ -454,8 +517,7 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 	caps := r.capabilities()
 	var people []agent.HostUser
 	var all []agent.WorkspaceReport
-	var inventory []InventoryEntry
-	var blocked int
+	var inventory, needsAdmin, clears []InventoryEntry
 	var windows []agent.TerminalWindowReport
 	usersUnknown, inventoryErr := false, false
 	if t := r.terminals(); t != nil {
@@ -477,11 +539,14 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 			r.log.Error("the sandbox's inventory, blocked entries not counted this time", "err", err)
 			inventoryErr = true
 		}
+		if cs, ok := r.sandbox.(ClearSandbox); ok && !inventoryErr {
+			if clears, err = cs.Clears(ctx, inventory, r.clears); err != nil {
+				r.log.Error("the host's admin's clear requests, carried on at the next heartbeat", "err", err)
+			}
+		}
 		for _, e := range inventory {
 			if e.NeedsAdmin() {
-				if e.Kind != agent.WorkspaceMirror { // the count is of folders the host couldn't safely recover
-					blocked++
-				}
+				needsAdmin = append(needsAdmin, e)
 				b := cmp.Or(e.Blocker, &agent.Blocker{Code: agent.BlockerRecoveryRequired})
 				r.log.Warn("left for the host's admin", "person", e.Person, "os_user", e.OSUser, "repo", e.Repo, "kind", e.Kind, "task", e.Task,
 					"quarantine", e.Quarantine, "blocker", b.Code, "detail", b.Detail)
@@ -491,16 +556,22 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 	r.mu.Lock()
 	connections := r.connectionPageLocked() // once, so a report sent again in format 2 carries the same page
 	r.mu.Unlock()
-	titleRoom, mcpRoom := r.titleRoom(), r.mcpRoom()
+	titleRoom, mcpRoom, checkRoom := r.titleRoom(), r.mcpRoom(), r.modelCheckRoom()
 	report := func(format int) *agent.HeartbeatRequest {
-		req := &agent.HeartbeatRequest{Version: Version, Capabilities: &caps, Blocked: blocked, TitleRoom: titleRoom, MCPRoom: mcpRoom}
+		req := &agent.HeartbeatRequest{Version: Version, Capabilities: &caps, Blocked: len(needsAdmin), TitleRoom: titleRoom, MCPRoom: mcpRoom, ModelCheckRoom: checkRoom, ACPAgents: r.acpDigest(), ACPCheckRoom: r.acpCheckRoom()}
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		req.Terminals = r.terminalReportLocked(windows)
 		req.Connections = connections
 		if format == agent.ReportFormat3 {
 			req.ReportFormat, req.Users, req.UsersUnknown = format, people, usersUnknown
-			req.Inventory = r.inventoryLocked(inventory)
+			req.Inventory = r.inventoryLocked(inventory, heartbeatRoom(req, agent.MaxInventoryBytes)) // first: retirement waits on it
+			if r.clears {                                                                             // only to a server that said it takes them
+				req.Clears = r.clearsWithin(clears, heartbeatRoom(req, maxClearsBytes))
+			}
+			if r.sandbox != nil && !inventoryErr {
+				req.Blockers = r.blockerReport(needsAdmin, heartbeatRoom(req, agent.MaxBlockerReportBytes))
+			}
 			return req
 		}
 		for _, p := range people {
@@ -527,7 +598,7 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r.protocol = cfg.Protocol
+	r.protocol, r.clears = cfg.Protocol, cfg.Clears
 	// the answer's word is taken as one, so no save step starts from a listing a removal it brings overlapped
 	done := r.saves.fence()
 	defer done()
@@ -554,6 +625,11 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 	r.intake(ctx, sent, cfg)
 	r.startTitles(ctx, cfg.Titles...)
 	r.startMCPJobs(ctx, cfg.MCPJobs...)
+	r.startModelChecks(ctx, cfg.ModelServerChecks...)
+	if cfg.ACPAgents != nil {
+		r.setACPAgents(*cfg.ACPAgents)
+	}
+	r.startACPChecks(ctx, cfg.ACPChecks...)
 	if id == "" {
 		return nil
 	}
@@ -601,10 +677,71 @@ func refusedReport(err error) bool {
 	return ok && (e.Status == http.StatusRequestEntityTooLarge || e.Status == http.StatusUnprocessableEntity && e.Code == "invalid")
 }
 
-// inventoryLocked is the inventory to report next, in turns when it is more than one heartbeat takes, by entries or
-// by size, so each entry is reported in time. An entry the server would refuse is left out, logged, rather than have
-// it refuse the whole report; a long blocker detail is cut on a character boundary.
-func (r *Runner) inventoryLocked(all []InventoryEntry) []InventoryEntry {
+// heartbeatMargin is room a heartbeat keeps below the server's limit, for what measuring entries one by one misses.
+const heartbeatMargin = 16 * 1024
+
+// heartbeatRoom is how many bytes, up to limit, the heartbeat can still take, within what any server accepts.
+func heartbeatRoom(req *agent.HeartbeatRequest, limit int) int {
+	b, _ := json.Marshal(req)
+	return max(0, min(limit, agent.MaxHeartbeatBytes-len(b)-heartbeatMargin))
+}
+
+// reportable is an entry as a report may carry it, its long blocker detail cut on a character boundary, or false for
+// one the server would refuse, logged.
+func (r *Runner) reportable(e InventoryEntry) (InventoryEntry, bool) {
+	if b := e.Blocker; b != nil && len(b.Detail) > agent.MaxBlockerDetail {
+		e.Blocker = &agent.Blocker{Code: b.Code, Detail: strings.ToValidUTF8(b.Detail[:agent.MaxBlockerDetail], ""), Since: b.Since}
+	}
+	if agent.ValidateInventory([]InventoryEntry{e}) != nil {
+		r.log.Warn("an inventory entry the server wouldn't take, not reported", "person", e.Person, "repo", e.Repo, "kind", e.Kind, "task", e.Task, "quarantine", e.Quarantine)
+		return e, false
+	}
+	return e, true
+}
+
+// maxClearsBytes bounds a heartbeat's clears, as encoded: MaxClears entries fit with room to spare.
+const maxClearsBytes = 32 * 1024
+
+// clearsWithin is the first clears that room bytes and the protocol's bound take; the rest wait for a heartbeat after.
+func (r *Runner) clearsWithin(clears []InventoryEntry, room int) []InventoryEntry {
+	var out []InventoryEntry
+	for _, e := range clears {
+		if len(out) == agent.MaxClears {
+			break
+		}
+		if e, ok := r.reportable(e); ok {
+			out = append(out, e)
+			if b, _ := json.Marshal(out); len(b) > room {
+				return out[:len(out)-1]
+			}
+		}
+	}
+	return out
+}
+
+// blockerReport is the first entries needing the host's admin that room bytes and the report's bounds take, and how
+// many there are.
+func (r *Runner) blockerReport(needsAdmin []InventoryEntry, room int) *agent.BlockerReport {
+	report := &agent.BlockerReport{Entries: []InventoryEntry{}, Total: len(needsAdmin)}
+	for _, e := range needsAdmin {
+		if len(report.Entries) == agent.MaxBlockerEntries {
+			break
+		}
+		if e, ok := r.reportable(e); ok {
+			report.Entries = append(report.Entries, e)
+			if b, _ := json.Marshal(report); len(b) > room {
+				report.Entries = report.Entries[:len(report.Entries)-1]
+				break
+			}
+		}
+	}
+	return report
+}
+
+// inventoryLocked is the inventory to report next, within room bytes, in turns when it is more than one heartbeat
+// takes, by entries or by size, so each entry is reported in time. An entry the server would refuse is left out,
+// logged, rather than have it refuse the whole report.
+func (r *Runner) inventoryLocked(all []InventoryEntry, room int) []InventoryEntry {
 	if len(all) == 0 {
 		return nil
 	}
@@ -612,17 +749,13 @@ func (r *Runner) inventoryLocked(all []InventoryEntry) []InventoryEntry {
 	var entries []InventoryEntry
 	size, taken := 0, 0
 	for i := range all {
-		e := all[(from+i)%len(all)]
-		if b := e.Blocker; b != nil && len(b.Detail) > agent.MaxBlockerDetail {
-			e.Blocker = &agent.Blocker{Code: b.Code, Detail: strings.ToValidUTF8(b.Detail[:agent.MaxBlockerDetail], ""), Since: b.Since}
-		}
-		if agent.ValidateInventory([]InventoryEntry{e}) != nil {
-			r.log.Warn("an inventory entry the server wouldn't take, not reported", "person", e.Person, "repo", e.Repo, "kind", e.Kind, "task", e.Task, "quarantine", e.Quarantine)
+		e, ok := r.reportable(all[(from+i)%len(all)])
+		if !ok {
 			taken++
 			continue
 		}
 		n := agent.InventorySize([]InventoryEntry{e})
-		if len(entries) == agent.MaxWorkspaces || size+n > agent.MaxInventoryBytes {
+		if len(entries) == agent.MaxWorkspaces || size+n > room {
 			break
 		}
 		entries, size, taken = append(entries, e), size+n, taken+1
@@ -685,7 +818,7 @@ func (r *Runner) poll(ctx context.Context) {
 			return
 		}
 		sent := time.Now() // the lease's time runs from the request, which a slow answer can't stretch
-		lease, err := r.client.Poll(ctx, &agent.PollRequest{TitleRoom: r.titleRoom(), MCPRoom: r.mcpRoom()})
+		lease, err := r.client.Poll(ctx, &agent.PollRequest{TitleRoom: r.titleRoom(), MCPRoom: r.mcpRoom(), ModelCheckRoom: r.modelCheckRoom()})
 		if err != nil && ctx.Err() == nil {
 			r.log.Warn("poll", "err", err)
 		}
@@ -695,7 +828,8 @@ func (r *Runner) poll(ctx context.Context) {
 		if lease.MCPJob != nil {
 			r.startMCPJobs(ctx, *lease.MCPJob)
 		}
-		if lease.Attempt == "" { // an MCP job alone
+		r.startModelChecks(ctx, lease.ModelServerChecks...)
+		if lease.Attempt == "" { // jobs alone
 			continue
 		}
 		if lease.Title != nil {
@@ -727,7 +861,8 @@ func (r *Runner) start(ctx context.Context, lease *agent.Lease, sentAt time.Time
 		}()
 		a.log.Info("running a turn", "mode", lease.Mode, "engine", lease.Engine, "resumed", resumed)
 		a.run(func(ctx context.Context, turn *Turn) (Session, error) {
-			engine := r.engines[lease.Engine]
+			engine := r.engineMap()[lease.Engine]
+			r.acpStarted(lease.Engine)
 			switch {
 			case engine == nil:
 				return nil, errors.New("this runner has no " + lease.Engine + " engine")

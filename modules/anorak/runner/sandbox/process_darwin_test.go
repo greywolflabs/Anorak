@@ -59,3 +59,5 @@ func TestReadProcessTable(t *testing.T) {
 	require.NoError(t, syscall.Kill(pid, syscall.SIGKILL))
 	assert.Eventually(t, func() bool { return find().zombie }, 5*time.Second, 10*time.Millisecond, "not reaped until Wait")
 }
+
+func setTestProcRoot(string) {} // lsof reads the real table

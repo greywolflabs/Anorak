@@ -55,8 +55,8 @@ var (
 // only its own code writes a registry image
 type FleetImageRegistry interface {
 	// Import publishes the OCI archive's image as owner's anorak-fleet:<tag> by creator, refusing a tag that holds another
-	// image; check runs right before the manifest is written, under the registry's lock for that image
-	Import(ctx context.Context, owner, creator *user_model.User, tag, archive string, check func(context.Context) error) (manifestDigest string, err error)
+	// image
+	Import(ctx context.Context, owner, creator *user_model.User, tag, archive string) (manifestDigest string, err error)
 	// Delete removes owner's anorak-fleet:<tag> while it still holds manifestDigest
 	Delete(ctx context.Context, owner *user_model.User, tag, manifestDigest string) error
 }
@@ -216,7 +216,7 @@ func ReadFleetArchiveBlob(file, want string) ([]byte, error) {
 }
 
 // importFleetImage publishes the image in the OCI archive file as the fleet repo owner's anorak-fleet:<recipeHash>, by
-// the approver, checking right before it does that the repo's visibility still allows it
+// the approver
 func importFleetImage(ctx context.Context, repoID int64, creator *user_model.User, recipeHash, file string) (manifestDigest string, size int64, _ error) {
 	if FleetImages == nil {
 		return "", 0, errNoImageStore
@@ -235,31 +235,8 @@ func importFleetImage(ctx context.Context, repoID int64, creator *user_model.Use
 	if err := repo.LoadOwner(ctx); err != nil {
 		return "", 0, err
 	}
-	manifestDigest, err = FleetImages.Import(ctx, repo.Owner, creator, recipeHash, file, func(ctx context.Context) error {
-		cur, err := repo_model.GetRepositoryByID(ctx, repoID)
-		if err != nil {
-			return err
-		}
-		if err := cur.LoadOwner(ctx); err != nil {
-			return err
-		}
-		if problem := fleetVisibilityProblem(cur); problem != "" {
-			return util.NewInvalidArgumentErrorf("%s", problem)
-		}
-		return nil
-	})
+	manifestDigest, err = FleetImages.Import(ctx, repo.Owner, creator, recipeHash, file)
 	return manifestDigest, size, err
-}
-
-// fleetVisibilityProblem says why a fleet repo's images would be readable by people who can't read the repo, "" when
-// they wouldn't: a public repo, or a private one owned by a private user, whose packages only that user and site admins
-// read. Every member of an organization reads its packages, but not necessarily its private repos.
-func fleetVisibilityProblem(repo *repo_model.Repository) string {
-	if !repo.IsPrivate || !repo.Owner.IsOrganization() && repo.Owner.Visibility.IsPrivate() {
-		return ""
-	}
-	return fmt.Sprintf("image recipes need the fleet repository's images to be readable only by those who can read it: %s is private, but %s's packages can be read by people who can't read it. Make the repository public, or keep the fleet in a repository of a private user",
-		repo.FullName(), repo.Owner.Name)
 }
 
 // fleetImageBlob finds a blob of ownerID's anorak-fleet image by digest, in any of its versions
@@ -359,6 +336,64 @@ func readStoredBlob(pb *packages_model.PackageBlob) ([]byte, error) {
 	}
 	defer rc.Close()
 	return io.ReadAll(io.LimitReader(rc, maxImageMeta))
+}
+
+func init() {
+	packages_service.FleetImageGuard = removeUnusedFleetImages
+}
+
+var (
+	errFleetImageKept      = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "the runner fleet still uses this image"), "packages.fleet_image_kept")
+	errFleetImagesBuilding = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "the runner fleet is building images"), "packages.fleet_images_building")
+)
+
+// removeUnusedFleetImages runs remove of pv (nil: every version of p) under the fleet lock, as pruning does, so no apply
+// or slot takes the image in between. It refuses while an apply is building or a build still runs, as builds reuse and
+// import images outside the lock after a check under it, and when one of them is an image of p's owner the fleet keeps,
+// by its tag (the recipe hash) or manifest digest.
+func removeUnusedFleetImages(ctx context.Context, p *packages_model.Package, pv *packages_model.PackageVersion, remove func(context.Context) error) error {
+	return anorak_model.WithFleet(ctx, func(ctx context.Context) error {
+		if busy, err := anorak_model.LatestFleetApply(ctx, 0, anorak_model.FleetApplyBuilding); err != nil {
+			return err
+		} else if busy != nil || fleetBuildsRunning.Load() > 0 {
+			return errFleetImagesBuilding
+		}
+		keepHash, keepDigest, err := fleetImagesKept(ctx)
+		if err != nil {
+			return err
+		}
+		imgs, err := anorak_model.ListFleetImages(ctx, 0)
+		if err != nil {
+			return err
+		}
+		keptTag, keptDigest := map[string]bool{}, map[string]bool{}
+		for _, img := range imgs {
+			if img.PackageOwnerID == p.OwnerID && (keepHash[img.RecipeHash] || keepDigest[img.Digest]) {
+				keptTag[img.RecipeHash], keptDigest[img.Digest] = true, true
+			}
+		}
+		pvs := []*packages_model.PackageVersion{pv}
+		if pv == nil {
+			if pvs, _, err = packages_model.SearchVersions(ctx, &packages_model.PackageSearchOptions{PackageID: p.ID}); err != nil {
+				return err
+			}
+		}
+		for _, v := range pvs {
+			if keptTag[v.LowerVersion] {
+				return errFleetImageKept
+			}
+			files, err := packages_model.GetFilesByVersionID(ctx, v.ID)
+			if err != nil {
+				return err
+			}
+			for _, pf := range files {
+				if pf.IsLead && keptDigest[pf.CompositeKey] {
+					return errFleetImageKept
+				}
+			}
+		}
+		return remove(ctx)
+	})
 }
 
 // deleteFleetImagePackage removes an image's tag, unless it holds another image by now; its blobs go with the

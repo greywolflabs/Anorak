@@ -18,21 +18,23 @@ func renderAgentMemory(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("agents.memory.title")
 	ctx.Data["PageIsAgentMemory"] = true
 	ctx.Data["MemoryAction"] = ctx.Repo.RepoLink + "/agents/memory"
+	ctx.Data["SharedMemoryLink"] = ctx.Repo.RepoLink + "/settings/agents/memories"
 	if agentsNav(ctx) {
 		ctx.HTML(http.StatusOK, tplAgentMemory)
 	}
 }
 
-// AgentMemory is the repo's memory page: the doer's own note of this repo, which their agents keep.
+// AgentMemory is the repo's memory page: its shared note to read, and the doer's own note of it.
 func AgentMemory(ctx *context.Context) {
-	if shared_anorak.MemoryPage(ctx, ctx.Repo.Repository.ID, memory.NoteRepo) {
+	if shared_anorak.RepoMemoryPage(ctx, ctx.Repo.Repository.ID) {
 		renderAgentMemory(ctx)
 	}
 }
 
-// AgentMemoryPost saves the repo's note, or undoes its latest change.
+// AgentMemoryPost saves the doer's own note of the repo, undoes its latest change or restores it.
 func AgentMemoryPost(ctx *context.Context) {
-	if shared_anorak.MemoryPost(ctx, ctx.Repo.Repository.ID, memory.NoteRepo) {
+	id := ctx.Repo.Repository.ID
+	if shared_anorak.MemoryPost(ctx, id, memory.NoteMine) && shared_anorak.RepoMemoryPage(ctx, id) {
 		renderAgentMemory(ctx)
 	} else if !ctx.Written() {
 		ctx.Redirect(ctx.Repo.RepoLink + "/agents/memory")

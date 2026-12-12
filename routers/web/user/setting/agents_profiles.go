@@ -19,8 +19,8 @@ import (
 
 // agentProfilesTexts are the card's texts, each under agents.profiles.<name>.
 var agentProfilesTexts = []string{
-	"badge_default", "badge_coding", "badge_reviewer", "badge_none", "badge_new", "details", "details_help", "no_agents",
-	"name", "engine", "model", "effort", "instructions", "instructions_placeholder", "count", "duplicate", "delete",
+	"badge_default", "badge_coding", "badge_reviewer", "badge_none", "badge_new", "badge_no_reviews", "details", "details_help", "no_agents",
+	"name", "engine", "model", "model_sign_in", "model_yours", "model_admin", "model_no_answer", "model_checked", "effort", "effort_none", "effort_none_help", "engines_own", "engines_list", "instructions", "instructions_placeholder", "count", "duplicate", "delete",
 	"new_name", "copy_name", "name_needed", "name_too_long", "name_taken", "coding", "coding_help", "reviewers",
 	"reviewers_help", "add", "add_to_coding", "add_to_reviewers", "add_agents", "add_models", "at_limit", "move_up",
 	"move_down", "remove_coding", "remove_reviewers", "used_in", "used_coding", "used_reviewers", "summary_new_one",
@@ -72,6 +72,8 @@ type agentCardForm struct {
 		Engine       string `json:"engine"`
 		Model        string `json:"model"`
 		Effort       string `json:"effort"`
+		ModelServer  string `json:"model_server"`
+		ServerSource string `json:"model_server_source"`
 		Instructions string `json:"instructions"`
 	} `json:"agents"`
 	Lists struct {
@@ -91,7 +93,9 @@ func AgentProfilesPost(ctx *context.Context) {
 	}
 	card := &anorak_service.AgentCard{Coding: form.Lists.Coding, Reviewers: form.Lists.Reviewers}
 	for _, a := range form.Agents {
-		card.Agents = append(card.Agents, &anorak_model.AgentProfile{ID: a.ID, Name: a.Name, Engine: a.Engine, Model: a.Model, Effort: a.Effort, Instructions: a.Instructions})
+		card.Agents = append(card.Agents, &anorak_model.AgentProfile{
+			ID: a.ID, Name: a.Name, Engine: a.Engine, Model: a.Model, Effort: a.Effort, ModelServer: a.ModelServer, ModelServerSource: a.ServerSource, Instructions: a.Instructions,
+		})
 	}
 	if err := anorak_service.SaveAgentCard(ctx, ctx.Doer.ID, card); err != nil {
 		if !common.AgentRefusal(ctx.Base, err) {

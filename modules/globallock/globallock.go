@@ -41,6 +41,13 @@ func DefaultLocker() Locker {
 	return *ptr
 }
 
+// MockLocker makes l the default locker until the returned func restores the one before, for tests.
+func MockLocker(l Locker) func() {
+	old := DefaultLocker()
+	defaultLocker.Store(&l)
+	return func() { defaultLocker.Store(&old) }
+}
+
 // Lock tries to acquire a lock for the given key, it uses the default locker.
 // Read the documentation of Locker.Lock for more information about the behavior.
 func Lock(ctx context.Context, key string) (ReleaseFunc, error) {

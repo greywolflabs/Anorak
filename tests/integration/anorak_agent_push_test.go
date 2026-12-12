@@ -92,7 +92,7 @@ func TestAnorakAgentPushToken(t *testing.T) {
 			AddTokenAuth(anorak_model.AgentPushToken(planAttempt)), http.StatusForbidden)
 		assert.Contains(t, resp.Body.String(), "only reads agents", "nor sends its work upstream")
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(anorak_model.AgentReadToken(planAttempt)), http.StatusUnauthorized)
-		for _, path := range []string{"/api/v1/user/agents/memory", "/api/v1/repos/user2/repo1/agents/memory"} {
+		for _, path := range []string{"/api/v1/user/agents/memory", "/api/v1/repos/user2/repo1/agents/memory", "/api/v1/repos/user2/repo1/agents/memories"} {
 			resp = MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(anorak_model.AgentPushToken(planAttempt)), http.StatusForbidden)
 			assert.Contains(t, resp.Body.String(), "only with its memory tool", "memory isn't read over the API either")
 		}
@@ -200,11 +200,11 @@ func TestAnorakAgentPushToken(t *testing.T) {
 			// the proposals and merges below stand for approved ones (services/anorak TestCheckLeaseTool checks the cards)
 			_, err = db.GetEngine(ctx).Table(new(anorak_model.AgentTask)).Where("repo_id = ?", repo.ID).Update(map[string]any{"permissions": `{"pipelines":"do"}`})
 			require.NoError(t, err)
-			home := loginUser(t, driver.Name).MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents?ci_repo=user2/repo1-ci"), http.StatusOK).Body.String()
+			home := loginUser(t, driver.Name).MakeRequest(t, NewRequest(t, "GET", "/?repo=user2/repo1&ci_repo=user2/repo1-ci"), http.StatusOK).Body.String()
 			assert.Contains(t, home, "Write a pipeline for this repository in the pipeline repository user2/repo1-ci", "Ask an agent fills the prompt in")
-			home = loginUser(t, driver.Name).MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents?ci_repo=user2/repo2"), http.StatusOK).Body.String()
+			home = loginUser(t, driver.Name).MakeRequest(t, NewRequest(t, "GET", "/?repo=user2/repo1&ci_repo=user2/repo2"), http.StatusOK).Body.String()
 			assert.NotContains(t, home, "Write a pipeline for this repository", "only for a linked pipeline repo")
-			home = loginUser(t, driver.Name).MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents?pipeline=1"), http.StatusOK).Body.String()
+			home = loginUser(t, driver.Name).MakeRequest(t, NewRequest(t, "GET", "/?repo=user2/repo1&pipeline=1"), http.StatusOK).Body.String()
 			assert.Contains(t, home, "Write this repository&#39;s first pipeline", "the first-pipeline page's Ask an agent")
 			ciGit, err := git.OpenRepository(ctx, ci)
 			require.NoError(t, err)
@@ -375,7 +375,7 @@ func TestAnorakAgentPushToken(t *testing.T) {
 			doGitCheckoutWriteFileCommit(localGitAddCommitOptions{LocalRepoPath: ciClone, CheckoutBranch: ciBranch, TreeFilePath: "runners/fleet.yaml", TreeFileContent: "runners: [{name: a}]\n"})(t)
 			_, stderr, err := gitcmd.NewCommand("push", "origin").AddDynamicArguments(ciBranch).WithDir(ciClone).RunStdString(ctx)
 			require.Error(t, err)
-			assert.Contains(t, stderr, "change runner templates and the fleet with propose_runner_change")
+			assert.Contains(t, stderr, "change runner templates and the fleet in your task's fleet draft with draft_runner_template")
 			assert.Equal(t, pushed, ciHead())
 			_, _, err = gitcmd.NewCommand("reset", "--hard", "HEAD~1").WithDir(ciClone).RunStdString(ctx)
 			require.NoError(t, err)

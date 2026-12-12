@@ -25,7 +25,7 @@ import (
 )
 
 // Name is the engine's name, which is also the program the sandbox's config names for it.
-const Name = "claude"
+const Name = agent.EngineClaude
 
 // hookID is the callback ID of the PreToolUse hook every session registers.
 const hookID = "anorak_pre_tool_use"
@@ -303,9 +303,9 @@ func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.Hi
 		return nil, err
 	}
 	s := &session{
-		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, version: e.Version(), proc: proc, state: turn.State, id: id,
-		out: make(chan runner.Output), requests: make(chan func()), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
-		settled: map[string]bool{}, grants: h.Grants, never: h.Never, decisions: turn.Lease.Decisions, denied: map[string]bool{},
+		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, modelServer: turn.Lease.ModelServer != nil, version: e.Version(), proc: proc, state: turn.State, id: id,
+		out: make(chan runner.Output), requests: make(chan func()), loopDone: make(chan struct{}), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
+		settled: map[string]bool{}, grants: h.Grants, never: h.Never, decisions: turn.Lease.Decisions, withdraws: turn.Lease.WithdrawApprovals, denied: map[string]bool{},
 		blocks: map[int]agent.Kind{}, planNumber: h.PlanNumber, planID: h.PlanID, own: map[string]runner.Tool{}, calls: &callIDs{},
 	}
 	handler := Handler{CanUseTool: s.canUseTool, HookCallback: s.hook}

@@ -128,7 +128,6 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 		return nil, err
 	}
 	var may agentMay
-	var waiting *int64 // the AI tab's count, which the page keeps up to date
 	if ctx.IsSigned {
 		canRun, err := anorak_service.CanRunAgents(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository)
 		if err != nil {
@@ -150,13 +149,6 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 				return nil, err
 			}
 		}
-		if ctx.Data["ShowAgentsTab"] == true {
-			n, err := anorak_model.CountNeedsYou(ctx, ctx.Repo.Repository.ID, ctx.Doer)
-			if err != nil {
-				return nil, err
-			}
-			waiting = &n
-		}
 	}
 	users, err := agentUsers(ctx, []int64{task.CreatorID, task.DriverID})
 	if err != nil {
@@ -167,15 +159,17 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 		return nil, err
 	}
 	state := map[string]any{"task": common.ToAPIAgentTask(task, pending, ctx.Doer, ctx.Repo.Permission, live), "may": may, "users": users}
-	if waiting != nil {
-		state["waiting"] = *waiting
-	}
 	if task.NodeRunID != 0 {
 		ended, err := anorak_service.NodeTaskEnded(ctx, task)
 		if err != nil {
 			return nil, err
 		}
 		state["node"] = map[string]bool{"ended": ended}
+	}
+	if blocked, has, err := anorak_service.TaskBlockedHost(ctx, ctx.Doer, task); err != nil {
+		return nil, err
+	} else if has {
+		state["blocked_host"] = blocked
 	}
 	issues, err := agentTaskIssues(ctx, task)
 	if err != nil {
@@ -204,7 +198,7 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 	if len(artifacts) > 0 {
 		state["artifacts"] = artifacts
 	}
-	if task.Engine == "claude" && task.Status != agent.StatusDone {
+	if e, _ := agent.EngineByName(task.Engine); e.RepoFiles.MCP != "" && task.Status != agent.StatusDone {
 		if mcp, err := anorak_service.TaskRepoMCP(ctx, ctx.Repo.Repository, task); err != nil {
 			log.Error("agent task repo MCP servers: %v", err) // the page shows the task without them
 		} else if len(mcp.Servers) > 0 || mcp.Invalid {
@@ -217,7 +211,7 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 		} else {
 			picks := make([]agentEngine, len(engines))
 			for i, e := range engines {
-				picks[i] = agentEngine{EngineChoices: e.EngineChoices, Connected: e.Connected}
+				picks[i] = agentEngine{EngineChoices: e.EngineChoices, Connected: e.Connected, SignedIn: e.SignedIn}
 			}
 			state["engines"] = picks
 		}
@@ -362,7 +356,8 @@ func agentTaskArtifacts(ctx *context.Context, task *anorak_model.AgentTask) ([]a
 // reasoning efforts it takes.
 type agentEngine struct {
 	anorak_service.EngineChoices
-	Connected bool `json:"connected"`
+	Connected bool `json:"connected"` // signed in, or through a model server that answers
+	SignedIn  bool `json:"signed_in"`
 }
 
 // AgentTaskState is a task's state, which its page asks for again as the task moves on.
@@ -394,7 +389,7 @@ func AgentStart(ctx *context.Context) {
 		ctx.JSON(http.StatusNotFound, api.AgentError{Error: "not_found", Message: "no such repository"})
 		return
 	}
-	start, err := shared_anorak.StartAnswerOf(ctx, repo, ctx.Doer, ctx.Repo.Permission.IsAdmin())
+	start, err := shared_anorak.StartAnswerOf(ctx, repo, ctx.Repo.Permission, ctx.FormTrim("branch")) // Home's box asks again with its pick
 	if err != nil {
 		agentInternalError(ctx, err)
 		return
@@ -1044,12 +1039,12 @@ func AgentTaskOpenPull(ctx *context.Context) {
 
 // AgentTaskClose completes the task, until it is reopened.
 func AgentTaskClose(ctx *context.Context) {
-	runAgentWebCommandCounting(ctx, anorak_service.AgentCommand{Op: anorak_service.OpClose})
+	runAgentWebCommand(ctx, anorak_service.AgentCommand{Op: anorak_service.OpClose})
 }
 
 // AgentTaskArchive puts the task away without completing it, also once completed, until it is reopened.
 func AgentTaskArchive(ctx *context.Context) {
-	runAgentWebCommandCounting(ctx, anorak_service.AgentCommand{Op: anorak_service.OpArchive})
+	runAgentWebCommand(ctx, anorak_service.AgentCommand{Op: anorak_service.OpArchive})
 }
 
 // AgentTaskPin pins the task to the top of the doer's sidebar; AgentTaskUnpin takes it off.
@@ -1084,31 +1079,7 @@ func agentTaskSetPinned(ctx *context.Context, pin bool) {
 
 // AgentTaskReopen reopens a completed or archived task.
 func AgentTaskReopen(ctx *context.Context) {
-	runAgentWebCommandCounting(ctx, anorak_service.AgentCommand{Op: anorak_service.OpReopen})
-}
-
-// runAgentWebCommandCounting runs a command that moves the task in or out of the AI tab's count, and answers that
-// count too, so a list updates it without a reload.
-func runAgentWebCommandCounting(ctx *context.Context, cmd anorak_service.AgentCommand) {
-	cmd.IdempotencyKey = ctx.Req.Header.Get("Idempotency-Key")
-	index, ok := agentWebIndex(ctx)
-	if !ok {
-		return
-	}
-	r, err := anorak_service.RunAgentCommand(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, index, cmd)
-	if err != nil {
-		agentWebFailed(ctx, err)
-		return
-	}
-	waiting, err := anorak_model.CountNeedsYou(ctx, ctx.Repo.Repository.ID, ctx.Doer)
-	if err != nil {
-		agentInternalError(ctx, err)
-		return
-	}
-	ctx.JSON(http.StatusOK, struct {
-		api.AgentCommandResult
-		Waiting int64 `json:"waiting"`
-	}{api.AgentCommandResult{Index: r.Index, Seq: r.Seq, Status: string(r.Status), Replayed: r.Replayed, PRIndex: r.PRIndex}, waiting})
+	runAgentWebCommand(ctx, anorak_service.AgentCommand{Op: anorak_service.OpReopen})
 }
 
 // AgentTaskDelete deletes a task that runs nothing, as the API's.
@@ -1121,10 +1092,5 @@ func AgentTaskDelete(ctx *context.Context) {
 		agentWebFailed(ctx, err)
 		return
 	}
-	waiting, err := anorak_model.CountNeedsYou(ctx, ctx.Repo.Repository.ID, ctx.Doer)
-	if err != nil {
-		agentInternalError(ctx, err)
-		return
-	}
-	ctx.JSON(http.StatusOK, map[string]int64{"waiting": waiting}) // the AI tab's count, without a reload
+	ctx.Status(http.StatusNoContent)
 }

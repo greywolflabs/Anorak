@@ -1,6 +1,7 @@
 {{range .MemoryNotes}}
 <h4 class="ui top attached header flex-text-block" id="memory-{{.Note}}">
 	<span class="tw-flex-1">{{ctx.Locale.Tr (printf "agents.memory.%s_title" .Note)}}</span>
+	{{if eq .Note "mine"}}<span class="ui small basic label">{{ctx.Locale.Tr "agents.memory.mine_tag"}}</span>{{end}}
 	<span class="ui small basic label">{{.Gauge}}</span>
 </h4>
 <div class="ui attached segment">
@@ -16,51 +17,11 @@
 		<input type="hidden" name="base" value="{{$.MemoryHead}}">
 		<div class="field">
 			<textarea name="text" rows="10" aria-label="{{ctx.Locale.Tr (printf "agents.memory.%s_title" .Note)}}">{{.Text}}</textarea>
-			<p class="help">{{ctx.Locale.Tr "agents.memory.separator_hint"}}</p>
+			<p class="help">{{ctx.Locale.Tr "agents.memory.separator_hint"}}{{if eq .Note "mine"}} {{ctx.Locale.Tr "agents.memory.mine_limit"}}{{end}}</p>
 		</div>
 		<button class="ui primary button" type="submit">{{ctx.Locale.Tr "agents.memory.save"}}</button>
 	</form>
 	<h5 class="tw-mt-4">{{ctx.Locale.Tr "agents.memory.history"}}</h5>
-	{{if .Changes}}
-	{{$note := .Note}}
-	<div class="memory-changes">
-		{{range $change := .Changes}}
-		<details class="memory-change" id="change-{{$change.Commit}}"{{if $change.Open}} open{{end}}>
-			<summary class="flex-text-block">
-				<span class="memory-dot {{$change.Author.Action}}"></span>
-				<span class="tw-flex-1">
-					{{- if not $change.Author.Action}}{{$change.Message}}
-					{{- else if eq $change.Author.By "owner"}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_owner" $change.Author.Action)}}
-					{{- else if $change.TaskURL}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_%s" $change.Author.Action $change.Author.By) (HTMLFormat `<a href="%s">%s</a>` $change.TaskURL $change.Task)}}
-					{{- else}}{{ctx.Locale.Tr (printf "agents.memory.change_%s_%s" $change.Author.Action $change.Author.By) $change.Task}}{{end -}}
-				</span>
-				<span class="memory-when">{{DateUtils.TimeSince $change.When}}</span>
-			</summary>
-			<div class="memory-change-body">
-				{{range $change.Added}}<div class="memory-added">{{.}}</div>{{end}}
-				{{range $change.Removed}}<div class="memory-removed">{{.}}</div>{{end}}
-				{{if not (or $change.Added $change.Removed)}}<p class="tw-text-text-light">{{ctx.Locale.Tr "agents.memory.no_entry_changed"}}</p>{{end}}
-				{{if $change.Latest}}
-				<form method="post" action="{{$.MemoryAction}}">
-					<input type="hidden" name="note" value="{{$note}}">
-					<input type="hidden" name="undo" value="{{$change.Commit}}">
-					<button class="memory-link" type="submit" aria-label="{{ctx.Locale.Tr "agents.memory.undo_latest"}}">{{ctx.Locale.Tr "agents.memory.undo"}}</button>
-				</form>
-				{{else}}
-				<form class="form-fetch-action" method="post" action="{{$.MemoryAction}}">
-					<input type="hidden" name="note" value="{{$note}}">
-					<input type="hidden" name="restore" value="{{$change.Commit}}">
-					<input type="hidden" name="base" value="{{$.MemoryHead}}">
-					<button class="memory-link" type="submit" data-modal-confirm="{{ctx.Locale.Tr "agents.memory.restore_confirm"}}">{{ctx.Locale.Tr "agents.memory.restore"}}</button>
-				</form>
-				{{end}}
-			</div>
-		</details>
-		{{end}}
-	</div>
-	{{if .Older}}<a class="memory-older" href="{{$.MemoryAction}}?older={{.Note}}#memory-{{.Note}}">{{ctx.Locale.Tr "agents.memory.older"}}</a>{{end}}
-	{{else}}
-	<p class="tw-text-text-light">{{ctx.Locale.Tr "agents.memory.no_history"}}</p>
-	{{end}}
+	{{template "shared/anorak/memory_changes" (dict "Note" .Note "Changes" .Changes "Older" .Older "Action" $.MemoryAction "Head" $.MemoryHead)}}
 </div>
 {{end}}

@@ -1,8 +1,8 @@
-import type {EngineChoices, ModelChoice} from './model-choices.ts';
+import {serverModelLabel, type EngineChoices, type ModelChoice} from './model-choices.ts';
 
 // the Your agents card of Settings → Agents, as routers/web/user/setting/agents_profiles.go answers it
 
-export type Agent = {id: number, name: string, engine: string, model: string, effort: string, instructions: string};
+export type Agent = {id: number, name: string, engine: string, model: string, effort: string, model_server: string, model_server_source: string, instructions: string};
 export type Lists = {coding: number[], reviewers: number[]};
 export type CardState = {agents: Agent[], lists: Lists};
 export type RepoUse = {repository: string, coding: boolean, reviewer: boolean, reviewers_left: number[] | null};
@@ -14,7 +14,7 @@ export const maxName = 64; // services/anorak/agents_profiles.go
 export const maxInstructions = 8000;
 export const maxList = 16; // modules/anorak/agent MaxAgentList
 
-const fields = ['name', 'engine', 'model', 'effort', 'instructions'] as const;
+const fields = ['name', 'engine', 'model', 'effort', 'model_server', 'model_server_source', 'instructions'] as const;
 
 export const fill = (text: string, ...values: (string | number)[]) =>
   text.replace(/%\[(\d)\][sd]/g, (_, n) => String(values[Number(n) - 1] ?? ''));
@@ -26,12 +26,16 @@ export function cloneState(s: CardState): CardState {
 }
 
 function pickAgent(a: Agent): Agent {
-  return {id: a.id, name: a.name, engine: a.engine, model: a.model, effort: a.effort, instructions: a.instructions};
+  return {id: a.id, name: a.name, engine: a.engine, model: a.model, effort: a.effort, model_server: a.model_server, model_server_source: a.model_server_source, instructions: a.instructions};
 }
 
+const engineOf = (engine: string) => window.config.engines.find((e) => e.name === engine); // agent.Engines, from the server
+
 export function engineLetter(engine: string): string {
-  return ({claude: 'C', codex: 'X'} as Record<string, string>)[engine] ?? engine.charAt(0).toUpperCase();
+  return engineOf(engine)?.letter ?? engine.charAt(0).toUpperCase();
 }
+
+export const engineName = (engine: string) => engineOf(engine)?.display ?? engine;
 
 export function badges(id: number, lists: Lists): Badge[] {
   const out: Badge[] = [];
@@ -44,9 +48,12 @@ export function badges(id: number, lists: Lists): Badge[] {
   return out;
 }
 
-// the model's label from the hosts' choices, else its ID, else the default model's label, then the effort when set
-export function modelLabel(a: Pick<Agent, 'engine' | 'model' | 'effort'>, choices: EngineChoices[], defaultText: string): string {
-  const models = choices.find((c) => c.name === a.engine)?.models ?? [];
+// the model's label from the hosts' choices, else its ID, else the default model's label, then the effort when set; a
+// model server's model's, then its server's name
+export function modelLabel(a: Pick<Agent, 'engine' | 'model' | 'effort' | 'model_server' | 'model_server_source'>, choices: EngineChoices[], defaultText: string): string {
+  const engine = choices.find((c) => c.name === a.engine);
+  if (a.model_server) return serverModelLabel(engine, {model: a.model, server: a.model_server, source: a.model_server_source});
+  const models = engine?.models ?? [];
   const m = a.model ? models.find((c) => c.id === a.model) : models.find((c) => c.default);
   const label = m?.name || a.model || defaultText;
   return a.effort ? `${label} · ${a.effort}` : label;
@@ -68,10 +75,11 @@ export function uniqueName(base: string, agents: Agent[]): string {
 // line breaks, tabs and what modules/anorak/memory/scan.go ScanHidden refuses: a name can't hold them
 const unfitForName = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}]|\u034F/u; // U+034F combines, so it stays out of the class
 
-// a new agent of a model with the engine's default effort, named as services/anorak/agents_profiles.go modelAgentName does
-export function modelAgent(engine: string, m: ModelChoice, agents: Agent[]): Omit<Agent, 'id'> {
+// a new agent of a model with the engine's default effort, named as services/anorak/agents_profiles.go modelAgentName does;
+// on server, that model server's (from source)
+export function modelAgent(engine: string, m: ModelChoice, agents: Agent[], server = '', source = ''): Omit<Agent, 'id'> {
   const label = m.name.trim();
-  return {name: uniqueName(label && !unfitForName.test(label) ? label : m.id, agents), engine, model: m.id, effort: '', instructions: ''};
+  return {name: uniqueName(label && !unfitForName.test(label) ? label : m.id, agents), engine, model: m.id, effort: '', model_server: server, model_server_source: source, instructions: ''};
 }
 
 // a copy's name, the original cut to leave room for the copy text and a number

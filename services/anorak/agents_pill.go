@@ -5,10 +5,8 @@ package anorak
 
 import (
 	"context"
-	"fmt"
 
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 )
 
@@ -18,8 +16,6 @@ const (
 	PillOK        = "ok"         // an online host has an engine connected
 	PillOffline   = "offline"    // none of the hosts with a connected engine is online, or none is online at all
 	PillNotSigned = "not_signed" // a host is online, but nothing is connected on any host
-	pillTTL       = 30
-	pillGenTTL    = 24 * 3600 // far longer than a kept pill
 )
 
 // AgentsPill is what the pill shows; nil shows none.
@@ -46,7 +42,7 @@ func pillState(hosts []*HostConnections) *AgentsPill {
 	for _, h := range hosts {
 		host := PillHost{Name: h.Name, Builtin: h.Builtin, Online: h.Online, Engines: []string{}}
 		for _, e := range h.Engines {
-			if e.Connection != nil && e.Connection.Connected {
+			if e.Connection != nil && e.Connection.Connected || len(e.Servers) > 0 {
 				host.Engines = append(host.Engines, e.Name)
 			}
 		}
@@ -66,40 +62,7 @@ func pillState(hosts []*HostConnections) *AgentsPill {
 	return pill
 }
 
-func pillKey(userID int64) string {
-	return fmt.Sprintf("anorak-pill:%d", userID)
-}
-
-func pillGenKey(userID int64) string {
-	return fmt.Sprintf("anorak-pill-gen:%d", userID)
-}
-
-// pillGen is the person's pill generation, which a change of their sign-ins moves on, so a pill read before it is
-// never taken for current. One that's gone, evicted or expired, is made anew, never back to a value seen before.
-func pillGen(c inboxDiffCache, userID int64) string {
-	if gen, ok := c.Get(pillGenKey(userID)); ok && gen != "" {
-		return gen
-	}
-	gen := newPillGen()
-	_ = c.Put(pillGenKey(userID), gen, pillGenTTL)
-	return gen
-}
-
-func newPillGen() string {
-	return newAgentID() // unique, so no generation comes back
-}
-
-// keptPill is a kept pill with the generation it was read in.
-type keptPill struct {
-	Gen  string      `json:"gen"`
-	Pill *AgentsPill `json:"pill"`
-}
-
-func keepPill(c inboxDiffCache, userID int64, gen string, pill *AgentsPill) {
-	if b, err := json.Marshal(keptPill{Gen: gen, Pill: pill}); err == nil {
-		_ = c.Put(pillKey(userID), string(b), pillTTL)
-	}
-}
+var keptPills = userKept[*AgentsPill]{name: "pill", ttl: 30}
 
 // AgentsPillOf is the doer's pill. Whether they may use agents is read every time, so a policy change hides it at
 // once; their hosts are kept half a minute, and a change of their sign-ins makes what was kept stale.
@@ -114,12 +77,9 @@ func AgentsPillOf(ctx context.Context, doer *user_model.User) *AgentsPill {
 		return nil
 	}
 	c := diffCache()
-	gen := pillGen(c, doer.ID) // before the read, so a change during it leaves this read's pill stale
-	if cached, ok := c.Get(pillKey(doer.ID)); ok {
-		var kept keptPill
-		if json.Unmarshal([]byte(cached), &kept) == nil && kept.Gen == gen {
-			return kept.Pill
-		}
+	gen := keptPills.gen(c, doer.ID) // before the read, so a change during it leaves this read's pill stale
+	if pill, ok := keptPills.get(c, doer.ID, gen); ok {
+		return pill
 	}
 	hosts, err := AgentConnections(ctx, doer)
 	if err != nil {
@@ -127,13 +87,11 @@ func AgentsPillOf(ctx context.Context, doer *user_model.User) *AgentsPill {
 		return nil
 	}
 	pill := pillState(hosts)
-	keepPill(c, doer.ID, gen, pill)
+	keptPills.keep(c, doer.ID, gen, pill)
 	return pill
 }
 
 // ForgetAgentsPill moves the person's pill generation on, when one of their sign-ins changed.
 func ForgetAgentsPill(userID int64) {
-	c := diffCache()
-	_ = c.Put(pillGenKey(userID), newPillGen(), pillGenTTL)
-	_ = c.Delete(pillKey(userID))
+	keptPills.forget(diffCache(), userID)
 }

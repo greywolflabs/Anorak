@@ -30,6 +30,11 @@
 				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "agents.settings.update"}}</button>
 			</form>
 		</div>
+		{{if .ACPAgentsURL}}
+		<div id="admin-acp-agents" data-url="{{.ACPAgentsURL}}" data-texts="{{JsonUtils.EncodeToString .ACPTexts}}" data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}">
+			<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
+		</div>
+		{{end}}
 		{{template "shared/anorak/agent_hosts" .}}
 		{{if .PersonAgentHosts}}
 		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.hosts.person"}}</h4>

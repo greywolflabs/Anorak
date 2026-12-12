@@ -5,11 +5,13 @@ description: A shell in your browser, on the agent host that runs a repository's
 
 Every repository whose agents you can run gives you a terminal in the browser. It's a shell on the repository's
 agent host, running as your account there, in your own clone of the repository on that host. Use it to run builds
-and tests, check out a task's branch, or sign in to Claude or Codex.
+and tests, check out a task's branch, or sign in to Claude, Codex or OpenCode.
 
 ## Open it
 
-Open the repository's **AI** tab and click **Terminal** at the bottom of the task list.
+In [the task list](/ai-workspace/#the-task-list), open the repository and click **Terminal** among its links. It's
+there for every repository whose agents you can run, also an empty one, unless you
+[unticked it](/ai-workspace/#set-up-a-repository) with the repository's **+**.
 
 ![A terminal in the browser, connected, in the project folder of a repository](../../assets/terminal.png)
 
@@ -26,10 +28,10 @@ running. A restart of the agent host starts new shells.
 Keys go to the shell while the terminal has focus. **Shift+Esc** moves focus out of it, for example to reach the
 page with the keyboard.
 
-## Sign in to Claude or Codex from it
+## Sign in to an engine from it
 
-Instead of **Connect** on **Settings → AI → Agents**, you can run `claude` or `codex` once in the terminal and sign
-in there. The agent host notices the sign-in within two minutes.
+Instead of **Connect** on **Settings → AI → Agents**, you can run `claude`, `codex` or `opencode auth login` once in
+the terminal and sign in there. The agent host notices the sign-in within two minutes.
 
 ## When it can't open
 

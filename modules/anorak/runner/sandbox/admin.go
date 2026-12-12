@@ -43,14 +43,26 @@ type AdminConfig struct {
 	// Tmux is the absolute path of tmux, 3.2 or later, which people's terminals run in; without it there are none.
 	Tmux string `json:"tmux,omitempty"`
 	// EngineEnv is, in ModeAccount, where the account keeps its engines' config when its login shell says so rather
-	// than their defaults: CLAUDE_CONFIG_DIR and CODEX_HOME, absolute. The engines' sign-ins in the terminal use them.
+	// than their defaults: the engines' Homes variables, such as CODEX_HOME, absolute. The engines' sign-ins in the terminal use
+	// them.
 	EngineEnv map[string]string `json:"engine_env,omitempty"`
+	// ACPAgents lets the host run the agents from the ACP list the site's admins allowed, which the runner downloads,
+	// checks and installs.
+	ACPAgents bool `json:"acp_agents,omitempty"`
 
 	accountHome string // ModeAccount: the account's home, from the system's user database
 }
 
-// engineEnvKeys are the variables EngineEnv may set.
-var engineEnvKeys = map[string]bool{"CLAUDE_CONFIG_DIR": true, "CODEX_HOME": true}
+// engineEnvKeys are the variables EngineEnv may set, in the engines' order.
+func engineEnvKeys() []string {
+	var keys []string
+	for _, e := range agent.Engines() {
+		for _, h := range e.Homes {
+			keys = append(keys, h.Env)
+		}
+	}
+	return keys
+}
 
 // ModeAccount runs agents as the account, with its home, groups, tools and logins, and Anorak's folders in ~/.anorak.
 // The account is trusted with all of it, as the person's own programs are.
@@ -110,9 +122,11 @@ func LoadAdminConfig(path string) (*AdminConfig, error) {
 	if c.Tmux != "" && (!filepath.IsAbs(c.Tmux) || filepath.Clean(c.Tmux) != c.Tmux) {
 		return nil, fmt.Errorf("%s: tmux needs an absolute program path", path)
 	}
+	keys := engineEnvKeys()
 	for key, dir := range c.EngineEnv {
-		if c.Mode != ModeAccount || !engineEnvKeys[key] || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
-			return nil, fmt.Errorf("%s: engine_env takes only CLAUDE_CONFIG_DIR and CODEX_HOME, as absolute directories, in the account mode", path)
+		if c.Mode != ModeAccount || !slices.Contains(keys, key) || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+			return nil, fmt.Errorf("%s: engine_env takes only %s and %s, as absolute directories, in the account mode", path,
+				strings.Join(keys[:len(keys)-1], ", "), keys[len(keys)-1])
 		}
 	}
 	if c.Path == "" {

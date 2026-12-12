@@ -345,7 +345,11 @@ func PipelineBuilder(ctx *context.Context) {
 			return
 		}
 		selected := fileRuns[file]
-		if id := ctx.FormInt64("run"); id != 0 { // Show on graph from Runs: that run's trace, opened
+		if branch := site.draftRunsBranch(ctx, ref); branch != "" {
+			if selected, ok = setDraftRuns(ctx, site, ref, file, branch, selected); !ok {
+				return
+			}
+		} else if id := ctx.FormInt64("run"); id != 0 { // Show on graph from Runs: that run's trace, opened
 			picked, err := anorak_service.PickedPipelineRun(ctx, ctx.Doer, site.Repo, site.Code, file, id)
 			if errors.Is(err, util.ErrNotExist) {
 				ctx.NotFound(nil)
@@ -364,7 +368,7 @@ func PipelineBuilder(ctx *context.Context) {
 		ctx.Data["SelectedRuns"] = selected
 		runnable := slices.DeleteFunc(slices.Clone(selected.Triggers), func(t *anorak_service.PipelineFileTrigger) bool { return !t.CanRun })
 		ctx.Data["RunnableTriggers"] = runnable
-		if !setLastRunTrace(ctx, file, selected) {
+		if !setLastRunTrace(ctx, file, selected) || !setPipelineTraceSince(ctx, site, ref, view, selected.LastRun) {
 			return
 		}
 	}
@@ -699,7 +703,13 @@ func PipelineNode(ctx *context.Context, file, id string) {
 	}
 	ctx.Data["PipelineNode"] = node
 	ctx.Data["PipelineNodeYAML"] = node.Source(view.Content)
-	if !setNodeEditor(ctx, ref, view, id, node) || !setNodeRunAs(ctx, ref, file, node) || !setNodeLastRun(ctx, ref, file, node) || !setNodeTest(ctx, ref, file, node) {
+	if ctx.FormString("part") == "last-run" { // the Last run panel alone, which the page reloads while the node runs
+		if setNodeLastRun(ctx, ref, view, node) {
+			ctx.HTML(http.StatusOK, tplPipelineNodeSide)
+		}
+		return
+	}
+	if !setNodeEditor(ctx, ref, view, id, node) || !setNodeRunAs(ctx, ref, file, node) || !setNodeLastRun(ctx, ref, view, node) || !setNodeTest(ctx, ref, file, node) {
 		return
 	}
 	ctx.HTML(http.StatusOK, tplPipelineNode)
@@ -911,54 +921,58 @@ func returnSite(ctx *context.Context, ciRepo *repo_model.Repository) (*pipelineS
 // setNodeLastRun fills the node page's Last run panel: from ?run= (the trace's link, checked again on every request:
 // the CI repo's own non-debug run of this file at this commit, in a code repo the viewer can read, the page's own on a
 // code repo), else the file's last run the viewer may see. Inputs, outputs and the log need Actions read on that code repo.
-func setNodeLastRun(ctx *context.Context, ref anorak_service.PipelineRef, file string, node *pipeline.Node) bool {
-	if site := pipelineSiteOf(ctx); site.Workflows {
+func setNodeLastRun(ctx *context.Context, ref anorak_service.PipelineRef, view *pipelineFileView, node *pipeline.Node) bool {
+	file := view.Path
+	site := pipelineSiteOf(ctx)
+	if site.Workflows {
 		return setWorkflowNodeLastRun(ctx, site, ref, file, node)
 	}
-	var run *anorak_model.Run
-	var repo *repo_model.Repository
-	var readActions bool
-	if id := ctx.FormInt64("run"); id != 0 {
-		site := pipelineSiteOf(ctx)
-		r, err := anorak_model.GetRun(ctx, id)
-		if errors.Is(err, util.ErrNotExist) || err == nil && (r.CIRepoID != site.Repo.ID || r.PipelinePath != file || r.Debug || r.CICommitSHA != ref.Commit || site.Code != nil && r.RepoID != site.Code.ID) {
-			ctx.NotFound(nil)
-			return false
-		} else if err != nil {
-			ctx.ServerError("GetRun", err)
-			return false
+	var fr *anorak_service.PipelineFileRuns
+	draftBranch := site.draftRunsBranch(ctx, ref)
+	id := ctx.FormInt64("run")
+	var err error
+	switch {
+	case draftBranch != "" && id != 0:
+		fr, err = anorak_service.PickedDraftRun(ctx, ctx.Doer, site.Repo, site.Code, file, draftBranch, id)
+	case draftBranch != "": // the doer's newest try from the draft, as Details lists it
+		var shown []*anorak_service.PipelineFileRuns
+		if shown, err = anorak_service.ListDraftRuns(ctx, ctx.Doer, site.Repo, site.Code, file, draftBranch); err == nil && len(shown) > 0 {
+			fr = shown[0]
 		}
-		if repo, err = repo_model.GetRepositoryByID(ctx, r.RepoID); repo_model.IsErrRepoNotExist(err) {
-			ctx.NotFound(nil)
-			return false
-		} else if err != nil {
-			ctx.ServerError("GetRepositoryByID", err)
-			return false
+	case id != 0:
+		fr, err = anorak_service.PickedPipelineRun(ctx, ctx.Doer, site.Repo, site.Code, file, id) // Show on graph's rule, draft runs included
+		if err == nil && fr.LastRun.CICommitSHA != ref.Commit {
+			err = util.ErrNotExist
 		}
-		perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
-		if err != nil {
-			ctx.ServerError("GetDoerRepoPermission", err)
-			return false
+	default:
+		var runs map[string]*anorak_service.PipelineFileRuns
+		if runs, err = anorak_service.ListPipelineFileRuns(ctx, ctx.Doer, site.Repo, site.Code, []string{file}); err == nil {
+			fr = runs[file]
 		}
-		if !perm.CanRead(unit.TypeCode) {
-			ctx.NotFound(nil) // the same answer as a run that doesn't exist
-			return false
-		}
-		run, readActions = r, perm.CanRead(unit.TypeActions)
-	} else {
-		runs, err := anorak_service.ListPipelineFileRuns(ctx, ctx.Doer, pipelineSiteOf(ctx).Repo, pipelineSiteOf(ctx).Code, []string{file})
-		if err != nil {
-			ctx.ServerError("ListPipelineFileRuns", err)
-			return false
-		}
-		run, repo, readActions = runs[file].LastRun, runs[file].LastRunRepo, runs[file].ReadActions
 	}
-	if run == nil {
+	if errors.Is(err, util.ErrNotExist) {
+		ctx.NotFound(nil)
+		return false
+	} else if err != nil {
+		ctx.ServerError("node last run", err)
+		return false
+	}
+	if fr == nil || fr.LastRun == nil {
 		return true
 	}
+	run, repo, readActions := fr.LastRun, fr.LastRunRepo, fr.ReadActions
 	ctx.Data["NodeRunLink"], ctx.Data["NodeRunNumber"] = fmt.Sprintf("%s/triggers/runs/%d", repo.Link(), run.ID), run.ID
-	if run.CICommitSHA != ref.Commit { // its jobs follow another version of the file: link to that one rather than mix them
-		ctx.Data["NodeRunElsewhere"] = pipelineSiteOf(ctx).NodeLink("commit", run.CICommitSHA, file, node.ID, run.ID)
+	same := run.CICommitSHA == ref.Commit
+	if !same && draftBranch != "" { // a try of the draft's earlier save: its jobs are this node's when the node is as it ran
+		since, ok, err := anorak_service.RunNodeChanges(ctx, site.Repo, run.CICommitSHA, file, view.Content)
+		if err != nil {
+			ctx.ServerError("RunNodeChanges", err)
+			return false
+		}
+		same = ok && since[node.ID] == ""
+	}
+	if !same { // its jobs follow another version of the file: link to that one rather than mix them
+		ctx.Data["NodeRunElsewhere"] = site.NodeLink("commit", run.CICommitSHA, file, node.ID, run.ID)
 		ctx.Data["NodeRunRun"] = run
 		return true
 	}
@@ -967,6 +981,9 @@ func setNodeLastRun(ctx *context.Context, ref anorak_service.PipelineRef, file s
 		ctx.ServerError("RunActionRun", err)
 		return false
 	} else if actionRun == nil {
+		if !run.Status.IsDone() { // Actions is still to make its run
+			ctx.Data["NodeRunStarting"], ctx.Data["NodeRunRefresh"] = true, lastRunPart(ctx, "run", run.ID)
+		}
 		return true
 	}
 	nodeRun, err := anorak_service.GetNodeRun(ctx, actionRun, node.ID, readActions)
@@ -975,6 +992,9 @@ func setNodeLastRun(ctx *context.Context, ref anorak_service.PipelineRef, file s
 		return false
 	}
 	ctx.Data["NodeRun"], ctx.Data["NodeRunRun"], ctx.Data["NodeRunRepo"] = nodeRun, run, repo
+	if !run.Status.IsDone() && nodeRunLive(nodeRun) {
+		ctx.Data["NodeRunStarting"], ctx.Data["NodeRunRefresh"] = nodeRun == nil, lastRunPart(ctx, "run", run.ID)
+	}
 	if readActions && node.Kind == pipeline.KindApproval {
 		return setNodeApproval(ctx, actionRun, repo, node.ID)
 	}
@@ -998,7 +1018,7 @@ func setNodeApproval(ctx *context.Context, actionRun *actions_model.ActionRun, r
 	}
 	ctx.Data["NodeApproval"] = v
 	ctx.Data["NodeApprovalLink"] = fmt.Sprintf("%s/actions/runs/%d/jobs/%d/approval", repo.Link(), actionRun.ID, job.ID)
-	ctx.Data["NodeApprovalBack"] = ctx.Req.URL.RequestURI()
+	ctx.Data["NodeApprovalBack"] = nodePageURI(ctx)
 	return true
 }
 
@@ -1166,4 +1186,66 @@ func setFileVersion(ctx *context.Context, site *pipelineSite, ref anorak_service
 		return
 	}
 	ctx.Data["FileVersion"] = map[string]any{"Number": v.Number, "Link": site.Link + "/history?file=" + url.QueryEscape(file)}
+}
+
+// setPipelineTraceSince is setTraceSince for a pipeline file's run: an unchanged node's page here shows the run's jobs
+// on the doer's draft, or when the run is of this very commit.
+func setPipelineTraceSince(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, view *pipelineFileView, run *anorak_model.Run) bool {
+	if run == nil {
+		return true
+	}
+	link := ""
+	if onDraft, _ := ctx.Data["DraftRunsPage"].(bool); onDraft || run.CICommitSHA == ref.Commit {
+		link = site.NodeLink(ref.Type, ref.Name, view.Path, "{node}", run.ID)
+	}
+	return setTraceSince(ctx, site, view, run.CICommitSHA, link)
+}
+
+// setTraceSince lets an editable canvas draw its run's results on the version it edits: the nodes edited or added since
+// the run at runCommit, which the canvas's edits compare with too, and runNodeLink, an unchanged node's page here with
+// the run. Without the nodes, as when the file was elsewhere then, the canvas draws the version that ran instead.
+func setTraceSince(ctx *context.Context, site *pipelineSite, view *pipelineFileView, runCommit, runNodeLink string) bool {
+	if editable, _ := ctx.Data["CanvasEditable"].(bool); !editable || ctx.Data["TraceGraphJSON"] == nil {
+		return true
+	}
+	ctx.Data["TraceCommit"] = runCommit
+	since, ok, err := anorak_service.RunNodeChanges(ctx, site.Repo, runCommit, view.Path, view.Content)
+	if err != nil {
+		ctx.ServerError("RunNodeChanges", err)
+		return false
+	} else if !ok {
+		return true
+	}
+	b, err := json.Marshal(since)
+	if err != nil {
+		ctx.ServerError("Marshal", err)
+		return false
+	}
+	ctx.Data["TraceSince"], ctx.Data["TraceRunNodeLink"] = string(b), runNodeLink
+	return true
+}
+
+// lastRunPart is the node page's Last run panel alone, its run pinned by param, which the page reloads while it runs.
+func lastRunPart(ctx *context.Context, param string, id int64) string {
+	q := ctx.Req.URL.Query()
+	q.Set(param, strconv.FormatInt(id, 10))
+	q.Set("part", "last-run")
+	return ctx.Req.URL.EscapedPath() + "?" + q.Encode()
+}
+
+// nodePageURI is the node page's own address, also when only its Last run panel was asked for.
+func nodePageURI(ctx *context.Context) string {
+	q := ctx.Req.URL.Query()
+	if !q.Has("part") {
+		return ctx.Req.URL.RequestURI()
+	}
+	q.Del("part")
+	return ctx.Req.URL.EscapedPath() + "?" + q.Encode()
+}
+
+// nodeRunLive reports whether a node's jobs may still change: one is running, waits or hasn't started, or none is made yet.
+func nodeRunLive(nr *anorak_service.NodeRun) bool {
+	return nr == nil || slices.ContainsFunc(nr.Jobs, func(j anorak_service.NodeRunJob) bool {
+		return j.Status == "run" || j.Status == "wait" || j.Status == "pend"
+	})
 }

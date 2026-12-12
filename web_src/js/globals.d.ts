@@ -59,6 +59,7 @@ interface Window {
     enableTimeTracking: boolean,
     mermaidMaxSourceCharacters: number,
     i18n: Record<string, string>,
+    engines: Array<{name: string, display: string, letter: string, from_list: boolean, plans: boolean}>,
     frontendInited: boolean,
   },
   $: JQueryStatic,
