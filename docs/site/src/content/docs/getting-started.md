@@ -1,5 +1,8 @@
 ---
 title: Getting started
+head:
+  - tag: title
+    content: "Getting started with Anorak, a self-hosted Git forge"
 description: Your first steps after installing Anorak, and what works the same as in Gitea.
 ---
 

@@ -1,5 +1,8 @@
 ---
 title: Drive
+head:
+  - tag: title
+    content: "Drive: docs and files beside your Git repository | Anorak"
 description: A repository's files kept outside Git, with history, and a Drive of your own. Upload, write, link and restore files and docs.
 ---
 

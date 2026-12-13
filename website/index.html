@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Anorak by GreyWolf Labs</title>
-<meta name="description" content="Anorak is a self-hosted forge for your code, reviews, issues, pipelines and AI agents that plan and write code with your team.">
+<title>Anorak: AI coding agents on your own Git server</title>
+<meta name="description" content="Self-hosted Git with AI agents that code, review and fix their own work. Open source, built on Gitea, running Claude Code, Codex and more on your machines.">
+<link rel="canonical" href="https://anorak.sh/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
   :root {
@@ -60,8 +61,9 @@
   .hero .dots { position: absolute; inset: 0; background-image: radial-gradient(#3A3B52 1px, transparent 1px); background-size: 24px 24px; -webkit-mask-image: radial-gradient(ellipse 70% 55% at 50% 28%, #000 25%, transparent 75%); mask-image: radial-gradient(ellipse 70% 55% at 50% 28%, #000 25%, transparent 75%); pointer-events: none; }
   .hero .wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 24px; }
   .badge { font-family: var(--mono); font-size: 13px; color: var(--accent); border: 1px solid rgba(146,91,235,.45); background: #1B1727; padding: 4px 12px; border-radius: 999px; }
-  .hero h1 { margin: 0; font-family: var(--head); font-weight: 700; font-size: clamp(36px, 5.2vw, 68px); line-height: 1.05; letter-spacing: -0.03em; max-width: 920px; }
+  .hero h1 { margin: 0; font-family: var(--head); font-weight: 700; font-size: clamp(34px, 4.6vw, 60px); line-height: 1.08; letter-spacing: -0.03em; max-width: 1000px; text-wrap: balance; }
   .hero h1 span, .accent { color: var(--accent); }
+  .hero h1 span { display: block; }
   .lead { margin: 0; font-size: 20px; line-height: 1.55; color: var(--muted); max-width: 700px; }
   .get { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 100%; }
   .systems { font-family: var(--mono); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; }
@@ -189,17 +191,41 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Anorak">
 <meta property="og:url" content="https://anorak.sh/">
-<meta property="og:title" content="Anorak: ask for a change, review the pull request">
-<meta property="og:description" content="A self-hosted forge for your code, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.">
+<meta property="og:title" content="Anorak: AI coding agents on your own Git server">
+<meta property="og:description" content="Self-hosted Git with AI agents that code, review and fix their own work. Open source, built on Gitea, running Claude Code, Codex and more on your machines.">
 <meta property="og:image" content="https://anorak.sh/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Anorak. Ask for a change. Review the pull request.">
+<meta property="og:image:alt" content="Anorak. Self-hosted Git with AI agents that code, review and fix their own work.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Anorak: ask for a change, review the pull request">
-<meta name="twitter:description" content="A self-hosted forge for your code, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.">
+<meta name="twitter:title" content="Anorak: AI coding agents on your own Git server">
+<meta name="twitter:description" content="Self-hosted Git with AI agents that code, review and fix their own work. Open source, built on Gitea, running Claude Code, Codex and more on your machines.">
 <meta name="twitter:image" content="https://anorak.sh/og.png">
-<meta name="twitter:image:alt" content="Anorak. Ask for a change. Review the pull request.">
+<meta name="twitter:image:alt" content="Anorak. Self-hosted Git with AI agents that code, review and fix their own work.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {"@type": "WebSite", "@id": "https://anorak.sh/#website", "name": "Anorak", "url": "https://anorak.sh/"},
+    {"@type": "Organization", "@id": "https://anorak.sh/#org", "name": "GreyWolf Labs", "sameAs": ["https://github.com/greywolflabs"]},
+    {
+      "@type": "SoftwareApplication",
+      "name": "Anorak",
+      "description": "Open-source, self-hosted Git forge built on Gitea, with AI coding agents that plan, write and review code, and CI pipelines with agent, approval and tool steps.",
+      "url": "https://anorak.sh/",
+      "image": "https://anorak.sh/og.png",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, Windows 11 (WSL2), macOS 13 or later",
+      "license": "https://opensource.org/licenses/MIT",
+      "downloadUrl": "https://github.com/greywolflabs/Anorak/releases",
+      "softwareHelp": "https://docs.anorak.sh/",
+      "sameAs": ["https://github.com/greywolflabs/Anorak"],
+      "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+      "publisher": {"@id": "https://anorak.sh/#org"}
+    }
+  ]
+}
+</script>
 </head>
 <body>
 <div class="page">
@@ -228,8 +254,8 @@
   <div class="dots" aria-hidden="true"></div>
   <div class="wrap">
     <div class="badge">v0.2 beta · self-hosted · MIT licensed</div>
-    <h1>Ask for a change.<br><span>Review the pull request.</span></h1>
-    <p class="lead">Anorak is a self-hosted forge for your code, issues and pipelines, with AI agents that plan and write code alongside your team, on machines you choose.</p>
+    <h1>Self-hosted Git with AI agents <span>that code, review and fix their own work.</span></h1>
+    <p class="lead">An open-source Git forge built on Gitea. Its AI agents run on your own machines, with your own Claude Code, Codex or Gemini subscription.</p>
     <div class="get">
       <div class="pick" data-os="all">
         <div class="cmds for-linux">
@@ -325,8 +351,8 @@
 <section id="tasks" class="panel" data-stack style="z-index: 1; background: var(--bg)">
   <div class="wrap split">
     <div class="text">
-      <div class="eyebrow">Tasks</div>
-      <h2>Hand off the work. Keep the say.</h2>
+      <div class="eyebrow">AI coding agents</div>
+      <h2>Agents do the work. You make the calls.</h2>
       <p class="sub">Start a task in a sentence. Watch it plan, answer its questions, and review what it changed before it becomes a pull request.</p>
       <ul class="checks">
         <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>Plan first, or go straight to work</span></li>
@@ -348,8 +374,8 @@
       <figcaption>A reviewer asks for changes, the agent fixes them, and the reviewer checks again.</figcaption>
     </figure>
     <div class="text">
-      <div class="eyebrow">Reviewer agents</div>
-      <h2>Sent back and fixed before you look.</h2>
+      <div class="eyebrow">AI code review</div>
+      <h2>Checked and fixed before you look.</h2>
       <p class="sub">Reviewer agents read each change before you do. When one wants changes, its findings go back to the coding agent as a fix, and the reviewers check the fix.</p>
       <ul class="checks">
         <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BD96FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>Signed off, or Changes needed with findings marked High, Medium or Low</span></li>
@@ -362,8 +388,8 @@
 
 <section id="pipelines" class="panel" style="z-index: 3; background: var(--bg)">
   <div class="wrap">
-    <div class="eyebrow">Pipelines</div>
-    <h2>Put an agent in your pipeline.</h2>
+    <div class="eyebrow">CI/CD pipelines</div>
+    <h2>Put an AI agent in your CI pipeline.</h2>
     <p class="sub" style="max-width: 720px">Draw a pipeline on a canvas. Next to your build and test jobs, add an agent that reads the change, a person who approves, and a tool that merges.</p>
 
     <div class="graph">
@@ -442,7 +468,7 @@
 
 <section id="yours" class="section alt ruled yours" style="border-bottom: 1px solid var(--line)">
   <div class="wrap">
-    <div class="eyebrow">Yours</div>
+    <div class="eyebrow">Self-hosted and open source</div>
     <h2 style="margin: 0">Your server. Your subscription. Your rules.</h2>
     <div class="facts">
       <div>
@@ -518,7 +544,7 @@
     <div class="cols">
       <div class="brand">
         <img src="wordmark.svg" alt="Anorak" width="118" height="22">
-        <p>A self-hosted forge for your code, reviews, issues, pipelines and AI agents.</p>
+        <p>Self-hosted Git with AI agents that code, review and fix their own work.</p>
       </div>
       <nav aria-label="Product">
         <div>Product</div>

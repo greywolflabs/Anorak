@@ -1,5 +1,8 @@
 ---
 title: Pipelines
+head:
+  - tag: title
+    content: "CI/CD pipelines with AI agents | Anorak"
 description: The three kinds of pipelines in Anorak, traditional pipelines, Anorak pipelines and shared pipeline repositories, how they differ, and the Pipelines tab that holds them all.
 ---
 

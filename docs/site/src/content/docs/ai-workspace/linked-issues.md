@@ -1,5 +1,8 @@
 ---
 title: Linked issues
+head:
+  - tag: title
+    content: "Link AI agent tasks to issues | Anorak"
 description: Link a task to the issues it works on, close them on merge, and what the agent and other people see of them.
 ---
 

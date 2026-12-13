@@ -1,5 +1,8 @@
 ---
 title: Shared pipeline repositories
+head:
+  - tag: title
+    content: "Shared pipeline repositories | Anorak"
 description: Make a pipeline repository for pipelines several repositories share, build its pipelines, run one in the pipeline repository itself, share it with members' own repositories, and see who uses it.
 sidebar:
   label: Make one

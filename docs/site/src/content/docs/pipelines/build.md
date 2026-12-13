@@ -1,5 +1,8 @@
 ---
 title: Build and edit
+head:
+  - tag: title
+    content: "Build CI pipelines on a canvas | Anorak"
 description: Build a pipeline on the canvas, save it as a draft, try it, promote it, roll it back, and test its nodes.
 ---
 

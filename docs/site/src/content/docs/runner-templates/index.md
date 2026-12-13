@@ -1,5 +1,8 @@
 ---
 title: Runner templates
+head:
+  - tag: title
+    content: "Runner templates for Actions runners | Anorak"
 description: Describe the instance's Actions runners as files in the fleet's hidden repository, a template per kind of runner and a count for each.
 ---
 

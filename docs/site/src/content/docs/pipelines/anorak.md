@@ -1,5 +1,8 @@
 ---
 title: Anorak pipelines
+head:
+  - tag: title
+    content: "Anorak pipelines: CI with AI agent steps"
 description: Pipelines kept apart from the code in the repository's hidden pipeline store, built on a canvas, saved as drafts, tried and promoted to production, with history and roll back.
 sidebar:
   label: Overview

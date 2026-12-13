@@ -1,5 +1,8 @@
 ---
 title: What starts a pipeline
+head:
+  - tag: title
+    content: "Pipeline triggers, events and schedules | Anorak"
 description: The Starts on page, start rules in the pipeline file, every event and its filters, and scheduled, manual and debug runs.
 ---
 

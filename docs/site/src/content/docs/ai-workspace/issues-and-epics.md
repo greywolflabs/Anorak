@@ -1,5 +1,8 @@
 ---
 title: Issues and epics
+head:
+  - tag: title
+    content: "AI agents for issues and epics | Anorak"
 description: The issue a task makes for itself, issues the agent creates, epics with a step issue per part and a project board, and auto pilot, which runs an epic to the end.
 ---
 

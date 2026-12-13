@@ -1,5 +1,8 @@
 ---
 title: Template files
+head:
+  - tag: title
+    content: "Runner template files: images, caches, Docker | Anorak"
 description: The files of a runner fleet, the fields of a runner template, and the image builds, caches, Docker, job rules, secrets and labels its runners follow.
 ---
 

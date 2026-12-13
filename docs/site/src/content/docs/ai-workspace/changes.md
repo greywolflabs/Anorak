@@ -1,5 +1,8 @@
 ---
 title: Changes and reviews
+head:
+  - tag: title
+    content: "Agent changes and AI code review | Anorak"
 description: Follow a task's branch, read its changes and artifacts, have reviewers check them, and send the work upstream.
 ---
 

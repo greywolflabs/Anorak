@@ -1,5 +1,8 @@
 ---
 title: Sharing
+head:
+  - tag: title
+    content: "Share AI agent tasks with other people | Anorak"
 description: Who else can read and drive a task, the REST API, and agents working on pipelines and runner templates.
 ---
 

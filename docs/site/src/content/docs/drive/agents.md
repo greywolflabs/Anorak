@@ -1,5 +1,8 @@
 ---
 title: Agents and artifacts
+head:
+  - tag: title
+    content: "Drive files AI agents read and publish | Anorak"
 description: What agents read, find and change in the Drive, the files their tasks publish, and the pipelines Drive changes start.
 ---
 

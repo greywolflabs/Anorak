@@ -1,5 +1,8 @@
 ---
 title: Agent hosts and connections
+head:
+  - tag: title
+    content: "Agent hosts for Claude Code, Codex and Gemini CLI | Anorak"
 description: Where agents run, signing Claude, Codex, OpenCode, Gemini CLI and Antigravity in with your own account or pointing them at your own model server, your agents and repository defaults, and adding or removing agent hosts.
 ---
 

@@ -1,5 +1,8 @@
 ---
 title: Nodes
+head:
+  - tag: title
+    content: "Pipeline nodes: agent, prompt, approval and tool | Anorak"
 description: Agent, prompt, approval and tool nodes, who an agent node runs as, what happens when one fails, and your own nodes.
 ---
 

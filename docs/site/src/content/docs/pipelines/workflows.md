@@ -1,5 +1,8 @@
 ---
 title: Traditional pipelines
+head:
+  - tag: title
+    content: "Traditional pipelines: Gitea Actions workflows | Anorak"
 description: Gitea Actions workflow files kept in the code, how to list, edit, run and test them in the Pipelines tab, and how an agent moves them into Anorak pipelines.
 sidebar:
   label: Workflows in the code

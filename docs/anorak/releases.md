@@ -113,13 +113,13 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
 4. **Builds** the release's assets again from the copy, since the binary and `install.sh` name the repository they come
    from, tries them out as CI does, builds the docs site from the copy, checking its links as CI does, checks that each
    page of the homepage in `website/` has every file it links to, and scans all three the same way. It then works out what step 6
-   would do to both sites, which also checks the token reaches the website repository, and the run's summary says it.
+   would do to both sites, which also checks the token reaches both sites' repositories, and the run's summary says it.
    A dry run stops here.
 5. **Publishes**, unless it's a dry run: it pushes the commit to `main`, never forcing it, tags it and publishes the
    release with `tools/release-publish.sh`, which checks that whoever started it is an admin of production.
 6. **Publishes the docs** at https://docs.anorak.sh when the tag is production's latest release: its highest stable
-   release or, before there is one, its highest pre-release, the one `install.sh` installs. The site goes on
-   production's `gh-pages` branch as a new commit, never forced, with a `CNAME` file holding `docs.anorak.sh` and a
+   release or, before there is one, its highest pre-release, the one `install.sh` installs. The site goes on the
+   `gh-pages` branch of [greywolflabs/anorak-docs](https://github.com/greywolflabs/anorak-docs) as a new commit, never forced, with a `CNAME` file holding `docs.anorak.sh` and a
    `.nojekyll` file; promoting an older or maintenance release leaves the docs as they are. The homepage in `website/`
    (plain files, no build) goes to https://anorak.sh the same way, on the `gh-pages` branch of
    [greywolflabs/anorak-website](https://github.com/greywolflabs/anorak-website), with a `CNAME` holding `anorak.sh` and the release's `install.sh` as `install`, so
@@ -127,24 +127,54 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
 
 A failed run is started again with the same tag: what an earlier try already put in production is checked and kept, a
 tag already in production must hold the same files, and production's `main` moving during a run fails it rather than
-overwriting anything.
+overwriting anything. Promoting production's latest release again puts that release's own docs back over any
+[published between releases](#publishing-docs-between-releases).
 
 Both jobs run in the `production` environment, which holds the workflow's two secrets, so a run from any other branch
 than the environment allows never gets them: allow only `develop`. `PROD_REPO_TOKEN` is a fine-grained token for
-greywolflabs/Anorak and greywolflabs/anorak-website only, with Contents read and write (Metadata read comes with it),
+greywolflabs/Anorak, greywolflabs/anorak-docs and greywolflabs/anorak-website only, with Contents read and write (Metadata read comes with it),
 and `PROMOTE_PRIVATE_PATTERNS` lists extended regular expressions of what may never reach production, such as the
 lab's addresses, one per line; a line that isn't a valid regular expression fails the run. The environment has no required reviewer, which GitHub
 offers on a private repository only with Enterprise; instead, only people with write access can start the workflow,
 **Dry run** is on unless they turn it off, the build's check refuses anyone who isn't an admin of this repository, and
 `tools/release-publish.sh` refuses anyone who isn't an admin of production.
 
-The docs are served by production's GitHub Pages: once the first promotion has made `gh-pages`, set production's
-**Settings → Pages** to deploy from the `gh-pages` branch, folder `/`, with the custom domain `docs.anorak.sh` and
-**Enforce HTTPS**. The homepage is served the same way by greywolflabs/anorak-website's Pages, with the custom domain
-`anorak.sh`. Like production, that repository must exist before a promotion, empty at first and using the SHA-1 hash
+The docs are served by greywolflabs/anorak-docs's GitHub Pages, so production's own repository holds only its code:
+once the first push has made `gh-pages`, set its **Settings → Pages** to deploy from the `gh-pages` branch, folder
+`/`, with the custom domain `docs.anorak.sh` and **Enforce HTTPS**. The homepage is served the same way by
+greywolflabs/anorak-website's Pages, with the custom domain `anorak.sh`. The docs were served by production's own Pages
+before v0.2.0-beta.15, so moving them goes in this order: a real `promote-docs` run fills greywolflabs/anorak-docs's
+`gh-pages`; remove `docs.anorak.sh` from production's **Settings → Pages**; add it to greywolflabs/anorak-docs's,
+which leaves the docs down for a few minutes. Until that move, docs.anorak.sh keeps serving production's old
+`gh-pages`. A promotion runs the tag's own `tools/promote.sh`, so promoting a tag from before v0.2.0-beta.15 that is
+production's latest release pushes its docs to that old `gh-pages`, not to greywolflabs/anorak-docs: publish newer
+docs with `promote-docs`, which runs `develop`'s. Like
+production, both repositories must exist before a promotion, empty at first and using the SHA-1 hash
 algorithm, GitHub's default: promote's pushes fail on a SHA-256 repository. This repository's CI builds the docs and
 checks their links, and publishes develop's docs as a preview on its own GitHub Pages address, which isn't the public
 site.
+
+## Publishing docs between releases
+
+A docs fix for what production's latest release already does goes out without a release through the `promote-docs`
+workflow (`.github/workflows/promote-docs.yml`, `tools/promote.sh docs-check` and `export-docs`). An admin starts it
+from the workflow's page on `develop`; **Dry run** is on by default and changes nothing in production. It:
+
+1. **checks** (`docs-check`) that each change merged to `develop` since production's latest release that touched
+   `docs/site` touched only docs (anything under `docs/` and Markdown files at the root), and refuses otherwise, since
+   a pull request that changes code and its docs together describes code that release doesn't have: those docs go out
+   with the next release. The install page's `version=` line must name that release. Each change is one commit on
+   `develop`'s first-parent history, a whole pull request for a merge commit, and a renamed file counts under both
+   names;
+2. **builds** the docs from that release's files with `develop`'s `docs/site` in place of its own, as promote builds
+   them, with the same link and search-engine checks, in a job without `PROD_REPO_TOKEN`;
+3. **publishes** them, from a fresh checkout in a job of its own that scans the built site for anything private first,
+   on greywolflabs/anorak-docs's `gh-pages` as promote's step 6 does, never forcing the push. A dry run stops before the push. The
+   run's summary lists every pull request whose docs go out, with its title and the pages it changed.
+
+The check can't tell what a page describes: a docs-only pull request about code that merged without its docs and isn't
+released yet passes it, so read the dry run's list before the real run. The workflow runs in the `production`
+environment and the `promote` concurrency group, so it never runs beside a promotion.
 
 ## The homepage's recording
 

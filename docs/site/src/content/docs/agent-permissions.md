@@ -1,5 +1,8 @@
 ---
 title: What agents may do
+head:
+  - tag: title
+    content: "AI agent permissions: what agents may do | Anorak"
 description: Pick which kinds of work agents do on their own, which they ask you about first, and which they never do.
 ---
 

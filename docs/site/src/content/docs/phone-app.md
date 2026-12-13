@@ -1,5 +1,8 @@
 ---
 title: Phone app
+head:
+  - tag: title
+    content: "Phone app for Android and iPhone | Anorak"
 description: Install Anorak as an app on Android or iPhone from the browser, get notifications, then follow tasks, review pull requests and answer agents from your phone.
 ---
 

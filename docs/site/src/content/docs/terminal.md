@@ -1,5 +1,8 @@
 ---
 title: Terminal
+head:
+  - tag: title
+    content: "Browser terminal on your agent host | Anorak"
 description: A shell in your browser, on the agent host that runs a repository's agents.
 ---
 

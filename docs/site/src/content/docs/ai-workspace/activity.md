@@ -1,5 +1,8 @@
 ---
 title: Agent activity
+head:
+  - tag: title
+    content: "AI agent activity and usage | Anorak"
 description: See where agent time goes in a repository or across the whole site, how it's counted, and who can see it.
 ---
 

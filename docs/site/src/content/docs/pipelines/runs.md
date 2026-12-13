@@ -1,5 +1,8 @@
 ---
 title: Runs
+head:
+  - tag: title
+    content: "Pipeline runs, commit statuses and runners | Anorak"
 description: A repository's pipeline runs, the commit statuses they post, a pipeline's activity, the REST API and the runners.
 ---
 

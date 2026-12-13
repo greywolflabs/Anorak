@@ -1,5 +1,8 @@
 ---
 title: Memory
+head:
+  - tag: title
+    content: "AI agent memory across tasks | Anorak"
 description: What agents remember across tasks, in one repository and across all of yours, what Anorak doesn't remember, and how to guide agents with the Drive.
 ---
 

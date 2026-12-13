@@ -1,5 +1,8 @@
 ---
 title: More ways in
+head:
+  - tag: title
+    content: "Drive API and replacing the wiki | Anorak"
 description: The Drive API for scripts, your own Drive, and how the Drive replaces the wiki.
 ---
 

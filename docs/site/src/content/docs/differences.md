@@ -1,5 +1,8 @@
 ---
 title: What's different from Gitea
+head:
+  - tag: title
+    content: "Anorak vs Gitea: what's different"
 description: What Anorak adds to Gitea, what it changes, what it hides, and how it takes Gitea's updates.
 ---
 

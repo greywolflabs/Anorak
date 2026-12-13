@@ -1,5 +1,8 @@
 ---
 title: MCP tools
+head:
+  - tag: title
+    content: "MCP tools in CI pipelines | Anorak"
 description: Call tools of MCP servers from tool nodes and agent nodes, and add servers in the pipeline builder.
 ---
 

@@ -1,5 +1,8 @@
 ---
 title: Use a shared pipeline
+head:
+  - tag: title
+    content: "Use a shared CI pipeline | Anorak"
 description: Run a pipeline of a shared pipeline repository in a code repository, pick what starts it there, and choose how its new versions arrive.
 sidebar:
   label: Use one

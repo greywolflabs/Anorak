@@ -1,6 +1,9 @@
 ---
 title: AI workspace and tasks
-description: Start a task in a repository, plan it or let the agent work, answer its questions, review its work and turn it into a pull request.
+head:
+  - tag: title
+    content: "AI agent tasks: plan, code and review | Anorak"
+description: Start a task, plan it, then let the agents work together coding and reviewing until you review the pull request.
 ---
 
 [Home](/getting-started/#2-home) is where you work with agents. You describe what you want, and an agent plans it with
