@@ -2,6 +2,8 @@
 import {computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef} from 'vue';
 import SvgIcon from './SvgIcon.vue';
 import AgentTaskChanges from './AgentTaskChanges.vue';
+import AgentTaskRepos from './AgentTaskRepos.vue';
+import AgentRepoAddMenu from './AgentRepoAddMenu.vue';
 import {
   checkSeconds, checkStateIcon as stateIcon, formatSeconds,
   type GitCommit, type StateIcon, type TaskGit, type UpstreamPreview,
@@ -12,8 +14,12 @@ import {
 const props = defineProps<{
   git: TaskGit | null, failed: boolean, texts: Record<string, string>, taskUrl: string,
   upstream?: UpstreamPreview | null, sending?: boolean, opening?: boolean, expanded?: boolean,
+  homeId: number, homeName: string, taskIndex: number, drives: boolean, busy: string,
 }>();
-const emit = defineEmits<{'send': [], 'open-pull': [], 'expand': []}>();
+const emit = defineEmits<{
+  'send': [], 'open-pull': [], 'expand': [], 'order': [ids: number[]], 'merge-all': [],
+  'add-repo': [body: {repo: string, name?: string, expect?: string}], 'remove-repo': [repo: string], 'restore-repo': [repo: string], 'ask-fix': [text: string],
+}>();
 
 const format = (text: string, ...args: Array<string | number>) => text.replace(/%\[(\d+)\][sd]/g, (m, n) => (Number(n) <= args.length ? String(args[Number(n) - 1]) : m));
 const shortSha = (sha: string) => sha.slice(0, 10);
@@ -112,8 +118,19 @@ const summary = computed(() => {
       <template v-else>
         <div v-if="failed" class="agent-git-card tw-text-text-light">{{ texts.git_stale }}</div>
 
-        <section class="agent-git-card">
-          <h3 class="agent-git-head"><SvgIcon name="octicon-git-branch" :size="14"/> {{ texts.git_branch }}</h3>
+        <AgentTaskRepos
+          v-if="git.repos?.length" :git="git" :home-id="homeId" :home-name="homeName" :task-index="taskIndex" :texts="texts" :drives="drives" :busy="busy"
+          @order="emit('order', $event)" @merge-all="emit('merge-all')" @add="emit('add-repo', $event)" @remove="emit('remove-repo', $event)"
+          @restore="emit('restore-repo', $event)" @ask-fix="emit('ask-fix', $event)"
+        />
+        <section v-else class="agent-git-card">
+          <h3 class="agent-git-head">
+            <SvgIcon name="octicon-git-branch" :size="14"/> {{ texts.git_branch }}
+            <AgentRepoAddMenu
+              v-if="drives" :home-id="homeId" :home-name="homeName" :task-index="taskIndex" :texts="texts" :busy="busy" :removable="[]"
+              @add="emit('add-repo', $event)"
+            />
+          </h3>
           <template v-if="git.branch">
             <div class="tw-font-mono tw-break-anywhere">
               <a v-if="git.branch.state !== 'deleted' && git.branch.state !== 'missing'" :href="git.branch.url">{{ git.branch.name }}</a>

@@ -32,6 +32,12 @@ type agentRoute struct {
 	words    []routeWords // what each of its routes does, for the ask_permission card
 }
 
+var errDriveStorageWrite = agentErr(http.StatusForbidden, "refused", "agents never change where a Drive's files live or the login of its share")
+
+// errLinkByTool keeps linking on link_pipeline_repo's card, which asks even under Do it: a link runs the pipeline
+// repository's pipelines with this repository's secrets.
+var errLinkByTool = agentErr(http.StatusForbidden, "refused", "link or unlink a pipeline repository with the link_pipeline_repo tool, which asks the driver on a card")
+
 var errNeverList = agentErr(http.StatusForbidden, "refused", "agents never change their driver's sign-in: access tokens, OAuth2 applications, SSH and GPG keys, email addresses and the account itself")
 
 var agentRoutes = []agentRoute{
@@ -39,6 +45,7 @@ var agentRoutes = []agentRoute{
 	{paths: []string{"/user/agents...", "/orgs/{org}/agents...", "/repos/{o}/{r}/agents...", "/admin/agents..."}, group: routeRefused, err: errAgentsWrite},
 	{paths: []string{"/user/emails...", "/user/keys...", "/user/gpg_keys...", "/user/gpg_key_verify", "/user/applications...", "/users/{username}/tokens...", "/token", "/admin/users/{driver}..."}, group: routeRefused, err: errNeverList},
 	{paths: []string{"/admin/actions/fleet..."}, group: routeRefused, err: errAgentFleetWrite}, // the fleet repository's own rule is agentFleetWriteRefused
+	{paths: []string{"/repos/{o}/{r}/drive/storage...", "/user/drive/storage..."}, group: routeRefused, err: errDriveStorageWrite},
 	{paths: []string{"/admin..."}, group: agent.GroupSiteAdmin, words: []routeWords{
 		ws("POST", "/admin/actions/runners/containers", "Start site runner containers", agent.UndoUnknown),
 		ws("POST", "/admin/actions/runners/registration-token", "Make a registration token for site runners", agent.UndoNo),
@@ -147,6 +154,7 @@ var agentRoutes = []agentRoute{
 		ws("PUT", "/repos/{o}/{r}/pipelines/mcp-servers/{name}/allowance", "Allow MCP server {name} of {repo} to start its program on agent hosts in your account, as it reads now", agent.UndoYes),
 		ws("DELETE", "/repos/{o}/{r}/pipelines/mcp-servers/{name}/allowance", "Remove your allowance of MCP server {name} of {repo}: its program no longer starts in your account", agent.UndoYes),
 	}},
+	{paths: []string{"/repos/{o}/{r}/pipelines/links..."}, group: routeRefused, err: errLinkByTool},
 	{paths: []string{"/repos/{o}/{r}/pipelines..."}, group: agent.GroupPipelines, words: []routeWords{
 		ws("POST", "/repos/{o}/{r}/pipelines", "Create pipeline {body.name} in {repo}", agent.UndoYes),
 		ws("PATCH", "/repos/{o}/{r}/pipelines/{id}", "Change pipeline {id} of {repo}", agent.UndoYes),
@@ -160,8 +168,16 @@ var agentRoutes = []agentRoute{
 		ws("POST", "/repos/{o}/{r}/pipelines/runs/{run}/rerun", "Re-run pipeline run {run} of {repo}", agent.UndoNo),
 		ws("POST", "/repos/{o}/{r}/pipelines/node-tests", "Test node {body.node} of {body.file} in {repo}, given the needs and inputs it had in run {body.run}: it runs as you in that run's repository, with its Actions secrets", agent.UndoNo),
 		ws("POST", "/repos/{o}/{r}/pipelines/mcp-test", "Test MCP server {body.file} of {body.ci_repo} with {repo}'s Actions secrets: it signs in and lists the server's tools, and a program server starts on the agent host in your account if you allowed it; nothing is saved", agent.UndoYes),
-		ws("PUT", "/repos/{o}/{r}/pipelines/links/{ciowner}/{cirepo}", "Link pipeline repository {ci} to {repo}: its triggers may use its pipeline files, and its agent tasks may push their own branch there", agent.UndoYes),
-		ws("DELETE", "/repos/{o}/{r}/pipelines/links/{ciowner}/{cirepo}", "Unlink pipeline repository {ci} from {repo}: triggers that use it keep running", agent.UndoYes),
+		ws("PUT", "/repos/{o}/{r}/pipelines/unsaved/files/{file...}", "Write your unsaved changes to {file} in {repo}: nothing goes live", agent.UndoUnknown),
+		ws("DELETE", "/repos/{o}/{r}/pipelines/unsaved/files/{file...}", "Discard your unsaved changes to {file} in {repo}", agent.UndoNo),
+		ws("POST", "/repos/{o}/{r}/pipelines/unsaved/old-draft", "Take your draft from before in {repo} into your unsaved changes", agent.UndoNo),
+		ws("DELETE", "/repos/{o}/{r}/pipelines/unsaved/old-draft", "Delete your draft from before in {repo}", agent.UndoNo),
+		ws("POST", "/repos/{o}/{r}/pipelines/unsaved/check", "Check what saving some of your unsaved changes in {repo} would do: nothing is written", agent.UndoYes),
+		ws("POST", "/repos/{o}/{r}/pipelines/unsaved/save", "Save some of your unsaved changes in {repo}: they go live as one new version", agent.UndoYes),
+		ws("POST", "/repos/{o}/{r}/pipelines/unsaved/try", "Try some of your unsaved changes in {repo}: one pipeline runs once with them, as Try draft does, and they stay unsaved", agent.UndoNo),
+		ws("POST", "/repos/{o}/{r}/pipelines/unsaved/ask", "Send some of your unsaved changes in {repo} out as a pull request into production, asking the people picked", agent.UndoYes),
+		ws("POST", "/repos/{o}/{r}/pipelines/unsaved/take-back", "Take back Save and ask pull request #{body.pull} in {repo}: it closes, and its changes are your unsaved changes again", agent.UndoYes),
+		ws("POST", "/repos/{o}/{r}/pipelines/undo", "Undo save {body.commit} in {repo}: production goes back to the version before it", agent.UndoYes),
 	}},
 	{methods: []string{"POST"}, paths: []string{"/repos/{o}/{r}/statuses/{sha}"}, group: agent.GroupPipelines, words: []routeWords{
 		ws("POST", "/repos/{o}/{r}/statuses/{sha}", "Set commit status {body.context} of {sha} in {repo} to {body.state}", agent.UndoYes),
@@ -263,6 +279,7 @@ var agentRoutes = []agentRoute{
 		ws("PUT", "/repos/{o}/{r}/drive/files/{file...}", "Write Drive file {file} of {repo}", agent.UndoUnknown),
 		ws("PATCH", "/repos/{o}/{r}/drive/files/{file...}", "Move Drive file {file} of {repo} to {body.to}", agent.UndoYes),
 		ws("POST", "/repos/{o}/{r}/drive/restore/{file...}", "Restore revision {body.revision} of Drive file {file} in {repo}", agent.UndoYes),
+		ws("POST", "/repos/{o}/{r}/drive/folders/{folder...}", "Make Drive folder {folder} in {repo}", agent.UndoYes),
 		ws("PATCH", "/repos/{o}/{r}/drive/folders/{folder...}", "Move Drive folder {folder} of {repo} to {body.to}", agent.UndoYes),
 		ws("DELETE", "/repos/{o}/{r}/drive/files/{file...}", "Move Drive file {file} of {repo} to Deleted files, where it can be restored", agent.UndoYes),
 		ws("DELETE", "/repos/{o}/{r}/drive/folders/{folder...}", "Move Drive folder {folder} of {repo} with every file in it to Deleted files, where it can be restored", agent.UndoYes),
@@ -271,6 +288,7 @@ var agentRoutes = []agentRoute{
 		ws("PUT", "/user/drive/files/{file...}", "Write file {file} of your own Drive", agent.UndoUnknown),
 		ws("PATCH", "/user/drive/files/{file...}", "Move file {file} of your own Drive to {body.to}", agent.UndoYes),
 		ws("POST", "/user/drive/restore/{file...}", "Restore revision {body.revision} of file {file} in your own Drive", agent.UndoYes),
+		ws("POST", "/user/drive/folders/{folder...}", "Make folder {folder} in your own Drive", agent.UndoYes),
 		ws("PATCH", "/user/drive/folders/{folder...}", "Move folder {folder} of your own Drive to {body.to}", agent.UndoYes),
 		ws("DELETE", "/user/drive/files/{file...}", "Move file {file} of your own Drive to Deleted files, where it can be restored", agent.UndoYes),
 		ws("DELETE", "/user/drive/folders/{folder...}", "Move folder {folder} of your own Drive with every file in it to Deleted files, where it can be restored", agent.UndoYes),

@@ -51,3 +51,10 @@
   background: var(--color-info-bg);
   color: var(--color-text);
 }
+
+.admin .agents-mode {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}

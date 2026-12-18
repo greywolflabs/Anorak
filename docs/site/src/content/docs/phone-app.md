@@ -108,7 +108,8 @@ device you want notified, up to 10.
   about it.
 - **Notify me when** picks what notifies you. A task that needs you, a plan that's ready, a task that failed, being
   mentioned, being assigned and being asked for a review are on to start with; a task that finished is off.
-- Tapping a notification opens the task or page it's about in the app.
+- Tapping a notification opens the task or page it's about in the app. If it's gone by then (it or its repository
+  was deleted, or you can no longer open it), the page says so and links to Home.
 - While a task or issue is open in front of you, on any of your devices, Anorak doesn't also notify you about it.
   Several notifications about one issue within a few seconds (a new issue that mentions and assigns you) arrive as
   one, and an agent that keeps asking buzzes at most every two minutes.

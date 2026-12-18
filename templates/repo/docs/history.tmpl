@@ -12,10 +12,13 @@
 			{{$isLatest := eq .ID $f.LatestRevisionID}}
 			<div class="docs-row" role="row">
 				<span role="cell">{{.Number}}{{if $isLatest}} <span class="docs-latest">{{ctx.Locale.Tr "repo.docs.latest"}}</span>{{end}}</span>
-				<span class="docs-by" role="cell">{{ctx.AvatarUtils.Avatar .By 18}}{{.By.GetDisplayName}}</span>
+				<span class="docs-by" role="cell">{{if .ChangedOnShare}}<span class="docs-on-share">{{.By.GetDisplayName}}</span>{{else}}{{ctx.AvatarUtils.Avatar .By 18}}{{.By.GetDisplayName}}{{end}}</span>
 				<span class="docs-time" role="cell">{{DateUtils.TimeSince .CreatedUnix}}</span>
 				<span class="docs-size" role="cell">{{FormatByteSize .Size}}</span>
 				<span class="docs-revision-actions" role="cell">
+					{{if and .OnShare (not $isLatest)}}
+					<span class="help">{{ctx.Locale.Tr (Iif .ChangedOnShare "repo.docs.changed_on_share" "repo.docs.storage.not_kept")}}</span>
+					{{else}}
 					<a href="{{$f.Link}}{{if not $isLatest}}?rev={{.ID}}{{end}}">{{ctx.Locale.Tr "repo.docs.view"}}</a>
 					<a href="{{$f.Link}}?{{if not $isLatest}}rev={{.ID}}&{{end}}raw">{{ctx.Locale.Tr "repo.docs.download"}}</a>
 					{{if and $restore (not $isLatest)}}
@@ -25,6 +28,7 @@
 						<input type="hidden" name="base" value="{{$f.LatestRevisionID}}">
 						<button class="ui small button" type="submit" data-modal-confirm="{{ctx.Locale.Tr "repo.docs.restore_confirm" .Number}}">{{ctx.Locale.Tr "repo.docs.restore"}}</button>
 					</form>
+					{{end}}
 					{{end}}
 				</span>
 			</div>

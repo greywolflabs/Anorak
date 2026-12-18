@@ -1,0 +1,17 @@
+{{/* the Drive tab when its share can't be read (mockup screen 4) */}}
+{{$down := .DocsShareDown}}
+<div class="docs-share-banner" role="alert">
+	<div class="tw-flex-1">
+		<b class="docs-share-bad">{{with .DocsStorage}}{{if .Where}}{{ctx.Locale.Tr "repo.docs.storage.cant_reach" .Where}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.cant_reach_folder"}}{{end}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.cant_reach_folder"}}{{end}}</b>
+		· {{ctx.Locale.Tr (print "repo.docs.storage.reason_" $down.Reason)}}{{if not $down.Tried.IsZero}} · {{ctx.Locale.Tr "repo.docs.storage.tried" (Iif $down.TriedJustNow (ctx.Locale.Tr "repo.docs.storage.just_now") (DateUtils.TimeSince $down.Tried))}}{{end}}
+		<small>{{ctx.Locale.Tr "repo.docs.storage.down_help"}}</small>
+	</div>
+	{{if and (eq $down.Reason "login") .DocsStorage .DocsStorage.CanManage}}
+	<button type="button" class="ui button show-modal" data-modal="#docs-storage-modal" data-storage-focus="login">{{ctx.Locale.Tr "repo.docs.storage.update_login"}}</button>
+	{{else if .IsSigned}}
+	<form class="form-fetch-action" method="post" action="{{.DocsLink}}/-/storage/check">
+		<input type="hidden" name="folder" value="{{.DocsPath}}">
+		<button type="submit" class="ui button">{{ctx.Locale.Tr "repo.docs.storage.try_again"}}</button>
+	</form>
+	{{end}}
+</div>

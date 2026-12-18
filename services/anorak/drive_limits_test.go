@@ -33,20 +33,20 @@ func TestDriveLimits(t *testing.T) {
 		return l
 	}
 
-	assert.Equal(t, DriveLimits{10, 100}, limits(repoDrive, docs.KindDoc), "app.ini")
-	assert.Equal(t, DriveLimits{10, 50}, limits(repoDrive, docs.KindArtifact))
-	assert.Equal(t, DriveLimits{10, 200}, limits(mine, docs.KindDoc))
+	assert.Equal(t, DriveLimits{File: 10, Space: 100}, limits(repoDrive, docs.KindDoc), "app.ini")
+	assert.Equal(t, DriveLimits{File: 10, Space: 50}, limits(repoDrive, docs.KindArtifact))
+	assert.Equal(t, DriveLimits{File: 10, Space: 200}, limits(mine, docs.KindDoc))
 
 	require.NoError(t, SetSiteDriveLimits(f.ctx, "1 KiB", "-1", "2 KiB"))
-	assert.Equal(t, DriveLimits{1024, -1}, limits(repoDrive, docs.KindDoc), "the site's")
-	assert.Equal(t, DriveLimits{1024, 50}, limits(repoDrive, docs.KindArtifact), "artifacts keep MAX_ARTIFACTS_SIZE")
-	assert.Equal(t, DriveLimits{1024, 2048}, limits(mine, docs.KindDoc))
+	assert.Equal(t, DriveLimits{File: 1024, Space: -1}, limits(repoDrive, docs.KindDoc), "the site's")
+	assert.Equal(t, DriveLimits{File: 1024, Space: 50}, limits(repoDrive, docs.KindArtifact), "artifacts keep MAX_ARTIFACTS_SIZE")
+	assert.Equal(t, DriveLimits{File: 1024, Space: 2048}, limits(mine, docs.KindDoc))
 
 	require.NoError(t, SetDriveOverride(f.ctx, repoDrive, "5", "30", f.owner.Doer))
 	require.NoError(t, SetDriveOverride(f.ctx, mine, "", "-1", f.owner.Doer))
-	assert.Equal(t, DriveLimits{5, 30}, limits(repoDrive, docs.KindDoc), "the repo's override")
-	assert.Equal(t, DriveLimits{5, 50}, limits(repoDrive, docs.KindArtifact))
-	assert.Equal(t, DriveLimits{1024, -1}, limits(mine, docs.KindDoc), "an empty field takes the site's")
+	assert.Equal(t, DriveLimits{File: 5, Space: 30}, limits(repoDrive, docs.KindDoc), "the repo's override")
+	assert.Equal(t, DriveLimits{File: 5, Space: 50}, limits(repoDrive, docs.KindArtifact))
+	assert.Equal(t, DriveLimits{File: 1024, Space: -1}, limits(mine, docs.KindDoc), "an empty field takes the site's")
 	fields, err := RepoDriveOverrideFields(f.ctx, f.repo)
 	require.NoError(t, err)
 	assert.Equal(t, DriveLimitFields{File: "5", Space: "30", FileFallback: "1 KiB", SpaceFallback: "-1"}, fields)
@@ -54,7 +54,7 @@ func TestDriveLimits(t *testing.T) {
 	personal, err := PersonDriveOverrideFields(f.ctx, f.owner.Doer)
 	require.NoError(t, err)
 	require.NoError(t, SetDriveOverride(f.ctx, mine, personal.File, personal.Space, f.owner.Doer))
-	assert.Equal(t, DriveLimits{1500000, 3 * 1024 * 1024 * 1024}, limits(mine, docs.KindDoc), "a saved form saves the same values back")
+	assert.Equal(t, DriveLimits{File: 1500000, Space: 3 * 1024 * 1024 * 1024}, limits(mine, docs.KindDoc), "a saved form saves the same values back")
 	require.NoError(t, SetDriveOverride(f.ctx, mine, "", "-1", f.owner.Doer))
 
 	_, _, err = f.put(f.owner, "big.txt", "123456")
@@ -70,9 +70,9 @@ func TestDriveLimits(t *testing.T) {
 	assert.Error(t, anorak_model.SetDriveLimit(f.ctx, 1, 2, 5, 0, 2), "a repo and a person at once")
 
 	require.NoError(t, SetSiteDriveLimits(f.ctx, "", "", ""))
-	assert.Equal(t, DriveLimits{5, 30}, limits(repoDrive, docs.KindDoc), "the override outlives the site's")
+	assert.Equal(t, DriveLimits{File: 5, Space: 30}, limits(repoDrive, docs.KindDoc), "the override outlives the site's")
 	require.NoError(t, SetDriveOverride(f.ctx, repoDrive, "", "", f.owner.Doer))
-	assert.Equal(t, DriveLimits{10, 100}, limits(repoDrive, docs.KindDoc), "all empty takes app.ini again")
+	assert.Equal(t, DriveLimits{File: 10, Space: 100}, limits(repoDrive, docs.KindDoc), "all empty takes app.ini again")
 	assert.EqualValues(t, 1, unittestCount(t, f, "user_id = ?", f.owner.Doer.ID), "a person's row stays")
 	assert.Zero(t, unittestCount(t, f, "repo_id = ?", f.repo.ID), "an all-empty override has no row")
 

@@ -152,6 +152,7 @@ func Create(ctx *context.Context) {
 	ctx.Data["private"] = getRepoPrivate(ctx)
 	ctx.Data["default_branch"] = setting.Repository.DefaultBranch
 	ctx.Data["repo_template_name"] = ctx.Tr("repo.template_select")
+	prefillCreateRepo(ctx)
 
 	templateID := ctx.FormInt64("template_id")
 	if templateID > 0 {
@@ -258,8 +259,7 @@ func CreatePost(ctx *context.Context) {
 		repo, err = repo_service.GenerateRepository(ctx, ctx.Doer, ctxUser, templateRepo, opts)
 		if err == nil {
 			log.Trace("Repository generated [%d]: %s/%s", repo.ID, ctxUser.Name, repo.Name)
-			finishCreateRepoType(ctx, repo)
-			ctx.Redirect(repo.Link())
+			ctx.Redirect(finishCreateRepoType(ctx, repo))
 			return
 		}
 	} else {
@@ -279,8 +279,7 @@ func CreatePost(ctx *context.Context) {
 		})
 		if err == nil {
 			log.Trace("Repository created [%d]: %s/%s", repo.ID, ctxUser.Name, repo.Name)
-			finishCreateRepoType(ctx, repo)
-			ctx.Redirect(repo.Link())
+			ctx.Redirect(finishCreateRepoType(ctx, repo))
 			return
 		}
 	}
@@ -453,7 +452,7 @@ func SearchRepo(ctx *context.Context) {
 		TopicOnly:          ctx.FormBool("topic"),
 		Collaborate:        optional.None[bool](),
 		Private:            ctx.IsSigned && (ctx.FormString("private") == "" || ctx.FormBool("private")),
-		HideOwnStores:      true,
+		HideHiddenRepos:    true,
 		Template:           optional.None[bool](),
 		StarredByID:        ctx.FormInt64("starredBy"),
 		IncludeDescription: ctx.FormBool("includeDesc"),

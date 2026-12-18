@@ -82,12 +82,13 @@ func readHostFile(_ context.Context, path string, send func(int64, io.Reader) er
 func cardTools(cards cardCalls) []Tool {
 	lease := &agent.Lease{
 		Mode: agent.PhaseBuild, PipelineTools: true, PipelineCreate: true, PipelineActions: true, CIBranches: true, RunnerTemplates: true, FleetDrafts: true,
-		ArtifactsTools: true, DocsTools: true, DocsWrite: true, DocsArtifacts: true, DocsMine: true,
+		ArtifactsTools: true, DocsTools: true, DocsWrite: true, DocsArtifacts: true, DocsMine: true, UnsavedChanges: true,
 	}
 	files := artifactCalls{cardCalls: cards, read: readHostFile}
 	tools := pipelineTools(lease, pipelineCalls{cardCalls: cards})
 	tools = append(tools, pipelineActionTools(lease, pipelineActionCalls{cardCalls: cards})...)
-	tools = append(tools, ciBranchTools(lease, cards)...)
+	tools = append(tools, ciBranchTools(lease, cards, nil)...)
+	tools = append(tools, unsavedTools(lease, cards)...)
 	tools = append(tools, fleetTools(lease, fleetCalls{cardCalls: cards})...)
 	tools = append(tools, artifactTools(lease, files)...)
 	tools = append(tools, driveWriteTools(lease, files)...)
@@ -152,6 +153,12 @@ func TestServerCards(t *testing.T) {
 		{"artifact_copy", `{"task":5,"path":"r.md","to":"r.md"}`, nil, "", "Copied it into this repository's Drive as x.md."},
 		{"artifact_delete", `{"task":5,"path":"r.md"}`, nil, "", "Deleted artifact x.md of task #5."},
 		{"my_slack__post", `{"text":"hi"}`, nil, "", agent.PersonalMCPReference + `{"text":"ok"}`},
+		{"write_unsaved_pipeline_change", `{"path":"pipelines/a.yaml","version":0,"base":"b","files":[{"path":"pipelines/a.yaml","op":"create","content":"x"}]}`, nil, "", "Written."},
+		{"try_unsaved_pipeline_changes", `{"rows":[{"path":"pipelines/a.yaml","version":1}],"file":"pipelines/a.yaml"}`, nil, "", "Started:"},
+		{"save_unsaved_pipeline_changes", `{"rows":[{"path":"pipelines/a.yaml","version":1}]}`, nil, "", "Saved."},
+		{"ask_unsaved_pipeline_changes", `{"rows":[{"path":"pipelines/a.yaml","version":1}]}`, nil, "", "Sent."},
+		{"discard_unsaved_pipeline_change", `{"path":"pipelines/a.yaml","version":1}`, nil, "", "Discarded."},
+		{"undo_pipeline_save", `{"commit":"c"}`, nil, "", "Undone."},
 	}
 	for _, c := range cases {
 		f.asked, f.sent = nil, nil
@@ -248,6 +255,13 @@ func TestApplyGroups(t *testing.T) {
 			require.Len(t, f.sent, 1, c.tool)
 			assert.Equal(t, f.request(c.tool), f.sent[0].req, "%s sends what its card would have pinned", c.tool)
 		}
+		for name := range agent.AlwaysAsks {
+			assert.True(t, byName[name].Asks, "%s asks even under Do it", name)
+		}
+		f.sent = nil
+		_, err := byName["save_unsaved_pipeline_changes"].Call(t.Context(), json.Value(`{"rows":[{"path":"a","version":1}]}`))
+		require.ErrorIs(t, err, errNotApproved)
+		assert.Empty(t, f.sent)
 	})
 
 	t.Run("never", func(t *testing.T) {
@@ -258,6 +272,11 @@ func TestApplyGroups(t *testing.T) {
 			assert.False(t, tool.Asks, c.tool)
 			_, err := tool.Call(t.Context(), json.Value(c.input))
 			assert.ErrorContains(t, err, `is set to Never: agents don't do this for you.`, c.tool)
+		}
+		for name := range agent.AlwaysAsks {
+			assert.False(t, byName[name].Asks, name)
+			_, err := byName[name].Call(t.Context(), json.Value(`{}`))
+			assert.ErrorContains(t, err, `is set to Never`, "%s is still refused by Never", name)
 		}
 		assert.Empty(t, f.asked)
 		assert.Empty(t, f.sent)

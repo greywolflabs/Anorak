@@ -1,0 +1,12 @@
+{{if eq .State "ready"}}<span class="tw-text-green">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.ready"}}
+{{else if eq .State "making" "installing" "connecting"}}<span class="tw-text-yellow">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.getting_ready"}}
+{{else if eq .State "failed"}}<span class="tw-text-red">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.failed"}}
+{{else if eq .State "unknown"}}<span class="tw-text-text-light-2">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.unknown"}}
+{{else if eq .State "stopped"}}<span class="tw-text-text-light-2">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.stopped"}}
+{{else if eq .State "removing"}}<span class="tw-text-text-light-2">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.removing"}}
+{{else if and .Row (eq .Row.State "kept")}}<span class="tw-text-text-light-2">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.kept"}}
+{{else if .Row}}<span class="tw-text-text-light-2">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.removing"}}
+{{else if .Conflict}}<span class="tw-text-yellow">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.conflict"}}
+{{else if .Volume}}<span class="tw-text-text-light-2">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.leftover"}}
+{{else}}<span class="tw-text-text-light-2">{{svg "octicon-dot-fill" 12}}</span> {{ctx.Locale.Tr "agents.people.state.no_container"}}
+{{end}}

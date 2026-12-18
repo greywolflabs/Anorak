@@ -21,7 +21,7 @@ import (
 // take SQL expressions for the user and the pipeline repo, a column or an ID, so links can check them per row.
 
 // sharedWithMembersCond: ciExpr is a pipeline repo, still marked for its owner, an org, with members_own_repos on and a
-// code unit, and no repo's own store, whose access follows its code repo rather than teams.
+// code unit, and no store of an older version not converted yet.
 func sharedWithMembersCond(ciExpr string) builder.Cond {
 	return builder.Expr("EXISTS (SELECT 1 FROM repository shared_ci"+
 		" INNER JOIN branci_pipeline_repo shared_pr ON shared_pr.repo_id = shared_ci.id AND shared_pr.owner_id = shared_ci.owner_id AND shared_pr.created_for_repo_id = 0"+
@@ -73,14 +73,14 @@ func SharesWithMembers(ctx context.Context, repoID int64) (bool, error) {
 	return db.GetEngine(ctx).Table("repository").Where(sharedWithMembersCond(idExpr(repoID))).And("repository.id = ?", repoID).Exist()
 }
 
-// ListMemberUses are the uses in users' own repositories of org pipeline repositories, of ciRepoID only when it isn't 0:
-// those Anorak turns off once their owner may no longer use the pipeline repo.
+// ListMemberUses are the uses and linked pipelines' rows in users' own repositories of org pipeline repositories, of
+// ciRepoID only when it isn't 0: those Anorak turns off once their owner may no longer use the pipeline repo.
 func ListMemberUses(ctx context.Context, ciRepoID int64) ([]*Trigger, error) {
 	ownedBy := func(t user_model.UserType) *builder.Builder {
 		return builder.Select("repository.id").From("repository").Join("INNER", "`user`", "`user`.id = repository.owner_id").
 			Where(builder.Eq{"`user`.type": t})
 	}
-	cond := builder.Eq{"file": ""}.And(builder.In("repo_id", ownedBy(user_model.UserTypeIndividual)), builder.In("ci_repo_id", ownedBy(user_model.UserTypeOrganization)))
+	cond := builder.In("repo_id", ownedBy(user_model.UserTypeIndividual)).And(builder.In("ci_repo_id", ownedBy(user_model.UserTypeOrganization)))
 	if ciRepoID != 0 {
 		cond = cond.And(builder.Eq{"ci_repo_id": ciRepoID})
 	}

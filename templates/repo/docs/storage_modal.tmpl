@@ -1,0 +1,138 @@
+{{/* where a Drive's files live, and the form to change it */}}
+{{with .DocsStorage}}{{with .Skipped}}
+<div class="ui small modal docs-modal" id="docs-skipped-modal">
+	<div class="header">{{ctx.Locale.TrN (len .) "repo.docs.storage.skipped_1" "repo.docs.storage.skipped_n" (len .)}}</div>
+	<div class="content">{{template "repo/docs/storage_skipped" .}}</div>
+	<div class="actions"><button type="button" class="ui cancel button">{{ctx.Locale.Tr "repo.docs.upload_close"}}</button></div>
+</div>
+{{end}}{{end}}
+{{if and .DocsStorageShown .DocsStorage}}
+{{$v := .DocsStorage}}{{$f := .DocsStorageForm}}
+{{$connected := ne $v.Kind "server"}}
+{{$smbOK := and $f.CanSMB (or (eq $v.Kind "smb") (and (not $connected) $f.SMBOn))}}
+{{$folderOK := and $f.CanFolder (or (eq $v.Kind "folder") (and (not $connected) $f.FolderOn))}}
+<div class="ui modal docs-storage-modal" id="docs-storage-modal" data-global-init="initDocsStorage"
+	data-test-url="{{.DocsLink}}/-/storage/test" data-connect-url="{{.DocsLink}}/-/storage/connect"
+	data-disconnect-url="{{.DocsLink}}/-/storage/disconnect" data-check-url="{{.DocsLink}}/-/storage/check"
+	data-folder="{{.DocsPath}}" data-kind="{{$v.Kind}}">
+	<div class="header">{{ctx.Locale.Tr (Iif .DrivePersonal "repo.docs.storage.title_personal" "repo.docs.storage.title")}}</div>
+	<div class="content">
+		{{if $connected}}
+		<div class="docs-storage-current">
+			{{template "repo/docs/storage_dot" $v}}
+			<div class="tw-flex-1">
+				<b>{{template "repo/docs/storage_place" (dict "Storage" $v)}}</b>
+				<small>{{if $v.Reason}}{{ctx.Locale.Tr (print "repo.docs.storage.reason_" $v.Reason)}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.state_ok"}}{{end}}{{if not $v.LastCheck.IsZero}} · {{ctx.Locale.Tr "repo.docs.storage.last_check" (Iif $v.CheckedJustNow (ctx.Locale.Tr "repo.docs.storage.just_now") (DateUtils.TimeSince $v.LastCheck))}}{{end}}</small>
+				{{if and $v.CanManage $v.Message}}<small class="docs-storage-detail">{{$v.Message}}</small>{{end}}
+			</div>
+		</div>
+		{{with $v.Skipped}}
+		<details class="docs-storage-skipped">
+			<summary>{{ctx.Locale.TrN (len .) "repo.docs.storage.skipped_1" "repo.docs.storage.skipped_n" (len .)}}</summary>
+			{{template "repo/docs/storage_skipped" .}}
+		</details>
+		{{end}}
+		{{if $v.Capped}}<p class="docs-storage-help">{{ctx.Locale.Tr "repo.docs.storage.capped" $v.Capped}}</p>{{end}}
+		{{if $v.TriggerPaused}}<p class="docs-storage-help docs-share-warn-text">{{$v.TriggerPaused}}</p>{{end}}
+		{{with $v.Backup}}
+		<form class="form-fetch-action docs-storage-help docs-storage-backup" method="post" action="{{$.DocsLink}}/-/storage/backup/delete">
+			{{ctx.Locale.TrN .Files "repo.docs.storage.backup_kept_1" "repo.docs.storage.backup_kept_n" .Files (FormatByteSize .Size)}} ·
+			<button type="submit" class="docs-link-button" data-modal-confirm="{{ctx.Locale.TrN .Files "repo.docs.storage.backup_delete_confirm_1" "repo.docs.storage.backup_delete_confirm_n" .Files (FormatByteSize .Size)}}">{{ctx.Locale.Tr "repo.docs.storage.backup_delete"}}</button>
+		</form>
+		{{end}}
+		{{end}}
+		{{if and $connected (not $v.CanManage)}}
+		<p class="docs-storage-help">{{ctx.Locale.Tr "repo.docs.storage.set_by_admin"}}</p>
+		{{else}}
+		<label class="docs-storage-choice{{if not $connected}} on{{end}}">
+			<input type="radio" name="docs-storage-kind" value="server"{{if not $connected}} checked{{end}}>
+			<div><b>{{ctx.Locale.Tr "repo.docs.storage.server"}}</b><small>{{ctx.Locale.Tr "repo.docs.storage.server_help"}}</small></div>
+		</label>
+		{{if $connected}}
+		<div class="docs-storage-fields" data-kind="server" hidden>
+			<div class="docs-storage-note">{{if $f.Files}}{{ctx.Locale.TrN $f.Files "repo.docs.storage.back_files_1" "repo.docs.storage.back_files_n" $f.Files}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.back_empty"}}{{end}}
+				{{if $v.EmptyFolders}}<small>{{ctx.Locale.TrN $v.EmptyFolders "repo.docs.storage.empty_folders_1" "repo.docs.storage.empty_folders_n" $v.EmptyFolders}}</small>{{end}}
+				{{if $f.OverLimit}}<small class="docs-share-warn-text">{{ctx.Locale.Tr "repo.docs.storage.over_limit" (FormatByteSize $f.Limit) (FormatByteSize $f.BackSize)}}</small>{{end}}
+			</div>
+			<div class="docs-storage-tested" hidden></div>
+		</div>
+		{{end}}
+		<label class="docs-storage-choice{{if eq $v.Kind "smb"}} on{{end}}{{if not $smbOK}} dis{{end}}">
+			<input type="radio" name="docs-storage-kind" value="smb"{{if eq $v.Kind "smb"}} checked{{end}}{{if not $smbOK}} disabled{{end}}>
+			<div><b>{{ctx.Locale.Tr "repo.docs.storage.smb"}}</b><small>{{if and (not $connected) (not $f.SMBOn)}}{{ctx.Locale.Tr "repo.docs.storage.smb_off"}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.smb_help"}}{{end}}</small></div>
+		</label>
+		{{if $smbOK}}
+		<div class="docs-storage-fields" data-kind="smb"{{if ne $v.Kind "smb"}} hidden{{end}}>
+			<div class="docs-storage-field">
+				<label for="docs-storage-address">{{ctx.Locale.Tr "repo.docs.storage.address"}}</label>
+				<input id="docs-storage-address" class="docs-storage-input tw-font-mono" name="address" data-required value="{{if eq $v.Kind "smb"}}{{$v.Address}}{{end}}" placeholder="smb://nas.lan/team-docs" autocomplete="off" spellcheck="false"{{if $connected}} readonly{{end}}>
+				<div class="docs-storage-help">{{if $connected}}{{ctx.Locale.Tr "repo.docs.storage.other_share"}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.address_help"}}{{end}}</div>
+			</div>
+			<div class="docs-storage-field">
+				<label for="docs-storage-sub">{{ctx.Locale.Tr "repo.docs.storage.sub_folder"}} <span class="docs-storage-opt">{{ctx.Locale.Tr "repo.docs.storage.optional"}}</span></label>
+				<input id="docs-storage-sub" class="docs-storage-input tw-font-mono" name="sub_folder" value="{{if eq $v.Kind "smb"}}{{$v.SubFolder}}{{end}}" autocomplete="off" spellcheck="false"{{if $connected}} readonly{{end}}>
+				{{if not $connected}}<div class="docs-storage-help">{{ctx.Locale.Tr "repo.docs.storage.sub_folder_help"}}</div>{{end}}
+			</div>
+			<div class="docs-storage-grid">
+				<div class="docs-storage-field">
+					<label for="docs-storage-user">{{ctx.Locale.Tr "repo.docs.storage.user_name"}}</label>
+					<input id="docs-storage-user" class="docs-storage-input" name="user_name" value="{{if eq $v.Kind "smb"}}{{$v.UserName}}{{end}}" autocomplete="off" spellcheck="false">
+				</div>
+				<div class="docs-storage-field">
+					<label for="docs-storage-password">{{ctx.Locale.Tr "repo.docs.storage.password"}}</label>
+					<input id="docs-storage-password" class="docs-storage-input" type="password" name="password" autocomplete="new-password"{{if eq $v.Kind "smb"}} placeholder="{{ctx.Locale.Tr "repo.docs.storage.password_kept"}}"{{end}}>
+				</div>
+			</div>
+			<div class="docs-storage-help">{{ctx.Locale.Tr (Iif $.DrivePersonal "repo.docs.storage.password_help_personal" "repo.docs.storage.password_help")}}</div>
+			<div class="docs-storage-tested" hidden></div>
+		</div>
+		{{end}}
+		<label class="docs-storage-choice{{if eq $v.Kind "folder"}} on{{end}}{{if not $folderOK}} dis{{end}}">
+			<input type="radio" name="docs-storage-kind" value="folder"{{if eq $v.Kind "folder"}} checked{{end}}{{if not $folderOK}} disabled{{end}}>
+			<div><b>{{ctx.Locale.Tr "repo.docs.storage.folder"}}</b> <span class="docs-share-tag">{{ctx.Locale.Tr "repo.docs.storage.site_admins"}}</span><small>{{if and $f.CanFolder (not $connected) (not $f.FolderOn)}}{{ctx.Locale.Tr "repo.docs.storage.folder_off"}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.folder_help"}}{{end}}</small></div>
+		</label>
+		{{if $folderOK}}
+		<div class="docs-storage-fields" data-kind="folder"{{if ne $v.Kind "folder"}} hidden{{end}}>
+			<div class="docs-storage-field">
+				<label for="docs-storage-folder">{{ctx.Locale.Tr "repo.docs.storage.folder_field"}}</label>
+				<input id="docs-storage-folder" class="docs-storage-input tw-font-mono" name="address" data-required value="{{if eq $v.Kind "folder"}}{{$v.Address}}{{end}}" placeholder="/mnt/nas/team-docs" autocomplete="off" spellcheck="false"{{if $connected}} readonly{{end}}>
+				<div class="docs-storage-help">{{if $connected}}{{ctx.Locale.Tr "repo.docs.storage.other_share"}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.folder_mount_help" $.DocsServerName $.DocsRunUser}}{{end}}</div>
+			</div>
+			<div class="docs-storage-tested" hidden></div>
+		</div>
+		{{end}}
+		{{if and (not $connected) $f.Copied}}{{/* mockup screen 2 */}}
+		<div class="docs-storage-has-files" hidden>
+			<div class="docs-storage-note">{{ctx.Locale.TrN $f.Copied "repo.docs.storage.has_files_1" "repo.docs.storage.has_files_n" $f.Copied (FormatByteSize $f.Size)}}
+				<small class="docs-storage-clashes" hidden></small>
+			</div>
+			<div class="docs-storage-field docs-storage-after">
+				<label id="docs-storage-after-label">{{ctx.Locale.TrN $f.Copied "repo.docs.storage.after_copy_1" "repo.docs.storage.after_copy_n" $f.Copied}}</label>
+				<div role="radiogroup" aria-labelledby="docs-storage-after-label">
+				<label class="docs-storage-choice on">
+					<input type="radio" name="after_copy" value="keep" checked>
+					<div><b>{{ctx.Locale.Tr "repo.docs.storage.keep_backup"}}</b><small>{{ctx.Locale.Tr "repo.docs.storage.keep_backup_help"}}</small></div>
+				</label>
+				<label class="docs-storage-choice">
+					<input type="radio" name="after_copy" value="delete">
+					<div><b>{{ctx.Locale.Tr "repo.docs.storage.delete_backup"}}</b><small>{{ctx.Locale.Tr "repo.docs.storage.delete_backup_help"}}</small></div>
+				</label>
+				</div>
+			</div>
+		</div>
+		{{end}}
+		{{end}}
+	</div>
+	<div class="actions">
+		{{if or (not $connected) $v.CanManage}}<button type="button" class="ui button docs-storage-retest" hidden>{{ctx.Locale.Tr "repo.docs.storage.test_again"}}</button>{{end}}
+		{{if $connected}}<button type="button" class="ui button docs-storage-check">{{ctx.Locale.Tr "repo.docs.storage.check_now"}}</button>{{end}}
+		<span class="tw-flex-1"></span>
+		<button type="button" class="ui cancel button docs-storage-ghost">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		{{if or (not $connected) $v.CanManage}}
+		{{if not $connected}}<button type="button" class="ui primary button docs-storage-connect" disabled hidden>{{if $f.Copied}}{{ctx.Locale.TrN $f.Copied "repo.docs.storage.connect_copy_1" "repo.docs.storage.connect_copy_n" $f.Copied}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.connect"}}{{end}}</button>{{end}}
+		{{if eq $v.Kind "smb"}}<button type="button" class="ui primary button docs-storage-connect" disabled>{{ctx.Locale.Tr "repo.docs.storage.update_login"}}</button>{{end}}
+		{{if $connected}}<button type="button" class="ui primary button docs-storage-disconnect" hidden>{{ctx.Locale.Tr "repo.docs.storage.switch_back"}}</button>{{end}}
+		{{end}}
+	</div>
+</div>
+{{end}}

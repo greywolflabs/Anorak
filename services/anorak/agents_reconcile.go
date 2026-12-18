@@ -83,6 +83,7 @@ func ReconcileAgents(ctx context.Context) error {
 		}
 		return journals[repo.ID], nil
 	}
+	checked := map[int64]bool{} // tasks whose added repos' branches this pass looked at
 	for _, t := range tasks {
 		repo := repoOf(t.RepoID)
 		if repo == nil {
@@ -116,8 +117,13 @@ func ReconcileAgents(ctx context.Context) error {
 			logAgentError("pending stop", repo, task.Index, writePendingStop(ctx, repo, task.Index))
 		} else if task.Phase == agent.PhaseBuild && task.Status == agent.StatusQueued {
 			logAgentError("task branch", repo, task.Index, ensureTaskBranch(ctx, repo, task.Index))
+			logAgentError("added repo branches", repo, task.Index, ensureTaskRepoBranches(ctx, repo, task.Index)) // outside every lock
+			checked[task.ID] = true
 		}
 	}
+	reconcileTaskRepos(ctx, checked)
+	reconcileAddedPulls(ctx)
+	resumeMergeRuns(ctx)
 
 	unlinkTransferredIssues(ctx, 0)
 	if err := anorak_model.DeleteOrphanAgentIssueLinks(ctx); err != nil {
@@ -499,4 +505,31 @@ func rebuildAgentTasksOnce(ctx context.Context, repo *repo_model.Repository, j *
 		}
 	}
 	return db.SyncMaxResourceIndex(ctx, "anorak_agent_task_index", repo.ID, highest)
+}
+
+// reconcileTaskRepos makes the branches of added repos named and not made yet, in tasks of any status, but those
+// checked already.
+func reconcileTaskRepos(ctx context.Context, checked map[int64]bool) {
+	if !addedReposOn() {
+		return
+	}
+	ids, err := anorak_model.AgentTaskIDsWithRepoWork(ctx)
+	if err != nil {
+		log.Error("%s tasks with added repo branches to make: %v", logPrefix, err)
+		return
+	}
+	for _, id := range ids {
+		if checked[id] {
+			continue
+		}
+		task, has, err := db.GetByID[anorak_model.AgentTask](ctx, id)
+		if err != nil || !has || task.Damaged {
+			continue
+		}
+		repo, err := repo_model.GetRepositoryByID(ctx, task.RepoID)
+		if err != nil {
+			continue
+		}
+		logAgentError("added repo branches", repo, task.Index, ensureTaskRepoBranches(ctx, repo, task.Index))
+	}
 }

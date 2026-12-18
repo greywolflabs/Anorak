@@ -31,6 +31,9 @@ type AnorakDocsSettings struct {
 	MaxTextSize    int64         // bytes of text read per file; the rest isn't searchable
 	ExtractTimeout time.Duration // how long reading one file's text may take
 
+	ShareCheckInterval time.Duration // how often the background check walks each Drive on a share
+	ShareMaxFiles      int           // files the background check walks per Drive on a share
+
 	MaxSourcePages int // the highest page cap an outside source may set, 0 for no outside sources
 	MaxSources     int // outside sources per person
 }
@@ -76,6 +79,14 @@ func loadAnorakDocsFrom(rootCfg ConfigProvider) (err error) {
 		}
 	}
 	AnorakDocs.WebDAV = sec.Key("WEBDAV").MustBool(true)
+	if AnorakDocs.ShareCheckInterval = sec.Key("SHARE_CHECK_INTERVAL").MustDuration(5 * time.Minute); AnorakDocs.ShareCheckInterval <= 0 {
+		return fmt.Errorf("[anorak.docs] SHARE_CHECK_INTERVAL must be a positive duration such as 5m, found %q", sec.Key("SHARE_CHECK_INTERVAL").String())
+	}
+	if AnorakDocs.ShareMaxFiles, err = anorakDocsCount(sec, "SHARE_MAX_FILES", 100*1000, 10*1000*1000); err != nil {
+		return err
+	} else if AnorakDocs.ShareMaxFiles == 0 {
+		return fmt.Errorf("[anorak.docs] SHARE_MAX_FILES must be a number from 1 to 10000000, found %q", sec.Key("SHARE_MAX_FILES").String())
+	}
 	AnorakDocs.IndexerPath = filepath.ToSlash(sec.Key("INDEXER_PATH").MustString(filepath.ToSlash(filepath.Join(AppDataPath, "indexers/anorak_docs.bleve"))))
 	if !filepath.IsAbs(AnorakDocs.IndexerPath) {
 		AnorakDocs.IndexerPath = filepath.ToSlash(filepath.Join(AppWorkPath, AnorakDocs.IndexerPath))

@@ -265,6 +265,12 @@ type swaggerAnorakAgentBodies struct {
 	// in:body
 	AgentLinkIssueOption api.AgentLinkIssueOption
 	// in:body
+	AgentTaskRepoOption api.AgentTaskRepoOption
+	// in:body
+	AgentMergeOrderOption api.AgentMergeOrderOption
+	// in:body
+	AgentMergeAllOption api.AgentMergeAllOption
+	// in:body
 	AgentEpicAutopilotOption api.AgentEpicAutopilotOption
 	// in:body
 	AgentMessageOption api.AgentMessageOption
@@ -319,6 +325,8 @@ type swaggerAnorakAgentBodies struct {
 	// in:body
 	CopyDriveArtifactOption api.CopyDriveArtifactOption
 	// in:body
+	DriveStorageOption api.DriveStorageOption
+	// in:body
 	DecideActionApprovalOption api.DecideActionApprovalOption
 	// in:body
 	NodeTestRequest api.NodeTestRequest
@@ -326,6 +334,23 @@ type swaggerAnorakAgentBodies struct {
 	MCPTestRequest api.MCPTestRequest
 	// in:body
 	GiveRunAsOKOption api.GiveRunAsOKOption
+	// in:body
+	EditPipelineRepoSettingsOption api.EditPipelineRepoSettingsOption
+	// in:body
+	PutPipelineUnsavedOption api.PutPipelineUnsavedOption
+	// in:body
+	ImportPipelineOldDraftOption api.ImportPipelineOldDraftOption
+	// in:body
+	TakeBackPipelineAskOption api.TakeBackPipelineAskOption
+
+	// in:body
+	SavePipelineUnsavedOption api.SavePipelineUnsavedOption
+
+	// in:body
+	TryPipelineUnsavedOption api.TryPipelineUnsavedOption
+
+	// in:body
+	UndoPipelineSaveOption api.UndoPipelineSaveOption
 	// in:body
 	AllowMCPServerOption api.AllowMCPServerOption
 	// in:body
@@ -338,4 +363,18 @@ type swaggerAnorakAgentBodies struct {
 	ApproveChecksOption api.ApproveChecksOption
 	// in:body
 	CreateTeamInviteOption api.CreateTeamInviteOption
+}
+
+// PersonContainer
+// swagger:response PersonContainer
+type swaggerResponsePersonContainer struct {
+	// in:body
+	Body api.PersonContainer `json:"body"`
+}
+
+// PersonContainerList
+// swagger:response PersonContainerList
+type swaggerResponsePersonContainerList struct {
+	// in:body
+	Body []api.PersonContainer `json:"body"`
 }

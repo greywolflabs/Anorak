@@ -3,12 +3,13 @@ import {sleep} from '../utils.ts';
 
 // swapSidePanel puts a refreshed side panel's content into the page's, keeping its status line, a live region, in place
 // so screen readers hear its new text, the tab the person picked or is on, and where the panel is scrolled to: scrolled
-// to its end, as when following a log, it stays at its end.
+// to its end, as when following a log, it stays at its end. The page's side scrolls, with the panel in it.
 export function swapSidePanel(panel: HTMLElement, next: HTMLElement) {
   const tab = panel.querySelector('[data-pb-side].on')?.getAttribute('data-pb-side');
   const focused = panel.contains(document.activeElement) ? document.activeElement!.getAttribute('data-pb-side') : null;
-  const top = panel.scrollTop;
-  const atEnd = panel.scrollHeight > panel.clientHeight && top + panel.clientHeight >= panel.scrollHeight - 2;
+  const scroller = panel.closest<HTMLElement>('#pb-side') ?? panel;
+  const top = scroller.scrollTop;
+  const atEnd = scroller.scrollHeight > scroller.clientHeight && top + scroller.clientHeight >= scroller.scrollHeight - 2;
   const status = panel.querySelector<HTMLElement>('[data-pb-side-status]');
   const nextStatus = next.querySelector<HTMLElement>('[data-pb-side-status]');
   if (status && nextStatus) {
@@ -20,7 +21,7 @@ export function swapSidePanel(panel: HTMLElement, next: HTMLElement) {
   if (refresh) panel.setAttribute('data-pb-side-refresh', refresh);
   else panel.removeAttribute('data-pb-side-refresh');
   if (tab) selectSideTab(panel, tab);
-  panel.scrollTop = atEnd ? panel.scrollHeight : top;
+  scroller.scrollTop = atEnd ? scroller.scrollHeight : top;
   if (focused) Array.from(panel.querySelectorAll<HTMLElement>('[data-pb-side]')).find((t) => t.getAttribute('data-pb-side') === focused)?.focus({preventScroll: true});
 }
 
@@ -54,7 +55,7 @@ export async function refreshSidePanel(panel: HTMLElement) {
       const resp = await GET(link);
       if (resp.status === 404) return; // the run, or the right to see it, is gone: the panel stays as it was
       if (!resp.ok) continue;
-      const next = new DOMParser().parseFromString(await resp.text(), 'text/html').querySelector<HTMLElement>('#pb-side');
+      const next = new DOMParser().parseFromString(await resp.text(), 'text/html').querySelector<HTMLElement>('#pb-side-run');
       if (!next) return;
       if (!panel.isConnected || panel.getAttribute('data-pb-side-refresh') !== link || approvalBusy(panel)) continue;
       swapSidePanel(panel, next);

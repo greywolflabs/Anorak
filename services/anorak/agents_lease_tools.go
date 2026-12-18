@@ -44,7 +44,9 @@ func checkLeaseTool(ctx context.Context, d *leaseDriver, attemptID, tool string)
 func checkLeaseToolIn(ctx context.Context, d *leaseDriver, attemptID, tool, group string) error {
 	switch d.task.Permissions.Resolve(false)[group] {
 	case agent.PermissionDo:
-		return nil
+		if !agent.AlwaysAsks[tool] {
+			return nil
+		}
 	case agent.PermissionNever:
 		e := agentErr(http.StatusForbidden, "refused", "%s", agent.PermissionNeverMessage(group))
 		e.Group = group

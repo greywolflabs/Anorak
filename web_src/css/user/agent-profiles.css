@@ -6,7 +6,6 @@
   --ap-psurf: rgba(146, 91, 235, .14);
   --ap-pline: rgba(146, 91, 235, .4);
   --ap-purple: #7d48d8;
-  --ap-claude: #c96442;
   --ap-eng-bg: #6c6f85;
   --ap-eng-line: #8a8ca0;
   --ap-rev-bg: rgba(63, 185, 80, .12);
@@ -114,14 +113,40 @@
   width: 18px;
   height: 18px;
   border-radius: 4px;
-  background: var(--ap-eng-bg);
-  border: 1px solid var(--ap-eng-line);
+  position: relative;
+  background: var(--eng-bg, var(--ap-eng-bg));
+  border: 1px solid var(--eng-line, var(--ap-eng-line));
   font: 700 10px/1 var(--fonts-regular);
-  color: var(--color-white);
+  color: var(--eng-fg, var(--color-white));
 }
-.agent-eng.agent-eng-claude {
-  background: var(--ap-claude);
-  border: 0;
+/* each engine's tile colour, dark enough for a white letter (4.5:1) in both themes; OpenCode keeps the plain tile */
+.agent-eng-claude {
+  --eng-bg: #b85a3a;
+  --eng-line: transparent;
+}
+.agent-eng-codex {
+  --eng-bg: #0b7a60;
+  --eng-line: transparent;
+}
+.agent-eng-gemini {
+  --eng-bg: #3a72d8;
+  --eng-line: transparent;
+}
+.agent-eng-antigravity {
+  --eng-bg: #7c4dd6;
+  --eng-line: transparent;
+}
+/* an agent on a model server rather than a sign-in */
+.agent-eng-server::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ap-ok);
+  box-shadow: 0 0 0 1.5px var(--color-body);
 }
 .agent-eng.small {
   width: 16px;

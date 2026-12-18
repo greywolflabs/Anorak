@@ -40,7 +40,7 @@ async function check(version: string, number: number, file: string) {
     asked.value = {version, number, file};
     suggested.value = json.title;
     proposal.value = {
-      snap: {}, branch: json.branch, base: json.base ?? '', title: json.title, files, oks: json.others_oks, pull: null, fork: null,
+      snap: {}, branch: json.branch, base: json.base ?? '', title: json.title, files, oks: json.others_oks, pull: null, fork: null, save: null, pullsOff: false,
       draftBranch: '', draftLink: '', mode: 'new', fromDraft: false, promote: true, head: json.head ?? '',
       review: json.review ?? null, asked: [], ask: Boolean(json.ask), error: '', fields: {}, sending: false,
     };

@@ -21,7 +21,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestAnorakConvertTriggers writes user2/conv's triggers into its store's pipeline files, once.
+// TestAnorakConvertTriggers writes user2/conv's triggers into the pipeline files of its former store, converted at the
+// upgrade, once.
 func TestAnorakConvertTriggers(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		ctx := t.Context()
@@ -31,8 +32,9 @@ func TestAnorakConvertTriggers(t *testing.T) {
 		if !code.UnitEnabled(ctx, unit_model.TypeActions) {
 			require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: code.ID, Type: unit_model.TypeActions, Config: &repo_model.ActionsConfig{}}))
 		}
-		store, _, err := anorak_service.EnsureOwnStore(ctx, user2, code)
-		require.NoError(t, err)
+		legacy := legacyPipelineStore(t, user2, code)
+		anorak_service.ConvertOwnStores(ctx)
+		store := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: legacy.ID})
 		const job = "jobs:\n  build:\n    runs-on: x\n    steps:\n      - run: make\n"
 		require.NoError(t, createOrReplaceFileInBranch(user2, store, "a.yaml", "main", "on:\n  workflow_call:\n"+job)) // with events, the sync would make its own start rule first
 		require.NoError(t, createOrReplaceFileInBranch(user2, store, "b.yaml", "main", "on:\n  workflow_call:\n    inputs:\n      env:\n        default: dev\n"+job))

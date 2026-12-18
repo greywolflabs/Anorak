@@ -7,7 +7,7 @@ package hiddenrepo
 
 import "xorm.io/builder"
 
-// ids select them by table name: another repository's own pipeline store (created_for_repo_id is kept only on those),
+// ids select them by table name: a hidden pipeline store of an older version not converted yet (created_for_repo_id is kept only on those),
 // the instance's fleet repo once it is no pipeline repository (an older one holding pipelines stays listed until its
 // fleet is copied out), and the hidden repo a fleet is being copied into.
 func ids() []*builder.Builder {

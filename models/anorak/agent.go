@@ -93,8 +93,16 @@ type AgentTask struct {
 	TurnStartedUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	StatusSince     timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	FailReason      string             `xorm:"TEXT"` // why the task failed, a turn.failed reason or lease_lost, while it is failed
-	CreatedUnix     timeutil.TimeStamp `xorm:"created"`
-	UpdatedUnix     timeutil.TimeStamp `xorm:"updated"`
+	// the latest Merge all run, from merge_all.*
+	MergeRun       string                  `xorm:"VARCHAR(36) NOT NULL DEFAULT ''"`
+	MergeState     string                  `xorm:"VARCHAR(16) INDEX NOT NULL DEFAULT ''"` // running, stopped or finished
+	MergeBy        int64                   `xorm:"NOT NULL DEFAULT 0"`
+	MergeOrder     []int64                 `xorm:"JSON TEXT"`
+	MergePins      map[int64]agent.MergePR `xorm:"JSON TEXT"`
+	MergeStoppedAt int64                   `xorm:"NOT NULL DEFAULT 0"` // the repo it stopped at
+	MergeReason    string                  `xorm:"VARCHAR(32) NOT NULL DEFAULT ''"`
+	CreatedUnix    timeutil.TimeStamp      `xorm:"created"`
+	UpdatedUnix    timeutil.TimeStamp      `xorm:"updated"`
 }
 
 func (*AgentTask) TableName() string { return "anorak_agent_task" }
@@ -212,6 +220,7 @@ type AgentAttempt struct {
 	Issues       []agent.LinkedIssue `xorm:"JSON LONGTEXT"` // the task's linked issues as it was granted, likewise
 	PullLines    string              `xorm:"TEXT"`          // the pull request block as it was granted
 	Epic         *agent.LeaseEpic    `xorm:"JSON TEXT"`     // a step task's epic as it was granted
+	Repos        []agent.AttemptRepo `xorm:"JSON TEXT"`     // the task's added repos as it starts them, from attempt.started
 	CreatedUnix  timeutil.TimeStamp  `xorm:"created"`
 }
 
@@ -294,6 +303,7 @@ const (
 	ConnectionConnected    ConnectionStatus = "connected"
 	ConnectionDisconnected ConnectionStatus = "disconnected"
 	ConnectionError        ConnectionStatus = "error"
+	ConnectionUnusable     ConnectionStatus = "unusable" // signed in to an account the engine won't run for
 )
 
 // AgentConnection is one person's engine sign-in on one runner, or their way to one of its model servers. It holds
@@ -308,38 +318,51 @@ type AgentConnection struct {
 	Status        ConnectionStatus   `xorm:"VARCHAR(16) NOT NULL"`
 	Account       string             `xorm:"NOT NULL DEFAULT ''"` // what the engine reports to show, like the plan name
 	CheckedUnix   timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
-	CreatedUnix   timeutil.TimeStamp `xorm:"created"`
-	UpdatedUnix   timeutil.TimeStamp `xorm:"updated"`
+	// CheckFailed is a last check that got no answer Anorak reads, which kept the status; Note is the engine's own line,
+	// for it or an unusable sign-in, shown only to the owner.
+	CheckFailed bool               `xorm:"NOT NULL DEFAULT false"`
+	Note        string             `xorm:"VARCHAR(255) NOT NULL DEFAULT ''"`
+	CreatedUnix timeutil.TimeStamp `xorm:"created"`
+	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
 }
 
 func (*AgentConnection) TableName() string { return "anorak_agent_connection" }
 
 // SetAgentConnection keeps a host's latest word on a person's sign-in to an engine on it, in their one sign-in row for
-// the host and engine: connected with the login it reports, or disconnected with the login it had. It reports whether what the
-// row shows changed, beyond when it was checked.
-func SetAgentConnection(ctx context.Context, ownerID, runnerID int64, engine string, connected bool, login agent.Login, account string) (changed bool, err error) {
+// the host and engine: connected with the login it reports, disconnected with the login it had, unusable, or a failed
+// check, which keeps what the row had. It reports whether what the row shows changed, beyond when it was checked.
+func SetAgentConnection(ctx context.Context, ownerID, runnerID int64, r agent.ConnectionReport) (changed bool, err error) {
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		status := ConnectionDisconnected
-		if connected {
+		switch {
+		case r.Connected:
 			status = ConnectionConnected
+		case r.Result == agent.SignInUnusable:
+			status = ConnectionUnusable
 		}
-		c, has, err := db.Get[AgentConnection](ctx, builder.Eq{"owner_id": ownerID, "runner_id": runnerID, "engine": engine, "model_server_id": 0})
+		failed := r.Result == agent.CheckFailed
+		c, has, err := db.Get[AgentConnection](ctx, builder.Eq{"owner_id": ownerID, "runner_id": runnerID, "engine": r.Engine, "model_server_id": 0})
 		if err != nil {
 			return err
 		}
 		now := timeutil.TimeStampNow()
 		if !has {
 			changed = true
-			_, err = db.GetEngine(ctx).Insert(&AgentConnection{OwnerID: ownerID, RunnerID: runnerID, Engine: engine, Login: login, Status: status, Account: account, CheckedUnix: now})
+			_, err = db.GetEngine(ctx).Insert(&AgentConnection{
+				OwnerID: ownerID, RunnerID: runnerID, Engine: r.Engine, Login: r.Login, Status: status, Account: r.Account, CheckedUnix: now, CheckFailed: failed, Note: r.Note,
+			})
 			return err
 		}
 		was := *c
-		c.Status, c.Account, c.CheckedUnix = status, account, now
-		if connected {
-			c.Login = login
+		c.CheckedUnix, c.CheckFailed, c.Note = now, failed, r.Note
+		if !failed {
+			c.Status, c.Account = status, r.Account
 		}
-		changed = c.Status != was.Status || c.Account != was.Account || c.Login != was.Login
-		_, err = db.GetEngine(ctx).ID(c.ID).Cols("login", "status", "account", "checked_unix").Update(c)
+		if r.Connected {
+			c.Login = r.Login
+		}
+		changed = c.Status != was.Status || c.Account != was.Account || c.Login != was.Login || c.CheckFailed != was.CheckFailed || c.Note != was.Note
+		_, err = db.GetEngine(ctx).ID(c.ID).Cols("login", "status", "account", "checked_unix", "check_failed", "note").Update(c)
 		return err
 	})
 	return changed && err == nil, err
@@ -365,7 +388,7 @@ func init() {
 // agentRepoTables are the tables whose rows belong to one repo.
 var agentRepoTables = []any{
 	new(AgentTask), new(AgentPlanRevision), new(AgentTurn), new(AgentAttempt), new(AgentLease), new(AgentEvent), new(AgentReceipt), new(AgentAttachment), new(MemoryReview),
-	new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink),
+	new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink), new(AgentTaskRepo),
 }
 
 // agentPersonRepoTables are the tables whose rows belong to a person in one repo, so a transfer leaves them be, and
@@ -526,7 +549,7 @@ func DeleteAgentTaskRows(ctx context.Context, task *AgentTask) ([]string, error)
 		if _, err := repo_model.DeleteAttachments(ctx, attachments, false); err != nil {
 			return nil, err
 		}
-		for _, table := range []any{new(AgentPlanRevision), new(AgentTurn), new(AgentAttempt), new(AgentLease), new(AgentEvent), new(AgentAttachment), new(MemoryReview), new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink)} {
+		for _, table := range []any{new(AgentPlanRevision), new(AgentTurn), new(AgentAttempt), new(AgentLease), new(AgentEvent), new(AgentAttachment), new(MemoryReview), new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink), new(AgentTaskRepo)} {
 			if _, err := db.GetEngine(ctx).Where("task_id = ?", task.ID).Delete(table); err != nil {
 				return nil, err
 			}

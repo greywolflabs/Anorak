@@ -197,6 +197,11 @@ func pullHolds(pr *issues_model.PullRequest, r taskRange) bool {
 // the latest from its branch to its base, whatever its state, as for a task whose pull request opened before they
 // were recorded as they open.
 func taskPull(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask) (*issues_model.PullRequest, bool, error) {
+	return branchPull(ctx, repo, task.Branch, task.BaseBranch, task.PRIndex)
+}
+
+// branchPull is a task's pull request in repo from branch to base, recordedIndex the one it recorded, by taskPull's rules.
+func branchPull(ctx context.Context, repo *repo_model.Repository, branch, base string, recordedIndex int64) (*issues_model.PullRequest, bool, error) {
 	found := func(pr *issues_model.PullRequest) (*issues_model.PullRequest, bool, error) {
 		if pr.Issue == nil {
 			if err := pr.LoadIssue(ctx); err != nil {
@@ -207,23 +212,23 @@ func taskPull(ctx context.Context, repo *repo_model.Repository, task *anorak_mod
 		return pr, true, nil
 	}
 	var recorded *issues_model.PullRequest
-	if task.PRIndex != 0 {
-		pr, err := issues_model.GetPullRequestByIndex(ctx, repo.ID, task.PRIndex)
+	if recordedIndex != 0 {
+		pr, err := issues_model.GetPullRequestByIndex(ctx, repo.ID, recordedIndex)
 		if err == nil {
 			err = pr.LoadIssue(ctx)
 		}
 		if err != nil && !issues_model.IsErrPullRequestNotExist(err) {
 			return nil, false, err
 		}
-		if err == nil && (!pr.Issue.IsClosed || task.Branch == "") {
+		if err == nil && (!pr.Issue.IsClosed || branch == "") {
 			return found(pr)
 		}
 		recorded = pr
 	}
-	if task.Branch == "" {
+	if branch == "" {
 		return nil, false, nil
 	}
-	open, err := issues_model.GetUnmergedPullRequest(ctx, repo.ID, repo.ID, task.Branch, task.BaseBranch, issues_model.PullRequestFlowGithub)
+	open, err := issues_model.GetUnmergedPullRequest(ctx, repo.ID, repo.ID, branch, base, issues_model.PullRequestFlowGithub)
 	if err == nil {
 		return found(open)
 	} else if !issues_model.IsErrPullRequestNotExist(err) {
@@ -234,7 +239,7 @@ func taskPull(ctx context.Context, repo *repo_model.Repository, task *anorak_mod
 	}
 	latest := new(issues_model.PullRequest)
 	has, err := db.GetEngine(ctx).Where("head_repo_id = ? AND head_branch = ? AND base_repo_id = ? AND base_branch = ? AND flow = ?",
-		repo.ID, task.Branch, repo.ID, task.BaseBranch, issues_model.PullRequestFlowGithub).OrderBy("id DESC").Get(latest)
+		repo.ID, branch, repo.ID, base, issues_model.PullRequestFlowGithub).OrderBy("id DESC").Get(latest)
 	if err != nil || !has {
 		return nil, false, err
 	}
@@ -503,7 +508,7 @@ func pullOf(ctx context.Context, pr *issues_model.PullRequest) (*api.AgentGitPul
 	p := &api.AgentGitPull{Index: pr.Index, Title: pr.Issue.Title, State: "open", URL: pr.Issue.Link()}
 	switch {
 	case pr.HasMerged:
-		p.State = "merged"
+		p.State, p.MergedAt = "merged", new(pr.MergedUnix.AsTime())
 	case pr.Issue.IsClosed:
 		p.State = "closed"
 	default:
@@ -645,7 +650,10 @@ func AgentTaskGit(ctx context.Context, doer *user_model.User, perm access_model.
 	var ciSettling bool
 	out.CIBranches, ciSettling = taskCIBranchesGit(ctx, doer, task)
 	out.FleetDraft = taskFleetDraftGit(ctx, doer, task)
-	out.Settling = out.Settling || ciSettling
+	var reposOpenable, reposSettling bool
+	out.Repos, reposOpenable, reposSettling, out.ReposMerged = taskReposGit(ctx, doer, task)
+	out.MergeAll = taskMergeAllGit(ctx, doer, repo, task)
+	out.Settling = out.Settling || ciSettling || reposSettling
 
 	switch {
 	case upstreamRepo:
@@ -661,6 +669,9 @@ func AgentTaskGit(ctx context.Context, doer *user_model.User, perm access_model.
 		out.Blocker = "nothing_ahead"
 	default:
 		out.Blocker = openPullForbidden(task, doer, perm)
+	}
+	if reposOpenable && (out.Blocker == "pull_exists" || out.Blocker == "nothing_ahead") {
+		out.Blocker = "" // an added repo's pull request can still open
 	}
 	return out, nil
 }

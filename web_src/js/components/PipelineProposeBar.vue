@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import {computed, nextTick, onMounted, ref} from 'vue';
+import {computed, nextTick, onMounted, ref, watchEffect} from 'vue';
 import SvgIcon from './SvgIcon.vue';
 import PipelineFileNotes from './PipelineFileNotes.vue';
 import PipelinePromoteDialog from './PipelinePromoteDialog.vue';
 import PipelineTryDialog from './PipelineTryDialog.vue';
+import PipelineLiveBar from './PipelineLiveBar.vue';
 import {format, isPipelinePath, type Changeset, type DiffRow} from './PipelineNodeEditor.utils.ts';
 import {leavePage, type PipelineDraft, type ProposalFinding} from './pipelineDraft.ts';
 
@@ -84,6 +85,21 @@ async function saveAndTry() {
 function tryClosed() {
   if (triedUnsaved.value) leavePage(bar!.on === 'draft' ? undefined : bar!.draft_link);
 }
+// the page's ▶ Run menu takes Try my unsaved changes: unsaved edits are saved first, else the saved draft runs
+const runTrySlot = document.querySelector<HTMLElement>('#pb-run-try-slot');
+const runMenu = runTrySlot?.closest<HTMLElement>('.pb-run-menu');
+const tryNow = computed<'' | 'unsaved' | 'draft'>(() => {
+  if (!bar?.try_link) return '';
+  if (total.value > 0) return 'unsaved';
+  const waits = bar.head && bar.pull && (bar.on === 'others' || bar.review);
+  return bar.head && !waits ? 'draft' : '';
+});
+if (!d.cs.live) watchEffect(() => runMenu?.classList.toggle('tw-hidden', !Number(runMenu.getAttribute('data-run-now')) && !tryNow.value)); // live: the live bar's
+function tryFromMenu() {
+  if (frozen.value) return;
+  if (tryNow.value === 'unsaved') saveAndTry();
+  else tryDialog.value!.open();
+}
 const conflictBox = ref<HTMLDialogElement | null>(null);
 const conflicts = ref<string[]>([]);
 const picks = ref<Record<string, string>>({});
@@ -123,9 +139,9 @@ async function send() {
   const snap = proposal.value!.snap;
   if (!await d.send()) return;
   end();
-  if (opened.value?.added) afterAdd(snap);
+  if (opened.value?.added || opened.value?.saved) afterAdd(snap);
 }
-// afterAdd shows the branch as the added commit left it: the page again, or where its own file went
+// afterAdd shows the branch as the added or saved commit left it: the page again, or where its own file went
 function afterAdd(snap: Changeset) {
   const to = Object.keys(snap).find((p) => snap[p].from === props.file);
   if (props.filesLink && to && isPipelinePath(to)) leavePage(props.filesLink + encodeURIComponent(to));
@@ -139,7 +155,7 @@ function clearField(name: string) {
 const diffPrefix = (row: DiffRow) => ({c: '  ', a: '+ ', r: '- ', gap: '', nonl: ''})[row.kind];
 const triggerSentences: Record<string, string> = {same_branch: t.propose_same_branch, other_branch: t.propose_other_branch, tag: t.propose_tag, newest_tag: t.propose_newest_tag, version: t.propose_version, version_ask: t.propose_version_ask};
 const addSentences: Record<string, string> = {...triggerSentences, same_branch: t.propose_add_same_branch, newest_tag: t.propose_add_newest_tag}; // no merge first
-const adding = computed(() => proposal.value?.mode === 'add');
+const adding = computed(() => proposal.value?.mode === 'add' || proposal.value?.mode === 'save'); // a commit onto the page's branch, no merge first
 // try=1 or promote=1, from a task draft's card in the chat, opens that dialog once
 onMounted(() => {
   const url = new URL(window.location.href);
@@ -155,7 +171,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <PipelineLiveBar v-if="d.cs.live" :d="d" :file="file" :texts="t" :blocked="blocked" :node="node" :node-link="nodeLink" :files-link="filesLink"/>
+  <div v-else>
     <div v-if="findings.length || proposeError" class="pb-warn pb-propose-errs">
       <div v-if="proposeError">{{ proposeError }}</div>
       <template v-if="findings.length">
@@ -178,7 +195,7 @@ onMounted(() => {
       <span v-if="d.fork" class="pb-note" data-testid="propose-fork">{{ format(d.forkNew ? t.propose_fork_new : t.propose_fork, d.fork) }}</span>
       <span class="tw-flex-1"/>
       <button type="button" class="pb-btn" :disabled="busy > 0 || frozen" @click="emit('discard')">{{ t.discard }}</button>
-      <button v-if="bar?.try_link" type="button" class="pb-btn" :disabled="frozen" data-testid="draft-save-try" @click="saveAndTry">▶ {{ t.save_and_try }}</button>
+      <button v-if="bar?.try_link && !runTrySlot" type="button" class="pb-btn" :disabled="frozen" data-testid="draft-save-try" @click="saveAndTry">▶ {{ t.save_and_try }}</button>
       <button v-if="bar" type="button" class="pb-btn on" :disabled="frozen" @click="d.save()">{{ saving ? t.saving_draft : t.save_draft }}</button>
       <button v-else type="button" class="pb-btn on" :disabled="Boolean(blocked) || frozen" :title="blocked" @click="propose">{{ t.propose }}</button>
     </div>
@@ -197,13 +214,14 @@ onMounted(() => {
     <div v-else-if="bar?.head" class="pb-save" data-testid="draft-bar-saved">
       <span class="pb-dot d-wait"/>
       <span class="pb-save-info"><b v-if="bar.task"><a :href="bar.task.link">{{ format(t.task_draft_label, bar.task.agent, bar.task.title) }}</a></b><b v-else>{{ t.draft_label }}</b> · {{ t.draft_saved }} <relative-time :datetime="iso(bar.saved_unix)" prefix=""/> · {{ savedChanges }}</span>
-      <button v-if="bar.try_link" type="button" class="pb-btn" :disabled="frozen" data-testid="draft-try" @click="tryDialog!.open()">▶ {{ t.try_draft }}</button>
+      <button v-if="bar.try_link && !runTrySlot" type="button" class="pb-btn" :disabled="frozen" data-testid="draft-try" @click="tryDialog!.open()">▶ {{ t.try_draft }}</button>
       <button type="button" class="pb-btn" :disabled="frozen" @click="askDiscard">{{ t.discard_draft }}</button>
       <a v-if="bar.pull" :href="bar.pull.url">#{{ bar.pull.number }}</a>
-      <button type="button" class="pb-btn go" :disabled="Boolean(blocked) || frozen || !bar.changes.length" :title="blocked" data-testid="draft-promote" @click="proposeDraft">{{ bar.can_promote ? t.promote : t.ask_to_promote }}</button>
+      <button type="button" class="pb-btn go" :disabled="Boolean(blocked) || frozen || !bar.changes.length" :title="blocked" data-testid="draft-promote" @click="proposeDraft">{{ bar.can_promote ? bar.task ? t.apply : t.promote : t.ask_to_promote }}</button>
     </div>
     <div v-else-if="opened" class="pb-save">
-      <span class="pb-dot d-ok"/><a :href="opened.url">{{ format(opened.added ? t.propose_added : t.propose_opened, opened.number) }}</a>
+      <span class="pb-dot d-ok"/><a :href="opened.url">{{ opened.saved ? format(t.propose_saved, opened.saved) : format(opened.added ? t.propose_added : t.propose_opened, opened.number) }}</a>
+      <span v-if="opened.warn" class="pb-err">{{ opened.warn }}</span>
     </div>
     <div v-else-if="bar" class="pb-save" data-testid="draft-bar-production">
       <span class="pb-dot d-ok"/>
@@ -248,6 +266,9 @@ onMounted(() => {
       </div>
     </dialog>
 
+    <Teleport v-if="runTrySlot && tryNow" :to="runTrySlot">
+      <a class="item" :class="{disabled: frozen}" href="#" data-testid="run-try" @click.prevent="tryFromMenu"><b>▶ {{ tryNow === 'unsaved' ? t.try_unsaved : t.try_my_draft }}</b><small class="pb-mi-desc">{{ t.try_unsaved_desc }}</small></a>
+    </Teleport>
     <PipelineTryDialog v-if="bar?.try_link" ref="tryDialog" :link="bar.try_link" :page="file" :branch="bar.branch" :texts="t" @close="tryClosed"/>
     <PipelinePromoteDialog
       v-if="proposal?.promote" ref="promoteDialog" :state="promoteState" :texts="t" :heading="t.promote"
@@ -257,17 +278,24 @@ onMounted(() => {
       <div>
         <div id="pb-propose-h" class="pb-mbox-h">{{ dialogTitle }}</div>
         <div class="pb-mbox-b">
-          <fieldset v-if="proposal.pull" class="pb-radios pb-propose-where" :disabled="proposal.sending">
+          <fieldset v-if="proposal.pull || proposal.save" class="pb-radios pb-propose-where" :disabled="proposal.sending">
             <legend class="tw-sr-only">{{ t.propose_where }}</legend>
-            <div class="pb-propose-pull">
+            <template v-if="proposal.save">
+              <label :class="{off: !proposal.save.can_save}" data-testid="propose-save">
+                <input v-model="proposal.mode" type="radio" name="pb-propose-where" value="save" :disabled="!proposal.save.can_save">
+                <span>{{ format(t.propose_save_to, proposal.base) }}</span>
+              </label>
+              <div class="pb-note">{{ proposal.save.why || format(t.propose_save_note, proposal.base) }}</div>
+            </template>
+            <div v-if="proposal.pull" class="pb-propose-pull">
               <label :class="{off: !proposal.pull.can_push}">
                 <input v-model="proposal.mode" type="radio" name="pb-propose-where" value="add" :disabled="!proposal.pull.can_push">
                 <span>{{ format(t.propose_add_to, proposal.pull.number, proposal.pull.title) }}</span>
               </label>
               <a :href="proposal.pull.url" target="_blank" rel="noopener" :title="'#' + proposal.pull.number" :aria-label="'#' + proposal.pull.number"><SvgIcon name="octicon-link-external" :size="12"/></a>
             </div>
-            <div v-if="proposal.pull.why" class="pb-note">{{ proposal.pull.why }}</div>
-            <label>
+            <div v-if="proposal.pull?.why" class="pb-note">{{ proposal.pull.why }}</div>
+            <label v-if="!proposal.pullsOff">
               <input v-model="proposal.mode" type="radio" name="pb-propose-where" value="new">
               <span>{{ format(t.propose_new_into, proposal.base) }}</span>
             </label>
@@ -307,7 +335,8 @@ onMounted(() => {
             <span class="tw-flex-1"/>
             <button type="button" class="pb-btn" :disabled="proposal.sending" @click="close">{{ t.cancel }}</button>
             <button type="button" class="pb-btn on" :disabled="proposal.sending || !proposal.mode || (!adding && Boolean(proposal.draftLink))" @click="send">
-              <template v-if="adding">{{ proposal.sending ? t.propose_adding : t.propose_add }}</template>
+              <template v-if="proposal.mode === 'save'">{{ proposal.sending ? t.propose_saving : t.propose_save }}</template>
+              <template v-else-if="adding">{{ proposal.sending ? t.propose_adding : t.propose_add }}</template>
               <template v-else>{{ proposal.sending ? t.propose_opening : t.propose_open }}</template>
             </button>
           </div>

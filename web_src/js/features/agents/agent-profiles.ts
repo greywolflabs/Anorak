@@ -1,4 +1,5 @@
 import {serverModelLabel, type EngineChoices, type ModelChoice} from './model-choices.ts';
+import {acpTileClass} from '../../modules/acp-agents.ts';
 
 // the Your agents card of Settings → Agents, as routers/web/user/setting/agents_profiles.go answers it
 
@@ -36,6 +37,12 @@ export function engineLetter(engine: string): string {
 }
 
 export const engineName = (engine: string) => engineOf(engine)?.display ?? engine;
+
+// an engine tile's classes: its colour, from its ID for an agent from the ACP list, and a dot for a model server's agent
+export function tileClass(engine: string, onServer = false): string {
+  const colour = engineOf(engine)?.from_list ? acpTileClass(engine) : `agent-eng-${engine}`;
+  return onServer ? `${colour} agent-eng-server` : colour;
+}
 
 export function badges(id: number, lists: Lists): Badge[] {
   const out: Badge[] = [];

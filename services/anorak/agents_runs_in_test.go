@@ -6,6 +6,7 @@ package anorak
 import (
 	"context"
 	"testing"
+	"time"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
@@ -110,8 +111,25 @@ func TestPersonalPlacement(t *testing.T) {
 		_, err = DispatchAgentTurn(f.ctx, other)
 		require.ErrorIs(t, err, ErrNoAgentWork, "host %d", other.ID)
 	}
+	// an upgrade's drain holds new turns off people's own hosts, also a grant that read the host before it; one past its
+	// time holds nothing
+	require.NoError(t, anorak_model.SetPeopleDrain(f.ctx, time.Now().Add(time.Minute).Unix()))
+	_, err = DispatchAgentTurn(f.ctx, mine)
+	require.ErrorIs(t, err, ErrNoAgentWork, "drained")
+	conn, has, err := db.Get[anorak_model.AgentConnection](f.ctx, builder.Eq{"runner_id": mine.ID})
+	require.NoError(t, err)
+	require.True(t, has)
+	_, _, _, err = grantLease(f.ctx, f.repo, open, mine.ID, conn.ID, nil)
+	require.ErrorIs(t, err, errFenced)
+	require.NoError(t, anorak_model.SetPeopleDrain(f.ctx, time.Now().Add(-time.Second).Unix()))
+	turns, err := PersonTurnsRunning(f.ctx)
+	require.NoError(t, err)
+	assert.Empty(t, turns)
 	lease, err := DispatchAgentTurn(f.ctx, mine)
 	require.NoError(t, err, "the driver's own host")
+	turns, err = PersonTurnsRunning(f.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int{2: 1}, turns, "what a drain waits for")
 	_, err = RenewLease(f.ctx, f.repo, open, mine.ID, lease.Attempt, lease.Gen)
 	require.NoError(t, err)
 	say := func() error {

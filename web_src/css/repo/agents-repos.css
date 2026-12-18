@@ -1,0 +1,607 @@
+/* Tasks that change several repos: the composer's repo chips, the picker, the warnings under the box and the task page's
+Repos card, from docs/anorak/design/agents/multi-repo-tasks.html. Its dark values as given, light ones to match. */
+:root {
+  --mr-line: var(--color-secondary);
+  --mr-line2: var(--color-secondary-dark-1);
+  --mr-text: var(--color-text);
+  --mr-t1: var(--color-text-light-1);
+  --mr-dim: var(--color-text-light-2);
+  --mr-faint: var(--color-text-light-3);
+  --mr-purple: #7d48d8;
+  --mr-purple2: #7d48d8;
+  --mr-psurf: rgba(146, 91, 235, .1);
+  --mr-pline: rgba(146, 91, 235, .45);
+  --mr-green: #2f9e47;
+  --mr-on-green: #ffffff;
+  --mr-red: #cf222e;
+  --mr-amber: #9a6700;
+  --mr-ambertx: #7d5a00;
+  --mr-amberline: rgba(154, 103, 0, .4);
+  --mr-amberbg: rgba(227, 180, 93, .12);
+  --mr-stopline: rgba(207, 34, 46, .45);
+  --mr-stopbg: rgba(207, 34, 46, .06);
+  --mr-stoptx: #b42318;
+  --mr-chipbg: var(--color-secondary-bg);
+  --mr-btn: var(--color-button);
+  --mr-panel: var(--color-box-body);
+  --mr-bg: var(--color-body);
+  --mr-hover: var(--color-hover);
+  --mr-shadow: rgba(0, 0, 0, .18);
+}
+:root[data-theme^="gitea-dark"] {
+  --mr-line: #2e3040;
+  --mr-line2: #353748;
+  --mr-text: #e6e6ef;
+  --mr-t1: #c6c7d4;
+  --mr-dim: #9a9bb0;
+  --mr-faint: #6d6e84;
+  --mr-purple: #925beb;
+  --mr-purple2: #bd96fa;
+  --mr-psurf: rgba(146, 91, 235, .14);
+  --mr-green: #3fb950;
+  --mr-on-green: #0b1a0f;
+  --mr-red: #f85149;
+  --mr-amber: #e3b45d;
+  --mr-ambertx: #edc77c;
+  --mr-amberline: rgba(227, 180, 93, .4);
+  --mr-amberbg: rgba(227, 180, 93, .08);
+  --mr-stopline: rgba(248, 81, 73, .45);
+  --mr-stopbg: rgba(248, 81, 73, .08);
+  --mr-stoptx: #ffb3ae;
+  --mr-chipbg: #25242e;
+  --mr-btn: #252630;
+  --mr-panel: #1b1c24;
+  --mr-bg: #14151b;
+  --mr-hover: #22232d;
+  --mr-shadow: rgba(0, 0, 0, .45);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme^="gitea-auto"] {
+    --mr-line: #2e3040;
+    --mr-line2: #353748;
+    --mr-text: #e6e6ef;
+    --mr-t1: #c6c7d4;
+    --mr-dim: #9a9bb0;
+    --mr-faint: #6d6e84;
+    --mr-purple: #925beb;
+    --mr-purple2: #bd96fa;
+    --mr-psurf: rgba(146, 91, 235, .14);
+    --mr-green: #3fb950;
+    --mr-on-green: #0b1a0f;
+    --mr-red: #f85149;
+    --mr-amber: #e3b45d;
+    --mr-ambertx: #edc77c;
+    --mr-amberline: rgba(227, 180, 93, .4);
+    --mr-amberbg: rgba(227, 180, 93, .08);
+    --mr-stopline: rgba(248, 81, 73, .45);
+    --mr-stopbg: rgba(248, 81, 73, .08);
+    --mr-stoptx: #ffb3ae;
+    --mr-chipbg: #25242e;
+    --mr-btn: #252630;
+    --mr-panel: #1b1c24;
+    --mr-bg: #14151b;
+    --mr-hover: #22232d;
+    --mr-shadow: rgba(0, 0, 0, .45);
+  }
+}
+
+/* the composer's chips (.chip, .chip.warn, .chip.add) */
+.agent-composer-repos {
+  display: contents;
+}
+
+.agent-repo-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid var(--mr-line2);
+  border-radius: 6px;
+  background: var(--mr-chipbg);
+  color: var(--mr-t1);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.agent-repo-chip.warn {
+  border-color: var(--mr-amberline);
+}
+
+.agent-repo-chip.warn > .svg {
+  color: var(--mr-amber);
+}
+
+.agent-repo-chip > button {
+  display: inline-flex;
+  padding: 0;
+  margin-left: 2px;
+  border: 0;
+  background: none;
+  color: var(--mr-faint);
+  cursor: pointer;
+}
+
+.agent-repo-chip.add {
+  border-style: dashed;
+  background: none;
+  color: var(--mr-purple2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.agent-repo-chip.add:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.agent-repo-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  font-weight: var(--font-weight-normal);
+  letter-spacing: normal;
+  text-transform: none; /* it opens from a card's head */
+}
+
+.agent-repo-picker.agent-repo-add {
+  display: block;
+  padding: 8px;
+}
+
+/* the picker (.pick) */
+.agent-repo-picker {
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 6px;
+  background: var(--mr-panel);
+  border: 1px solid var(--mr-line2);
+  border-radius: 9px;
+  box-shadow: 0 10px 30px var(--mr-shadow);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--mr-text);
+  white-space: normal;
+  text-align: left;
+}
+
+.agent-repo-picker-search {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 5px 8px;
+  background: var(--mr-bg);
+  border: 1px solid var(--mr-line2);
+  border-radius: 6px;
+  color: var(--mr-text);
+  font: inherit;
+}
+
+.agent-repo-picker-head {
+  margin: 8px 7px 4px;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--mr-faint);
+}
+
+.agent-repo-picker-list {
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.agent-repo-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.agent-repo-picker-row.hov {
+  background: var(--mr-hover);
+}
+
+.agent-repo-picker-row.off {
+  opacity: .45;
+  cursor: default;
+}
+
+.agent-repo-picker-row b {
+  font-weight: var(--font-weight-medium);
+}
+
+.agent-repo-picker-owner {
+  margin-right: -7px; /* owner/name reads as one word, as the mockup's */
+  color: var(--mr-dim);
+}
+
+.agent-repo-picker-label {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--mr-faint);
+  text-align: right;
+}
+
+.agent-repo-picker-note {
+  padding: 5px 7px;
+  color: var(--mr-dim);
+}
+
+.agent-repo-picker-help {
+  margin: 8px 7px 2px;
+  font-size: 11px;
+  color: var(--mr-faint);
+}
+
+.agent-repo-badge {
+  padding: 1px 5px;
+  border: 1px solid var(--mr-line2);
+  border-radius: 4px;
+  font-size: 9.5px;
+  color: var(--mr-t1);
+}
+
+.agent-repo-badge.warn {
+  border-color: var(--mr-amberline);
+  color: var(--mr-ambertx);
+}
+
+/* the lines under the box (.warnline), amber for more private, purple for more open */
+.agent-repo-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.agent-repo-notes:empty {
+  display: none;
+}
+
+.agent-repo-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--mr-amberline);
+  border-radius: 8px;
+  background: var(--mr-amberbg);
+  color: var(--mr-ambertx);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.agent-repo-note > .svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.agent-repo-note.open {
+  border-color: var(--mr-pline);
+  background: var(--mr-psurf);
+  color: var(--mr-t1);
+}
+
+.agent-repo-note.refused {
+  border-color: var(--mr-stopline);
+  background: var(--mr-stopbg);
+  color: var(--mr-stoptx);
+}
+
+.agent-repo-note b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.agent-repo-note .mono {
+  font-family: var(--fonts-monospace);
+  color: var(--mr-text);
+}
+
+.agent-repo-note button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.agent-repo-note.open button.link {
+  color: var(--mr-purple2);
+}
+
+.agent-repo-note input {
+  width: 14em;
+  max-width: 100%;
+  padding: 1px 5px;
+  border: 1px solid var(--mr-line2);
+  border-radius: 4px;
+  background: var(--mr-bg);
+  color: var(--mr-text);
+  font-family: var(--fonts-monospace);
+  font-size: 12px;
+}
+
+/* the task page's Repos card (.card .rr .foot) */
+.agent-repos-card .agent-git-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-light);
+}
+
+.agent-repos-card .agent-git-head .vs {
+  font-weight: var(--font-weight-normal);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--mr-faint);
+}
+
+.agent-repos-menu {
+  position: relative;
+  margin-left: auto;
+}
+
+.agent-repos-menu > button {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--mr-faint);
+  cursor: pointer;
+}
+
+.agent-repos-menu > .agent-repo-menu-items,
+.agent-repos-menu > .agent-repo-pop {
+  right: 0;
+  left: auto;
+}
+
+.agent-repo-menu-items {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 160px;
+  margin: 0;
+  padding: 4px;
+  background: var(--mr-panel);
+  border: 1px solid var(--mr-line2);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px var(--mr-shadow);
+  list-style: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  font-weight: var(--font-weight-normal);
+}
+
+.agent-repo-menu-items button {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--mr-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-repo-menu-items button:hover,
+.agent-repo-menu-items button:focus-visible {
+  background: var(--mr-hover);
+}
+
+.agent-repos-row {
+  display: grid;
+  grid-template-columns: 12px 16px 1fr auto;
+  gap: 6px;
+  align-items: start;
+  padding: 7px 4px;
+  border-top: 1px solid var(--mr-line);
+}
+
+.agent-repos-row:first-of-type {
+  border-top: 0;
+}
+
+.agent-repos-row.dragging {
+  opacity: .5;
+}
+
+.agent-repos-row.over {
+  box-shadow: inset 0 2px 0 var(--mr-purple);
+}
+
+.agent-repos-grip {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mr-faint);
+  font-size: 11px;
+  line-height: 1.3;
+  cursor: grab;
+  user-select: none;
+  white-space: nowrap;
+  font-family: inherit;
+}
+
+.agent-repos-ord {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid var(--mr-line2);
+  border-radius: 50%;
+  color: var(--mr-dim);
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+
+.agent-repos-ord.done {
+  background: var(--mr-green);
+  border-color: var(--mr-green);
+  color: var(--mr-on-green);
+}
+
+.agent-repos-ord.bad {
+  background: var(--mr-red);
+  border-color: var(--mr-red);
+  color: var(--color-white);
+}
+
+.agent-repos-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.agent-repos-name > .svg {
+  color: var(--mr-amber);
+}
+
+.agent-repos-home {
+  padding: 0 4px;
+  border: 1px solid var(--mr-pline);
+  border-radius: 4px;
+  color: var(--mr-purple2);
+  font-size: 9.5px;
+  font-weight: var(--font-weight-medium);
+}
+
+.agent-repos-branch {
+  font-family: var(--fonts-monospace);
+  font-size: 11px;
+  color: var(--mr-dim);
+  overflow-wrap: anywhere;
+}
+
+.agent-repos-card a.lnk,
+.agent-repos-branch a {
+  color: var(--mr-purple2);
+}
+
+.agent-repos-meta {
+  font-size: 11px;
+  color: var(--mr-faint);
+}
+
+.agent-repos-meta button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mr-purple2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.agent-repos-st {
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.agent-repos-st .ok {
+  color: var(--mr-green);
+}
+
+.agent-repos-st .bad {
+  color: var(--mr-red);
+}
+
+.agent-repos-st .wait {
+  color: var(--mr-amber);
+}
+
+.agent-repos-foot {
+  display: flex;
+  flex-wrap: wrap; /* the side column is narrower than the mockup's */
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--mr-line);
+}
+
+.agent-repos-why {
+  flex: 1;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--mr-faint);
+}
+
+.agent-repos-mall {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--mr-green);
+  color: var(--mr-on-green);
+  font-size: 12px;
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agent-repos-mall:disabled {
+  border: 1px solid var(--mr-line2);
+  background: var(--mr-btn);
+  color: var(--mr-faint);
+  font-weight: var(--font-weight-semibold);
+  cursor: default;
+}
+
+.agent-repos-ask {
+  padding: 4px 10px;
+  border: 1px solid var(--mr-line2);
+  border-radius: 6px;
+  background: var(--mr-btn);
+  color: var(--mr-text);
+  font-size: 12px;
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agent-repos-stopnote {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--mr-stopline);
+  border-radius: 7px;
+  background: var(--mr-stopbg);
+  color: var(--mr-stoptx);
+  font-size: 11.5px;
+}
+
+.agent-repos-stopnote b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.agent-repos-card {
+  font-size: 12.5px;
+}

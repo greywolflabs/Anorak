@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestHomePaused(t *testing.T) {
 		t.Helper()
 		reasons, alerts, err := homePaused(f.ctx, f.user, repos)
 		require.NoError(t, err)
-		return reasons[task.ID], alerts
+		return reasons[task.ID].Code, alerts
 	}
 	reason, alerts := paused()
 	assert.Empty(t, reason)
@@ -41,6 +42,15 @@ func TestHomePaused(t *testing.T) {
 	require.NoError(t, anorak_model.SetAgentRepoHost(f.ctx, f.repo.ID, 0)) // chose none
 	reason, _ = paused()
 	assert.Equal(t, PausedNoHost, reason)
+	t.Cleanup(func() { require.NoError(t, db.TruncateBeans(context.Background(), new(anorak_model.AgentInstance))) })
+	require.NoError(t, anorak_model.SetAgentMode(f.ctx, anorak_model.AgentModeMulti))
+	require.NoError(t, anorak_model.SetAgentRepoRunsPersonal(f.ctx, f.repo.ID))
+	reason, alerts = paused()
+	assert.Equal(t, PausedNoOwnHost, reason, "the driver's own host isn't set up yet")
+	require.Len(t, alerts, 1)
+	assert.Equal(t, PausedNoOwnHost, alerts[0].Reason)
+	require.NoError(t, anorak_model.SetAgentRepoHost(f.ctx, f.repo.ID, 0))
+	require.NoError(t, anorak_model.SetAgentMode(f.ctx, anorak_model.AgentModeSingle))
 	_, err = db.GetEngine(f.ctx).ID(task.ID).Cols("node_run_id").Update(&anorak_model.AgentTask{NodeRunID: 7})
 	require.NoError(t, err)
 	reason, alerts = paused()

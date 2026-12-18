@@ -8,12 +8,11 @@ import {format, isMCPServerPath, isNodeFilePath, isPipelinePath, newFileEntries,
 type FilesData = {
   repo: string; branch: string; files_link: string; file_link: string; node_link: string; files: string[];
   nodes: NodeRow[]; node_files: number; texts: Record<string, string>;
-  starts_on?: {choices: string[]; branch: string}; // a repository's own store: "What starts it?" for a new pipeline
+  starts_on?: {choices: string[]; branch: string}; // on a code repository's tab: "What starts it?" for a new pipeline
+  code?: string; // that code repository, which the answer's push names
   secret_hint: string; // where + Add server's secret comes from
   secret_names?: SecretName[]; // secret names + Add server may suggest
-  new_store?: boolean; // files_link makes the repo's pipeline store first and answers its repo, branch and links
 };
-type StoreAnswer = {repo: string; branch: string; file_link: string; node_link: string};
 const props = defineProps<{data: FilesData; page: HTMLElement}>();
 const t = props.data.texts;
 const cs = useChangeset(props.data.repo, props.data.branch);
@@ -73,23 +72,20 @@ function create() {
     try {
       const drafts = Object.fromEntries(Object.entries(cs.files.value).map(([p, f]) => [p, {op: f.op, from: f.from, content: f.content}]));
       const starts = !source && !kind ? a.startsOn : ''; // a copy keeps the copied file's on:
-      const resp = await POST(props.data.files_link, {data: {branch: props.data.branch, op: source ? 'copy' : 'create', path: name, source, kind, drafts, starts_on: starts}});
+      const resp = await POST(props.data.files_link, {data: {branch: props.data.branch, op: source ? 'copy' : 'create', path: name, source, kind, drafts, starts_on: starts, code: props.data.code}});
       const json = await resp.json();
       if (!live()) return;
       if (!resp.ok) {
         a.error = json.errorMessage ?? resp.statusText;
         return;
       }
-      const store = props.data.new_store ? json as StoreAnswer : null; // the store now exists: the draft is its
-      const into = store ? useChangeset(store.repo, store.branch) : cs;
-      into.set(withEntries(into.files.value, json.entries as Record<string, FileEntry>));
-      if (!into.storable.value) {
-        into.put(name, null);
+      cs.set(withEntries(cs.files.value, json.entries as Record<string, FileEntry>));
+      if (!cs.storable.value) {
+        cs.put(name, null);
         a.error = t.no_storage;
         return;
       }
-      if (store) to = kind ? store.node_link.replace('{path}', name.split('/').map(encodeURIComponent).join('/')) : store.file_link + encodeURIComponent(name);
-      else to = kind ? nodeLink(name) : props.data.file_link + encodeURIComponent(name);
+      to = kind ? nodeLink(name) : props.data.file_link + encodeURIComponent(name);
     } catch (err) {
       a.error = String(err);
     } finally {
@@ -111,13 +107,14 @@ function tag(cls: string, text: string): HTMLElement {
 }
 function drawNewFiles() {
   if (!list) return;
-  for (const el of list.querySelectorAll('[data-pb-new], .pb-f > .pb-n > .pb-ftag:not([data-pb-draft-tag])')) el.remove();
+  for (const el of list.querySelectorAll('[data-pb-new], .pb-f > .pb-n > .pb-ftag:not([data-pb-file-tag])')) el.remove();
   for (const row of list.querySelectorAll<HTMLElement>('.pb-f[data-path]')) {
     const f = cs.files.value[row.getAttribute('data-path')!];
     const away = Object.values(cs.files.value).some((x) => x.from === row.getAttribute('data-path'));
     row.classList.toggle('tw-hidden', away);
     row.classList.toggle('pb-f-gone', f?.op === 'delete');
     if (f?.op === 'delete') row.querySelector('.pb-n')!.append(tag('pb-ftag-del', t.deleted_tag));
+    else if (f && cs.live) row.querySelector('.pb-n')!.append(tag('pb-ftag-unsaved', t.unsaved_tag)); // kept for this person only
   }
   for (const {path, folder, base, from, header} of newFileEntries(cs.files.value, (f) => Boolean(list.querySelector(`.pb-folder[data-folder="${CSS.escape(f)}"], .pb-f[data-folder="${CSS.escape(f)}"]`)))) {
     const after = Array.from(list.querySelectorAll<HTMLElement>(`.pb-f[data-folder="${CSS.escape(folder)}"]`)).pop();
@@ -144,6 +141,7 @@ function drawNewFiles() {
     name.className = 'tw-font-mono';
     name.textContent = base;
     n.append(from ? tag('pb-ftag-ren', t.renamed_tag) : tag('pb-ftag-new', t.new_tag));
+    if (cs.live) n.append(tag('pb-ftag-unsaved', t.unsaved_tag));
     if (from) a.appendChild(document.createElement('small')).textContent = format(t.renamed_from, from);
     els.push(a);
     if (after) after.after(...els);
@@ -297,6 +295,12 @@ watchEffect(() => {
 onMounted(() => {
   for (const b of newButtons) b.addEventListener('click', () => open(null));
   props.page.addEventListener('pb-new-file', (e) => cs.busy.value === 0 && open(null, (e as CustomEvent<string>).detail));
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('new') === '1') { // another linked repository's + New pipeline on a code repository's tab
+    url.searchParams.delete('new');
+    window.history.replaceState(window.history.state, '', url);
+    open(null);
+  }
   drawNewFiles();
   drawNodeFiles();
   drawServers();

@@ -29,6 +29,9 @@ func Init(ctx context.Context) error {
 	if err := initEpicPilot(ctx); err != nil {
 		return err
 	}
+	if err := initMergeAll(ctx); err != nil {
+		return err
+	}
 	dropWikiFromDefaultUnits()
 	if err := addAgentsUnitToEveryRepo(ctx); err != nil {
 		return err
@@ -75,15 +78,16 @@ func Init(ctx context.Context) error {
 	if err := anorak_model.DropPublishedPipelines(ctx); err != nil {
 		return err
 	}
-	if err := BackfillCILinks(ctx); err != nil {
+	if err := NormalizeOwnStores(ctx); err != nil {
 		return err
 	}
-	if err := NormalizeOwnStores(ctx); err != nil { // after the backfill, whose links pick the store
+	if err := DropImplicitCILinks(ctx); err != nil { // after the store is known, whose link stays
 		return err
 	}
-	if err := DropUnusedCILinks(ctx); err != nil { // after the store is known, whose link stays
+	if err := SeedLinkSyncs(ctx); err != nil { // before the first sync, which follows renames from these commits
 		return err
 	}
+	ConvertOwnStores(ctx)        // after both above, which read each store's code repo; a store that fails stays one until the next start
 	MoveFleetIntoHiddenRepo(ctx) // before the fleet's runners and merges start; a failure leaves the old repo working
 	if err := FollowProductionForNamedBranches(ctx); err != nil {
 		return err
@@ -136,9 +140,18 @@ func Init(ctx context.Context) error {
 	if err := registerPurgeBinsTask(); err != nil {
 		return err
 	}
+	if err := registerSweepUnsavedTask(); err != nil {
+		return err
+	}
+	if err := registerShareChecksTask(); err != nil {
+		return err
+	}
 	actions_service.PinnedNeeds, actions_service.PinnedInputs, actions_service.HoldApproval = pinnedNeeds, pinnedInputs, holdNodeTestApproval
 	actions_service.ConcurrencyPrefix = concurrencyPrefix
 	if err := initDocsSearch(graceful.GetManager().ShutdownContext()); err != nil {
+		return err
+	}
+	if err := initDriveCopy(graceful.GetManager().ShutdownContext()); err != nil {
 		return err
 	}
 	if err := initDocsSources(graceful.GetManager().ShutdownContext()); err != nil {
@@ -166,6 +179,7 @@ func Init(ctx context.Context) error {
 	anorak_runners.ExportTrialImage = exportTrialImage
 	anorak_runners.CancelJob = cancelTrialJob
 	anorak_runners.StartFleet(graceful.GetManager().ShutdownContext())
+	StartPeople(graceful.GetManager().ShutdownContext())
 	StartFleetBuilds(graceful.GetManager().ShutdownContext())
 	StartFleetTrials(graceful.GetManager().ShutdownContext())
 	return nil

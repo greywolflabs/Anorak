@@ -74,6 +74,7 @@
 @import "./repo/home.css";
 @import "./repo/home-file-list.css";
 @import "./repo/agents.css";
+@import "./repo/agents-repos.css";
 @import "./repo/repo-mark.css";
 @import "./repo/agent-hours.css";
 @import "./repo/docs.css";

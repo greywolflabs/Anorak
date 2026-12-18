@@ -305,6 +305,12 @@ func hasPullRequestCommitBeenMerged(ctx context.Context, pr *issues_model.PullRe
 // Merge merges pull request to base repository.
 // Caller should check PR is ready to be merged (review and status checks)
 func Merge(outerCtx context.Context, prID int64, doer *user_model.User, mergeStyle repo_model.MergeStyle, expectedHeadCommitID, message string, wasAutoMerged bool) error {
+	return MergeChecked(outerCtx, prID, doer, mergeStyle, expectedHeadCommitID, message, wasAutoMerged, nil)
+}
+
+// MergeChecked is Merge with check, when set, run on the pull request under the merge's own lock, which
+// ChangeTargetBranch takes too, before anything else; its error refuses the merge.
+func MergeChecked(outerCtx context.Context, prID int64, doer *user_model.User, mergeStyle repo_model.MergeStyle, expectedHeadCommitID, message string, wasAutoMerged bool, check func(context.Context, *issues_model.PullRequest) error) error {
 	outerCtxId := uuid.NewV4().String()
 
 	_, outerSpan := gtprof.GetTracer().Start(outerCtx, gtprof.TraceSpanContext)
@@ -331,6 +337,11 @@ func Merge(outerCtx context.Context, prID int64, doer *user_model.User, mergeSty
 			return fmt.Errorf("unable to load head repo: %w", err)
 		} else if err := pr.LoadIssue(ctx); err != nil {
 			return fmt.Errorf("unable to load issue: %w", err)
+		}
+		if check != nil {
+			if err := check(ctx, pr); err != nil {
+				return err
+			}
 		}
 
 		prConfig := pr.BaseRepo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()

@@ -185,7 +185,11 @@ func (u *UnixUser) FinishRemoval(ctx context.Context, e runner.InventoryEntry) e
 		beforeFinishRemoval(e) // before any lock, so what waits on the removal waits for it and not for a lock
 	}
 	key := entryKey(e)
-	defer u.lockScope(key)()
+	unlock, _, err := u.lockUnit(key)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	var save *SaveBinding
 	switch {
 	case e.Quarantine != "":

@@ -888,6 +888,26 @@
         },
         "description": "DriveFolder"
       },
+      "DriveStorage": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DriveStorage"
+            }
+          }
+        },
+        "description": "DriveStorage"
+      },
+      "DriveStorageTest": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DriveStorageTest"
+            }
+          }
+        },
+        "description": "DriveStorageTest"
+      },
       "EmailList": {
         "content": {
           "application/json": {
@@ -1602,6 +1622,29 @@
         },
         "description": "PackageList"
       },
+      "PersonContainer": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PersonContainer"
+            }
+          }
+        },
+        "description": "PersonContainer"
+      },
+      "PersonContainerList": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/PersonContainer"
+              },
+              "type": "array"
+            }
+          }
+        },
+        "description": "PersonContainerList"
+      },
       "Pipeline": {
         "content": {
           "application/json": {
@@ -1631,6 +1674,26 @@
           }
         },
         "description": "PipelineList"
+      },
+      "PipelinePromotion": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PipelinePromotion"
+            }
+          }
+        },
+        "description": ""
+      },
+      "PipelineRepoSettings": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PipelineRepoSettings"
+            }
+          }
+        },
+        "description": "PipelineRepoSettings"
       },
       "PipelineRunDetail": {
         "content": {
@@ -1671,6 +1734,56 @@
           }
         },
         "description": "PipelineRunStarted"
+      },
+      "PipelineSaved": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PipelineSaved"
+            }
+          }
+        },
+        "description": "PipelineSaved"
+      },
+      "PipelineTakeBack": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PipelineTakeBack"
+            }
+          }
+        },
+        "description": "PipelinePromotion"
+      },
+      "PipelineUnsaved": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PipelineUnsaved"
+            }
+          }
+        },
+        "description": "PipelineUnsaved"
+      },
+      "PipelineUnsavedCheck": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PipelineUnsavedCheck"
+            }
+          }
+        },
+        "description": "PipelineUnsavedCheck"
+      },
+      "PipelineUnsavedList": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PipelineUnsavedList"
+            }
+          }
+        },
+        "description": "PipelineUnsavedList"
       },
       "Project": {
         "content": {
@@ -3584,6 +3697,29 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentCommandRepoPull": {
+        "description": "AgentCommandRepoPull is an added repo's pull request as Open pull request answers it",
+        "properties": {
+          "pr_index": {
+            "description": "PRIndex is its pull request, only for readers of its pull requests",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "PRIndex"
+          },
+          "reason": {
+            "description": "Reason is why this call opened none: not_ready, collision, missing, gone, removed, not_found, invalid,\nadded_repo_private, refused, no_pulls (the driver can't open pull requests there), nothing_ahead, no_branch,\nno_base, unknown, forbidden or error",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "repo": {
+            "description": "Repo is the added repo's owner/name",
+            "type": "string",
+            "x-go-name": "Repo"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentCommandResult": {
         "description": "AgentCommandResult is what an agent task operation answered",
         "properties": {
@@ -3598,9 +3734,27 @@
             "type": "integer",
             "x-go-name": "PRIndex"
           },
+          "reason": {
+            "description": "Reason is why Open pull request left the task's own repo without one, when its added repos got theirs",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
           "replayed": {
             "type": "boolean",
             "x-go-name": "Replayed"
+          },
+          "repos": {
+            "description": "Repos are Open pull request's answer for each added repo the caller can read",
+            "items": {
+              "$ref": "#/components/schemas/AgentCommandRepoPull"
+            },
+            "type": "array",
+            "x-go-name": "Repos"
+          },
+          "run": {
+            "description": "Run is the Merge all run a click started",
+            "type": "string",
+            "x-go-name": "Run"
           },
           "seq": {
             "format": "int64",
@@ -4375,6 +4529,61 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentGitMergeAll": {
+        "description": "AgentGitMergeAll is a task's Merge all as one reader sees it",
+        "properties": {
+          "complete": {
+            "description": "Complete is whether the reader reads the code and pull requests of every repo of the task, so Order and Merged\nare all of them",
+            "type": "boolean",
+            "x-go-name": "Complete"
+          },
+          "may_reorder": {
+            "description": "MayReorder is whether the reader may set the merge order now: the task's driver, Complete, no run under way",
+            "type": "boolean",
+            "x-go-name": "MayReorder"
+          },
+          "merged": {
+            "description": "Merged are the repos (owner/name) whose pull requests the latest run pinned and are merged, those whose code and\npull requests the reader can read",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Merged"
+          },
+          "next": {
+            "$ref": "#/components/schemas/AgentMergeAllOption"
+          },
+          "order": {
+            "description": "Order is every repo of the task by ID in merge order, the task's own included, those whose code the reader can read",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Order"
+          },
+          "reason": {
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "run": {
+            "description": "Run and State (running, stopped or finished) are the latest run's, empty before the first",
+            "type": "string",
+            "x-go-name": "Run"
+          },
+          "state": {
+            "type": "string",
+            "x-go-name": "State"
+          },
+          "stopped_at": {
+            "description": "StoppedAt (owner/name) and Reason (pr_changed, checks, not_mergeable, no_permission or merge_failed) say where and\nwhy it stopped, only for a reader of that repo's code and pull requests",
+            "type": "string",
+            "x-go-name": "StoppedAt"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentGitPull": {
         "description": "AgentGitPull is an agent task's pull request",
         "properties": {
@@ -4398,6 +4607,12 @@
             "type": "integer",
             "x-go-name": "Index"
           },
+          "merged_at": {
+            "description": "MergedAt is when it merged, for a merged one",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "MergedAt"
+          },
           "state": {
             "description": "State is open, merged or closed",
             "type": "string",
@@ -4406,6 +4621,92 @@
           "title": {
             "type": "string",
             "x-go-name": "Title"
+          },
+          "url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentGitTaskRepo": {
+        "description": "AgentGitTaskRepo is an added repo of a task as its Git card shows it",
+        "properties": {
+          "ahead": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Ahead"
+          },
+          "base": {
+            "description": "Base is the branch its pull request goes to, by its name now",
+            "type": "string",
+            "x-go-name": "Base"
+          },
+          "behind": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Behind"
+          },
+          "blocker": {
+            "description": "Blocker is what keeps the doer from opening its pull request, empty when nothing does: not_ready, collision,\nmissing, no_branch, pull_exists, nothing_ahead, unknown, driver_only or no_pulls",
+            "type": "string",
+            "x-go-name": "Blocker"
+          },
+          "branch": {
+            "type": "string",
+            "x-go-name": "Branch"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/AgentGitChecks"
+          },
+          "compare_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "CompareURL"
+          },
+          "merge": {
+            "$ref": "#/components/schemas/AgentGitMerge"
+          },
+          "more_private": {
+            "description": "MorePrivate is set when some reader of the task's repo may be unable to read this one, as the add warned",
+            "type": "boolean",
+            "x-go-name": "MorePrivate"
+          },
+          "position": {
+            "description": "Position is its place in the merge order, in which the task's own repo is 0",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Position"
+          },
+          "public_name": {
+            "description": "PublicName is the generic name of a repo more open than the task's, its branch's and pull request's",
+            "type": "string",
+            "x-go-name": "PublicName"
+          },
+          "pull": {
+            "$ref": "#/components/schemas/AgentGitPull"
+          },
+          "repo": {
+            "description": "Repo is the added repo's owner/name",
+            "type": "string",
+            "x-go-name": "Repo"
+          },
+          "repo_id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "RepoID"
+          },
+          "repo_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "RepoURL"
+          },
+          "state": {
+            "description": "State is reserved, creating, ready, collision or missing, as the task's record has the branch",
+            "type": "string",
+            "x-go-name": "State"
           },
           "url": {
             "format": "uri",
@@ -4721,6 +5022,64 @@
           "model": {
             "type": "string",
             "x-go-name": "Model"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentMergeAllOption": {
+        "description": "AgentMergeAllOption asks to merge a task's open pull requests in order, as the caller saw them",
+        "properties": {
+          "order": {
+            "description": "Order is the repos, by ID, whose pull requests are open, in merge order",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Order"
+          },
+          "prs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AgentMergePick"
+            },
+            "description": "PRs are those pull requests by repo ID",
+            "type": "object",
+            "x-go-name": "PRs"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentMergeOrderOption": {
+        "description": "AgentMergeOrderOption is the merge order of a task's repos",
+        "properties": {
+          "order": {
+            "description": "Order is every repo of the task by ID, its own included, each once",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Order"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentMergePick": {
+        "description": "AgentMergePick is a pull request as a Merge all click saw it",
+        "properties": {
+          "head": {
+            "description": "Head is its head branch's commit",
+            "type": "string",
+            "x-go-name": "Head"
+          },
+          "pr_id": {
+            "description": "PRID is the pull request's ID, not its number",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "PRID"
           }
         },
         "type": "object",
@@ -5810,6 +6169,9 @@
           "merge": {
             "$ref": "#/components/schemas/AgentGitMerge"
           },
+          "merge_all": {
+            "$ref": "#/components/schemas/AgentGitMergeAll"
+          },
           "more": {
             "description": "More is how many commits since the base aren't listed",
             "format": "int64",
@@ -5818,6 +6180,19 @@
           },
           "pull": {
             "$ref": "#/components/schemas/AgentGitPull"
+          },
+          "repos": {
+            "description": "Repos are the task's added repos, in merge order, those whose code the reader can read",
+            "items": {
+              "$ref": "#/components/schemas/AgentGitTaskRepo"
+            },
+            "type": "array",
+            "x-go-name": "Repos"
+          },
+          "repos_merged": {
+            "description": "ReposMerged is set for a task with added repos: whether every one of them, seen or not, has its pull request merged",
+            "type": "boolean",
+            "x-go-name": "ReposMerged"
           },
           "settling": {
             "description": "Settling is true while something will change soon: a turn runs, checks are pending, or a new head has none yet",
@@ -5834,6 +6209,28 @@
           "pinned": {
             "type": "boolean",
             "x-go-name": "Pinned"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTaskRepoOption": {
+        "description": "AgentTaskRepoOption adds a repository to a task, which then changes it on a branch of its own",
+        "properties": {
+          "expect": {
+            "description": "that name as you were shown it, its number included (such as 17-add-refunds): when the add would now name it\notherwise it is refused with 409 name_changed, which gives the new one",
+            "type": "string",
+            "x-go-name": "Expect"
+          },
+          "name": {
+            "description": "in a repository more people can read than the task's, the generic name its branch and pull request take,\nneeded there",
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "repo": {
+            "description": "the repository as owner/name: one you can push to and use agents in, not the task's own",
+            "type": "string",
+            "x-go-name": "Repo"
           }
         },
         "type": "object",
@@ -7246,6 +7643,14 @@
             "description": "with engine: empty for the engine's default, else letters, digits and ._:/[]- not starting with a punctuation mark",
             "type": "string",
             "x-go-name": "Model"
+          },
+          "repos": {
+            "description": "other repositories the task changes, at most 9, each once",
+            "items": {
+              "$ref": "#/components/schemas/AgentTaskRepoOption"
+            },
+            "type": "array",
+            "x-go-name": "Repos"
           },
           "reviewers": {
             "description": "the IDs of your agents that review each build turn, at most 8; left out, your first 8 Reviewers",
@@ -8972,6 +9377,88 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "DriveBackup": {
+        "description": "DriveBackup is what a Drive keeps on this server of its files from before it moved onto its share",
+        "properties": {
+          "files": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Files"
+          },
+          "size": {
+            "description": "bytes, with their earlier versions",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Size"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "DriveClash": {
+        "description": "DriveClash is a file whose name the share has already",
+        "properties": {
+          "as": {
+            "description": "the name Anorak's copy is saved under, such as \"budget (from Anorak).xlsx\"",
+            "type": "string",
+            "x-go-name": "As"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "DriveCopy": {
+        "description": "DriveCopy is a copy of a Drive's files onto its share (\"to_share\") or back to this server (\"back\")",
+        "properties": {
+          "direction": {
+            "description": "\"to_share\" or \"back\"",
+            "type": "string",
+            "x-go-name": "Direction"
+          },
+          "done": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Done"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Failed"
+          },
+          "reason": {
+            "description": "why the first file that failed did",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "StartedAt"
+          },
+          "started_by": {
+            "description": "who started it, and when",
+            "type": "string",
+            "x-go-name": "StartedBy"
+          },
+          "stopped": {
+            "description": "true when a file failed: the copy waits for retry or cancel",
+            "type": "boolean",
+            "x-go-name": "Stopped"
+          },
+          "total": {
+            "description": "files and Deleted files the copy takes, how many are done and how many failed",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Total"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "DriveDeletedFile": {
         "description": "DriveDeletedFile is a file in a Drive's Deleted files, restorable until it expires",
         "properties": {
@@ -9023,9 +9510,24 @@
             "type": "string",
             "x-go-name": "Name"
           },
+          "on_share": {
+            "description": "set when the Drive is on a share and this file's bytes are there",
+            "type": "boolean",
+            "x-go-name": "OnShare"
+          },
+          "outside": {
+            "description": "\"added\" or \"changed\" when that happened on the share since anyone opened the file; null otherwise",
+            "type": "string",
+            "x-go-name": "Outside"
+          },
           "path": {
             "type": "string",
             "x-go-name": "Path"
+          },
+          "place": {
+            "description": "where a file on a share lives: \"smb\" or \"folder\"",
+            "type": "string",
+            "x-go-name": "Place"
           },
           "revision": {
             "description": "the latest revision's number",
@@ -9099,9 +9601,24 @@
             "type": "string",
             "x-go-name": "Name"
           },
+          "on_share": {
+            "description": "set when the Drive is on a share and this file's bytes are there",
+            "type": "boolean",
+            "x-go-name": "OnShare"
+          },
+          "outside": {
+            "description": "\"added\" or \"changed\" when that happened on the share since anyone opened the file; null otherwise",
+            "type": "string",
+            "x-go-name": "Outside"
+          },
           "path": {
             "type": "string",
             "x-go-name": "Path"
+          },
+          "place": {
+            "description": "where a file on a share lives: \"smb\" or \"folder\"",
+            "type": "string",
+            "x-go-name": "Place"
           },
           "revision": {
             "description": "the latest revision's number",
@@ -9175,6 +9692,14 @@
           "path": {
             "type": "string",
             "x-go-name": "Path"
+          },
+          "skipped": {
+            "description": "on a Drive on a share, the names right in this folder the Drive doesn't show, and why",
+            "items": {
+              "$ref": "#/components/schemas/DriveSkipped"
+            },
+            "type": "array",
+            "x-go-name": "Skipped"
           }
         },
         "type": "object",
@@ -9226,6 +9751,11 @@
             "type": "integer",
             "x-go-name": "Number"
           },
+          "on_share": {
+            "description": "set for the share's version of a file at the time, whose bytes Anorak didn't keep: it has no content to download",
+            "type": "boolean",
+            "x-go-name": "OnShare"
+          },
           "sha256": {
             "type": "string",
             "x-go-name": "SHA256"
@@ -9240,6 +9770,211 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "Task"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "DriveSkipped": {
+        "description": "DriveSkipped is a name on a Drive's share that the Drive doesn't show",
+        "properties": {
+          "path": {
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "reason": {
+            "type": "string",
+            "x-go-name": "Reason"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "DriveStorage": {
+        "description": "DriveStorage is where a Drive's files live: this server, a Samba share, or a folder on the server",
+        "properties": {
+          "address": {
+            "description": "the share as smb://host[:port]/share, or the folder's absolute path; empty for this server",
+            "type": "string",
+            "x-go-name": "Address"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/DriveBackup"
+          },
+          "can_manage": {
+            "description": "whether you can connect, edit or switch back the Drive's storage",
+            "type": "boolean",
+            "x-go-name": "CanManage"
+          },
+          "capped": {
+            "description": "set when the last check stopped at [anorak.docs] SHARE_MAX_FILES: only this many files are searched",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Capped"
+          },
+          "copy": {
+            "$ref": "#/components/schemas/DriveCopy"
+          },
+          "empty_folders": {
+            "description": "empty folders on the share, as the last whole check saw them: switching back leaves them out",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "EmptyFolders"
+          },
+          "kind": {
+            "description": "\"server\", \"smb\" or \"folder\"",
+            "type": "string",
+            "x-go-name": "Kind"
+          },
+          "last_check": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "LastCheck"
+          },
+          "last_ok": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "LastOK"
+          },
+          "left_on_share": {
+            "description": "after a cancelled copy onto the share: the files already copied there, which are left there",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "LeftOnShare"
+          },
+          "message": {
+            "description": "why the share can't be used: in detail for those who can change the storage, in plain words for everyone else",
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "next_check": {
+            "description": "when the background check asks the share next",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "NextCheck"
+          },
+          "skipped": {
+            "description": "the names on the share the Drive doesn't show, and why",
+            "items": {
+              "$ref": "#/components/schemas/DriveSkipped"
+            },
+            "type": "array",
+            "x-go-name": "Skipped"
+          },
+          "state": {
+            "description": "\"ok\", \"unreachable\", \"login_refused\", \"copying_to\", \"copying_back\" or \"copy_stopped\"; empty for this server",
+            "type": "string",
+            "x-go-name": "State"
+          },
+          "sub_folder": {
+            "description": "the folder in the share the Drive uses, empty for the whole share",
+            "type": "string",
+            "x-go-name": "SubFolder"
+          },
+          "trigger_paused": {
+            "description": "why changes on the share start no pipelines, only for those who can change the storage",
+            "type": "string",
+            "x-go-name": "TriggerPaused"
+          },
+          "user_name": {
+            "description": "the login's user name, only for those who can change the storage",
+            "type": "string",
+            "x-go-name": "UserName"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "DriveStorageOption": {
+        "description": "DriveStorageOption is a share to test or connect: a Samba share with its login, or a folder on the server",
+        "properties": {
+          "address": {
+            "description": "smb://host[:port]/share[/folder], \\\\host\\share[\\folder] or //host/share[/folder]; or the folder's absolute path",
+            "type": "string",
+            "x-go-name": "Address"
+          },
+          "keep_backup": {
+            "description": "a Drive with files: keep the copies on this server as a backup once every file is on the share (the default),\nor false to delete them, and their earlier versions, then",
+            "type": "boolean",
+            "x-go-name": "KeepBackup"
+          },
+          "kind": {
+            "description": "\"smb\" or \"folder\"",
+            "type": "string",
+            "x-go-name": "Kind"
+          },
+          "password": {
+            "description": "the Samba login's password, never shown again; left empty when editing the login keeps the saved one",
+            "type": "string",
+            "x-go-name": "Password"
+          },
+          "sub_folder": {
+            "description": "a folder in the share, joined to the address's own",
+            "type": "string",
+            "x-go-name": "SubFolder"
+          },
+          "user_name": {
+            "description": "the Samba login's user name, DOMAIN\\user accepted; empty for a guest login",
+            "type": "string",
+            "x-go-name": "UserName"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "DriveStorageTest": {
+        "description": "DriveStorageTest is what a connection test found",
+        "properties": {
+          "can_write": {
+            "description": "whether Anorak could make and remove a file there",
+            "type": "boolean",
+            "x-go-name": "CanWrite"
+          },
+          "clash_count": {
+            "description": "how many names the share has already, in all",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ClashCount"
+          },
+          "clashes": {
+            "description": "for a Drive with files, names the share has already: up to 5, Anorak's copy saved under \"as\"",
+            "items": {
+              "$ref": "#/components/schemas/DriveClash"
+            },
+            "type": "array",
+            "x-go-name": "Clashes"
+          },
+          "error": {
+            "description": "what stopped the test: \"unreachable\", \"login_refused\", \"not_found\", \"not_writable\", \"no_space\" or \"other\"",
+            "type": "string",
+            "x-go-name": "Error"
+          },
+          "files": {
+            "description": "files and folders at the top level",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Files"
+          },
+          "folders": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Folders"
+          },
+          "free": {
+            "description": "free bytes, -1 when the share won't say",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Free"
+          },
+          "message": {
+            "description": "the reason, in words",
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "reached": {
+            "description": "whether Anorak reached and listed the share or folder",
+            "type": "boolean",
+            "x-go-name": "Reached"
           }
         },
         "type": "object",
@@ -9762,6 +10497,28 @@
         },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
+      },
+      "EditPipelineRepoSettingsOption": {
+        "properties": {
+          "admins_put_live": {
+            "type": "boolean",
+            "x-go-name": "AdminsPutLive"
+          },
+          "members_own_repos": {
+            "description": "only on an organization's pipeline repository",
+            "type": "boolean",
+            "x-go-name": "MembersOwnRepos"
+          },
+          "review_approvals": {
+            "description": "0, 1 or 2; replaces or removes the protection rule named after production, other rules covering it stay",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ReviewApprovals"
+          }
+        },
+        "title": "EditPipelineRepoSettingsOption changes a pipeline repository's settings: one left out, or null, keeps its value.",
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/anorak/agent"
       },
       "EditProjectColumnOption": {
         "description": "EditProjectColumnOption represents options for editing a project column",
@@ -12883,6 +13640,26 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "ImportPipelineOldDraftOption": {
+        "description": "ImportPipelineOldDraftOption takes your draft branch from before, or a taken-back Save and ask, in as unsaved changes",
+        "properties": {
+          "branch": {
+            "description": "the offer's branch; empty for your draft from before",
+            "type": "string",
+            "x-go-name": "Branch"
+          },
+          "head": {
+            "description": "the branch's head you read",
+            "type": "string",
+            "x-go-name": "Head"
+          }
+        },
+        "required": [
+          "head"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "InternalTracker": {
         "description": "InternalTracker represents settings for internal tracker",
         "properties": {
@@ -14603,6 +15380,71 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "PersonContainer": {
+        "description": "PersonContainer is a person's own agent host container on a multi-user server",
+        "properties": {
+          "conflict": {
+            "description": "a volume without a record whose slot another person holds, which only removing it sorts out",
+            "type": "boolean",
+            "x-go-name": "Conflict"
+          },
+          "host_id": {
+            "description": "the person's agent host, active or retiring, 0 for none",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "HostID"
+          },
+          "image": {
+            "description": "the agent host image it runs, by ID",
+            "type": "string",
+            "x-go-name": "Image"
+          },
+          "image_current": {
+            "description": "whether that is the image the install recorded last; after an upgrade the server makes each container again on it",
+            "type": "boolean",
+            "x-go-name": "ImageCurrent"
+          },
+          "slot": {
+            "description": "the person's uid/gid slot, -1 for a container or volume no record holds",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Slot"
+          },
+          "state": {
+            "description": "active (it should run), removing (a removal under way), kept (its volume kept, holding the slot), or orphan (left in Podman without a record)",
+            "type": "string",
+            "x-go-name": "State"
+          },
+          "unit": {
+            "description": "the unit's ActiveState as systemd reports it, empty when it has no unit",
+            "type": "string",
+            "x-go-name": "Unit"
+          },
+          "user_id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "UserID"
+          },
+          "username": {
+            "description": "the person's username, empty once they are deleted",
+            "type": "string",
+            "x-go-name": "Username"
+          },
+          "volume": {
+            "description": "whether the person's volume is there",
+            "type": "boolean",
+            "x-go-name": "Volume"
+          },
+          "volume_bytes": {
+            "description": "the disk the volume uses, in bytes, null when it can't be measured; the image and the copy of its layers each slot gets aren't in it",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "VolumeBytes"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "Pipeline": {
         "description": "Pipeline is one pipeline with its triggers' settings and what the reader may do with it. Params, the values its runs\nstart with, are left out unless the reader may run or edit it, as its pages show them only then.",
         "properties": {
@@ -14664,7 +15506,7 @@
             "$ref": "#/components/schemas/PipelineSource"
           },
           "start_rule_file": {
-            "description": "StartRuleFile is set when the pipeline is a pipeline file's start rule in the repository's own pipeline store: its\ntriggers, name, source and cancel_older change only in that file's on: and anorak: block; enabled changes here",
+            "description": "StartRuleFile is set when the pipeline is a pipeline file's start rule in a linked pipeline repository: its\ntriggers, name, source and cancel_older change only in that file's on: and anorak: block; enabled changes here",
             "type": "string",
             "x-go-name": "StartRuleFile"
           },
@@ -14729,18 +15571,49 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/anorak/agent"
       },
+      "PipelineDraftChange": {
+        "description": "PipelineDraftChange is one file a draft changes",
+        "properties": {
+          "from": {
+            "type": "string",
+            "x-go-name": "From"
+          },
+          "op": {
+            "description": "create, update, delete or rename",
+            "type": "string",
+            "x-go-name": "Op"
+          },
+          "path": {
+            "type": "string",
+            "x-go-name": "Path"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineFileCaller": {
+        "description": "PipelineFileCaller is a node of a pipeline file that uses a node or MCP server file",
+        "properties": {
+          "file": {
+            "type": "string",
+            "x-go-name": "File"
+          },
+          "node": {
+            "type": "string",
+            "x-go-name": "Node"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "PipelineLink": {
         "properties": {
           "full_name": {
             "type": "string",
             "x-go-name": "FullName"
-          },
-          "own_store": {
-            "type": "boolean",
-            "x-go-name": "OwnStore"
           }
         },
-        "title": "PipelineLink is a linked pipeline repository; OwnStore is the repository's own pipeline store, which stays linked.",
+        "title": "PipelineLink is a linked pipeline repository.",
         "type": "object",
         "x-go-package": "gitea.dev/modules/anorak/agent"
       },
@@ -14794,6 +15667,135 @@
         "title": "PipelineName names the pipeline a run ran, as it was named then.",
         "type": "object",
         "x-go-package": "gitea.dev/modules/anorak/agent"
+      },
+      "PipelineNextPush": {
+        "description": "PipelineNextPush is a code repository whose next push to its default branch runs a saved pipeline",
+        "properties": {
+          "branch": {
+            "description": "its default branch",
+            "type": "string",
+            "x-go-name": "Branch"
+          },
+          "repo": {
+            "description": "the code repository's full name",
+            "type": "string",
+            "x-go-name": "Repo"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineOldDraft": {
+        "description": "PipelineOldDraft is your draft branch from before Save went live, offered once as unsaved changes",
+        "properties": {
+          "base": {
+            "type": "string",
+            "x-go-name": "Base"
+          },
+          "branch": {
+            "type": "string",
+            "x-go-name": "Branch"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineDraftChange"
+            },
+            "type": "array",
+            "x-go-name": "Changes"
+          },
+          "head": {
+            "type": "string",
+            "x-go-name": "Head"
+          },
+          "problem": {
+            "description": "why it can't be taken in, such as a file unsaved changes can't hold",
+            "type": "string",
+            "x-go-name": "Problem"
+          },
+          "pull": {
+            "description": "a taken-back Save and ask's closed pull request",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Pull"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelinePromotion": {
+        "description": "PipelinePromotion is the pull request that takes changes into production",
+        "properties": {
+          "number": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Number"
+          },
+          "url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          },
+          "waiting": {
+            "description": "it merges later: once approved, or once production's rules let it",
+            "type": "boolean",
+            "x-go-name": "Waiting"
+          },
+          "why": {
+            "description": "what it waits for, besides a review",
+            "type": "string",
+            "x-go-name": "Why"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineRepoSettings": {
+        "properties": {
+          "admins_put_live": {
+            "description": "only the repository's admins put changes live; false: everyone who can change its code",
+            "type": "boolean",
+            "x-go-name": "AdminsPutLive"
+          },
+          "members_own_repos": {
+            "description": "members' own repositories may use it through team read; only an organization's pipeline repository has it",
+            "type": "boolean",
+            "x-go-name": "MembersOwnRepos"
+          },
+          "review_approvals": {
+            "description": "approvals production asks for before changes go live, 0 for none; null while review_custom",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ReviewApprovals"
+          },
+          "review_custom": {
+            "description": "production has protection rules set by hand that the setting can't show",
+            "type": "boolean",
+            "x-go-name": "ReviewCustom"
+          }
+        },
+        "title": "PipelineRepoSettings are a pipeline repository's settings, as its Settings › Pipelines shows them.",
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/anorak/agent"
+      },
+      "PipelineReviewCandidate": {
+        "description": "PipelineReviewCandidate is a person or team who can be asked to review",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "team": {
+            "type": "boolean",
+            "x-go-name": "Team"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
       },
       "PipelineRun": {
         "properties": {
@@ -15160,6 +16162,46 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/anorak/agent"
       },
+      "PipelineSaved": {
+        "description": "PipelineSaved is the version a save made",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "next_push": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "by saved pipeline file, the pipeline repository's own default branch, when its next push runs it",
+            "type": "object",
+            "x-go-name": "NextPush"
+          },
+          "next_push_in": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/PipelineNextPush"
+              },
+              "type": "array"
+            },
+            "description": "by saved pipeline file, the linking code repositories you can read whose next push to their default branch runs it",
+            "type": "object",
+            "x-go-name": "NextPushIn"
+          },
+          "previous": {
+            "description": "the commit before it, which an undo puts back",
+            "type": "string",
+            "x-go-name": "Previous"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Version"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "PipelineSource": {
         "properties": {
           "ask_updates": {
@@ -15192,6 +16234,114 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/anorak/agent"
       },
+      "PipelineStartsInChange": {
+        "description": "PipelineStartsInChange is what a save changes in what starts a pipeline in the code repositories linking its\npipeline repository that you can read; those you can't read aren't checked",
+        "properties": {
+          "added": {
+            "description": "the events it starts on that are new, gone or changed, the same in each repository",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Added"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Changed"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Removed"
+          },
+          "repos": {
+            "description": "where it starts after the save, or with stops, where it starts now",
+            "items": {
+              "$ref": "#/components/schemas/PipelineStartsInRepo"
+            },
+            "type": "array",
+            "x-go-name": "Repos"
+          },
+          "stops": {
+            "description": "deleted or moved away: it stops starting in repos",
+            "type": "boolean",
+            "x-go-name": "Stops"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineStartsInRepo": {
+        "description": "PipelineStartsInRepo is a code repository a pipeline starts in",
+        "properties": {
+          "next_push": {
+            "description": "the repository's default branch, when its next push runs it",
+            "type": "string",
+            "x-go-name": "NextPush"
+          },
+          "on": {
+            "description": "its start rule there is on, which that repository's admins switch",
+            "type": "boolean",
+            "x-go-name": "On"
+          },
+          "repo": {
+            "description": "the code repository's full name",
+            "type": "string",
+            "x-go-name": "Repo"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineStartsOnChange": {
+        "description": "PipelineStartsOnChange is what a save changes in what starts a repository's own pipeline",
+        "properties": {
+          "added": {
+            "description": "the events it starts on that are new, gone or changed",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Added"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Changed"
+          },
+          "next_push": {
+            "description": "the code repository's default branch, when its next push runs it",
+            "type": "string",
+            "x-go-name": "NextPush"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Removed"
+          },
+          "runs_here": {
+            "description": "in a shared pipeline repository: on or off, when the save turns runs here so",
+            "type": "string",
+            "x-go-name": "RunsHere"
+          },
+          "summary": {
+            "description": "the page's one line for what starts it after the save",
+            "type": "string",
+            "x-go-name": "Summary"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "PipelineSummary": {
         "properties": {
           "enabled": {
@@ -15223,7 +16373,7 @@
             "$ref": "#/components/schemas/PipelineSource"
           },
           "start_rule_file": {
-            "description": "StartRuleFile is set when the pipeline is a pipeline file's start rule in the repository's own pipeline store: its\ntriggers, name, source and cancel_older change only in that file's on: and anorak: block; enabled changes here",
+            "description": "StartRuleFile is set when the pipeline is a pipeline file's start rule in a linked pipeline repository: its\ntriggers, name, source and cancel_older change only in that file's on: and anorak: block; enabled changes here",
             "type": "string",
             "x-go-name": "StartRuleFile"
           },
@@ -15238,6 +16388,24 @@
         "title": "PipelineSummary is one pipeline of a PipelineList.",
         "type": "object",
         "x-go-package": "gitea.dev/modules/anorak/agent"
+      },
+      "PipelineTakeBack": {
+        "description": "PipelineTakeBack is a taken-back Save and ask: its changes as unsaved changes again, or why they couldn't come in (the\nbranch is then offered in taken_back)",
+        "properties": {
+          "problem": {
+            "type": "string",
+            "x-go-name": "Problem"
+          },
+          "unsaved": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineUnsaved"
+            },
+            "type": "array",
+            "x-go-name": "Unsaved"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
       },
       "PipelineTrigger": {
         "description": "PipelineTrigger is one event that runs a pipeline. Its ID is its type, which the Edit form keeps unique but a stored\npipeline may repeat. A list leaves its settings out.",
@@ -15374,6 +16542,230 @@
           "type": "array"
         },
         "description": "PipelineTriggerSettings change a trigger's settings by name: one left out keeps its values, one set to null clears it",
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineUnsaved": {
+        "description": "PipelineUnsaved is your unsaved changes to one pipeline, node or MCP server file of a pipeline repository, which\nonly you see",
+        "properties": {
+          "base": {
+            "description": "the commit the files' blobs are from",
+            "type": "string",
+            "x-go-name": "Base"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineUnsavedFile"
+            },
+            "type": "array",
+            "x-go-name": "Files"
+          },
+          "from_old_draft": {
+            "description": "taken in from your draft branch from before",
+            "type": "boolean",
+            "x-go-name": "FromOldDraft"
+          },
+          "kept_until": {
+            "description": "when they're deleted unless written again",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "KeptUntil"
+          },
+          "path": {
+            "description": "the page's file the changes belong to",
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "size": {
+            "description": "the files' text in bytes",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Size"
+          },
+          "updated": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Updated"
+          },
+          "version": {
+            "description": "goes up by one on every write; a write or discard names the version it read",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Version"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineUnsavedCheck": {
+        "description": "PipelineUnsavedCheck is what saving the picked unsaved changes would do",
+        "properties": {
+          "approvals": {
+            "description": "approvals production asks for before changes go live",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Approvals"
+          },
+          "can_ask": {
+            "type": "boolean",
+            "x-go-name": "CanAsk"
+          },
+          "can_save": {
+            "type": "boolean",
+            "x-go-name": "CanSave"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineReviewCandidate"
+            },
+            "type": "array",
+            "x-go-name": "Candidates"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineUnsavedCheckFile"
+            },
+            "type": "array",
+            "x-go-name": "Files"
+          },
+          "head": {
+            "description": "production's head the check read, which Save checks again",
+            "type": "string",
+            "x-go-name": "Head"
+          },
+          "title": {
+            "description": "the suggested note",
+            "type": "string",
+            "x-go-name": "Title"
+          },
+          "why": {
+            "description": "why Save can't put them live now",
+            "type": "string",
+            "x-go-name": "Why"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineUnsavedCheckFile": {
+        "description": "PipelineUnsavedCheckFile is one file a save changes and what that changes",
+        "properties": {
+          "changed": {
+            "description": "the nodes it changes",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Changed"
+          },
+          "from": {
+            "type": "string",
+            "x-go-name": "From"
+          },
+          "op": {
+            "type": "string",
+            "x-go-name": "Op"
+          },
+          "path": {
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "starts_in": {
+            "$ref": "#/components/schemas/PipelineStartsInChange"
+          },
+          "starts_on": {
+            "$ref": "#/components/schemas/PipelineStartsOnChange"
+          },
+          "used_by": {
+            "description": "a node or MCP server file's users after the save",
+            "items": {
+              "$ref": "#/components/schemas/PipelineFileCaller"
+            },
+            "type": "array",
+            "x-go-name": "UsedBy"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineUnsavedFile": {
+        "description": "PipelineUnsavedFile is one file of your unsaved changes, with the blob it starts from at the changes' base",
+        "properties": {
+          "blob": {
+            "description": "the file's blob at the base; empty for a new file",
+            "type": "string",
+            "x-go-name": "Blob"
+          },
+          "content": {
+            "description": "the file's text; left out in a list",
+            "type": "string",
+            "x-go-name": "Content"
+          },
+          "from": {
+            "description": "a renamed file's path at the base",
+            "type": "string",
+            "x-go-name": "From"
+          },
+          "op": {
+            "description": "create, update, rename or delete",
+            "type": "string",
+            "x-go-name": "Op"
+          },
+          "path": {
+            "type": "string",
+            "x-go-name": "Path"
+          }
+        },
+        "required": [
+          "path",
+          "op"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineUnsavedList": {
+        "description": "PipelineUnsavedList is everything you have unsaved in a pipeline repository, without the files' text",
+        "properties": {
+          "old_draft": {
+            "$ref": "#/components/schemas/PipelineOldDraft"
+          },
+          "taken_back": {
+            "description": "your Save and ask branches whose pull request was closed, to take in again, newest first",
+            "items": {
+              "$ref": "#/components/schemas/PipelineOldDraft"
+            },
+            "type": "array",
+            "x-go-name": "TakenBack"
+          },
+          "unsaved": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineUnsaved"
+            },
+            "type": "array",
+            "x-go-name": "Unsaved"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PipelineUnsavedPick": {
+        "description": "PipelineUnsavedPick names one of your unsaved changes, at the version you read",
+        "properties": {
+          "path": {
+            "description": "the page's file the changes are kept under",
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Version"
+          }
+        },
+        "required": [
+          "path",
+          "version"
+        ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -16157,6 +17549,36 @@
             "x-go-name": "SyncOnCommit"
           }
         },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PutPipelineUnsavedOption": {
+        "description": "PutPipelineUnsavedOption writes your unsaved changes to one page's file",
+        "properties": {
+          "base": {
+            "description": "the commit the files' blobs are from",
+            "type": "string",
+            "x-go-name": "Base"
+          },
+          "files": {
+            "description": "at most 200 files and 5 MiB, each within 1 MiB",
+            "items": {
+              "$ref": "#/components/schemas/PipelineUnsavedFile"
+            },
+            "type": "array",
+            "x-go-name": "Files"
+          },
+          "version": {
+            "description": "the version you read, 0 when you had none; another answers 409 with the stored changes",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Version"
+          }
+        },
+        "required": [
+          "base",
+          "files"
+        ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -16972,7 +18394,7 @@
         "x-go-package": "gitea.dev/modules/structs"
       },
       "RunPipelineOption": {
-        "description": "RunPipelineOption starts a run of a pipeline by hand: a debug run, for repository admins, of one without the Manual trigger",
+        "description": "RunPipelineOption starts a run of a pipeline by hand, as Run now on its page: a debug run when ci_ref names another version than its own",
         "properties": {
           "ci_ref": {
             "description": "a version's commit or, for a pipeline on tags, a tag of the pipeline repository; the pipeline's own when left out. A repository's own pipelines take only their own",
@@ -17033,6 +18455,50 @@
         },
         "required": [
           "files"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "SavePipelineUnsavedOption": {
+        "description": "SavePipelineUnsavedOption picks your unsaved changes to check, save, or save and ask about, together as one version",
+        "properties": {
+          "head": {
+            "description": "production's head the check read: when given, a production that moved since refuses",
+            "type": "string",
+            "x-go-name": "Head"
+          },
+          "note": {
+            "description": "the version's note; the suggested one when empty",
+            "type": "string",
+            "x-go-name": "Note"
+          },
+          "reviewers": {
+            "description": "for Save and ask: the people and teams to ask, from the check's candidates",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Reviewers"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineUnsavedPick"
+            },
+            "type": "array",
+            "x-go-name": "Rows"
+          },
+          "teams": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Teams"
+          }
+        },
+        "required": [
+          "rows"
         ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
@@ -17291,6 +18757,28 @@
             "x-go-name": "WhitelistUsernames"
           }
         },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "TakeBackPipelineAskOption": {
+        "description": "TakeBackPipelineAskOption closes your Save and ask pull request and takes its changes in as unsaved changes again",
+        "properties": {
+          "head": {
+            "description": "its branch's head you read",
+            "type": "string",
+            "x-go-name": "Head"
+          },
+          "pull": {
+            "description": "the pull request's number",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Pull"
+          }
+        },
+        "required": [
+          "pull",
+          "head"
+        ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -17676,6 +19164,81 @@
         },
         "required": [
           "new_owner"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "TryPipelineUnsavedOption": {
+        "description": "TryPipelineUnsavedOption runs a pipeline once as production with some of your unsaved changes on it, as Try draft does",
+        "properties": {
+          "file": {
+            "description": "the pipeline file to run, as the changes leave it",
+            "type": "string",
+            "x-go-name": "File"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "the pipeline's inputs",
+            "type": "object",
+            "x-go-name": "Params"
+          },
+          "ref": {
+            "description": "the code ref it runs on (refs/heads/x, refs/tags/x or refs/pull/N/head); the repository's default branch when empty",
+            "type": "string",
+            "x-go-name": "Ref"
+          },
+          "repo_id": {
+            "description": "the code repository it runs in; may be left out when there's only one",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "RepoID"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineUnsavedPick"
+            },
+            "type": "array",
+            "x-go-name": "Rows"
+          }
+        },
+        "required": [
+          "rows",
+          "file"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "UndoPipelineSaveOption": {
+        "description": "UndoPipelineSaveOption puts production back to the version before a save",
+        "properties": {
+          "commit": {
+            "description": "the commit the save made, which must still be production's head",
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "note": {
+            "type": "string",
+            "x-go-name": "Note"
+          },
+          "reviewers": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Reviewers"
+          },
+          "teams": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Teams"
+          }
+        },
+        "required": [
+          "commit"
         ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
@@ -19274,6 +20837,105 @@
           }
         },
         "summary": "Lists all runs",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/agents/containers": {
+      "get": {
+        "description": "Every person's container the server records, and what Podman holds of people's containers without a record. 409 not_multi unless the install is multi-user with Podman.",
+        "operationId": "adminListPersonContainers",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PersonContainerList"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "List people's own agent host containers on a multi-user server",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/agents/containers/{user_id}": {
+      "delete": {
+        "description": "Removes the person's container and credentials, keeping their volume and slot unless volume is true. Refused with 409 host_active while the person has an agent host, active or retiring.",
+        "operationId": "adminRemovePersonContainer",
+        "parameters": [
+          {
+            "description": "id of the person, also one who was deleted",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "remove the person's volume too, with everything in it, freeing their slot",
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Remove a person's agent host container",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Makes the person's agent host, uid/gid slot, volume, credentials and unit when missing, and starts it. Asking again changes nothing for a running container.",
+        "operationId": "adminEnsurePersonContainer",
+        "parameters": [
+          {
+            "description": "id of the person",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PersonContainer"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Make sure a person's own agent host runs in its container on a multi-user server",
         "tags": [
           "admin"
         ]
@@ -30857,6 +32519,163 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/merge-all": {
+      "post": {
+        "description": "Send the order and pull requests the task's git answer gives as merge_all.next. The run starts at once and the answer comes before it ends; the task's git answer follows it.",
+        "operationId": "repoMergeAllAgentTask",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "makes a retry return the first result",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentMergeAllOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentCommandResult"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Merge every open pull request of an agent task that changes several repositories, in its merge order, stopping at the first problem",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/merge-order": {
+      "put": {
+        "operationId": "repoSetAgentTaskMergeOrder",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "makes a retry return the first result",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentMergeOrderOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentCommandResult"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Set the order Merge all merges an agent task's pull requests in, every repository it changes included",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/agents/tasks/{index}/messages": {
       "post": {
         "operationId": "repoAgentSendMessage",
@@ -31298,6 +33117,244 @@
           }
         },
         "summary": "Reopen a completed task",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/repos": {
+      "post": {
+        "operationId": "repoAddAgentTaskRepo",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "makes a retry return the first result",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentTaskRepoOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentCommandResult"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Have an agent task change another repository",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/repos/{repo_owner}/{repo_name}": {
+      "delete": {
+        "operationId": "repoRemoveAgentTaskRepo",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "owner of the added repository, now or when added",
+            "in": "path",
+            "name": "repo_owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the added repository, now or when added",
+            "in": "path",
+            "name": "repo_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "makes a retry return the first result",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentCommandResult"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Stop an agent task changing one of its added repositories, while it has no open or merged pull request there",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/repos/{repo_owner}/{repo_name}/restore": {
+      "post": {
+        "operationId": "repoRestoreAgentTaskRepo",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "owner of the added repository, now or when added",
+            "in": "path",
+            "name": "repo_owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the added repository, now or when added",
+            "in": "path",
+            "name": "repo_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Recreate an agent task's deleted branch in one of its added repositories, at the last commit the task recorded there",
         "tags": [
           "repository"
         ]
@@ -34385,6 +36442,12 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          },
+          "507": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Copy a revision of an agent task's artifact into the repository's Drive as a new file",
@@ -34790,6 +36853,12 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          },
+          "507": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Put a file in the Deleted files of the repository's Drive back",
@@ -34837,6 +36906,12 @@
           },
           "404": {
             "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Move a file of the repository's Drive to its Deleted files",
@@ -34941,6 +37016,9 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Move or rename a file of the repository's Drive",
@@ -35028,6 +37106,12 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          },
+          "507": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Write a file of the repository's Drive",
@@ -35075,6 +37159,12 @@
           },
           "404": {
             "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Move a folder of the repository's Drive with every file in it to its Deleted files",
@@ -35197,9 +37287,63 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Move or rename a folder of the repository's Drive with everything in it",
+        "tags": [
+          "repository"
+        ]
+      },
+      "post": {
+        "description": "On a share the folder is made there and lists while empty. On this server a folder is made by the files put in it, so nothing is kept until one is. A folder that exists answers as made.",
+        "operationId": "repoCreateDriveFolder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/DriveFolder"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Make a folder in the repository's Drive",
         "tags": [
           "repository"
         ]
@@ -35310,9 +37454,361 @@
           },
           "409": {
             "$ref": "#/components/responses/conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          },
+          "507": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Restore a kept revision of a file of the repository's Drive",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/drive/storage": {
+      "delete": {
+        "description": "Answers at once with state copying_back while the share's files are copied into Anorak in the background, the Drive read-only meanwhile; GET answers 200 with kind \"server\" once it is done, or state copy_stopped (retry or cancel). The share is left as it is; its empty folders aren't copied. Refused while a copy runs or is stopped.",
+        "operationId": "repoDisconnectDriveStorage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          }
+        },
+        "summary": "Switch the repository's Drive back to this server",
+        "tags": [
+          "repository"
+        ]
+      },
+      "get": {
+        "description": "This server, a Samba share or a folder on the server, with the login's user name for those who can change it.",
+        "operationId": "repoGetDriveStorage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Get where the repository's Drive keeps its files",
+        "tags": [
+          "repository"
+        ]
+      },
+      "put": {
+        "description": "Needs a test of the same settings that passed in the last 10 minutes. Only the login of a connected share can change. To use another share, switch the Drive back to this server first. A Drive with files answers at once with state copying_to while its files are copied onto the share in the background, the Drive read-only meanwhile; GET shows the copy's progress until the state is ok (done) or copy_stopped (retry or cancel). Nothing on the share is replaced; a name it has already gets Anorak's copy as \"name (from Anorak).ext\". keep_backup false deletes the copies on this server, and their earlier versions, once every file is checked on the share. Refused while a copy runs or is stopped.",
+        "operationId": "repoConnectDriveStorage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveStorageOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/validationError"
+          }
+        },
+        "summary": "Connect the repository's Drive to a share, or save a new login",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/drive/storage/backup": {
+      "delete": {
+        "description": "Deletes them and their earlier versions on this server; their history stays, without its content. Deleted files keep theirs.",
+        "operationId": "repoDeleteDriveBackup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Delete the repository Drive's files kept from before it moved onto its share",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/drive/storage/check": {
+      "post": {
+        "description": "Reads the share's top folder at once, so the answer says whether it can be reached, then checks the rest of it in the background. Anyone who can read the Drive may ask.",
+        "operationId": "repoCheckDriveStorage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Ask the repository Drive's share again now",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/drive/storage/copy/cancel": {
+      "post": {
+        "description": "Leaves the Drive where it was. Cancelling a copy onto the share puts it back on this server as before; the files already copied onto the share stay there, counted in left_on_share. Cancelling a copy back leaves it on the share, and the bytes copied so far go.",
+        "operationId": "repoCancelDriveCopy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          }
+        },
+        "summary": "Cancel a copy of the repository's Drive",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/drive/storage/copy/retry": {
+      "post": {
+        "description": "Tries the files that failed again and goes on; GET follows it as before.",
+        "operationId": "repoRetryDriveCopy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          }
+        },
+        "summary": "Try a stopped copy of the repository's Drive again",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/drive/storage/test": {
+      "post": {
+        "description": "Logs in, lists the top folder, reads the free space and makes and removes a .anorak-test- file. It never touches a file that was there. A test that reached the share and could write is remembered for 10 minutes, for you and these exact settings, so PUT can connect. A failed test still answers 200, with error and message.",
+        "operationId": "repoTestDriveStorage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveStorageOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorageTest"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/validationError"
+          }
+        },
+        "summary": "Test a share for the repository's Drive",
         "tags": [
           "repository"
         ]
@@ -43135,6 +45631,753 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/pipelines/settings": {
+      "get": {
+        "operationId": "repoGetPipelineRepoSettings",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineRepoSettings"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Read a pipeline repository's settings, as its Settings → Pipelines shows them",
+        "tags": [
+          "repository"
+        ]
+      },
+      "patch": {
+        "description": "Every value is checked before any is saved. A server error can still leave the values before it saved (in the order admins_put_live, review_approvals, members_own_repos), so read the settings again.",
+        "operationId": "repoEditPipelineRepoSettings",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditPipelineRepoSettingsOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineRepoSettings"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "423": {
+            "$ref": "#/components/responses/repoArchivedError"
+          }
+        },
+        "summary": "Change a pipeline repository's settings, as its Settings → Pipelines does; a value left out or null stays",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/undo": {
+      "post": {
+        "operationId": "repoUndoPipelineSave",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoPipelineSaveOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelinePromotion"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Undo a save, putting production back to the version before it as a restore does, while that save is still production's newest version",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/unsaved": {
+      "get": {
+        "operationId": "repoListPipelineUnsaved",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineUnsavedList"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "List your unsaved pipeline changes in a pipeline repository, without the files' text, and your draft from before when it's offered",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/unsaved/ask": {
+      "post": {
+        "operationId": "repoAskPipelineUnsaved",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePipelineUnsavedOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelinePromotion"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Save and ask, sending some of your unsaved changes out as a pull request into production that asks the people and teams picked",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/unsaved/check": {
+      "post": {
+        "operationId": "repoCheckPipelineUnsaved",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePipelineUnsavedOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineUnsavedCheck"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Check what saving some of your unsaved changes together would do, whether Save can put them live and why not, and who Save and ask can ask",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/unsaved/files/{filepath}": {
+      "delete": {
+        "operationId": "repoDiscardPipelineUnsaved",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the page's file, such as pipelines/build.yaml",
+            "in": "path",
+            "name": "filepath",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the version you read",
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Discard your unsaved changes to one pipeline, node or MCP server file, at the version you read",
+        "tags": [
+          "repository"
+        ]
+      },
+      "get": {
+        "operationId": "repoGetPipelineUnsaved",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the page's file, such as pipelines/build.yaml",
+            "in": "path",
+            "name": "filepath",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineUnsaved"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Get your unsaved changes to one pipeline, node or MCP server file, with the files' text",
+        "tags": [
+          "repository"
+        ]
+      },
+      "put": {
+        "operationId": "repoPutPipelineUnsaved",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the page's file, such as pipelines/build.yaml",
+            "in": "path",
+            "name": "filepath",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutPipelineUnsavedOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineUnsaved"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Keep your unsaved changes to one pipeline, node or MCP server file, over the version you read",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/unsaved/old-draft": {
+      "delete": {
+        "operationId": "repoDiscardPipelineOldDraft",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the offer's branch; empty for your draft from before",
+            "in": "query",
+            "name": "branch",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the branch's head you read",
+            "in": "query",
+            "name": "head",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Discard your draft branch from before, or a taken-back Save and ask, while it's offered",
+        "tags": [
+          "repository"
+        ]
+      },
+      "post": {
+        "operationId": "repoImportPipelineOldDraft",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportPipelineOldDraftOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineUnsavedList"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Take your draft branch from before, or a taken-back Save and ask, in as unsaved changes, one per file it changes",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/unsaved/save": {
+      "post": {
+        "operationId": "repoSavePipelineUnsaved",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePipelineUnsavedOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineSaved"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Save some of your unsaved changes, which go live together as one version through the repository's branch rules and push hooks",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/unsaved/take-back": {
+      "post": {
+        "operationId": "repoTakeBackPipelineAsk",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeBackPipelineAskOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PipelineTakeBack"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Take back your Save and ask, closing its pull request, and have its changes as unsaved changes again",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pipelines/unsaved/try": {
+      "post": {
+        "operationId": "repoTryPipelineUnsaved",
+        "parameters": [
+          {
+            "description": "owner of the pipeline repository",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the pipeline repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryPipelineUnsavedOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/PipelineRunStarted"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Try first, running a pipeline once as production with some of your unsaved changes on it, which stay unsaved",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/pipelines/{id}": {
       "delete": {
         "operationId": "repoDeletePipeline",
@@ -43512,7 +46755,7 @@
             "$ref": "#/components/responses/AgentError"
           }
         },
-        "summary": "Run a pipeline by hand, as a debug run for a repository admin when it has no Manual trigger",
+        "summary": "Run a pipeline by hand, as a debug run when ci_ref names another version than its own",
         "tags": [
           "repository"
         ]
@@ -52278,6 +55521,12 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          },
+          "507": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Put a file in the Deleted files of your own Drive back",
@@ -52309,6 +55558,12 @@
           },
           "404": {
             "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Move a file of your own Drive to its Deleted files",
@@ -52379,6 +55634,9 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Move or rename a file of your own Drive",
@@ -52448,6 +55706,12 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          },
+          "507": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Write a file of your own Drive",
@@ -52479,6 +55743,12 @@
           },
           "404": {
             "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Move a folder of your own Drive with every file in it to its Deleted files",
@@ -52567,9 +55837,47 @@
           },
           "422": {
             "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Move or rename a folder of your own Drive with everything in it",
+        "tags": [
+          "user"
+        ]
+      },
+      "post": {
+        "description": "On a share the folder is made there and lists while empty. On this server a folder is made by the files put in it, so nothing is kept until one is. A folder that exists answers as made.",
+        "operationId": "userCreateDriveFolder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/DriveFolder"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/validationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Make a folder in your own Drive",
         "tags": [
           "user"
         ]
@@ -52645,9 +55953,217 @@
           },
           "409": {
             "$ref": "#/components/responses/conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/error"
+          },
+          "507": {
+            "$ref": "#/components/responses/error"
           }
         },
         "summary": "Restore a kept revision of a file of your own Drive",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/drive/storage": {
+      "delete": {
+        "description": "As the repository Drive's.",
+        "operationId": "userDisconnectDriveStorage",
+        "responses": {
+          "202": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          }
+        },
+        "summary": "Switch your own Drive back to this server",
+        "tags": [
+          "user"
+        ]
+      },
+      "get": {
+        "description": "As the repository Drive's.",
+        "operationId": "userGetDriveStorage",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Get where your own Drive keeps its files",
+        "tags": [
+          "user"
+        ]
+      },
+      "put": {
+        "description": "As the repository Drive's.",
+        "operationId": "userConnectDriveStorage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveStorageOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/validationError"
+          }
+        },
+        "summary": "Connect your own Drive to a share, or save a new login",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/drive/storage/backup": {
+      "delete": {
+        "description": "As the repository Drive's.",
+        "operationId": "userDeleteDriveBackup",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Delete your own Drive's files kept from before it moved onto its share",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/drive/storage/check": {
+      "post": {
+        "description": "As the repository Drive's.",
+        "operationId": "userCheckDriveStorage",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Ask your own Drive's share again now",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/drive/storage/copy/cancel": {
+      "post": {
+        "description": "As the repository Drive's.",
+        "operationId": "userCancelDriveCopy",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          }
+        },
+        "summary": "Cancel a copy of your own Drive",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/drive/storage/copy/retry": {
+      "post": {
+        "description": "As the repository Drive's.",
+        "operationId": "userRetryDriveCopy",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorage"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          }
+        },
+        "summary": "Try a stopped copy of your own Drive again",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/drive/storage/test": {
+      "post": {
+        "description": "As the repository Drive's.",
+        "operationId": "userTestDriveStorage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveStorageOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DriveStorageTest"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/validationError"
+          }
+        },
+        "summary": "Test a share for your own Drive",
         "tags": [
           "user"
         ]

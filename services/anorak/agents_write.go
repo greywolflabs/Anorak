@@ -169,6 +169,7 @@ func appendAgentTaskLocked(ctx context.Context, repo *repo_model.Repository, ind
 			next = &copied
 		}
 		now := agentNow()
+		var repos repoRowsCheck
 		for i := range p.events {
 			e := &p.events[i]
 			e.V, e.Task, e.Seq, e.Time = agent.EnvelopeVersion, index, next.HeadSeq+1, now
@@ -176,6 +177,9 @@ func appendAgentTaskLocked(ctx context.Context, repo *repo_model.Repository, ind
 				e.ID = newAgentID()
 			}
 			if err := applyEventState(next, e); err != nil {
+				return nil, err
+			}
+			if err := repos.follow(ctx, next, e); err != nil {
 				return nil, err
 			}
 		}

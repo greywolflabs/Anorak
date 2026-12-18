@@ -163,7 +163,6 @@ func TestAnorakHome(t *testing.T) {
 	assert.Contains(t, loose, `data-action="/user2/repo2/agents"`, "the branch and the prefills need ?repo=")
 	assert.Contains(t, loose, `<input type="hidden" name="base_branch" value="master">`)
 	assert.Contains(t, loose, `(/ to focus)"></textarea>`, "an empty box")
-	assert.Contains(t, page(user2, "/user2/repo1/pipelines"), `href="/?repo=user2/repo1&amp;pipeline=1"`, "the first-pipeline page's Ask an agent opens Home")
 	ignored := func(name string) {
 		t.Helper()
 		body := page(user2, "/?repo="+name)
@@ -185,7 +184,7 @@ func TestAnorakHome(t *testing.T) {
 	}
 	store := &anorak_model.PipelineRepo{OwnerID: 2, RepoID: 1, CreatedFor: 2}
 	require.NoError(t, db.Insert(ctx, store))
-	ignored("user2/repo1") // a hidden pipeline store
+	ignored("user2/repo1") // a pipeline store of an older version, not converted yet
 	_, err := db.DeleteByID[anorak_model.PipelineRepo](ctx, store.ID)
 	require.NoError(t, err)
 	admin := loginUser(t, "user1")

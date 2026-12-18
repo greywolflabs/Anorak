@@ -88,10 +88,10 @@ func fleetNotTuckable(ctx context.Context, repo *repo_model.Repository) (string,
 	case !repo.UnitEnabled(ctx, unit_model.TypePullRequests):
 		return "has pull requests off", nil
 	}
-	if code, err := anorak_model.StoreCodeRepo(ctx, repo.ID); err != nil {
+	if code, err := anorak_model.CreatedFor(ctx, repo.ID); err != nil {
 		return "", err
-	} else if code != nil {
-		return "is a repository's own pipeline store", nil
+	} else if code != 0 {
+		return "is a pipeline store of an older version not converted yet", nil
 	}
 	if has, err := db.GetEngine(ctx).Where(builder.Eq{"ci_repo_id": repo.ID}).Exist(new(anorak_model.CILink)); err != nil {
 		return "", err

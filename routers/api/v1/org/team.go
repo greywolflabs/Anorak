@@ -552,10 +552,10 @@ func GetTeamRepos(ctx *context.APIContext) {
 	// doer owning the token otherwise has access to them, so filter them out at the
 	// query level to keep the returned page and the total-count header consistent.
 	searchOpts := &repo_model.SearchTeamRepoOptions{
-		ListOptions:   listOptions,
-		TeamID:        team.ID,
-		PublicOnly:    ctx.PublicOnly,
-		HideOwnStores: true,
+		ListOptions:     listOptions,
+		TeamID:          team.ID,
+		PublicOnly:      ctx.PublicOnly,
+		HideHiddenRepos: true,
 	}
 	teamRepos, err := repo_model.GetTeamRepositories(ctx, searchOpts)
 	if err != nil {
@@ -711,10 +711,6 @@ func AddTeamRepository(ctx *context.APIContext) {
 		return
 	}
 	if err := repo_service.TeamAddRepository(ctx, ctx.Org.Team, repo); err != nil {
-		if _, follows := errors.AsType[repo_model.ErrAccessFollowsCode](err); follows {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-			return
-		}
 		ctx.APIErrorInternal(err)
 		return
 	}

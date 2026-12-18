@@ -67,9 +67,9 @@ func cantPostIssue(ctx context.Context, user *user_model.User, repo *repo_model.
 	return issueBar{}, nil
 }
 
-// issueRepos are the repos a task's create_issue may post in: its own, then the pipeline repos it links.
+// issueRepos are the repos a task's create_issue may post in: its own, then the pipeline repos it links or uses.
 func issueRepos(ctx context.Context, repo *repo_model.Repository) ([]*repo_model.Repository, error) {
-	links, err := anorak_model.ListCILinks(ctx, repo.ID)
+	links, err := anorak_model.ListReachableCIRepos(ctx, repo.ID)
 	if err != nil {
 		return nil, err
 	}

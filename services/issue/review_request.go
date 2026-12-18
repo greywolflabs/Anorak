@@ -143,11 +143,7 @@ func isValidTeamReviewRequest(ctx context.Context, reviewer *organization.Team, 
 
 	if isAdd {
 		if issue.Repo.IsPrivate {
-			people, err := repo_model.StoreCodeRepoOr(ctx, issue.Repo) // a store's teams are its code repo's
-			if err != nil {
-				return err
-			}
-			hasTeam := organization.HasTeamRepo(ctx, reviewer.OrgID, reviewer.ID, people.ID)
+			hasTeam := organization.HasTeamRepo(ctx, reviewer.OrgID, reviewer.ID, issue.Repo.ID)
 
 			if !hasTeam {
 				return issues_model.ErrNotValidReviewRequest{
@@ -256,12 +252,7 @@ func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, rep
 	}
 
 	// Collaborators of the repo can change the reviewers
-	people, err := repo_model.StoreCodeRepoOr(ctx, repo) // a store's collaborators are its code repo's
-	if err != nil {
-		log.Error("StoreCodeRepoOr: %v", err)
-		return false
-	}
-	isCollaborator, err := repo_model.IsCollaborator(ctx, people.ID, doer.ID)
+	isCollaborator, err := repo_model.IsCollaborator(ctx, repo.ID, doer.ID)
 	if err != nil {
 		log.Error("IsCollaborator: %v", err)
 		return false

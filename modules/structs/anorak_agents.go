@@ -89,6 +89,89 @@ type AgentTaskGit struct {
 	CIBranches []*AgentGitCIBranch `json:"ci_branches,omitempty"`
 	// FleetDraft is the task's draft of the instance's fleet, for readers of the fleet repository
 	FleetDraft *AgentGitFleetDraft `json:"fleet_draft,omitempty"`
+	// Repos are the task's added repos, in merge order, those whose code the reader can read
+	Repos []*AgentGitTaskRepo `json:"repos,omitempty"`
+	// ReposMerged is set for a task with added repos: whether every one of them, seen or not, has its pull request merged
+	ReposMerged *bool `json:"repos_merged,omitempty"`
+	// MergeAll is Merge all of a task with added repos: its latest run, and the click that starts one now
+	MergeAll *AgentGitMergeAll `json:"merge_all,omitempty"`
+}
+
+// AgentGitMergeAll is a task's Merge all as one reader sees it
+type AgentGitMergeAll struct {
+	// Order is every repo of the task by ID in merge order, the task's own included, those whose code the reader can read
+	Order []int64 `json:"order"`
+	// Run and State (running, stopped or finished) are the latest run's, empty before the first
+	Run   string `json:"run,omitempty"`
+	State string `json:"state,omitempty"`
+	// StoppedAt (owner/name) and Reason (pr_changed, checks, not_mergeable, no_permission or merge_failed) say where and
+	// why it stopped, only for a reader of that repo's code and pull requests
+	StoppedAt string `json:"stopped_at,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	// Merged are the repos (owner/name) whose pull requests the latest run pinned and are merged, those whose code and
+	// pull requests the reader can read
+	Merged []string `json:"merged,omitempty"`
+	// Next is what a Merge all click sends now, only for a reader of every repo of the task while a pull request is open
+	// and no run is under way
+	Next *AgentMergeAllOption `json:"next,omitempty"`
+	// Complete is whether the reader reads the code and pull requests of every repo of the task, so Order and Merged
+	// are all of them
+	Complete bool `json:"complete"`
+	// MayReorder is whether the reader may set the merge order now: the task's driver, Complete, no run under way
+	MayReorder bool `json:"may_reorder"`
+}
+
+// AgentMergeAllOption asks to merge a task's open pull requests in order, as the caller saw them
+type AgentMergeAllOption struct {
+	// Order is the repos, by ID, whose pull requests are open, in merge order
+	Order []int64 `json:"order"`
+	// PRs are those pull requests by repo ID
+	PRs map[int64]AgentMergePick `json:"prs"`
+}
+
+// AgentMergePick is a pull request as a Merge all click saw it
+type AgentMergePick struct {
+	// PRID is the pull request's ID, not its number
+	PRID int64 `json:"pr_id"`
+	// Head is its head branch's commit
+	Head string `json:"head"`
+}
+
+// AgentMergeOrderOption is the merge order of a task's repos
+type AgentMergeOrderOption struct {
+	// Order is every repo of the task by ID, its own included, each once
+	Order []int64 `json:"order"`
+}
+
+// AgentGitTaskRepo is an added repo of a task as its Git card shows it
+type AgentGitTaskRepo struct {
+	// Repo is the added repo's owner/name
+	Repo    string `json:"repo"`
+	RepoID  int64  `json:"repo_id"`
+	RepoURL string `json:"repo_url"`
+	Branch  string `json:"branch"`
+	URL     string `json:"url"`
+	// Base is the branch its pull request goes to, by its name now
+	Base       string `json:"base"`
+	CompareURL string `json:"compare_url"`
+	// State is reserved, creating, ready, collision or missing, as the task's record has the branch
+	State string `json:"state"`
+	// PublicName is the generic name of a repo more open than the task's, its branch's and pull request's
+	PublicName string `json:"public_name,omitempty"`
+	// Position is its place in the merge order, in which the task's own repo is 0
+	Position int            `json:"position"`
+	Ahead    int            `json:"ahead"`
+	Behind   int            `json:"behind"`
+	Merge    *AgentGitMerge `json:"merge,omitempty"`
+	// Checks are the commit statuses of the branch's head
+	Checks *AgentGitChecks `json:"checks,omitempty"`
+	// Pull is its pull request, only for readers of the added repo's pull requests
+	Pull *AgentGitPull `json:"pull,omitempty"`
+	// Blocker is what keeps the doer from opening its pull request, empty when nothing does: not_ready, collision,
+	// missing, no_branch, pull_exists, nothing_ahead, unknown, driver_only or no_pulls
+	Blocker string `json:"blocker,omitempty"`
+	// MorePrivate is set when some reader of the task's repo may be unable to read this one, as the add warned
+	MorePrivate bool `json:"more_private,omitempty"`
 }
 
 // AgentTaskDiff is what an agent task's branch changed since it left its base, as its pull request shows it
@@ -312,6 +395,8 @@ type AgentGitPull struct {
 	Checks           string `json:"checks,omitempty"`
 	Approvals        int    `json:"approvals"`
 	ChangesRequested int    `json:"changes_requested"`
+	// MergedAt is when it merged, for a merged one
+	MergedAt *time.Time `json:"merged_at,omitempty"`
 }
 
 // AgentPendingSave is a save of work an agent task used that isn't uploaded yet
@@ -337,6 +422,24 @@ type AgentCommandResult struct {
 	PRIndex int64 `json:"pr_index,omitempty"`
 	// Title is the title a rename left, as the task keeps it
 	Title string `json:"title,omitempty"`
+	// Reason is why Open pull request left the task's own repo without one, when its added repos got theirs
+	Reason string `json:"reason,omitempty"`
+	// Repos are Open pull request's answer for each added repo the caller can read
+	Repos []*AgentCommandRepoPull `json:"repos,omitempty"`
+	// Run is the Merge all run a click started
+	Run string `json:"run,omitempty"`
+}
+
+// AgentCommandRepoPull is an added repo's pull request as Open pull request answers it
+type AgentCommandRepoPull struct {
+	// Repo is the added repo's owner/name
+	Repo string `json:"repo"`
+	// PRIndex is its pull request, only for readers of its pull requests
+	PRIndex int64 `json:"pr_index,omitempty"`
+	// Reason is why this call opened none: not_ready, collision, missing, gone, removed, not_found, invalid,
+	// added_repo_private, refused, no_pulls (the driver can't open pull requests there), nothing_ahead, no_branch,
+	// no_base, unknown, forbidden or error
+	Reason string `json:"reason,omitempty"`
 }
 
 // CreateAgentTaskOption starts a task with its first instruction
@@ -358,6 +461,26 @@ type CreateAgentTaskOption struct {
 	Attachments []string `json:"attachments,omitempty"`
 	// the issues the task starts linked to, at most 10, each once
 	Issues []AgentLinkIssueOption `json:"issues,omitempty"`
+	// other repositories the task changes, at most 9, each once
+	Repos []AgentTaskRepoOption `json:"repos,omitempty"`
+}
+
+// AgentTaskRepoOption adds a repository to a task, which then changes it on a branch of its own
+type AgentTaskRepoOption struct {
+	// the repository as owner/name: one you can push to and use agents in, not the task's own
+	Repo string `json:"repo"`
+	// in a repository more people can read than the task's, the generic name its branch and pull request take,
+	// needed there
+	Name string `json:"name,omitempty"`
+	// that name as you were shown it, its number included (such as 17-add-refunds): when the add would now name it
+	// otherwise it is refused with 409 name_changed, which gives the new one
+	Expect string `json:"expect,omitempty"`
+}
+
+// AgentTaskRepoNameOption names one of a task's added repositories
+type AgentTaskRepoNameOption struct {
+	// the repository as owner/name, as it is now or as it was when added
+	Repo string `json:"repo"`
 }
 
 // AgentLinkIssueOption links an issue to a task, or changes whether a linked one closes on merge
@@ -740,4 +863,36 @@ type AgentUpstreamPreview struct {
 	// Blocker is why nothing can be sent: closed, no_sign_in, no_branch, no_upstream_base or nothing_to_send
 	Blocker string `json:"blocker,omitempty"`
 	MaySend bool   `json:"may_send"` // the doer may send it: the task's driver or a repository admin
+}
+
+// AgentRepoPicker is what the repo picker of a composer or a task's Repos card lists
+type AgentRepoPicker struct {
+	// Blocked is set when the task can't take other repositories at all: not_available, pipeline_task or project_mode
+	Blocked string `json:"blocked,omitempty"`
+	// NameDefault is the generic name a more open repository's branch and pull request take, from the task's title
+	NameDefault string `json:"name_default"`
+	// NameIssue is the issue number a more open repository's name starts with; absent, it starts with the task's number
+	NameIssue int64 `json:"name_issue,omitempty"`
+	// Found are the search's repositories, those that can be added first; Picked the picks asked about, in order
+	Found  []*AgentRepoPick `json:"found"`
+	Picked []*AgentRepoPick `json:"picked"`
+}
+
+// AgentRepoPick is one repository the picker lists
+type AgentRepoPick struct {
+	ID       int64  `json:"id"`
+	FullName string `json:"full_name"`
+	Owner    string `json:"owner"`
+	Name     string `json:"name"`
+	// Visibility is public, internal or private
+	Visibility string `json:"visibility"`
+	// WhyNot is why it can't be added, empty when it can: no_push, no_agents, private_home_open, archived, mirror,
+	// hidden, fleet, pipelines, in_task, too_many, no_base or collision
+	WhyNot string `json:"why_not,omitempty"`
+	// MorePrivate is set when some reader of the task's repository may be unable to read this one
+	MorePrivate bool `json:"more_private,omitempty"`
+	// MoreOpen is set when some reader of this one may be unable to read the task's repository, so its branch and
+	// pull request take a generic name, PublicName (such as 17-add-refunds; the branch is task/<PublicName>)
+	MoreOpen   bool   `json:"more_open,omitempty"`
+	PublicName string `json:"public_name,omitempty"`
 }

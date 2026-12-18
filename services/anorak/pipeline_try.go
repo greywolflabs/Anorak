@@ -101,25 +101,16 @@ func tryAccess(ctx context.Context, doer *user_model.User, codeRepo *repo_model.
 	return nil
 }
 
-// TryRepos are the code repos doer may run ciRepo's drafts in, by name: a store's own code repo, or the repos that use a
-// shared pipeline repo.
+// TryRepos are the code repos doer may run ciRepo's drafts in, by name: the repos that use the pipeline repo.
 func TryRepos(ctx context.Context, doer *user_model.User, ciRepo *repo_model.Repository) ([]*repo_model.Repository, error) {
-	code, err := anorak_model.StoreCodeRepo(ctx, ciRepo.ID)
+	uses, err := TriggersUsingCIRepo(ctx, doer, ciRepo)
 	if err != nil {
 		return nil, err
 	}
 	var candidates []*repo_model.Repository
-	if code != nil {
-		candidates = []*repo_model.Repository{code}
-	} else {
-		uses, err := TriggersUsingCIRepo(ctx, doer, ciRepo)
-		if err != nil {
-			return nil, err
-		}
-		for _, u := range uses {
-			if !slices.ContainsFunc(candidates, func(r *repo_model.Repository) bool { return r.ID == u.Repo.ID }) {
-				candidates = append(candidates, u.Repo)
-			}
+	for _, u := range uses {
+		if !slices.ContainsFunc(candidates, func(r *repo_model.Repository) bool { return r.ID == u.Repo.ID }) {
+			candidates = append(candidates, u.Repo)
 		}
 	}
 	repos := candidates[:0]
@@ -170,18 +161,18 @@ func tryDraft(ctx context.Context, doer *user_model.User, ciRepo *repo_model.Rep
 	return d, nil
 }
 
-// tryFiles are the pipelines a draft can try: the page's file when it is a pipeline in the draft, then the pipelines the
-// draft changes.
-func tryFiles(ctx context.Context, ciRepo *repo_model.Repository, d *Draft, page string) ([]string, error) {
+// tryFiles are the pipelines a try can run at head: the page's file when it is a pipeline there, then the pipelines the
+// changes make or change.
+func tryFiles(ctx context.Context, ciRepo *repo_model.Repository, head string, changes []DraftChange, page string) ([]string, error) {
 	var files []string
 	if CanonicalPipelinePath(page) {
-		if _, err := ReadPipelineSource(ctx, ciRepo, d.Head, page); err == nil {
+		if _, err := ReadPipelineSource(ctx, ciRepo, head, page); err == nil {
 			files = append(files, page)
 		} else if !errors.Is(err, util.ErrNotExist) && !errors.Is(err, ErrPipelineFileTooLarge) {
 			return nil, err
 		}
 	}
-	for _, c := range d.Changes {
+	for _, c := range changes {
 		if c.Op != "delete" && fileKind(c.Path) == kindPipeline && !slices.Contains(files, c.Path) {
 			files = append(files, c.Path)
 		}
@@ -192,11 +183,11 @@ func tryFiles(ctx context.Context, ciRepo *repo_model.Repository, d *Draft, page
 // readTryFile reads and parses a pipeline of the draft, a TryError when it can't run.
 func readTryFile(ctx context.Context, ciRepo *repo_model.Repository, head, file string) ([]byte, *pipeline.Pipeline, error) {
 	if !CanonicalPipelinePath(file) {
-		return nil, nil, &TryError{Message: "pick a pipeline of your draft"}
+		return nil, nil, &TryError{Message: "pick a pipeline to try"}
 	}
 	content, err := ReadPipelineSource(ctx, ciRepo, head, file)
 	if errors.Is(err, util.ErrNotExist) {
-		return nil, nil, &TryError{Message: file + " isn't in your draft"}
+		return nil, nil, &TryError{Message: file + " isn't there to try"}
 	} else if errors.Is(err, ErrPipelineFileTooLarge) {
 		return nil, nil, &TryError{Message: fmt.Sprintf("%s: %v", file, err)}
 	} else if err != nil {
@@ -215,13 +206,20 @@ func TryDraftCheck(ctx context.Context, doer *user_model.User, ciRepo *repo_mode
 	if err != nil {
 		return nil, err
 	}
-	c := &TryCheck{Head: d.Head, Branches: []string{}, Tags: []string{}, Pulls: []TryPull{}, Params: []pipeline.Param{}}
-	if c.Files, err = tryFiles(ctx, ciRepo, d, opts.Page); err != nil {
+	files, err := tryFiles(ctx, ciRepo, d.Head, d.Changes, opts.Page)
+	if err != nil {
 		return nil, err
 	}
-	if len(c.Files) == 0 {
+	if len(files) == 0 {
 		return nil, &TryError{Message: "your draft has no pipeline to try"}
 	}
+	return tryCheckAt(ctx, doer, ciRepo, d.Head, files, opts)
+}
+
+// tryCheckAt is what a try's dialog offers at head of ciRepo, for files.
+func tryCheckAt(ctx context.Context, doer *user_model.User, ciRepo *repo_model.Repository, head string, files []string, opts TryOptions) (*TryCheck, error) {
+	c := &TryCheck{Head: head, Files: files, Branches: []string{}, Tags: []string{}, Pulls: []TryPull{}, Params: []pipeline.Param{}}
+	var err error
 	c.File = c.Files[0]
 	if slices.Contains(c.Files, opts.File) {
 		c.File = opts.File
@@ -244,7 +242,7 @@ func TryDraftCheck(ctx context.Context, doer *user_model.User, ciRepo *repo_mode
 	if c.Branches, c.Tags, c.Pulls, err = tryRefs(ctx, repo); err != nil {
 		return nil, err
 	}
-	if _, p, err := readTryFile(ctx, ciRepo, d.Head, c.File); err != nil {
+	if _, p, err := readTryFile(ctx, ciRepo, head, c.File); err != nil {
 		var refused *TryError
 		if !errors.As(err, &refused) {
 			return nil, err
@@ -344,21 +342,9 @@ func StartDraftRun(ctx context.Context, doer *user_model.User, ciRepo *repo_mode
 	if err != nil {
 		return nil, err
 	}
-	params := map[string]any{}
-	for _, param := range p.Params {
-		if v, ok := opts.Params[param.Name]; ok {
-			params[param.Name] = v
-		}
-	}
-	if err := p.Validate(params); err != nil {
-		errs, ok := errors.AsType[pipeline.FieldErrors](err)
-		if !ok {
-			return nil, &TryError{Message: fmt.Sprintf("%s: %v", opts.File, err)}
-		}
-		for i := range errs {
-			errs[i].Field = "params." + errs[i].Field
-		}
-		return nil, errs
+	params, err := tryParams(opts.File, p, opts.Params)
+	if err != nil {
+		return nil, err
 	}
 
 	req := &RunRequest{
@@ -382,6 +368,27 @@ func StartDraftRun(ctx context.Context, doer *user_model.User, ciRepo *repo_mode
 	release()
 	beginRun(ctx, req, run)
 	return run, nil
+}
+
+// tryParams are the pipeline's inputs a try was given, checked, as pipeline.FieldErrors on params.* or a TryError.
+func tryParams(file string, p *pipeline.Pipeline, given map[string]any) (map[string]any, error) {
+	params := map[string]any{}
+	for _, param := range p.Params {
+		if v, ok := given[param.Name]; ok {
+			params[param.Name] = v
+		}
+	}
+	if err := p.Validate(params); err != nil {
+		errs, ok := errors.AsType[pipeline.FieldErrors](err)
+		if !ok {
+			return nil, &TryError{Message: fmt.Sprintf("%s: %v", file, err)}
+		}
+		for i := range errs {
+			errs[i].Field = "params." + errs[i].Field
+		}
+		return nil, errs
+	}
+	return params, nil
 }
 
 // setTryRef sets what a try runs on: a branch or tag as a run by hand (dispatched when the file declares

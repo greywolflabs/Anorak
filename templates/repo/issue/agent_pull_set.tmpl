@@ -1,0 +1,18 @@
+<div id="agent-pull-set" class="ui segment tw-mb-4">
+	<div class="flex-text-block tw-font-semibold">
+		{{svg "octicon-stack"}}
+		<span>{{ctx.Locale.TrN (len .Pulls) "repo.pulls.agent_pull_set.title_1" "repo.pulls.agent_pull_set.title_n" (len .Pulls)}}</span>
+		{{if .TaskURL}}<span>·</span><a href="{{.TaskURL}}">{{ctx.Locale.Tr "repo.pulls.agent_pull_set.task" .TaskName}}</a>{{end}}
+	</div>
+	{{if gt (len .Pulls) 1}}
+	<ol class="tw-my-2 tw-pl-6">
+		{{range .Pulls}}
+		<li>
+			{{if .This}}<span>{{.Repo}}#{{.Index}}</span> <span class="tw-text-text-light">{{ctx.Locale.Tr "repo.pulls.agent_pull_set.this"}}</span>
+			{{else}}<a href="{{.URL}}">{{.Repo}}#{{.Index}}</a>{{end}}
+			<span class="tw-text-text-light">· {{ctx.Locale.Tr (printf "repo.pulls.agent_pull_set.state_%s" .State)}}{{if .Checks}} · {{ctx.Locale.Tr (printf "repo.pulls.agent_pull_set.checks_%s" .Checks)}}{{end}}</span>
+		</li>
+		{{end}}
+	</ol>
+	{{end}}
+</div>

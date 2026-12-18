@@ -15,6 +15,9 @@ type MemorySnapshot struct {
 	Head   string       `json:"head"`
 	Notes  []MemoryNote `json:"notes"`
 	Shared bool         `json:"shared,omitzero"` // its repo note is the repo's shared note, its mine the person's own
+	// Added are the shared notes of the task's added repos the turn's credential owner can read, to read only; an
+	// older server sends none.
+	Added []MemoryNote `json:"added,omitzero"`
 }
 
 // MemoryNote is one note with its usage, such as "MEMORY 67% — 3,350/5,000".

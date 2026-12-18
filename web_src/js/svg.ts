@@ -106,6 +106,7 @@ import octiconSidebarExpand from '../../public/assets/img/svg/octicon-sidebar-ex
 import octiconSkip from '../../public/assets/img/svg/octicon-skip.svg';
 import octiconSparkleFill from '../../public/assets/img/svg/octicon-sparkle-fill.svg';
 import octiconSquareFill from '../../public/assets/img/svg/octicon-square-fill.svg';
+import octiconStack from '../../public/assets/img/svg/octicon-stack.svg';
 import octiconStar from '../../public/assets/img/svg/octicon-star.svg';
 import octiconStop from '../../public/assets/img/svg/octicon-stop.svg';
 import octiconStrikethrough from '../../public/assets/img/svg/octicon-strikethrough.svg';
@@ -232,6 +233,7 @@ const svgs = {
   'octicon-skip': octiconSkip,
   'octicon-sparkle-fill': octiconSparkleFill,
   'octicon-square-fill': octiconSquareFill,
+  'octicon-stack': octiconStack,
   'octicon-star': octiconStar,
   'octicon-stop': octiconStop,
   'octicon-strikethrough': octiconStrikethrough,

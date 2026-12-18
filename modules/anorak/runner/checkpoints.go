@@ -4,6 +4,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
@@ -20,10 +21,11 @@ var (
 
 // branchWatch records the agent's pushes as checkpoints. Anorak commits nothing itself.
 type branchWatch struct {
-	mu       sync.Mutex // one look at a time, held until its checkpoint is queued, so none lands after the turn's end
-	recorded string     // the last checkpoint, recorded or queued
-	adopt    bool       // no look succeeded yet, so a moved head is one the attempt didn't push
-	off      bool       // the server has no branch call
+	mu       sync.Mutex       // one look at a time, held until its checkpoint is queued, so none lands after the turn's end
+	recorded string           // the last checkpoint, recorded or queued
+	repos    map[int64]string // the added repos' last checkpoints, by repo ID, likewise
+	adopt    bool             // no look succeeded yet, so a moved head is one the attempt didn't push
+	off      bool             // the server has no branch call
 	poke     chan struct{}
 }
 
@@ -102,9 +104,29 @@ func (a *attempt) lookAtBranch() {
 	if a.branch.recorded == "" { // a checkpoint this attempt queued is newer than the server's until acknowledged
 		a.branch.recorded = b.Checkpoint
 	}
-	if b.Head == "" || b.Head == a.branch.recorded {
+	moved := map[int64]agent.RepoCheckpoint{}
+	for _, r := range a.leaseRepos() {
+		rb, ok := b.Repos[r.ID]
+		if !ok {
+			continue
+		}
+		if a.branch.repos == nil {
+			a.branch.repos = map[int64]string{}
+		}
+		if a.branch.repos[r.ID] == "" {
+			a.branch.repos[r.ID] = rb.Checkpoint
+		}
+		if rb.Head != "" && rb.Head != a.branch.repos[r.ID] {
+			moved[r.ID] = agent.RepoCheckpoint{SHA: rb.Head, Adopted: adopted, AddedSeq: r.AddedSeq}
+		}
+	}
+	head := cmp.Or(b.Head, a.branch.recorded) // an added repo's move is recorded beside the home branch where it stands
+	if head == "" || head == a.branch.recorded && len(moved) == 0 {
 		return
 	}
-	a.queueEvent(agent.KindCheckpoint, agent.Checkpoint{SHA: b.Head, Branch: a.lease.Branch, Adopted: adopted})
-	a.branch.recorded = b.Head
+	a.queueEvent(agent.KindCheckpoint, agent.Checkpoint{SHA: head, Branch: a.lease.Branch, Adopted: adopted && head != a.branch.recorded, Repos: moved})
+	a.branch.recorded = head
+	for id, c := range moved {
+		a.branch.repos[id] = c.SHA
+	}
 }

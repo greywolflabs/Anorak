@@ -243,13 +243,13 @@ func (f *moveFacts) prompt() string {
 How a pipeline run differs from a workflow run:
 - A trigger runs the pipeline file as one Actions run in this repository, at the event's commit, with this repository's runners, secrets and variables. actions/checkout checks out this repository, as before. A step's local action (uses: ./path) is read from that checkout, so actions and scripts in this repository keep working; a job's reusable workflow (uses: ./file.yml) is read from %[1]s.
 - A pipeline file declares on: workflow_call; a bare workflow_dispatch: beside it only lets it run by hand, while one with inputs makes the file run directly instead. The trigger gives the event, so github.event holds its payload, but github.event_name reads workflow_call: rewrite conditions on github.event_name to use github.event or github.ref, and say so.
-- A pipeline file's on: is what starts it, read by Anorak once the file is in production: only push, pull_request, pull_request_review, create, delete, release, repository_dispatch (the pipeline's Webhook: whatever called GitHub's dispatch API needs the URL a repository admin gets with Create URL on the pipeline's Starts on page), workflow_dispatch (run by hand) and schedule move. A workflow with other events (issues, pull_request_target, ...) stays in this repository. A workflow with workflow_run can move when every workflow it waits for moves too: Anorak waits for pipelines, not workflows, so write workflow_run in its on: with triggers: the status names of the pipelines it waits for (their file names without the extension, from the table) and results: [success] when its jobs only run on success (else success, failure and cancelled). A pipeline posts the commit status anorak/<its file name>; to post another name, add a top-level anorak: block with status: <name>.
+- A pipeline file's on: is what starts it, read by Anorak once the file is live: only push, pull_request, pull_request_review, create, delete, release, repository_dispatch (the pipeline's Webhook: whatever called GitHub's dispatch API needs the URL a repository admin gets with Create URL on the pipeline's Starts on page), workflow_dispatch (run by hand) and schedule move. A workflow with other events (issues, pull_request_target, ...) stays in this repository. A workflow with workflow_run can move when every workflow it waits for moves too: Anorak waits for pipelines, not workflows, so write workflow_run in its on: with triggers: the status names of the pipelines it waits for (their file names without the extension, from the table) and results: [success] when its jobs only run on success (else success, failure and cancelled). A pipeline posts the commit status anorak/<its file name>; to post another name, add a top-level anorak: block with status: <name>.
 
 Steps:
-1. Call start_pipeline_change for %[1]s, clone it from the clone_url it answers outside this folder and check out its branch. For each workflow that can move, write a pipeline file %[2]s/<same file name>: on: is workflow_call, with the workflow_dispatch inputs as its inputs, plus the workflow's push, pull_request, pull_request_review, create, delete, release, repository_dispatch and schedule events as they are (and a bare workflow_dispatch: when it had one), which is what starts the pipeline; the jobs are the workflow's, changed only where the rules above need it. A workflow disabled in Actions moves with on: workflow_call alone, so nothing starts it; say so. A workflow calling another moved workflow calls its new path; a workflow that calls one that stays, stays too. Reusable workflows move with on: workflow_call alone. Keep a table: workflow, pipeline file, status name (the file name without its extension). Commit, push, call propose_pipeline_change titled "Move %[3]s's workflows to pipelines", which checks your draft and shows me its card, then merge_pipeline_change to promote it, whose card I approve. When production asks for a review first it refuses: tell me to promote it from the draft's card, and carry on once it is live. If I decline or it refuses otherwise, tell me why and stop there.
-2. Once it is live, list_pipelines shows one pipeline per moved file with events, its start_rule_file set, turned off. If one is missing, read why on its Starts on page or in the file and tell me.
+1. Call start_pipeline_change for %[1]s, clone it from the clone_url it answers outside this folder and check out its branch. For each workflow that can move, write a pipeline file %[2]s/<same file name>: on: is workflow_call, with the workflow_dispatch inputs as its inputs, plus the workflow's push, pull_request, pull_request_review, create, delete, release, repository_dispatch and schedule events as they are (and a bare workflow_dispatch: when it had one), which is what starts the pipeline; the jobs are the workflow's, changed only where the rules above need it. A workflow disabled in Actions moves with on: workflow_call alone, so nothing starts it; say so. A workflow calling another moved workflow calls its new path; a workflow that calls one that stays, stays too. Reusable workflows move with on: workflow_call alone. Keep a table: workflow, pipeline file, status name (the file name without its extension). Commit, push, call propose_pipeline_change titled "Move %[3]s's workflows to pipelines", which checks your change and shows me its card, then merge_pipeline_change to apply it, whose card I approve. When %[1]s asks for a review first it refuses: tell me to use Apply on the change's card, and carry on once it is live. If I decline or it refuses otherwise, tell me why and stop there.
+2. Once it is live, list_pipelines here shows one pipeline per moved file with events, its start_rule_file set, turned off. If one is missing, read why on its Starts on page or in the file and tell me.
 3. In this repository, remove only the workflows whose pipeline file went live (and the reusable ones only they called), commit, and ask me to open the task's pull request and merge it. When it merges, Anorak turns on the pipelines this move made, so the moved workflows stop and the pipelines start at the same commit: nothing runs twice and no event goes without CI. Turning one on or off yourself before then keeps it out of that.
-4. End with the table and what didn't carry over: the secrets and variables the files use (add them under this repository's Settings, Actions: their values can't be copied), runs-on labels no runner here has (like ubuntu-latest), calls to workflows in other repositories, the workflows that stayed and why, and anything you changed by judgment.
+4. End with the table and what didn't carry over (and, when %[1]s is linked to other repositories too, that the moved pipelines start there as well, unless each switches them off on their Starts on page): the secrets and variables the files use (add them under this repository's Settings, Actions: their values can't be copied), runs-on labels no runner here has (like ubuntu-latest), calls to workflows in other repositories, the workflows that stayed and why, and anything you changed by judgment.
 `, f.CIRepo, folder, path.Base(f.Repo))
 	return b.String()
 }
@@ -270,10 +270,9 @@ func (e ErrWorkflowMoveBusy) Error() string {
 	return "a move of this repository's workflows is already starting"
 }
 
-// StartWorkflowMove starts the repo's move task, as cmd describes it, into the pipeline repo ci answers, and records it,
-// unless another start holds the move. ci runs once the move is claimed, so it may link or create the repo. It answers
-// the task's index.
-func StartWorkflowMove(ctx context.Context, doer *user_model.User, perm access_model.Permission, repo *repo_model.Repository, ci func() (*repo_model.Repository, error), cmd AgentCommand) (int64, error) {
+// StartWorkflowMove starts the repo's move task, as cmd describes it, into the pipeline repo into, and records it, unless
+// another start holds the move. It answers the task's index.
+func StartWorkflowMove(ctx context.Context, doer *user_model.User, perm access_model.Permission, repo, into *repo_model.Repository, cmd AgentCommand) (int64, error) {
 	move, err := anorak_model.GetWorkflowMove(ctx, repo.ID)
 	if err != nil {
 		return 0, err
@@ -295,10 +294,6 @@ func StartWorkflowMove(ctx context.Context, doer *user_model.User, perm access_m
 			log.Error("FinishWorkflowMoveClaim(%s): %v", repo.FullName(), err)
 		}
 	}()
-	into, err := ci()
-	if err != nil {
-		return 0, err
-	}
 	if cmd.Text, err = WorkflowMovePrompt(ctx, repo, into); err != nil {
 		return 0, err
 	}

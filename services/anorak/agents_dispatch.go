@@ -99,6 +99,7 @@ func hostWork(ctx context.Context, runner *anorak_model.AgentRunner) (builder.Co
 // Why a host can't run a queued task's turn, as dispatch and Home both read it.
 const (
 	PausedNoHost         = "no_host"
+	PausedNoOwnHost      = "no_own_host" // the repo runs agents in each person's own host, and the driver has none yet
 	PausedHostOffline    = "host_offline"
 	PausedHostCantRun    = "host_cant_run"    // not the turn's engine and login, its program missing or too old, or not its review turns or fixes
 	PausedNotMapped      = "not_mapped"       // its latest report doesn't list the driver
@@ -107,6 +108,7 @@ const (
 	PausedNoServer       = "no_server"        // nor the turn's model server of theirs, set up for its engine
 	PausedServerKey      = "server_key"       // the key of the turn's model server can't be read
 	PausedForbidden      = "forbidden"        // the driver may no longer run the repo's agents
+	PausedUpgrading      = "upgrading"        // an upgrade waits for people's turns to end before it restarts their hosts
 )
 
 // dispatchEligible finds the connection a host would run the task's turn on: the turn's credential owner's, on this
@@ -139,6 +141,11 @@ func placement(ctx context.Context, runner *anorak_model.AgentRunner, repo *repo
 	if !host.Active() || !AgentHostOnline(host) { // before its capabilities, which a host that never reported lacks
 		return nil, PausedHostOffline, nil
 	}
+	if draining, err := personHostDraining(ctx, host); err != nil {
+		return nil, "", err
+	} else if draining {
+		return nil, PausedUpgrading, nil
+	}
 	onServer := id.Login == agent.LoginModelServer
 	if !onServer && !host.Capabilities.Supports(id.Engine, id.Login) || onServer && !host.Capabilities.RunsModelServers(id.Engine) || host.Capabilities.Problem(id.Engine) != "" ||
 		turn.Mode == agent.PhaseReview && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionReviewTurns) ||
@@ -149,6 +156,9 @@ func placement(ctx context.Context, runner *anorak_model.AgentRunner, repo *repo
 		turn.Fix != nil && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionReviewFixes) ||
 		turnInstructions(turn) != "" && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionAgentInstructions) {
 		return nil, PausedHostCantRun, nil
+	}
+	if b, err := taskReposBlocker(ctx, repo, task, turn, host); err != nil || b != nil {
+		return nil, cmp.Or(b, &RepoBlocker{}).Code, err
 	}
 	if listed, err := hostLists(ctx, host, task.DriverID); err != nil || !listed { // as dispatch's scan asks
 		return nil, PausedNotMapped, err
@@ -358,11 +368,6 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 	if err := leaseCILinks(ctx, &leaseRepo, turn.Identity.CredentialOwnerID); err != nil {
 		return nil, err
 	}
-	if !ciRepo {
-		if leaseRepo.CIStore, err = OwnStoreName(ctx, repo); err != nil {
-			return nil, err
-		}
-	}
 	runnerTemplates, fleetDrafts, err := leaseFleetFlags(ctx, turn.Identity.DriverID, turn.Mode)
 	if err != nil {
 		return nil, err
@@ -399,10 +404,18 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 	}
 	readToken, tasks, gitToken := anorak_model.AgentReadToken(attemptID), attempt.Tasks, anorak_model.AgentPushToken(attemptID)
 	issues, pullLines, epic := attempt.Issues, attempt.PullLines, attempt.Epic
+	repos, err := leaseRepos(ctx, attempt.Repos)
+	if err != nil {
+		return nil, err
+	}
+	addRepo, err := leaseAddRepo(ctx, task, turn, attempt.RunnerID)
+	if err != nil {
+		return nil, err
+	}
 	if turn.Mode == agent.PhaseNode { // it reads the run's repository alone, and no other task
 		readToken, tasks, issues, pullLines, epic = "", nil, nil, "", nil
 		if turn.Node != nil && turn.Node.NoWorkspace { // nothing to clone, and nothing to call
-			gitToken, pipelines, leaseRepo.CILinks, leaseRepo.CIStore = "", false, nil, ""
+			gitToken, pipelines, leaseRepo.CILinks = "", false, nil
 		}
 	}
 	return &agent.Lease{
@@ -411,9 +424,9 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 		Task: task.Index, Turn: turn.TurnID, Mode: turn.Mode, Engine: turn.Identity.Engine, Login: turn.Identity.Login, Model: turn.Identity.ModelRequested,
 		CredentialOwner: turn.Identity.CredentialOwnerID,
 		BaseBranch:      task.BaseBranch, Branch: task.Branch, BaseSHA: attempt.BaseSHA, GitToken: gitToken, ReadToken: readToken, Author: author, Head: attempt.Seq, Decisions: agent.ApprovalOptions(),
-		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: leaseRepo.CIStore != "", DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: artifactLimits.File, RunnerTemplates: runnerTemplates, FleetDrafts: fleetDrafts, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, SetSteps: setSteps, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true, WithdrawApprovals: true,
+		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: !ciRepo, DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: artifactLimits.File, RunnerTemplates: runnerTemplates, FleetDrafts: fleetDrafts, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, SetSteps: setSteps, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true, WithdrawApprovals: true, AddRepo: addRepo, UnsavedChanges: leaseHistoryRepos(task, turn),
 		WorkspaceMode: task.WorkspaceMode.OrDefault(), Review: turn.Review, Fix: turn.Fix, Node: turn.Node, NodeTools: nodeToolSpecs(turn.Node), Tasks: tasks,
-		Issues: issues, PullLines: pullLines, Epic: epic, ModelServer: server,
+		Issues: issues, PullLines: pullLines, Epic: epic, ModelServer: server, Repos: repos,
 	}, nil
 }
 
@@ -495,6 +508,14 @@ func RenewAgentLease(ctx context.Context, runner *anorak_model.AgentRunner, atte
 	resp := &agent.RenewResponse{ExpiresAt: expires, Commands: []agent.Command{}, Cursor: cursor}
 	for _, e := range events {
 		resp.Cursor = e.Seq
+		if e.Kind == agent.KindRepoRemoved {
+			var removed agent.RepoRemoved
+			if err := json.Unmarshal(e.Data, &removed); err != nil {
+				return nil, err
+			}
+			resp.Commands = append(resp.Commands, agent.Command{ID: e.ID, Seq: e.Seq, Op: agent.CommandRepoRemoved, RepoID: removed.RepoID})
+			continue
+		}
 		if e.Kind != agent.KindApprovalAnswered {
 			continue
 		}

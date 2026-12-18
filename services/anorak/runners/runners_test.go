@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
@@ -90,6 +91,13 @@ func TestLabelNamesRefusesAnorak(t *testing.T) {
 	assert.ErrorIs(t, err, actions_model.ErrReservedRunnerLabel)
 }
 
+func TestMayWait(t *testing.T) {
+	ctx := t.Context()
+	assert.Equal(t, 30*time.Second, waitFor(ctx, 30*time.Second))
+	assert.Equal(t, PeopleWait, waitFor(MayWait(ctx, PeopleWait), 30*time.Second))
+	assert.Equal(t, personStop, waitFor(MayWait(ctx, time.Second), personStop)) // never shorter than the command's own
+}
+
 func TestAddAndDelete(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
@@ -99,6 +107,7 @@ func TestAddAndDelete(t *testing.T) {
 	fake := &fakeExec{}
 	acc := Account{UID: "1000", Name: "me", Home: home}
 	defer test.MockVariableValue(&ConfigPath, conf)()
+	defer test.MockVariableValue(&confirmWait, time.Millisecond)()
 	defer test.MockVariableValue[Commands](&Exec, fake)()
 	defer test.MockVariableValue(&CurrentAccount, func() (Account, error) { return acc, nil })()
 	defer test.MockVariableValue(&Controllers, func(string) ([]string, error) { return []string{"memory", "pids"}, nil })()
@@ -129,6 +138,7 @@ func TestAddAndDelete(t *testing.T) {
 	assert.Contains(t, string(unit), "Volume="+acc.stateDir(r.Name)+":/data\n")
 	assert.Contains(t, string(unit), "Environment=CONFIG_FILE=/data/config.yaml\n")
 	assert.Contains(t, string(unit), "Network=slirp4netns\n", "which takes this machine's address to the host")
+	assert.Contains(t, string(unit), "UIDMap=0:0:65537\nGIDMap=0:0:65537\n", "below every person's slot")
 	config, err := os.ReadFile(filepath.Join(acc.stateDir(r.Name), "config.yaml"))
 	require.NoError(t, err)
 	assert.Equal(t, "container:\n    docker_host: \"-\"\n", string(config), "its jobs, from any repository, get no Docker")
@@ -247,6 +257,39 @@ func TestAddAndDelete(t *testing.T) {
 	fake.calls = nil
 	Reconcile(ctx)
 	assert.NotContains(t, fake.calls, stop, "nothing left to do")
+
+	unitFile := acc.unitFile(last.Name)
+	unit, err = os.ReadFile(unitFile)
+	require.NoError(t, err)
+	older := []byte(strings.ReplaceAll(string(unit), "UIDMap=0:0:65537\nGIDMap=0:0:65537\n", "")) // an older Anorak's
+	require.NoError(t, os.WriteFile(unitFile, older, 0o600))
+	fake.calls = nil
+	Reconcile(ctx)
+	assert.NotContains(t, fake.calls, stop, "single-user: no person's container to share IDs with, so its job runs on")
+	require.NoError(t, os.WriteFile(unitFile, older, 0o600))
+	require.NoError(t, os.WriteFile(ConfigPath, []byte(`{"mode":"multi","engine":"podman"}`), 0o644))
+	fake.calls, fake.fail = nil, stop
+	Reconcile(ctx)
+	fake.fail = ""
+	assert.FileExists(t, restartMarker(acc, last.Name), "a failed stop is tried again")
+	fake.calls = nil
+	Reconcile(ctx)
+	assert.Greater(t, slices.Index(fake.calls, stop), slices.Index(fake.calls, "systemctl --user daemon-reload"), "multi-user: restarted under its own IDs")
+	assert.NoFileExists(t, restartMarker(acc, last.Name))
+	fake.calls = nil
+	Reconcile(ctx)
+	assert.NotContains(t, fake.calls, stop, "once")
+	require.NoError(t, os.WriteFile(restartMarker(acc, last.Name), []byte(markerStarted), 0o600))
+	fake.states, fake.calls = map[string]string{last.Name: "failed"}, nil
+	assert.Equal(t, []string{last.Name}, confirmPass(ctx, acc, []string{last.Name}), "kept until it runs")
+	assert.Contains(t, fake.calls, "systemctl --user start --no-block "+last.Name+".service", "started again")
+	require.NoError(t, os.WriteFile(acc.deleting(last.Name), nil, 0o600))
+	assert.Empty(t, confirmPass(ctx, acc, []string{last.Name}), "an unfinished delete isn't started again")
+	require.NoError(t, os.Remove(acc.deleting(last.Name)))
+	fake.states = nil
+	assert.Empty(t, confirmPass(ctx, acc, []string{last.Name}))
+	assert.NoFileExists(t, restartMarker(acc, last.Name), "running on its new unit")
+	require.NoError(t, os.WriteFile(ConfigPath, []byte(`{"mode":"single","engine":"podman"}`), 0o644))
 	defer test.MockVariableValue(&routeIP, func() (net.IP, error) { return net.IPv4(10, 0, 0, 5), nil })()
 	Reconcile(ctx)
 	data, err = os.ReadFile(filepath.Join(acc.stateDir(last.Name), ".runner"))

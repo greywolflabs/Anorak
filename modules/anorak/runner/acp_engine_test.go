@@ -217,6 +217,12 @@ func TestACPBuildTurn(t *testing.T) {
 
 // TestACPTurnSettings: an effort, a planning turn and a review turn run only where the engine list says they were
 // checked, both setting shapes work, and a missing sign-in fails the turn for good.
+// freeLimit is OpenCode's free models refusing a prompt.
+func freeLimit(turn *acptest.Turn, _ string) {
+	turn.Fail(-32603, "Internal error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+		map[string]any{"service": "session", "errorName": "provider.free-limit", "status": 429, "retryAfterMs": 4169000})
+}
+
 func TestACPTurnSettings(t *testing.T) {
 	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
 	turn := func(t *testing.T, mode agent.Phase, effort string, spec agent.Engine, fake *acptest.Fake) *fakeServer {
@@ -254,6 +260,24 @@ func TestACPTurnSettings(t *testing.T) {
 		assert.Empty(t, fake.Sessions(), "nothing of a version older than the oldest checked runs")
 	})
 
+	t.Run("Refused", func(t *testing.T) {
+		f := newFakeServer(t)
+		f.lease.Branch, f.lease.BaseBranch = "task/1-fix", "main"
+		f.conversation = []agent.Envelope{envelope(agent.KindTaskCreated, agent.ActorUser, agent.TaskCreated{Title: "Fix", Text: "Fix it"})}
+		runACP(t, f, nil, fakeACPSpec(), &acptest.Fake{}, func(sb *fakeSandbox) {
+			sb.start = func([]string) (*runner.Process, error) {
+				inR, inW := io.Pipe()
+				_ = inR.Close()
+				outR, outW := io.Pipe()
+				_ = outW.Close()
+				refused := fmt.Errorf("%w: exit status 1", &runner.LauncherSaid{Line: "Error: .agents/mcp_config.json is empty"})
+				return runner.NewProcess(inW, outR, func() error { return refused }, func() error { return nil }), nil
+			}
+		})
+		waitEnd(t, f)
+		assert.Equal(t, []agent.TurnFailed{{Reason: "engine_failed", Retryable: true, Detail: ".agents/mcp_config.json is empty"}}, failed(f), "why the host refused, cleaned")
+	})
+
 	t.Run("ModelServer", func(t *testing.T) {
 		// OpenCode names the server's models by its provider, and a server it can't reach fails the turn as one that
 		// doesn't answer
@@ -270,6 +294,11 @@ func TestACPTurnSettings(t *testing.T) {
 		waitEnd(t, f)
 		assert.Equal(t, []agent.TurnFailed{{Reason: agent.FailModelServerUnreachable, Retryable: true}}, failed(f))
 		assert.JSONEq(t, `"anorak/qwen3:8b"`, string(fake.Settings()[0]["value"]))
+	})
+
+	t.Run("FreeModels", func(t *testing.T) { // their shared limit ran out: later may do
+		f := turn(t, agent.PhaseBuild, "", fakeACPSpec(), &acptest.Fake{Turn: freeLimit})
+		assert.Equal(t, []agent.TurnFailed{{Reason: agent.FailFreeModelsRefused, Retryable: true}}, failed(f))
 	})
 
 	t.Run("EffortNotOffered", func(t *testing.T) {
@@ -684,6 +713,50 @@ func TestACPTools(t *testing.T) {
 		})
 	}
 
+	t.Run("BridgeAsks", func(t *testing.T) { // an engine asking before each call of Anorak's tools reports it as a command
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.Decisions, f.lease.AskPermission = agent.PhaseBuild, agent.ApprovalOptions(), true
+		f.conversation = []agent.Envelope{envelope(agent.KindTaskCreated, agent.ActorUser, agent.TaskCreated{Title: "Hi", Text: "hello"})}
+		headline := func(text string) (map[string]any, map[string]any) {
+			args := map[string]any{"headline": text}
+			return map[string]any{"ServerName": runner.BridgeServerName, "ToolName": "set_headline", "Arguments": args}, args
+		}
+		var asked [3]string
+		fake := &acptest.Fake{Turn: func(turn *acptest.Turn, _ string) {
+			report, args := headline("Said hello")
+			turn.ToolCall("h1", "execute", "MCP Tool set_headline", report)
+			asked[0] = turn.Ask("h1", "execute", "MCP Tool set_headline", report)
+			out, _ := turn.CallTool("set_headline", args)
+			turn.ToolResult("h1", acp.ToolCompleted, out)
+			report, args = headline("Said hello again")
+			asked[1] = turn.Ask("h2", "execute", "MCP Tool set_headline", report) // reported first by its ask
+			out, _ = turn.CallTool("set_headline", args)
+			turn.ToolResult("h2", acp.ToolCompleted, out)
+			ask := map[string]any{"method": "DELETE", "path": "/api/v1/repos/o/r?token=hunter2", "reason": "Clean up"}
+			report = map[string]any{"ServerName": runner.BridgeServerName, "ToolName": agent.ToolAskPermission, "Arguments": ask}
+			asked[2] = turn.Ask("h3", "execute", "MCP Tool ask_permission", report)
+			turn.ToolResult("h3", acp.ToolFailed, "gave up") // never reached the bridge
+			turn.Message("Hello.")
+		}}
+		spec := fakeACPSpec()
+		spec.ACP.BridgeAsks = true
+		runACP(t, f, nil, spec, fake)
+		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
+		assert.Equal(t, [3]string{acp.OptionAllowOnce, acp.OptionAllowOnce, acp.OptionAllowOnce}, asked)
+		calls := sent[agent.ToolCall](f, agent.KindToolCall)
+		var tools []string
+		for _, c := range calls {
+			tools = append(tools, c.Tool)
+		}
+		assert.Equal(t, []string{"set_headline", "set_headline", agent.ToolAskPermission}, tools, "each once, under the tool's name, not as a command")
+		assert.Contains(t, string(calls[2].Input), "Clean up", "the one that never reached the bridge, by its arguments")
+		assert.NotContains(t, string(calls[2].Input), "hunter2", "masked as the tool masks its input")
+		results := sent[agent.ToolResult](f, agent.KindToolResult)
+		require.Len(t, results, 3)
+		assert.Equal(t, agent.ToolResult{CallID: calls[2].CallID, Status: agent.ToolError, Output: "gave up"}, results[2])
+		assert.Empty(t, sent[agent.ApprovalRequested](f, agent.KindApprovalRequested))
+	})
+
 	for _, withdraws := range []bool{true, false} {
 		t.Run(fmt.Sprintf("CancelledWhileAsking/withdraws=%v", withdraws), func(t *testing.T) {
 			// the agent gives a call up while its card waits: the card goes, the next call is asked about, and the turn ends
@@ -846,6 +919,11 @@ func TestACPTools(t *testing.T) {
 		f, args := node(t, spec, fake)
 		require.Len(t, sent[agent.TurnCompleted](f, agent.KindTurnCompleted), 1)
 		assert.Equal(t, []string{"acp"}, <-args)
+	})
+
+	t.Run("NodeFreeModels", func(t *testing.T) { // OpenCode's free models refuse a request without OpenCode's own tools
+		f, _ := node(t, nodeSpec(), &acptest.Fake{Turn: freeLimit})
+		assert.Equal(t, []agent.TurnFailed{{Reason: agent.FailFreeModelsRefused}}, failed(f), "named, and not retried")
 	})
 
 	for name, c := range map[string]struct {

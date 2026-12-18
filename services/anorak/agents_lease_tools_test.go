@@ -43,7 +43,7 @@ func TestCheckLeaseTool(t *testing.T) {
 			c, err := canonicalLeaseRequest("POST", "/pipelines/1/runs", nil, run)
 			require.NoError(t, err)
 			r.Pin = c.pin(tool)
-			r.Seal = cardSeal(lease.Attempt, tool, r.Summary, r.Pin, nil)
+			r.Seal = cardSeal(lease.Attempt, tool, r.Summary, r.Pin, nil, "")
 		}
 		_, err := IngestAgentLease(f.ctx, runner, lease.Attempt, &agent.EventBatch{Gen: lease.Gen, Events: []agent.RunnerEvent{runnerEvent(agent.KindApprovalRequested, lease.Turn, r)}})
 		require.NoError(t, err)

@@ -25,6 +25,7 @@ func TestRunnerCheckpoints(t *testing.T) {
 	const base, first, second = "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222", "3333333333333333333333333333333333333333"
 	type step struct {
 		head  string // where the branch moves before the engine's next event
+		repo  string // where the added repo's branch moves
 		event agent.Kind
 		wait  bool // until the server has a checkpoint
 	}
@@ -34,8 +35,12 @@ func TestRunnerCheckpoints(t *testing.T) {
 		status int    // the branch call's answer, 200 when 0
 		fails  int    // calls answered 502 first
 		steps  []step
+		added  bool // the task has an added repo, 9, whose branch starts at base
 		want   []agent.Checkpoint
 	}{
+		"an added repo's push": {start: base, added: true, steps: []step{
+			{event: agent.KindToolCall}, {repo: first, event: agent.KindToolResult}, {wait: true, event: agent.KindTurnCompleted},
+		}, want: []agent.Checkpoint{{SHA: base, Repos: map[int64]agent.RepoCheckpoint{9: {SHA: first}}}}},
 		"pushes": {start: base, steps: []step{
 			{event: agent.KindToolCall}, {head: first, event: agent.KindToolResult}, {wait: true, head: second, event: agent.KindTurnCompleted},
 		}, want: []agent.Checkpoint{{SHA: first}, {SHA: second}}},
@@ -51,8 +56,11 @@ func TestRunnerCheckpoints(t *testing.T) {
 			t.Cleanup(runner.SetTimings(time.Minute, time.Minute, time.Minute, time.Second))
 			f := newFakeServer(t)
 			f.lease.Mode, f.lease.Branch = cmp.Or(tc.mode, agent.PhaseBuild), "task/1-dark-mode"
+			if tc.added {
+				f.lease.Repos = []agent.LeaseAddedRepo{{ID: 9, Owner: "o", Name: "lib", Folder: ".anorak-repos/o/lib", BaseBranch: "main", Branch: "task/1-dark-mode", BaseSHA: base}}
+			}
 			var mu sync.Mutex
-			head := tc.start
+			head, repoHead := tc.start, base
 			f.branch = func() (int, any) {
 				mu.Lock()
 				tc.fails--
@@ -66,11 +74,18 @@ func TestRunnerCheckpoints(t *testing.T) {
 				}
 				mu.Lock()
 				defer mu.Unlock()
-				recorded := base
-				if c := checkpoints(f); len(c) > 0 {
-					recorded = c[len(c)-1].SHA
+				recorded, repoRecorded := base, base
+				for _, c := range checkpoints(f) {
+					recorded = c.SHA
+					if r, ok := c.Repos[9]; ok {
+						repoRecorded = r.SHA
+					}
 				}
-				return 200, agent.LeaseBranch{Head: head, Checkpoint: recorded}
+				b := agent.LeaseBranch{Head: head, Checkpoint: recorded}
+				if tc.added {
+					b.Repos = map[int64]agent.LeaseBranch{9: {Head: repoHead, Checkpoint: repoRecorded}}
+				}
+				return 200, b
 			}
 			engine := &runnertest.Engine{Name: "claude", Login: agent.LoginSubscription, Script: func(s *runnertest.Session) {
 				for _, st := range tc.steps {
@@ -79,11 +94,9 @@ func TestRunnerCheckpoints(t *testing.T) {
 							time.Sleep(10 * time.Millisecond)
 						}
 					}
-					if st.head != "" {
-						mu.Lock()
-						head = st.head
-						mu.Unlock()
-					}
+					mu.Lock()
+					head, repoHead = cmp.Or(st.head, head), cmp.Or(st.repo, repoHead)
+					mu.Unlock()
 					switch st.event {
 					case agent.KindToolCall:
 						s.Event(st.event, agent.ToolCall{CallID: "c1", Tool: "bash"})

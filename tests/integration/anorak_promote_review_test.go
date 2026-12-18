@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -24,15 +24,17 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	anorak_service "gitea.dev/services/anorak"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestAnorakPromoteReview promotes drafts in rp/app's store under "Before changes go live": user4 and user5 change
-// rp/app's code through a team and may promote, user2 owns rp.
+// TestAnorakPromoteReview promotes drafts in rp/app-ci, rp/app's pipeline repository, under "Before changes go live":
+// user4 and user5 write there through a team and may put changes live, user2 owns rp.
 func TestAnorakPromoteReview(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		ctx := t.Context()
@@ -55,9 +57,9 @@ func TestAnorakPromoteReview(t *testing.T) {
 		}
 		apiAs(ownerToken, "PUT", fmt.Sprintf("/api/v1/teams/%d/repos/rp/app", team.ID), nil, http.StatusNoContent)
 		code := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "rp", LowerName: "app"})
-		store, _, err := anorak_service.EnsureOwnStore(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), code)
-		require.NoError(t, err)
-		require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, true))
+		store := linkedPipelineRepo(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), code)
+		apiAs(ownerToken, "PUT", fmt.Sprintf("/api/v1/teams/%d/repos/rp/app-ci", team.ID), nil, http.StatusNoContent)
+		adminsPutLive(t, store, false)
 		user4, user5 := loginUser(t, "user4"), loginUser(t, "user5")
 		token5 := getTokenForLoggedInUser(t, user5, auth_model.AccessTokenScopeWriteRepository)
 		const valid = "on: workflow_call\njobs:\n  build:\n    runs-on: x\n    steps:\n      - run: make\n"
@@ -93,11 +95,11 @@ func TestAnorakPromoteReview(t *testing.T) {
 			post(user4, "/rp/app-ci/pipelines/draft", map[string]any{"branch": branch, "files": []any{files}}, http.StatusOK)
 		}
 		setReview := func(v string) {
-			user2Req := NewRequestWithValues(t, "POST", "/rp/app/settings/pipelines/promote", map[string]string{"writers_promote": "true", "review_approvals": v})
+			user2Req := NewRequestWithValues(t, "POST", "/rp/app-ci/settings/pipelines/promote", map[string]string{"admins_put_live": "false", "review_approvals": v})
 			owner.MakeRequest(t, user2Req, http.StatusOK)
 		}
 		draftPull := func() *issues_model.PullRequest {
-			pr, has, err := anorak_service.DraftPull(ctx, store, ownstore.DraftBranch(4))
+			pr, has, err := anorak_service.DraftPull(ctx, store, putlive.DraftBranch(4))
 			require.NoError(t, err)
 			require.True(t, has)
 			return pr
@@ -111,15 +113,14 @@ func TestAnorakPromoteReview(t *testing.T) {
 			}, 10*time.Second, 100*time.Millisecond, "it goes live by itself once approved")
 		}
 		barReview := func() *anorak_service.DraftReview {
-			doc := NewHTMLParser(t, user4.MakeRequest(t, NewRequest(t, "GET", "/rp/app/pipelines?file=pipelines/live.yaml"), http.StatusOK).Body)
-			raw, _ := doc.Find("#pipeline-graph").Attr("data-editor")
-			var editor struct {
-				Draft struct {
-					Review *anorak_service.DraftReview `json:"review"`
-				} `json:"draft"`
+			pr, has, err := anorak_service.DraftPull(ctx, store, putlive.DraftBranch(4))
+			require.NoError(t, err)
+			if !has {
+				return nil
 			}
-			require.NoError(t, json.Unmarshal([]byte(raw), &editor))
-			return editor.Draft.Review
+			r, err := anorak_service.ReadDraftReview(ctx, store, pr)
+			require.NoError(t, err)
+			return r
 		}
 
 		t.Run("Setting", func(t *testing.T) {
@@ -143,7 +144,63 @@ func TestAnorakPromoteReview(t *testing.T) {
 			hand := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: store.ID, RuleName: "ma*"})
 			require.NoError(t, git_model.DeleteProtectedBranch(ctx, store, hand.ID))
 			assert.Equal(t, &anorak_service.ReviewRule{}, rule())
-			owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/rp/app/settings/pipelines/promote", map[string]string{"writers_promote": "true", "review_approvals": "3"}), http.StatusBadRequest)
+			owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/rp/app-ci/settings/pipelines/promote", map[string]string{"admins_put_live": "false", "review_approvals": "3"}), http.StatusBadRequest)
+		})
+
+		t.Run("API", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
+			const path = "/api/v1/repos/rp/app-ci/pipelines/settings"
+			patch := func(token string, body any, status int) *api.PipelineRepoSettings {
+				resp := MakeRequest(t, NewRequestWithJSON(t, "PATCH", path, body).AddTokenAuth(token), status)
+				return DecodeJSON(t, resp, &api.PipelineRepoSettings{})
+			}
+			read := func() *api.PipelineRepoSettings {
+				return DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token5), http.StatusOK), &api.PipelineRepoSettings{})
+			}
+			assert.Equal(t, &api.PipelineRepoSettings{ReviewApprovals: new(int64(0)), MembersOwnRepos: new(false)}, read(), "a writer reads them")
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", path, map[string]any{"review_approvals": 1}).AddTokenAuth(token5), http.StatusForbidden)
+			readOnly := getTokenForLoggedInUser(t, owner, auth_model.AccessTokenScopeReadRepository)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", path, map[string]any{"review_approvals": 1}).AddTokenAuth(readOnly), http.StatusForbidden)
+
+			all := &api.PipelineRepoSettings{AdminsPutLive: true, ReviewApprovals: new(int64(2)), MembersOwnRepos: new(true)}
+			assert.Equal(t, all, patch(ownerToken, map[string]any{"admins_put_live": true, "review_approvals": 2, "members_own_repos": true}, http.StatusOK))
+			assert.Equal(t, all, read())
+			assert.EqualValues(t, 2, unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: store.ID, RuleName: "main"}).RequiredApprovals)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", path, map[string]any{"admins_put_live": false, "review_approvals": 3}).AddTokenAuth(ownerToken), http.StatusUnprocessableEntity)
+			assert.Equal(t, all, patch(ownerToken, map[string]any{"members_own_repos": nil}, http.StatusOK), "nothing saved from a refused body, null keeps")
+			assert.Equal(t, all, patch(ownerToken, map[string]any{}, http.StatusOK), "{} changes nothing")
+			patch(ownerToken, map[string]any{"review_approvals": 2}, http.StatusOK)
+
+			require.NoError(t, git_model.UpdateProtectBranch(ctx, store, &git_model.ProtectedBranch{RepoID: store.ID, RuleName: "ma*", EnableStatusCheck: true, StatusCheckContexts: []string{"x"}}, git_model.WhitelistOptions{}))
+			custom := patch(ownerToken, map[string]any{"review_approvals": 1}, http.StatusOK)
+			assert.True(t, custom.ReviewCustom)
+			assert.Nil(t, custom.ReviewApprovals, "no count to send back while rules set by hand cover production")
+			assert.EqualValues(t, 1, unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: store.ID, RuleName: "main"}).RequiredApprovals)
+			require.NoError(t, git_model.DeleteProtectedBranch(ctx, store, unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: store.ID, RuleName: "ma*"}).ID))
+			patch(ownerToken, map[string]any{"review_approvals": 0}, http.StatusOK)
+			require.NoError(t, git_model.UpdateProtectBranch(ctx, store, &git_model.ProtectedBranch{RepoID: store.ID, RuleName: "main", EnableStatusCheck: true, StatusCheckContexts: []string{"x"}}, git_model.WhitelistOptions{}))
+			assert.True(t, read().ReviewCustom, "a hand-made rule named after production")
+			assert.Equal(t, new(int64(1)), patch(ownerToken, map[string]any{"review_approvals": 1}, http.StatusOK).ReviewApprovals, "replaced by the managed one")
+			patch(ownerToken, map[string]any{"admins_put_live": false, "review_approvals": 0, "members_own_repos": false}, http.StatusOK)
+			events, _, err := audit_model.FindEvents(ctx, &audit_model.EventSearchOptions{ScopeType: audit_model.ScopeRepository, ScopeID: store.ID, ActionPrefix: "repository:branch:protection", Sort: audit_model.SortTimestampAsc})
+			require.NoError(t, err)
+			var actions []audit_model.Action
+			for _, e := range events {
+				actions = append(actions, e.Action)
+			}
+			assert.Equal(t, []audit_model.Action{audit_model.RepositoryBranchProtectionAdd, audit_model.RepositoryBranchProtectionUpdate, audit_model.RepositoryBranchProtectionRemove, audit_model.RepositoryBranchProtectionUpdate, audit_model.RepositoryBranchProtectionRemove}, actions, "the same count again saves nothing")
+
+			apiAs(ownerToken, "PATCH", "/api/v1/repos/rp/app-ci", map[string]any{"archived": true}, http.StatusOK)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", path, map[string]any{"admins_put_live": true}).AddTokenAuth(ownerToken), http.StatusLocked)
+			apiAs(ownerToken, "PATCH", "/api/v1/repos/rp/app-ci", map[string]any{"archived": false}, http.StatusOK)
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/rp/app/pipelines/settings").AddTokenAuth(ownerToken), http.StatusNotFound)
+
+			userToken := getTokenForLoggedInUser(t, owner, auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteRepository)
+			apiAs(userToken, "POST", "/api/v1/user/repos", map[string]any{"name": "solo-ci", "auto_init": true}, http.StatusCreated)
+			require.NoError(t, anorak_service.SetPipelineRepo(ctx, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 2, LowerName: "solo-ci"}), true))
+			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/solo-ci/pipelines/settings"), http.StatusOK)
+			assert.JSONEq(t, `{"admins_put_live":false,"review_approvals":0,"review_custom":false}`, resp.Body.String(), "anyone reads a public one; a person's has no members' sharing")
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/solo-ci/pipelines/settings", map[string]any{"members_own_repos": true}).AddTokenAuth(ownerToken), http.StatusUnprocessableEntity)
 		})
 
 		t.Run("WhoseApprovalsCount", func(t *testing.T) {
@@ -161,11 +218,11 @@ func TestAnorakPromoteReview(t *testing.T) {
 			}
 			assert.True(t, official(code), "a code writer counts in an ordinary repository, as before")
 			assert.True(t, teamOfficial(code))
-			require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, false))
-			assert.False(t, official(store), "in a store, someone who only saves drafts doesn't count")
+			adminsPutLive(t, store, true)
+			assert.False(t, official(store), "where only admins put changes live, someone who only saves drafts doesn't count")
 			assert.False(t, teamOfficial(store))
 			assert.True(t, official(code))
-			require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, true))
+			adminsPutLive(t, store, false)
 			assert.True(t, official(store))
 			assert.True(t, teamOfficial(store))
 		})
@@ -236,14 +293,14 @@ func TestAnorakPromoteReview(t *testing.T) {
 			check := post(user4, "/rp/app-ci/pipelines/promote", map[string]any{"check": true}, http.StatusOK)
 			post(user4, "/rp/app-ci/pipelines/promote", map[string]any{"head": check["head"], "reviewers": []int64{5}}, http.StatusOK)
 			pr := draftPull()
-			require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, false))
+			adminsPutLive(t, store, true)
 			approve(token5, pr)
 			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, ReviewerID: 5, Type: issues_model.ReviewTypeApprove})
 			assert.False(t, review.Official, "submitted, but not official")
 			pb := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: store.ID, RuleName: "main"})
 			assert.EqualValues(t, 0, issues_model.GetGrantedApprovalsCount(ctx, pb, pr), "someone who only saves drafts doesn't count")
 			assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged)
-			require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, true))
+			adminsPutLive(t, store, false)
 			post(user4, "/rp/app-ci/pipelines/promote/take-back", map[string]any{}, http.StatusOK)
 		})
 
@@ -271,7 +328,7 @@ func TestAnorakPromoteReview(t *testing.T) {
 			return post(user5, "/rp/app-ci/pipelines/promote", map[string]any{"head": check["head"], "reviewers": []int64{2}}, status)
 		}
 		asked := func() *issues_model.PullRequest {
-			pr, has, err := anorak_service.DraftPull(ctx, store, ownstore.DraftBranch(5))
+			pr, has, err := anorak_service.DraftPull(ctx, store, putlive.DraftBranch(5))
 			require.NoError(t, err)
 			require.True(t, has)
 			return pr
@@ -282,8 +339,8 @@ func TestAnorakPromoteReview(t *testing.T) {
 		}
 
 		t.Run("AskToPromote", func(t *testing.T) {
-			require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, false))
-			defer func() { require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, true)) }()
+			adminsPutLive(t, store, true)
+			defer func() { adminsPutLive(t, store, false) }()
 			production := head("main")
 			assert.Equal(t, true, ask(http.StatusOK)["waiting"])
 			assert.Equal(t, production, head("main"), "nothing goes live by itself")
@@ -323,8 +380,8 @@ func TestAnorakPromoteReview(t *testing.T) {
 
 		t.Run("PromoteAnAskThatNeedsApproval", func(t *testing.T) {
 			setReview("1")
-			require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, false))
-			defer func() { require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, true)) }()
+			adminsPutLive(t, store, true)
+			defer func() { adminsPutLive(t, store, false) }()
 			ask(http.StatusOK)
 			pr := asked()
 			promoteAsk() // approves as the promoter, which is the one approval asked

@@ -2,7 +2,7 @@
 import {computed, onBeforeUnmount, ref, shallowRef} from 'vue';
 import SvgIcon from './SvgIcon.vue';
 import {GET, POST} from '../modules/fetch.ts';
-import {engineLetter, engineName} from '../features/agents/agent-profiles.ts';
+import {engineLetter, engineName, tileClass} from '../features/agents/agent-profiles.ts';
 import type {HostConnections, ModelServerRow} from './AgentConnections.vue';
 
 // services/anorak/model_server.go ModelServerCheckView
@@ -233,7 +233,7 @@ const problem = computed(() => {
         <div class="model-server-checks">
           <label v-for="e in host.server_engines" :key="e.name" class="flex-text-inline" :class="{'tw-text-text-light-2': !works(e.name)}">
             <input v-model="ticks" type="checkbox" :value="e.name" :disabled="!works(e.name)">
-            <span class="model-server-tile" :class="`agent-engine-${e.name}`" aria-hidden="true">{{ engineLetter(e.name) }}</span>
+            <span class="model-server-tile" :class="tileClass(e.name)" aria-hidden="true">{{ engineLetter(e.name) }}</span>
             {{ engineName(e.name) }}
           </label>
         </div>
@@ -345,17 +345,8 @@ const problem = computed(() => {
   font-size: 10px;
   line-height: 1;
   font-weight: var(--font-weight-semibold);
-  color: var(--color-white);
-  background: var(--color-grey);
-}
-
-/* as the engine rows' tiles */
-.model-server-tile.agent-engine-claude {
-  background: var(--color-orange);
-}
-
-.model-server-tile.agent-engine-opencode {
-  background: var(--color-black);
+  color: var(--eng-fg, var(--color-white));
+  background: var(--eng-bg, var(--color-grey));
 }
 
 .model-server-msg {

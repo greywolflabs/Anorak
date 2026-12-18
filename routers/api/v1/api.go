@@ -345,12 +345,25 @@ func driveRoutes(m *web.Router) {
 		m.Patch("/files/*", bind(api.MoveDriveOption{}), repo.MoveDriveFile)
 		m.Delete("/files/*", repo.DeleteDriveFile)
 		m.Post("/restore/*", bind(api.RestoreDriveOption{}), repo.RestoreDriveFile)
+		m.Post("/folders/*", repo.CreateDriveFolder)
 		m.Patch("/folders/*", bind(api.MoveDriveOption{}), repo.MoveDriveFolder)
 		m.Delete("/folders/*", repo.DeleteDriveFolder)
 		m.Post("/bin/{id}/restore", bind(api.RestoreDriveDeletedOption{}), repo.RestoreDriveBin)
 		m.Delete("/bin/{id}", repo.DeleteDriveBinFile)
 		m.Delete("/bin", repo.EmptyDriveBin)
 	}, reqToken())
+	m.Group("/storage", func() {
+		m.Get("", repo.GetDriveStorage)
+		m.Group("", func() {
+			m.Post("/test", bind(api.DriveStorageOption{}), repo.TestDriveStorage)
+			m.Post("/check", repo.CheckDriveStorage)
+			m.Put("", bind(api.DriveStorageOption{}), repo.ConnectDriveStorage)
+			m.Delete("", repo.DisconnectDriveStorage)
+			m.Post("/copy/retry", repo.RetryDriveCopy)
+			m.Post("/copy/cancel", repo.CancelDriveCopy)
+			m.Delete("/backup", repo.DeleteDriveBackup)
+		}, reqToken())
+	})
 }
 
 func tokenRequiresScopes(requiredScopeCategories ...auth_model.AccessTokenScopeCategory) func(ctx *context.APIContext) {
@@ -1510,6 +1523,11 @@ func Routes() *web.Router {
 							m.Post("/reopen", repo.ReopenAgentTask)
 							m.Post("/issues", repo.LinkAgentTaskIssue)
 							m.Delete("/issues/{issue_id}", repo.UnlinkAgentTaskIssue)
+							m.Post("/repos", repo.AddAgentTaskRepo)
+							m.Delete("/repos/{repo_owner}/{repo_name}", repo.RemoveAgentTaskRepo)
+							m.Post("/repos/{repo_owner}/{repo_name}/restore", repo.RestoreAgentTaskRepo)
+							m.Put("/merge-order", repo.SetAgentTaskMergeOrder)
+							m.Post("/merge-all", repo.MergeAllAgentTask)
 							m.Post("/pin", repo.PinAgentTask)
 							m.Post("/unpin", repo.UnpinAgentTask)
 							m.Post("/attachments", repo.UploadAgentTaskAttachment)
@@ -1539,6 +1557,17 @@ func Routes() *web.Router {
 					m.Get("/{id}/run-preview", repo.GetPipelineRunPreview)
 				}, reqRepoReader(unit.TypeCode))
 				m.Post("/pipelines", reqToken(), reqRepoReader(unit.TypeCode), repo.CreatePipeline)
+				m.Group("/pipelines/unsaved", func() {
+					m.Get("", repo.ListPipelineUnsaved)
+					m.Combo("/files/*").Get(repo.GetPipelineUnsaved).Put(repo.PutPipelineUnsaved).Delete(repo.DiscardPipelineUnsaved)
+					m.Combo("/old-draft").Post(repo.ImportPipelineOldDraft).Delete(repo.DiscardPipelineOldDraft)
+					m.Post("/check", repo.CheckPipelineUnsaved)
+					m.Post("/save", repo.SavePipelineUnsaved)
+					m.Post("/ask", repo.AskPipelineUnsaved)
+					m.Post("/take-back", repo.TakeBackPipelineAsk)
+					m.Post("/try", repo.TryPipelineUnsaved)
+				}, reqToken(), reqRepoReader(unit.TypeCode))
+				m.Post("/pipelines/undo", reqToken(), reqRepoReader(unit.TypeCode), repo.UndoPipelineSave)
 				m.Group("/pipelines/runs/{run_id}", func() {
 					m.Post("/rerun", repo.RerunPipelineRun)
 					m.Post("/cancel", repo.CancelPipelineRun)
@@ -1555,6 +1584,8 @@ func Routes() *web.Router {
 					m.Combo("/mcp-servers/{name}/allowance").Get(repo.GetPipelineMCPAllowance).
 						Put(bind(api.AllowMCPServerOption{}), repo.AllowPipelineMCPServer).Delete(repo.RemovePipelineMCPAllowance)
 				}, reqToken(), reqRepoReader(unit.TypeCode))
+				m.Combo("/pipelines/settings").Get(reqRepoReader(unit.TypeCode), repo.GetPipelineRepoSettings).
+					Patch(reqToken(), reqAdmin(), mustNotBeArchived, bind(api.EditPipelineRepoSettingsOption{}), repo.EditPipelineRepoSettings)
 				m.Group("/pipelines/links", func() {
 					m.Get("", repo.ListPipelineLinks)
 					m.Combo("/{ci_owner}/{ci_repo}").Put(mustNotBeArchived, repo.LinkPipelineRepo).Delete(mustNotBeArchived, repo.UnlinkPipelineRepo)
@@ -2144,6 +2175,10 @@ func Routes() *web.Router {
 				m.Combo("/registration-tokens").Get(admin.ListAgentHostTokens).Post(admin.CreateAgentHostToken)
 				m.Delete("/registration-tokens/{token_id}", admin.DeleteAgentHostToken)
 			}, shared.AgentsOn)
+			m.Group("/agents/containers", func() { // also while agents are off: a deleted person's container still goes
+				m.Get("", admin.ListPersonContainers)
+				m.Combo("/{user_id}").Post(admin.EnsurePersonContainer).Delete(admin.RemovePersonContainer)
+			})
 			m.Group("/agents/hosts", func() { // seen and forgotten also while agents are off, as retiring hosts still finish then
 				m.Get("", admin.ListAgentHosts)
 				m.Get("/orphaned", admin.ListOrphanedAgentHosts)

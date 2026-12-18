@@ -234,7 +234,21 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 	if kind != agent.WorkspaceProjectFolder {
 		key.Task = lease.Task
 	}
-	defer u.lockScope(key)()
+	added := make([]int64, 0, len(lease.Repos))
+	for _, r := range lease.Repos {
+		added = append(added, r.ID)
+	}
+	if len(added) > 0 && kind != agent.WorkspaceBuild && kind != agent.WorkspacePlan {
+		return nil, nil, &runner.RefusedError{Reason: agent.FailAddedReposProject, Detail: "added repos need the task's own folder"}
+	}
+	if err := validAddedRepos(key.Repo, lease.Repos); err != nil {
+		return nil, nil, err
+	}
+	unlock, kids, err := u.lockUnit(key, added...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer unlock()
 	mirror, err := u.claimMirror(key, lease.Task)
 	if err != nil {
 		return nil, nil, err
@@ -263,14 +277,32 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 			return nil, nil, err
 		}
 	}
+	if rec == nil && len(kids) > 0 { // a task folder no record knows holds no child the host can tell apart
+		if err := u.evacuateAll(ctx, nil, kids, nil); err != nil {
+			return nil, nil, err
+		}
+		kids = nil
+	}
 	req := PrepareRequest{
 		CloneURL: lease.Repo.CloneURL, Repo: lease.Repo.ID, Task: lease.Task, Kind: kind, Branch: lease.Branch, BaseSHA: lease.BaseSHA,
-		Token: lease.GitToken, Recover: resume, Record: rec, Hold: rec != nil && rec.Terminal != nil,
+		Token: lease.GitToken, Recover: resume, Record: rec, Hold: rec != nil && rec.Terminal != nil, Children: len(kids) > 0,
 	}
 	if lease.Node != nil {
 		req.PullRef = lease.Node.PullRef
 	}
-	resp, err := u.prepareCall(ctx, osUser, lease.CredentialOwner, &req)
+	call := func() (*PrepareResponse, error) {
+		resp, err := u.prepareCall(ctx, osUser, lease.CredentialOwner, &req)
+		if err != nil || resp.Action != ActionEvacuate || req.Hold {
+			return resp, err
+		}
+		// the task folder is moved or made again: its children go first, their work kept
+		if err := u.evacuateAll(ctx, rec, kids, nil); err != nil {
+			return nil, err
+		}
+		kids, req.Children = nil, false
+		return u.prepareCall(ctx, osUser, lease.CredentialOwner, &req)
+	}
+	resp, err := call()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -281,7 +313,7 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 			return nil, nil, err
 		}
 		req.Hold = false
-		if resp, err = u.prepareCall(ctx, osUser, lease.CredentialOwner, &req); err != nil {
+		if resp, err = call(); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -306,7 +338,11 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 			if err != nil {
 				return nil, nil, err
 			}
-			rec = &Record{Key: key, Gen: gen, State: StateCreating, Target: resp.Target}
+			var kept []runner.KeptWork // its children went first, while it was the old folder's
+			if rec != nil {
+				kept = rec.KeptAdded
+			}
+			rec = &Record{Key: key, Gen: gen, State: StateCreating, Target: resp.Target, KeptAdded: kept}
 		case ActionChange:
 			rec.State, rec.Start, rec.Target = StateChanging, resp.Current, resp.Target
 		}
@@ -336,8 +372,22 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 	if err := u.records.save(rec); err != nil {
 		return nil, nil, err
 	}
+	folders, err := u.prepareChildren(ctx, lease, rec, osUser, kids)
+	if err != nil {
+		return nil, nil, err
+	}
+	note := resp.Note
+	for _, w := range rec.KeptAdded {
+		if i := slices.IndexFunc(lease.Repos, func(r agent.LeaseAddedRepo) bool { return r.ID == w.Repo }); i >= 0 {
+			if note == nil {
+				note = &runner.WorkspaceNote{}
+			}
+			w.Folder = lease.Repos[i].Folder
+			note.Kept = append(note.Kept, w)
+		}
+	}
 	prepared = true
-	return &workspace{u: u, key: key, gen: rec.Gen, attempt: lease.Attempt, osUser: osUser, person: lease.CredentialOwner, dir: resp.Dir, token: lease.GitToken, readToken: lease.ReadToken, cloneURL: lease.Repo.CloneURL, pushRepos: pushReposOf(lease.Repo), mcpAllowed: lease.MCPAllowed, author: lease.Author, node: lease.Mode == agent.PhaseNode, modelServer: lease.ModelServer, model: lease.Model, readOnly: lease.Mode == agent.PhasePlan || lease.Mode == agent.PhaseReview}, resp.Note, nil
+	return &workspace{u: u, key: key, gen: rec.Gen, attempt: lease.Attempt, osUser: osUser, person: lease.CredentialOwner, dir: resp.Dir, added: folders, token: lease.GitToken, readToken: lease.ReadToken, cloneURL: lease.Repo.CloneURL, pushRepos: pushReposOf(lease), mcpAllowed: lease.MCPAllowed, author: lease.Author, node: lease.Mode == agent.PhaseNode, modelServer: lease.ModelServer, model: lease.Model, readOnly: lease.Mode == agent.PhasePlan || lease.Mode == agent.PhaseReview}, note, nil
 }
 
 func newBlocker(code agent.BlockerCode, detail string) *agent.Blocker {
@@ -440,6 +490,15 @@ func (u *UnixUser) collision(key Key) (string, agent.BlockerCode, error) {
 	for _, r := range recs {
 		if other(r.Person, r.OSUser, r.UID, r.Repo) {
 			return fmt.Sprintf("%s's folders for repository %d still hold user %d's workspaces (uid %d)", key.OSUser, key.Repo, r.Person, r.UID), agent.BlockerAccountCollision, nil
+		}
+	}
+	kids, err := u.records.listAdded()
+	if err != nil {
+		return "", "", err
+	}
+	for _, k := range kids {
+		if other(k.Person, k.OSUser, k.UID, k.Added) {
+			return fmt.Sprintf("%s's folders for repository %d still hold user %d's added repo folders (uid %d)", key.OSUser, key.Repo, k.Person, k.UID), agent.BlockerAccountCollision, nil
 		}
 	}
 	damaged, err := u.records.listDamaged()
@@ -617,7 +676,11 @@ func (u *UnixUser) Cleanup(ctx context.Context, rm agent.WorkspaceRemoval) (stri
 		return "", fmt.Errorf("no removal for %q", rm.Reason)
 	}
 	key := Key{Person: rm.Person, OSUser: rm.OSUser, UID: rm.OSUID, Repo: rm.Repo, Kind: rm.Kind, Task: rm.Task}
-	defer u.lockScope(key)()
+	unlock, _, err := u.lockUnit(key)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	rec, has, err := u.records.load(key)
 	if err != nil || !has || rec.Gen != rm.Gen || rec.State == StateRecoveryRequired {
 		return "", err // gone, made again since, or held for the host's admin
@@ -671,6 +734,13 @@ func (u *UnixUser) finishRemoval(ctx context.Context, rec *Record) (string, erro
 	if account, err := user.Lookup(osUser); err != nil || account.Uid != strconv.Itoa(rec.UID) {
 		return "", nil //nolint:nilerr // another account under that name: kept
 	}
+	kids, err := u.records.childrenOf(rec.Key)
+	if err != nil {
+		return "", err
+	}
+	if err := u.evacuateAll(ctx, rec, kids, nil); err != nil {
+		return "", err
+	}
 	req := CleanupRequest{
 		Repo: rec.Repo, Kind: rec.Kind, Task: rec.Task, Gen: rec.Gen, Save: rec.Reason == agent.RemovalTaskDone && !rec.NoSave,
 		Message: fmt.Sprintf("Saved by the agent host before removing the workspace\n\nReason: %s\nTask: %d\nTurn: %s\nAttempt: %s\n", rec.Reason, rec.Task, rec.Turn, rec.Attempt),
@@ -680,7 +750,11 @@ func (u *UnixUser) finishRemoval(ctx context.Context, rec *Record) (string, erro
 		if err != nil {
 			return "", err
 		}
-		req.Mirror = !slices.ContainsFunc(all, func(o *Record) bool {
+		child, err := u.records.addedInScope(rec.OSUser, rec.Repo)
+		if err != nil {
+			return "", err
+		}
+		req.Mirror = !child && !slices.ContainsFunc(all, func(o *Record) bool {
 			return o.Key != rec.Key && o.Person == rec.Person && o.OSUser == rec.OSUser && o.UID == rec.UID && o.Repo == rec.Repo
 		})
 	}
@@ -750,7 +824,7 @@ func (u *UnixUser) Reconcile(ctx context.Context) ([]runner.SavedWork, error) {
 			}
 		}
 	}
-	surveyErr := errors.Join(u.survey(ctx, false), u.reconcileSpool())
+	surveyErr := errors.Join(u.reconcileAdded(ctx), u.survey(ctx, false), u.reconcileSpool())
 	all, err := u.records.list()
 	if err != nil {
 		return nil, err
@@ -761,7 +835,11 @@ func (u *UnixUser) Reconcile(ctx context.Context) ([]runner.SavedWork, error) {
 		if rec.Save != nil && rec.State != StateRemoving || rec.Removal != nil {
 			continue // its save's own steps recover it once protocol 3 is confirmed, or its kept removal finishes
 		}
-		unlock := u.lockScope(rec.Key)
+		unlock, _, err := u.lockUnit(rec.Key)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		ref, err := u.reconcile(ctx, rec)
 		unlock()
 		errs = append(errs, err)
@@ -1124,6 +1202,8 @@ func (u *UnixUser) saveMirrorLive(ctx context.Context, m *MirrorRecord) error {
 }
 
 type workspace struct {
+	mu      sync.Mutex // guards pushRepos and added
+	pushMu  sync.Mutex // serializes editPushRepos
 	u       *UnixUser
 	key     Key
 	gen     int64
@@ -1134,7 +1214,8 @@ type workspace struct {
 	token   string
 	// readToken and cloneURL give the engine's git the instance's other repositories, read only
 	readToken, cloneURL string
-	pushRepos           []string           // but these linked CI repositories get token
+	pushRepos           []string           // but these linked CI repositories and added repos get token
+	added               []string           // the added repos' folders inside dir
 	mcpAllowed          string             // the lease's
 	author              *agent.LeaseAuthor // the lease's
 	node                bool               // a pipeline node's turn
@@ -1144,6 +1225,31 @@ type workspace struct {
 }
 
 func (w *workspace) Dir() string { return w.dir }
+
+// editPushRepos changes the repos besides its own the attempt's token pushes to, for its running programs too: the
+// credential helper reads them on every call. pushMu keeps two tools' edits from losing one another.
+func (w *workspace) editPushRepos(ctx context.Context, edit func([]string) []string) error {
+	w.pushMu.Lock()
+	defer w.pushMu.Unlock()
+	w.mu.Lock()
+	repos := edit(slices.Clone(w.pushRepos))
+	same := slices.Equal(repos, w.pushRepos)
+	w.mu.Unlock()
+	if same {
+		return nil
+	}
+	b, err := json.Marshal(PushListRequest{Attempt: w.attempt, Repos: repos})
+	if err != nil {
+		return err
+	}
+	if _, err := run(w.u.command(ctx, w.osUser, w.person, "push-list"), b); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	w.pushRepos = repos
+	w.mu.Unlock()
+	return nil
+}
 
 func (w *workspace) Start(ctx context.Context, stderr io.Writer, engine string, args ...string) (*runner.Process, error) {
 	return w.StartWith(ctx, stderr, runner.StartOptions{}, engine, args...)
@@ -1163,8 +1269,9 @@ func (w *workspace) StartWith(ctx context.Context, stderr io.Writer, opts runner
 	}
 	flags := append([]string{"--dir", w.dir, "--exec", exec, "--runner-pid", strconv.Itoa(os.Getpid())}, w.u.acpFlags(engine)...)
 	cmd := w.u.command(ctx, w.osUser, w.person, "exec", append(append(flags, "--", engine), args...)...)
-	refusal := &headBuffer{n: 4 * 1024}          // the launcher's, before the program writes anything
-	cmd.Stderr = io.MultiWriter(stderr, refusal) // through a pipe Wait drains, within WaitDelay
+	refusal := &headBuffer{n: 4 * 1024} // the launcher's, before the program writes anything
+	own := &launcherLines{out: stderr}
+	cmd.Stderr = io.MultiWriter(own, refusal) // through a pipe Wait drains, within WaitDelay
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -1176,7 +1283,10 @@ func (w *workspace) StartWith(ctx context.Context, stderr io.Writer, opts runner
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	h := ExecHeader{Token: w.token, ReadToken: w.readToken, CloneURL: w.cloneURL, PushRepos: w.pushRepos, Author: w.author, Node: w.node, ReadOnly: w.readOnly, Tools: opts.Tools}
+	w.mu.Lock()
+	pushRepos, added := w.pushRepos, w.added
+	w.mu.Unlock()
+	h := ExecHeader{Token: w.token, ReadToken: w.readToken, CloneURL: w.cloneURL, PushRepos: pushRepos, Author: w.author, Node: w.node, ReadOnly: w.readOnly, Tools: opts.Tools, Attempt: w.attempt, Added: added}
 	if w.modelServer != nil {
 		h.ModelServer, h.Model = w.modelServer, w.model
 	}
@@ -1187,6 +1297,9 @@ func (w *workspace) StartWith(ctx context.Context, stderr io.Writer, opts runner
 	if _, err := stdin.Write(append(header, '\n')); err != nil {
 		_ = cmd.Cancel()
 		_ = cmd.Wait()
+		if said := own.end(); said != "" { // it refused before it read the header
+			return nil, fmt.Errorf("%w: %w", &runner.LauncherSaid{Line: said}, err)
+		}
 		return nil, err
 	}
 	stop := func() error {
@@ -1198,12 +1311,11 @@ func (w *workspace) StartWith(ctx context.Context, stderr io.Writer, opts runner
 	}
 	wait := func() error {
 		err := cmd.Wait()
-		for _, refused := range []error{runner.ErrLoginRequired, runner.ErrNeedsSetup, runner.ErrUnsupportedCPU} {
-			if err != nil && strings.Contains(refusal.String(), refused.Error()) {
-				return fmt.Errorf("%w: %w", refused, err)
-			}
+		err = w.u.startRefused(engine, refusal.String(), err)
+		if said := own.end(); err != nil && said != "" {
+			err = fmt.Errorf("%w: %w", &runner.LauncherSaid{Line: said}, err)
 		}
-		return w.u.acpRefused(engine, refusal.String(), err)
+		return err
 	}
 	p := runner.NewProcess(stdin, stdout, wait, stop)
 	p.PID = cmd.Process.Pid
@@ -1215,7 +1327,7 @@ func (u *UnixUser) Engines() []string { return slices.Sorted(maps.Keys(u.cfg.Eng
 
 // RunEngine runs an engine's program as a person's OS user outside any workspace, for a short check, and answers what
 // it wrote to its standard output, at most 64 KiB of it, also when it exits with an error, which it answers too, as
-// runner.ErrProgramMissing when the program can't start.
+// runner.ErrProgramMissing when the program can't start, and with a runner.ProgramSaid when it said why.
 func (u *UnixUser) RunEngine(ctx context.Context, person int64, engine string, stderr bool, args ...string) ([]byte, error) {
 	osUser, err := u.osUser(person)
 	if err != nil {
@@ -1229,16 +1341,99 @@ func (u *UnixUser) RunEngine(ctx context.Context, person int64, engine string, s
 	out, errOut := &headBuffer{n: engineOutput}, &headBuffer{n: 4 * 1024}
 	cmd.Stdout, cmd.Stderr = out, errOut
 	if err := cmd.Run(); err != nil {
-		if strings.Contains(errOut.String(), errProgramMissing.Error()) {
+		launcher, said := launcherSaid(errOut.String())
+		if strings.Contains(launcher, errProgramMissing.Error()) {
 			err = fmt.Errorf("%w: %w", runner.ErrProgramMissing, err)
-		} else if strings.Contains(errOut.String(), runner.ErrUnsupportedCPU.Error()) {
+		} else if strings.Contains(launcher, runner.ErrUnsupportedCPU.Error()) {
 			err = fmt.Errorf("%w: %w", runner.ErrUnsupportedCPU, err)
 		} else {
-			err = u.acpRefused(engine, errOut.String(), err)
+			err = u.acpRefused(engine, launcher, err)
 		}
-		return out.Bytes(), fmt.Errorf("sandbox engine: %w: %s", err, strings.TrimSpace(errOut.String()))
+		if said != "" {
+			err = fmt.Errorf("%w: %w", &runner.ProgramSaid{Line: said}, err)
+		}
+		return out.Bytes(), fmt.Errorf("sandbox engine: %w: %s", err, strings.TrimSpace(launcher))
 	}
 	return out.Bytes(), nil
+}
+
+// launcherSaid splits the launcher's standard error into its own lines and the line it passed on from the program,
+// which stays out of errors and logs.
+func launcherSaid(stderr string) (launcher, said string) {
+	var own strings.Builder
+	for l := range strings.Lines(stderr) {
+		if line, ok := strings.CutPrefix(l, programSaid); ok {
+			said = strings.TrimRight(line, "\n")
+		} else {
+			own.WriteString(l)
+		}
+	}
+	return own.String(), said
+}
+
+// startRefused wraps how exec ended in why the launcher refused to start the program, when it said so in its head.
+func (u *UnixUser) startRefused(engine, head string, err error) error {
+	for _, refused := range []error{runner.ErrLoginRequired, runner.ErrNeedsSetup, runner.ErrUnsupportedCPU} {
+		if err != nil && strings.Contains(head, refused.Error()) {
+			return fmt.Errorf("%w: %w", refused, err)
+		}
+	}
+	return u.acpRefused(engine, head, err)
+}
+
+// launcherLines passes exec's standard error on to out, taking out the launcher's own lines for the runner until the
+// program starts, after which it passes everything on as it comes.
+type launcherLines struct {
+	out     io.Writer
+	mu      sync.Mutex
+	line    []byte // the launcher's line so far
+	started bool
+	refused string
+}
+
+func (l *launcherLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.started {
+		_, _ = l.out.Write(p)
+		return len(p), nil
+	}
+	for i, b := range p {
+		if b != '\n' {
+			if l.line = append(l.line, b); len(l.line) > 4*1024 { // no line of the launcher's: pass it all on as it comes
+				l.started = true
+				_, _ = l.out.Write(l.line)
+				_, _ = l.out.Write(p[i+1:])
+				l.line = nil
+				return len(p), nil
+			}
+			continue
+		}
+		line := string(l.line)
+		l.line = l.line[:0]
+		if line == programStarts {
+			l.started = true
+			_, _ = l.out.Write(p[i+1:])
+			return len(p), nil
+		}
+		if said, ok := strings.CutPrefix(line, launcherRefused); ok {
+			l.refused = said
+		} else {
+			_, _ = l.out.Write([]byte(line + "\n"))
+		}
+	}
+	return len(p), nil
+}
+
+// end passes on what is left once exec ended, and answers why the launcher refused, "" when it didn't.
+func (l *launcherLines) end() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.line) > 0 && !l.started {
+		_, _ = l.out.Write(l.line)
+		l.line = nil
+	}
+	return l.refused
 }
 
 // StartReview starts one of the sandbox's engines as a person's OS user for a background memory review, in an empty
@@ -1366,6 +1561,7 @@ type ExportResult struct {
 	TooMany     string
 	Failed      string // what keeps a cleared export from being saved, such as a file git can't hold
 	Quarantined bool
+	evacuate    bool
 }
 
 // exportLock serializes exports of one OS user's mirror of a repo, whose temporary refs each export clears.
@@ -1393,7 +1589,14 @@ func (u *UnixUser) Export(ctx context.Context, e runner.InventoryEntry, message 
 // exportLocked is Export with the mirror's export lock held, the tasks the manifest names, and the save's reason, whose
 // bounds the export keeps to.
 func (u *UnixUser) exportLocked(ctx context.Context, e runner.InventoryEntry, message string, tasks []int64, reason agent.SaveReason, w io.Writer) (*ExportResult, error) {
-	b, err := json.Marshal(ExportRequest{Repo: e.Repo, Kind: e.Kind, Task: e.Task, Gen: e.Gen, Quarantine: e.Quarantine, Cleared: reason == agent.SaveCleared, Message: message, Tasks: tasks})
+	var kids []*AddedRecord
+	if e.Quarantine == "" && e.Kind != agent.WorkspaceMirror {
+		var err error
+		if kids, err = u.records.childrenOf(entryKey(e)); err != nil {
+			return nil, err
+		}
+	}
+	b, err := json.Marshal(ExportRequest{Repo: e.Repo, Kind: e.Kind, Task: e.Task, Gen: e.Gen, Quarantine: e.Quarantine, Cleared: reason == agent.SaveCleared, Message: message, Tasks: tasks, Children: len(kids) > 0})
 	if err != nil {
 		return nil, err
 	}
@@ -1424,7 +1627,7 @@ func (u *UnixUser) exportLocked(ctx context.Context, e runner.InventoryEntry, me
 		if err != nil {
 			return nil, err
 		}
-		res := &ExportResult{Empty: frame.Empty, TooMany: frame.TooMany, Failed: frame.Failed, Quarantined: frame.Quarantined != nil}
+		res := &ExportResult{Empty: frame.Empty, TooMany: frame.TooMany, Failed: frame.Failed, Quarantined: frame.Quarantined != nil, evacuate: frame.Evacuate}
 		if m := frame.Manifest; m != nil {
 			if !slices.Equal(m.Tasks, tasks) {
 				return nil, errors.New("the export's manifest doesn't name the record's tasks")
@@ -1450,6 +1653,14 @@ func (u *UnixUser) exportLocked(ctx context.Context, e runner.InventoryEntry, me
 		return nil, writeErr
 	case waitErr != nil:
 		return nil, fmt.Errorf("sandbox export: %w: %s", waitErr, strings.TrimSpace(errOut.String()))
+	case readErr == nil && res.evacuate && len(kids) > 0:
+		// the folder failed validation: its children go first, their work kept, and then it is quarantined as any
+		if err := u.evacuateUnit(ctx, entryKey(e)); err != nil {
+			return nil, err
+		}
+		return u.exportLocked(ctx, e, message, tasks, reason, w)
+	case readErr == nil && res.evacuate:
+		return nil, errors.New("the export asked for added repos' folders to go, and none are recorded")
 	}
 	return res, readErr
 }
@@ -1525,7 +1736,11 @@ func (u *UnixUser) Remove(ctx context.Context, e runner.InventoryEntry) error {
 		return nil
 	}
 	key := entryKey(e)
-	defer u.lockScope(key)()
+	unlock, _, err := u.lockUnit(key)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return u.removeLocked(ctx, e, key)
 }
 
@@ -1567,6 +1782,13 @@ func (u *UnixUser) removeLocked(ctx context.Context, e runner.InventoryEntry, ke
 			return cmp.Or(u.records.save(rec), runner.ErrSaveBlocked)
 		case open:
 			return errSaveNotReady // its terminal window ends first
+		}
+		kids, err := u.records.childrenOf(key)
+		if err != nil {
+			return err
+		}
+		if err := u.evacuateAll(ctx, rec, kids, nil); err != nil {
+			return err
 		}
 	}
 	b, err := json.Marshal(req)
@@ -1744,6 +1966,13 @@ func (u *UnixUser) applyMirror(osUser string, uid int, repo int64, found *Mirror
 	if found == nil {
 		referenced := slices.ContainsFunc(recs, func(r *Record) bool { return r.OSUser == osUser && r.Repo == repo }) ||
 			slices.ContainsFunc(damaged, func(d *Damaged) bool { return d.OSUser == osUser && d.Repo == repo })
+		if !referenced {
+			child, err := u.records.addedInScope(osUser, repo)
+			if err != nil {
+				return err
+			}
+			referenced = child
+		}
 		if referenced {
 			return nil
 		}
@@ -1896,11 +2125,15 @@ func (u *UnixUser) BindSave(ctx context.Context, inst runner.SaveInstruction) er
 	return bind(&rec.Save, rec.Gen, rec.Clear, func() error { return u.records.save(rec) })
 }
 
-// pushReposOf is the pipeline repos the lease's token pushes to: the linked ones and the own store, which the task may
-// make while it runs.
-func pushReposOf(repo agent.LeaseRepo) []string {
-	if repo.CIStore == "" || slices.Contains(repo.CILinks, repo.CIStore) {
-		return repo.CILinks
+// pushReposOf is the repos besides its own the lease's token pushes to: the linked pipeline repos and the task's added
+// repos.
+func pushReposOf(lease *agent.Lease) []string {
+	repo := lease.Repo
+	out := slices.Clone(repo.CILinks)
+	for _, r := range lease.Repos {
+		if name := r.Owner + "/" + r.Name; !slices.Contains(out, name) {
+			out = append(out, name)
+		}
 	}
-	return append(slices.Clone(repo.CILinks), repo.CIStore)
+	return out
 }

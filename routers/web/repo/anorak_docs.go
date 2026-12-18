@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"net/http"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/renderhelper"
@@ -59,7 +59,14 @@ type DocsFolder struct {
 	Files            int
 	Updated          timeutil.TimeStamp
 	By               *user_model.User
+	added            int // its files added on the share that nobody opened yet
 }
+
+// AddedOnShare reports whether every file in the folder was added on the share and nobody opened one yet.
+func (f *DocsFolder) AddedOnShare() bool { return f.Files > 0 && f.added == f.Files }
+
+// ByShare reports whether the folder's newest change was made on the share, outside Anorak.
+func (f *DocsFolder) ByShare() bool { return docsIsShareUser(f.By) }
 
 // DocsFile is a doc row of a Docs list, or a Docs page's doc. Text is how reading its latest revision's text went.
 type DocsFile struct {
@@ -68,6 +75,9 @@ type DocsFile struct {
 	By   *user_model.User
 	Text *anorak_model.DocText
 }
+
+// ByShare reports whether the file's latest change was made on the share, outside Anorak.
+func (f *DocsFile) ByShare() bool { return docsIsShareUser(f.By) }
 
 // PersonalDriveAssignment serves the Drive's pages on the signed-in person's own Drive, 404 for whom may have none.
 func PersonalDriveAssignment(ctx *context.Context) {
@@ -169,13 +179,16 @@ func Docs(ctx *context.Context) {
 		ctx.NotFound(nil)
 		return
 	}
-	doc, err := anorak_service.GetDocByPath(ctx, docsDrive(ctx), docs.KindDoc, 0, p.String())
+	doc, err := anorak_service.GetDriveFile(ctx, docsDrive(ctx), p.String())
+	_, isShareErr := errors.AsType[*anorak_service.ShareError](err)
 	switch {
-	case errors.Is(err, anorak_service.ErrDocNotExist):
+	case errors.Is(err, anorak_service.ErrDocNotExist), isShareErr && doc == nil:
 		docsList(ctx, p)
 		return
+	case isShareErr: // the row as it last was; opening its bytes says the share can't be reached
+		ctx.Data["DocsShareError"] = err.Error()
 	case err != nil:
-		ctx.ServerError("GetDocByPath", err)
+		ctx.ServerError("GetDriveFile", err)
 		return
 	}
 	q := ctx.Req.URL.Query()
@@ -208,11 +221,25 @@ func docsList(ctx *context.Context, folder docs.Path) {
 	folderPath := folder.String()
 	docsData(ctx, folderPath)
 	docsMountData(ctx)
-	list, err := anorak_service.ListDocsUnder(ctx, docsDrive(ctx), util.Iif(folderPath == "", "", folder.Lower()))
-	if err != nil {
-		ctx.ServerError("ListDocsUnder", err)
+	listed, err := anorak_service.ListDriveFolder(ctx, docsDrive(ctx), folderPath)
+	_, shareDown := errors.AsType[*anorak_service.ShareError](err)
+	if err != nil && !shareDown {
+		ctx.ServerError("ListDriveFolder", err)
 		return
 	}
+	storage := docsStorageData(ctx)
+	ctx.Data["DocsOnShare"] = listed.Share
+	ctx.Data["DocsCopying"] = storage != nil && storage.Copy != nil
+	if shareDown {
+		docsShareDown(ctx, storage, err)
+		listed.Docs, listed.Folders = nil, nil // nothing to show while the share doesn't answer
+	} else if listed.Share {
+		ctx.Data["DocsShareReached"] = time.Now() // listed on the share just now
+		if _, free, err := anorak_service.DriveShareFree(ctx, docsDrive(ctx)); err == nil && free >= 0 {
+			ctx.Data["DocsShareFree"] = free
+		}
+	}
+	list := listed.Docs
 	writers, err := docsWriters(ctx, list)
 	if err != nil {
 		ctx.ServerError("docsWriters", err)
@@ -229,6 +256,12 @@ func docsList(ctx *context.Context, folder docs.Path) {
 	}
 	depth := util.Iif(folderPath == "", 0, strings.Count(folderPath, "/")+1)
 	folders := map[string]*DocsFolder{}
+	for _, p := range listed.Folders { // the share's, empty ones too
+		name := path.Base(p)
+		f := &DocsFolder{Name: name, Path: path.Join(folderPath, name)}
+		f.Link = docsLink(ctx, f.Path)
+		folders[strings.ToLower(name)] = f
+	}
 	var files []*DocsFile
 	for _, d := range list {
 		segments := strings.Split(d.Path().String(), "/")[depth:]
@@ -244,6 +277,9 @@ func docsList(ctx *context.Context, folder docs.Path) {
 			folders[key] = f
 		}
 		f.Files++
+		if d.Outside == anorak_model.DocOutsideAdded {
+			f.added++
+		}
 		if d.UpdatedUnix >= f.Updated {
 			f.Updated, f.By = d.UpdatedUnix, writers[d.ID]
 		}
@@ -264,7 +300,7 @@ func docsList(ctx *context.Context, folder docs.Path) {
 	}
 	docsJustDeleted(ctx)
 	status := http.StatusOK
-	if folderPath != "" && len(list) == 0 {
+	if folderPath != "" && len(list) == 0 && !listed.Listed && !shareDown {
 		status = http.StatusNotFound // nothing here yet: the page still offers writers to fill the path
 		ctx.Data["DocsNothing"] = true
 		ctx.Data["DocsNewName"] = util.Iif(path.Ext(folder.Name) != "", folderPath, "")
@@ -295,9 +331,23 @@ func docsWriters(ctx *context.Context, list []*anorak_model.Doc) (map[int64]*use
 		writers[d.ID] = user_model.NewGhostUser()
 		if r := revisions[d.LatestRevisionID]; r != nil && users[r.DoerID] != nil {
 			writers[d.ID] = users[r.DoerID]
+		} else if r != nil && r.DoerID == 0 && !r.Stored() {
+			writers[d.ID] = docsShareUser(ctx)
 		}
 	}
 	return writers, nil
+}
+
+func docsIsShareUser(u *user_model.User) bool {
+	return u != nil && u.ID == user_model.GhostUserID && !strings.EqualFold(u.LowerName, user_model.GhostUserName)
+}
+
+// docsShareUser stands for whoever changed a file on its Drive's share, outside Anorak: "on the share".
+func docsShareUser(ctx *context.Context) *user_model.User {
+	u := user_model.NewGhostUser()
+	u.Name = ctx.Locale.TrString("repo.docs.on_share")
+	u.LowerName = strings.ToLower(u.Name)
+	return u
 }
 
 // docsFolderOf is the folder of a doc path, "" at the top.
@@ -387,7 +437,7 @@ func docsServe(ctx *context.Context, doc *anorak_model.Doc, download bool) {
 	}
 	_, obj, err := anorak_service.OpenDocRevision(ctx, doc, rev.ID)
 	if err != nil {
-		ctx.ServerError("OpenDocRevision", err)
+		docsContentError(ctx, err)
 		return
 	}
 	defer obj.Close()
@@ -417,18 +467,28 @@ func docsReadText(ctx *context.Context, doc *anorak_model.Doc, rev *anorak_model
 	if rev.Size > setting.UI.MaxDisplayFileSize {
 		return nil, false
 	}
-	_, obj, err := anorak_service.OpenDocRevision(ctx, doc, rev.ID)
+	b, err := anorak_service.ReadDocRevision(ctx, doc, rev.ID, setting.UI.MaxDisplayFileSize)
 	if err != nil {
-		ctx.ServerError("OpenDocRevision", err)
-		return nil, false
-	}
-	defer obj.Close()
-	b, err := io.ReadAll(io.LimitReader(obj, setting.UI.MaxDisplayFileSize))
-	if err != nil {
-		ctx.ServerError("ReadDocRevision", err)
+		docsContentError(ctx, err)
 		return nil, false
 	}
 	return b, true
+}
+
+// docsContentError answers a file's bytes that can't be read: a share that can't be reached, a share version Anorak
+// didn't keep, or a file changing on the share right now.
+func docsContentError(ctx *context.Context, err error) {
+	_, isShareErr := errors.AsType[*anorak_service.ShareError](err)
+	switch {
+	case isShareErr:
+		ctx.HTTPError(http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, anorak_service.ErrDocNoContent), errors.Is(err, anorak_service.ErrDocNotExist):
+		ctx.NotFound(err)
+	case errors.Is(err, anorak_service.ErrDocShareChanged):
+		ctx.HTTPError(http.StatusConflict, err.Error())
+	default:
+		ctx.ServerError("OpenDocRevision", err)
+	}
 }
 
 func docsFileData(ctx *context.Context, doc *anorak_model.Doc) bool {
@@ -599,8 +659,12 @@ func docsKeptNote(ctx *context.Context, doc *anorak_model.Doc, revisions []*anor
 // DocsRevisionRow is a row of a doc's history.
 type DocsRevisionRow struct {
 	*anorak_model.DocRevision
-	By *user_model.User
+	By      *user_model.User
+	OnShare bool // the share's version at the time, with no bytes kept
 }
+
+// ChangedOnShare reports whether the revision is a change found on the share, not one made through Anorak.
+func (r DocsRevisionRow) ChangedOnShare() bool { return r.OnShare && r.DoerID == 0 }
 
 func docsRevisionRows(ctx *context.Context, revisions []*anorak_model.DocRevision) ([]DocsRevisionRow, error) {
 	ids := make([]int64, len(revisions))
@@ -613,8 +677,11 @@ func docsRevisionRows(ctx *context.Context, revisions []*anorak_model.DocRevisio
 	}
 	rows := make([]DocsRevisionRow, len(revisions))
 	for i, r := range revisions {
-		rows[i] = DocsRevisionRow{DocRevision: r, By: users[r.DoerID]}
-		if rows[i].By == nil {
+		rows[i] = DocsRevisionRow{DocRevision: r, By: users[r.DoerID], OnShare: !r.Stored()}
+		switch {
+		case rows[i].By == nil && rows[i].OnShare && r.DoerID == 0:
+			rows[i].By = docsShareUser(ctx)
+		case rows[i].By == nil:
 			rows[i].By = user_model.NewGhostUser()
 		}
 	}
@@ -646,7 +713,27 @@ func docsHistory(ctx *context.Context, doc *anorak_model.Doc) {
 
 // docsErrorMessage is what a refused write tells the person, false for an error that isn't theirs to fix.
 func docsErrorMessage(ctx *context.Context, err error) (string, bool) {
+	if _, ok := errors.AsType[*anorak_service.ShareError](err); ok {
+		return err.Error(), true // the reader's text, never the share's own
+	} else if full, ok := errors.AsType[*anorak_service.ShareFullError](err); ok {
+		if full.Free < 0 {
+			return ctx.Locale.TrString("repo.docs.error_share_full"), true
+		}
+		return ctx.Locale.TrString("repo.docs.error_share_free", util.FormatByteSize(full.Free)), true
+	}
 	switch {
+	case errors.Is(err, anorak_service.ErrDocShareConflict):
+		return ctx.Locale.TrString("repo.docs.error_changed_on_share"), true
+	case errors.Is(err, anorak_service.ErrDocShareNameTaken):
+		return ctx.Locale.TrString("repo.docs.error_share_name_taken"), true
+	case errors.Is(err, anorak_service.ErrDocShareChanged):
+		return ctx.Locale.TrString("repo.docs.error_share_changing"), true
+	case errors.Is(err, anorak_service.ErrDriveShareCopyingBack):
+		return ctx.Locale.TrString("repo.docs.error_share_copying_back"), true
+	case errors.Is(err, anorak_service.ErrDriveShareCopying):
+		return ctx.Locale.TrString("repo.docs.error_share_copying"), true
+	case errors.Is(err, anorak_service.ErrDriveStorageChanged):
+		return ctx.Locale.TrString("repo.docs.error_storage_changed"), true
 	case errors.Is(err, docs.ErrType):
 		return ctx.Locale.TrString("repo.docs.error_type", docsAllowedNames()), true
 	case errors.Is(err, anorak_service.ErrDocTooLarge), errors.Is(err, anorak_service.ErrDocQuota):
@@ -957,10 +1044,39 @@ func DocsDeleteFolder(ctx *context.Context) {
 		docsJSONError(ctx, err)
 		return
 	}
-	gone, err := anorak_service.DeleteFolder(ctx, docsDrive(ctx), docsWriter(ctx), folder.String())
+	gone, kept, err := anorak_service.DeleteDriveFolder(ctx, docsDrive(ctx), docsWriter(ctx), folder.String())
 	if err != nil {
 		docsJSONError(ctx, err)
 		return
 	}
-	ctx.JSONRedirect(fmt.Sprintf("%s?deleted=%d", docsLink(ctx, folder.Folder), gone[0].DeleteGroup))
+	if kept {
+		ctx.Flash.Info(ctx.Locale.TrString("repo.docs.share_folder_kept"))
+	}
+	group := int64(0)
+	for _, d := range gone {
+		if d.Kind == docs.KindBin { // on a share, a file Anorak kept no version of goes for good
+			group = d.DeleteGroup
+			break
+		}
+	}
+	if group == 0 {
+		ctx.JSONRedirect(docsLink(ctx, folder.Folder))
+		return
+	}
+	ctx.JSONRedirect(fmt.Sprintf("%s?deleted=%d", docsLink(ctx, folder.Folder), group))
+}
+
+// DocsNewFolder makes ?name= in ?folder= and opens it.
+func DocsNewFolder(ctx *context.Context) {
+	name := strings.Trim(ctx.FormString("name"), "/")
+	if name == "" {
+		ctx.JSONError(ctx.Locale.TrString("repo.docs.error_path", "a folder needs a name"))
+		return
+	}
+	made, err := anorak_service.MakeDriveFolder(ctx, docsDrive(ctx), docsWriter(ctx), strings.TrimPrefix(strings.Trim(ctx.FormString("folder"), "/")+"/"+name, "/"))
+	if err != nil {
+		docsJSONError(ctx, err)
+		return
+	}
+	ctx.JSONRedirect(docsLink(ctx, made))
 }

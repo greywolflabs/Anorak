@@ -74,9 +74,9 @@ func HomeSitemap(ctx *context.Context) {
 		ListOptions: db.ListOptions{
 			PageSize: 1,
 		},
-		Actor:         ctx.Doer,
-		AllPublic:     true,
-		HideOwnStores: true,
+		Actor:           ctx.Doer,
+		AllPublic:       true,
+		HideHiddenRepos: true,
 	})
 	if err != nil {
 		ctx.ServerError("SearchRepository", err)

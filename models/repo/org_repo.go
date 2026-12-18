@@ -32,8 +32,8 @@ type SearchTeamRepoOptions struct {
 	db.ListOptions
 	TeamID int64
 	// PublicOnly restricts the result (and count) to non-private repositories.
-	PublicOnly    bool
-	HideOwnStores bool // as lists people see do
+	PublicOnly      bool
+	HideHiddenRepos bool // as lists people see do
 }
 
 func (opts *SearchTeamRepoOptions) toCond() builder.Cond {
@@ -48,7 +48,7 @@ func (opts *SearchTeamRepoOptions) toCond() builder.Cond {
 	if opts.PublicOnly {
 		cond = cond.And(builder.Eq{"is_private": false})
 	}
-	if opts.HideOwnStores {
+	if opts.HideHiddenRepos {
 		cond = cond.And(NotHiddenRepoCond())
 	}
 	return cond

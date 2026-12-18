@@ -132,6 +132,9 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		if err := decode(&d); err != nil {
 			return err
 		}
+		if err := checkRepoBranches(e, d.Mode == agent.PhaseBuild && d.Branch != "" && task.Branch == "", d.RepoBranches); err != nil {
+			return err
+		}
 		if d.Mode == agent.PhaseBuild {
 			task.Phase = agent.PhaseBuild
 			if d.Branch != "" && task.Branch == "" {
@@ -269,6 +272,9 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		if err := decode(&d); err != nil {
 			return err
 		}
+		if err := checkRepoBranches(e, d.Branch != "", d.RepoBranches); err != nil {
+			return err
+		}
 		task.ApprovedRevision, task.Phase = d.Number, agent.PhaseBuild
 		if d.Branch != "" {
 			task.Branch, task.BranchSHA = d.Branch, d.BranchSHA
@@ -277,6 +283,11 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		var d agent.Checkpoint
 		if err := decode(&d); err != nil {
 			return err
+		}
+		for id, c := range d.Repos {
+			if id <= 0 || !shaRe.MatchString(c.SHA) {
+				return fmt.Errorf("%w: %s names added repos' heads by repo and commit", agent.ErrDamaged, e.Kind)
+			}
 		}
 		task.LastCheckpoint = d.SHA
 	case agent.KindTaskTakeover:
@@ -334,6 +345,14 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		}
 		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || e.Attempt != "" || e.Gen != 0 || !memory.Note(d.Note).Valid() || !slices.Contains([]string{"add", "replace", "remove"}, d.Action) {
 			return fmt.Errorf("%w: %s from the system names a note and a change, and no turn", agent.ErrDamaged, e.Kind)
+		}
+	}
+	if slices.Contains(repoKinds, e.Kind) {
+		if err := checkRepoEvent(task, e); err != nil {
+			return err
+		}
+		if err := applyMergeRun(task, e); err != nil {
+			return err
 		}
 	}
 	trigger, changes, err := agent.TriggerOf(e)
@@ -533,10 +552,11 @@ var projectedTaskCols = append([]string{
 	"latest_revision", "approved_revision", "head_seq", "head_commit", "generation", "turn_id", "pending_approval", "pending_options",
 	"last_checkpoint", "pr_index", "archived", "reviewers", "reviews", "review_head", "reviewed_head", "review_stalled", "mcp_allowed",
 	"auto_title", "title_locked", "node_run_id", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits", "autopilot",
+	"merge_run", "merge_state", "merge_by", "merge_order", "merge_pins", "merge_stopped_at", "merge_reason",
 }, inboxCols...)
 
 // projectEventRows writes the rows an event adds besides the task's own: the event index, plan revisions, turns,
-// attempts and the lease. A task.stopped clears the pending stop it was written for, and only that one.
+// attempts, the lease and the added repos. A task.stopped clears the pending stop it was written for, and only that one.
 func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, e *agent.Envelope, commit string, restoreLeases bool, charges map[string]int) error {
 	row := &anorak_model.AgentEvent{
 		OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, Seq: e.Seq, TaskEvent: taskEventKey(task.ID, e.ID),
@@ -692,7 +712,7 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 		_ = json.Unmarshal(e.Data, &d)
 		if err := db.Insert(ctx, &anorak_model.AgentAttempt{
 			OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: task.ID, TurnID: e.Turn, AttemptID: e.Attempt,
-			RunnerID: d.RunnerID, ConnectionID: d.ConnectionID, Gen: d.Gen, BaseSHA: d.BaseSHA, Seq: e.Seq,
+			RunnerID: d.RunnerID, ConnectionID: d.ConnectionID, Gen: d.Gen, BaseSHA: d.BaseSHA, Seq: e.Seq, Repos: d.Repos,
 		}); err != nil {
 			return err
 		}
@@ -713,6 +733,9 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 				return err
 			}
 		}
+	}
+	if err := projectRepoRows(ctx, task, e); err != nil {
+		return err
 	}
 	if trigger, changes, _ := agent.TriggerOf(e); changes && trigger.EndsLease() {
 		if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentLease)).Where("task_id = ?", task.ID).

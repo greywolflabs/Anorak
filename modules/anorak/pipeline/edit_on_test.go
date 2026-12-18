@@ -183,9 +183,15 @@ func TestPipelineOnEdits(t *testing.T) {
 	one := []byte("name: build\non:\n  push:\n" + onJobs)
 	out, err := PipelineOn.RemoveEvent(one, "push")
 	require.NoError(t, err)
-	assert.NotContains(t, string(out), "\non:", "a pipeline file's last event takes on: with it")
+	assert.Equal(t, "name: build\non:\n  workflow_dispatch:\n"+onJobs, string(out), "a pipeline file's last event leaves ▶ Run now")
+	v = PipelineOn.Read(out)
+	assert.Equal(t, []any{0, 0, true}, []any{len(v.Events), len(v.Kept), v.ByHand}, "workflow_dispatch is neither shown nor kept")
+	out, err = PipelineOn.AddEvent([]byte("name: build\n"+onJobs), "workflow_dispatch")
+	require.NoError(t, err)
+	assert.True(t, PipelineOn.Read(out).ByHand, "an event-less file can be given ▶ Run now")
 	_, err = WorkflowOn.RemoveEvent(one, "push")
 	require.Error(t, err, "a workflow keeps one")
+	assert.Len(t, WorkflowOn.Read(out).Events, 1, "a workflow's Run by hand stays as on GitHub")
 }
 
 func TestSetAnorakBlock(t *testing.T) {

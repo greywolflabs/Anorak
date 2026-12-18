@@ -43,7 +43,10 @@ func TestCheckConnection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, runner.Connection{}, c)
 	_, err, _ = check("Something new\n", nil)
-	assert.Error(t, err)
+	assert.ErrorAs(t, err, new(*runner.CheckFailed))
+	c, err, _ = check("Logged in using ChatGPT\n", errors.New("exit status 1"))
+	assert.ErrorAs(t, err, new(*runner.CheckFailed), "a sign-in counts only from a command that succeeded")
+	assert.False(t, c.Connected)
 }
 
 // TestNodeChecked: node turns run on the checked Codex releases only, never a prerelease of one.

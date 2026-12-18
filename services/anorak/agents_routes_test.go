@@ -25,6 +25,9 @@ func TestAgentRouteFirstMatch(t *testing.T) {
 	}{
 		{"POST", "/api/v1/markdown/raw", "", routeRead},
 		{"POST", "/api/v1/admin/actions/fleet/apply", "", routeRefused},
+		{"PUT", "/api/v1/repos/o/r/drive/storage", "", routeRefused},
+		{"POST", "/api/v1/user/drive/storage/test", "", routeRefused},
+		{"POST", "/api/v1/repos/o/r/drive/storage/check", "", routeRefused},
 		{"POST", "/api/v1/admin/actions/runners/registration-token", "", agent.GroupSiteAdmin},
 		{"DELETE", "/api/v1/admin/users/Alex", "", routeRefused},
 		{"POST", "/api/v1/admin/users/alex/keys", "", routeRefused},

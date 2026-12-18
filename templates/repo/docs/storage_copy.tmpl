@@ -1,0 +1,27 @@
+{{/* the Drive tab while its files are copied onto its share or back (mockup screen 3), or once that copy stopped */}}
+{{$v := .DocsStorage}}{{$c := $v.Copy}}
+{{if $c.Stopped}}
+<div class="docs-share-banner" role="alert">
+	<div class="tw-flex-1">
+		<b class="docs-share-bad">{{if $c.Failed}}{{ctx.Locale.TrN $c.Failed "repo.docs.storage.copy_stopped_1" "repo.docs.storage.copy_stopped_n" $c.Failed}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.copy_stopped"}}{{end}}</b>{{if $c.Reason}} ({{$c.Reason}}){{end}}
+		<small>{{ctx.Locale.Tr (Iif $c.Back "repo.docs.storage.copy_stopped_back_help" "repo.docs.storage.copy_stopped_help")}}</small>
+	</div>
+	{{if $v.CanManage}}
+	<form class="form-fetch-action" method="post" action="{{.DocsLink}}/-/storage/copy/retry">
+		<button type="submit" class="ui button">{{ctx.Locale.Tr "repo.docs.storage.try_again"}}</button>
+	</form>
+	<form class="form-fetch-action" method="post" action="{{.DocsLink}}/-/storage/copy/cancel">
+		<button type="submit" class="ui button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+	</form>
+	{{end}}
+</div>
+{{else}}
+<div class="docs-share-banner docs-copy-banner" role="status" data-global-init="initDocsCopyBanner" data-progress-url="{{.DocsLink}}/-/storage/progress">
+	<div class="tw-flex-1">
+		<b>{{if $c.Back}}{{if $v.Where}}{{ctx.Locale.Tr "repo.docs.storage.copying_back" $v.Where}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.copying_back_folder"}}{{end}}{{else}}{{if $v.Where}}{{ctx.Locale.Tr "repo.docs.storage.copying_to" $v.Where}}{{else}}{{ctx.Locale.Tr "repo.docs.storage.copying_to_folder"}}{{end}}{{end}}</b>
+		· <span class="docs-copy-count">{{ctx.Locale.Tr "repo.docs.storage.copy_count" $c.Done $c.Total}}</span>{{if $c.StartedBy}} · {{ctx.Locale.Tr "repo.docs.storage.copy_started" $c.StartedBy.GetDisplayName (DateUtils.TimeSince $c.Started)}}{{end}}
+		<small>{{ctx.Locale.Tr "repo.docs.storage.copying_help"}}</small>
+		<div class="docs-copy-prog"><i style="width: {{$c.Percent}}%"></i></div>
+	</div>
+</div>
+{{end}}

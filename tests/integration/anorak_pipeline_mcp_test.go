@@ -11,7 +11,6 @@ import (
 
 	anorak_model "gitea.dev/models/anorak"
 	auth_model "gitea.dev/models/auth"
-	"gitea.dev/models/db"
 	perm_model "gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	secret_model "gitea.dev/models/secret"
@@ -44,8 +43,6 @@ func TestAnorakPipelineMCPTools(t *testing.T) {
 			"mcp/team.yaml": "url: " + srv.URL + "/mcp\ndescription: Team tools\n",
 		})
 		_, err := anorak_model.AddCILink(ctx, code.ID, ci.ID, user2.ID)
-		require.NoError(t, err)
-		_, err = db.GetEngine(ctx).Where("repo_id = ?", ci.ID).Cols("created_for_repo_id").Update(&anorak_model.PipelineRepo{CreatedFor: code.ID}) // its own store, the list's only one
 		require.NoError(t, err)
 		require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, code, user4, perm_model.AccessModeRead))
 		writer, reader := loginUser(t, user2.Name), loginUser(t, user4.Name)
@@ -80,7 +77,7 @@ func TestAnorakPipelineMCPTools(t *testing.T) {
 
 		assert.Equal(t, "no_actions_write", mcpData(reader, page)["off"], "a code reader sees the servers, not their tools")
 		reader.MakeRequest(t, NewRequest(t, "POST", link+"team"), http.StatusForbidden)
-		writer.MakeRequest(t, NewRequest(t, "GET", "/"+ci.FullName()+"/pipelines/"+file+"/notify"), http.StatusFound) // a store's own tab is its code repo's
+		writer.MakeRequest(t, NewRequest(t, "GET", "/"+ci.FullName()+"/pipelines/"+file+"/notify"), http.StatusOK) // its own tab serves it too
 		writer.MakeRequest(t, NewRequest(t, "POST", "/"+ci.FullName()+"/pipelines/mcp-tools?server=team"), http.StatusNotFound)
 		assert.EqualValues(t, 1, lists.Load())
 

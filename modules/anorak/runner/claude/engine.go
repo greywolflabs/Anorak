@@ -124,10 +124,13 @@ func (e *Engine) CheckConnection(ctx context.Context, run runner.EngineRun) (run
 	out, err = run(ctx, false, "auth", "status", "--json")
 	var st authStatus
 	if jerr := json.Unmarshal(out, &st); jerr != nil { // signed out may exit with an error, and still answer
-		return runner.Connection{}, fmt.Errorf("claude auth status: %w", cmp.Or(err, jerr))
+		return runner.Connection{}, &runner.CheckFailed{Err: fmt.Errorf("claude auth status: %w", cmp.Or(err, jerr))}
 	}
 	if !st.LoggedIn || st.AuthMethod == "none" {
 		return runner.Connection{}, nil
+	}
+	if err != nil { // a sign-in counts only from a command that succeeded
+		return runner.Connection{}, &runner.CheckFailed{Err: fmt.Errorf("claude auth status: %w", err)}
 	}
 	login := agent.LoginAPIKey
 	if st.AuthMethod == "claude.ai" || st.AuthMethod == "oauth_token" {

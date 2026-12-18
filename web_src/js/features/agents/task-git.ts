@@ -12,11 +12,24 @@ export type GitCommit = {sha: string, summary: string, time: string, url: string
 export type GitMerge = {state: string, files: string[], more_files: boolean};
 export type GitCheck = {context: string, state: string, description: string, url: string, started_at?: string, finished_at?: string};
 export type GitChecks = {sha: string, state: string, statuses: GitCheck[], more: number};
-export type GitPull = {index: number, title: string, state: string, url: string, checks?: string, approvals: number, changes_requested: number};
+export type GitPull = {index: number, title: string, state: string, url: string, checks?: string, approvals: number, changes_requested: number, merged_at?: string};
 export type TaskGit = {
   branch: GitBranch | null, commits: GitCommit[], more: number, merge?: GitMerge, checks?: GitChecks, pull?: GitPull,
   blocker?: string, settling: boolean, commit_checks?: Record<string, {state: string, context?: string}>,
-  ci_branches?: GitCIBranch[], fleet_draft?: GitFleetDraft,
+  ci_branches?: GitCIBranch[], fleet_draft?: GitFleetDraft, repos?: GitTaskRepo[], repos_merged?: boolean, merge_all?: GitMergeAll,
+};
+
+// Merge all of a task with added repos as the reader sees it: Order and Merged are every repo only when Complete.
+export type GitMergeAll = {
+  order: number[], run?: string, state?: '' | 'running' | 'stopped' | 'finished', stopped_at?: string, reason?: string, merged?: string[],
+  next?: {order: number[], prs: Record<string, {pr_id: number, head: string}>}, complete: boolean, may_reorder: boolean,
+};
+
+// An added repo of a task (docs/anorak/agents.md, "Added repos"), only those whose code the reader can read.
+export type GitTaskRepo = {
+  repo: string, repo_id: number, repo_url: string, branch: string, url: string, base: string, compare_url: string, state: string,
+  public_name?: string, position: number, ahead: number, behind: number, merge?: GitMerge, checks?: GitChecks,
+  pull?: GitPull, blocker?: string, more_private?: boolean,
 };
 
 // A task's branch in a CI repo its repo links to, and its pull request there.
@@ -84,7 +97,7 @@ const minGap = 1500; // between reads, whatever pokes them
 const failuresBeforeIdle = 4; // then a task that can't be read is asked as seldom as an idle one
 
 // kinds after which the task's git may have moved
-export const gitKinds = new Set(['checkpoint', 'turn.completed', 'turn.failed', 'attempt.started', 'plan.approved', 'message.user', 'pr.opened', 'task.takeover', 'task.closed', 'ci_pull.merged', 'pipeline_draft.ready', 'fleet_draft.ready']);
+export const gitKinds = new Set(['checkpoint', 'turn.completed', 'turn.failed', 'attempt.started', 'plan.approved', 'message.user', 'pr.opened', 'task.takeover', 'task.closed', 'ci_pull.merged', 'repo_pr.opened', 'repo_pr.merged', 'repo.added', 'repo.removed', 'repo.branch_made', 'merge.ordered', 'merge_all.started', 'merge_all.stopped', 'merge_all.finished', 'pipeline_draft.ready', 'fleet_draft.ready']);
 
 export class TaskGitFeed {
   private opts: TaskGitOptions;

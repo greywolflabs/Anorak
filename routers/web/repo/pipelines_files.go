@@ -200,31 +200,30 @@ func workflowEvents(ctx *context.Context, events []string) string {
 	return strings.Join(names, ", ")
 }
 
-// PipelinesFilesOnly is the Files page of a code repo with no pipeline repo it can show: the first-pipeline page beside
-// its own workflows, whose New pipeline makes the repo's store.
+// PipelinesFilesOnly is the Files page of a code repo with no pipeline repo it can show, beside its own workflows: where
+// Anorak pipelines live and how to get some when it links none, else which linked ones the viewer can't read.
 func PipelinesFilesOnly(ctx *context.Context, unreadable []*repo_model.Repository) {
 	ctx.Data["Title"] = ctx.Tr("repo.pipelines")
 	if !shared_anorak.SetPipelinesPage(ctx, shared_anorak.PipelinesFiles) {
 		return
 	}
 	setFilesOnlyLine(ctx, unreadable)
-	welcome, ok := setPipelinesWelcome(ctx)
-	if !ok || !setCodeWorkflowFiles(ctx, ctx.Repo.RepoLink+"/pipelines", "", url.Values{}, false) {
+	if !setCodeWorkflowFiles(ctx, ctx.Repo.RepoLink+"/pipelines", "", url.Values{}, false) {
 		return
 	}
-	if welcome.CanNew && !setStoreFilesEditor(ctx) {
+	if len(unreadable) == 0 && !setPipelinesEmpty(ctx) || len(unreadable) > 0 && !setLinkMenu(ctx) {
 		return
 	}
 	ctx.HTML(http.StatusOK, tplPipelinesFiles)
 }
 
-// setFilesOnlyLine fills the line under a list with no pipeline repo to show: the linked ones the viewer can't read.
+// setFilesOnlyLine fills the line under a list with no pipeline repo to show: how many linked ones the viewer can't read,
+// never their names.
 func setFilesOnlyLine(ctx *context.Context, unreadable []*repo_model.Repository) {
-	names := make([]string, len(unreadable))
-	for i, r := range unreadable {
-		names[i] = r.FullName()
+	ctx.Data["CIUnreadable"] = len(unreadable)
+	if len(unreadable) > 0 {
+		ctx.Data["LinkedFoot"] = map[string]any{"Unreadable": len(unreadable)}
 	}
-	ctx.Data["CIUnreadable"] = strings.Join(names, ", ")
 }
 
 // setCodeWorkflowFiles lists a code repo's workflows at its workflow ref, with the group's branch picker. Links go to

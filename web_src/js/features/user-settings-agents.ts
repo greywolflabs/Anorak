@@ -76,6 +76,11 @@ async function initConnections() {
       serverTexts: JSON.parse(el.getAttribute('data-server-texts')!),
       serversUrl: el.getAttribute('data-servers-url')!,
       terminalTexts: JSON.parse(el.getAttribute('data-terminal-texts')!),
+      ownHost: JSON.parse(el.getAttribute('data-own-host') ?? 'null'), // a multi-user server's only
+      ownHostUrl: el.getAttribute('data-own-host-url') ?? '',
+      ownTexts: JSON.parse(el.getAttribute('data-own-texts') ?? '{}'),
+      adminUrl: el.getAttribute('data-admin-url') ?? '',
+      userId: Number(el.getAttribute('data-user-id')),
     }).mount(el);
   } catch (err) {
     console.error('AgentConnections failed to load', err);

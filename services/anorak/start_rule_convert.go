@@ -21,8 +21,8 @@ import (
 	files_service "gitea.dev/services/repository/files"
 )
 
-// ConvertTriggersOptions are what the one-time convert works on: the code repos (none for every one with an own
-// store), whether it writes, and as whom it commits.
+// ConvertTriggersOptions are what the one-time convert works on: the code repos (none for every one whose own store
+// became a pipeline repository), whether it writes, and as whom it commits.
 type ConvertTriggersOptions struct {
 	Repos []*repo_model.Repository
 	Write bool
@@ -32,7 +32,8 @@ type ConvertTriggersOptions struct {
 // ConvertTotals counts what a convert did, or a dry run would do.
 type ConvertTotals struct{ Converted, Left, Starting int }
 
-// ConvertTriggers writes each trigger of a repository's own store into its pipeline file once, as a start rule: its
+// ConvertTriggers writes each trigger of a repository's former own store (converted at upgrade, converted_from) into its
+// pipeline file once, as a start rule: its
 // events into on:, its name and cancel-older into anorak:, one commit per store, then marks the trigger owned by the
 // file. A trigger it can't express stays as it is and is listed with why, as are files whose on: starts them for the
 // first time once the store's start rules are synced. A dry run writes nothing and prints each file's new on:.
@@ -40,22 +41,22 @@ func ConvertTriggers(ctx context.Context, opts ConvertTriggersOptions, out io.Wr
 	totals := &ConvertTotals{}
 	codes := opts.Repos
 	if len(codes) == 0 {
-		ids, err := anorak_model.ListStoreIDs(ctx)
+		ids, err := anorak_model.ListConvertedFrom(ctx)
+		if err != nil {
+			return nil, err
+		}
+		repos, err := repo_model.GetRepositoriesMapByIDs(ctx, ids)
 		if err != nil {
 			return nil, err
 		}
 		for _, id := range ids {
-			code, err := anorak_model.StoreCodeRepo(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			if code != nil {
+			if code := repos[id]; code != nil {
 				codes = append(codes, code)
 			}
 		}
 	}
 	for _, code := range codes {
-		store, err := anorak_model.OwnStoreOf(ctx, code.ID)
+		store, err := anorak_model.ConvertedStoreOf(ctx, code.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -90,9 +91,10 @@ func convertStore(ctx context.Context, opts ConvertTriggersOptions, code, store 
 		fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", code.FullName(), t.Name, file, what)
 	}
 	files := map[string]*convertedFile{}
-	owned := map[string]bool{} // files already holding a start rule, from an earlier run or the sync
+	owned := map[string]bool{} // files already starting on events, from an earlier run or the sync
 	for _, t := range triggers {
-		if t.CIRepoID == store.ID && t.IsFileOwned() {
+		startsOnEvents := slices.ContainsFunc(t.Events, func(e *anorak_model.EventConfig) bool { return e.Type != "workflow_dispatch" })
+		if t.CIRepoID == store.ID && t.IsFileOwned() && startsOnEvents { // a row with only ▶ Run now takes the trigger's events
 			owned[t.File] = true
 		}
 	}
@@ -109,7 +111,7 @@ func convertStore(ctx context.Context, opts ConvertTriggersOptions, code, store 
 		case file == "":
 			left("it runs several files")
 			continue
-		case !followsProduction(t, store):
+		case !FollowsProduction(t, store):
 			left("it runs a tag or another branch")
 			continue
 		case files[file] != nil || owned[file]:
@@ -255,10 +257,16 @@ func writeStartRule(file string, content []byte, t *anorak_model.Trigger) ([]byt
 		return nil, err
 	}
 	for _, ev := range spec.Read(content).Events {
-		keep := slices.ContainsFunc(t.Events, func(c *anorak_model.EventConfig) bool { return c.Type == ev.Name }) ||
-			ev.Name == "workflow_dispatch" && len(ev.Inputs) > 0
-		if !keep {
+		if !slices.ContainsFunc(t.Events, func(c *anorak_model.EventConfig) bool { return c.Type == ev.Name }) {
 			if content, err = spec.RemoveEvent(content, ev.Name); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !slices.ContainsFunc(t.Events, func(c *anorak_model.EventConfig) bool { return c.Type == dispatchEvent }) {
+		i := slices.IndexFunc(pipeline.WorkflowOn.Read(content).Events, func(ev pipeline.OnEvent) bool { return ev.Name == dispatchEvent })
+		if i >= 0 && len(pipeline.WorkflowOn.Read(content).Events[i].Inputs) == 0 {
+			if content, err = pipeline.WorkflowOn.RemoveEvent(content, dispatchEvent); err != nil {
 				return nil, err
 			}
 		}
@@ -282,9 +290,12 @@ func writeStartRule(file string, content []byte, t *anorak_model.Trigger) ([]byt
 // writeOnEvents writes events into a pipeline file's on:, each afresh (without -ignore twins) but workflow_dispatch,
 // which keeps its inputs; types that are the event's defaults are left out.
 func writeOnEvents(content []byte, events []*anorak_model.EventConfig) ([]byte, error) {
-	spec := pipeline.PipelineOn
 	var err error
 	for _, ev := range events {
+		spec := pipeline.PipelineOn
+		if slices.Contains(spec.Hidden, ev.Type) {
+			spec = pipeline.WorkflowOn // kept as written, though the Starts on page doesn't offer it
+		}
 		if ev.Type != "workflow_dispatch" {
 			if content, err = spec.RemoveEvent(content, ev.Type); err != nil {
 				return nil, err

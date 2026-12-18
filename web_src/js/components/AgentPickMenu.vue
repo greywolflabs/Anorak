@@ -2,7 +2,7 @@
 import {computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, watch} from 'vue';
 import SvgIcon from './SvgIcon.vue';
 import {matches, type PickGroup} from '../features/agents/model-choices.ts';
-import {engineLetter} from '../features/agents/agent-profiles.ts';
+import {engineLetter, tileClass} from '../features/agents/agent-profiles.ts';
 
 export type {PickGroup};
 
@@ -98,12 +98,12 @@ onBeforeUnmount(() => document.body.removeEventListener('click', onBodyClick));
       @mousedown.prevent @click="toggle()" @keydown.down.prevent="toggle(true)"
     >
       <span v-if="showHint" class="tw-flex tw-items-center tw-gap-2 tw-min-w-0">
-        <span v-if="current?.tile" class="agent-eng" :class="`agent-eng-${current.tile}`" aria-hidden="true">{{ engineLetter(current.tile) }}</span>
+        <span v-if="current?.tile" class="agent-eng" :class="tileClass(current.tile, current.onServer)" aria-hidden="true">{{ engineLetter(current.tile) }}</span>
         <span :id="`${id}-value`" class="gt-ellipsis">{{ current?.label ?? value }}</span>
         <small v-if="current?.hint" class="tw-text-[12.5px] tw-text-text-light-3 tw-whitespace-nowrap">{{ current.hint }}</small>
       </span>
       <template v-else>
-        <span v-if="current?.tile" class="agent-eng small" :class="`agent-eng-${current.tile}`" aria-hidden="true">{{ engineLetter(current.tile) }}</span>
+        <span v-if="current?.tile" class="agent-eng small" :class="tileClass(current.tile, current.onServer)" aria-hidden="true">{{ engineLetter(current.tile) }}</span>
         <span :id="`${id}-value`" class="gt-ellipsis">{{ current?.label ?? value }}</span>
         <small v-if="current?.server" class="tw-ml-2 tw-mr-auto tw-text-12 tw-text-text-light-3 tw-whitespace-nowrap">{{ current.server }}</small>
       </template>
@@ -129,7 +129,7 @@ onBeforeUnmount(() => document.body.removeEventListener('click', onBodyClick));
             :class="{selected: o.value === value, active: o.index >= 0 && o.index === active, disabled: o.disabled, 'tw-text-text-light': o.unlisted, 'tw-flex tw-items-center tw-gap-2': o.tile || o.hint || g.badge}"
             @click="o.disabled || pick(o.value)"
           >
-            <span v-if="o.tile" class="agent-eng" :class="`agent-eng-${o.tile}`" aria-hidden="true">{{ engineLetter(o.tile) }}</span>
+            <span v-if="o.tile" class="agent-eng" :class="tileClass(o.tile, o.onServer)" aria-hidden="true">{{ engineLetter(o.tile) }}</span>
             <span class="gt-ellipsis">{{ o.label }}</span>
             <small v-if="o.hint" class="tw-ml-auto tw-pl-2 tw-text-12 tw-text-text-light-3 tw-whitespace-nowrap">{{ o.hint }}</small>
             <span v-else-if="g.badge && o.value === value" class="tw-ml-auto tw-text-12 tw-text-text-light-3" aria-hidden="true">✓</span>

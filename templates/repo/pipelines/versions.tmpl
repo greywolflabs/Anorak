@@ -43,8 +43,15 @@
 			</div>
 			<div class="pb-vside">
 				{{template "repo/pipelines/store_clone" .StoreClone}}
+				{{with .HistoryRepos}}
+					<div class="pb-vfilter" data-history-repos>
+						<span class="pb-lbl">{{ctx.Locale.Tr "repo.pipelines_versions_of"}}</span>
+						{{range .}}{{if .On}}<b class="tw-font-mono">{{.Name}}</b>{{else}}<a class="tw-font-mono" href="{{.Link}}">{{.Name}}</a>{{end}}<br>{{end}}
+					</div>
+				{{end}}
 				{{if .VersionsPipelines}}
 					<form class="pb-vfilter" method="get" action="{{.RepoLink}}/pipelines/history">
+						{{with .PipelineSite}}{{with .CI}}<input type="hidden" name="ci" value="{{.}}">{{end}}{{end}}
 						<label class="pb-lbl" for="pb-vfilter">{{ctx.Locale.Tr "repo.pipelines_versions_filter"}}</label>
 						<select id="pb-vfilter" name="file" class="pb-in" data-versions-filter>
 							<option value="">{{ctx.Locale.Tr "repo.pipelines_versions_filter_all"}}</option>

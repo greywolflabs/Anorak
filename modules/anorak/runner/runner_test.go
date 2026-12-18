@@ -1194,6 +1194,7 @@ func TestRunnerSandbox(t *testing.T) {
 	t.Run("Workspace", func(t *testing.T) {
 		f := newFakeServer(t)
 		f.lease.CredentialOwner, f.lease.Repo = 2, agent.LeaseRepo{ID: 7, Owner: "o", Name: "r", CloneURL: "https://public.invalid/o/r.git"}
+		f.lease.Repos = []agent.LeaseAddedRepo{{ID: 8, Owner: "o", Name: "lib", CloneURL: "https://public.invalid/o/lib.git", Folder: ".anorak-repos/o/lib", BaseBranch: "main", BaseSHA: strings.Repeat("a", 40)}}
 		var reported atomic.Bool
 		var people atomic.Value
 		f.heartbeat = func(req agent.HeartbeatRequest) (int, any) {
@@ -1230,6 +1231,7 @@ func TestRunnerSandbox(t *testing.T) {
 		assert.Equal(t, sb.note, note.Load(), "the engine hears where a kept workspace stands")
 		assert.Equal(t, []bool{false}, sb.recovered, "a new attempt changes the folder as prepare decides")
 		assert.Equal(t, f.srv.URL+"/o/r.git", sb.prepared[0].Repo.CloneURL, "cloned from the server the host was registered with")
+		assert.Equal(t, f.srv.URL+"/o/lib.git", sb.prepared[0].Repos[0].CloneURL, "an added repo too")
 		require.Len(t, sb.removals, 1)
 		assert.Equal(t, agent.RemovalTaskDone, sb.removals[0].Reason)
 		assert.Equal(t, 1, sb.reconciled, "the sandbox finished what a restart cut short before the first heartbeat")
@@ -1980,6 +1982,89 @@ func TestRunnerAttachments(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		require.Fail(t, "the turn never started")
 	}
+}
+
+// keepingSandbox puts fetched files into a map, as the Unix-user sandbox puts them beside the workspace.
+type keepingSandbox struct {
+	*fakeSandbox
+	kept map[string][]byte
+}
+
+func (s *keepingSandbox) FetchDriveFile(_ context.Context, _ *agent.Lease, fetch func(io.Writer) (*agent.DriveFileMeta, error)) (string, *agent.DriveFileMeta, error) {
+	var b bytes.Buffer
+	meta, err := fetch(&b)
+	if err != nil {
+		return "", nil, err
+	}
+	if sum := sha256.Sum256(b.Bytes()); int64(b.Len()) != meta.Size || hex.EncodeToString(sum[:]) != meta.SHA256 {
+		return "", nil, errors.New("not the declared bytes")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.kept[meta.Path] = b.Bytes()
+	return "/drive/" + meta.Path, meta, nil
+}
+
+// TestRunnerAttachmentsKept: where the sandbox keeps files beside the workspace, each file the turn's message sent is
+// kept there whole, from the same download the engine gets an image from, and the prompt says where; one whose
+// download doesn't match its recorded size isn't kept and goes to the engine as before, an image past the turn's total
+// keeps its file, and an earlier message's file is kept again for this turn's workspace.
+func TestRunnerAttachmentsKept(t *testing.T) {
+	f := newFakeServer(t)
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
+	shot := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 5*1024*1024-8)...)
+	big := bytes.Repeat([]byte{1}, 6*1024*1024)
+	f.attachments = map[string][]byte{"u0": png, "u1": png, "u2": big, "u3": []byte("use pnpm"), "s1": shot, "s2": shot, "s3": shot, "s4": shot}
+	ref := func(id, name string) agent.AttachmentRef {
+		return agent.AttachmentRef{ID: id, Name: name, Size: int64(len(f.attachments[id]))}
+	}
+	text := ref("u3", "notes.txt")
+	text.Size = 3
+	plan, err := json.Marshal(agent.MessageUser{Text: "plan it", Mode: agent.PhasePlan, Attachments: []agent.AttachmentRef{ref("u0", "plan.png")}})
+	require.NoError(t, err)
+	data, err := json.Marshal(agent.MessageUser{Text: "use it", Mode: agent.PhasePlan, Attachments: []agent.AttachmentRef{
+		ref("u1", "../logo.png"), ref("u2", "data.bin"), text, ref("s1", "a.png"), ref("s2", "b.png"), ref("s3", "c.png"), ref("s4", "d.png"),
+	}})
+	require.NoError(t, err)
+	f.conversation = []agent.Envelope{{Seq: 1, Kind: agent.KindMessageUser, Data: plan}, {Seq: 2, Kind: agent.KindMessageUser, Data: data}}
+	seen := make(chan []runner.Attachment, 1)
+	engine := &runnertest.Engine{Name: "claude", Login: agent.LoginSubscription, Script: func(s *runnertest.Session) {
+		seen <- s.Turn.Attachments
+		s.Event(agent.KindTurnCompleted, agent.TurnCompleted{})
+	}}
+	sb := &keepingSandbox{fakeSandbox: &fakeSandbox{}, kept: map[string][]byte{}}
+	cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool")}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- runner.New(cfg, []runner.Engine{engine}, io.Discard).WithSandbox(sb).Run(ctx) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	select {
+	case atts := <-seen:
+		assert.Equal(t, []runner.Attachment{
+			{Name: "../logo.png", MediaType: "image/png", Data: png, Path: "/drive/attachments/u1/logo.png"},
+			{Name: "data.bin", Path: "/drive/attachments/u2/data.bin"},
+			{Name: "notes.txt", Text: "use pnpm"},
+			{Name: "a.png", MediaType: "image/png", Data: shot, Path: "/drive/attachments/s1/a.png"},
+			{Name: "b.png", MediaType: "image/png", Data: shot, Path: "/drive/attachments/s2/b.png"},
+			{Name: "c.png", MediaType: "image/png", Data: shot, Path: "/drive/attachments/s3/c.png"},
+			{Name: "d.png", Path: "/drive/attachments/s4/d.png"},
+			{Name: "plan.png", Path: "/drive/attachments/u0/plan.png", Earlier: true},
+		}, atts)
+		prompt := runner.AttachmentsPrompt(atts)
+		assert.Contains(t, prompt, `"../logo.png", an image, which follows; the file is at "/drive/attachments/u1/logo.png"`)
+		assert.Contains(t, prompt, "earlier in this task:\n- \"plan.png\" is at \"/drive/attachments/u0/plan.png\"")
+		assert.Contains(t, prompt, "copy one in when it belongs in the repository")
+	case <-time.After(10 * time.Second):
+		require.Fail(t, "the turn never started")
+	}
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	assert.Len(t, sb.kept, 7, "every whole file, and not the one cut short")
+	assert.Equal(t, big, sb.kept["attachments/u2/data.bin"])
+	assert.Equal(t, png, sb.kept["attachments/u0/plan.png"])
 }
 
 // TestRunnerTitleJob: a host whose sandbox runs reviews and whose engine makes titles lists the extension and reports

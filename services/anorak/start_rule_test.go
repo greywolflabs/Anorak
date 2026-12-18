@@ -93,6 +93,7 @@ func TestStartRuleOf(t *testing.T) {
 		{"runs-here is true or false", "on: push\nanorak:\n  runs-here: yes please\njobs: {}\n", 1, "anorak.runs-here", ""},
 		{"bad status", "on: push\nanorak:\n  status: 'a b'\njobs: {}\n", 1, "can't be a status name", ""},
 		{"a required setting without a default", "on:\n  push:\n  workflow_call:\n    inputs:\n      env:\n        required: true\njobs: {}\n", 1, "give it a default", ""},
+		{"by hand asks for required settings", "on:\n  workflow_call:\n    inputs:\n      env:\n        required: true\n  workflow_dispatch:\njobs: {}\n", 1, "", ""},
 		{"not YAML", "on: [\n", 0, "isn't valid YAML", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,7 +109,11 @@ func TestStartRuleOf(t *testing.T) {
 				require.Len(t, r.Notes, 1)
 				assert.Contains(t, r.Notes[0], tt.note)
 			}
-			assert.Equal(t, tt.problem == "" && tt.events > 0, r.Starts())
+			assert.Equal(t, tt.problem == "", r.HasRow(), "every usable file gets a row, for ▶ Run now")
+			assert.Equal(t, tt.problem == "" && slices.ContainsFunc(r.Events, func(e *anorak_model.EventConfig) bool { return e.Type != "workflow_dispatch" }), r.Starts())
+			if tt.problem == "" {
+				assert.NotEmpty(t, r.RowEvents(), "a file without events gets workflow_dispatch")
+			}
 		})
 	}
 	assert.Equal(t, "deploy", StartRuleOf("ci/deploy.yml", []byte("on: push\njobs: {}\n")).Name)
@@ -143,10 +148,4 @@ func TestHomeRules(t *testing.T) {
 	shared = read()
 	homeRules(shared, true, nil)
 	assert.ElementsMatch(t, []string{"here.yaml"}, slices.Collect(maps.Keys(shared)))
-
-	own := read()
-	homeRules(own, false, nil)
-	assert.Len(t, own, 3)
-	assert.Equal(t, []string{OwnStoreRunsHereNote}, own["here.yaml"].Notes)
-	assert.Empty(t, own["shared.yaml"].Notes)
 }

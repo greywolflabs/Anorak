@@ -34,8 +34,8 @@
 		"fleet_pending" (ctx.Locale.Tr "repo.pipelines_fleet_pending")
 		"fleet_ask_admin" (ctx.Locale.Tr "repo.pipelines_fleet_ask_admin")
 		"fleet_idle" (ctx.Locale.Tr "repo.pipelines_fleet_idle")
-		"mark_changed" (ctx.Locale.Tr "repo.pipelines_draft_mark_changed")
-		"mark_new" (ctx.Locale.Tr "repo.pipelines_draft_mark_new")
+		"mark_changed" (ctx.Locale.Tr (Iif .PipelineTaskDraftChip "repo.pipelines_draft_mark_changed" "repo.pipelines_mark_unsaved"))
+		"mark_new" (ctx.Locale.Tr (Iif .PipelineTaskDraftChip "repo.pipelines_draft_mark_new" "repo.pipelines_mark_unsaved_new"))
 		"removed_one" (ctx.Locale.Tr "repo.pipelines_draft_removed_one")
 		"removed_many" (ctx.Locale.Tr "repo.pipelines_draft_removed_many")
 	)}}"></div>

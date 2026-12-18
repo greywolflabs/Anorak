@@ -143,15 +143,11 @@ func TestAgentPipelineActionCards(t *testing.T) {
 	check := func(method, path, body string) (*agent.PermissionCheck, error) {
 		return AgentLeaseCheckPermissionAsk(f.ctx, runner, lease.Attempt, lease.Gen, agent.PermissionAskInput{Method: method, Path: path, Body: json.Value(body), Reason: "set up CI"})
 	}
-	c, err := check("PUT", "/api/v1/repos/user2/repo1/pipelines/links/User2/Repo2", "")
-	require.NoError(t, err)
-	assert.Equal(t, "Link pipeline repository user2/repo2 to user2/repo1: its triggers may use its pipeline files, and its agent tasks may push their own branch there", c.Card.Sentence)
-	assert.Contains(t, c.Card.Touches, "Pipeline repository user2/repo2 (private)")
-	assert.Equal(t, agent.GroupPipelines, c.Card.Group)
-	_, err = check("DELETE", "/api/v1/repos/user2/repo1/pipelines/links/user2/nope", "")
-	assertAgentErr(t, err, "invalid")
+	_, err = check("PUT", "/api/v1/repos/user2/repo1/pipelines/links/User2/Repo2", "")
+	assertAgentErr(t, err, "refused") // link_pipeline_repo's card only
+	assert.ErrorContains(t, err, "link_pipeline_repo")
 
-	c, err = check("POST", "/api/v1/repos/user2/repo1/pipelines/node-tests", `{"ref_type":"branch","ref":"master","file":"pipelines/ci.yaml","node":"build","run":5}`)
+	c, err := check("POST", "/api/v1/repos/user2/repo1/pipelines/node-tests", `{"ref_type":"branch","ref":"master","file":"pipelines/ci.yaml","node":"build","run":5}`)
 	require.NoError(t, err)
 	assert.Equal(t, `Test node "build" of "pipelines/ci.yaml" in user2/repo1, given the needs and inputs it had in run 5: it runs as you in that run's repository, with its Actions secrets`, c.Card.Sentence)
 	var body map[string]any
@@ -209,12 +205,31 @@ func TestAgentLeaseLinkPipelineRepo(t *testing.T) {
 	setPermissions(agent.PermissionDo)
 	_, err = AgentLeaseLinkPipelineRepo(f.ctx, runner, lease.Attempt, lease.Gen, agent.PipelineLinkChange{Repo: "user2/repo2", RepoID: repo2.ID, Linked: true})
 	assertAgentErr(t, err, "conflict") // the card read it linked
-	linked, err := AgentLeaseLinkPipelineRepo(f.ctx, runner, lease.Attempt, lease.Gen, change)
+	_, err = AgentLeaseLinkPipelineRepo(f.ctx, runner, lease.Attempt, lease.Gen, change)
+	assertAgentErr(t, err, "refused") // Do it still asks on a card: a link runs its pipelines with this repo's secrets
+
+	allowed := func(input string) (string, json.Value) {
+		t.Helper()
+		card, err := AgentLeaseToolCard(f.ctx, runner, lease.Attempt, lease.Gen, agent.ToolCardAsk{Tool: "link_pipeline_repo", Input: json.Value(input)})
+		require.NoError(t, err)
+		id := newAgentID()
+		r := agent.ApprovalRequested{RequestID: id, CallID: "c-" + id, Tool: "link_pipeline_repo", Summary: card.Summary, Options: []agent.ApprovalDecision{agent.AllowOnce, agent.Deny}, Pin: card.Pin, Seal: card.Seal}
+		_, err = IngestAgentLease(f.ctx, runner, lease.Attempt, &agent.EventBatch{Gen: lease.Gen, Events: []agent.RunnerEvent{runnerEvent(agent.KindApprovalRequested, f.task(index).TurnID, r)}})
+		require.NoError(t, err)
+		f.must(index, AgentCommand{Op: OpAnswer, RequestID: id, Decision: agent.AllowOnce})
+		return id, card.Request.Body
+	}
+	id, body := allowed(`{"repo":"user2/repo2"}`)
+	var in agent.PipelineLinkChange
+	require.NoError(t, json.Unmarshal(body, &in))
+	linked, err := AgentLeaseLinkPipelineRepo(pinnedCall(f.ctx, t, id, "POST", "/pipeline-links", body), runner, lease.Attempt, lease.Gen, in)
 	require.NoError(t, err)
 	assert.Contains(t, linked.Linked, agent.PipelineLink{FullName: "user2/repo2"})
 	_, err = AgentLeaseLinkPipelineRepo(f.ctx, runner, lease.Attempt, lease.Gen, change)
 	assertAgentErr(t, err, "conflict") // linked since
-	unlinked, err := AgentLeaseLinkPipelineRepo(f.ctx, runner, lease.Attempt, lease.Gen, agent.PipelineLinkChange{Repo: "user2/repo2", Unlink: true, RepoID: repo2.ID, Linked: true})
+	id, body = allowed(`{"repo":"user2/repo2","unlink":true}`)
+	require.NoError(t, json.Unmarshal(body, &in))
+	unlinked, err := AgentLeaseLinkPipelineRepo(pinnedCall(f.ctx, t, id, "POST", "/pipeline-links", body), runner, lease.Attempt, lease.Gen, in)
 	require.NoError(t, err)
 	assert.NotContains(t, unlinked.Linked, agent.PipelineLink{FullName: "user2/repo2"})
 }

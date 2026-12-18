@@ -13,6 +13,13 @@
 				data-servers-url="{{AppSubUrl}}/user/settings/agents/model-servers"
 				data-terminal-texts="{{JsonUtils.EncodeToString .AgentsTerminalTexts}}"
 				data-load-failed="{{ctx.Locale.Tr "agents.connections.load_failed"}}"
+				data-user-id="{{.SignedUser.ID}}"
+				{{if .AgentsOwnHost}}
+				data-own-host="{{JsonUtils.EncodeToString .AgentsOwnHost}}"
+				data-own-host-url="{{.AgentsOwnHostURL}}"
+				data-own-texts="{{JsonUtils.EncodeToString .AgentsOwnHostTexts}}"
+				{{if .AgentsAdminURL}}data-admin-url="{{.AgentsAdminURL}}"{{end}}
+				{{end}}
 			>
 				<noscript>{{ctx.Locale.Tr "agents.connections.needs_js"}}</noscript>
 			</div>

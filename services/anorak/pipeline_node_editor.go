@@ -103,6 +103,8 @@ func ApplyNodeEdits(content []byte, node string, ops []NodeEditOp) ([]byte, erro
 			content, err = pipeline.DuplicateStep(content, node, op.Index)
 		case "set_step_field":
 			content, err = pipeline.SetStepField(content, node, op.Index, op.Field, op.Value)
+		case "set_step_kind":
+			content, err = pipeline.SetStepKind(content, node, op.Index, op.Field, op.Value)
 		case "remove_step_field":
 			content, err = pipeline.RemoveStepField(content, node, op.Index, op.Field)
 		case "replace_node":
@@ -179,6 +181,7 @@ type NodeStepView struct {
 	ID       string      `json:"id,omitempty"`
 	Uses     string      `json:"uses,omitempty"`
 	Run      string      `json:"run,omitempty"`
+	If       string      `json:"if,omitempty"` // its own condition, without what switching it off adds
 	Disabled bool        `json:"disabled,omitempty"`
 	With     []NodeInput `json:"with,omitempty"` // the action's inputs in its order, then with: keys it doesn't list
 	// InputsNote says why an action step shows only its with: keys: none (it declares no inputs) or unreadable
@@ -441,7 +444,7 @@ func jobView(n *pipeline.Node, raw map[string]any, labels pipeline.Labels, looku
 		actions = lookup(uses)
 	}
 	for _, s := range n.Steps {
-		sv := NodeStepView{Name: s.Name, ID: s.ID, Uses: s.Uses, Run: s.Run, Disabled: s.Disabled()}
+		sv := NodeStepView{Name: s.Name, ID: s.ID, Uses: s.Uses, Run: s.Run, If: s.Cond(), Disabled: s.Disabled()}
 		a := actions[s.Uses]
 		if a.Status == "none" || a.Status == "unreadable" {
 			sv.InputsNote = a.Status

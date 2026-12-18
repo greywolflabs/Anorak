@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -200,6 +201,7 @@ func TestAnorakNodeExecutor(t *testing.T) {
 		var toolsScript func(s *runnertest.Session)
 		var promptMu sync.Mutex
 		var promptSeen []string // each prompt node turn's folder and tools
+		var promptText string   // the last prompt node turn's prompt
 		var securityPrompt, leakPrompt string
 		script := func(s *runnertest.Session) {
 			submit := func(v string) {
@@ -216,6 +218,7 @@ func TestAnorakNodeExecutor(t *testing.T) {
 				}
 				promptMu.Lock()
 				promptSeen = append(promptSeen, fmt.Sprintf("%q %v", s.Turn.Worktree.Dir(), names))
+				promptText = scriptedPrompt(s)
 				promptMu.Unlock()
 				body, reason := "- golang.org/x/net 0.30 -> 0.31", ""
 				switch scriptedMode(s) {
@@ -394,6 +397,9 @@ func TestAnorakNodeExecutor(t *testing.T) {
 			assert.True(t, at.Unlisted, "a prompt node's task stays out of the task lists")
 			promptMu.Lock()
 			assert.Equal(t, []string{`"" [submit_outputs]`}, promptSeen, "no workspace, and no tool but submit_outputs")
+			assert.Contains(t, promptText, `{"node":{"job":"summarize","file":"pipelines/summarize.yaml"},"run":{"repository":`+strconv.Quote(rig.codeRepo.FullName()), "it sees the run it's part of")
+			assert.Contains(t, promptText, `"started_by":"user2"`)
+			assert.Contains(t, promptText, `{"name":"summarize","status":"running"}`)
 			promptMu.Unlock()
 			nodeRun, err := anorak_service.GetNodeRun(ctx, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID}), "summarize", true)
 			require.NoError(t, err)
@@ -857,6 +863,18 @@ func TestAnorakNodeExecutor(t *testing.T) {
 			waitRun(t, run, actions_model.StatusSuccess)
 			assert.Contains(t, described, "As first described")
 			assert.Equal(t, lists, mcpLists.Load())
+		})
+
+		t.Run("RestartKeepsTheRunContext", func(t *testing.T) { // the run as first read, so a retry sends the same task
+			var prompt string
+			toolsScript = func(s *runnertest.Session) { prompt = scriptedPrompt(s) }
+			run, _ := lost("pipelines/crash-context.yaml", agentReview("claude", "tools", ""), time.Hour, func(_ *actions_model.ActionRun, _ *actions_model.ActionTask, res *anorak_model.NodeTask) {
+				res.RunContext = "As first read"
+				_, err := db.GetEngine(ctx).ID(res.ID).Cols("run_context").Update(res)
+				require.NoError(t, err)
+			})
+			waitRun(t, run, actions_model.StatusSuccess)
+			assert.Contains(t, prompt, "\n\n---\nAs first read\n\n---\n")
 		})
 
 		t.Run("CrashAfterCreate", func(t *testing.T) {

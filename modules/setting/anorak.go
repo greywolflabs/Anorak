@@ -17,7 +17,10 @@ var AnorakAgents = struct {
 	// TerminalRelayURL is where the server's other processes reach this one, to carry a terminal to the process that
 	// holds its host's control socket. Each process of a deployment behind a load balancer sets its own.
 	TerminalRelayURL string
-}{}
+	// AddedRepos lets tasks change repos besides their own:
+	// not an app.ini key; tests switch it off to stand for a server without it
+	AddedRepos bool
+}{AddedRepos: true}
 
 func loadAnorakAgentsFrom(rootCfg ConfigProvider) (err error) {
 	sec := rootCfg.Section("anorak.agents")

@@ -9,11 +9,11 @@
 		</button>
 	</div>
 	{{if .Open}}
+	{{if .Tasks}}<div class="agent-sidebar-sub">{{range .Tasks}}{{template "repo/agents/sidebar_row" .}}{{end}}</div>{{end}}
 	<div class="agent-sidebar-links">
 		{{range .Links}}<a href="{{.Link}}"{{if .Active}} class="active" aria-current="page"{{end}}>{{svg .Icon 12}}{{ctx.Locale.Tr .Text}}</a>{{end}}
 		<button type="button" class="agent-sidebar-setup" aria-label="{{$setup}}" data-tooltip-content="{{$setup}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="agent-setup" data-repo="{{.Repo.ID}}" data-setup-url="{{.Repo.Link}}/agents/sidebar/setup">{{svg "octicon-plus" 12}}</button>
 	</div>
-	{{if .Tasks}}<div class="agent-sidebar-sub">{{range .Tasks}}{{template "repo/agents/sidebar_row" .}}{{end}}</div>{{end}}
 	<a class="agent-sidebar-more" href="{{.Repo.Link}}/agents/all?driver=me">{{ctx.Locale.Tr "agents.sidebar.all_in" .Repo.Name}}</a>
 	{{end}}
 </div>

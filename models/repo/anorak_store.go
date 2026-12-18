@@ -14,12 +14,12 @@ import (
 	"xorm.io/builder"
 )
 
-// NotHiddenRepoCond leaves own pipeline stores and the fleet repo out of a list of repositories.
+// NotHiddenRepoCond leaves unconverted pipeline stores and the fleet repo out of a list of repositories.
 func NotHiddenRepoCond() builder.Cond {
 	return hiddenrepo.NotIn("`repository`.id")
 }
 
-// IsHiddenRepo reports whether the repo is left out of every list and count: an own store or the fleet's
+// IsHiddenRepo reports whether the repo is left out of every list and count: a store not converted yet or the fleet's
 func IsHiddenRepo(ctx context.Context, repoID int64) (bool, error) {
 	return db.GetEngine(ctx).Table("repository").Where(builder.Eq{"id": repoID}.And(hiddenrepo.In("id"))).Exist()
 }

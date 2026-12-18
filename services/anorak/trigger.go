@@ -45,7 +45,7 @@ type TriggerOptions struct {
 	Enabled     bool
 	CancelOlder bool
 	Version     int64  // the trigger's version these were read at, which an update must still find
-	File        string // set only by the start rule sync: the own store's pipeline file the trigger is the start rule of
+	File        string // set only by the start rule sync: the pipeline repo's file the trigger is the start rule of
 }
 
 // TriggerChangeBy is who changes a trigger or starts one of its runs by hand, and the agent task they do it through.
@@ -122,7 +122,6 @@ func CreateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 		action, meta = audit_model.RepositoryAnorakTriggerAgentCreate, append(meta, "agent_task", by.AgentTask)
 	}
 	audit.RecordAs(ctx, by.Doer, action, repo, meta...)
-	linkTriggerCIRepo(ctx, by.Doer, repo, t.CIRepoID)
 	return t, nil
 }
 
@@ -147,7 +146,6 @@ func updateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 	}
 	var t *anorak_model.Trigger
 	var changes []anorak_model.TriggerFieldChange
-	var prevCIRepoID int64
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		if _, err := anorak_model.LockTriggerVersion(ctx, repo.ID, id); err != nil { // an enable meanwhile would leave the next run computed for the old state
 			return err
@@ -155,7 +153,6 @@ func updateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 		if t, err = anorak_model.GetTrigger(ctx, repo.ID, id); err != nil {
 			return err
 		}
-		prevCIRepoID = t.CIRepoID
 		if t.Version != opts.Version {
 			return ErrTriggerChanged
 		}
@@ -195,12 +192,8 @@ func updateTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 	}
 	recordTriggerUpdate(ctx, by, repo, t, changes)
 	if len(changes) > 0 && !t.IsFileOwned() {
-		forgetStartRules(ctx, prevCIRepoID, t.CIRepoID)
+		forgetStartRules(ctx, repo.ID)
 		refreshUseOffer(ctx, t)
-	}
-	if t.CIRepoID != prevCIRepoID { // other edits keep a link someone removed removed
-		linkTriggerCIRepo(ctx, by.Doer, repo, t.CIRepoID)
-		unlinkUnusedCIRepo(ctx, by.Doer, repo, prevCIRepoID)
 	}
 	return t, nil
 }
@@ -322,7 +315,7 @@ func setTriggerEnabled(ctx context.Context, repo *repo_model.Repository, by Trig
 		if t.Enabled == enabled {
 			return nil
 		}
-		if enabled && !t.IsFileOwned() {
+		if enabled && t.CIRepoID != repo.ID {
 			if err := checkMemberUseAllowed(ctx, repo, t); err != nil {
 				return err
 			}
@@ -399,20 +392,17 @@ func deleteTrigger(ctx context.Context, repo *repo_model.Repository, by TriggerC
 		return err
 	}
 	audit.RecordAs(ctx, by.Doer, audit_model.RepositoryAnorakTriggerDelete, repo, "trigger", t.Name, "trigger_id", t.ID, "before", before)
-	unlinkUnusedCIRepo(ctx, by.Doer, repo, t.CIRepoID)
 	if !t.IsFileOwned() {
-		forgetStartRules(ctx, t.CIRepoID)
+		forgetStartRules(ctx, repo.ID)
 	}
 	return nil
 }
 
-// forgetStartRules has the next sync of these pipeline repos read their files again, after a trigger made by hand that
-// ran one of their files changed or went: it may have kept that file from getting its start rule.
-func forgetStartRules(ctx context.Context, ciRepoIDs ...int64) {
-	for _, id := range ciRepoIDs {
-		if err := anorak_model.SetStartRulesCommit(ctx, id, ""); err != nil {
-			log.Error("%s SetStartRulesCommit(%d): %v", logPrefix, id, err)
-		}
+// forgetStartRules has the next sync of the pipeline repos making rows in repoID read their files again, after a
+// trigger made by hand changed or went: it may have kept a file from getting its row, by running it or by its name.
+func forgetStartRules(ctx context.Context, repoID int64) {
+	if err := anorak_model.ForgetLinkSync(ctx, repoID); err != nil {
+		log.Error("%s forget the start rules of repo %d: %v", logPrefix, repoID, err)
 	}
 }
 

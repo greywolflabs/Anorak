@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/docs"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
 // A build turn's Drive changes (issue 769, docs/anorak/agents.md "Drive
@@ -24,9 +25,10 @@ import (
 // with AgentLeaseDriveState; the change names what it read and is refused (conflict) when the target changed since.
 
 var (
-	errDriveChanged = agentErr(http.StatusConflict, "conflict", "it changed since you read it: read it again")
-	errDriveExpect  = agentErr(http.StatusUnprocessableEntity, "invalid", "give the revision or folder print the state read gave")
-	errDriveOp      = agentErr(http.StatusUnprocessableEntity, "invalid", "give op move, delete, restore, restore_deleted, artifact_copy or artifact_delete")
+	errDriveChanged      = agentErr(http.StatusConflict, "conflict", "it changed since you read it: read it again")
+	errDriveShareChanged = agentErr(http.StatusConflict, "conflict", "This file changed on the share since you read it. Read it again, then write.")
+	errDriveExpect       = agentErr(http.StatusUnprocessableEntity, "invalid", "give the revision or folder print the state read gave")
+	errDriveOp           = agentErr(http.StatusUnprocessableEntity, "invalid", "give op move, delete, restore, restore_deleted, artifact_copy or artifact_delete")
 )
 
 // leaseDriveWriter is the attempt's turn's driver in a build turn, with the Drive scope names, as leaseDriveReader, and
@@ -50,7 +52,25 @@ func leaseDriveWriter(ctx context.Context, runner *anorak_model.AgentRunner, att
 
 // driveWriteErr says why the store refused a change, in words for the model.
 func driveWriteErr(err error) error {
+	if shareErr, ok := errors.AsType[*ShareError](err); ok {
+		return agentErr(http.StatusServiceUnavailable, "share_unreachable", "This Drive's share can't be reached (%s). Try again later or tell the user.", shareErr.Reason())
+	} else if full, ok := errors.AsType[*ShareFullError](err); ok {
+		if full.Free < 0 {
+			return agentErr(http.StatusInsufficientStorage, "share_full", "The share is full.")
+		}
+		return agentErr(http.StatusInsufficientStorage, "share_full", "The share is full (%s free).", util.FormatByteSize(full.Free))
+	}
 	switch {
+	case errors.Is(err, ErrDocShareConflict), errors.Is(err, ErrDocShareChanged):
+		return errDriveShareChanged
+	case errors.Is(err, ErrDriveShareCopyingBack):
+		return agentErr(http.StatusConflict, "share_copying", "This Drive is being copied back to this server. Writes wait until it finishes.")
+	case errors.Is(err, ErrDriveShareCopying):
+		return agentErr(http.StatusConflict, "share_copying", "This Drive is being copied to its share. Writes wait until it finishes.")
+	case errors.Is(err, ErrDriveStorageChanged):
+		return agentErr(http.StatusConflict, "conflict", "This Drive's storage changed: read it again, then write.")
+	case errors.Is(err, ErrDocShareNameTaken):
+		return agentErr(http.StatusConflict, "exists", "%s", err.Error())
 	case errors.Is(err, ErrDocConflict):
 		return errDriveChanged
 	case errors.Is(err, ErrDocExists):
@@ -70,7 +90,7 @@ func driveWriteErr(err error) error {
 	case errors.Is(err, ErrDocPermission), errors.Is(err, ErrDocRepoArchived):
 		return agentErr(http.StatusForbidden, "refused", "%s", err.Error())
 	}
-	return err
+	return agentShareErr(err)
 }
 
 // leaseDriveArtifact is a task's artifact the attempt's tools may act on, by the task's index and the artifact's path.
@@ -111,7 +131,10 @@ func AgentLeaseDriveState(ctx context.Context, runner *anorak_model.AgentRunner,
 		doc, err = leaseDriveDoc(ctx, d, drive, 0, filePath)
 	}
 	if err == nil {
-		state := &agent.DriveState{Kind: agent.DriveStateFile, Path: doc.Path().String(), Revision: doc.Revisions, RevisionID: doc.LatestRevisionID, Size: doc.Size, MediaType: doc.MediaType}
+		state := &agent.DriveState{
+			Kind: agent.DriveStateFile, Path: doc.Path().String(), Revision: doc.Revisions, RevisionID: doc.LatestRevisionID, Size: doc.Size, MediaType: doc.MediaType,
+			OnShare: doc.OnShare(), Outside: docOutsideName(doc), ShareVersion: ShareVersion(doc),
+		}
 		revisions, err := ListDocRevisions(ctx, doc)
 		if err != nil {
 			return nil, err

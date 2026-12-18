@@ -30,6 +30,9 @@ type (
 	MCPConnectHint     = agent.MCPConnectHint
 	PipelineLinks      = agent.PipelineLinks
 	PipelineLink       = agent.PipelineLink
+
+	PipelineRepoSettings           = agent.PipelineRepoSettings
+	EditPipelineRepoSettingsOption = agent.EditPipelineRepoSettingsOption
 )
 
 // AddPipelineTriggerOption adds a trigger of a type the pipeline doesn't have yet
@@ -97,7 +100,7 @@ type CreatePipelineSourceOption struct {
 	Pipelines string `json:"pipelines"`
 }
 
-// RunPipelineOption starts a run of a pipeline by hand: a debug run, for repository admins, of one without the Manual trigger
+// RunPipelineOption starts a run of a pipeline by hand, as Run now on its page: a debug run when ci_ref names another version than its own
 type RunPipelineOption struct {
 	// a branch or tag of the repository, by its full or short name; the default branch when left out
 	Ref string `json:"ref,omitempty"`

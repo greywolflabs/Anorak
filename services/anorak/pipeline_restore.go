@@ -11,7 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"gitea.dev/models/anorak/ownstore"
+	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/anorak/putlive"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
@@ -62,7 +63,7 @@ func restoreLock(ctx context.Context, repoID, userID int64) (globallock.ReleaseF
 
 // RestorePull is the person's open pull request from their restore branch into production, if there is one.
 func RestorePull(ctx context.Context, repo *repo_model.Repository, userID int64) (*issues_model.PullRequest, bool, error) {
-	pr, err := issues_model.GetUnmergedPullRequest(ctx, repo.ID, repo.ID, ownstore.RestoreBranch(userID), repo.DefaultBranch, issues_model.PullRequestFlowGithub)
+	pr, err := issues_model.GetUnmergedPullRequest(ctx, repo.ID, repo.ID, putlive.RestoreBranch(userID), repo.DefaultBranch, issues_model.PullRequestFlowGithub)
 	if issues_model.IsErrPullRequestNotExist(err) {
 		return nil, false, nil
 	} else if err != nil {
@@ -122,7 +123,7 @@ func restoreChanges(ctx context.Context, repo *repo_model.Repository, gitRepo *g
 }
 
 // prepareRestoreProposal is a Restore as a changeset on production's head, checked as Promote checks a draft: the
-// files validated, and the start rules of a repository's own store read as production will have them.
+// files validated, and the start rules read as production will have them.
 func prepareRestoreProposal(ctx context.Context, in *ProposalInput) (*proposal, error) {
 	src := in.restore
 	v, err := VersionAt(ctx, in.CIRepo, src.version)
@@ -172,7 +173,7 @@ func prepareRestoreProposal(ctx context.Context, in *ProposalInput) (*proposal, 
 	if err := validateChangeset(ctx, in.CIRepo, production, p.files); err != nil {
 		return nil, err
 	}
-	if p.startsOn, err = restoreStartRules(ctx, in.Doer, in.CIRepo, gitRepo, production, v.Commit, src.file, changes); err != nil {
+	if p.starts, err = restoreStartRules(ctx, in.Doer, in.CIRepo, gitRepo, production, v.Commit, src.file, changes); err != nil {
 		return nil, err
 	}
 	src.plan = &restorePlan{version: v, production: production, changes: changes}
@@ -180,29 +181,27 @@ func prepareRestoreProposal(ctx context.Context, in *ProposalInput) (*proposal, 
 	return p, nil
 }
 
-// restoreStartRules checks the start rules a Restore brings to a repository's own store, as draftStartRules does: all
+// restoreStartRules checks the start rules a Restore brings, as draftStartRules does: all
 // of the version's, or production's with the one file's as it was.
-func restoreStartRules(ctx context.Context, doer *user_model.User, store *repo_model.Repository, gitRepo *git.Repository, production, version, file string, changes []DraftChange) (map[string]*ProposalStartsOn, error) {
-	code, runsHereOnly, err := startRuleHome(ctx, store)
-	if err != nil || code == nil {
-		return nil, err
+func restoreStartRules(ctx context.Context, doer *user_model.User, store *repo_model.Repository, gitRepo *git.Repository, production, version, file string, changes []DraftChange) (startRulesOutcome, error) {
+	if is, err := anorak_model.IsPipelineRepo(ctx, store.ID); err != nil || !is {
+		return startRulesOutcome{}, err
 	}
-	read := func(sha string) (map[string]*StartRule, error) {
+	read := func(sha string) (map[string]*StartRule, bool, error) {
 		commit, err := gitRepo.GetCommit(ctx, sha)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		rules, _, err := readStartRules(ctx, gitRepo, commit)
-		return rules, err
+		return readStartRules(ctx, gitRepo, commit)
 	}
-	before, err := read(production)
+	before, complete, err := read(production)
 	if err != nil {
-		return nil, err
+		return startRulesOutcome{}, err
 	}
 	var after map[string]*StartRule
 	if file == "" {
-		if after, err = read(version); err != nil {
-			return nil, err
+		if after, complete, err = read(version); err != nil {
+			return startRulesOutcome{}, err
 		}
 	} else {
 		after = maps.Clone(before)
@@ -210,20 +209,20 @@ func restoreStartRules(ctx context.Context, doer *user_model.User, store *repo_m
 		if isPipelineFile := pipeline.IsPipelinePath(file) && !pipeline.IsNodeFilePath(file) && !pipeline.IsMCPServerPath(file); isPipelineFile && changes[0].Op != "delete" {
 			content, err := readDraftFile(ctx, store, version, file)
 			if err != nil {
-				return nil, err
+				return startRulesOutcome{}, err
 			}
 			if jobs, err := pipeline.HasJobs(content); err != nil || jobs {
 				after[file] = StartRuleOf(file, content)
 			}
 		}
 	}
-	startsOn, findings, err := startRulesCheck(ctx, doer, store, code, runsHereOnly, before, after, changes)
+	starts, findings, err := startRulesCheck(ctx, doer, store, gitRepo, before, after, complete, changes)
 	if err != nil {
-		return nil, err
+		return startRulesOutcome{}, err
 	} else if len(findings) > 0 {
-		return nil, &ProposalInvalid{Findings: findings}
+		return startRulesOutcome{}, &ProposalInvalid{Findings: findings}
 	}
-	return startsOn, nil
+	return starts, nil
 }
 
 // CheckRestore answers what the Restore dialog shows, as Promote's check does: the files with their text in production
@@ -304,7 +303,7 @@ func Restore(ctx context.Context, in *RestoreInput) (*Promoted, error) {
 		return nil, err
 	}
 	defer closer.Close()
-	branch := ownstore.RestoreBranch(in.Doer.ID)
+	branch := putlive.RestoreBranch(in.Doer.ID)
 	if gitRepo.IsBranchExist(ctx, branch) { // left by a restore taken back or closed
 		if err := repo_service.DeleteBranch(ctx, in.Doer, in.Repo, gitRepo, branch); err != nil && !git.IsErrBranchNotExist(err) {
 			return nil, err

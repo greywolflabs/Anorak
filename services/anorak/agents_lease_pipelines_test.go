@@ -5,6 +5,7 @@ package anorak
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strconv"
@@ -122,7 +123,7 @@ func TestAgentLeasePipelines(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"main"}, p.Triggers[0].Branches)
 		assert.True(t, p.CanEdit)
-		assert.True(t, p.CanRun, "an admin runs it as a debug run")
+		assert.True(t, p.CanRun, "without Run by hand too, as ▶ Run now")
 		assert.False(t, p.Manual)
 		assert.Equal(t, map[string]any{"target": "prod"}, p.Params)
 		_, err = AgentLeasePipeline(f.ctx, runner, admin.Attempt, admin.Gen, manual.ID+100)
@@ -133,8 +134,8 @@ func TestAgentLeasePipelines(t *testing.T) {
 		p, err := AgentLeasePipeline(f.ctx, runner, writer.Attempt, writer.Gen, debug.ID)
 		require.NoError(t, err)
 		assert.False(t, p.CanEdit)
-		assert.False(t, p.CanRun)
-		assert.Nil(t, p.Params, "the values stay hidden from a driver who can't run or edit it")
+		assert.True(t, p.CanRun, "without Run by hand too, as ▶ Run now")
+		assert.Equal(t, map[string]any{"target": "prod"}, p.Params)
 		p, err = AgentLeasePipeline(f.ctx, runner, writer.Attempt, writer.Gen, manual.ID)
 		require.NoError(t, err)
 		assert.True(t, p.Manual)
@@ -585,9 +586,10 @@ func TestAgentLeasePipelines(t *testing.T) {
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 
 		toBuild(admin)
-		_, err := preview(admin, debug.ID, "master", "")
-		assertAgentErr(t, err, "refused")
-		assert.ErrorContains(t, err, "build has no Manual trigger (workflow_dispatch): try your draft of it", "also for an admin")
+		_, err := preview(writer, debug.ID, "master", "")
+		if ae, ok := errors.AsType[*AgentError](err); ok {
+			assert.NotEqual(t, "refused", ae.Code, "no Run by hand needed, as ▶ Run now")
+		}
 		setMode(writer, agent.PhasePlan)
 		_, err = preview(writer, ship.ID, "master", "")
 		assert.ErrorContains(t, err, "only in build turns")
@@ -739,11 +741,10 @@ func TestAgentLeasePipelines(t *testing.T) {
 		assert.Equal(t, "create", p.History[0].Action)
 		assert.Equal(t, admin.Task, p.History[0].Task)
 		audits := auditEvents(t, f.repo.ID)
-		require.GreaterOrEqual(t, len(audits), 2)
-		created, linked := audits[len(audits)-2], audits[len(audits)-1]
-		assert.Equal(t, audit_model.RepositoryAnorakTriggerAgentCreate, created.Action)
+		require.NotEmpty(t, audits)
+		created := audits[len(audits)-1]
+		assert.Equal(t, audit_model.RepositoryAnorakTriggerAgentCreate, created.Action, "creating it links nothing")
 		assert.Contains(t, created.Metadata, `"agent_task":`+strconv.FormatInt(admin.Task, 10))
-		assert.Equal(t, audit_model.RepositoryAnorakCILinkAdd, linked.Action, "creating it links its pipeline repo")
 	})
 
 	t.Run("Pipeline repo", func(t *testing.T) {

@@ -11,18 +11,17 @@ The nodes a pipeline can use besides jobs: agents, prompts, approvals, tools and
 ## Agents and pipelines
 
 A task's agent can read what starts the repository's pipelines and the shared pipelines it uses. In a Work turn whose
-driver is a repository admin, it can also use a shared pipeline, change one or stop using it, turn a pipeline on or off,
-and run a pipeline that has the Run by hand event. While the
+driver is a repository admin, it can also use a shared pipeline, change one or stop using it, turn a pipeline on or off.
+When the driver can change the code, it can run any pipeline, as ▶ Run now does. While the
 driver's **Pipelines and Actions** is set to **Ask me** (the default), each of these waits for them to approve a card
 that says exactly what will change or run; with **Do it** it goes ahead, and with **Never** the agent doesn't (see
-[What agents may do](/agent-permissions/)). Agents never start a debug run of production; they can
-[try their own draft](/pipelines/build/#try-a-draft), as you, after you approve a card.
+[What agents may do](/agent-permissions/)). A run on another published version is a debug run, which posts its own status; to run their changes, agents
+[try their own draft](/pipelines/build/#try-first), as you, after you approve a card.
 
-An agent in a code repository can also write pipelines in the repository's own
-[pipeline store](/pipelines/anorak/#the-pipeline-store), made the first time it starts a pipeline change, or in a shared pipeline
-repository you name, in [a draft of its own](/pipelines/build/#an-agents-draft) there. When it's ready, the
-chat shows the draft's card, and you open, try and promote it there or on the **Pipelines** tab. Once it's live, the
-chat offers **It's live: carry on**.
+An agent in a code repository can also write pipelines in a pipeline repository it
+[links](/pipelines/shared/#links) (the one you can change, or the one you name; with none linked, it asks you to make or
+link one), on [a branch of its own](/pipelines/build/#an-agents-draft) there. When it's ready, the chat shows the
+change's card, and you open, try and **Apply** it there. Once it's live, the chat offers **It's live: carry on**.
 [Pipelines from a code repository](/ai-workspace/sharing/#pipelines-from-a-code-repository) walks through it.
 
 When a job fails, an agent reading the run sees the job's `runs-on` labels and, as a hint from its log, the commands
@@ -56,6 +55,14 @@ review:
   Without `model-server`, the person the node [runs as](#who-an-agent-node-runs-as) must be signed in to that engine on the code repository's agent host.
 - `prompt` says what to do. Its `${{ }}` values, such as `github.sha` or what earlier jobs returned, are filled in
   before the agent reads it, and Anorak adds a line asking the agent to return its outputs when it's done.
+- After the prompt, Anorak adds the run the node is part of, as it was when the node started, so a prompt like
+  "did the run pass, and who started it?" works without `${{ }}` values: the code repository, the pipeline, who
+  started the run, its event, ref, commit and title, and each job with its status. A failed job comes with the last
+  lines of its log when the node's person may read Actions. A run too big for the prompt leaves out the log lines,
+  then the jobs, and when even that doesn't fit, the node gets no run at all. A workflow file's run that no pipeline started needs the node's person to read Actions. The node's
+  own job shows as running. A
+  [node test](/pipelines/build/#test-a-node) sees the run it was pinned from. An agent node that lists `read_pipeline_run` can read
+  the run again later by its `id`.
 - `outputs` lists what the agent must return, up to 20; none gives you a summary. One `name: type` per line:
   - `text`: any text
   - `number`: a number, such as `82.5`
@@ -78,7 +85,7 @@ review:
   comments it on the pull request, except when it looks like one of the run's secrets: then, like any output, it's
   dropped (and masked in the log).
 - `tools` are the Anorak tools it may use, besides reading the code:
-  - `list_pipelines`: what starts the code repository's pipelines: its own pipelines' start rules and the shared
+  - `list_pipelines`: what starts the code repository's pipelines: its linked pipelines' start rules and the shared
     pipelines it uses
   - `read_pipeline`: one pipeline, with what starts it, its settings and latest changes
   - `list_pipeline_runs`: a pipeline's latest runs
@@ -139,7 +146,7 @@ when Anorak restarts carries on afterwards.
 
 A prompt node is a job with `runs-on: anorak` and one step, `uses: anorak/prompt@v1`. It asks a model to classify,
 summarise or decide something, and passes the answer on as the node's outputs. It has no copy of the code and no
-tools, so the model works only from what the prompt gives it:
+tools, so the model works only from what the prompt and its run give it:
 
 ```yaml
 summarize:
@@ -170,7 +177,8 @@ summarize:
   log's link and the node page's **Transcript**. Its page has **Delete** once the run is done with it, as any node
   task's. Either way it never shows under **Needs you**, on Home or in the count on **AI** in the top bar: the run reads its answer.
   A task you pin from its page stays in your pinned tasks.
-- The model gets the prompt, with its `${{ }}` values filled in, and one tool, which returns the outputs. Claude Code
+- The model gets the prompt, with its `${{ }}` values filled in and the run it's part of, as on an
+  [agent node](#agent-nodes), and one tool, which returns the outputs. Claude Code
   and Codex run through their command line on the person's subscription with their own tools, web search, MCP servers,
   hooks and memory turned off, start in an empty folder the agent host makes for the node, and keep no session
   afterwards. That's the engines' lockdown, not a wall around the process: like any of the person's agent turns, it
@@ -269,6 +277,7 @@ the code:
 | `<repo>'s agent host can't offer MCP tools to agent nodes: update the agent host` | The node lists an MCP tool, and the agent host is too old for that. |
 | `slack has no tool post_message` | When the node started, the MCP server didn't list a tool the node lists. A server Anorak couldn't reach or read says so the same way, as in a [tool node](/pipelines/mcp-tools/). The agent didn't start. |
 | `The node's agent failed: its agent host can't run this node safely: update the agent host` | The agent host runs a Codex version Anorak hasn't checked for agent nodes, or Codex couldn't turn one of its features off. |
+| `The node's agent failed: the engine's free models don't run pipeline nodes: …` | The node ran on [OpenCode's free models](/agent-hosts/#what-opencode-may-do), which answer only requests with OpenCode's own tools, and a node has only Anorak's. Give it a `model` of a provider its person signed in to, or a `model-server`. |
 | `The node's agent failed: workspace_failed` | The agent host couldn't make the copy of the code, as when the run's commit is no longer in the repository after a force-push. |
 | `The node's task couldn't start: …` | The task was refused, such as for an `effort` the engine doesn't offer there. |
 | `secrets: agent nodes can't read secrets yet` | The node lists `secrets`. |
@@ -521,7 +530,7 @@ security:
 A node file's page, at `/{owner}/{pipeline repo}/pipelines/nodes/{name}.yaml`, opens from **Your nodes** or a step's
 **Open nodes/{name}.yaml →**. It shows the file's kind (*Agent node file*) and opens on **Visual**, its form, unless the
 file isn't YAML, when it opens on **Edit in YAML**. If you can change the pipeline repository's code, every change in the form joins your
-unsaved changes like any file, saved with **Save draft** (on another branch, **Propose changes**), and only the part
+unsaved changes like any file, put live with **Save** (on another branch, **Propose changes**), and only the part
 you changed is rewritten: comments and the rest of the file stay as written. The form has:
 
 - **Node file**: its **Name** (the `name:` shown as the page's title; empty uses the file's name), the name **+ Add

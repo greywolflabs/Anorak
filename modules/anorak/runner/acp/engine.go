@@ -128,27 +128,43 @@ func (e *Engine) CheckConnection(ctx context.Context, run runner.EngineRun) (run
 	} else {
 		out, err = run(ctx, acp.Status.Stderr, acp.Status.Args...)
 	}
-	answer := ansiRe.ReplaceAllString(string(out), "")
-	for _, rule := range acp.Status.Rules {
-		re, rerr := regexp.Compile(rule.Match)
-		if rerr != nil {
-			return runner.Connection{}, fmt.Errorf("%s's status rule: %w", e.Spec.Display, rerr)
+	answers := []string{ansiRe.ReplaceAllString(string(out), "")}
+	if line := runner.ProgramLine(err); line != "" {
+		answers = append(answers, ansiRe.ReplaceAllString(line, ""))
+	}
+	for i, answer := range answers {
+		for _, rule := range acp.Status.Rules {
+			re, rerr := regexp.Compile(rule.Match)
+			if rerr != nil {
+				return runner.Connection{}, fmt.Errorf("%s's status rule: %w", e.Spec.Display, rerr)
+			}
+			at := re.FindStringIndex(answer)
+			switch {
+			case at == nil:
+				continue
+			case rule.Unusable:
+				return runner.Connection{Unusable: true, Note: lineAt(answer, at[0])}, nil
+			case rule.Login == "":
+				return runner.Connection{}, nil
+			case err != nil || i > 0: // a sign-in counts only from a status command that succeeded
+				continue
+			}
+			return runner.Connection{Connected: true, Login: rule.Login}, nil
 		}
-		if !re.MatchString(answer) {
-			continue
-		}
-		if rule.Login == "" {
-			return runner.Connection{}, nil
-		}
-		if err != nil {
-			break // a sign-in counts only from a status command that succeeded
-		}
-		return runner.Connection{Connected: true, Login: rule.Login}, nil
 	}
 	if err != nil {
-		return runner.Connection{}, fmt.Errorf("%s's status: %w", e.Spec.Display, err)
+		return runner.Connection{}, &runner.CheckFailed{Err: fmt.Errorf("%s's status: %w", e.Spec.Display, err)}
 	}
-	return runner.Connection{}, fmt.Errorf("%s's status said something unknown", e.Spec.Display)
+	return runner.Connection{}, &runner.CheckFailed{Err: fmt.Errorf("%s's status said something unknown", e.Spec.Display)}
+}
+
+// lineAt is the line of s that holds its byte at.
+func lineAt(s string, at int) string {
+	start := strings.LastIndexByte(s[:at], '\n') + 1
+	if end := strings.IndexByte(s[at:], '\n'); end >= 0 {
+		return s[start : at+end]
+	}
+	return s[start:]
 }
 
 // CheckSession tells whether the person start runs the agent for is signed in by having it open a session, for an agent
@@ -328,16 +344,18 @@ func loginRefusal(err error) bool {
 		strings.Contains(msg, "api key"))
 }
 
-// transportFailure reports whether a prompt failed on reaching the model's provider, as OpenCode names it.
-func transportFailure(err error) bool {
+// errorName is the name OpenCode gives a prompt's error, such as provider.transport for a provider it can't reach and
+// provider.free-limit for its free models refusing; empty for another agent's.
+func errorName(err error) string {
 	rpcErr, ok := errors.AsType[*RPCError](err)
 	if !ok {
-		return false
+		return ""
 	}
 	var data struct {
 		ErrorName string `json:"errorName"`
 	}
-	return json.Unmarshal(rpcErr.Data, &data) == nil && data.ErrorName == "provider.transport"
+	_ = json.Unmarshal(rpcErr.Data, &data)
+	return data.ErrorName
 }
 
 // begin connects, opens the session and sets its model, effort and mode.

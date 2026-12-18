@@ -1,0 +1,295 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Pipelines: two kinds, link to run, save is live</title><style>
+.mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--text:#e6e6ef;--dim:#9a9bb0;--faint:#6d6e84;--purple:#925beb;--purple2:#bd96fa;--psurf:rgba(146,91,235,.14);--green:#3fb950;--gsurf:rgba(63,185,80,.13);--amber:#d29922;--asurf:rgba(210,153,34,.13);--red:#f85149;--rsurf:rgba(248,81,73,.12);--teal:#2fb5a5;--tsurf:rgba(47,181,165,.14);--blue:#5b8def;--bsurf:rgba(91,141,239,.14);
+  font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+.mk *{box-sizing:border-box}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.win{background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative}
+.top{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#101117;border-bottom:1px solid var(--line);color:var(--dim)}
+.sp{flex:1}
+.logo{width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,#5b8def,#925beb)}
+.ava{width:20px;height:20px;border-radius:50%;background:linear-gradient(135deg,#5b8def,#925beb);display:inline-grid;place-items:center;font:700 9px/1 system-ui;color:#fff;flex:none}
+.repo{padding:12px 14px 0}
+.crumb{display:flex;align-items:center;gap:8px;font-size:15px}
+.crumb b{font-weight:600}
+.tag{font-size:10.5px;border:1px solid var(--line);border-radius:10px;padding:1px 7px;color:var(--dim);white-space:nowrap}
+.tabs{display:flex;gap:2px;margin-top:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tab{padding:7px 10px;color:var(--dim);border-bottom:2px solid transparent}
+.tab.on{color:var(--text);border-color:var(--purple)}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:6px;padding:5px 9px;font:500 12px/1 system-ui;white-space:nowrap}
+.bp{background:var(--purple);border-color:var(--purple);color:#fff}
+.bg{background:var(--green);border-color:var(--green);color:#08130a;font-weight:600}
+.btn.off{opacity:.5}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg span{padding:5px 9px;color:var(--dim);background:var(--panel2);white-space:nowrap}
+.seg span.on{background:var(--psurf);color:var(--purple2)}
+.dim{color:var(--dim)} .faint{color:var(--faint)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.subnav{display:flex;gap:4px;padding:8px 14px;border-bottom:1px solid var(--line);align-items:center}
+.subnav>span{padding:4px 10px;border-radius:6px;color:var(--dim)}
+.subnav>span.on{background:var(--psurf);color:var(--purple2)}
+.subnav>span.gone{text-decoration:line-through;color:var(--faint)}
+.lp{display:grid;grid-template-columns:186px minmax(0,1fr)}
+.files{border-right:1px solid var(--line);padding:10px 8px;background:#17181f;display:flex;flex-direction:column;gap:5px}
+.sh{font:600 10.5px/1 system-ui;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);margin:8px 2px 2px;display:flex;justify-content:space-between;align-items:center}
+.sh:first-child{margin-top:2px}
+.f{padding:6px 8px;border-radius:7px;border:1px solid transparent}
+.f.on{background:var(--psurf);border-color:rgba(146,91,235,.45)}
+.f .n{font-weight:600;display:flex;align-items:center;gap:6px}
+.f small{display:block;color:var(--faint);font-size:10.5px;margin-top:2px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.d-ok{background:var(--green)} .d-run{background:var(--purple2)} .d-fail{background:var(--red)} .d-wait{background:var(--amber)} .d-none{background:var(--faint)}
+.ftag{font:600 9.5px/1 system-ui;border-radius:8px;padding:2px 6px;margin-left:auto;white-space:nowrap}
+.t-draft{background:var(--asurf);color:var(--amber)} .t-live{background:var(--gsurf);color:var(--green)} .t-new{background:var(--bsurf);color:var(--blue)} .t-shared{background:var(--tsurf);color:var(--teal)}
+.addl{color:var(--purple2);font-size:11.5px}
+.stored{margin-top:auto;padding:8px 4px 2px;border-top:1px solid var(--line);font-size:11px;color:var(--faint)}
+.stored a,.lk{color:var(--purple2);text-decoration:none}
+.main{min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bar h4{margin:0;font-size:12.5px}
+.sub{padding:7px 12px;border-bottom:1px solid var(--line);color:var(--dim);font-size:11.5px;display:flex;gap:12px;flex-wrap:wrap}
+.sub b{color:var(--text);font-weight:500}
+.canvas{position:relative;background-color:#121319;background-image:radial-gradient(#262838 1px,transparent 1px);background-size:16px 16px;overflow:hidden;height:362px}
+.canvas svg.w{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+.canvas svg.w path{fill:none;stroke:#4a4c63;stroke-width:1.4}
+.node{position:absolute;width:128px;height:50px;background:var(--panel);border:1px solid var(--line);border-radius:9px;display:flex;align-items:center;gap:7px;padding:0 8px}
+.node .ic{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;flex:none}
+.node .ic svg{width:14px;height:14px}
+.node .t{min-width:0}
+.node .t b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .t small{display:block;font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:84px}
+.node.start{border-style:dashed}
+.node.chg{border-color:var(--amber);box-shadow:0 0 0 3px var(--asurf)}
+.node.add{border-color:var(--green);box-shadow:0 0 0 3px var(--gsurf)}
+.k-job .ic{background:var(--bsurf);color:var(--blue)}
+.k-agent .ic{background:var(--psurf);color:var(--purple2)}
+.k-approval .ic{background:var(--asurf);color:var(--amber)}
+.k-start .ic{background:rgba(154,155,176,.12);color:var(--dim)}
+.badge{position:absolute;top:-7px;right:-7px;font:700 8.5px/1 system-ui;border-radius:7px;padding:2px 5px;border:2px solid #121319}
+.b-chg{background:var(--amber);color:#1a1202} .b-add{background:var(--green);color:#08130a}
+.save{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--line);background:#191a22;flex-wrap:wrap}
+.states{display:flex;flex-direction:column;gap:8px;padding:12px}
+.states .save{border:1px solid var(--line);border-radius:8px}
+.states .lab{font:600 10px/1 system-ui;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);margin:4px 2px -2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:9px}
+.card>.h{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);font-weight:600}
+.card>.b{padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.lbl{font-size:10.5px;color:var(--dim);margin-bottom:3px}
+.in{width:100%;background:#111218;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:6px 8px;font:12px system-ui}
+.chip{display:inline-flex;align-items:center;gap:5px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:2px 8px;font-size:11px}
+.chip .x{color:var(--faint)}
+.chips{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.tog{width:26px;height:15px;border-radius:8px;background:var(--purple);position:relative;flex:none}
+.tog:after{content:"";position:absolute;right:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#fff}
+.note{font-size:10.5px;color:var(--faint)}
+.warn{border:1px solid rgba(210,153,34,.45);background:var(--asurf);border-radius:7px;padding:6px 8px;font-size:11px;color:#e8c46a}
+.okb{border:1px solid rgba(63,185,80,.4);background:var(--gsurf);border-radius:7px;padding:6px 8px;font-size:11px;color:#9be3a6}
+.diff{margin:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;font:10.5px/1.6 ui-monospace,monospace;background:#101117}
+.diff div{padding:0 8px;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.diff .a{background:rgba(63,185,80,.12);color:#9be3a6}
+.diff .r{background:rgba(248,81,73,.12);color:#f4a19c}
+.diff .c{color:var(--faint)}
+.pad{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.mbox>.h{padding:10px 12px;border-bottom:1px solid var(--line);font-weight:600;font-size:13px}
+.mbox>.b{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.mbox>.ft{padding:9px 12px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.dlg{background:#0d0e13;padding:16px}
+.vr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line)}
+.vr:last-child{border-bottom:0}
+.vr .v{font:600 11px ui-monospace,monospace;color:var(--dim)}
+.vr small{display:block;color:var(--faint);font-size:10.5px}
+.vr.now{background:rgba(63,185,80,.06)}
+.pop{border:1px solid var(--line);border-radius:9px;background:var(--panel);padding:10px;display:flex;flex-direction:column;gap:7px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.url{display:flex;gap:6px;align-items:center;background:#111218;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:11px ui-monospace,monospace;color:#cfd0dc;overflow:hidden}
+.url span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.chat{padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:86%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel)}
+.msg.me{align-self:flex-end;background:var(--psurf);border-color:rgba(146,91,235,.4)}
+.acard{border:1px solid rgba(146,91,235,.45);border-radius:10px;background:var(--panel);max-width:86%}
+.acard>.h{padding:8px 10px;border-bottom:1px solid var(--line);font-weight:600;display:flex;gap:8px;align-items:center}
+.acard>.b{padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.acard>.ft{padding:8px 10px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.stp{border:1px solid var(--line);border-radius:14px;padding:3px 9px;background:var(--panel);white-space:nowrap}
+.stp.g{border-color:rgba(63,185,80,.5);background:var(--gsurf);color:#9be3a6}
+.arr{color:var(--faint)}
+.rl{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line)}
+.rl:last-child{border-bottom:0}
+.rl.tuck{opacity:.45}
+.hl{outline:1.5px dashed rgba(189,150,250,.7);outline-offset:3px;border-radius:6px}
+body{margin:0;font:13px system-ui}
+h2{font:600 15px system-ui;margin:28px 0 4px} h2:first-of-type{margin-top:0}
+.cap{color:var(--muted-foreground,#9a9bb0);font-size:12.5px;margin:0 0 10px;max-width:900px;line-height:1.5}
+@media (max-width:620px){.cmp3{grid-template-columns:1fr!important}.lp,.cmp{grid-template-columns:1fr!important}.files{border-right:0;border-bottom:1px solid var(--line)}}
+.menu{position:absolute;right:0;top:calc(100% + 6px);width:300px;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:0 12px 30px rgba(0,0,0,.5);padding:5px;z-index:5}
+.mi{padding:7px 9px;border-radius:6px;display:flex;flex-direction:column;gap:2px}
+.mi.on{background:var(--psurf)}
+.mi b{font-weight:600}
+.mi small{color:var(--faint);font-size:10.5px}
+.msep{height:1px;background:var(--line);margin:4px 2px}
+.toast{display:flex;align-items:center;gap:8px;border:1px solid rgba(63,185,80,.4);background:#15241a;border-radius:8px;padding:7px 10px;font-size:11.5px;color:#cfeed5;flex-wrap:wrap}
+.cmp3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+table.bt{border-collapse:collapse;width:100%;font-size:11.5px}
+table.bt td,table.bt th{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+table.bt th{color:var(--dim);font-weight:600}
+.gone2{text-decoration:line-through;color:var(--faint)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-job" viewBox="0 0 16 16"><path d="M2.5 3.5h11v9h-11z M5 7l2 1.5L5 10 M8.5 10.3H11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+<symbol id="i-agent" viewBox="0 0 16 16"><path d="M8 1.5l1.7 4.8L14.5 8l-4.8 1.7L8 14.5 6.3 9.7 1.5 8l4.8-1.7z" fill="currentColor"/></symbol>
+<symbol id="i-ok" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-start" viewBox="0 0 16 16"><path d="M9.2 1L3 9.2h3.8L6 15l6.4-8.4H8.6z" fill="currentColor"/></symbol>
+</defs></svg>
+
+<h2>0 · The idea</h2><p class="cap">Two kinds of pipeline instead of three, both plain git repositories you can see. <b>Workflows in the code</b> stay exactly as on GitHub. <b>Anorak pipelines</b> live in a <b>pipeline repository</b> you make and link: linking it makes its pipelines run on your repository's events, by what each pipeline's Starts on says. No hidden <span class="mono">app-ci</span> made for you. And in a pipeline repository, <b>Save</b> puts a change live (every save a version, like Home Assistant), instead of Save draft → Promote.</p>
+<div class="mk"><div class="win"><div class="pad">
+<div><div class="lbl">Where pipelines live</div><div class="steps"><span class="stp g">acme/app · .github/workflows</span><span class="faint">workflows in the code, unchanged</span></div><div class="steps" style="margin-top:6px"><span class="stp g">acme/app-pipelines</span><span class="arr">— linked →</span><span class="stp g">acme/app</span><span class="faint">its pipelines run on acme/app's pushes, pull requests, …</span></div><div class="steps" style="margin-top:6px"><span class="stp"><span class="gone2">acme/app-ci</span> (hidden, made for you)</span><span class="faint">gone: existing ones become normal pipeline repositories</span></div></div>
+<div><div class="lbl">Changing a pipeline</div><div class="steps"><span class="stp">Today: Edit → Save draft → Try draft → Promote → Live</span></div><div class="steps" style="margin-top:6px"><span class="stp g">Edit</span><span class="arr">→</span><span class="stp g">Save</span><span class="arr">→</span><span class="stp g">Live, kept in History</span><span class="faint" style="margin-left:8px">optional before Save: ▶ Try first</span></div></div>
+</div></div></div>
+
+<h2>1 · A code repository with nothing linked</h2><p class="cap">You make the pipeline repository yourself, when you want one. The Pipelines tab says where Anorak pipelines live and offers both ways. <b>Make one</b> opens New repository with <b>Pipeline repository</b> already picked and the name <span class="mono">app-pipelines</span> suggested; when it's made, it comes back here linked. The workflows in the code are listed below either way.</p>
+<div class="mk"><div class="win"><div class="repo"><div class="crumb"><span class="dim">acme /</span><b>app</b></div><div class="tabs"><span class="tab">Code</span><span class="tab">Issues</span><span class="tab">Pull requests</span><span class="tab on">Pipelines</span><span class="tab">Settings</span></div></div>
+<div class="lp"><div class="files">
+<div class="sh"><span>Workflows in the code</span></div>
+<div class="f"><div class="n"><span class="dot d-ok"></span><span class="mono">ci.yml</span></div><small>.github/workflows · push · pull request</small></div>
+<div class="f"><div class="n"><span class="dot d-ok"></span><span class="mono">release.yml</span></div><small>.github/workflows · release</small></div>
+</div><div class="main"><div class="pad" style="max-width:520px">
+<div><b style="font-size:14px">Anorak pipelines live in a pipeline repository</b><div class="dim" style="margin-top:4px">A pipeline repository keeps pipelines with agent, approval and prompt steps, with a history of every change. Link one and its pipelines run on this repository's pushes, pull requests and other events.</div></div>
+<div class="row"><span class="btn bp">Make one</span><span class="btn">Link one you have ▾</span><span class="btn">Use a single shared pipeline</span></div>
+<div class="note">Your workflows in <span class="mono">.github/workflows</span> keep running as they are. <span class="lk">Move them to a pipeline repository</span></div>
+</div></div></div></div></div>
+
+<h2>2 · Linked: the pipelines show and edit right here</h2><p class="cap">Once <span class="mono">acme/app-pipelines</span> is linked, its pipelines are listed on <span class="mono">acme/app</span>'s Pipelines tab under the repository they come from, and open in the same editor. The line under the name says where it's kept. Saving writes to the pipeline repository, so you never have to go there, but you can: it has the same Pipelines tab. No <b>Production / Your draft</b> switch: the graph is the pipeline, and edits you haven't saved are marked on it, kept privately for you on the server.</p>
+<div class="mk"><div class="win"><div class="subnav"><span class="on">Pipelines</span><span>Runs</span><span>History</span></div>
+<div class="lp"><div class="files">
+<div class="sh"><span>From acme/app-pipelines</span></div>
+<div class="f on"><div class="n"><span class="dot d-ok"></span><span class="mono">build</span><span class="ftag t-live">live</span></div><small>push: main · pull request</small></div>
+<div class="f"><div class="n"><span class="dot d-ok"></span><span class="mono">nightly</span><span class="ftag t-live">live</span></div><small>every night at 02:00</small></div>
+<div class="f"><div class="n"><span class="dot d-none"></span><span class="mono">triage</span><span class="ftag" style="background:rgba(154,155,176,.12);color:var(--dim)">off</span></div><small>issue opened</small></div>
+<span class="addl" style="margin:2px">+ New pipeline</span>
+<div class="sh"><span>Workflows in the code</span></div>
+<div class="f"><div class="n"><span class="dot d-ok"></span><span class="mono">lint.yml</span></div><small>.gitea/workflows · push</small></div>
+<div class="stored">Linked: <a>acme/app-pipelines</a> · <a>Link another</a></div>
+</div><div class="main"><div class="bar"><h4 class="mono">build</h4><span class="sp"></span><span class="dim">On</span><span class="tog"></span><span class="btn">YAML</span><span class="btn bp hl">▶ Run ▾</span><span class="btn">⋯</span></div>
+<div class="sub"><span>Kept in <b class="mono">acme/app-pipelines</b></span><span>Starts on <b>push: main · pull request</b></span><span>Last run <b>#204 · success</b></span><span>Version <b>7</b> · saved 2 hours ago by TJ</span></div>
+<div class="canvas"><svg class="w"><path d="M250 64V84"/><path d="M250 134C250 146 164 142 164 154"/><path d="M250 134C250 146 336 142 336 154"/><path d="M164 204C164 216 250 212 250 224"/><path d="M336 204C336 216 250 212 250 224"/><path d="M250 274V294"/></svg>
+<div class="node start k-start" style="left:186px;top:14px"><span class="ic"><svg><use href="#i-start"/></svg></span><span class="t"><b>Starts on</b><small>push · pull request</small></span></div>
+<div class="node k-job" style="left:186px;top:84px"><span class="ic"><svg><use href="#i-job"/></svg></span><span class="t"><b>build</b><small>job · linux</small></span></div>
+<div class="node k-job chg" style="left:100px;top:154px"><span class="ic"><svg><use href="#i-job"/></svg></span><span class="t"><b>test</b><small>job · 2 steps</small></span><span class="badge b-chg">unsaved</span></div>
+<div class="node k-agent chg" style="left:272px;top:154px"><span class="ic"><svg><use href="#i-agent"/></svg></span><span class="t"><b>review</b><small>agent · Claude</small></span><span class="badge b-chg">unsaved</span></div>
+<div class="node k-approval" style="left:186px;top:224px"><span class="ic"><svg><use href="#i-ok"/></svg></span><span class="t"><b>approve</b><small>approval · TJ</small></span></div>
+<div class="node k-job" style="left:186px;top:294px"><span class="ic"><svg><use href="#i-job"/></svg></span><span class="t"><b>deploy</b><small>job · linux</small></span></div>
+</div>
+<div class="save hl"><span class="dot d-wait"></span><span>2 unsaved changes</span><span class="sp"></span><span class="btn">Discard</span><span class="btn">▶ Try first</span><span class="btn bg">Save</span></div>
+</div></div></div></div>
+
+<p class="cap" style="margin-top:12px">The bar under the graph has three states, where today it has three different sets of buttons:</p>
+<div class="mk"><div class="win"><div class="states">
+<div class="lab">While you edit</div>
+<div class="save"><span class="dot d-wait"></span><span>2 unsaved changes</span><span class="sp"></span><span class="btn">Discard</span><span class="btn">▶ Try first</span><span class="btn bg">Save</span></div>
+<div class="lab">Just saved</div>
+<div class="toast"><b>Saved. Live now as version 8.</b><span>The next push to main runs it.</span><span class="sp"></span><span class="lk">Undo</span><span class="faint">(goes back to version 7)</span></div>
+<div class="lab">Nothing unsaved</div>
+<div class="save"><span class="dot d-ok"></span><span><b>Live</b> · version 8 · saved just now by TJ</span><span class="sp"></span><span class="btn">History</span></div>
+</div></div></div>
+<p class="cap" style="margin-top:8px"><b>▶ Try first</b> runs what's on screen once, on a branch, tag or pull request you pick, as you. It posts no check and changes nothing live: it's today's Try draft, but for your unsaved changes. If someone else saved this pipeline since you opened it, Save says so instead of overwriting their change.</p>
+
+<h2>3 · One Run button</h2><p class="cap">Like Home Assistant's <b>Run</b> in the ⋮ menu, it's always there for people who can change the code. <b>Run by hand</b> leaves the <b>+ Add an event</b> list, so you never add a trigger to get a button, and <b>Debug run</b> goes away. Running one node stays where it is: <b>Test this node</b> and <b>Run up to here</b> on the node.</p>
+<div class="mk"><div class="win"><div class="bar" style="position:relative;padding-bottom:180px;align-items:flex-start"><h4 class="mono">build</h4><span class="sp"></span><span class="dim">On</span><span class="tog"></span><span class="btn">YAML</span>
+<span style="position:relative"><span class="btn bp">▶ Run ▾</span>
+<div class="menu">
+<div class="mi on"><b>▶ Run now</b><small>The live version (8), on a branch you pick. Posts its check on the commit.</small></div>
+<div class="mi"><b>▶ Try my unsaved changes</b><small>Only while you have some. Posts no check.</small></div>
+<div class="msep"></div>
+<div class="mi"><small>Run one node: open it and use <b style="color:var(--dim)">Test this node</b>.</small></div>
+</div></span><span class="btn">⋯</span></div>
+</div></div>
+<div class="mk" style="margin-top:12px"><div class="win dlg"><div class="mbox" style="max-width:420px"><div class="h">Run build</div><div class="b">
+<div><div class="lbl">Run it on</div><div class="in mono">main</div></div>
+<div><div class="lbl">Settings for this run</div><div class="in mono">env = dev</div></div>
+<div class="note">Runs version 8, the live one. Posts <span class="mono">anorak/build</span> on the commit.</div>
+</div><div class="ft"><span class="btn">Cancel</span><span class="btn bp">▶ Run</span></div></div></div></div>
+
+
+<h2>4 · Adding what starts it, and where</h2><p class="cap">The Starts on page gets one card on top, <b>Starts in</b>: each linked repository, plus the pipeline repository itself (today's "Runs in this repository" switch). Adding an event and pressing <b>Save</b> is all it takes; the bar says what will start it from now on.</p>
+<div class="mk"><div class="win"><div class="bar"><span class="lk">← build</span><h4>Starts on</h4><span class="sp"></span><span class="dim">On</span><span class="tog"></span></div>
+<div class="pad">
+<div class="card"><div class="h">Starts in</div><div class="b">
+<div class="row"><span class="tog"></span><b class="mono">acme/app</b><span class="tag">linked</span><span class="sp"></span><span class="faint">its pushes, pull requests, issues, …</span></div>
+<div class="row"><span class="tog" style="opacity:.4"></span><span class="mono">acme/app-pipelines</span><span class="tag">this repository</span><span class="sp"></span><span class="faint">off</span></div>
+<div class="note">Linked to more repositories? Each one is listed here and can be switched off for this pipeline.</div>
+</div></div>
+<div class="cmp">
+<div class="card"><div class="h">Push<span class="sp"></span><span class="faint">×</span></div><div class="b"><div><div class="lbl">Branches</div><div class="chips"><span class="chip mono">main <span class="x">×</span></span><span class="addl">+ Add</span></div></div></div></div>
+<div class="card" style="border-color:var(--amber);box-shadow:0 0 0 3px var(--asurf)"><div class="h">Schedule<span class="ftag t-draft" style="margin-left:6px">unsaved</span><span class="sp"></span><span class="faint">×</span></div><div class="b"><div><div class="lbl">When</div><div class="chips"><span class="chip">every night at 02:00 <span class="x">×</span></span><span class="addl">+ Add</span></div></div></div></div>
+</div>
+<div class="row"><span class="btn">+ Add an event</span><span class="note">No more "Run by hand": Run is always there.</span></div>
+</div>
+<div class="save"><span class="dot d-wait"></span><span>1 unsaved change · after saving it starts in <b>acme/app</b> on <b>push: main · every night at 02:00</b></span><span class="sp"></span><span class="btn">Discard</span><span class="btn bg">Save</span></div>
+</div></div>
+
+<h2>5 · History: every save is a version</h2><p class="cap">Same History page as today, on the pipeline repository and on each pipeline, but a row is a save instead of a promote. Save asks for nothing: each row is named after what changed, and you can rename it afterwards. <b>Restore</b> makes a new version the same as the old one, so nothing is ever lost.</p>
+<div class="mk"><div class="win"><div class="subnav"><span>Pipelines</span><span>Runs</span><span class="on">History</span><span class="sp"></span><span class="btn" style="color:var(--text)">Clone</span><span class="btn" style="color:var(--text)">Export .zip</span></div>
+<div class="vr now"><span class="v">v8</span><div><b>Starts on: added Schedule (every night at 02:00)</b><small>build · TJ · just now</small></div><span class="ftag t-live" style="margin:0">live</span></div>
+<div class="vr"><span class="v">v7</span><div><b>Changed test, added review agent</b><small>build · TJ · 2 hours ago</small></div><span class="row"><span class="btn">View</span><span class="btn">Restore</span></span></div>
+<div class="vr"><span class="v">v6</span><div><b>Nightly at 02:00 instead of midnight</b><small>nightly · TJ · yesterday</small></div><span class="row"><span class="btn">View</span><span class="btn">Restore</span></span></div>
+<div class="vr"><span class="v">v5</span><div><b>Added triage (applied from Claude's change)</b><small>triage · Claude for TJ · 2 days ago</small></div><span class="row"><span class="btn">View</span><span class="btn">Restore</span></span></div>
+</div></div>
+
+
+<h2>6 · Linking</h2><p class="cap">A link is now a choice you make, not a side effect: linking a pipeline repository makes its pipelines run here. <b>Use a single shared pipeline</b> stays for a big shared repository where you want one pipeline, not all of them, and using one no longer links the whole repository. Repository admins link and unlink, from the Pipelines tab or Settings.</p>
+<div class="mk"><div class="win"><div class="pad"><div class="cmp3" style="grid-template-columns:1.3fr 1fr">
+<div class="card"><div class="h">acme/app › Settings › Pipelines</div><div class="b">
+<div><b>Linked pipeline repositories</b><div class="dim">Their pipelines run on this repository's events, as each one's Starts on says.</div></div>
+<div class="row"><b class="mono">acme/app-pipelines</b><span class="tag">3 pipelines</span><span class="sp"></span><span class="btn">Unlink</span></div>
+<div class="row"><span class="btn">+ Link a pipeline repository</span></div>
+<div style="margin-top:6px"><b>Single shared pipelines</b><div class="dim">One pipeline from a repository you don't link.</div></div>
+<div class="row"><span class="mono">acme/pipelines</span><span class="dim">› deploy.yaml</span><span class="tag">newest tag v*</span><span class="sp"></span><span class="btn">Open</span></div>
+</div></div>
+<div class="card"><div class="h">acme/app-pipelines › Settings › Pipelines</div><div class="b">
+<div><b>Linked to</b><div class="dim">Saving a pipeline puts it live in each of these.</div></div>
+<div class="row"><b class="mono">acme/app</b></div>
+<div><div class="lbl">Before changes go live</div><div class="in">No review: saving puts them live</div></div>
+<div class="note">Who can change the pipelines is this repository's own access, like any repository.</div>
+</div></div>
+</div></div></div></div>
+
+<h2>7 · Where a check before going live stays</h2><p class="cap">Left: a pipeline repository whose settings ask for a review: Save becomes <b>Save and ask for review</b>, which is an ordinary pull request in the pipeline repository, so line comments and approvals work as anywhere. Middle: an agent's change never goes live by itself. Right: a pipeline repository linked to many repositories says so before you save.</p>
+<div class="mk"><div class="win"><div class="pad"><div class="cmp3">
+<div class="card"><div class="h">Review needed</div><div class="b">
+<div class="save" style="border:1px solid var(--line);border-radius:7px"><span>2 unsaved changes</span><span class="sp"></span><span class="btn bg">Save and ask for review</span></div>
+<div class="note">Then the bar reads <b style="color:var(--text)">Waiting for sam's review</b> · Open pull request · Take back</div>
+</div></div>
+<div class="acard" style="max-width:none"><div class="h"><span class="ftag t-new" style="margin:0">Claude's change</span><span class="mono">triage</span></div>
+<div class="b"><div class="dim">In acme/app-pipelines · starts on <b style="color:var(--text)">issue opened</b></div><div class="steps"><span class="stp">read issue</span><span class="arr">→</span><span class="stp">label</span></div></div>
+<div class="ft"><span class="btn">Open</span><span class="btn">▶ Try</span><span class="btn bg">Apply</span></div></div>
+<div class="card"><div class="h">acme/pipelines <span class="tag" style="color:var(--teal)">linked to 6</span></div><div class="b">
+<div class="warn">Saving puts this live in 6 repositories. Turn on <b>Needs a review</b> in Settings if you want a second pair of eyes.</div>
+<div class="save" style="border:1px solid var(--line);border-radius:7px"><span>1 unsaved change</span><span class="sp"></span><span class="btn">▶ Try first</span><span class="btn bg">Save</span></div>
+</div></div>
+</div></div></div></div>
+
+<h2>8 · What happens to existing pipelines</h2><p class="cap">Nothing to do by hand. Each hidden <span class="mono">app-ci</span> becomes a normal pipeline repository: same name, same pipelines, same history and past runs, still linked to its app, so everything keeps running. It just shows up in your repository list, without the "pipeline store of" banner. Rename it if you like. <span class="mono">.github/workflows</span> files are untouched.</p>
+<div class="mk"><div class="win"><div class="pad"><div class="cmp3" style="grid-template-columns:1fr 1fr">
+<div class="card"><div class="h">Repositories, before</div><div class="b">
+<div class="row"><b>acme/app</b></div>
+<div class="row faint">(acme/app-ci, hidden)</div>
+<div class="row"><b>acme/pipelines</b><span class="sp"></span><span class="tag" style="color:var(--teal)">pipelines</span></div>
+</div></div>
+<div class="card"><div class="h">Repositories, after</div><div class="b">
+<div class="row"><b>acme/app</b><span class="sp"></span><span class="faint">linked: app-ci</span></div>
+<div class="row"><b>acme/app-ci</b><span class="sp"></span><span class="tag" style="color:var(--teal)">pipelines</span></div>
+<div class="row"><b>acme/pipelines</b><span class="sp"></span><span class="tag" style="color:var(--teal)">pipelines</span></div>
+</div></div>
+</div></div></div></div>
+
+<h2>9 · Buttons before and after</h2><p class="cap">What a person sees on a pipeline in a pipeline repository with no review rule, which is the usual case.</p>
+<div class="mk"><div class="win"><table class="bt">
+<tr><th style="width:34%">Today</th><th style="width:33%">New</th><th>Unchanged</th></tr>
+<tr><td><span class="gone2">▶ Run</span> (only with a "Run by hand" event)<br><span class="gone2">Debug run</span> (admins, without it)<br><span class="gone2">▶ Try draft</span> · <span class="gone2">▶ Save and try</span></td><td><b>▶ Run ▾</b>: Run now · Try my unsaved changes</td><td>Test this node · Run up to here · Re-run on the run page</td></tr>
+<tr><td><span class="gone2">Save draft</span> · <span class="gone2">Discard draft</span> · <span class="gone2">Promote to production</span></td><td><b>Save</b> · <b>Discard</b> · <b>Undo</b> right after saving</td><td>History · Restore · Clone · Export</td></tr>
+<tr><td><span class="gone2">Production / Your draft</span> switch<br><span class="gone2">Run by hand</span> event<br><span class="gone2">Runs in this repository</span> switch</td><td><b>Starts in</b> card: linked repositories + this repository</td><td>On switch · every other event</td></tr>
+<tr><td>Hidden <span class="gone2">acme/app-ci</span> made for you · <span class="gone2">Open as a repository</span> · "pipeline store of" banner · <span class="gone2">-ci-2</span> names · links made by using a pipeline</td><td><b>Make one</b> / <b>Link one you have</b>: a normal pipeline repository you can see; linking is your choice</td><td>Workflows in the code · Use a single shared pipeline · pipeline repositories' pull requests, access and deploy keys</td></tr>
+</table></div></div>
+</body></html>

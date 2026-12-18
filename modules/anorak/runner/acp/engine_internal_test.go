@@ -6,6 +6,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -84,9 +85,23 @@ func TestCheckConnection(t *testing.T) {
 
 	_, _, err, _ = check(t, "2.2.7", "something new", nil)
 	assert.ErrorContains(t, err, "unknown", "never read as signed out")
+	assert.ErrorAs(t, err, new(*runner.CheckFailed), "the page says the check failed")
 
 	_, conn, err, _ = check(t, "2.2.7", "3 credentials\n", errors.New("exit status 1"))
 	assert.Error(t, err, "a sign-in counts only from a command that succeeded")
+	assert.False(t, conn.Connected)
+
+	loginFirst := &Engine{Spec: agent.Engine{Name: "fakeacp", ACP: &agent.ACP{
+		VersionArgs: []string{"--version"},
+		Status:      agent.SignInStatus{Args: []string{"auth"}, Rules: []agent.SignInRule{{Match: `api`, Login: agent.LoginAPIKey}, {Match: `signed out`}}},
+	}}}
+	conn, err = loginFirst.CheckConnection(t.Context(), func(_ context.Context, _ bool, args ...string) ([]byte, error) {
+		if args[0] == "--version" {
+			return []byte("2.2.7\n"), nil
+		}
+		return []byte("warning: api changed\nsigned out\n"), errors.New("exit status 1")
+	})
+	require.NoError(t, err, "a failed command reads as signed out past a sign-in rule that matched first")
 	assert.False(t, conn.Connected)
 
 	agy, _ := agent.EngineByName(agent.EngineAntigravity)
@@ -99,6 +114,25 @@ func TestCheckConnection(t *testing.T) {
 		})
 		assert.Equal(t, connected, conn.Connected, answer)
 	}
+	agyFails := func(line string) (runner.Connection, error) { // as agy 1.5.27 answers: nothing on its standard output
+		return (&Engine{Spec: agy}).CheckConnection(t.Context(), func(_ context.Context, _ bool, args ...string) ([]byte, error) {
+			if args[0] == "--version" {
+				return []byte("1.5.27\n"), nil
+			}
+			return nil, fmt.Errorf("%w: exit status 1", &runner.ProgramSaid{Line: line})
+		})
+	}
+	conn, err = agyFails("Error: Please sign in to view account usage.")
+	require.NoError(t, err, "its standard error says signed out")
+	assert.Equal(t, runner.Connection{}, conn)
+	conn, err = agyFails("Error: Eligibility check failed: Your current account is not eligible for Antigravity.")
+	require.NoError(t, err)
+	assert.Equal(t, runner.Connection{Unusable: true, Note: "Error: Eligibility check failed: Your current account is not eligible for Antigravity."}, conn)
+	_, err = agyFails("Error: the server is busy")
+	assert.ErrorAs(t, err, new(*runner.CheckFailed))
+	assert.Equal(t, "Error: the server is busy", runner.ProgramLine(err))
+	_, err = agyFails(`{"quota": []}`)
+	assert.ErrorAs(t, err, new(*runner.CheckFailed), "a sign-in counts only from a command that succeeded")
 
 	_, _, err, _ = check(t, "dev build", "", nil)
 	assert.ErrorContains(t, err, "no version")
@@ -148,8 +182,13 @@ func TestOptionChoices(t *testing.T) {
 func TestBridgeAsk(t *testing.T) {
 	spec, _ := agent.EngineByName(agent.EngineAntigravity)
 	s := &session{spec: spec, bridge: &runner.Bridge{}, tools: []runner.Tool{{Name: "read_diff"}}}
-	ask := func(raw string) bool { return s.bridgeAsk(&SessionUpdate{RawInput: []byte(raw)}) }
-	assert.True(t, ask(`{"ServerName": "`+runner.BridgeServerName+`", "ToolName": "read_diff", "Arguments": {}}`))
+	ask := func(raw string) bool {
+		name, _ := s.bridgeAsk(&SessionUpdate{RawInput: []byte(raw)})
+		return name != ""
+	}
+	name, args := s.bridgeAsk(&SessionUpdate{RawInput: []byte(`{"ServerName": "` + runner.BridgeServerName + `", "ToolName": "read_diff", "Arguments": {"a": 1}}`)})
+	assert.Equal(t, "read_diff", name)
+	assert.JSONEq(t, `{"a": 1}`, string(args))
 	assert.False(t, ask(`{"ServerName": "mine", "ToolName": "read_diff"}`))
 	assert.False(t, ask(`{"ServerName": "`+runner.BridgeServerName+`", "ToolName": "run_pipeline"}`), "not served in this turn")
 	assert.False(t, ask(`{"CommandLine": "ls"}`))

@@ -58,9 +58,22 @@ func apiDriveWriter(ctx *context.APIContext) (anorak_service.DocWriter, error) {
 }
 
 func apiDriveError(ctx *context.APIContext, err error) {
+	if shareErr, ok := errors.AsType[*anorak_service.ShareError](err); ok {
+		ctx.APIError(http.StatusServiceUnavailable, shareErr.Error())
+		return
+	} else if full, ok := errors.AsType[*anorak_service.ShareFullError](err); ok {
+		ctx.APIError(http.StatusInsufficientStorage, full.Error())
+		return
+	}
 	switch {
-	case errors.Is(err, anorak_service.ErrDocNotExist):
+	case errors.Is(err, anorak_service.ErrDocNotExist), errors.Is(err, anorak_service.ErrDocNoContent):
 		ctx.APIErrorNotFound(err.Error())
+	case errors.Is(err, anorak_service.ErrDocShareChanged):
+		ctx.APIError(http.StatusConflict, err.Error())
+	case errors.Is(err, anorak_service.ErrDriveShareCopying):
+		ctx.APIError(http.StatusForbidden, err.Error())
+	case errors.Is(err, anorak_service.ErrDriveStorageChanged):
+		ctx.APIError(http.StatusConflict, err.Error())
 	case errors.Is(err, docs.ErrType):
 		ctx.APIError(http.StatusUnsupportedMediaType, err.Error())
 	case errors.Is(err, docs.ErrPath):
@@ -83,7 +96,13 @@ func drivePathParam(ctx *context.APIContext) string {
 
 // apiDriveDocAt is the Drive file, or the task's artifact, at the route's path.
 func apiDriveDocAt(ctx *context.APIContext, kind docs.Kind, taskID int64) *anorak_model.Doc {
-	doc, err := anorak_service.GetDocByPath(ctx, apiDrive(ctx), kind, taskID, drivePathParam(ctx))
+	var doc *anorak_model.Doc
+	var err error
+	if kind == docs.KindDoc {
+		doc, err = anorak_service.GetDriveFile(ctx, apiDrive(ctx), drivePathParam(ctx))
+	} else {
+		doc, err = anorak_service.GetDocByPath(ctx, apiDrive(ctx), kind, taskID, drivePathParam(ctx))
+	}
 	if err != nil {
 		apiDriveError(ctx, err)
 		return nil
@@ -109,11 +128,24 @@ func apiDriveFiles(ctx *context.APIContext, list []*anorak_model.Doc, taskIndex 
 	if err != nil {
 		return nil, err
 	}
+	place := ""
+	if slices.ContainsFunc(list, (*anorak_model.Doc).OnShare) {
+		row, err := anorak_model.GetDriveStorage(ctx, apiDrive(ctx).Scope())
+		if err != nil {
+			return nil, err
+		} else if row != nil {
+			place = row.Kind
+		}
+	}
 	files := make([]*api.DriveFile, len(list))
 	for i, d := range list {
 		f := &api.DriveFile{
 			ID: d.ID, Path: d.Path().String(), Folder: d.Folder, Name: d.Name, Task: taskIndex[d.TaskID], Title: d.Title,
 			MediaType: d.MediaType, Size: d.Size, Revision: d.Revisions, RevisionID: d.LatestRevisionID, Updated: d.UpdatedUnix.AsTime(),
+			OnShare: d.OnShare(), Outside: driveOutside(d.Outside),
+		}
+		if d.OnShare() {
+			f.Place = place
 		}
 		if r := revs[d.LatestRevisionID]; r != nil && users[r.DoerID] != nil {
 			f.Writer = convert.ToUser(ctx, users[r.DoerID], ctx.Doer)
@@ -121,6 +153,20 @@ func apiDriveFiles(ctx *context.APIContext, list []*anorak_model.Doc, taskIndex 
 		files[i] = f
 	}
 	return files, nil
+}
+
+// driveOutside is what happened to a file on its Drive's share since anyone opened it, nil for nothing.
+func driveOutside(outside int) *string {
+	var s string
+	switch outside {
+	case anorak_model.DocOutsideAdded:
+		s = "added"
+	case anorak_model.DocOutsideChanged:
+		s = "changed"
+	default:
+		return nil
+	}
+	return &s
 }
 
 // apiDriveFileWithRevisions is one file with its kept revisions.
@@ -153,7 +199,7 @@ func apiDriveFileWithRevisions(ctx *context.APIContext, doc *anorak_model.Doc, t
 	}
 	f := files[0]
 	for _, r := range revisions {
-		rev := &api.DriveRevision{ID: r.ID, Number: r.Number, Size: r.Size, MediaType: r.MediaType, SHA256: r.SHA256, Created: r.CreatedUnix.AsTime(), Task: taskIDs[r.TaskID]}
+		rev := &api.DriveRevision{ID: r.ID, Number: r.Number, Size: r.Size, MediaType: r.MediaType, SHA256: r.SHA256, Created: r.CreatedUnix.AsTime(), Task: taskIDs[r.TaskID], OnShare: !r.Stored()}
 		if u := users[r.DoerID]; u != nil {
 			rev.Doer = convert.ToUser(ctx, u, ctx.Doer)
 		}
@@ -199,24 +245,32 @@ func serveDriveRevision(ctx *context.APIContext, doc *anorak_model.Doc) {
 
 // apiDriveFolder lists a folder: the folders in it with how many files each holds, then the files right in it.
 func apiDriveFolder(ctx *context.APIContext, folder string) (*api.DriveFolder, int, error) {
-	lower := ""
 	if folder != "" {
 		p, err := docs.NormalizePath(folder)
 		if err != nil {
 			return nil, 0, err
 		}
-		folder, lower = p.String(), p.Lower()
+		folder = p.String()
 	}
-	list, err := anorak_service.ListDocsUnder(ctx, apiDrive(ctx), lower)
+	listed, err := anorak_service.ListDriveFolder(ctx, apiDrive(ctx), folder)
 	if err != nil {
 		return nil, 0, err
 	}
-	if folder != "" && len(list) == 0 {
+	list := listed.Docs
+	if folder != "" && len(list) == 0 && !listed.Listed {
 		return nil, 0, anorak_service.ErrDocNotExist
 	}
 	depth := util.Iif(folder == "", 0, strings.Count(folder, "/")+1)
 	out := &api.DriveFolder{Path: folder, Folders: []*api.DriveFolderEntry{}, Files: []*api.DriveFile{}}
+	for _, s := range listed.Skipped {
+		out.Skipped = append(out.Skipped, &api.DriveSkipped{Path: s.Path, Reason: s.Reason})
+	}
 	byKey := map[string]*api.DriveFolderEntry{}
+	for _, p := range listed.Folders { // the share's, empty ones too
+		name := path.Base(p)
+		byKey[strings.ToLower(name)] = &api.DriveFolderEntry{Name: name, Path: path.Join(folder, name)}
+		out.Folders = append(out.Folders, byKey[strings.ToLower(name)])
+	}
 	var here []*anorak_model.Doc
 	for _, d := range list {
 		segments := strings.Split(d.Path().String(), "/")[depth:]
@@ -472,6 +526,10 @@ func WriteDriveFile(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
+	//   "507":
+	//     "$ref": "#/responses/error"
 
 	// swagger:operation PUT /user/drive/files/{file} user userWriteDriveFile
 	// ---
@@ -514,6 +572,10 @@ func WriteDriveFile(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
+	//   "507":
+	//     "$ref": "#/responses/error"
 	w, err := apiDriveWriter(ctx)
 	if err != nil {
 		apiDriveError(ctx, err)
@@ -577,6 +639,8 @@ func MoveDriveFile(ctx *context.APIContext) {
 	//     "$ref": "#/responses/conflict"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
 
 	// swagger:operation PATCH /user/drive/files/{file} user userMoveDriveFile
 	// ---
@@ -606,6 +670,8 @@ func MoveDriveFile(ctx *context.APIContext) {
 	//     "$ref": "#/responses/conflict"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
 	opt := web.GetForm[*api.MoveDriveOption](ctx)
 	doc := apiDriveDocAt(ctx, docs.KindDoc, 0)
 	if doc == nil {
@@ -653,6 +719,10 @@ func DeleteDriveFile(ctx *context.APIContext) {
 	//     "$ref": "#/responses/forbidden"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/conflict"
+	//   "503":
+	//     "$ref": "#/responses/error"
 
 	// swagger:operation DELETE /user/drive/files/{file} user userDeleteDriveFile
 	// ---
@@ -670,6 +740,10 @@ func DeleteDriveFile(ctx *context.APIContext) {
 	//     "$ref": "#/responses/forbidden"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/conflict"
+	//   "503":
+	//     "$ref": "#/responses/error"
 	doc := apiDriveDocAt(ctx, docs.KindDoc, 0)
 	if doc == nil {
 		return
@@ -723,6 +797,10 @@ func RestoreDriveFile(ctx *context.APIContext) {
 	//     "$ref": "#/responses/notFound"
 	//   "409":
 	//     "$ref": "#/responses/conflict"
+	//   "503":
+	//     "$ref": "#/responses/error"
+	//   "507":
+	//     "$ref": "#/responses/error"
 
 	// swagger:operation POST /user/drive/restore/{file} user userRestoreDriveFile
 	// ---
@@ -750,6 +828,10 @@ func RestoreDriveFile(ctx *context.APIContext) {
 	//     "$ref": "#/responses/notFound"
 	//   "409":
 	//     "$ref": "#/responses/conflict"
+	//   "503":
+	//     "$ref": "#/responses/error"
+	//   "507":
+	//     "$ref": "#/responses/error"
 	opt := web.GetForm[*api.RestoreDriveOption](ctx)
 	doc := apiDriveDocAt(ctx, docs.KindDoc, 0)
 	if doc == nil {
@@ -811,6 +893,8 @@ func MoveDriveFolder(ctx *context.APIContext) {
 	//     "$ref": "#/responses/conflict"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
 
 	// swagger:operation PATCH /user/drive/folders/{folder} user userMoveDriveFolder
 	// ---
@@ -840,6 +924,8 @@ func MoveDriveFolder(ctx *context.APIContext) {
 	//     "$ref": "#/responses/conflict"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
 	opt := web.GetForm[*api.MoveDriveOption](ctx)
 	w, err := apiDriveWriter(ctx)
 	if err == nil {
@@ -856,6 +942,84 @@ func MoveDriveFolder(ctx *context.APIContext) {
 	}
 	ctx.SetTotalCountHeader(int64(total))
 	ctx.JSON(http.StatusOK, folder)
+}
+
+// CreateDriveFolder makes a Drive folder
+func CreateDriveFolder(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/drive/folders/{folder} repository repoCreateDriveFolder
+	// ---
+	// summary: Make a folder in the repository's Drive
+	// description: On a share the folder is made there and lists while empty. On this server a folder is made by the
+	//   files put in it, so nothing is kept until one is. A folder that exists answers as made.
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   type: string
+	//   required: true
+	// - name: folder
+	//   in: path
+	//   type: string
+	//   required: true
+	// responses:
+	//   "201":
+	//     "$ref": "#/responses/DriveFolder"
+	//   "403":
+	//     "$ref": "#/responses/forbidden"
+	//   "409":
+	//     "$ref": "#/responses/conflict"
+	//   "422":
+	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation POST /user/drive/folders/{folder} user userCreateDriveFolder
+	// ---
+	// summary: Make a folder in your own Drive
+	// description: On a share the folder is made there and lists while empty. On this server a folder is made by the
+	//   files put in it, so nothing is kept until one is. A folder that exists answers as made.
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: folder
+	//   in: path
+	//   type: string
+	//   required: true
+	// responses:
+	//   "201":
+	//     "$ref": "#/responses/DriveFolder"
+	//   "403":
+	//     "$ref": "#/responses/forbidden"
+	//   "409":
+	//     "$ref": "#/responses/conflict"
+	//   "422":
+	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
+	w, err := apiDriveWriter(ctx)
+	var made string
+	if err == nil {
+		made, err = anorak_service.MakeDriveFolder(ctx, apiDrive(ctx), w, drivePathParam(ctx))
+	}
+	if err != nil {
+		apiDriveError(ctx, err)
+		return
+	}
+	folder, total, err := apiDriveFolder(ctx, made)
+	if errors.Is(err, anorak_service.ErrDocNotExist) { // on this server, until a file is put in it
+		folder, err = &api.DriveFolder{Path: made, Folders: []*api.DriveFolderEntry{}, Files: []*api.DriveFile{}}, nil
+	}
+	if err != nil {
+		apiDriveError(ctx, err)
+		return
+	}
+	ctx.SetTotalCountHeader(int64(total))
+	ctx.JSON(http.StatusCreated, folder)
 }
 
 // DeleteDriveFolder deletes a Drive folder with everything in it
@@ -884,6 +1048,10 @@ func DeleteDriveFolder(ctx *context.APIContext) {
 	//     "$ref": "#/responses/forbidden"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/conflict"
+	//   "503":
+	//     "$ref": "#/responses/error"
 
 	// swagger:operation DELETE /user/drive/folders/{folder} user userDeleteDriveFolder
 	// ---
@@ -901,6 +1069,10 @@ func DeleteDriveFolder(ctx *context.APIContext) {
 	//     "$ref": "#/responses/forbidden"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/conflict"
+	//   "503":
+	//     "$ref": "#/responses/error"
 	w, err := apiDriveWriter(ctx)
 	if err == nil {
 		_, err = anorak_service.DeleteFolder(ctx, apiDrive(ctx), w, drivePathParam(ctx))
@@ -1191,6 +1363,10 @@ func CopyDriveArtifact(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
+	//   "507":
+	//     "$ref": "#/responses/error"
 	opt := web.GetForm[*api.CopyDriveArtifactOption](ctx)
 	_, doc := apiArtifactAt(ctx)
 	if doc == nil {

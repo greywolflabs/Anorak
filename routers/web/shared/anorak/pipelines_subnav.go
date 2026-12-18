@@ -23,13 +23,13 @@ func SetPipelinesPage(ctx *context.Context, sub string) bool {
 	ctx.Data["PageIsPipelines"] = true
 	ctx.Data["PipelinesSub"] = sub
 	isCI, _ := ctx.Data["IsAnorakPipelineRepo"].(bool)
-	if !isCI { // History is the repository's own store's, once it has one
-		store, err := anorak_model.OwnStoreOf(ctx, ctx.Repo.Repository.ID)
+	if !isCI { // History is a linked pipeline repository's
+		links, err := anorak_model.ListCILinks(ctx, ctx.Repo.Repository.ID)
 		if err != nil {
-			ctx.ServerError("OwnStoreOf", err)
+			ctx.ServerError("ListCILinks", err)
 			return false
 		}
-		ctx.Data["PipelinesHasHistory"] = store != nil
+		ctx.Data["PipelinesHasHistory"] = len(links) > 0
 		return true
 	}
 	ctx.Data["PipelinesHasHistory"] = true

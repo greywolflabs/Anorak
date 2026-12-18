@@ -74,8 +74,7 @@ Fleet** says there is no fleet yet and offers both. Nothing to pick or set up.
 - **Its name** is `fleet-` and six letters and digits, such as `alex/fleet-3f9a1c`, so it never takes a name you use.
 - **It belongs to** the site administrator who made it, and it's private: its owner and site administrators can open
   it. Its page says it's the instance's fleet, with a link to the Fleet page.
-- **It's hidden** from every repository list, search and count, like a repository's own pipeline store, so it never
-  counts against a repository limit. The site administration's repository list tags it `fleet repository`.
+- **It's hidden** from every repository list, search and count, so it never counts against a repository limit. The site administration's repository list tags it `fleet repository`.
 - **It stays the fleet's.** While it is, it can't be made public, archived, transferred or made a pipeline repository.
   A rename keeps it.
 - **Changes** reach it as [drafts](#drafts-and-promote) from the Edit tab and agent tasks, and as deploys and agent

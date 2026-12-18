@@ -38,6 +38,7 @@ type DocsBinGroup struct {
 	ID        int64
 	Folder    string // the folder deleted, "" for a file alone
 	By        *user_model.User
+	OnShare   bool                    // deleted on the share, outside Anorak
 	Task      *anorak_model.AgentTask // the agent task that deleted it, when the viewer may see it
 	TaskLink  string
 	Deleted   time.Time
@@ -95,7 +96,7 @@ func DocsBin(ctx *context.Context) {
 		g := byID[doc.DeleteGroup]
 		if g == nil {
 			g = &DocsBinGroup{
-				ID: doc.DeleteGroup, Folder: doc.DeletedFolder, By: users[doc.DeleterID], Deleted: doc.DeletedUnix.AsTime(), DaysLeft: f.DaysLeft,
+				ID: doc.DeleteGroup, Folder: doc.DeletedFolder, By: users[doc.DeleterID], OnShare: doc.DeletedOnShare, Deleted: doc.DeletedUnix.AsTime(), DaysLeft: f.DaysLeft,
 				RestoreAs: docsRestoredName(doc.DeletedFolder, false),
 			}
 			if t := tasks[doc.DeleterTaskID]; t != nil && !anorak_service.NodeTaskHidden(ctx.Repo.Permission, t) {

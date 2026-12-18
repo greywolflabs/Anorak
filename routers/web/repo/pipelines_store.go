@@ -4,16 +4,16 @@
 package repo
 
 import (
-	"errors"
-	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
+	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/organization"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
-	"gitea.dev/modules/anorak/pipeline"
-	"gitea.dev/modules/json"
-	"gitea.dev/modules/log"
-	"gitea.dev/modules/util"
+	"gitea.dev/modules/setting"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
 )
@@ -42,95 +42,98 @@ func setPipelinesWelcome(ctx *context.Context) (*pipelinesWelcome, bool) {
 	return w, true
 }
 
-// setStoreFilesEditor gives a code repo with no store the New pipeline dialog, whose files link makes the store first.
-func setStoreFilesEditor(ctx *context.Context) bool {
+// pipelinesEmpty is the Pipelines tab of a code repo that links no pipeline repo: where Anorak pipelines live, and for
+// its admins the ways to get one.
+type pipelinesEmpty struct {
+	CanLink    bool   // repository admins link
+	MakeLink   string // New repository with Pipeline picked, which comes back here to link it; "" when they can't make one it may link
+	SharedLink string // Use a single shared pipeline
+}
+
+// setPipelinesEmpty fills the tab of a code repo that links no pipeline repo.
+func setPipelinesEmpty(ctx *context.Context) bool {
 	code := ctx.Repo.Repository
-	branch := url.Values{"ref_type": {"branch"}, "ref": {code.DefaultBranch}}
-	data := filesEditorData{
-		Branch: code.DefaultBranch, FilesLink: code.Link() + "/pipelines/store/files",
-		FileLink: code.Link() + "/pipelines?" + branch.Encode() + "&file=",
-		NodeLink: code.Link() + "/pipelines/{path}?" + branch.Encode(),
-		Files:    []string{}, Texts: map[string]string{}, NewStore: true,
+	e := &pipelinesEmpty{CanLink: ctx.IsSigned && anorak_service.CanEditTriggers(ctx.Repo.Permission, code)}
+	if e.CanLink {
+		e.SharedLink = code.Link() + "/pipelines/shared/new"
+		var ok bool
+		if e.MakeLink, ok = makeOneLink(ctx, code); !ok {
+			return false
+		}
+		if !setLinkMenu(ctx) {
+			return false
+		}
 	}
-	data.StartsOn = newStartsOnAsk(code.DefaultBranch)
-	for _, k := range filesTexts {
-		data.Texts[k] = ctx.Locale.TrString("repo.pipelines_files_" + k)
-	}
-	b, err := json.Marshal(data)
-	if err != nil {
-		ctx.ServerError("Marshal", err)
-		return false
-	}
-	ctx.Data["StoreFilesEditor"] = string(b)
+	ctx.Data["PipelinesEmpty"] = e
 	return true
 }
 
-// PipelineStoreFilesPost confirms the New pipeline dialog of a code repo with no store: it makes the store, then answers
-// the new file's draft on the store's default branch with the store's repo, branch and links, which the builder opens.
-func PipelineStoreFilesPost(ctx *context.Context) {
-	code := ctx.Repo.Repository
-	var req filesRequest
-	if err := json.NewDecoder(http.MaxBytesReader(ctx.Resp, ctx.Req.Body, anorak_service.MaxChangesetBody)).Decode(&req); err != nil {
-		ctx.JSONError("the request is too large or isn't JSON")
-		return
+// makeOneLink is Make one: New repository with Pipeline picked, under the code repo's owner, named <name>-pipelines,
+// private when the code is, and back here to link it. "" when the doer can't make a repository the code repo may link.
+func makeOneLink(ctx *context.Context, code *repo_model.Repository) (string, bool) {
+	if err := code.LoadOwner(ctx); err != nil {
+		ctx.ServerError("LoadOwner", err)
+		return "", false
 	}
-	if req.Op != "create" || req.MCP != nil {
-		ctx.JSONError("unknown file operation")
-		return
+	q := url.Values{"repo_type": {"pipeline"}, "repo_name": {code.Name + "-pipelines"}, "auto_init": {"1"}, "link_to": {strconv.FormatInt(code.ID, 10)}}
+	if code.IsPrivate {
+		q.Set("private", "1")
 	}
-	in := anorak_service.NewFileInput{Path: req.Path, Kind: pipeline.Kind(req.Kind)}
-	if req.Kind == "" {
-		in.StartsOn, in.CodeBranch = req.StartsOn, code.DefaultBranch
+	owner := code.Owner
+	switch {
+	case owner.ID == ctx.Doer.ID:
+	case owner.IsOrganization():
+		can := ctx.Doer.IsAdmin
+		if !can {
+			var err error
+			if can, err = organization.OrgFromUser(owner).CanCreateOrgRepo(ctx, ctx.Doer.ID); err != nil {
+				ctx.ServerError("CanCreateOrgRepo", err)
+				return "", false
+			}
+		}
+		if !can {
+			return "", true
+		}
+		q.Set("org", strconv.FormatInt(owner.ID, 10))
+	default: // someone else's own repository: a repository made under the doer's name couldn't be linked to it
+		return "", true
 	}
-	if refused, ok := errors.AsType[*anorak_service.ChangesetError](anorak_service.CheckNewFilePath(in)); ok {
-		ctx.JSONError(refused.Message) // before the store is made for a name that can't be one
-		return
+	if !repo_model.CanCreateRepoIn(ctx, ctx.Doer, owner) {
+		return "", true
 	}
-	store, _, err := anorak_service.EnsureOwnStore(ctx, ctx.Doer, code)
-	if errors.Is(err, util.ErrPermissionDenied) || errors.Is(err, util.ErrInvalidArgument) {
-		ctx.JSONError(err.Error())
-		return
-	} else if err != nil {
-		log.Error("EnsureOwnStore(%s): %v", code.FullName(), err)
-		ctx.JSONError(ctx.Tr("repo.pipelines_store_failed"))
-		return
-	}
-	ref, err := anorak_service.ResolvePipelineRef(ctx, store, "branch", store.DefaultBranch)
-	if err != nil {
-		ctx.ServerError("ResolvePipelineRef", err)
-		return
-	}
-	in.CIRepo, in.Commit = store, ref.Commit
-	d, err := anorak_service.NewPipelineFile(ctx, in)
-	if refused, ok := errors.AsType[*anorak_service.ChangesetError](err); ok {
-		ctx.JSONError(refused.Message)
-		return
-	} else if err != nil {
-		ctx.ServerError("NewPipelineFile", err)
-		return
-	}
-	branch := url.Values{"ref_type": {"branch"}, "ref": {store.DefaultBranch}}
-	ctx.JSON(http.StatusOK, map[string]any{
-		"entries":   map[string]anorak_service.FileDraft{req.Path: d},
-		"repo":      store.FullName(),
-		"branch":    store.DefaultBranch,
-		"file_link": code.Link() + "/pipelines?" + branch.Encode() + "&file=",
-		"node_link": code.Link() + "/pipelines/{path}?" + branch.Encode(),
-	})
+	return setting.AppSubURL + "/repo/create?" + q.Encode(), true
 }
 
-// setStoreFoot fills the foot of a code repo's list once its own store holds the pipelines: Stored in git · Clone · Export.
-func setStoreFoot(ctx *context.Context, site *pipelineSite) bool {
-	if site.Code == nil {
+// linkChoice is a pipeline repo Link offers, Open when the page was opened to link it (?link=, Make one's way back).
+type linkChoice struct {
+	Repo *repo_model.Repository
+	Open bool
+}
+
+// setLinkMenu fills Link one you have / Link another for the code repo's admins: the pipeline repos they may link that
+// aren't linked yet, each linked through Settings › Pipelines' confirm, which comes back to this tab.
+func setLinkMenu(ctx *context.Context) bool {
+	code := ctx.Repo.Repository
+	if code.IsArchived || !ctx.IsSigned || !anorak_service.CanEditTriggers(ctx.Repo.Permission, code) {
 		return true
 	}
-	store, err := anorak_model.OwnStoreOf(ctx, site.Code.ID)
+	linkable, err := anorak_service.LinkableCIRepos(ctx, ctx.Doer, code)
 	if err != nil {
-		ctx.ServerError("OwnStoreOf", err)
+		ctx.ServerError("LinkableCIRepos", err)
 		return false
 	}
-	if store != nil && store.ID == site.Repo.ID {
-		ctx.Data["StoreFoot"] = storeCloneOf(ctx, store)
+	links, err := anorak_model.ListCILinks(ctx, code.ID)
+	if err != nil {
+		ctx.ServerError("ListCILinks", err)
+		return false
 	}
+	want := ctx.FormString("link")
+	choices := []linkChoice{}
+	for _, r := range linkable {
+		if !slices.ContainsFunc(links, func(l *repo_model.Repository) bool { return l.ID == r.ID }) {
+			choices = append(choices, linkChoice{Repo: r, Open: want != "" && strings.EqualFold(r.FullName(), want)})
+		}
+	}
+	ctx.Data["PipelineLinkMenu"] = map[string]any{"Choices": choices, "Post": code.Link() + "/settings/pipelines/link?from=pipelines&ci_repo_id="}
 	return true
 }

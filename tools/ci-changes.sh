@@ -4,7 +4,7 @@
 # green run of the same event. Measuring from the last green run, not the previous push, keeps the changes of a run a
 # newer push cancelled; the diff is of trees, so a rebase or force push compares content.
 # Writes code= and docs= to GITHUB_OUTPUT. Needs a checkout, GH_TOKEN, GITHUB_REPOSITORY, EVENT, BRANCH, HEAD (the
-# commit tested) and, for pull requests, MERGE (refs/pull/<n>/merge).
+# commit tested), for pushes the NAS_S3_* of tools/nas.sh and, for pull requests, MERGE (refs/pull/<n>/merge).
 set -euo pipefail
 
 report() {
@@ -14,22 +14,11 @@ report() {
 
 [[ $EVENT == workflow_dispatch ]] && report true true
 
-# a green pull request run names the merge it tested and deployed in its deploy-test job's tested-<sha> artifact
+# a pull request run's deploy-test job marks the tree of the merge it tested and deployed on the NAS (tools/nas.sh)
 pr_tested() {
-  local tree head run sha
-  read -r tree head < <(gh api "repos/$GITHUB_REPOSITORY/git/commits/$HEAD" -q '"\(.tree.sha) \(.parents[1].sha // "")"')
-  [[ -n $head ]] || return 1 # only a merge commit's second parent is the pull request's head
-  for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&status=success&per_page=5" \
-    -q '.workflow_runs[].id'); do
-    for sha in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
-      -q '.artifacts[] | select(.expired | not) | .name | select(test("^tested-[0-9a-f]{40}$")) | ltrimstr("tested-")'); do
-      if [[ $(gh api "repos/$GITHUB_REPOSITORY/git/commits/$sha" -q '.tree.sha' 2>/dev/null) == "$tree" ]]; then
-        echo "the same tree passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
-        return 0
-      fi
-    done
-  done
-  return 1
+  local tree
+  tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$HEAD" -q .tree.sha)
+  tools/nas.sh has "$tree" 7 && echo "a pull request run tested and deployed the same tree"
 }
 
 code=true # tools/release-check.sh releases only a commit whose push run passed, so a push skips only what a PR run passed

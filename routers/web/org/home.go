@@ -149,7 +149,7 @@ func orgHome(ctx *context.Context, viewRepositories bool) {
 		OwnerID:            org.ID,
 		OrderBy:            orderBy,
 		Private:            ctx.IsSigned && !context.TokenIsPublicOnly(ctx),
-		HideOwnStores:      true,
+		HideHiddenRepos:    true,
 		Actor:              ctx.Doer,
 		Language:           language,
 		IncludeDescription: setting.UI.SearchRepoDescription,

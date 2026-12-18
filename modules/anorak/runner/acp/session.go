@@ -519,7 +519,10 @@ func (s *session) showCall(id string, u *SessionUpdate) {
 	}
 	tool, input := call(u, s.kindOf(u.ToolCallID))
 	title := cmp.Or(firstLine(u.Title), tool)
-	if tool == "Bash" {
+	if name, args := s.bridgeAsk(u); name != "" { // one that never reached the bridge
+		t := s.tools[slices.IndexFunc(s.tools, func(t runner.Tool) bool { return t.Name == name })]
+		tool, input, title = name, object(t.JournalInput(args)), name
+	} else if tool == "Bash" {
 		title = cmp.Or(rawCommand(u.RawInput), title)
 	}
 	s.emit(agent.KindToolCall, agent.ToolCall{CallID: id, Tool: tool, Title: conversation.Cut(firstLine(title), 200), Input: input})
@@ -613,8 +616,10 @@ func (s *session) result(res *PromptResult, err error) {
 		s.emit(agent.KindTurnFailed, agent.TurnFailed{Reason: "approval_unanswered", Retryable: true})
 	case err != nil && loginRefusal(err):
 		s.emit(agent.KindTurnFailed, agent.TurnFailed{Reason: "login_required"})
-	case err != nil && s.modelServer && transportFailure(err):
+	case err != nil && s.modelServer && errorName(err) == "provider.transport":
 		s.emit(agent.KindTurnFailed, agent.TurnFailed{Reason: agent.FailModelServerUnreachable, Retryable: true})
+	case err != nil && errorName(err) == "provider.free-limit": // a node turn never has the tools they ask for
+		s.emit(agent.KindTurnFailed, agent.TurnFailed{Reason: agent.FailFreeModelsRefused, Retryable: s.mode != agent.PhaseNode})
 	case err != nil:
 		s.emit(agent.KindTurnFailed, agent.TurnFailed{Reason: "engine_error", Retryable: true})
 	case res.StopReason == StopRefusal:
@@ -686,6 +691,11 @@ func (s *session) serve(ctx context.Context, method string, params json.Value) (
 	if p.SessionID != s.session() || p.ToolCall.ToolCallID == "" {
 		return cancelled(), nil
 	}
+	allowOnce := slices.IndexFunc(p.Options, func(o PermissionOption) bool { return o.Kind == OptionAllowOnce })
+	if tool, _ := s.bridgeAsk(&p.ToolCall); allowOnce >= 0 && tool != "" { // the bridge applies Anorak's gate and shows the call
+		s.inOrder(ctx, func() { s.toolCall(&p.ToolCall) }) // held as the agent's report, which the bridge's call replaces
+		return &PermissionResult{Outcome: PermissionOutcome{Outcome: OutcomeSelected, OptionID: p.Options[allowOnce].OptionID}}, nil
+	}
 	s.inOrder(ctx, func() { s.unhold(safeName(p.ToolCall.ToolCallID)) })
 	return s.permission(ctx, &p), nil
 }
@@ -706,9 +716,6 @@ func (s *session) permission(ctx context.Context, p *PermissionParams) *Permissi
 	if !granted {
 		options = slices.DeleteFunc(slices.Clone(options), func(d agent.ApprovalDecision) bool { return d == agent.AllowTask || d == agent.AllowAll })
 	}
-	if allowOnce >= 0 && s.bridgeAsk(&p.ToolCall) { // the bridge applies Anorak's gate when the call reaches it
-		return &PermissionResult{Outcome: PermissionOutcome{Outcome: OutcomeSelected, OptionID: p.Options[allowOnce].OptionID}}
-	}
 	if s.mode.ReadOnly() || s.never || allowOnce < 0 {
 		s.endDenied(ctx, &p.ToolCall, "Anorak refused this call.")
 		return s.refuse(id, p.Options)
@@ -728,18 +735,22 @@ func (s *session) permission(ctx context.Context, p *PermissionParams) *Permissi
 	return s.refuse(id, p.Options)
 }
 
-// bridgeAsk reports whether the agent asks about a call of one of the turn's own tools on the tools bridge, which an
-// engine that asks before each of them leaves to the bridge: its arguments name the bridge's server and a tool it
-// serves, a name the engine's sandbox makes sure nothing else holds.
-func (s *session) bridgeAsk(u *SessionUpdate) bool {
+// bridgeAsk is the turn's own tool, and its arguments, of a call on the tools bridge that an engine asking before each
+// of them reports and asks about, "" when none: its input names the bridge's server and a tool it serves, a name the
+// engine's sandbox makes sure nothing else holds.
+func (s *session) bridgeAsk(u *SessionUpdate) (string, json.Value) {
 	if !s.spec.ACP.BridgeAsks || s.bridge == nil {
-		return false
+		return "", nil
 	}
-	var in struct{ ServerName, ToolName string }
-	if json.Unmarshal(u.RawInput, &in) != nil || in.ServerName != runner.BridgeServerName {
-		return false
+	var in struct {
+		ServerName, ToolName string
+		Arguments            json.Value
 	}
-	return slices.ContainsFunc(s.tools, func(t runner.Tool) bool { return t.Name == in.ToolName })
+	if json.Unmarshal(u.RawInput, &in) != nil || in.ServerName != runner.BridgeServerName ||
+		!slices.ContainsFunc(s.tools, func(t runner.Tool) bool { return t.Name == in.ToolName }) {
+		return "", nil
+	}
+	return in.ToolName, in.Arguments
 }
 
 // endDenied shows a call the agent asked about, if it didn't yet, and ends it as denied.

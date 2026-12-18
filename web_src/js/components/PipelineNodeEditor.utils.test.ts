@@ -1,6 +1,6 @@
 import {
   applied, budgetOptions, budgetPresets, changeCount, changesetKey, durationLabel, durationValue, fieldLabel, format, lineDiff, listItems, loadChangeset, mcpToolLabel,
-  newFileEntries, nodeSummary, outputRows, outputsText, paletteNodes, saveChangeset, settled, timeoutMinutes, toolSwitchOps, usedValues, withEntries, withFile,
+  newFileEntries, nodeSummary, outputRows, outputsText, paletteNodes, saveChangeset, settled, stepSelectionAfter, timeoutMinutes, toolSwitchOps, usedValues, withEntries, withFile,
   type FileDraft,
 } from './PipelineNodeEditor.utils.ts';
 
@@ -145,4 +145,15 @@ test('switching tools drops the old tool\'s fields, and every with: key of an MC
   const set = {op: 'set_field', field: 'with.tool', value: 'open_issue'};
   expect(toolSwitchOps(inputs, 'read_issue', 'open_issue')).toEqual([{op: 'remove_field', field: 'with.number'}, set]);
   expect(toolSwitchOps(inputs, 'slack.post_message', 'open_issue')).toEqual([{op: 'remove_field', field: 'with.number'}, {op: 'remove_field', field: 'with.note'}, set]);
+});
+
+test('the picked step follows changes to the steps', () => {
+  expect(stepSelectionAfter('duplicate', 0, 4, 1)).toBe(2); // the copy
+  expect(stepSelectionAfter('remove', 2, 2, 2)).toBe(1); // the last one went
+  expect(stepSelectionAfter('remove', 2, 3, 0)).toBe(1);
+  expect(stepSelectionAfter('remove', 0, 3, 2)).toBe(0);
+  expect(stepSelectionAfter('move', 1, 3, 1, 2)).toBe(2);
+  expect(stepSelectionAfter('move', 1, 3, 0, 2)).toBe(0); // one from above went below it
+  expect(stepSelectionAfter('move', 1, 3, 2, 0)).toBe(2);
+  expect(stepSelectionAfter('move', 0, 3, 1, 2)).toBe(0);
 });

@@ -749,7 +749,7 @@ func MayUseMCPFileClient(ctx context.Context, u *user_model.User, codeRepo, ciRe
 	if !u.IsActive || u.ProhibitLogin {
 		return false, nil
 	}
-	if linked, err := anorak_model.IsCILinked(ctx, codeRepo.ID, ciRepo.ID); err != nil || !linked {
+	if linked, err := anorak_model.IsCIReachable(ctx, codeRepo.ID, ciRepo.ID); err != nil || !linked {
 		return false, err
 	}
 	perm, err := access_model.GetIndividualUserRepoPermission(ctx, codeRepo, u)

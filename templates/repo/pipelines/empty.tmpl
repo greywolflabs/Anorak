@@ -1,0 +1,19 @@
+{{/* a code repo's tab when it links no pipeline repo: PipelinesEmpty says what the viewer may do */}}
+{{$e := .PipelinesEmpty}}
+<div class="pb-welcome" data-pipelines-empty>
+	<div class="pb-welcome-title">{{ctx.Locale.Tr "repo.pipelines_empty_title"}}</div>
+	<div class="pb-welcome-dim">{{ctx.Locale.Tr "repo.pipelines_empty_desc"}}</div>
+	{{if $e.CanLink}}
+	<div class="pb-welcome-row">
+		{{with $e.MakeLink}}<a class="pb-btn pb-bp" href="{{.}}" data-pb-make-one>{{ctx.Locale.Tr "repo.pipelines_empty_make"}}</a>{{end}}
+		{{with .PipelineLinkMenu}}{{template "repo/pipelines/link_menu" dict "Menu" . "Label" (ctx.Locale.Tr "repo.pipelines_empty_link") "Class" "pb-btn"}}{{end}}
+		<a class="pb-btn" href="{{$e.SharedLink}}">{{ctx.Locale.Tr "repo.pipelines_empty_shared"}}</a>
+	</div>
+	{{else}}
+	<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_empty_admins"}}</div>
+	{{end}}
+	{{if .WorkflowFiles}}
+		<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_empty_workflows" .WorkflowsDir}}{{if .MoveCard}} <a href="?move=1#move-workflows">{{ctx.Locale.Tr "repo.pipelines_empty_move"}}</a>{{end}}</div>
+		{{if and .MoveCard .MoveCardOpen}}{{template "repo/pipelines/move_card" (dict "Card" .MoveCard "RepoLink" .RepoLink "Welcome" true)}}{{end}}
+	{{end}}
+</div>

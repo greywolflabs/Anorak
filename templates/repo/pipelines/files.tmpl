@@ -13,9 +13,8 @@
 					{{template "repo/pipelines/workflow_pane" .}}
 				{{else}}
 					{{template "repo/pipelines/show_list"}}
-					{{template "repo/pipelines/welcome" .}}
+					{{if .PipelinesEmpty}}{{template "repo/pipelines/empty" .}}{{else}}<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_site_unreadable"}}</div>{{end}}
 				{{end}}
-				{{with .StoreFilesEditor}}<div id="pb-files-app" data-files="{{.}}"></div>{{end}}
 			</div>
 		</div>
 	</div>

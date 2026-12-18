@@ -25,7 +25,7 @@ tasks you start or take over after you save it, not to ones already running.
 |---|---|---|
 | Run commands and edit files in the task's copy | Ask me | Building, testing, installing packages and changing files on the task's branch. Was **Allow every tool in my tasks**. |
 | Everyday work | Do it | Issues, pull requests and their merges, comments, reviews, labels and label templates, milestones, projects, time estimates, branches (restoring deleted ones too), tags, files, releases, new repositories and forks, how you watch a repository. |
-| Pipelines and Actions | Ask me | Making, changing and running pipelines, trying and promoting a pipeline draft, re-running, cancelling or approving Actions runs (every waiting run of a commit at once too), deciding approval nodes, commit statuses, putting the task's draft of the fleet up for promotion. |
+| Pipelines and Actions | Ask me | Making, changing and running pipelines, trying and applying an agent's pipeline change, re-running, cancelling or approving Actions runs (every waiting run of a commit at once too), deciding approval nodes, commit statuses, putting the task's draft of the fleet up for promotion. |
 | Drive and artifacts | Do it | Writing and moving Drive files and folders (your own Drive's too, in your own tasks), deleting them to Deleted files and restoring them from there, the wiki, copying artifacts into the Drive, publishing the task's artifacts. |
 | Your connected services (risky) | Ask me | Sending, posting or changing something through the MCP servers you connected, as you, in your chat tasks (a Slack message, a Linear issue); looking things up never asks. **Do it** also lets an instruction hidden in an issue or a file send something without asking you. See [In your chat tasks](/agent-hosts/#in-your-chat-tasks). |
 | Repository settings (risky) | Ask me | Branch and tag rules, webhooks, deploy keys, mirrors, runners, what the tokens of Actions jobs may do, which features a repository has, who can see it (and what people without access see), renames; the same for organizations and your profile. |
@@ -40,16 +40,16 @@ every tool runs without asking; with Never the agent can still read the code (Cl
 Codex's read-only commands) but runs no other command and changes no file. With Claude Code, the MCP servers in your
 own settings keep the rules your settings give them.
 
-The agent's own tools follow the same rows. Creating, changing and running pipelines, making its pipeline draft
-ready to promote (`propose_pipeline_change`), trying it (`run_pipeline` with a draft) and promoting it
-(`merge_pipeline_change`, which it calls only when you ask: otherwise you promote from the draft's card), putting
+The agent's own tools follow the same rows. Creating, changing and running pipelines, making its pipeline change
+ready to apply (`propose_pipeline_change`), trying it (`run_pipeline` with a draft) and applying it
+(`merge_pipeline_change`, which it calls only when you ask: otherwise you use **Apply** on the change's card), putting
 its draft of the fleet up for promotion (`propose_runner_change`; writing that draft asks no card, but stops under
 Never), testing a pipeline node or an MCP server, and linking a pipeline repository are **Pipelines and
-Actions**; starting its pipeline draft (`start_pipeline_change`) is **Everyday work**; publishing an artifact, and writing, moving, deleting (to Deleted files) and restoring Drive files
+Actions**; so are writing your unsaved pipeline changes and trying them first (see below); starting its pipeline change, a branch in a linked pipeline repository (`start_pipeline_change`), is **Everyday work**; publishing an artifact, and writing, moving, deleting (to Deleted files) and restoring Drive files
 or copying an artifact into the Drive, are **Drive and artifacts**; deleting an artifact, which is for good, is
 **Delete and move**. With Ask me each call waits for a card with only
 **Allow once** and **Deny**; with Do it it goes ahead without one, still changing exactly what it just looked at; with
-Never the agent is told the row is set to Never and can tell you what it wanted to do. An agent only proposes a runner
+Never the agent is told the row is set to Never and can tell you what it wanted to do. Linking a pipeline repository (`link_pipeline_repo`) always asks on a card, even with Do it, because linking makes every pipeline in it run on this repository's events with its secrets. An agent only proposes a runner
 change: merging and applying it stay with people, whatever you pick. An agent may approve or reject an approval node
 for you, as one of its approvers, but never one its own task's run waits on (a run it started, or one on its branch,
 its pull request or its branch in a pipeline repository), whatever you pick.
@@ -58,6 +58,31 @@ Anorak writes the words on each of these cards itself, from what it reads in Ano
 through only the change the card showed: the same file, pipeline or pull request, at the revision or commit it named.
 If the agent then tries anything else, Anorak refuses it and the card stays unused. An agent host older than Anorak
 can't ask this way; update it. An Anorak older than its agent host says so when the agent uses one of these tools.
+
+### Your unsaved pipeline changes
+
+In a task you drive on your own account, the agent can see the pipeline changes you haven't saved yet, which only you
+see, and finish them for you: it writes them as **Pipelines and Actions** says, still unsaved, and tries them first the
+same way. Saving them, sending them for review, discarding them and undoing a save always ask you on a card, even
+with Do it: the card names the pipeline repository, each file and what it changes, and the version of production it
+goes onto, and an **Allow once** saves exactly that. Never stops these too. If you change the same pipeline in your
+editor meanwhile, the agent's write is refused rather than writing over yours. Agents working for a pipeline, or
+under someone else's account, never see your unsaved changes.
+
+### Adding a repository to a task
+
+Tasks that change several repositories aren't turned on yet. When they are, an agent that needs to change another
+repository in the middle of its work asks you to add it to the task, on a card with only **Allow once** and
+**Deny**, whatever you picked above: adding a repository lets the agent push there, so you always decide. The card
+names the repository, the branch the agent will work on there and the one it starts from, and the agent's reason in
+its own words; the repository's pull request opens with this task's. It warns you when some people who can see this
+task's repository can't see the one being added: they will see its name and what the agent reads and writes about it
+in this task. When the added repository is more open than this one, its branch and pull request get a plain name
+that says nothing of this task, and the card shows that name exactly, by default taken from the task's title; **Edit
+name** turns the card down and adds a line with the name to your message to the agent, for you to change and send,
+and the agent asks again with it. Once you allow it, the agent works and pushes there in the same turn. A repository
+you add yourself while the agent works reaches it at its next turn, and one you remove stops taking its pushes at
+once.
 
 ## What agents never do
 

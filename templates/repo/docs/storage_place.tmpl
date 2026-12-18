@@ -1,0 +1,10 @@
+{{/* where a Drive's files live, in words: .Storage is a DriveStorageView, .SiteAdmin whether the reader sees folder paths */}}
+{{- if eq .Storage.Kind "smb" -}}
+{{ctx.Locale.Tr "repo.docs.storage.on_smb" .Storage.Where}}
+{{- else if and (eq .Storage.Kind "folder") .Storage.Address -}}
+{{ctx.Locale.Tr "repo.docs.storage.on_folder_at" .Storage.Where}}
+{{- else if eq .Storage.Kind "folder" -}}
+{{ctx.Locale.Tr "repo.docs.storage.on_folder"}}
+{{- else -}}
+{{ctx.Locale.Tr "repo.docs.storage.on_server"}}
+{{- end -}}

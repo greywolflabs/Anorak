@@ -59,7 +59,14 @@ func AgentCommandResult(ctx *context.Base, op string, r *anorak_service.AgentCom
 	if op == anorak_service.OpCreate && !r.Replayed {
 		status = http.StatusCreated
 	}
-	ctx.JSON(status, api.AgentCommandResult{Index: r.Index, Seq: r.Seq, Status: string(r.Status), Replayed: r.Replayed, PRIndex: r.PRIndex, Title: r.Title})
+	ctx.JSON(status, api.AgentCommandResult{Index: r.Index, Seq: r.Seq, Status: string(r.Status), Replayed: r.Replayed, PRIndex: r.PRIndex, Title: r.Title, Reason: r.Reason, Repos: repoPullsOf(r.Repos), Run: r.Run})
+}
+
+func repoPullsOf(pulls []anorak_service.TaskRepoPull) []*api.AgentCommandRepoPull {
+	if len(pulls) == 0 {
+		return nil
+	}
+	return anorak_service.ToAPIRepoPulls(pulls)
 }
 
 // ToAPIAgentTask is a task as the API and the chat page show it, with its saves still on their way to the server: which
@@ -110,6 +117,24 @@ func FromAPIIssueLinks(opts []api.AgentLinkIssueOption) []agent.IssueLink {
 		links = append(links, agent.IssueLink{IssueID: o.IssueID, Closes: o.Closes == nil || *o.Closes})
 	}
 	return links
+}
+
+// FromAPITaskRepos is the repos a create or add names, nil without any, so a create's request digests as before.
+func FromAPITaskRepos(opts []api.AgentTaskRepoOption) []anorak_service.TaskRepoPick {
+	var picks []anorak_service.TaskRepoPick
+	for _, o := range opts {
+		picks = append(picks, anorak_service.TaskRepoPick{Repo: o.Repo, Name: o.Name, Expect: o.Expect})
+	}
+	return picks
+}
+
+// FromAPIMergePicks are a Merge all click's pull requests by repo ID.
+func FromAPIMergePicks(opts map[int64]api.AgentMergePick) map[int64]anorak_service.MergePick {
+	prs := make(map[int64]anorak_service.MergePick, len(opts))
+	for id, p := range opts {
+		prs[id] = anorak_service.MergePick{PRID: p.PRID, Head: p.Head}
+	}
+	return prs
 }
 
 // ToAPIAgentProfile is one of a person's agents as the API and Settings → Agents show it.

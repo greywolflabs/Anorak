@@ -209,7 +209,7 @@ func (d *pipelineDriver) pipeline(ctx context.Context, t *anorak_model.Trigger) 
 	}
 	p := &agent.Pipeline{
 		PipelineSummary: view.summary(t, true), Version: t.Version, Manual: IsManualTrigger(t), CancelOlder: t.CancelOlder,
-		CanEdit: CanEditTriggers(d.perm, d.repo), CanRun: !d.repo.IsArchived && CanRunTrigger(d.perm, t),
+		CanEdit: CanEditTriggers(d.perm, d.repo), CanRun: !d.repo.IsArchived && CanRunTrigger(d.perm),
 		History: make([]agent.PipelineChange, 0, len(entries)),
 	}
 	if p.CanEdit || p.CanRun {
@@ -395,9 +395,6 @@ func (d *pipelineDriver) create(ctx context.Context, raw map[string]json.Value, 
 	}
 	opts, ci, err := ParseNewTrigger(ctx, d.repo, raw, fill)
 	if err != nil {
-		return nil, nil, invalid(err)
-	}
-	if err := RefuseOwnStore(ctx, d.repo, opts.CIRepoID); err != nil {
 		return nil, nil, invalid(err)
 	}
 	var triggersFrom string

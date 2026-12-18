@@ -40,10 +40,10 @@ type pipelineEditing struct {
 	ReadOnlyWhy string `json:"read_only_why,omitempty"`
 	Fork        string `json:"fork,omitempty"` // the viewer can't write the repo: Propose goes through this fork of theirs
 	ForkNew     bool   `json:"fork_new,omitempty"`
-	// Draft is a draft saver's bar on production or their draft; SwitchLink is their draft's page, which a production
-	// page editing into the draft opens after its first edit
-	Draft      *draftBar `json:"draft,omitempty"`
-	SwitchLink string    `json:"switch_link,omitempty"`
+	// Draft is the bar of a draft saver's agent task draft, or of another person's draft asking to be promoted
+	Draft *draftBar `json:"draft,omitempty"`
+	// Live says the person's Save puts changes live here: the page's PipelineLive holds their bar and unsaved changes
+	Live bool `json:"live,omitempty"`
 }
 
 // pipelineEditingFor fills the links for a code writer, or a reader who proposes through a fork, on a branch of a CI
@@ -79,7 +79,8 @@ func siteEditingFor(ctx *context.Context, site *pipelineSite, ref anorak_service
 		if !site.Workflows {
 			e.FilesPost = site.Post("files")
 		}
-		if site.Repo.UnitEnabled(ctx, unit.TypePullRequests) {
+		isCI, _ := ctx.Data["IsAnorakPipelineRepo"].(bool)
+		if site.Repo.UnitEnabled(ctx, unit.TypePullRequests) || site.Workflows && !isCI && fork == nil { // a code writer's workflows Save to the branch
 			e.ProposeLink = site.Post("propose")
 		} else {
 			e.ProposeOff = ctx.Locale.TrString("repo.pipelines_editor_propose_no_pulls")
@@ -173,8 +174,12 @@ var nodeEditorTexts = []string{
 	"propose_from_draft",
 	"promote",
 	"promote_go",
+	"apply",
 	"try_draft",
 	"save_and_try",
+	"try_unsaved",
+	"try_my_draft",
+	"try_unsaved_desc",
 	"try_title",
 	"try_pipeline",
 	"try_repo",
@@ -194,6 +199,9 @@ var nodeEditorTexts = []string{
 	"promote_next_push",
 	"promote_runs_here_on",
 	"promote_runs_here_off",
+	"promote_starts_in",
+	"promote_starts_in_off",
+	"promote_stops_in",
 	"promote_note",
 	"promote_same_branch",
 	"promote_oks",
@@ -228,8 +236,52 @@ var nodeEditorTexts = []string{
 	"review_approved",
 	"open_review",
 	"take_back",
+	"live_label",
+	"live_saved_word",
+	"live_save",
+	"live_saving",
+	"live_save_ask",
+	"live_checking",
+	"live_pulls_off",
+	"live_saved",
+	"live_saved_n",
+	"live_undo",
+	"live_undo_back",
+	"live_undo_waiting",
+	"live_undone",
+	"live_open_pull",
+	"live_try_first",
+	"live_saving_copy",
+	"live_unkept",
+	"live_unkept_wait",
+	"live_retry",
+	"live_pick_first",
+	"live_changed_gone",
+	"live_changed_newer",
+	"live_take_theirs",
+	"live_overlap",
+	"live_overlap_keep",
+	"live_old_draft",
+	"live_next_push_in",
+	"live_browser_copy",
+	"live_keep_both",
+	"live_taken_back",
+	"live_changes_in_one",
+	"live_changes_in",
+	"live_take_in",
+	"live_discard_it",
+	"live_too_large",
+	"live_linked",
+	"live_linked_hint",
+	"live_needs_review",
+	"live_discard_title",
+	"live_discard_partly",
+	"live_moved_title",
+	"live_moved_pick",
+	"live_moved_gone", "live_moved_folder",
+	"live_take_live",
 	"read_only_others_draft",
-	"read_only_in_draft",
+	"read_only_old_draft",
 	"unsaved_one",
 	"unsaved_many",
 	"unsaved_files",
@@ -276,6 +328,11 @@ var nodeEditorTexts = []string{
 	"propose_add",
 	"propose_adding",
 	"propose_added",
+	"propose_save_to",
+	"propose_save_note",
+	"propose_save",
+	"propose_saving",
+	"propose_saved",
 	"propose_add_same_branch",
 	"propose_add_newest_tag",
 	"propose_add_oks",
@@ -311,13 +368,14 @@ var nodeEditorTexts = []string{
 	"then_this_runs",
 	"edit_in_yaml",
 	"job",
+	"node",
 	"runs_on",
 	"timeout",
 	"timeout_default",
 	"timeout_invalid",
 	"also_in_yaml",
 	"steps",
-	"drag_to_reorder",
+	"click_step",
 	"move_step",
 	"step",
 	"step_menu",
@@ -334,7 +392,22 @@ var nodeEditorTexts = []string{
 	"step_run",
 	"step_uses",
 	"cancel",
-	"add_step_ok",
+	"new_step_name",
+	"no_steps",
+	"step_of",
+	"step_off",
+	"step_name_hint",
+	"step_kind",
+	"step_kind_hint",
+	"step_kind_to_run",
+	"step_kind_to_uses",
+	"step_command",
+	"step_command_hint",
+	"step_action",
+	"step_action_hint",
+	"step_if_always",
+	"step_if_hint",
+	"step_if_off",
 	"workflow",
 	"file",
 	"its_input",
@@ -474,8 +547,8 @@ func setNodeEditor(ctx *context.Context, ref anorak_service.PipelineRef, view *p
 			data.ReadOnly, data.ReadOnlyWhy, data.ReadOnlyRun = "draft_run", id, run
 		}
 	}
-	if data.ReadOnly == "not_branch" || data.ReadOnly == "draft_run" || data.ReadOnly == "in_draft" {
-		data.EditAt, data.EditAtLabel = readOnlyEditAt(ctx, site, view.Path, id, data.ReadOnly == "in_draft")
+	if data.ReadOnly == "not_branch" || data.ReadOnly == "draft_run" || data.ReadOnly == "old_draft" {
+		data.EditAt, data.EditAtLabel = readOnlyEditAt(ctx, site, view.Path, id)
 	}
 	kind := pipeline.Kind("") // any kind, for a node the draft has
 	data.NodeFileLink = site.Page("/{path}", url.Values{"ref_type": {ref.Type}, "ref": {ref.Name}, "file": {view.Path}, "node": {id}})
@@ -651,7 +724,7 @@ func PipelineNodeEditPost(ctx *context.Context) {
 		}
 		answer := map[string]any{"content": string(content), "on": spec.Read(content)}
 		if spec.File {
-			_, shared := pipelineSiteOf(ctx).startRuleHome(ctx)
+			_, shared := pipelineSiteOf(ctx).startRuleHome()
 			answer["rule"] = startRuleViewOf(ctx, req.File, content, shared)
 		}
 		ctx.JSON(http.StatusOK, answer)
@@ -775,6 +848,7 @@ type proposeRequest struct {
 	Title     string                      `json:"title"`
 	AddToPull int64                       `json:"add_to_pull"` // the branch's open pull request, taking the changes as a commit
 	Draft     bool                        `json:"draft"`       // the doer's saved draft goes out as it is; Branch is their draft branch
+	Save      bool                        `json:"save"`        // one commit straight onto Branch, for a code repository's workflow files
 }
 
 // PipelineProposePost turns a branch's changeset into a pull request: with check, it checks the files and answers the
@@ -801,7 +875,7 @@ func PipelineProposePost(ctx *context.Context) {
 	in := &anorak_service.ProposalInput{
 		Doer: ctx.Doer, CIRepo: site.Repo, Branch: req.Branch, NewBranch: req.NewBranch, Title: req.Title,
 		AddToPull: req.AddToPull, Files: shared_anorak.ProposalFiles(req.Files), Fork: !site.Perm.CanWrite(unit.TypeCode),
-		OwnDrafts: site.Perm.OnlyOwnDrafts(),
+		OwnDrafts: site.Perm.OnlyOwnDrafts(), Save: req.Save,
 	}
 	if req.Draft { // a saved draft goes out with Promote
 		ctx.JSONErrorNotFound()
@@ -825,16 +899,18 @@ func PipelineProposePost(ctx *context.Context) {
 }
 
 type filesRequest struct {
-	Branch string                              `json:"branch"`
-	Op     string                              `json:"op"` // create, copy, rename or delete
-	Path   string                              `json:"path"`
-	To     string                              `json:"to"`     // a rename's new path
-	Source string                              `json:"source"` // the file a copy starts from
-	Kind   string                              `json:"kind"`   // agent, prompt or tool for a blank node file
-	MCP    *anorak_service.MCPServerFields     `json:"mcp"`    // + Add server's form, for a server file
-	Drafts map[string]anorak_service.FileDraft `json:"drafts"`
-	// StartsOn answers "What starts it?" for a blank pipeline file in a repository's own store
+	Branch  string                              `json:"branch"`
+	Op      string                              `json:"op"` // create, copy, keep, rename or delete
+	Path    string                              `json:"path"`
+	To      string                              `json:"to"`      // a rename's new path
+	Source  string                              `json:"source"`  // the file a copy starts from
+	Content string                              `json:"content"` // what a kept copy holds
+	Kind    string                              `json:"kind"`    // agent, prompt or tool for a blank node file
+	MCP     *anorak_service.MCPServerFields     `json:"mcp"`     // + Add server's form, for a server file
+	Drafts  map[string]anorak_service.FileDraft `json:"drafts"`
+	// StartsOn answers "What starts it?" for a blank pipeline file made on the tab of Code, a code repo linking this one
 	StartsOn string `json:"starts_on"`
+	Code     string `json:"code"`
 }
 
 // PipelineFilesPost answers a file operation's changes to the branch's changeset: a new file (blank, a blank node file, a
@@ -877,11 +953,29 @@ func PipelineFilesPost(ctx *context.Context) {
 		return
 	}
 	in := anorak_service.NewFileInput{CIRepo: pipelineSiteOf(ctx).Repo, Commit: ref.Commit, Path: req.Path, Drafts: req.Drafts}
+	if req.Op == "keep" {
+		d, err := anorak_service.KeepCopyFile(ctx, in, req.Content)
+		if refused, ok := errors.AsType[*anorak_service.ChangesetError](err); ok {
+			ctx.JSONError(refused.Message)
+		} else if err != nil {
+			ctx.ServerError("KeepCopyFile", err)
+		} else {
+			ctx.JSON(http.StatusOK, map[string]any{"entries": map[string]anorak_service.FileDraft{req.Path: d}})
+		}
+		return
+	}
 	switch req.Op {
 	case "create":
 		in.Kind, in.MCP = pipeline.Kind(req.Kind), req.MCP
-		if code := pipelineSiteOf(ctx).Code; req.Kind == "" && req.MCP == nil && code != nil && isOwnStoreOf(ctx, pipelineSiteOf(ctx).Repo, code) {
-			in.StartsOn, in.CodeBranch = req.StartsOn, code.DefaultBranch
+		if req.Kind == "" && req.MCP == nil && req.StartsOn != "" {
+			code, err := linkingCodeRepo(ctx, req.Code)
+			if err != nil {
+				ctx.ServerError("linkingCodeRepo", err)
+				return
+			}
+			if code != nil {
+				in.StartsOn, in.CodeBranch = req.StartsOn, code.DefaultBranch
+			}
 		}
 	case "copy":
 		if !anorak_service.CanonicalPipelinePath(req.Source) {
@@ -904,29 +998,15 @@ func PipelineFilesPost(ctx *context.Context) {
 	ctx.JSON(http.StatusOK, map[string]any{"entries": map[string]anorak_service.FileDraft{req.Path: d}})
 }
 
-// readOnlyEditAt is where a read-only node page's node can be edited, and its button: the doer's own draft when they
-// have one with the file, else the default branch, unless the page is on it (inDraft). A node gone there opens its file.
-func readOnlyEditAt(ctx *context.Context, site *pipelineSite, file, node string, inDraft bool) (string, string) {
-	d, err := site.draft(ctx)
-	if err != nil {
-		log.Error("draft of %s in %s: %v", ctx.Doer.Name, site.Repo.FullName(), err)
-	}
+// readOnlyEditAt is where a read-only node page's node can be edited, and its button: the default branch, with the
+// person's unsaved changes on top. A node gone there opens its file.
+func readOnlyEditAt(ctx *context.Context, site *pipelineSite, file, node string) (string, string) {
 	branch, label := site.Repo.DefaultBranch, "repo.pipelines_editor_edit_current"
-	var commit string
-	switch {
-	case d != nil && d.Exists() && !slices.ContainsFunc(d.Changes, func(c anorak_service.DraftChange) bool {
-		return c.Op == "delete" && c.Path == file || c.Op == "rename" && c.From == file
-	}):
-		branch, commit, label = d.Branch, d.Head, "repo.pipelines_editor_edit_in_draft"
-	case inDraft:
+	ref, err := anorak_service.ResolvePipelineRef(ctx, site.Repo, "branch", branch)
+	if err != nil {
 		return "", ""
-	default:
-		ref, err := anorak_service.ResolvePipelineRef(ctx, site.Repo, "branch", branch)
-		if err != nil {
-			return "", ""
-		}
-		commit = ref.Commit
 	}
+	commit := ref.Commit
 	content, err := anorak_service.ReadPipelineSource(ctx, site.Repo, commit, file)
 	if err != nil {
 		return "", ""

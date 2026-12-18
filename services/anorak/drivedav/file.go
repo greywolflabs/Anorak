@@ -14,7 +14,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,14 +62,7 @@ func (fi *fileInfo) ContentType(context.Context) (string, error) {
 	return cmp.Or(fi.ctype, typesniffer.MimeTypeApplicationOctetStream), nil
 }
 
-// junkFolders are the folders macOS makes on a volume; everything under them is client junk too.
-var junkFolders = []string{".trashes", ".temporaryitems", ".spotlight-v100", ".fseventsd"}
-
-func isJunkName(name string) bool {
-	lower := strings.ToLower(name)
-	return strings.HasPrefix(name, "._") || strings.HasPrefix(name, "~$") || lower == ".ds_store" || lower == "desktop.ini" ||
-		lower == "thumbs.db" || strings.HasPrefix(name, ".~lock.") && strings.HasSuffix(name, "#") || slices.Contains(junkFolders, lower)
-}
+func isJunkName(name string) bool { return docs.IsJunkName(name) }
 
 // isJunk reports whether a client writes the file for itself: it lives in the person's memory, never in the Drive.
 func isJunk(p docs.Path) bool {
@@ -78,7 +70,7 @@ func isJunk(p docs.Path) bool {
 		return true
 	}
 	for seg := range strings.SplitSeq(strings.ToLower(p.Folder), "/") {
-		if slices.Contains(junkFolders, seg) {
+		if docs.IsJunkFolder(seg) {
 			return true
 		}
 	}
@@ -115,6 +107,33 @@ func (f *readFile) open() (io.ReadSeeker, error) {
 		f.obj, f.rd = obj, obj
 	}
 	return f.rd, nil
+}
+
+// openShare opens a share file for a GET before x/net reads its entry, so what the answer says (ETag, size, time) is
+// the version sent: up to shareReadWhole read whole as one version, the entry becoming that version's doc; a larger
+// one streams, refused when the share has another version than the entry's.
+func (f *readFile) openShare() error {
+	ctx, doc := f.fs.ctx, f.e.doc
+	if doc.Size <= shareReadWhole {
+		now, b, ok, err := anorak_service.ReadDocLatest(ctx, doc, shareReadWhole)
+		if err != nil {
+			return err
+		} else if ok {
+			e := *f.e
+			e.doc, e.mod = now, now.UpdatedUnix.AsTime()
+			f.e, f.rd = &e, bytes.NewReader(b)
+			return nil
+		}
+	}
+	rev, obj, err := anorak_service.OpenDocRevision(ctx, doc, doc.LatestRevisionID)
+	if err != nil {
+		return err
+	} else if !anorak_service.IsRevisionContent(obj, rev) {
+		_ = obj.Close()
+		return anorak_service.ErrDocShareChanged
+	}
+	f.obj, f.rd = obj, obj
+	return nil
 }
 
 func (f *readFile) Read(p []byte) (int, error) {
@@ -166,7 +185,9 @@ func (f *readFile) DeadProps() (map[xml.Name]webdav.Property, error) {
 		if err != nil {
 			return nil, err
 		}
-		props[quotaUsed] = webdav.Property{XMLName: quotaUsed, InnerXML: []byte(strconv.FormatInt(q[0], 10))}
+		if q[0] >= 0 {
+			props[quotaUsed] = webdav.Property{XMLName: quotaUsed, InnerXML: []byte(strconv.FormatInt(q[0], 10))}
+		}
 		if q[1] >= 0 {
 			props[quotaAvailable] = webdav.Property{XMLName: quotaAvailable, InnerXML: []byte(strconv.FormatInt(q[1], 10))}
 		}
@@ -220,6 +241,7 @@ type writeFile struct {
 	doc        *anorak_model.Doc // the file there when it was opened
 	createOnly bool
 	base       int64
+	expectSeen bool
 	result     *anorak_model.Doc
 	done       bool
 }
@@ -234,11 +256,25 @@ func etagListed(list, etag string) bool {
 }
 
 // preconditions applies If-Match and If-None-Match, which x/net leaves to the file system: they bind the write to the
-// revision they saw, so the store refuses it if anything wrote in between.
+// revision they saw, so the store refuses it if anything wrote in between. On a Drive on a share, where other
+// computers write, a write without them is bound to what the mount found at open, and not to a version found on the
+// share that nobody opened yet.
 func (w *writeFile) preconditions() error {
 	cur := ""
 	if w.doc != nil {
 		cur = docETag(w.doc)
+	}
+	if !conditional(w.fs.header) {
+		onShare, err := w.fs.onShare(w.n)
+		if err != nil || !onShare {
+			return err
+		}
+		if w.doc == nil {
+			w.createOnly = true
+		} else {
+			w.base, w.expectSeen = w.doc.LatestRevisionID, true
+		}
+		return nil
 	}
 	if inm := strings.TrimSpace(w.fs.header.Get("If-None-Match")); inm == "*" {
 		if w.doc != nil {
@@ -255,6 +291,11 @@ func (w *writeFile) preconditions() error {
 		w.base = w.doc.LatestRevisionID
 	}
 	return nil
+}
+
+// conditional reports whether the request names the version it writes over (If-Match or If-None-Match).
+func conditional(h http.Header) bool {
+	return strings.TrimSpace(h.Get("If-Match")) != "" || strings.TrimSpace(h.Get("If-None-Match")) != ""
 }
 
 type countingReader struct {
@@ -284,7 +325,7 @@ func (w *writeFile) ReadFrom(r io.Reader) (int64, error) {
 
 func (w *writeFile) put(r io.Reader, size int64) error {
 	w.done = true
-	opts := anorak_service.PutDocOptions{Path: w.n.path.String(), Content: r, Size: size, CreateOnly: w.createOnly, BaseRevisionID: w.base}
+	opts := anorak_service.PutDocOptions{Path: w.n.path.String(), Content: r, Size: size, CreateOnly: w.createOnly, BaseRevisionID: w.base, ExpectSeen: w.expectSeen}
 	if w.doc != nil {
 		if err := w.fs.s.with(w.fs.access.Doer.ID, func(p *person) error {
 			if ph := p.placeholders[w.doc.ID]; ph != nil {

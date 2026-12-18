@@ -191,8 +191,8 @@ func TestAnorakAgentPushToken(t *testing.T) {
 			owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 			ci, err := repo_service.CreateRepository(ctx, owner, owner, repo_service.CreateRepoOptions{Name: "repo1-ci", AutoInit: true, Readme: "Default", IsPrivate: true}) // with hooks, which fixtures lack
 			require.NoError(t, err)
-			require.NoError(t, anorak_model.MarkPipelineRepoFor(ctx, ci, repo.ID))               // repo1's own store, whose access follows repo1
-			require.NoError(t, anorak_model.SetWritersPromote(ctx, repo.OwnerID, repo.ID, true)) // so the driver, who changes repo1's code, merges too
+			require.NoError(t, anorak_service.SetPipelineRepo(ctx, ci, true))
+			require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, ci, driver, perm_model.AccessModeWrite)) // so the driver merges too
 			_, err = anorak_model.AddCILink(ctx, repo.ID, ci.ID, 2)
 			require.NoError(t, err)
 			runner, _, err := db.GetByID[anorak_model.AgentRunner](ctx, conn.RunnerID)
@@ -274,7 +274,7 @@ func TestAnorakAgentPushToken(t *testing.T) {
 			_, draft, err := anorak_service.AgentLeaseProposeCIChange(ctx, runner, buildAttempt, buildGen, "", "Add a build pipeline", check.At, false)
 			require.NoError(t, err)
 			assert.Equal(t, []any{ciBranch, ciHead(), "ready"}, []any{draft.Branch, draft.Head, draft.State})
-			assert.Contains(t, draft.URL, "/user2/repo1/pipelines?ref=")
+			assert.Contains(t, draft.URL, "/user2/repo1-ci/pipelines?ref=")
 			unittest.AssertNotExistsBean(t, &issues_model.PullRequest{BaseRepoID: ci.ID}) // ready to promote opens nothing
 			journal := func(kind agent.Kind) []agent.Envelope {
 				events, _, err := anorak_service.ListAgentEvents(ctx, repo, index, 0, 0)
@@ -300,7 +300,8 @@ func TestAnorakAgentPushToken(t *testing.T) {
 			assert.Nil(t, cib[0].Pull)
 			reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
 			require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, repo, reader, perm_model.AccessModeRead))
-			assert.NotEmpty(t, gitOf(loginUser(t, reader.Name)).CIBranches, "a reader of repo1 reads its store")
+			require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, ci, reader, perm_model.AccessModeRead))
+			assert.NotEmpty(t, gitOf(loginUser(t, reader.Name)).CIBranches, "a reader of both reads the draft")
 
 			card, _, err := anorak_service.AgentLeaseMergeCIChange(ctx, runner, buildAttempt, buildGen, "", agent.CIMergeCard{}, true)
 			require.NoError(t, err)
@@ -323,7 +324,7 @@ func TestAnorakAgentPushToken(t *testing.T) {
 			assert.JSONEq(t, fmt.Sprintf(`{"repo":"user2/repo1-ci","index":%d,"url":%q}`, merged.Number, merged.URL), string(notes[0].Data))
 			assert.Equal(t, driver.ID, notes[0].Actor.UserID)
 			_, _, err = anorak_service.AgentLeaseMergeCIChange(ctx, runner, buildAttempt, buildGen, "", agent.CIMergeCard{}, true)
-			assert.ErrorContains(t, err, "promoted already")
+			assert.ErrorContains(t, err, "applied already")
 			_, repeat, err := anorak_service.AgentLeaseMergeCIChange(ctx, runner, buildAttempt, buildGen, "", agent.CIMergeCard{Head: card.Head}, false)
 			require.NoError(t, err)
 			assert.Equal(t, merged.Number, repeat.Number, "a repeat changes nothing")
@@ -389,10 +390,25 @@ func TestAnorakAgentPushToken(t *testing.T) {
 			_, err = anorak_service.AgentLeaseStartCIBranch(ctx, runner, buildAttempt, buildGen, "user2/repo2")
 			assert.ErrorContains(t, err, "not a pipeline repository this repository links to")
 			_, err = anorak_service.AgentLeaseStartCIBranch(ctx, runner, buildAttempt, buildGen, "")
-			require.NoError(t, err, "no repo means the own store, which counts as linked again")
-			linked, err := anorak_model.IsCILinked(ctx, repo.ID, ci.ID)
+			assert.ErrorContains(t, err, "links no pipeline repository: ask the person to make one", "no repo and nothing linked: nothing is made")
+			linked, err := anorak_model.ListCILinks(ctx, repo.ID)
 			require.NoError(t, err)
-			assert.True(t, linked)
+			assert.Empty(t, linked)
+
+			repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2}) // the driver changes its code (Refused)
+			require.NoError(t, anorak_model.MarkPipelineRepo(ctx, repo2))
+			defer func() { require.NoError(t, anorak_model.UnmarkPipelineRepo(ctx, repo2.ID)) }()
+			for _, r := range []*repo_model.Repository{ci, repo2} {
+				_, err = anorak_model.AddCILink(ctx, repo.ID, r.ID, 2)
+				require.NoError(t, err)
+			}
+			_, err = anorak_service.AgentLeaseStartCIBranch(ctx, runner, buildAttempt, buildGen, "")
+			assert.ErrorContains(t, err, "links several pipeline repositories user4 can change (user2/repo1-ci, user2/repo2): name one with repo")
+			_, err = anorak_model.RemoveCILink(ctx, repo.ID, repo2.ID)
+			require.NoError(t, err)
+			b, err = anorak_service.AgentLeaseStartCIBranch(ctx, runner, buildAttempt, buildGen, "")
+			require.NoError(t, err, "the one linked pipeline repository")
+			assert.Equal(t, ci.FullName(), b.Repo)
 		})
 
 		t.Run("Revoked", func(t *testing.T) {

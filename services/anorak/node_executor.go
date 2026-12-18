@@ -236,8 +236,12 @@ func (e nodeExecutor) Run(stop context.Context, job *builtin.Job) (builtin.Resul
 		if failure != "" {
 			return nodeFailed(job, "%s", failure)
 		}
+		runContext, err := nodeRunContext(ctx, job.Task.Job, run, actor, file, agent.MaxFieldBytes-len(nodePrompt(n, ""))-len(runSeparator))
+		if err != nil {
+			return builtin.Result{}, err
+		}
 		res, err = anorak_model.ReserveNodeTask(ctx, &anorak_model.NodeTask{
-			ActionsTaskID: job.Task.ID, RepoID: run.Repo.ID, ActorID: actor.ID, DeadlineUnix: ceilUnix(time.Now().Add(n.timeout)), MCPTools: snapshot,
+			ActionsTaskID: job.Task.ID, RepoID: run.Repo.ID, ActorID: actor.ID, DeadlineUnix: ceilUnix(time.Now().Add(n.timeout)), MCPTools: snapshot, RunContext: runContext,
 		})
 		if err != nil {
 			return builtin.Result{}, err
@@ -283,6 +287,7 @@ func startReservedTask(stop context.Context, job *builtin.Job, run *actions_mode
 		return builtin.Result{}, nil, err
 	}
 	job.Log("Runs as %s", builtin.Plain(actor.Name))
+	prompt := nodePrompt(n, res.RunContext)
 	start := NodeStart{Turn: n.turn, Origin: agent.NodeOrigin{RunID: run.ID, JobID: job.Task.JobID, Unlisted: n.unlisted}}
 	title := fmt.Sprintf("%s · %s", job.Task.Job.Name, file)
 	for {
@@ -293,7 +298,7 @@ func startReservedTask(stop context.Context, job *builtin.Job, run *actions_mode
 			r, err := nodeFailed(job, "The node ran out of time before its task started")
 			return r, nil, err
 		}
-		started, err := StartNodeTask(context.WithoutCancel(stop), actor, run.Repo, title, nodePrompt(n), n.model, start, nodeTaskKey(res))
+		started, err := StartNodeTask(context.WithoutCancel(stop), actor, run.Repo, title, prompt, n.model, start, nodeTaskKey(res))
 		if err == nil {
 			return builtin.Result{}, started, nil
 		}
@@ -353,9 +358,16 @@ func checkNodeHost(ctx context.Context, repo *repo_model.Repository, actorID int
 	return nil
 }
 
-func nodePrompt(n *agentNode) string {
+const runSeparator = "\n\n---\n"
+
+// nodePrompt is the node's prompt, then the run it's part of, then how to answer.
+func nodePrompt(n *agentNode, runContext string) string {
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(n.prompt, "\n"))
+	if runContext != "" {
+		b.WriteString(runSeparator)
+		b.WriteString(runContext)
+	}
 	if n.turn.NoWorkspace {
 		b.WriteString("\n\n---\nYou're a node of a pipeline run, with no one to answer questions, no files and no tool but submit_outputs. Answer by calling submit_outputs once with ")
 	} else {
@@ -482,6 +494,8 @@ func nodeFailReason(reason string, n *agentNode) string {
 		return fmt.Sprintf("it used up its %d turns (max-turns)", n.turn.MaxTurns)
 	case "effort_unsupported":
 		return "its agent host doesn't offer the effort " + n.model.Effort
+	case agent.FailFreeModelsRefused:
+		return "the engine's free models don't run pipeline nodes: give the node a model of a provider its person signed in to, or a model-server"
 	}
 	return reason
 }

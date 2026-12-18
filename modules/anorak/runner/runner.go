@@ -56,6 +56,8 @@ type Runner struct {
 	// protocol is the one the last heartbeat's answer confirmed, which picks the next report's format.
 	protocol int
 	clears   bool // the server's last answer said it takes clears
+	// connectionNotes is the server's last answer saying it takes connection reports with a result
+	connectionNotes bool
 	// retiring is the host's retirement, once the server said so: it takes no new work and finishes what it holds.
 	// retiringKept is whether the spool keeps it yet; until then every heartbeat tries again.
 	retiring     string
@@ -170,6 +172,9 @@ func (r *Runner) capabilities() agent.Capabilities {
 		c.Extensions = append(c.Extensions, agent.ExtensionModelServers)
 	}
 	c.Extensions = append(c.Extensions, agent.ExtensionReviewTurns, agent.ExtensionReviewFixes, agent.ExtensionFirstTurnAttachments, agent.ExtensionNodeTurns, agent.ExtensionNodeMCPTools, agent.ExtensionAgentInstructions, agent.ExtensionSharedMemory)
+	if r.sandbox != nil { // the added repos' folders are the sandbox's
+		c.Extensions = append(c.Extensions, agent.ExtensionAddedRepos)
+	}
 	return c
 }
 
@@ -256,8 +261,10 @@ func (r *Runner) recheckConnections(ctx context.Context) {
 }
 
 // checkConnections asks each engine that can tell, as each person the sandbox maps, whether they are signed in, a few
-// at a time, and keeps each answer for the heartbeats as it comes. A check that fails drops the person's report,
-// which says nothing, and people the sandbox no longer maps are dropped too.
+// at a time, and keeps each answer for the heartbeats as it comes. A check whose status command failed or answered
+// something unknown is reported as failed, with the line the program said, which keeps the sign-in as the server has
+// it; any other failed check drops the person's report, which says nothing, and people the sandbox no longer maps are
+// dropped too.
 func (r *Runner) checkConnections(ctx context.Context) {
 	es, ok := r.sandbox.(EngineSandbox)
 	if !ok {
@@ -319,6 +326,8 @@ func (r *Runner) checkConnection(ctx context.Context, es EngineSandbox, checker 
 	report := agent.ConnectionReport{Person: k.person, Engine: k.engine, Connected: conn.Connected, Account: conn.Account}
 	if conn.Connected {
 		report.Login = conn.Login
+	} else if conn.Unusable {
+		report.Result, report.Note = agent.SignInUnusable, r.programNote(conn.Note)
 	}
 	if agent.ValidateConnections([]agent.ConnectionReport{report}) != nil {
 		report.Account = "" // one the server can't take would refuse the whole heartbeat
@@ -339,13 +348,25 @@ func (r *Runner) checkConnection(ctx context.Context, es EngineSandbox, checker 
 		err = agent.ValidateConnections([]agent.ConnectionReport{report})
 	}
 	if err != nil {
-		delete(r.connections, k)
 		if ctx.Err() == nil {
 			r.log.Warn("check an engine sign-in", "person", k.person, "engine", k.engine, "err", err)
+		}
+		if _, failed := errors.AsType[*CheckFailed](err); failed && checkCtx.Err() == nil {
+			r.connections[k] = agent.ConnectionReport{Person: k.person, Engine: k.engine, Result: agent.CheckFailed, Note: r.programNote(ProgramLine(err))}
+		} else {
+			delete(r.connections, k)
 		}
 		return
 	}
 	r.connections[k] = report
+}
+
+// programNote is a line a program said, redacted and cleaned to show the person it ran for.
+func (r *Runner) programNote(line string) string {
+	if line == "" {
+		return ""
+	}
+	return agent.ProgramNote(r.redact.string(line))
 }
 
 // connectionPageLocked is a heartbeat's page of the people's sign-ins: all of them, or MaxConnectionReports in turns,
@@ -353,6 +374,9 @@ func (r *Runner) checkConnection(ctx context.Context, es EngineSandbox, checker 
 // holds r.mu.
 func (r *Runner) connectionPageLocked() []agent.ConnectionReport {
 	keys := slices.SortedFunc(maps.Keys(r.connections), cmpConnKey)
+	if !r.connectionNotes { // an older server: a result it doesn't know would read as signed out
+		keys = slices.DeleteFunc(keys, func(k connKey) bool { return r.connections[k].Result != "" })
+	}
 	n := min(len(keys), agent.MaxConnectionReports)
 	start := 0
 	if len(keys) > n {
@@ -598,7 +622,7 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r.protocol, r.clears = cfg.Protocol, cfg.Clears
+	r.protocol, r.clears, r.connectionNotes = cfg.Protocol, cfg.Clears, cfg.ConnectionNotes
 	// the answer's word is taken as one, so no save step starts from a listing a removal it brings overlapped
 	done := r.saves.fence()
 	defer done()
@@ -844,6 +868,9 @@ func (r *Runner) poll(ctx context.Context) {
 func (r *Runner) start(ctx context.Context, lease *agent.Lease, sentAt time.Time, recovered *spoolFile) {
 	resumed := recovered != nil
 	lease.Repo.CloneURL = agent.RepoCloneURL(r.cfg.URL, lease.Repo.Owner, lease.Repo.Name) // the server's is its public URL, which this host may not reach
+	for i := range lease.Repos {
+		lease.Repos[i].CloneURL = agent.RepoCloneURL(r.cfg.URL, lease.Repos[i].Owner, lease.Repos[i].Name)
+	}
 	a, err := newAttempt(ctx, r, lease, sentAt, recovered)
 	if err != nil {
 		r.log.Error("start an attempt", "err", err)

@@ -28,7 +28,7 @@ import (
 // newAgentRunnerCommand is `anorak agent-runner`, which runs agents on this machine. It needs no app.ini: it talks to
 // an Anorak server over HTTPS with its own credentials.
 func newAgentRunnerCommand() *cli.Command {
-	configFlag := &cli.StringFlag{Name: "runner-config", Value: ".anorak-runner.json", TakesFile: true, Usage: "The runner's credentials file"}
+	configFlag := &cli.StringFlag{Name: "runner-config", Value: ".anorak-runner.json", TakesFile: true, Usage: "The runner's credentials file", Sources: cli.EnvVars("ANORAK_RUNNER_CONFIG")}
 	return &cli.Command{
 		Name:  "agent-runner",
 		Usage: "Run Anorak agents on this machine",

@@ -24,10 +24,10 @@ const maxDraftCardNodes = 5
 // taskDraftCard is the task's draft, its branch b in ci at head ("" once gone), as its card in the chat shows it to
 // doer.
 func taskDraftCard(ctx context.Context, doer *user_model.User, task *anorak_model.AgentTask, ci *repo_model.Repository, b *anorak_model.AgentCIBranch, head string) *api.AgentGitCIDraft {
-	open := draftPageLink(ctx, ci, b.Branch)
+	open := draftPageLink(ci, b.Branch)
 	card := &api.AgentGitCIDraft{State: "none", OpenURL: open, Mine: doer != nil && doer.ID == task.DriverID, Pipelines: []*api.AgentGitDraftPipeline{}}
 	if head == "" { // promoted or discarded: production is what there is to open
-		card.OpenURL = pipelinesPageOf(ctx, ci)
+		card.OpenURL = pipelinesPageOf(ci)
 		if b.PullID == 0 {
 			return card
 		}

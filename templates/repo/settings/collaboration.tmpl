@@ -3,12 +3,6 @@
 		<h4 class="ui top attached header">
 			{{ctx.Locale.Tr "repo.settings.collaboration"}}
 		</h4>
-		{{if .AccessFollows}}{{/* a pipeline store: its own collaborators and teams count for nothing */}}
-		<div class="ui attached segment">
-			<p>{{ctx.Locale.Tr "repo.settings.access_follows_link" (print .AccessFollows.Link "/settings/collaboration") .AccessFollows.FullName}}</p>
-			<p class="help">{{ctx.Locale.Tr "repo.settings.access_follows_helper"}}</p>
-		</div>
-		{{else}}
 		{{if .Collaborators}}
 		<div class="ui attached segment">
 			<div class="flex-divided-list items-with-main">
@@ -121,7 +115,6 @@
 					</div>
 				{{end}}
 			</div>
-		{{end}}
 		{{end}}
 	</div>
 

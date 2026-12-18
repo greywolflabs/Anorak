@@ -167,7 +167,7 @@ func loadHeaderCount(ctx *context.Context) error {
 		Actor:              ctx.Doer,
 		OwnerID:            ctx.ContextUser.ID,
 		Private:            ctx.IsSigned && !context.TokenIsPublicOnly(ctx),
-		HideOwnStores:      true,
+		HideHiddenRepos:    true,
 		Collaborate:        optional.Some(false),
 		IncludeDescription: setting.UI.SearchRepoDescription,
 	})

@@ -39,8 +39,7 @@ func TestAnorakPipelineHistory(t *testing.T) {
 		api("POST", "/api/v1/orgs", map[string]any{"username": "hp"}, http.StatusCreated)
 		api("POST", "/api/v1/orgs/hp/repos", map[string]any{"name": "app", "auto_init": true, "readme": "Default", "default_branch": "main"}, http.StatusCreated)
 		code := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "hp", LowerName: "app"})
-		store, _, err := anorak_service.EnsureOwnStore(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), code)
-		require.NoError(t, err)
+		store := linkedPipelineRepo(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), code)
 		const valid = "on: workflow_call\njobs:\n  build:\n    runs-on: x\n    steps:\n      - run: make\n"
 		api("POST", "/api/v1/repos/hp/app-ci/contents/pipelines/live.yaml", map[string]any{"content": base64.StdEncoding.EncodeToString([]byte(valid)), "message": "Add live by hand"}, http.StatusCreated)
 		gitRepo, err := git.OpenRepository(ctx, store)
@@ -67,7 +66,7 @@ func TestAnorakPipelineHistory(t *testing.T) {
 
 		versions, total, err := anorak_service.ListVersions(ctx, store, "", 1)
 		require.NoError(t, err)
-		require.Equal(t, n0+3, total, "the store's first commits, the push by hand and three promotes")
+		require.Equal(t, n0+3, total, "the first commits, the push by hand and three promotes")
 		var notes []string
 		for _, v := range versions {
 			notes = append(notes, fmt.Sprintf("v%d %s", v.Number, v.Note))
@@ -92,7 +91,7 @@ func TestAnorakPipelineHistory(t *testing.T) {
 
 		t.Run("Page", func(t *testing.T) {
 			doc := NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/hp/app/pipelines/history"), http.StatusOK).Body)
-			assert.Equal(t, "/hp/app/pipelines/history", doc.Find(".pipelines-subnav a.on").AttrOr("href", ""))
+			assert.Equal(t, "/hp/app/pipelines/history?ci=hp%2Fapp-ci", doc.Find(".pipelines-subnav a.on").AttrOr("href", ""), "History keeps the pipeline repo it shows")
 			row := func(n int) string { return fmt.Sprintf(`.pb-vr[data-version="%d"]`, n) }
 			assert.Equal(t, n0+3, doc.Find(".pb-vr").Length())
 			assert.True(t, doc.Find(row(n0+3)).HasClass("now"))
@@ -106,10 +105,10 @@ func TestAnorakPipelineHistory(t *testing.T) {
 			doc = NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/hp/app/pipelines/history?file=pipelines/p1.yaml"), http.StatusOK).Body)
 			assert.Equal(t, 1, doc.Find(".pb-vr").Length())
 
-			assert.Equal(t, "/hp/app/pipelines/history", owner.MakeRequest(t, NewRequest(t, "GET", "/hp/app-ci/pipelines/history"), http.StatusFound).Header().Get("Location"))
+			owner.MakeRequest(t, NewRequest(t, "GET", "/hp/app-ci/pipelines/history"), http.StatusOK) // the pipeline repository's own page too
 			reader := loginUser(t, "user5")
 			reader.MakeRequest(t, NewRequest(t, "GET", "/hp/app/pipelines/history"), http.StatusOK)
-			owner.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pipelines/history"), http.StatusNotFound) // no store
+			owner.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pipelines/history"), http.StatusNotFound) // no pipeline repository linked
 		})
 
 		t.Run("ViewAndChip", func(t *testing.T) {
@@ -124,17 +123,14 @@ func TestAnorakPipelineHistory(t *testing.T) {
 			chip := doc.Find(`[data-testid="file-version"]`)
 			assert.Contains(t, chip.Text(), fmt.Sprintf("version %d", n0+1))
 			assert.Equal(t, "/hp/app/pipelines/history?file=pipelines%2Fp1.yaml", chip.AttrOr("href", ""))
-			raw, _ := doc.Find("#pipeline-graph").Attr("data-editor")
-			var editor struct {
-				Draft struct {
-					Version     int    `json:"version"`
-					HistoryLink string `json:"history_link"`
-					PromotedBy  string `json:"promoted_by"`
-				} `json:"draft"`
+			raw, _ := doc.Find("#pb-live-data").Attr("data-live")
+			var live struct {
+				Version     int    `json:"version"`
+				HistoryLink string `json:"history_link"`
 			}
-			require.NoError(t, json.Unmarshal([]byte(raw), &editor))
-			assert.Equal(t, n0+3, editor.Draft.Version)
-			assert.Equal(t, "/hp/app/pipelines/history", editor.Draft.HistoryLink)
+			require.NoError(t, json.Unmarshal([]byte(raw), &live))
+			assert.Equal(t, n0+3, live.Version)
+			assert.Equal(t, "/hp/app/pipelines/history", live.HistoryLink)
 		})
 
 		t.Run("CloneAndExport", func(t *testing.T) {

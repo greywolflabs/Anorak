@@ -441,7 +441,7 @@ func Init() error {
 	return initTagSyncQueue(graceful.GetManager().ShutdownContext())
 }
 
-// notOnlyDrafts reports whether doer may change tags beyond what their unit rights say: not in a pipeline store where
+// notOnlyDrafts reports whether doer may change tags beyond what their unit rights say: not in a pipeline repo where
 // they may only save their own drafts, which never touch a tag.
 func notOnlyDrafts(ctx context.Context, repo *repo_model.Repository, doer *user_model.User) (bool, error) {
 	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)

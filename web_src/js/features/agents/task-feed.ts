@@ -5,12 +5,13 @@ import type {ActionsStatus} from '../../modules/gitea-actions.ts';
 import type {TaskIssue} from './task-issues.ts';
 import type {TaskEpic} from './task-epic.ts';
 import type {TaskArtifact} from './artifacts.ts';
+import type {EventRepo} from './added-repos.ts';
 
 // A task's feed: events and their rendered markdown from the chat routes (routers/web/repo/agents_tasks.go), and for a
 // signed-in reader the live socket (agents_live.go), which says when there is more and streams the deltas.
 
 export type AgentUser = {name: string, full_name: string, avatar: string, url: string};
-export type EventsPage = {events: AgentEvent[], next: number, html: Record<string, string>, users: Record<string, AgentUser>, issues?: Record<string, {ref: string, title: string, url: string}>};
+export type EventsPage = {events: AgentEvent[], next: number, html: Record<string, string>, users: Record<string, AgentUser>, issues?: Record<string, {ref: string, title: string, url: string}>, repos?: Record<string, EventRepo>};
 export type AgentEngine = EngineChoices & {connected: boolean, signed_in: boolean};
 // engines come only for the driver: the repo host's engines with their sign-in to each, for the next turns' picks
 export type AIModel = {engine: string, model: string, effort: string, model_server: string, model_server_source: string}; // model_server: the model server the model is on, empty for the sign-in

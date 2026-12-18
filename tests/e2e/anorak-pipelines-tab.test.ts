@@ -64,6 +64,12 @@ test('a CI repo\'s Pipelines tab draws its files, shows their details and opens 
   await list.getByRole('link', {name: /build\.yaml/}).click();
   await expect(page.locator('.pb-node', {hasText: 'check'})).toBeVisible();
 
+  const runMenu = page.getByTestId('pb-run-menu'); // one ▶ Run ▾: the code repo's use runs it, nothing to try yet
+  await runMenu.click();
+  await expect(runMenu.getByRole('menuitem', {name: /Run now/})).toHaveAttribute('href', /\/triggers\/\d+\/run$/);
+  await expect(runMenu.getByTestId('run-try')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
   const dialogs: string[] = [];
   page.on('dialog', async (d) => { // a leave warning is dismissed, keeping the page
     dialogs.push(d.type());
@@ -74,6 +80,10 @@ test('a CI repo\'s Pipelines tab draws its files, shows their details and opens 
   await page.getByRole('button', {name: 'Create'}).click();
   await expect(page).toHaveURL(/fresh\.yaml/);
   expect(dialogs).toEqual([]);
+  await runMenu.click(); // no use runs the new file, but its unsaved changes can be tried
+  await expect(runMenu.getByRole('menuitem', {name: /Run now/})).toHaveCount(0);
+  await runMenu.getByTestId('run-try').click();
+  await expect(page.getByRole('dialog', {name: 'Try your draft'})).toBeVisible();
   await assertNoJsError(page);
 
   await apiDeleteRepo(request, user, code);
@@ -98,6 +108,26 @@ test('a workflow file opens in the editor, offering only CI nodes', async ({page
   await page.getByRole('menuitem', {name: /Workflow/}).click();
   await expect(page.locator('.pb-node', {hasText: 'workflow'})).toContainText('lib.yml');
   await expect(page.getByRole('button', {name: 'Propose changes'})).toBeVisible();
+  const asked: string[] = []; // the builder's own pages share the unsaved changes, so going between them never asks
+  page.on('dialog', (d) => {
+    asked.push(d.type());
+    d.dismiss();
+  });
+  await page.locator('.pb-start', {hasText: 'Starts on'}).click();
+  await expect(page.locator('.pb-card[data-event="push"]')).toBeVisible();
+  await page.getByTestId('back-to-graph').click();
+  await expect(page.locator('.pb-node', {hasText: 'workflow'})).toContainText('lib.yml');
+  expect(asked).toEqual([]);
+
+  await page.setViewportSize({width: 400, height: 800});
+  await page.getByRole('button', {name: 'Propose changes'}).click();
+  const save = page.getByRole('radio', {name: 'Save to main'});
+  await expect(save).toBeChecked(); // no rule on main asks for a pull request
+  expect(await page.locator('.pb-propose-where').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect(page.getByRole('link', {name: 'Saved to main'})).toBeVisible();
+  await expect(page.locator('.pb-node', {hasText: 'workflow'})).toContainText('lib.yml');
+  await expect(page.getByRole('button', {name: 'Propose changes'})).toHaveCount(0);
   await assertNoJsError(page);
 
   await apiDeleteRepo(request, user, repo);
@@ -115,6 +145,7 @@ test('a workflow\'s Starts on card opens its on: as a form', async ({page, reque
   await hideRun(page);
   await page.locator('.pb-start', {hasText: 'Starts on'}).click();
   await expect(page.locator('.pb-card[data-event="push"]')).toContainText('any branch');
+  expect(await page.locator('.pb-row', {hasText: 'Add an event'}).evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true); // every event fits
   await page.getByRole('textbox', {name: 'Push Branches'}).fill('main');
   await page.getByRole('textbox', {name: 'Push Branches'}).press('Enter');
   await expect(page.locator('.pb-side')).toContainText('branches: [main]');

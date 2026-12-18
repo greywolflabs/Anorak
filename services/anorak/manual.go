@@ -19,28 +19,30 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// ManualRunOptions are what the Run form picks: the code repo's branch or tag, the CI ref, and this run's params.
+// ManualRunOptions are what a run by hand picks: the code repo's branch or tag, the CI ref, and this run's params.
 // CodeCommit and CICommit pin the run to what a driver approved: the refs' commits then, and the trigger as it was read.
+// Live is Run now: the trigger's own CI ref, whatever CIRef says, and never a debug run.
 type ManualRunOptions struct {
 	CodeRef    git.RefName
 	CIRef      string
 	Params     map[string]any
 	CodeCommit string
 	CICommit   string
+	Live       bool
 }
 
 // ErrRunMoved refuses a pinned manual run once its code ref or its CI ref no longer points to the pinned commit.
 var ErrRunMoved = errors.New("a ref moved since the run was approved")
 
-// IsManualTrigger reports whether t has the Manual Trigger event, which lets anyone with write access run it by hand.
+// IsManualTrigger reports whether t has the Manual Trigger event, Run by hand: its inputs are the params a run asks for.
 func IsManualTrigger(t *anorak_model.Trigger) bool {
 	return slices.ContainsFunc(t.Events, func(ev *anorak_model.EventConfig) bool { return ev.Type == dispatchEvent })
 }
 
-// CanRunTrigger reports whether perm allows running t by hand. Without the Manual Trigger event that is a debug run,
-// which only repo admins may start.
-func CanRunTrigger(perm access_model.Permission, t *anorak_model.Trigger) bool {
-	return perm.CanWrite(unit.TypeCode) && (perm.IsAdmin() || IsManualTrigger(t))
+// CanRunTrigger reports whether perm allows running the repo's pipelines by hand, on the web, over REST or from an
+// agent, and Test this node: who can change its code.
+func CanRunTrigger(perm access_model.Permission) bool {
+	return perm.CanWrite(unit.TypeCode)
 }
 
 // withStageLineErr replaces a source's pipelines errors with why a trigger saved with several files doesn't run.
@@ -56,7 +58,6 @@ func withStageLineErr(t *anorak_model.Trigger, errs pipeline.FieldErrors) pipeli
 type ManualDefaults struct {
 	CIRepo *repo_model.Repository // nil once the repo may no longer use the trigger's CI repo
 	CIRefs []UseVersion           // as ListUseVersions lists them
-	Own    bool                   // a trigger of the code repo's own store, which runs only its own ref
 	CIRef  string
 	Source *TriggerSource
 	Errs   pipeline.FieldErrors // why the source doesn't resolve at CIRef
@@ -78,11 +79,6 @@ func ManualRunDefaults(ctx context.Context, repo *repo_model.Repository, t *anor
 	d.CIRepo = visible[i]
 	if d.CIRefs, err = ListUseVersions(ctx, d.CIRepo, t); err != nil {
 		return nil, err
-	}
-	if store, err := anorak_model.OwnStoreOf(ctx, repo.ID); err != nil {
-		return nil, err
-	} else {
-		d.Own = store != nil && store.ID == d.CIRepo.ID
 	}
 	refType, ref, refErr, err := manualCIRef(ctx, d.CIRepo, t, ciRef)
 	if err != nil {
@@ -117,8 +113,9 @@ func manualCIRefType(t *anorak_model.Trigger) anorak_model.CIRefType {
 	return t.CIRefType
 }
 
-// StartManualRun runs t now for the code commit and CI ref in opts, whether t is enabled or not. It is a debug run unless t
-// has the Manual Trigger event and the CI ref is at the commit t's own ref points to. Files that declare
+// StartManualRun runs t now for the code commit and CI ref in opts, whether t is enabled or not. Run now (opts.Live) runs
+// t's own CI ref; otherwise it is a debug run unless t has the Manual Trigger event and the CI ref is at the commit t's own
+// ref points to. Files that declare
 // workflow_dispatch run as one, so they get their inputs, and the others as a push of the chosen ref. It returns pipeline.FieldErrors on code_ref, ci_ref or params when opts
 // cannot run, and starts nothing then, nor when a pinned run finds a ref moved (ErrRunMoved) or t edited (ErrTriggerChanged).
 func StartManualRun(ctx context.Context, repo *repo_model.Repository, by TriggerChangeBy, t *anorak_model.Trigger, opts ManualRunOptions) (*anorak_model.Run, error) {
@@ -142,6 +139,9 @@ func StartManualRun(ctx context.Context, repo *repo_model.Repository, by Trigger
 	ciRepo, err := repo_model.GetRepositoryByID(ctx, t.CIRepoID)
 	if err != nil && !repo_model.IsErrRepoNotExist(err) {
 		return nil, err
+	}
+	if opts.Live {
+		opts.CIRef = ""
 	}
 	refType, ref := manualCIRefType(t), opts.CIRef
 	if ciRepo != nil {
@@ -172,8 +172,8 @@ func StartManualRun(ctx context.Context, repo *repo_model.Repository, by Trigger
 		return nil, ErrRunMoved
 	}
 
-	debug := !IsManualTrigger(t)
-	if !debug { // other CI files must not satisfy the trigger's required status
+	debug := false
+	if !opts.Live { // other CI files must not satisfy the trigger's required status
 		own, err := ResolveCIRef(ctx, source.CIRepo, t.CIRefType, t.CIRef)
 		debug = err != nil || own != source.CommitSHA
 	}

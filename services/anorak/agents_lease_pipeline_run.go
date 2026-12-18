@@ -13,7 +13,6 @@ import (
 
 	anorak_model "gitea.dev/models/anorak"
 	repo_model "gitea.dev/models/repo"
-	unit_model "gitea.dev/models/unit"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/pipeline"
 	"gitea.dev/modules/git"
@@ -29,8 +28,8 @@ var (
 	errAPIRunChanged      = agentErr(http.StatusConflict, "conflict", "the pipeline is no longer at that version: read it again")
 )
 
-// leaseRunnablePipeline is pipeline id with the attempt's driver, who may run it by hand in this turn: a build turn,
-// a pipeline with the Manual trigger, which no driver runs without, and code write access.
+// leaseRunnablePipeline is pipeline id with the attempt's driver, who may run it by hand in this turn: a build turn
+// and code write access.
 func leaseRunnablePipeline(ctx context.Context, runner *anorak_model.AgentRunner, attemptID string, gen, id int64) (*pipelineDriver, *anorak_model.Trigger, error) {
 	d, err := leasePipelineDriver(ctx, runner, attemptID, gen)
 	if err != nil {
@@ -43,20 +42,13 @@ func leaseRunnablePipeline(ctx context.Context, runner *anorak_model.AgentRunner
 	return d, t, err
 }
 
-// runnable is pipeline id, which the driver may run by hand with code write access: for an agent one with the Manual
-// trigger, as no agent starts debug runs, admins' neither; over REST also a debug run of one without, for an admin, as
-// on its page.
+// runnable is pipeline id, which the driver may run by hand with code write access, as ▶ Run now on its page.
 func (d *pipelineDriver) runnable(ctx context.Context, id int64) (*anorak_model.Trigger, error) {
 	t, err := d.trigger(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case !IsManualTrigger(t) && d.task != 0:
-		return nil, agentErr(http.StatusForbidden, "refused", "%s has no Manual trigger (workflow_dispatch): try your draft of it with run_pipeline's draft, or add workflow_dispatch to its on: in a pipeline change", t.Name)
-	case !IsManualTrigger(t) && d.perm.CanWrite(unit_model.TypeCode) && !d.perm.IsAdmin():
-		return nil, agentErr(http.StatusForbidden, "refused", "%s has no Manual trigger (workflow_dispatch): a debug run of it needs a repository admin", t.Name)
-	case d.repo.IsArchived || !CanRunTrigger(d.perm, t):
+	if d.repo.IsArchived || !CanRunTrigger(d.perm) {
 		return nil, agentErr(http.StatusForbidden, "refused", "%s can't run this repository's pipelines: that needs write access to its code", d.driver.Name)
 	}
 	return t, nil

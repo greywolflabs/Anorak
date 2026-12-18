@@ -69,9 +69,6 @@ func PipelinesTab(ctx *context.Context) {
 			return
 		}
 		ctx.Data["PipelineSite"] = site
-	} else if code, ok := ctx.Data["AnorakStoreOf"].(*repo_model.Repository); ok && rest != "graph" && isBuilderPath(rest) {
-		redirectToStoreCode(ctx, code, rest)
-		return
 	}
 	site := pipelineSiteOf(ctx)
 	if refType, name, ok := strings.Cut(strings.TrimPrefix(rest, "ref/"), "/"); strings.HasPrefix(rest, "ref/") && ok {
@@ -123,18 +120,6 @@ func PipelinesTab(ctx *context.Context) {
 // isBuilderPath reports whether a code repo's /pipelines/<rest> is a builder page rather than an old Triggers page URL:
 // pipeline files end in .yml or .yaml, node files sit in nodes/ and server files in mcp/, which no trigger URL (runs/1,
 // 1/edit, new) does.
-// redirectToStoreCode opens a store's builder page on its code repo, whose Pipelines tab is the store's only builder.
-func redirectToStoreCode(ctx *context.Context, code *repo_model.Repository, rest string) {
-	link := code.Link() + "/pipelines"
-	if rest != "" {
-		link += "/" + util.PathEscapeSegments(rest)
-	}
-	if q := ctx.Req.URL.RawQuery; q != "" {
-		link += "?" + q
-	}
-	ctx.Redirect(link, http.StatusFound)
-}
-
 func isBuilderPath(rest string) bool {
 	switch {
 	case rest == "", strings.HasPrefix(rest, "ref/"), pipeline.IsNodeFilePath(rest), pipeline.IsMCPServerPath(rest):
@@ -272,7 +257,7 @@ func readPipelineFileView(ctx *context.Context, site *pipelineSite, ref anorak_s
 	if !site.Workflows {
 		graph["marks"] = draftMarks(ctx, site, site.draftShown(ctx, ref), file, content)
 	}
-	if home, _ := site.startRuleHome(ctx); site.Workflows || home != nil && startsOnSpec(ctx, site.Repo, file) == pipeline.PipelineOn {
+	if home, _ := site.startRuleHome(); site.Workflows || home != nil && startsOnSpec(ctx, site.Repo, file) == pipeline.PipelineOn {
 		graph["startsOn"] = startsOnCard(ctx, site, ref, file, content)
 	}
 	data, err := json.Marshal(graph)
@@ -307,9 +292,6 @@ func PipelineBuilder(ctx *context.Context) {
 		return
 	}
 	if !setListWorkflows(ctx, site, ref, site.Code == nil && ctx.FormString("file") == "" && len(files.Files) == 0) {
-		return
-	}
-	if !setStoreFoot(ctx, site) {
 		return
 	}
 	setPipelineRef(ctx, ref)
@@ -367,12 +349,61 @@ func PipelineBuilder(ctx *context.Context) {
 		setFileVersion(ctx, site, ref, file)
 		ctx.Data["SelectedRuns"] = selected
 		runnable := slices.DeleteFunc(slices.Clone(selected.Triggers), func(t *anorak_service.PipelineFileTrigger) bool { return !t.CanRun })
-		ctx.Data["RunnableTriggers"] = runnable
+		ctx.Data["RunnableTriggers"] = runNowItems(ctx, site.Repo, runnable)
 		if !setLastRunTrace(ctx, file, selected) || !setPipelineTraceSince(ctx, site, ref, view, selected.LastRun) {
 			return
 		}
 	}
 	ctx.HTML(http.StatusOK, tplPipelineBuilder)
+}
+
+// runNowItem is one ▶ Run now of the Run menu, saying which version of the pipeline it runs.
+type runNowItem struct {
+	*anorak_service.PipelineFileTrigger
+	Desc string
+}
+
+// runNowItems name each use's version: the live one, by number, for a use following production, else the version,
+// tag or branch it keeps to.
+func runNowItems(ctx *context.Context, ciRepo *repo_model.Repository, triggers []*anorak_service.PipelineFileTrigger) []runNowItem {
+	items := make([]runNowItem, 0, len(triggers))
+	live, liveRead := 0, false
+	for _, t := range triggers {
+		var desc string
+		switch tr := t.Trigger; {
+		case anorak_service.FollowsProduction(tr, ciRepo):
+			if !liveRead {
+				liveRead = true
+				if v, err := anorak_service.ProductionVersion(ctx, ciRepo); err != nil {
+					log.Error("ProductionVersion(%s): %v", ciRepo.FullName(), err)
+				} else if v != nil {
+					live = v.Number
+				}
+			}
+			desc = ctx.Locale.TrString("repo.pipelines_builder_run_now_desc")
+			if live > 0 {
+				desc = ctx.Locale.TrString("repo.pipelines_builder_run_now_desc_live", live)
+			}
+		case tr.CIRefType == anorak_model.CIRefVersion:
+			v, err := anorak_service.VersionAt(ctx, ciRepo, tr.CIRef)
+			if err != nil && !errors.Is(err, util.ErrNotExist) {
+				log.Error("VersionAt(%s, %s): %v", ciRepo.FullName(), tr.CIRef, err)
+			}
+			if v != nil {
+				desc = ctx.Locale.TrString("repo.pipelines_builder_run_now_desc_version", v.Number)
+			} else {
+				desc = ctx.Locale.TrString("repo.pipelines_builder_run_now_desc_commit", util.TruncateRunes(tr.CIRef, 10))
+			}
+		case tr.CIRefType == anorak_model.CIRefTag:
+			desc = ctx.Locale.TrString("repo.pipelines_builder_run_now_desc_tag", tr.CIRef)
+		case tr.CIRefType == anorak_model.CIRefNewestTag:
+			desc = ctx.Locale.TrString("repo.pipelines_builder_run_now_desc_newest_tag", tr.CIRef)
+		default:
+			desc = ctx.Locale.TrString("repo.pipelines_builder_run_now_desc_branch", tr.CIRef)
+		}
+		items = append(items, runNowItem{PipelineFileTrigger: t, Desc: desc})
+	}
+	return items
 }
 
 // setListWorkflows fills the Files list's workflows: a code repo's at their own ref, kept apart from the pipeline repo's
@@ -396,7 +427,7 @@ func setEmptyCIList(ctx *context.Context, site *pipelineSite, pickFirst bool) bo
 	}
 	ctx.Data["ListSite"], ctx.Data["PipelineCIEmpty"] = site, true
 	ctx.Data["ListWorkflowQuery"] = template.URL(listWorkflowRef(ctx, site).Encode())
-	return true
+	return setPipelineGroups(ctx, site)
 }
 
 // setPipelineList fills the Files list's pipeline repo side at ref: its files with their runs, Your nodes and MCP servers,
@@ -417,41 +448,145 @@ func setPipelineList(ctx *context.Context, site *pipelineSite, ref anorak_servic
 	if file != "" && !slices.Contains(paths, file) {
 		paths = append(paths, file)
 	}
-	fileRuns, err := anorak_service.ListPipelineFileRuns(ctx, ctx.Doer, site.Repo, site.Code, paths)
+	l, err := listFiles(ctx, site, ref, files, paths)
 	if err != nil {
-		ctx.ServerError("ListPipelineFileRuns", err)
+		ctx.ServerError("listFiles", err)
 		return nil, false
 	}
-	ctx.Data["FileRuns"] = fileRuns
-	subtitles := pipelineFileSubtitles(ctx, fileRuns)
-	ctx.Data["FileSubtitles"] = subtitles
-	var runsHere []string
-	if home, shared := site.startRuleHome(ctx); home != nil && ref.Commit != "" {
-		rules, err := anorak_service.ReadStartRules(ctx, site.Repo, ref.Commit)
-		if err != nil {
-			ctx.ServerError("ReadStartRules", err)
-			return nil, false
-		}
-		for _, p := range paths {
-			switch r := rules[p]; {
-			case !shared:
-				subtitles[p] = startRuleSubtitle(ctx, r, len(files.CalledBy[p]), fileRuns[p])
-			case r != nil && r.RunsHere && r.Starts(): // the others keep who uses them
-				subtitles[p] = ctx.Locale.TrString("repo.pipelines_file_runs_here") + " · " + startRuleSubtitle(ctx, r, 0, fileRuns[p])
-				runsHere = append(runsHere, p)
-			}
-		}
-		if r := rules[file]; r != nil && len(r.Events) > 0 && (!shared || r.RunsHere) { // the open pipeline's header says it too
-			ctx.Data["StartsOnLine"] = eventsSummary(ctx, r.Events)
-		}
+	ctx.Data["FileRuns"], ctx.Data["FileSubtitles"], ctx.Data["FileTags"] = l.Runs, l.Subtitles, l.Tags
+	if r := l.Rules[file]; r != nil && len(r.Events) > 0 && (!l.Shared || r.RunsHere) { // the open pipeline's header says it too
+		ctx.Data["StartsOnLine"] = eventsSummary(ctx, r.Events)
 	}
 	if !setFilesEditor(ctx, ref, files) {
 		return nil, false
 	}
-	setDraftTags(ctx, site, ref, files)
-	setLiveTags(ctx, runsHere)
 	setNodeFileRows(ctx, ref, files, file)
-	return fileRuns, setMCPServerRows(ctx, ref, file)
+	return l.Runs, setMCPServerRows(ctx, ref, file) && setPipelineGroups(ctx, site)
+}
+
+// pipelineGroup is one linked pipeline repo on a code repo's list, under "From <repo>".
+type pipelineGroup struct {
+	Repo     *repo_model.Repository
+	Selected bool // the page's own: the list's files are the page's
+	Empty    bool // no commit yet
+	Folders  []anorak_service.PipelineFolder
+	Files    *listedFiles
+	More     int
+	FileLink string // a file's page, its path appended
+	NewLink  string // + New pipeline in it, for its code writers
+}
+
+// newPipelinePlace is a linked pipeline repo the top + New pipeline offers: Here opens the page's dialog, else Link the
+// group's page with it open.
+type newPipelinePlace struct {
+	Repo string
+	Here bool
+	Link string
+}
+
+// setPipelineGroups fills a code repo's list with every linked pipeline repo the doer can read, the page's own in
+// place, the others on their live version; and its foot, which names them all.
+func setPipelineGroups(ctx *context.Context, site *pipelineSite) bool {
+	if site.Code == nil {
+		return true
+	}
+	links, unreadable, err := codeLinks(ctx)
+	if err != nil {
+		ctx.ServerError("codeLinks", err)
+		return false
+	}
+	groups := make([]*pipelineGroup, 0, len(links))
+	for _, l := range links {
+		if l.Repo.ID == site.Repo.ID {
+			groups = append(groups, &pipelineGroup{Repo: l.Repo, Selected: true})
+			continue
+		}
+		other := &pipelineSite{Repo: l.Repo, Perm: l.Perm, Link: site.Link, CI: l.Repo.FullName(), Code: site.Code, Keep: listWorkflowRef(ctx, site)}
+		g := &pipelineGroup{Repo: l.Repo, Empty: l.Repo.IsEmpty, FileLink: other.Page("", url.Values{}) + "&file="}
+		if _, why := other.fork(ctx); ctx.Doer != nil && why == "" && !l.Repo.IsEmpty && !l.Repo.IsArchived && !site.Code.IsArchived { // writers, and readers proposing through a fork; an empty repo needs a first commit
+			g.NewLink = other.Page("", url.Values{"new": {"1"}})
+		}
+		groups = append(groups, g)
+		if g.Empty {
+			continue
+		}
+		ref, err := anorak_service.ResolvePipelineRef(ctx, l.Repo, "branch", l.Repo.DefaultBranch)
+		if err != nil {
+			ctx.ServerError("ResolvePipelineRef", err)
+			return false
+		}
+		files, err := anorak_service.ListPipelineFiles(ctx, l.Repo, ref.Commit)
+		if err != nil {
+			ctx.ServerError("ListPipelineFiles", err)
+			return false
+		}
+		paths := make([]string, 0, len(files.Files))
+		for _, f := range files.Files {
+			paths = append(paths, f.Path)
+		}
+		if g.Files, err = listFiles(ctx, other, ref, files, paths); err != nil {
+			ctx.ServerError("listFiles", err)
+			return false
+		}
+		g.Folders, g.More = anorak_service.Folders(files.Files), files.More
+	}
+	ctx.Data["PipelineGroups"] = groups
+	var places []newPipelinePlace // the top + New pipeline asks which when it can go to several
+	empty, _ := ctx.Data["PipelineCIEmpty"].(bool)
+	for _, g := range groups {
+		if here := g.Selected && ctx.Data["FilesEditor"] != nil && !empty; here || g.NewLink != "" {
+			places = append(places, newPipelinePlace{Repo: g.Repo.FullName(), Here: here, Link: g.NewLink})
+		}
+	}
+	ctx.Data["NewPipelinePlaces"] = places
+	return setLinkedFoot(ctx, links, unreadable)
+}
+
+// setLinkedFoot fills the foot of a code repo's list: the pipeline repos it links, those the doer can't read named
+// as such, and Link another for its admins.
+func setLinkedFoot(ctx *context.Context, links []codeLink, unreadable []*repo_model.Repository) bool {
+	readable := make([]*repo_model.Repository, len(links))
+	for i, l := range links {
+		readable[i] = l.Repo
+	}
+	ctx.Data["LinkedFoot"] = map[string]any{"Readable": readable, "Unreadable": len(unreadable)} // only counted: no names it can't read
+	return setLinkMenu(ctx)
+}
+
+// listedFiles is what a site's list shows under its pipeline files: their runs, the line under each, and live or off.
+type listedFiles struct {
+	Runs      map[string]*anorak_service.PipelineFileRuns
+	Subtitles map[string]string
+	Tags      map[string]string
+	Rules     map[string]*anorak_service.StartRule // nil without a start-rule home
+	Shared    bool
+}
+
+// listFiles reads what site's list shows of paths, its files at ref.
+func listFiles(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, files *anorak_service.PipelineFiles, paths []string) (*listedFiles, error) {
+	runs, err := anorak_service.ListPipelineFileRuns(ctx, ctx.Doer, site.Repo, site.Code, paths)
+	if err != nil {
+		return nil, err
+	}
+	l := &listedFiles{Runs: runs, Subtitles: pipelineFileSubtitles(ctx, site, runs)}
+	var runsHere []string
+	home, shared := site.startRuleHome()
+	if home != nil && ref.Commit != "" {
+		if l.Rules, err = anorak_service.ReadStartRules(ctx, site.Repo, ref.Commit); err != nil {
+			return nil, err
+		}
+		for _, p := range paths {
+			switch r := l.Rules[p]; {
+			case !shared:
+				l.Subtitles[p] = startRuleSubtitle(ctx, r, len(files.CalledBy[p]), runs[p])
+			case r != nil && r.RunsHere && r.HasRow(): // the others keep who uses them
+				l.Subtitles[p] = ctx.Locale.TrString("repo.pipelines_file_runs_here") + " · " + startRuleSubtitle(ctx, r, 0, runs[p])
+				runsHere = append(runsHere, p)
+			}
+		}
+	}
+	l.Shared, l.Tags = shared, fileTags(site, ref, runs, runsHere)
+	return l, nil
 }
 
 // listWorkflowRef is the code repo's workflow ref the list shows, as the list's pipeline links carry it so the
@@ -517,14 +652,16 @@ func setPageList(ctx *context.Context, file string) bool {
 }
 
 // startRuleSubtitle says under a repository's own pipeline what starts it, in the version the page shows: its start
-// rule, or that other pipelines call it, or that nothing starts it, and whether its last run is going.
+// rule, or that other pipelines call it, or that only ▶ Run now starts it, and whether its last run is going.
 func startRuleSubtitle(ctx *context.Context, rule *anorak_service.StartRule, callers int, fr *anorak_service.PipelineFileRuns) string {
 	text := ctx.Locale.TrString("repo.pipelines_file_starts_on_none")
 	switch {
-	case rule != nil && len(rule.Events) > 0:
+	case rule != nil && rule.Starts():
 		text = eventsSummary(ctx, rule.Events)
 	case callers > 0:
 		text = ctx.Locale.TrString("repo.pipelines_file_called_by", callers)
+	case rule != nil && rule.HasRow():
+		text = ctx.Locale.TrString("repo.pipelines_files_starts_on_manual")
 	}
 	if fr != nil {
 		switch fr.Dot {
@@ -539,12 +676,11 @@ func startRuleSubtitle(ctx *context.Context, rule *anorak_service.StartRule, cal
 
 // pipelineFileSubtitles says under each pipeline file who starts it: on a code repo's page how many of its triggers do
 // and whether the last run is going, on a pipeline repo which readable code repos have triggers for it.
-func pipelineFileSubtitles(ctx *context.Context, fileRuns map[string]*anorak_service.PipelineFileRuns) map[string]string {
-	code := pipelineSiteOf(ctx).Code
+func pipelineFileSubtitles(ctx *context.Context, site *pipelineSite, fileRuns map[string]*anorak_service.PipelineFileRuns) map[string]string {
 	out := make(map[string]string, len(fileRuns))
 	for file, fr := range fileRuns {
-		if code == nil {
-			n := usedBy(pipelineSiteOf(ctx).Repo, fr)
+		if site.Code == nil {
+			n := usedBy(site.Repo, fr)
 			out[file] = util.Iif(n == 0, ctx.Locale.TrString("repo.pipelines_file_not_used"), string(ctx.Locale.TrN(n, "repo.pipelines_file_used_by_1", "repo.pipelines_file_used_by_n", n)))
 			continue
 		}
@@ -573,23 +709,6 @@ func usedBy(ciRepo *repo_model.Repository, fr *anorak_service.PipelineFileRuns) 
 		}
 	}
 	return len(repos)
-}
-
-// setLiveTags tags the pipelines a shared pipeline repo runs itself live, unless the draft tags them.
-func setLiveTags(ctx *context.Context, files []string) {
-	if len(files) == 0 {
-		return
-	}
-	tags, _ := ctx.Data["DraftTags"].(map[string]string)
-	if tags == nil {
-		tags = map[string]string{}
-	}
-	for _, f := range files {
-		if tags[f] == "" {
-			tags[f] = "live"
-		}
-	}
-	ctx.Data["DraftTags"] = tags
 }
 
 // nodeFileRow is a node file under Your nodes.
@@ -894,9 +1013,9 @@ func runAsReturnPage(ctx *context.Context, ciRepo *repo_model.Repository, ref an
 func returnSite(ctx *context.Context, ciRepo *repo_model.Repository) (*pipelineSite, bool) {
 	site := pipelineSiteOf(ctx)
 	if from := ctx.FormInt64("from"); from != 0 {
-		linked, err := anorak_model.IsCILinked(ctx, from, ciRepo.ID)
+		linked, err := anorak_model.IsCIReachable(ctx, from, ciRepo.ID)
 		if err != nil {
-			ctx.ServerError("IsCILinked", err)
+			ctx.ServerError("IsCIReachable", err)
 			return nil, false
 		}
 		if linked {

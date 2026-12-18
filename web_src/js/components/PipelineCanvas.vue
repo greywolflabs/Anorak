@@ -55,14 +55,13 @@ function showMissing() {
 }
 
 // edit queues canvas edits, built when they reach the front from the graph the edits before them left
-let failures = 0; // counted apart from error, which the next edit clears
 function edit(build: () => FileOp[] | null, done?: (json: Record<string, any>) => void, fail?: (msg: string) => void, settled?: () => void) {
   error.value = ''; // not on success, so a later edit that saves doesn't hide an earlier one's failure
-  const failed = (msg: string) => {
-    failures++;
-    (fail ?? ((m: string) => error.value = m))(msg);
-  };
-  return d.queue(async (live) => {
+  return d.queue(async (live, markFailed) => {
+    const failed = (msg: string) => {
+      markFailed(); // counted apart from error, which the next edit clears
+      (fail ?? ((m: string) => error.value = m))(msg);
+    };
     const ops = build();
     try {
       if (!ops) return; // nothing left to do, as when a move's nodes are gone
@@ -233,9 +232,9 @@ const dialog = ref<HTMLDialogElement | null>(null);
 // a page opens once the queued edits have saved, so leaving never trips the busy check of beforeunload; a failed
 // edit keeps the canvas, where its error shows
 async function openWhenSaved(href: string) {
-  const before = failures;
+  const before = d.cs.failed(); // also an edit that threw
   await d.drain();
-  if (failures === before) leavePage(href);
+  if (d.cs.failed() === before) leavePage(href);
 }
 function openCard(e: MouseEvent) {
   const card = (e.target as Element).closest<HTMLAnchorElement>('a.pb-node');
@@ -303,7 +302,7 @@ watch(() => changed.value ? draft.value.content : null, (content) => {
 const blocked = computed(() => props.editor.propose_off || (stale.value ? t.stale : ''));
 const editsOff = computed(() => frozen.value || locked.value); // the page's own file takes no edits
 watch(() => locked.value || missing.value, (off) => side?.dispatchEvent(new CustomEvent('pb-add-nodes', {detail: !off})), {immediate: true});
-const showBar = computed(() => d.cs.total.value > 0 || d.opened.value !== null || d.bar !== null);
+const showBar = computed(() => d.cs.live !== null || d.cs.total.value > 0 || d.opened.value !== null || d.bar !== null);
 const onBeforeUnload = (e: BeforeUnloadEvent) => {
   if (busy.value > 0 || !d.storable.value && d.cs.total.value > 0) e.preventDefault();
 };

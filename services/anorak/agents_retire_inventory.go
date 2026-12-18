@@ -265,7 +265,11 @@ func finalizeRetirement(ctx context.Context, hostID int64) (bool, error) {
 	if err != nil || leased {
 		return false, err
 	}
-	return true, anorak_model.DeleteAgentHosts(ctx, builder.Eq{"id": hostID})
+	if err := anorak_model.DeleteAgentHosts(ctx, builder.Eq{"id": hostID}); err != nil {
+		return false, err
+	}
+	KickPeople() // a person's host leaves its container behind
+	return true, nil
 }
 
 func cmpErr(err, otherwise error) error {

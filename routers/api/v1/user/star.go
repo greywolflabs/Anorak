@@ -21,11 +21,11 @@ import (
 // starred
 func getStarredRepos(ctx *context.APIContext, user *user_model.User, private bool) ([]*api.Repository, error) {
 	opts := &repo_model.StarredReposOptions{
-		ListOptions:    utils.GetListOptions(ctx),
-		StarrerID:      user.ID,
-		IncludePrivate: private,
-		Actor:          user,
-		HideOwnStores:  true,
+		ListOptions:     utils.GetListOptions(ctx),
+		StarrerID:       user.ID,
+		IncludePrivate:  private,
+		Actor:           user,
+		HideHiddenRepos: true,
 	}
 	opts.ApplyPublicOnly(ctx.PublicOnly)
 

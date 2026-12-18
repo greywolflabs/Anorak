@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	anorak_model "gitea.dev/models/anorak"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -38,19 +39,42 @@ func OpenTaskPull(ctx context.Context, doer *user_model.User, perm access_model.
 	}
 	cmd := AgentCommand{Op: OpOpenPR, Open: true, IdempotencyKey: idempotencyKey}
 	var result *AgentCommandResult
+	reasons := map[int64]string{} // why a repo, home's ID included, got no pull request in this call
+	var homeRefusal *AgentError
 	err := globallock.LockAndDo(ctx, fmt.Sprintf("anorak_task_pull_%d_%d", repo.ID, index), func(ctx context.Context) error {
 		replay, err := commandReceipted(ctx, doer, repo, index, cmd)
 		if err != nil {
 			return err
 		}
-		if !replay {
+		rows, err := currentTaskRepos(ctx, repo, index)
+		if err != nil {
+			return err
+		}
+		if !replay && len(rows) == 0 {
 			if err := ensureTaskPull(ctx, doer, perm, repo, index); err != nil {
+				return err
+			}
+		} else if !replay {
+			if homeRefusal, err = openPullsAcross(ctx, doer, perm, repo, index, reasons); err != nil {
 				return err
 			}
 		}
 		result, err = RunAgentCommand(ctx, doer, perm, repo, index, cmd)
+		if err != nil && len(rows) > 0 {
+			if homeRefusal != nil && errors.Is(err, errNoPullToRecord) {
+				err = homeRefusal // nothing anywhere: why home has none, with every repo's reason
+			}
+			return withRepoReasons(ctx, doer, repo, index, err, reasons)
+		}
 		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	if result.PRIndex == 0 {
+		result.Reason = reasons[repo.ID]
+	}
+	result.Repos, err = taskRepoPulls(ctx, doer, repo, index, reasons)
 	return result, err
 }
 
@@ -61,8 +85,18 @@ func ensureTaskPull(ctx context.Context, doer *user_model.User, perm access_mode
 		return err
 	}
 	if _, _, ok := upstreamOf(repo); ok {
-		return agentErr(http.StatusConflict, "upstream", "this repository's pull requests open upstream: send the work there")
+		return errPullUpstream
 	}
+	if err := openPullChecks(ctx, doer, perm, repo, task); err != nil {
+		return err
+	}
+	return ensureHomePull(ctx, doer, repo, task)
+}
+
+var errPullUpstream = agentErr(http.StatusConflict, "upstream", "this repository's pull requests open upstream: send the work there")
+
+// openPullChecks are the task's own reasons not to open or record a pull request, whatever repo it would be in.
+func openPullChecks(ctx context.Context, doer *user_model.User, perm access_model.Permission, repo *repo_model.Repository, task *anorak_model.AgentTask) error {
 	if openPullForbidden(task, doer, perm) != "" {
 		return agentErr(http.StatusForbidden, "forbidden", "only the task's driver, with write access to the code, opens its pull request")
 	}
@@ -74,6 +108,14 @@ func ensureTaskPull(ctx context.Context, doer *user_model.User, perm access_mode
 	if openPullNotReady(task) != "" {
 		return agentErr(http.StatusConflict, "not_ready", "a pull request needs a checkpoint in the build phase")
 	}
+	return nil
+}
+
+// ensureHomePull opens the pull request in the task's own repo unless one stands.
+func ensureHomePull(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, task *anorak_model.AgentTask) error {
+	if _, _, ok := upstreamOf(repo); ok {
+		return errPullUpstream
+	}
 	pr, has, err := taskPull(ctx, repo, task)
 	if err != nil {
 		return err
@@ -83,20 +125,30 @@ func ensureTaskPull(ctx context.Context, doer *user_model.User, perm access_mode
 			return err
 		}
 	}
-	title := cmp.Or(task.Title, task.Branch)
-	if runes := []rune(title); len(runes) > maxPullTitle {
-		title = string(runes[:maxPullTitle])
-	}
 	block, err := TaskPullBlock(ctx, task, repo, false)
 	if err != nil {
 		return err
 	}
-	return newTaskPull(ctx, doer, repo, task.Branch, task.BaseBranch, title, repo.HTMLURL()+fmt.Sprintf("/agents/%d", index), block)
+	body, _ := rewritePullBlock("Opened from Anorak task "+taskLink(repo, task.Index), block)
+	return newTaskPull(ctx, doer, repo, task.Branch, task.BaseBranch, pullTitle(task.Title, task.Branch), body)
 }
 
-// newTaskPull opens a pull request from the task's branch to its base, whose body links the task and ends with the block
-// of its issue lines, unless an open one from the branch to the base appeared meanwhile, as an agent's own tea opens one.
-func newTaskPull(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch, base, title, taskURL, block string) error {
+// pullTitle is a pull request's title from a task's, or the branch without one, cut to what the column holds.
+func pullTitle(title, branch string) string {
+	title = cmp.Or(title, branch)
+	if runes := []rune(title); len(runes) > maxPullTitle {
+		title = string(runes[:maxPullTitle])
+	}
+	return title
+}
+
+func taskLink(repo *repo_model.Repository, index int64) string {
+	return repo.HTMLURL() + fmt.Sprintf("/agents/%d", index)
+}
+
+// newTaskPull opens a pull request from a task's branch to its base, unless an open one from the branch to the base
+// appeared meanwhile, as an agent's own tea opens one.
+func newTaskPull(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch, base, title, body string) error {
 	head, err := revParseCommit(ctx, repo, git.BranchPrefix+branch)
 	if err != nil || head == "" {
 		return cmp.Or[error](err, agentErr(http.StatusConflict, "no_branch", "the task's branch is gone"))
@@ -122,7 +174,6 @@ func newTaskPull(ctx context.Context, doer *user_model.User, repo *repo_model.Re
 	} else if !issues_model.IsErrPullRequestNotExist(err) {
 		return err
 	}
-	body, _ := rewritePullBlock("Opened from Anorak task "+taskURL, block)
 	_, err = openPull(ctx, doer, repo, repo, branch, base, mergeBase, title, body)
 	if errors.Is(err, user_model.ErrBlockedUser) || errors.Is(err, issues_model.ErrMustCollaborator) {
 		return agentErr(http.StatusForbidden, "forbidden", "the repository doesn't take a pull request from the driver")

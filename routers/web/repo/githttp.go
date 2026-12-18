@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"gitea.dev/models/anorak/putlive"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -148,8 +149,13 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 	// Only public pulls don't need auth: repo must exist, not require-sign-in
 	canAnonymousPull := false
 	if isPull && repoExist && !setting.Service.RequireSignInViewStrict && !(isAgents && ctx.IsSigned) { // a token's scope counts on a public store too
+		pending, err := putlive.Pending(ctx, repo.ID)
+		if err != nil {
+			ctx.ServerError("Pending", err)
+			return nil
+		}
 		// allow anonymous pulls if owner is public and repo is public (not private)
-		if owner.Visibility == structs.VisibleTypePublic && !repo.IsPrivate {
+		if owner.Visibility == structs.VisibleTypePublic && !repo.IsPrivate && !pending { // a store not converted yet is its owners' only
 			canAnonymousPull = true
 		}
 		// then check "public anonymous access" permission

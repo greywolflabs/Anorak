@@ -33,6 +33,9 @@ type ExportRequest struct {
 	Cleared    bool                `json:"cleared,omitempty"` // a cleared save's, which holds more
 	Message    string              `json:"message,omitempty"` // a workspace snapshot's commit message
 	Tasks      []int64             `json:"tasks,omitempty"`   // the record's tasks, which the manifest names
+	// Children says the workspace holds added repos' folders: one that fails validation answers Evacuate rather than
+	// being quarantined with them inside.
+	Children bool `json:"children,omitempty"`
 }
 
 // ExportFrame is the first line export writes. With Manifest set, the bundle follows it; otherwise there is nothing
@@ -44,6 +47,7 @@ type ExportFrame struct {
 	TooMany     string              `json:"too_many,omitempty"`
 	Failed      string              `json:"failed,omitempty"`
 	Quarantined *Damaged            `json:"quarantined,omitempty"`
+	Evacuate    bool                `json:"evacuate,omitempty"` // its added repos' folders go first; then export again
 }
 
 // RemoveRequest names exactly what remove deletes: a workspace, the person's mirror of the repo (Kind mirror), or a
@@ -204,7 +208,9 @@ func (l layout) export(ctx context.Context, c *AdminConfig, osUser string, uid i
 			return err // someone else's: left as it is
 		}
 		if err != nil {
-			if frame.Quarantined, err = f.quarantine(req.Gen); err != nil {
+			if req.Children {
+				frame.Evacuate = true
+			} else if frame.Quarantined, err = f.quarantine(req.Gen); err != nil {
 				return err
 			}
 			return writeFrame(stdout, &frame)

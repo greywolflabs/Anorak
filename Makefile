@@ -529,13 +529,17 @@ $(DIST_DIRS):
 .PHONY: release
 release: frontend release-binaries release-copy release-compress vendor release-sources release-check
 
-# Anorak's releases: docs/anorak/releases.md
+# Anorak's releases: docs/anorak/releases.md; the agent host image needs Docker or Podman
+ANORAK_RELEASE_VERSION = $(patsubst v%,%,$(ANORAK_RELEASE_TAG))
+ANORAK_AGENT_HOST_ASSET = anorak-agent-host-$(ANORAK_RELEASE_VERSION)-linux-amd64.oci.tar
 .PHONY: release-anorak
 release-anorak: frontend ## build Anorak's release assets into dist/anorak, ANORAK_RELEASE_TAG=v1.2.3
 	@test -n "$(ANORAK_RELEASE_TAG)" || { echo "ANORAK_RELEASE_TAG is required, like v1.2.3"; exit 1; }
+	$(GO) run build/anorak-release.go -tag "$(ANORAK_RELEASE_TAG)" -describe >/dev/null
 	$(MAKE) generate-go TAGS=bindata
-	rm -rf $(DIST)/anorak
-	$(GO) run build/anorak-release.go -tag "$(ANORAK_RELEASE_TAG)" -out $(DIST)/anorak
+	rm -rf $(DIST)/anorak $(DIST)/agent-host
+	CONTAINER_RUNTIME=$(CONTAINER_RUNTIME) tools/release-agent-host.sh $(DIST)/agent-host/$(ANORAK_AGENT_HOST_ASSET) $(ANORAK_RELEASE_VERSION) amd64
+	$(GO) run build/anorak-release.go -tag "$(ANORAK_RELEASE_TAG)" -out $(DIST)/anorak -agent-host-image $(DIST)/agent-host/$(ANORAK_AGENT_HOST_ASSET)
 
 # A person's agent host on a multi-user install: docs/anorak/agents.md, A person's container
 AGENT_HOST_IMAGE ?= anorak-agent-host:dev

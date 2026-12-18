@@ -1,6 +1,17 @@
-{{/* the list's top row: New pipeline when the viewer makes files here, else the filter; and the hide button */}}
+{{/* the list's top row: New pipeline when the viewer makes files here (New), asking in which linked pipeline repo when
+   they can in several (Places), else the filter; and the hide button */}}
+{{$places := .Places}}
 <div class="pb-ltop">
-	{{if .}}<button type="button" class="pb-newbtn" data-pb-new-file disabled>{{svg "octicon-plus" 16}}<span>{{ctx.Locale.Tr "repo.pipelines_new_pipeline_button"}}</span></button>{{else}}{{template "repo/pipelines/list_search"}}{{end}}
+	{{if and $places (gt (len $places) 1)}}
+		<div class="ui dropdown pb-newbtn" data-pb-new-menu>{{svg "octicon-plus" 16}}<span>{{ctx.Locale.Tr "repo.pipelines_new_pipeline_button"}}</span>{{svg "octicon-triangle-down" 12}}
+			<div class="menu">
+				<div class="header">{{ctx.Locale.Tr "repo.pipelines_new_pipeline_in"}}</div>
+				{{range $places}}{{if .Here}}<div class="item" data-pb-new-file><span class="tw-font-mono">{{.Repo}}</span></div>{{else}}<a class="item" href="{{.Link}}"><span class="tw-font-mono">{{.Repo}}</span></a>{{end}}{{end}}
+			</div>
+		</div>
+	{{else if .New}}<button type="button" class="pb-newbtn" data-pb-new-file disabled>{{svg "octicon-plus" 16}}<span>{{ctx.Locale.Tr "repo.pipelines_new_pipeline_button"}}</span></button>
+	{{else if $places}}<a class="pb-newbtn" href="{{(index $places 0).Link}}">{{svg "octicon-plus" 16}}<span>{{ctx.Locale.Tr "repo.pipelines_new_pipeline_button"}}</span></a>
+	{{else}}{{template "repo/pipelines/list_search"}}{{end}}
 	<button type="button" class="pb-iconbtn pb-hide-list" aria-controls="pb-list" aria-label="{{ctx.Locale.Tr "repo.pipelines_list_hide"}}" data-tooltip-content="{{ctx.Locale.Tr "repo.pipelines_list_hide"}}">{{svg "octicon-sidebar-expand" 16}}</button>{{/* octicons draw a right-hand panel, so the arrows read reversed here, as in the AI task list */}}
 </div>
-{{if .}}{{template "repo/pipelines/list_search"}}{{end}}
+{{if or .New $places}}{{template "repo/pipelines/list_search"}}{{end}}

@@ -20,11 +20,11 @@ func listUserRepos(ctx *context.APIContext, u *user_model.User, private bool) {
 	opts := utils.GetListOptions(ctx)
 
 	searchOpts := repo_model.SearchRepoOptions{
-		Actor:         u,
-		Private:       private,
-		HideOwnStores: true,
-		ListOptions:   opts,
-		OrderBy:       "id ASC",
+		Actor:           u,
+		Private:         private,
+		HideHiddenRepos: true,
+		ListOptions:     opts,
+		OrderBy:         "id ASC",
 	}
 	searchOpts.ApplyPublicOnly(ctx.PublicOnly)
 
@@ -111,7 +111,7 @@ func ListMyRepos(ctx *context.APIContext) {
 		Actor:              ctx.Doer,
 		OwnerID:            ctx.Doer.ID,
 		Private:            ctx.IsSigned,
-		HideOwnStores:      true,
+		HideHiddenRepos:    true,
 		IncludeDescription: true,
 	}
 	opts.ApplyPublicOnly(ctx.PublicOnly)

@@ -1,6 +1,6 @@
 import {computed, ref} from 'vue';
 
-type Queue = (task: (live: () => boolean) => Promise<void>) => Promise<void>;
+type Queue = (task: (live: () => boolean, failed: () => void) => Promise<void>) => Promise<void>;
 
 // useAppliedText is a text field whose edits apply through the page's queue: the text is read when its request reaches
 // the queue's front, and an edit stays dirty, with its error, until a request for it succeeds. send answers '' when the
@@ -13,7 +13,7 @@ export function useAppliedText(initial: string, queue: Queue, send: (content: st
 
   function apply(force = false): Promise<void> {
     if (!dirty.value && !force) return Promise.resolve();
-    return queue(async (live) => {
+    return queue(async (live, markFailed) => {
       const content = text.value;
       let msg: string | null;
       try {
@@ -24,6 +24,7 @@ export function useAppliedText(initial: string, queue: Queue, send: (content: st
       if (msg === null || !live()) return;
       error.value = msg;
       failed.value = msg !== '';
+      if (failed.value) markFailed();
       if (!failed.value && text.value === content) dirty.value = false;
     });
   }
@@ -39,7 +40,7 @@ export function useAppliedText(initial: string, queue: Queue, send: (content: st
 
 // readyFor answers why a file operation can't go now, '' when it can: it waits for the queued edits first, so the check
 // sees how the last one ended.
-export async function readyFor(drain: () => Promise<void>, blocked?: () => string): Promise<string> {
+export async function readyFor(drain: () => Promise<unknown>, blocked?: () => string): Promise<string> {
   await drain();
   return blocked?.() ?? '';
 }
@@ -68,7 +69,7 @@ export function renameQueue() {
   }
   // rename queues name's rename to to through run, which gets the name to rename, read at the queue's front, and calls
   // applied within its turn
-  async function rename(name: string, to: string, run: (from: () => string, applied: (ok: boolean) => void) => Promise<void>, drain: () => Promise<void>) {
+  async function rename(name: string, to: string, run: (from: () => string, applied: (ok: boolean) => void) => Promise<void>, drain: () => Promise<unknown>) {
     const at = last;
     const r: Rename = {seq: ++last, from: follow(name, at), to};
     renames.push(r);

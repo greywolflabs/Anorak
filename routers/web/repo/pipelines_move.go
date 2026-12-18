@@ -7,13 +7,15 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	shared_anorak "gitea.dev/routers/web/shared/anorak"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
@@ -30,8 +32,18 @@ type moveCard struct {
 	Task   *anorak_model.AgentTask // the open move task
 	CanRun bool                    // the viewer may run the repo's agents
 	Start  string                  // why no task can start for the viewer, as the start state's code; "" when one can
-	Link   string                  // where they fix that
+	Fix    string                  // where they fix that
 	Back   string                  // this page without ?move=1, where the card's buttons come back to
+	Into   []moveInto              // the linked pipeline repos the viewer can change, which the files can move into
+	Locked []string                // the linked ones they can't change
+	Make   string                  // New repository with Pipeline picked, when nothing is linked
+	Link   string                  // Settings › Pipelines, where an admin links one
+}
+
+// moveInto is a pipeline repo the move card offers, with how many other code repos link it, where its pipelines start too.
+type moveInto struct {
+	Repo   *repo_model.Repository
+	Others int
 }
 
 // setMoveCard fills MoveCard for repo admins of a code repo with workflow files, unless the offer was dismissed and
@@ -73,15 +85,50 @@ func setMoveCard(ctx *context.Context) bool {
 	}
 	switch card.Start = state.Code; card.Start {
 	case anorak_service.StartNoHost:
-		card.Link = repo.Link() + "/settings/agents"
+		card.Fix = repo.Link() + "/settings/agents"
 	case anorak_service.StartNoOwnHost, anorak_service.StartNotConnected:
-		card.Link = setting.AppSubURL + "/user/settings/agents"
+		card.Fix = setting.AppSubURL + "/user/settings/agents"
 	}
+	return setMoveInto(ctx, card)
+}
+
+// setMoveInto fills the pipeline repos the card offers to move into: the code repo's links the viewer can change.
+func setMoveInto(ctx *context.Context, card *moveCard) bool {
+	repo := ctx.Repo.Repository
+	links, err := anorak_model.ListCILinks(ctx, repo.ID)
+	if err != nil {
+		ctx.ServerError("ListCILinks", err)
+		return false
+	}
+	for _, ci := range links {
+		perm, err := access_model.GetDoerRepoPermission(ctx, ci, ctx.Doer)
+		if err != nil {
+			ctx.ServerError("GetDoerRepoPermission", err)
+			return false
+		}
+		if !perm.CanWrite(unit_model.TypeCode) {
+			card.Locked = append(card.Locked, ci.FullName())
+			continue
+		}
+		users, err := anorak_model.ListCILinkUsers(ctx, ci.ID)
+		if err != nil {
+			ctx.ServerError("ListCILinkUsers", err)
+			return false
+		}
+		card.Into = append(card.Into, moveInto{Repo: ci, Others: len(slices.DeleteFunc(users, func(r *repo_model.Repository) bool { return r.ID == repo.ID }))})
+	}
+	if len(links) == 0 && ctx.Doer != nil { // Make one, back here linked
+		var ok bool
+		if card.Make, ok = makeOneLink(ctx, repo); !ok {
+			return false
+		}
+	}
+	card.Link = repo.Link() + "/settings/pipelines"
 	return true
 }
 
-// PipelinesMoveWorkflows starts an agent task that moves the repo's workflow files into its own pipeline store, made
-// first when it has none, and opens the task.
+// PipelinesMoveWorkflows starts an agent task that moves the repo's workflow files into the linked pipeline repository
+// the form names (ci_repo), or the only one the doer can change, and opens the task.
 func PipelinesMoveWorkflows(ctx *context.Context) {
 	repo := ctx.Repo.Repository
 	back := repo.Link() + "/pipelines"
@@ -109,32 +156,34 @@ func PipelinesMoveWorkflows(ctx *context.Context) {
 		ctx.NotFound(nil)
 		return
 	}
+	card := &moveCard{}
+	if !setMoveInto(ctx, card) {
+		return
+	}
+	pick := slices.IndexFunc(card.Into, func(in moveInto) bool { return in.Repo.ID == ctx.FormInt64("ci_repo") })
+	if pick < 0 && len(card.Into) == 1 && ctx.FormString("ci_repo") == "" {
+		pick = 0
+	}
+	if pick < 0 {
+		switch {
+		case len(card.Into) > 0:
+			fail(ctx.Locale.TrString("repo.pipelines_move_pick"))
+		case len(card.Locked) > 0:
+			fail(ctx.Locale.TrString("repo.pipelines_move_locked", strings.Join(card.Locked, ", ")))
+		default:
+			fail(ctx.Locale.TrString("repo.pipelines_move_none_linked"))
+		}
+		return
+	}
 	cmd, ok := moveTaskAgent(ctx)
 	if !ok {
 		return
 	}
-	var refusal string // why the store can't be used, for the flash
-	errRefused := errors.New("refused")
-	ci := func() (*repo_model.Repository, error) {
-		store, _, err := anorak_service.EnsureOwnStore(ctx, ctx.Doer, repo)
-		if err == nil {
-			return store, nil
-		}
-		if errors.Is(err, util.ErrPermissionDenied) || errors.Is(err, util.ErrInvalidArgument) {
-			refusal = err.Error()
-			return nil, errRefused
-		}
-		log.Error("EnsureOwnStore(%s): %v", repo.FullName(), err)
-		refusal = ctx.Locale.TrString("repo.pipelines_store_failed")
-		return nil, errRefused
-	}
 	cmd.Title = ctx.Locale.TrString("repo.pipelines_move_task_title")
-	index, err := anorak_service.StartWorkflowMove(ctx, ctx.Doer, ctx.Repo.Permission, repo, ci, cmd)
+	index, err := anorak_service.StartWorkflowMove(ctx, ctx.Doer, ctx.Repo.Permission, repo, card.Into[pick].Repo, cmd)
 	var busy anorak_service.ErrWorkflowMoveBusy
 	var refused *anorak_service.AgentError
 	switch {
-	case errors.Is(err, errRefused):
-		fail(refusal)
 	case errors.As(err, &busy) && busy.Task != nil:
 		ctx.Redirect(repo.Link() + "/agents/" + strconv.FormatInt(busy.Task.Index, 10))
 	case errors.As(err, &busy):

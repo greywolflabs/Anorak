@@ -77,3 +77,13 @@ also mounts a drive letter with `rclone mount anorak: X:`.
   still where they were.
 - Folders with more than 10,000 files open on the Drive tab only.
 - Locks, empty folders and properties live in the memory of one Anorak process.
+
+## On a share
+
+A Drive [kept on a share](/drive/shares/) mounts the same way, with these differences. A new empty folder is made on
+the share right away, not kept in memory. The free space your file manager shows is the share's own, and no space used
+is reported, because the share's size is the limit; the limit per file still applies. A lock stops other mounts of the
+Drive from saving a file, but not other computers writing to the share directly: if the file changed on the share
+since your program opened it, saving is refused (your program says it couldn't save) and the share's version is kept,
+so save again under another name or open the file again. While the share doesn't answer, the mount answers with an
+error instead of the files.

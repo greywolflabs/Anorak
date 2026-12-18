@@ -6,12 +6,12 @@ package anorak
 import (
 	"context"
 
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 )
 
-// PipelineSetting is a repo's pipeline choices: a code repo's for its own pipeline store, a pipeline repo's for who may
-// use it. No row is every default.
+// PipelineSetting is a repo's pipeline choices: a pipeline repo's for who may use it and who puts changes live.
+// No row is every default.
 type PipelineSetting struct {
 	ID              int64 `xorm:"pk autoincr"`
 	OwnerID         int64 `xorm:"INDEX NOT NULL"`
@@ -26,7 +26,7 @@ func (*PipelineSetting) TableName() string {
 
 func init() {
 	db.RegisterModel(new(PipelineSetting))
-	ownstore.Use()
+	putlive.Use()
 }
 
 func GetPipelineSetting(ctx context.Context, repoID int64) (*PipelineSetting, error) {

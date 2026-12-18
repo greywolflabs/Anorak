@@ -64,7 +64,7 @@ func TestLeaseRequestPin(t *testing.T) {
 // went through the host's JSON.
 func TestCardSeal(t *testing.T) {
 	pin := strings.Repeat("a", 64)
-	r := agent.ApprovalRequested{Tool: "mcp__anorak__docs_delete", Summary: "Delete a.md", Pin: pin, Seal: cardSeal("att", "docs_delete", "Delete a.md", pin, nil)}
+	r := agent.ApprovalRequested{Tool: "mcp__anorak__docs_delete", Summary: "Delete a.md", Pin: pin, Seal: cardSeal("att", "docs_delete", "Delete a.md", pin, nil, "")}
 	assert.True(t, checkCardSeal("att", &r))
 	for _, edit := range []func(*agent.ApprovalRequested){
 		func(r *agent.ApprovalRequested) { r.Summary = "Delete b.md" },
@@ -79,7 +79,7 @@ func TestCardSeal(t *testing.T) {
 	assert.False(t, checkCardSeal("other", &r))
 
 	card := agent.PermissionCard{Group: agent.GroupDelete, Sentence: "Delete repository tj/old", Undo: agent.UndoNo, Request: agent.PermissionRequest{Method: "DELETE", Path: "/api/v1/repos/tj/old", Body: json.Value(`{"b": 1, "a": [1, 2]}`)}}
-	sealed := agent.ApprovalRequested{Tool: agent.ToolAskPermission, Summary: card.Sentence, Permission: &card, PermissionPin: pin, Seal: cardSeal("att", agent.ToolAskPermission, card.Sentence, pin, &card)}
+	sealed := agent.ApprovalRequested{Tool: agent.ToolAskPermission, Summary: card.Sentence, Permission: &card, PermissionPin: pin, Seal: cardSeal("att", agent.ToolAskPermission, card.Sentence, pin, &card, "")}
 	b, err := json.Marshal(sealed)
 	require.NoError(t, err)
 	var back agent.ApprovalRequested
@@ -156,7 +156,7 @@ func TestRedactCard(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, summary, token)
 	pin := strings.Repeat("a", 64)
-	r := agent.ApprovalRequested{RequestID: "r", CallID: "c", Tool: "run_pipeline", Summary: summary, Options: []agent.ApprovalDecision{agent.AllowOnce}, Pin: pin, Seal: cardSeal("att", "run_pipeline", summary, pin, nil)}
+	r := agent.ApprovalRequested{RequestID: "r", CallID: "c", Tool: "run_pipeline", Summary: summary, Options: []agent.ApprovalDecision{agent.AllowOnce}, Pin: pin, Seal: cardSeal("att", "run_pipeline", summary, pin, nil, "")}
 	san, err := NewAgentSanitizer()
 	require.NoError(t, err)
 	b, err := json.Marshal(r)

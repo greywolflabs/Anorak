@@ -35,7 +35,7 @@ export function codingOptions(agents: Agent[], lists: Lists, texts: Texts, label
   const ordered = [...lists.coding.map(byID).filter((a): a is Agent => Boolean(a)), ...agents.filter((a) => !lists.coding.includes(a.id))];
   return [
     {value: '0', label: texts.your_default, hint: first?.name},
-    ...ordered.map((a) => ({value: String(a.id), label: a.name, tile: a.engine, hint: label(a)})),
+    ...ordered.map((a) => ({value: String(a.id), label: a.name, tile: a.engine, onServer: Boolean(a.model_server), hint: label(a)})),
   ];
 }
 

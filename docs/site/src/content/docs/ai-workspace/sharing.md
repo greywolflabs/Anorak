@@ -28,6 +28,8 @@ from then on. The answers the old driver gave to tool requests don't carry over.
 - Conversations are stored in a hidden Git repository beside the code, `<owner>/<name>.agents.git`, which code readers
   can fetch from but a normal clone never touches.
 - Forks and push mirrors leave conversations out.
+- A task that also changes other repositories stays readable to everyone who reads its home repository, added
+  repositories' names included: see [Tasks across repos](/ai-workspace/repos/#who-sees-what).
 - A linked issue shows only to those of them who can read the issue too (see [Who links and who sees a link](/ai-workspace/linked-issues/#who-links-and-who-sees-a-link)).
 
 ## Memory
@@ -53,29 +55,31 @@ API browser at `/api/swagger` lists every route.
 
 ## Pipelines from a code repository
 
-Agents working in a code repository know where its pipelines live: its own [pipeline store](/pipelines/anorak/#the-pipeline-store),
-and the shared pipeline repositories it uses. In Work mode, an agent asked for a pipeline
-writes it in [a draft of its own](/pipelines/build/#an-agents-draft) in the store, which is made the first time an
-agent starts a pipeline change if the repository has none yet (or in a shared pipeline repository when you name one).
-It never writes into your draft and never pushes to production. What starts each pipeline is in its file, so the
-agent changes it there, in its draft, like the rest of the pipeline.
+Agents working in a code repository know where its pipelines live: the
+[pipeline repositories it links](/pipelines/shared/#links), and the single shared pipelines it uses. In Work mode, an
+agent asked for a pipeline writes it on a branch of its own in the linked pipeline repository you can change. When the
+repository links several, the agent asks which one, or you name it; when it links none, the agent asks you to make a
+pipeline repository and link it, and can offer to link one you have (with a card, for repository admins). Nothing is
+made for it. It never writes into your unsaved changes and never pushes to the live version. What starts each pipeline
+is in its file, so the agent changes it there, on its branch, like the rest of the pipeline.
 
-When the draft is ready, the agent checks it the way Promote does and the chat shows its card: the pipeline's name,
-*new draft* or *draft*, what starts it, who it runs as, its steps in a row, and three buttons:
+When the change is ready, the agent checks it the way saving does and the chat shows its card: *Claude's change* (or
+the agent's engine), the pipeline's name, which pipeline repository it's in and what starts it, who it runs as, its
+steps in a row, and three buttons:
 
-- **Open draft** opens it on the **Pipelines** tab, where you can look at the graph and edit it. Your saves go onto
-  the agent's draft, and the agent sees them on its branch.
-- **▶ Try draft** runs it once on a branch you pick, as you, posting no status.
-- **Promote to production** puts it live in one click. When the repository asks for a review first, or you can save
-  drafts but not promote, it opens the Promote dialog on the **Pipelines** tab to pick who to ask, and the card then
-  says *Waiting for sam's review*.
+- **Open** opens it on the pipeline's page, where you can look at the graph and edit it. Your edits go onto the agent's
+  branch, and the agent sees them there.
+- **▶ Try** runs it once on a branch you pick, as you, posting no status.
+- **Apply** puts it live in one click. When the pipeline repository asks for a review first, or you can't put changes
+  live there, it opens the dialog that asks for a review instead, and the card then says *Waiting for sam's review*.
 
-The agent promotes on its own only when you ask it to, with its own card (under Ask me) that names the commits and
-files. It refuses when a review is needed or you can't promote there, and asks you to promote from the card. It can
-also try its draft, after a card. Once the draft is live, the card says so, the chat shows *The pipeline draft went
-live* and offers **It's live: carry on**, and the agent's next pipeline change starts a new draft from production. The
-task's side panel shows a **Pipeline draft** card for it: **Open draft**, how far ahead it is, its checks (none show
-when the pipeline repository has no CI) and its pull request once one is opened. On the **Pipelines** tab of a
+Once applied, the change is live in every repository linked to that pipeline repository, as saving there is. The agent
+applies on its own only when you ask it to, with its own card (under Ask me) that names the commits and files. It
+refuses when a review is needed or you can't apply there, and asks you to use **Apply** on the card. It can also try
+its change, after a card. Once the change is live, the card says so, the chat shows *The pipeline change went live*
+and offers **It's live: carry on**, and the agent's next pipeline change starts on a new branch from the live version.
+The task's side panel shows a **Pipeline change** card for it: **Open draft**, how far ahead it is, its checks (none
+show when the pipeline repository has no CI) and its pull request once one is opened. On the **Pipelines** tab of a
 repository with no pipelines yet, **Ask an agent to write one** opens Home's prompt box on that repository with that
 request filled in, ready for you to send.
 

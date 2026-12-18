@@ -379,6 +379,11 @@ func indexDocSearch(ctx context.Context, docID int64) error {
 	var entry *docs_indexer.Entry
 	if doc != nil && (doc.Kind == docs.KindDoc || doc.Kind == docs.KindArtifact && task != nil) { // none for Deleted files
 		entry = &docs_indexer.Entry{Scope: scope, Source: docSource(doc, task), Key: key, Gen: row.Gen, Updated: int64(doc.UpdatedUnix), Title: doc.Path().String()}
+		if doc.Kind == docs.KindDoc && doc.OnShare() {
+			if doc, err = detectShareType(ctx, doc); err != nil {
+				return err
+			}
+		}
 		if text.Has(doc.MediaType) {
 			t, parts, err := readDocText(ctx, doc)
 			if err != nil {
@@ -504,9 +509,14 @@ func readDriveTextNow(ctx context.Context, doc *anorak_model.Doc) (*anorak_model
 func extractDocText(ctx context.Context, doc *anorak_model.Doc, rev *anorak_model.DocRevision, maxText int64) (*anorak_model.DocText, error) {
 	t := &anorak_model.DocText{RevisionID: rev.ID, RepoID: rev.RepoID, DocID: doc.ID, Extractor: text.Version, MaxText: maxText}
 	var parts []*anorak_model.DocTextPart
-	if same, err := anorak_model.FindDocTextBySHA(ctx, doc.ID, rev.SHA256, text.Version, maxText); err != nil {
-		return nil, err
-	} else if same != nil && same.RevisionID != rev.ID {
+	var same *anorak_model.DocText
+	var err error
+	if rev.SHA256 != "" { // a share's version has no hash: its bytes weren't kept
+		if same, err = anorak_model.FindDocTextBySHA(ctx, doc.ID, rev.SHA256, text.Version, maxText); err != nil {
+			return nil, err
+		}
+	}
+	if same != nil && same.RevisionID != rev.ID {
 		if parts, err = anorak_model.GetDocTextParts(ctx, same.RevisionID); err != nil {
 			return nil, err
 		}
@@ -515,14 +525,16 @@ func extractDocText(ctx context.Context, doc *anorak_model.Doc, rev *anorak_mode
 			p.ID = 0
 		}
 	} else {
-		f, err := storage.AnorakDocs.Open(rev.StoragePath)
-		if err != nil {
-			return nil, err
-		}
-		res, err := text.Extract(ctx, rev.MediaType, f, rev.Size, text.Options{
-			MaxText: maxText, Timeout: setting.AnorakDocs.ExtractTimeout, TempDir: docsTextTempDir(), Executable: setting.AppPath,
+		var res *text.Result
+		err = readRevisionStable(ctx, doc, rev, func(f storage.Object) (err error) {
+			if !contentOf(f, rev) {
+				return errDocTextLater // a newer version was found on the share: its revision's own read follows
+			}
+			res, err = text.Extract(ctx, rev.MediaType, f, rev.Size, text.Options{
+				MaxText: maxText, Timeout: setting.AnorakDocs.ExtractTimeout, TempDir: docsTextTempDir(), Executable: setting.AppPath,
+			})
+			return err
 		})
-		f.Close()
 		failure, isFailure := errors.AsType[*text.Error](err)
 		switch {
 		case isFailure:

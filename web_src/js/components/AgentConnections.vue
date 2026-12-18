@@ -4,22 +4,24 @@ import SvgIcon from './SvgIcon.vue';
 import AgentTerminal from './AgentTerminal.vue';
 import AgentModelServerForm from './AgentModelServerForm.vue';
 import AgentModelServerRow from './AgentModelServerRow.vue';
+import AgentOwnHost from './AgentOwnHost.vue';
 import {GET, POST} from '../modules/fetch.ts';
 import {onUserEvent} from '../modules/worker.ts';
 import {confirmModal} from '../features/comp/ConfirmModal.ts';
 import type {TerminalState} from '../features/agents/terminal-connection.ts';
-import {engineLetter, engineName} from '../features/agents/agent-profiles.ts';
+import {engineLetter, engineName, tileClass} from '../features/agents/agent-profiles.ts';
 import {acpTileClass} from '../modules/acp-agents.ts';
+import {ownHostPolls, pendingSignIn, setPendingSignIn, type OwnHost, type OwnHostError} from '../features/agents/own-host.ts';
 
 // services/anorak/agents_connections.go
-export type ConnectionState = {connected: boolean, runnable: boolean, login: string, account: string, checked: number};
+export type ConnectionState = {connected: boolean, runnable: boolean, login: string, account: string, checked: number, unusable?: boolean, check_failed?: boolean, note?: string};
 export type EngineConnection = {name: string, version: string, problem: string, min_version: string, from_list?: boolean, no_sign_in?: boolean, connection: ConnectionState | null, servers: string[]};
 export type ModelServerRow = {
   id: number, name: string, source: string, on: boolean, url: string, status: string, problem: string, checked: number, answered: number,
   model_count: number, engines: string[], kinds: string[], usable: string[], key_set: boolean, used_by: number, people: number,
 };
 export type HostConnections = {
-  id: number, name: string, builtin: boolean, online: boolean, sign_in: boolean, engines: EngineConnection[],
+  id: number, name: string, builtin: boolean, own?: boolean, online: boolean, sign_in: boolean, engines: EngineConnection[],
   server_engines: Array<{name: string, kind: string}>, model_servers: ModelServerRow[],
 };
 type SignIn = {host: HostConnections, engine: string, action: 'login' | 'logout', key: number};
@@ -34,6 +36,11 @@ const props = defineProps<{
   serverTexts: Record<string, string>,
   serversUrl: string,
   terminalTexts: Record<string, string>,
+  ownHost: OwnHost | null, // a multi-user server's: the person's own agent host
+  ownHostUrl: string,
+  ownTexts: Record<string, string>,
+  adminUrl: string,
+  userId: number,
 }>();
 
 const hosts = shallowRef(props.hosts);
@@ -46,7 +53,11 @@ let refreshTimer: ReturnType<typeof setInterval> | undefined;
 let afterEnd: Array<ReturnType<typeof setTimeout>> = [];
 const unsubscribe: Array<() => void> = [];
 
-const hostName = (host: HostConnections) => host.name || props.texts.unnamed;
+const ownHost = shallowRef(props.ownHost);
+const ownError = shallowRef<OwnHostError | null>(null);
+const ownBusy = shallowRef(false);
+const pending = shallowRef(props.ownHost ? pendingSignIn(props.userId) : '');
+const hostName = (host: HostConnections) => host.own ? props.texts.your_host : host.name || props.texts.unnamed;
 const format = (text: string, ...args: string[]) => args.reduce((t, a, i) => t.replace(`%[${i + 1}]s`, () => a), text);
 const label = (text: string, host: HostConnections, engine: string) => format(text, engineName(engine), hostName(host));
 const canSignIn = (host: HostConnections, engine: EngineConnection) => host.online && host.sign_in && !engine.problem && !engine.no_sign_in;
@@ -60,6 +71,15 @@ function problem(e: EngineConnection): string {
   return e.problem === 'needs_setup' ? props.texts.needs_setup : props.texts.missing;
 }
 const checkedAt = (c: ConnectionState) => new Date(c.checked * 1000).toISOString();
+const signedIn = (e: EngineConnection) => Boolean(e.connection?.connected || e.connection?.unusable);
+
+// noteLine says why an engine's sign-in can't be used or its last check failed, in the engine's own words when it gave some
+function noteLine(e: EngineConnection): string {
+  const c = e.connection;
+  if (c?.check_failed) return c.note ? format(props.texts.check_failed_says, engineName(e.name), c.note) : props.texts.check_failed; // the latest word, also on an unusable sign-in
+  if (c?.unusable) return format(props.texts[c.note ? 'unusable_says' : 'unusable_why'], engineName(e.name), c.note ?? '');
+  return '';
+}
 const isEditing = (host: HostConnections, server: number) => editing.value?.host === host.id && editing.value.server === server;
 
 function details(c: ConnectionState): string {
@@ -76,12 +96,16 @@ async function refresh() {
     if (!resp.ok) return;
     const state = await resp.json();
     if (n !== refreshes) return;
+    const waiting = ownBusy.value && state.own_host?.state === 'none'; // the sign-in waits for Podman before its host exists
+    if (!waiting) ownHost.value = state.own_host ?? null;
     show(state.hosts);
   } catch {} // the next event or refresh tries again; what's shown stays meanwhile
 }
 
 function show(list: HostConnections[]) {
   hosts.value = list;
+  openPending();
+  pace();
   const connected = [...new Set(list.flatMap((h) => h.engines.filter((e) => e.connection?.runnable).map((e) => e.name)))];
   document.dispatchEvent(new CustomEvent('agent-connections-changed', {detail: {connected}})); // the Your agents card's Add menu
 }
@@ -117,7 +141,50 @@ async function removeServer(host: HostConnections, s: ModelServerRow) {
   if (resp.ok) onSaved((await resp.json()).hosts);
 }
 
-function startRefresh(every: number) {
+// openPending opens the sign-in the person asked for once their own host is ready to run it; an engine whose install
+// failed shows as missing instead
+function openPending() {
+  if (!pending.value || ownHost.value?.state !== 'ready' || signIn.value) return;
+  pending.value = pendingSignIn(props.userId); // another tab may have opened it already
+  const host = hosts.value.find((h) => h.own);
+  const engine = host?.engines.find((e) => e.name === pending.value);
+  if (!host || !engine) return;
+  setPending('');
+  if (canSignIn(host, engine)) open(host, engine.name, 'login');
+}
+function setPending(engine: string) {
+  pending.value = engine;
+  setPendingSignIn(props.userId, engine);
+}
+// ensureOwnHost makes the person's own host and its container, or starts it again
+async function ensureOwnHost(engine?: string) {
+  if (engine) setPending(engine);
+  ownBusy.value = true;
+  ownError.value = null;
+  if (ownHost.value?.state === 'none') ownHost.value = {...ownHost.value, state: 'making'};
+  try {
+    const resp = await POST(props.ownHostUrl);
+    const answer = await resp.json();
+    if (answer.own_host) ownHost.value = answer.own_host;
+    const shown = answer.own_host?.state === 'upgrading' || answer.own_host?.state === 'removing'; // the card says why
+    if (answer.error && !shown) ownError.value = {error: answer.error, message: answer.message};
+  } catch {
+    ownError.value = {error: 'failed', message: props.ownTexts.cant};
+  } finally {
+    ownBusy.value = false;
+  }
+  if (ownError.value && ownHost.value?.state === 'making') ownHost.value = {...ownHost.value, state: 'none'};
+  refresh();
+}
+let every = 0;
+let live = document.documentElement.getAttribute('data-user-events-connected') === 'true';
+// pace asks often while the person's own host gets ready, else as live updates allow
+function pace() {
+  const want = ownHost.value && ownHostPolls(ownHost.value.state) ? 3000 : live ? 60000 : 10000;
+  if (want !== every) startRefresh(want);
+}
+function startRefresh(ms: number) {
+  every = ms;
   clearInterval(refreshTimer);
   refreshTimer = setInterval(refresh, every);
 }
@@ -152,15 +219,19 @@ onMounted(() => {
   unsubscribe.push(
     onUserEvent('agent-connections', refresh),
     onUserEvent('worker-connected', () => {
+      live = true;
       refresh();
-      startRefresh(60000);
+      pace();
     }),
-    onUserEvent('worker-unavailable', () => startRefresh(10000)),
+    onUserEvent('worker-unavailable', () => {
+      live = false;
+      pace();
+    }),
   );
   // whether hosts are online, and when sign-ins were last checked; more often without live updates, which this page,
   // loaded after them, may have missed hearing about
-  const live = document.documentElement.getAttribute('data-user-events-connected') === 'true';
-  startRefresh(live ? 60000 : 10000);
+  pace();
+  openPending();
 });
 
 onBeforeUnmount(() => {
@@ -172,7 +243,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="agent-connections">
-    <div v-if="!hosts.length" class="tw-text-text-light">{{ texts.no_hosts }}</div>
+    <AgentOwnHost
+      v-if="ownHost && ownHost.state !== 'ready'" :own-host="ownHost" :error="ownError" :pending="pending" :busy="ownBusy"
+      :admin-url="adminUrl" :texts="ownTexts" @sign-in="ensureOwnHost" @start="ensureOwnHost()"
+    />
+    <div v-if="!hosts.length && !ownHost" class="tw-text-text-light">{{ texts.no_hosts }}</div>
     <div v-for="host in hosts" :key="host.id" class="agent-host" :data-host="host.id">
       <div class="agent-host-head flex-text-block">
         <SvgIcon name="octicon-server"/>
@@ -184,7 +259,7 @@ onBeforeUnmount(() => {
       <div v-if="!host.engines.length" class="agent-host-note tw-text-text-light">{{ texts.no_engines }}</div>
       <div v-for="engine in host.engines" :key="engine.name" class="agent-engine flex-text-block tw-flex-wrap" :data-engine="engine.name">
         <span v-if="engine.from_list" class="acp-tile" :class="acpTileClass(engine.name)" aria-hidden="true">{{ engineLetter(engine.name) }}</span>
-        <span v-else class="agent-engine-icon" :class="`agent-engine-${engine.name}`" aria-hidden="true">{{ engineLetter(engine.name) }}</span>
+        <span v-else class="agent-engine-icon" :class="tileClass(engine.name)" aria-hidden="true">{{ engineLetter(engine.name) }}</span>
         <div class="agent-engine-info">
           <div>
             <strong>{{ engineName(engine.name) }}</strong> <span class="tw-text-text-light tw-text-12">{{ engine.version }}</span>
@@ -205,13 +280,15 @@ onBeforeUnmount(() => {
           <div v-else-if="engine.servers.length" class="tw-text-text-light tw-text-12">
             {{ serverTexts.model_server }} · {{ engine.servers.join(', ') }} · {{ serverTexts.not_signed_in }}
           </div>
+          <div v-if="noteLine(engine)" class="agent-engine-note tw-text-12">{{ noteLine(engine) }}</div>
         </div>
         <div class="flex-text-block tw-flex-wrap">
           <span v-if="engine.problem && engine.from_list" class="agent-engine-state" :class="engine.problem === 'blocked' ? 'tw-text-yellow' : 'tw-text-text-light'"><SvgIcon name="octicon-dot-fill"/> {{ problem(engine) }}</span>
           <span v-else-if="engine.problem" class="agent-engine-state tw-text-yellow"><SvgIcon name="octicon-alert"/> {{ problem(engine) }}</span>
+          <span v-else-if="engine.connection?.unusable" class="agent-engine-state tw-text-yellow"><SvgIcon name="octicon-alert"/> {{ texts.unusable }}</span>
           <span v-else-if="engine.connection?.connected || engine.servers.length" class="agent-engine-state tw-text-green"><SvgIcon name="octicon-dot-fill"/> {{ texts.connected }}</span>
           <span v-else class="agent-engine-state tw-text-text-light"><SvgIcon name="octicon-dot-fill"/> {{ texts.not_connected }}</span>
-          <template v-if="engine.connection?.connected">
+          <template v-if="signedIn(engine)">
             <button class="ui small basic button" type="button" :disabled="!canSignIn(host, engine)" :aria-label="label(texts.reconnect_label, host, engine.name)" @click="open(host, engine.name, 'login')">{{ texts.reconnect }}</button>
             <button v-if="!engine.from_list" class="ui small basic red button" type="button" :disabled="!canSignOut(host, engine)" :aria-label="label(texts.disconnect_label, host, engine.name)" @click="disconnect(host, engine.name)">{{ texts.disconnect }}</button>
           </template>
@@ -280,21 +357,8 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   border-radius: var(--border-radius);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-white);
-  background: var(--color-grey); /* dark in both themes, for an engine without a colour of its own */
-}
-
-/* the theme's nearest to the engines' own colours, which the agents mockup uses */
-.agent-engine-claude {
-  background: var(--color-orange);
-}
-
-.agent-engine-codex {
-  background: var(--color-grey);
-}
-
-.agent-engine-opencode {
-  background: var(--color-black);
+  color: var(--eng-fg, var(--color-white));
+  background: var(--eng-bg, var(--color-grey)); /* dark in both themes, for an engine without a colour of its own */
 }
 
 .agent-server-switch {

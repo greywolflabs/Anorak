@@ -438,3 +438,63 @@ func TestPersonalMCPKeptOutOfJournal(t *testing.T) {
 	assert.Contains(t, string(driver.Payload(f.ctx, live)), "sentinel-text", "live too")
 	assert.NotContains(t, string(instanceOwner.Payload(f.ctx, live)), "sentinel")
 }
+
+// TestTurnFailureKeptOutOfJournal: why the agent host refused to start a turn's engine reaches the journal without its
+// detail; a person reading the task sees it when the turn is theirs or they're a site admin, who still reads no one's
+// memory, and no turn's conversation holds it, not even its person's.
+func TestTurnFailureKeptOutOfJournal(t *testing.T) {
+	f := newAgentsFixture(t)
+	require.NoError(t, db.TruncateBeans(f.ctx, new(anorak_model.AgentInstance)))
+	defer func() { require.NoError(t, db.TruncateBeans(f.ctx, new(anorak_model.AgentInstance))) }() // before t.Context ends
+	require.NoError(t, anorak_model.SetAgentInstance(f.ctx, 0, 4, anorak_model.AgentPolicyWriters))
+	ingestFailed := func(failed agent.TurnFailed) (int64, RunnerEvent) {
+		t.Helper()
+		index := f.create()
+		attempt, gen := f.lease(index)
+		turn := f.task(index).TurnID
+		e := runnerEvent(agent.KindTurnFailed, turn, failed)
+		_, err := IngestRunnerBatch(f.ctx, f.repo, index, 1, attempt, gen, []RunnerEvent{
+			runnerEvent(agent.KindToolCall, turn, agent.ToolCall{CallID: "m", Tool: agent.MCPMemoryTool, Input: json.Value(`{"action":"add","note":"user","content":"sentinel-memory"}`)}),
+			runnerEvent(agent.KindToolResult, turn, agent.ToolResult{CallID: "m", Status: agent.ToolOK, Output: `{"changed":true,"entries":["sentinel-memory"],"gauge":"USER 1% — 15/1,375"}`}),
+			e,
+		})
+		require.NoError(t, err)
+		return index, e
+	}
+	index, failed := ingestFailed(agent.TurnFailed{Reason: "engine_failed", Retryable: true, Detail: ".agents/sentinel-reason is empty"})
+	read := func(index int64, hider MemoryHider) string {
+		t.Helper()
+		events, _, err := ListAgentEvents(f.ctx, f.repo, index, 0, 0)
+		require.NoError(t, err)
+		require.NoError(t, hider.Events(f.ctx, events))
+		b, _ := json.Marshal(events)
+		return string(b)
+	}
+	reader := func(id int64) MemoryHider {
+		h, err := NewReaderHider(f.ctx, f.repo.ID, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: id}))
+		require.NoError(t, err)
+		return h
+	}
+	journal := read(index, MemoryHider{repoID: f.repo.ID})
+	assert.NotContains(t, journal, "sentinel")
+	assert.Contains(t, journal, "engine_failed")
+
+	owner := read(index, reader(f.user.ID))
+	assert.Contains(t, owner, "sentinel-reason")
+	assert.Contains(t, owner, "sentinel-memory")
+	admin := read(index, reader(1))
+	assert.Contains(t, admin, "sentinel-reason", "a site admin sees why the host refused")
+	assert.NotContains(t, admin, "sentinel-memory", "and no one's memory")
+	assert.NotContains(t, read(index, reader(4)), "sentinel", "anyone else sees neither")
+	assert.NotContains(t, read(index, MemoryHider{repoID: f.repo.ID, userID: 1}), "sentinel", "nor a site admin's turn")
+	turn, err := turnMemoryHider(f.ctx, f.repo.ID, f.task(index).TurnID)
+	require.NoError(t, err)
+	assert.NotContains(t, read(index, turn), "sentinel-reason", "nor the person's own later turn")
+
+	live, _ := json.Marshal(agent.Envelope{ID: failed.ID, Task: index, Kind: agent.KindTurnFailed, Data: json.Value(`{"reason":"engine_failed","retryable":true}`)})
+	assert.Contains(t, string(reader(1).Payload(f.ctx, live)), "sentinel-reason", "live too")
+	assert.NotContains(t, string(reader(4).Payload(f.ctx, live)), "sentinel-reason")
+
+	index, _ = ingestFailed(agent.TurnFailed{Reason: "login_required", Detail: "sentinel-dropped"})
+	assert.NotContains(t, read(index, reader(1)), "sentinel-dropped", "a detail only an engine that didn't start has")
+}

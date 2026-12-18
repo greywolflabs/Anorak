@@ -170,7 +170,9 @@ test('lines of their own, and nothing for bookkeeping or what another issue show
 });
 
 test('a failed turn says why in words for the workspace reasons, the blocked one with its cause', () => {
-  const texts = {failed_workspace_busy: 'Busy.', failed_workspace_blocked: 'Blocked: %[1]s.', blocked_unattributed: 'nobody owns it', blocked_unknown: 'something'};
+  const texts = {failed_workspace_busy: 'Busy.', failed_workspace_blocked: 'Blocked: %[1]s.', blocked_unattributed: 'nobody owns it', blocked_unknown: 'something', failed_engine_detail: 'The host says: %[1]s'};
+  expect(failedLine(texts, {reason: 'engine_failed', detail: 'a $& b'}), 'to the turn\'s person and site admins').toBe('The host says: a $& b');
+  expect(failedLine(texts, {reason: 'engine_failed'}), 'anyone else').toBe('');
   expect(failedLine(texts, {reason: 'workspace_busy'})).toBe('Busy.');
   expect(failedLine(texts, {reason: 'workspace_blocked', blocker: 'unattributed'})).toBe('Blocked: nobody owns it.');
   expect(failedLine(texts, {reason: 'workspace_blocked'}), 'an older host names no cause').toBe('Blocked: something.');

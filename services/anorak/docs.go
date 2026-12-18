@@ -205,6 +205,10 @@ type PutDocOptions struct {
 	// DropPlaceholder, when it is still the doc's latest revision, is deleted once this write adds a new one: the empty
 	// first save a WebDAV client makes before the content
 	DropPlaceholder int64
+	// ExpectSeen, on a Drive on a share, refuses the write (ErrDocShareConflict, the share's bytes kept first) while the
+	// file's latest version was found on the share and nobody opened it since: a writer naming no version overwrites
+	// only what it could have seen
+	ExpectSeen bool
 
 	Title string // an artifact's new title, kept when empty; docs have none
 	// Before, when set, runs under the Drive's lock ahead of the committing transaction: an error refuses the write
@@ -214,6 +218,8 @@ type PutDocOptions struct {
 	// Then, when set, runs once the write committed, still under the lock, with the doc, its latest revision and
 	// whether the content was that revision's already
 	Then func(ctx context.Context, doc *anorak_model.Doc, rev *anorak_model.DocRevision, unchanged bool)
+
+	restoring int64 // on a share, the revision being restored: still the latest after the share was looked at, nothing is written
 }
 
 // PutDoc writes a doc's content as its new revision, creating the doc at a new path, for a person who may write the
@@ -236,17 +242,31 @@ func putDoc(ctx context.Context, d Drive, w DocWriter, kind docs.Kind, opts PutD
 	if err := checkDocWriter(ctx, d, w, kind, nil, false); err != nil {
 		return nil, nil, err
 	}
+	var s *share
 	if kind == docs.KindDoc {
 		opts.Title = ""
+		if s, err = driveWriteTarget(ctx, d); err != nil {
+			return nil, nil, err
+		} else if s != nil {
+			defer s.Close()
+		}
 	}
 	site := siteDriveLimits(ctx, d, kind)
 	limits, err := driveOverride(ctx, d, kind, site)
 	if err != nil {
 		return nil, nil, err
 	}
+	if s != nil && opts.Size >= 0 {
+		if free, err := s.place.Free(ctx); err == nil && free >= 0 && opts.Size > free {
+			return nil, nil, &ShareFullError{Free: free}
+		}
+	}
 	blob, err := stageDocBlob(d.Scope(), kind, p.Name, opts.Content, opts.Size, limits.File)
 	if err != nil {
 		return nil, nil, err
+	}
+	if s != nil {
+		return putShareDoc(ctx, d, w, s, p, opts, blob, limits)
 	}
 	return commitDocRevision(ctx, d, w, kind, p, opts, blob, site)
 }
@@ -327,6 +347,11 @@ func commitDocRevision(ctx context.Context, d Drive, w DocWriter, kind docs.Kind
 			}
 			if opts.Recheck != nil {
 				if err := opts.Recheck(ctx); err != nil {
+					return err
+				}
+			}
+			if kind == docs.KindDoc {
+				if err := checkDriveOnServer(ctx, scope); err != nil {
 					return err
 				}
 			}
@@ -472,13 +497,33 @@ func (e *DriveLimitError) Unwrap() error { return e.Err }
 // override of the largest file covers its artifacts too; their space is always MAX_ARTIFACTS_SIZE.
 type DriveLimits struct {
 	File, Space int64
+	Share       bool  // the Drive is on a share: no Drive limit, the share's own space is
+	Free        int64 // on a share, its free space, -1 when it doesn't say or can't be reached
 }
 
 // GetDriveLimits answers the Drive's limits for one kind. It reads the site's values, so never call it in a
 // transaction: the config cache would keep what the transaction sees.
 func GetDriveLimits(ctx context.Context, d Drive, kind docs.Kind) (DriveLimits, error) {
 	site := siteDriveLimits(ctx, d, kind)
-	return driveOverride(ctx, d, kind, site)
+	limits, err := driveOverride(ctx, d, kind, site)
+	if err != nil || kind != docs.KindDoc {
+		return limits, err
+	}
+	row, err := anorak_model.GetDriveStorage(ctx, d.Scope())
+	if err != nil || !row.FilesOnShare() {
+		return limits, err
+	}
+	limits.Share, limits.Space, limits.Free = true, -1, -1
+	if row.State != anorak_model.DriveStorageOK {
+		return limits, nil
+	}
+	if s, err := openDriveShare(ctx, d.Scope()); err == nil && s != nil {
+		defer s.Close()
+		if free, err := s.place.Free(ctx); err == nil {
+			limits.Free = free
+		}
+	}
+	return limits, nil
 }
 
 func siteDriveLimits(ctx context.Context, d Drive, kind docs.Kind) DriveLimits {
@@ -622,6 +667,12 @@ func RenameDoc(ctx context.Context, d Drive, w DocWriter, docID int64, newName s
 }
 
 func moveDoc(ctx context.Context, d Drive, w DocWriter, docID int64, newPath func(*anorak_model.Doc) string, check func(*anorak_model.Doc) error) (doc *anorak_model.Doc, err error) {
+	if s, err := driveFileTarget(ctx, d, docID); err != nil {
+		return nil, err
+	} else if s != nil {
+		defer s.Close()
+		return moveShareDoc(ctx, d, w, s, docID, newPath, check)
+	}
 	scope, signaled := d.Scope(), false
 	err = globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
 		return db.WithTx(ctx, func(ctx context.Context) error {
@@ -636,6 +687,11 @@ func moveDoc(ctx context.Context, d Drive, w DocWriter, docID int64, newPath fun
 			}
 			if err := checkDocWriter(ctx, d, w, doc.Kind, doc, false); err != nil {
 				return err
+			}
+			if doc.Kind == docs.KindDoc {
+				if err := checkDriveOnServer(ctx, scope); err != nil {
+					return err
+				}
 			}
 			if check != nil {
 				if err := check(doc); err != nil {
@@ -697,6 +753,13 @@ func MoveFolderAt(ctx context.Context, d Drive, w DocWriter, from, to, folderPri
 	case strings.HasPrefix(dst.Lower(), src.Lower()+"/"):
 		return 0, fmt.Errorf("%w: a folder can't move into itself", docs.ErrPath)
 	}
+	if s, err := driveWriteTarget(ctx, d); err != nil {
+		return 0, err
+	} else if s != nil {
+		defer s.Close()
+		moved, err := moveShareFolder(ctx, d, w, s, src, dst, folderPrintWas)
+		return len(moved), err
+	}
 	var moved []*anorak_model.Doc
 	scope, signaled := d.Scope(), false
 	err = globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
@@ -708,33 +771,20 @@ func MoveFolderAt(ctx context.Context, d Drive, w DocWriter, from, to, folderPri
 			if err := checkDocWriter(ctx, saved, w, docs.KindDoc, nil, false); err != nil {
 				return err
 			}
+			if err := checkDriveOnServer(ctx, scope); err != nil {
+				return err
+			}
 			around, err := anorak_model.ListDocsAround(ctx, scope, docs.KindDoc, 0, src.Lower())
 			if err != nil {
 				return err
 			}
-			before := folderPrint(around, src.Lower()) // the loop below gives the docs their new paths
-			depth := strings.Count(src.String(), "/") + 1
-			moving, targets := container.Set[int64]{}, []string{}
+			under := docsUnder(around, src.Lower())
+			before := DocFolderPrint(under) // folderMoveRows gives the docs their new paths
+			var targets []string
+			var moving container.Set[int64]
 			var changes []*anorak_model.DriveChange
-			for _, d := range around {
-				if !strings.HasPrefix(d.LowerPath, src.Lower()+"/") {
-					continue
-				}
-				// by segments, as lowercasing can change a path's length in bytes
-				rest := strings.Split(d.Path().String(), "/")[depth:]
-				p, err := docs.NormalizePath(dst.String() + "/" + strings.Join(rest, "/"))
-				if err != nil {
-					return err
-				}
-				oldPath := d.Path().String()
-				d.Folder, d.Name, d.LowerPath = p.Folder, p.Name, p.Lower()
-				moved, targets = append(moved, d), append(targets, p.Lower())
-				moving.Add(d.ID)
-				if oldPath != p.String() {
-					change := driveChange(d, "moved")
-					change.OldPath = oldPath
-					changes = append(changes, change)
-				}
+			if moved, targets, moving, changes, err = folderMoveRows(under, src, dst.String()); err != nil {
+				return err
 			}
 			if len(moved) == 0 {
 				return ErrDocNotExist
@@ -744,17 +794,8 @@ func MoveFolderAt(ctx context.Context, d Drive, w DocWriter, from, to, folderPri
 			if err := checkDocPaths(ctx, scope, docs.KindDoc, 0, dst.Lower(), targets, moving); err != nil {
 				return err
 			}
-			// two passes, so the unique index never sees one moved doc on another's old path; NormalizePath never
-			// leaves a leading slash, so the first pass's paths are free
-			for _, d := range moved {
-				if _, err := db.GetEngine(ctx).ID(d.ID).Cols("lower_path").Update(&anorak_model.Doc{LowerPath: "/" + strconv.FormatInt(d.ID, 10)}); err != nil {
-					return err
-				}
-			}
-			for _, d := range moved {
-				if _, err := db.GetEngine(ctx).ID(d.ID).Cols("folder", "name", "lower_path").Update(d); err != nil {
-					return err
-				}
+			if err := saveFolderMove(ctx, moved); err != nil {
+				return err
 			}
 			if signaled, err = recordDriveChanges(ctx, saved, w, changes...); err != nil {
 				return err
@@ -772,6 +813,49 @@ func MoveFolderAt(ctx context.Context, d Drive, w DocWriter, from, to, folderPri
 	return len(moved), nil
 }
 
+// folderMoveRows gives the docs under the folder src their paths under dst, answering them, their new lowercase paths,
+// their IDs and the moves' Drive events.
+func folderMoveRows(under []*anorak_model.Doc, src docs.Path, dst string) ([]*anorak_model.Doc, []string, container.Set[int64], []*anorak_model.DriveChange, error) {
+	depth := strings.Count(src.String(), "/") + 1
+	moving, targets := container.Set[int64]{}, []string{}
+	var moved []*anorak_model.Doc
+	var changes []*anorak_model.DriveChange
+	for _, d := range under {
+		// by segments, as lowercasing can change a path's length in bytes
+		rest := strings.Split(d.Path().String(), "/")[depth:]
+		p, err := docs.NormalizePath(dst + "/" + strings.Join(rest, "/"))
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		oldPath := d.Path().String()
+		d.Folder, d.Name, d.LowerPath = p.Folder, p.Name, p.Lower()
+		moved, targets = append(moved, d), append(targets, p.Lower())
+		moving.Add(d.ID)
+		if oldPath != p.String() {
+			change := driveChange(d, "moved")
+			change.OldPath = oldPath
+			changes = append(changes, change)
+		}
+	}
+	return moved, targets, moving, changes, nil
+}
+
+// saveFolderMove writes moved docs' new paths, with any more columns, in two passes, so the unique index never sees
+// one moved doc on another's old path; NormalizePath never leaves a leading slash, so the first pass's paths are free.
+func saveFolderMove(ctx context.Context, moved []*anorak_model.Doc, cols ...string) error {
+	for _, d := range moved {
+		if _, err := db.GetEngine(ctx).ID(d.ID).Cols("lower_path").Update(&anorak_model.Doc{LowerPath: "/" + strconv.FormatInt(d.ID, 10)}); err != nil {
+			return err
+		}
+	}
+	for _, d := range moved {
+		if _, err := db.GetEngine(ctx).ID(d.ID).Cols(append([]string{"folder", "name", "lower_path"}, cols...)...).Update(d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DeleteFolder moves a folder of the Drive's docs with everything under it to Deleted files as one delete, answering the
 // docs that went.
 func DeleteFolder(ctx context.Context, d Drive, w DocWriter, folder string) ([]*anorak_model.Doc, error) {
@@ -781,9 +865,33 @@ func DeleteFolder(ctx context.Context, d Drive, w DocWriter, folder string) ([]*
 // DeleteFolderAt moves a folder to Deleted files as DeleteFolder, only while folderPrintWas, when set, is still DocFolderPrint of
 // its docs, or refuses (ErrDocConflict).
 func DeleteFolderAt(ctx context.Context, d Drive, w DocWriter, folder, folderPrintWas string) ([]*anorak_model.Doc, error) {
+	deleted, _, err := deleteFolder(ctx, d, w, folder, folderPrintWas)
+	return deleted, err
+}
+
+// DeleteDriveFolder moves a folder to Deleted files as DeleteFolder. On a share, kept says files were added there
+// meanwhile, and stayed with their folders.
+func DeleteDriveFolder(ctx context.Context, d Drive, w DocWriter, folder string) (deleted []*anorak_model.Doc, kept bool, err error) {
+	return deleteFolder(ctx, d, w, folder, "")
+}
+
+// DeleteEmptyDriveFolder deletes a folder holding no file, its empty folders with it, or refuses (ErrDocConflict): a
+// folder whose files were moved away keeps any added meanwhile. kept is true when the share still has some there.
+func DeleteEmptyDriveFolder(ctx context.Context, d Drive, w DocWriter, folder string) (kept bool, err error) {
+	_, kept, err = deleteFolder(ctx, d, w, folder, DocFolderPrint(nil))
+	return kept, err
+}
+
+func deleteFolder(ctx context.Context, d Drive, w DocWriter, folder, folderPrintWas string) ([]*anorak_model.Doc, bool, error) {
 	f, err := docs.NormalizePath(folder)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	if s, err := driveWriteTarget(ctx, d); err != nil {
+		return nil, false, err
+	} else if s != nil {
+		defer s.Close()
+		return deleteShareFolder(ctx, d, w, s, f, folderPrintWas)
 	}
 	var deleted []*anorak_model.Doc
 	scope, signaled := d.Scope(), false
@@ -794,6 +902,9 @@ func DeleteFolderAt(ctx context.Context, d Drive, w DocWriter, folder, folderPri
 				return err
 			}
 			if err := checkDocWriter(ctx, saved, w, docs.KindDoc, nil, true); err != nil {
+				return err
+			}
+			if err := checkDriveOnServer(ctx, scope); err != nil {
 				return err
 			}
 			around, err := anorak_model.ListDocsAround(ctx, scope, docs.KindDoc, 0, f.Lower())
@@ -823,13 +934,13 @@ func DeleteFolderAt(ctx context.Context, d Drive, w DocWriter, folder, folderPri
 		})
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	pushDocSearch(deleted...)
 	if signaled {
 		noteDriveChange(d.Repo.ID)
 	}
-	return deleted, nil
+	return deleted, false, nil
 }
 
 // RestoreDocRevision writes a kept revision's content as the doc's new revision, wherever the doc is when that commits.
@@ -843,6 +954,12 @@ func RestoreDocRevision(ctx context.Context, d Drive, w DocWriter, docID, revisi
 	}
 	if err := checkDocWriter(ctx, d, w, docs.KindDoc, nil, false); err != nil {
 		return nil, nil, err
+	}
+	s, err := driveWriteTarget(ctx, d)
+	if err != nil {
+		return nil, nil, err
+	} else if s != nil {
+		defer s.Close()
 	}
 	rev, f, err := OpenDocRevision(ctx, doc, revisionID)
 	if err != nil {
@@ -858,7 +975,12 @@ func RestoreDocRevision(ctx context.Context, d Drive, w DocWriter, docID, revisi
 	if err != nil {
 		return nil, nil, err
 	}
-	return commitDocRevision(ctx, d, w, docs.KindDoc, doc.Path(), PutDocOptions{BaseRevisionID: baseRevisionID, DocID: doc.ID}, blob, site)
+	opts := PutDocOptions{BaseRevisionID: baseRevisionID, DocID: doc.ID}
+	if s != nil {
+		opts.restoring = revisionID
+		return putShareDoc(ctx, d, w, s, doc.Path(), opts, blob, limits)
+	}
+	return commitDocRevision(ctx, d, w, docs.KindDoc, doc.Path(), opts, blob, site)
 }
 
 // DeleteDoc moves a Drive doc to Deleted files, or deletes an artifact with its revisions. Their blobs go once that
@@ -885,17 +1007,6 @@ func DocFolderPrint(list []*anorak_model.Doc) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// folderPrint is DocFolderPrint of the docs in around under the lowercase folder.
-func folderPrint(around []*anorak_model.Doc, lower string) string {
-	under := make([]*anorak_model.Doc, 0, len(around))
-	for _, d := range around {
-		if strings.HasPrefix(d.LowerPath, lower+"/") {
-			under = append(under, d)
-		}
-	}
-	return DocFolderPrint(under)
-}
-
 // DeleteDocAt deletes a doc for good, only while it is still at lowerPath with revisionID as its latest revision, or
 // refuses (ErrDocConflict): a move to another Drive that copied that revision there deletes nothing newer, and keeps no
 // second copy in Deleted files.
@@ -909,6 +1020,12 @@ func DeleteDocAt(ctx context.Context, d Drive, w DocWriter, docID, revisionID in
 }
 
 func deleteDoc(ctx context.Context, d Drive, w DocWriter, docID int64, forGood bool, check func(*anorak_model.Doc) error) error {
+	if s, err := driveFileTarget(ctx, d, docID); err != nil {
+		return err
+	} else if s != nil {
+		defer s.Close()
+		return deleteShareDoc(ctx, d, w, s, docID, forGood, check)
+	}
 	var paths []string
 	var doc *anorak_model.Doc
 	scope, signaled := d.Scope(), false
@@ -930,6 +1047,11 @@ func deleteDoc(ctx context.Context, d Drive, w DocWriter, docID int64, forGood b
 			}
 			if err := checkDocWriter(ctx, saved, w, doc.Kind, doc, true); err != nil {
 				return err
+			}
+			if doc.Kind == docs.KindDoc {
+				if err := checkDriveOnServer(ctx, scope); err != nil {
+					return err
+				}
 			}
 			if check != nil {
 				if err := check(doc); err != nil {
@@ -959,6 +1081,15 @@ func deleteDoc(ctx context.Context, d Drive, w DocWriter, docID int64, forGood b
 		noteDriveChange(d.Repo.ID)
 	}
 	return nil
+}
+
+// driveFileTarget is driveWriteTarget for a write to one doc: artifacts always stay on this server.
+func driveFileTarget(ctx context.Context, d Drive, docID int64) (*share, error) {
+	doc, err := anorak_model.GetDoc(ctx, d.Scope(), docID)
+	if err != nil || doc == nil || doc.Kind != docs.KindDoc {
+		return nil, err
+	}
+	return driveWriteTarget(ctx, d)
 }
 
 // ownArtifact reports whether the writer is the artifact's own task, which notes its artifacts itself.
@@ -1017,7 +1148,8 @@ func ListDocRevisions(ctx context.Context, doc *anorak_model.Doc) ([]*anorak_mod
 	return anorak_model.ListDocRevisions(ctx, doc.ID)
 }
 
-// OpenDocRevision opens one of a doc's kept revisions, or answers ErrDocNotExist.
+// OpenDocRevision opens one of a doc's kept revisions for a reader, or answers ErrDocNotExist; a share file's earlier
+// versions have no bytes (ErrDocNoContent). Opening a share file's latest revision drops its added or changed mark.
 func OpenDocRevision(ctx context.Context, doc *anorak_model.Doc, revisionID int64) (*anorak_model.DocRevision, storage.Object, error) {
 	rev, err := anorak_model.GetDocRevision(ctx, doc.ID, revisionID)
 	if err != nil {
@@ -1025,9 +1157,10 @@ func OpenDocRevision(ctx context.Context, doc *anorak_model.Doc, revisionID int6
 	} else if rev == nil {
 		return nil, nil, ErrDocNotExist
 	}
-	f, err := storage.AnorakDocs.Open(rev.StoragePath)
+	f, err := openRevisionContent(ctx, doc, rev)
 	if err != nil {
 		return nil, nil, err
 	}
+	clearDocOutside(ctx, doc, rev)
 	return rev, f, nil
 }

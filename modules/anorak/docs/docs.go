@@ -176,6 +176,34 @@ func (d *Detector) Result() (string, error) {
 	return t, nil
 }
 
+// junkFolders are the folders macOS makes on a volume; everything under them is client junk too.
+var junkFolders = []string{".trashes", ".temporaryitems", ".spotlight-v100", ".fseventsd"}
+
+// IsJunkName reports whether a file or folder name is one a client makes for itself, such as .DS_Store, Thumbs.db or
+// an Office lock file: never a Drive file, on WebDAV or on a share.
+func IsJunkName(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasPrefix(name, "._") || strings.HasPrefix(name, "~$") || lower == ".ds_store" || lower == "desktop.ini" ||
+		lower == "thumbs.db" || strings.HasPrefix(name, ".~lock.") && strings.HasSuffix(name, "#") || IsJunkFolder(lower)
+}
+
+// IsJunkFolder reports whether a lowercase folder name is one macOS makes on a volume.
+func IsJunkFolder(lower string) bool { return slices.Contains(junkFolders, lower) }
+
+// NeedsAll reports whether Result needs the whole content, not only the first bytes: text must prove to be text, and
+// a zip's parts may make it an Office file.
+func (d *Detector) NeedsAll() bool { return d.text != nil || d.zip != nil }
+
+// TypeFromName is the media type a file's name suggests, octet-stream when it suggests none: a first guess for a file
+// whose content hasn't been read yet.
+func TypeFromName(name string) string {
+	ext := strings.ToLower(path.Ext(name))
+	if t := util.IfZero(oldOfficeTypes[ext], declaredType(ext)); t != "" {
+		return t
+	}
+	return octetStream
+}
+
 // Allowed reports whether a file of this kind may have this media type: an artifact any, a doc any unless an admin set
 // a list.
 func Allowed(kind Kind, mediaType string, allowed []string) bool {

@@ -1,0 +1,5 @@
+{{/* names on a Drive's share it doesn't show, with why: a list of ShareSkip */}}
+<ul class="docs-storage-skip-list">
+	{{range .}}<li><span class="tw-font-mono">{{.Path}}</span><small>{{.Reason}}</small></li>{{end}}
+</ul>
+{{if ge (len .) 1000}}<p class="docs-storage-help">{{ctx.Locale.Tr "repo.docs.storage.skipped_first"}}</p>{{end}}

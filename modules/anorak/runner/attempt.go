@@ -103,6 +103,8 @@ type attempt struct {
 	stopOnce        sync.Once
 
 	branch branchWatch
+	added  addedRepos // the agent's adds and the removals renewals bring
+	wt     *Worktree  // the turn's workspace once prepared, under mu
 
 	context     *agent.ContextWindow // the latest the engine reported
 	contextDue  bool                 // it goes out with the next send
@@ -218,6 +220,9 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		}
 		worktree = &Worktree{ws: reviewWorkspace{sb: sb, person: a.lease.CredentialOwner}, r: a.r.redact, log: a.log}
 	} else if a.r.sandbox != nil {
+		if a.resumed && a.lease.AddRepo && !a.rereadRepos() {
+			return
+		}
 		ws, n, err := a.r.sandbox.Prepare(a.ctx, a.lease, a.resumed)
 		if err != nil {
 			if a.ctx.Err() == nil {
@@ -226,6 +231,9 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			return
 		}
 		worktree, note = &Worktree{ws: ws, r: a.r.redact, log: a.log}, n
+		a.mu.Lock()
+		a.wt = worktree
+		a.mu.Unlock()
 	}
 	conversation, err := a.conversationPages(false)
 	if err != nil {
@@ -300,9 +308,23 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		if a.lease.Fix == nil && mayRetitle(conversation) {
 			tools = append(tools, titleTool(a.setTitle))
 		}
+		if len(a.lease.Repos) > 0 || a.lease.AddRepo {
+			tools = append(tools, mergeOrderTool(func(ctx context.Context, repos []string) (*agent.MergeOrderSet, error) {
+				return a.r.client.SetMergeOrder(ctx, a.lease.Attempt, a.lease.Gen, &agent.MergeOrderSet{Repos: repos})
+			}))
+		}
 		tools = append(tools, pipelineTools(a.lease, a.pipelineCalls())...)
 		tools = append(tools, pipelineActionTools(a.lease, a.pipelineActionCalls())...)
-		tools = append(tools, ciBranchTools(a.lease, a.cardCalls())...)
+		tools = append(tools, ciBranchTools(a.lease, a.cardCalls(), func(ctx context.Context, repo string) error {
+			if wt := a.worktree(); wt != nil {
+				return wt.AddPushRepo(ctx, repo)
+			}
+			return nil
+		})...)
+		tools = append(tools, unsavedTools(a.lease, a.cardCalls())...)
+		tools = append(tools, addRepoTool(a.lease, a.cardCalls(), func(ctx context.Context, r agent.LeaseAddedRepo) (string, error) {
+			return a.join(ctx, a.worktree(), r)
+		})...)
 		tools = append(tools, askPermissionTool(a.lease, permissionCalls{
 			check: func(ctx context.Context, in agent.PermissionAskInput) (*agent.PermissionCheck, error) {
 				return a.r.client.CheckPermissionAsk(ctx, a.lease.Attempt, a.lease.Gen, in)
@@ -391,7 +413,11 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			} else if errors.Is(err, ErrLoginRequired) {
 				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "login_required"})
 			} else {
-				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "engine_failed", Retryable: true})
+				failed := agent.TurnFailed{Reason: "engine_failed", Retryable: true}
+				if worktree != nil {
+					failed.Detail = a.r.programNote(worktree.LauncherSaid())
+				}
+				a.queueEvent(agent.KindTurnFailed, failed)
 			}
 			a.drain()
 		}
@@ -609,7 +635,10 @@ func (a *attempt) noWorkspace() bool {
 func (a *attempt) prepareFailed(err error) {
 	reason, retryable := "workspace_failed", true
 	var blocker agent.BlockerCode
+	refused, isRefused := errors.AsType[*RefusedError](err)
 	switch {
+	case isRefused:
+		reason, retryable = refused.Reason, false
 	case errors.Is(err, ErrWorkspaceAbandoned):
 		a.log.Warn("the lease will run out, and the turn's next attempt starts in a new folder", "err", err)
 		return
@@ -776,29 +805,75 @@ func permanent(err error) bool {
 	return ok && e.Status < 500 && e.Status != http.StatusTooManyRequests
 }
 
-// attachments fetches the files the turn's message sent, for the engine; one it can't fetch goes by name only.
+// attachments fetches the files the turn's message sent, for the engine; one it can't fetch goes by name only. Where
+// the sandbox keeps files beside the workspace, it also keeps those and the task's earlier ones there, within one time
+// budget so a slow server can't hold the turn up for long.
 func (a *attempt) attachments(conv []agent.Envelope) []Attachment {
+	ctx, cancel := context.WithTimeout(a.ctx, keepAttachmentsTimeout)
+	defer cancel()
 	refs := turnAttachments(conv)
 	atts := make([]Attachment, 0, len(refs))
 	images := 0
 	for _, ref := range refs {
-		data, whole, err := a.r.client.Attachment(a.ctx, a.lease.Attempt, a.lease.Gen, ref.ID, maxAttachmentImage)
-		if err != nil && !permanent(err) && a.ctx.Err() == nil {
-			data, whole, err = a.r.client.Attachment(a.ctx, a.lease.Attempt, a.lease.Gen, ref.ID, maxAttachmentImage) // once more
-		}
-		if err != nil {
-			a.log.Warn("fetch an attachment; the engine gets its name only", "err", err)
+		data, whole, path := a.keepAttachment(ctx, ref)
+		var err error
+		if path == "" {
+			data, whole, err = a.r.client.Attachment(a.ctx, a.lease.Attempt, a.lease.Gen, ref.ID, maxAttachmentImage)
+			if err != nil && !permanent(err) && a.ctx.Err() == nil {
+				data, whole, err = a.r.client.Attachment(a.ctx, a.lease.Attempt, a.lease.Gen, ref.ID, maxAttachmentImage) // once more
+			}
+			if err != nil {
+				a.log.Warn("fetch an attachment; the engine gets its name only", "err", err)
+			}
 		}
 		att := newAttachment(ref.Name, data, whole && err == nil)
+		att.Path = path
 		if att.MediaType != "" {
 			if images+len(att.Data) > maxAttachmentImages {
-				att = Attachment{Name: ref.Name}
+				att = Attachment{Name: ref.Name, Path: path}
 			}
 			images += len(att.Data)
 		}
 		atts = append(atts, att)
 	}
+	for _, ref := range earlierAttachments(conv, refs) { // a build turn's workspace isn't its plan's
+		if ref.Size > maxKeptEarlier {
+			continue
+		}
+		if _, _, path := a.keepAttachment(ctx, ref); path != "" {
+			atts = append(atts, Attachment{Name: ref.Name, Path: path, Earlier: true})
+		}
+	}
 	return atts
+}
+
+// keepAttachment puts the whole of a file one of the task's messages sent into the Drive folder beside the
+// workspace, so the agent can use the file itself, answering its first bytes for the engine and where it is; "" when
+// the sandbox keeps no files there or the fetch failed.
+func (a *attempt) keepAttachment(ctx context.Context, ref agent.AttachmentRef) ([]byte, bool, string) {
+	fetcher, ok := a.r.sandbox.(DriveFetcher)
+	if !ok || a.noWorkspace() || ctx.Err() != nil {
+		return nil, false, ""
+	}
+	var head headWriter
+	path, _, err := fetcher.FetchDriveFile(ctx, a.lease, func(w io.Writer) (*agent.DriveFileMeta, error) {
+		if d, ok := w.(SizeDeclared); ok {
+			if err := d.Declared(ref.Size); err != nil {
+				return nil, err
+			}
+		}
+		head = headWriter{}
+		sum, err := a.r.client.FetchAttachment(ctx, a.lease.Attempt, a.lease.Gen, ref.ID, ref.Size, io.MultiWriter(w, &head))
+		if err != nil {
+			return nil, err
+		}
+		return &agent.DriveFileMeta{Path: "attachments/" + ref.ID + "/" + attachmentFileName(ref.Name), Size: ref.Size, SHA256: sum}, nil
+	})
+	if err != nil {
+		a.log.Warn("keep an attachment beside the workspace; the agent gets no file of it", "err", err)
+		return nil, false, ""
+	}
+	return head.b, len(head.b) <= maxAttachmentImage, path
 }
 
 // conversationPages reads the conversation the attempt starts from; public reads it as the journal keeps it.
@@ -880,7 +955,7 @@ func (a *attempt) queueMarked(kind agent.Kind, data any, beforeEnd bool, mark fu
 	if r, ok := data.(agent.ApprovalRequested); ok && err == nil && r.Seal != "" && !sameCard(r, raw) {
 		a.log.Warn("redaction changed a card the server made; it goes unsealed and approves nothing", "tool", r.Tool)
 		a.asks.hidden(r.RequestID)
-		r.Pin, r.Seal = "", ""
+		r.Pin, r.Seal, r.Edit = "", "", ""
 		if raw, err = json.Marshal(r); err == nil {
 			raw, _, err = a.san.SanitizeData(raw, true)
 		}
@@ -926,7 +1001,7 @@ func (a *attempt) withCalls(data any) any {
 // sameCard reports whether redaction left a card's words and content as the server sealed them.
 func sameCard(r agent.ApprovalRequested, redacted json.Value) bool {
 	var got agent.ApprovalRequested
-	if json.Unmarshal(redacted, &got) != nil || got.Summary != r.Summary {
+	if json.Unmarshal(redacted, &got) != nil || got.Summary != r.Summary || got.Edit != r.Edit {
 		return false
 	}
 	canon := func(c *agent.PermissionCard) string { // its body is raw JSON, so key order alone isn't a change
@@ -1201,6 +1276,10 @@ func (a *attempt) commandLoop() {
 				case agent.CommandInterrupt:
 					a.asks.drop() // before the engine stops, so a call racing the interrupt is refused
 					err = session.Interrupt(a.ctx)
+				case agent.CommandRepoRemoved:
+					if err := a.leftTask(a.worktree(), cmd.RepoID, cmd.Seq); err != nil { // the server refuses its pushes either way
+						a.log.Warn("stop pushing to a repo that left the task", "repo", cmd.RepoID, "err", err)
+					}
 				default:
 					a.log.Warn("a command this runner doesn't know", "op", cmd.Op)
 				}

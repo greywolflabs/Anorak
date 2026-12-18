@@ -4,7 +4,7 @@ import {format} from './PipelineNodeEditor.utils.ts';
 
 export type OnInput = {name: string; type?: string; description?: string; required?: boolean; default?: string; options?: string[]; locked?: boolean};
 export type OnEvent = {name: string; fields?: Record<string, string[]>; locked?: string[]; inputs?: OnInput[]};
-export type OnView = {events: OnEvent[]; kept?: string[]; locked?: string; text: string};
+export type OnView = {events: OnEvent[]; by_hand?: boolean; kept?: string[]; locked?: string; text: string};
 export type EventSpec = {name: string; label: string; fields: {key: string; label: string; empty: string; options?: string[]}[] | null; activities?: string[]};
 export type OnOp = {op: string; event?: string; field?: string; values?: string[]; input?: OnInput; name?: string; status?: string; cancel_older?: boolean; runs_here?: boolean};
 
@@ -64,12 +64,12 @@ const pickList = (spec: EventSpec, key: string) => (key === 'types' ? spec.activ
       <button type="button" class="pb-btn" :aria-expanded="adding" @click="adding = !adding">{{ t.add_an_event }}</button>
       <span class="pb-note">{{ absent.slice(0, 6).map((a) => a.label).join(', ') }}{{ absent.length > 6 ? `, ${t.add_note}` : '' }}</span>
     </div>
-    <div v-if="adding && editable && absent.length" class="pb-row">
-      <button v-for="spec in absent" :key="spec.name" type="button" class="pb-chip" @click="adding = false; emit('edit', [{op: 'add_event', event: spec.name}])">{{ spec.label }}</button>
+    <div v-if="adding && editable && absent.length" class="pb-row tw-flex-wrap">
+      <button v-for="spec in absent" :key="spec.name" type="button" class="pb-chip tw-whitespace-nowrap" @click="adding = false; emit('edit', [{op: 'add_event', event: spec.name}])">{{ spec.label }}</button>
     </div>
   </template>
-  <div v-else-if="editable && absent.length" class="pb-row">
-    <span class="pb-faint">{{ t.add_event }}</span>
-    <button v-for="spec in absent" :key="spec.name" type="button" class="pb-chip" @click="emit('edit', [{op: 'add_event', event: spec.name}])">{{ spec.label }}</button>
+  <div v-else-if="editable && absent.length" class="pb-row tw-flex-wrap">
+    <span class="pb-faint tw-whitespace-nowrap">{{ t.add_event }}</span>
+    <button v-for="spec in absent" :key="spec.name" type="button" class="pb-chip tw-whitespace-nowrap" @click="emit('edit', [{op: 'add_event', event: spec.name}])">{{ spec.label }}</button>
   </div>
 </template>

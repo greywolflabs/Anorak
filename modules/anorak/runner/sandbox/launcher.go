@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"gitea.dev/modules/anorak/agent"
@@ -53,6 +54,11 @@ type PrepareRequest struct {
 	Hold bool `json:"hold,omitempty"`
 	// Terminal makes a person's project folder for their first terminal in the repo, with no task.
 	Terminal bool `json:"terminal,omitempty"`
+	// Added makes or checks one of the task folder's added repos' folders instead, from the person's mirror of it.
+	Added *AddedTarget `json:"added,omitempty"`
+	// Children says the task folder holds added repos' folders the host keeps: whatever would move or remove it
+	// whole answers evacuate instead, so they go first, their work kept.
+	Children bool `json:"children,omitempty"`
 }
 
 // SettleRequest is a change a restart interrupted, which settle finishes or leaves for the host's admin.
@@ -158,6 +164,11 @@ type ExecHeader struct {
 	Model       string                  `json:"model,omitempty"`
 	// Tools are the names of the tools bridge's tools, which an engine's rules may have to name (see geminiTurn).
 	Tools []string `json:"tools,omitempty"`
+	// Attempt names the attempt's push-list file, which the credential helper reads PushRepos from on every call, so a
+	// change to them reaches a running engine (see writePushList).
+	Attempt string `json:"attempt,omitempty"`
+	// Added are the task's added repos' folders inside the workspace, which Claude Code is also given.
+	Added []string `json:"added,omitempty"`
 }
 
 // Launch is `agent-runner sandbox <op>`, which the runner starts with sudo as a person's OS user. It does only these
@@ -190,7 +201,10 @@ type ExecHeader struct {
 // With --os-user and --uid instead of --user, probe, settle, export, remove and processes act for the OS user a record
 // names, which the config may no longer map: the launcher must run as exactly that account, and acts only on that
 // account's own folders. prepare and exec always follow the config.
-func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
+func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) (err error) {
+	if len(args) > 0 && args[0] == "exec" {
+		defer func() { passRefusal(err) }()
+	}
 	if len(args) == 0 {
 		return errors.New("usage: sandbox prepare|cleanup|settle|exec|probe|processes|export|import|drive-put|artifact-read|remove|inventory|terminal-server|terminal-ensure|terminal-window|terminal-attach|terminal-close|engine-login|review|mcp|model-server|bridge|bridge-dial [flags]")
 	}
@@ -222,8 +236,8 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 	var osUser string
 	uid := os.Getuid()
 	if *recordedUser != "" {
-		if *anorakUser != 0 || !agent.ValidOSUser(*recordedUser) || *recordedUID < 0 || !slices.Contains([]string{"probe", "settle", "export", "remove", "inventory", "terminal-close", "processes"}, args[0]) {
-			return errors.New("--os-user and --uid, without --user, are only for probe, settle, export, remove, inventory, terminal-close and processes")
+		if *anorakUser != 0 || !agent.ValidOSUser(*recordedUser) || *recordedUID < 0 || !slices.Contains([]string{"probe", "settle", "export", "remove", "added", "inventory", "terminal-close", "processes"}, args[0]) {
+			return errors.New("--os-user and --uid, without --user, are only for probe, settle, export, remove, added, inventory, terminal-close and processes")
 		}
 		osUser = *recordedUser
 		if err := runningAsUID(c, osUser, *recordedUID); err != nil {
@@ -372,6 +386,22 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 			return fmt.Errorf("remove reads a request: %w", err)
 		}
 		return l.remove(uid, &req)
+	case "push-list":
+		var req PushListRequest
+		if err := json.NewDecoder(io.LimitReader(stdin, 64*1024)).Decode(&req); err != nil {
+			return fmt.Errorf("push-list reads a request: %w", err)
+		}
+		return l.writePushList(req.Attempt, req.Repos)
+	case "added":
+		var req AddedRequest
+		if err := json.NewDecoder(io.LimitReader(stdin, 64*1024)).Decode(&req); err != nil {
+			return fmt.Errorf("added reads a request: %w", err)
+		}
+		resp, err := l.added(ctx, c, osUser, owner, &req)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(resp)
 	case "processes":
 		if owner == nil {
 			return errors.New("processes is for the OS user a record names, with --os-user and --uid")
@@ -515,7 +545,22 @@ func (l layout) prepare(ctx context.Context, c *AdminConfig, osUser string, req 
 		return nil, err
 	}
 	env := l.env(c, osUser, req.Token)
-	mirror := l.mirror(req.Repo)
+	mirror, dir := l.mirror(req.Repo), l.workspace(req.Repo, req.Kind, req.Task)
+	if req.Added != nil {
+		if req.Added.Repo <= 0 || req.Added.Repo == req.Repo || req.Children || req.Terminal {
+			return nil, errors.New("an added repo's folder needs a repository other than the task's")
+		}
+		if dir, err = l.addedDir(req.Repo, req.Kind, req.Task, req.Added.Folder); err != nil {
+			return nil, err
+		}
+		if err := l.realDirs(dir); err != nil {
+			return nil, err
+		}
+		if fi, err := os.Lstat(filepath.Dir(filepath.Dir(filepath.Dir(dir)))); err != nil || !fi.IsDir() {
+			return nil, errors.New("the task's folder isn't there for its added repo's")
+		}
+		mirror = l.mirror(req.Added.Repo)
+	}
 	if err := l.realDirs(mirror); err != nil {
 		return nil, err
 	}
@@ -531,8 +576,12 @@ func (l layout) prepare(ctx context.Context, c *AdminConfig, osUser string, req 
 	if err := l.realDirs(filepath.Join(mirror, "worktrees")); err != nil {
 		return nil, err
 	}
-	f := &folder{l: l, ctx: ctx, env: env, mirror: mirror, dir: l.workspace(req.Repo, req.Kind, req.Task), req: req}
-	if err := l.private(filepath.Dir(f.dir)); err != nil {
+	f := &folder{l: l, ctx: ctx, env: env, mirror: mirror, dir: dir, req: req}
+	if req.Added != nil {
+		if err := l.makeAddedDirs(f.dir); err != nil {
+			return nil, err
+		}
+	} else if err := l.private(filepath.Dir(f.dir)); err != nil {
 		return nil, err
 	}
 	if req.Apply {
@@ -588,6 +637,15 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 	if err := json.Unmarshal(line, &header); err != nil {
 		return fmt.Errorf("exec reads a header line: %w", err)
 	}
+	children, err := l.addedOf(dir, header.Added)
+	if err != nil {
+		return err
+	}
+	if header.Attempt != "" {
+		if err := l.writePushList(header.Attempt, header.PushRepos); err != nil {
+			return err
+		}
+	}
 	env := append(l.engineEnv(c, osUser, &header), acpEnv(args[0], dir, header.Node)...)
 	if header.ModelServer != nil {
 		env = withModelServer(env, args[0], &header, l.home(), dir)
@@ -622,7 +680,7 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 		if err != nil {
 			return err
 		}
-		more, moreEnv, err := claudeArgs(dir, own, header.Claude, slices.Contains(args, "--strict-mcp-config"), slices.Contains(args, "--setting-sources"))
+		more, moreEnv, err := claudeArgs(dir, own, header.Claude, children, slices.Contains(args, "--strict-mcp-config"), slices.Contains(args, "--setting-sources"))
 		if err != nil {
 			return err
 		}
@@ -632,6 +690,9 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 		args, env = append(args, more...), append(env, moreEnv...)
 	}
 	cmd := exec.Command(program, args[1:]...)
+	if _, err := exec.LookPath(cmd.Path); err != nil { // missing or not a program: said before programStarts, unlike a start that fails later
+		return err
+	}
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, stdout, os.Stderr
 	// copied outside Wait, which would otherwise wait for the runner to close its end even after the program exited
 	pipe, err := cmd.StdinPipe()
@@ -648,6 +709,7 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 	if err != nil {
 		return err
 	}
+	_, _ = fmt.Fprintln(os.Stderr, programStarts) // the program's own writes come only after it
 	code, err := superviseWith(cmd, runnerPID, superviseOpts{stop: stop})
 	release() // supervise returns only once every program it started is confirmed gone
 	if err != nil {
@@ -745,7 +807,9 @@ const (
 // is signed in to it: in their home, with the engine's environment but no git credential. With no arguments, for an
 // engine whose sign-in is a file, it answers fileStatus instead, running nothing. Its standard output, its
 // first engineOutput bytes, is the launcher's; its standard error is dropped, as it may name the account, unless
-// fromStderr asks for it instead, for a program that answers there. It ends,
+// fromStderr asks for it instead, for a program that answers there. A program that fails has the first line of its
+// standard error passed on, after programSaid on the launcher's, for the runner to clean up and show only the person
+// it ran for. It ends,
 // with whatever it started, after engineTimeout. The output goes through a pipe of the launcher's own, which exec
 // doesn't wait on, so a process the program left behind holding it never keeps the launcher waiting: the wait ends
 // with the program, and what it left behind is ended after.
@@ -775,24 +839,22 @@ func (l layout) engine(c *AdminConfig, osUser string, runnerPID int, fromStderr 
 		_, err = io.WriteString(stdout, status)
 		return err
 	}
-	pr, pw, err := os.Pipe()
+	out, err := newPipeHead(engineOutput)
 	if err != nil {
 		return err
 	}
-	defer pr.Close()
-	defer pw.Close()
-	out := &headBuffer{n: engineOutput}
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		_, _ = io.Copy(out, pr) // all of it, keeping the head, so the program never blocks on a full pipe
-	}()
+	defer out.close()
+	said := out
 	cmd := exec.Command(program, args[1:]...)
 	cmd.Dir, cmd.Env = l.home(), env
 	if fromStderr {
-		cmd.Stderr = pw
+		cmd.Stderr = out.w
 	} else {
-		cmd.Stdout = pw
+		if said, err = newPipeHead(4 * 1024); err != nil {
+			return err
+		}
+		defer said.close()
+		cmd.Stdout, cmd.Stderr = out.w, said.w
 	}
 	stop := stopSignals()
 	defer signal.Stop(stop)
@@ -802,23 +864,85 @@ func (l layout) engine(c *AdminConfig, osUser string, runnerPID int, fromStderr 
 	if cantStart(err) {
 		err = fmt.Errorf("%w: %w", errProgramMissing, err)
 	}
-	_ = pw.Close() // supervision ended what the program left, so nothing else writes to it now
-	select {
-	case <-drained:
-	case <-time.After(time.Second): // something holds it anyway: what came is enough
-		_ = pr.Close()
-		<-drained
-	}
+	out.finish()
+	said.finish()
 	if err != nil {
 		return err
 	}
-	if _, err := stdout.Write(out.Bytes()); err != nil {
+	if _, err := stdout.Write(out.buf.Bytes()); err != nil {
 		return err
 	}
 	if code != 0 {
+		if line := firstLine(said.buf.String()); line != "" {
+			_, _ = fmt.Fprintf(os.Stderr, "%s%s\n", programSaid, line)
+		}
 		return &ExitError{Code: code}
 	}
 	return nil
+}
+
+// programSaid starts the launcher's line passing on what a program it ran for a check said why it failed.
+const programSaid = "anorak-program-said: "
+
+// exec's own lines for the runner, which shows a turn's person why their agent didn't start: launcherRefused says why it
+// refused, and counts only before programStarts, as only the launcher writes on its standard error until then.
+const (
+	programStarts   = "anorak-program-starts"
+	launcherRefused = "anorak-refused: "
+)
+
+// passRefusal writes why exec refused on a line of its own, an error the program's exit status isn't.
+func passRefusal(err error) {
+	if _, exited := errors.AsType[*ExitError](err); err != nil && !exited {
+		_, _ = fmt.Fprintf(os.Stderr, "%s%s\n", launcherRefused, firstLine(err.Error()))
+	}
+}
+
+// firstLine is the first line of s with anything in it, at most 512 bytes of it.
+func firstLine(s string) string {
+	for l := range strings.Lines(s) {
+		if l = strings.TrimSpace(strings.ReplaceAll(l, "\r", " ")); l != "" {
+			return strings.ToValidUTF8(l[:min(len(l), 512)], "")
+		}
+	}
+	return ""
+}
+
+// pipeHead is a pipe whose reader keeps the head of what comes and reads all of it, so the writer never blocks on a
+// full pipe. Its reads go through the launcher's own pipe, which exec doesn't wait on.
+type pipeHead struct {
+	r, w    *os.File
+	buf     *headBuffer
+	drained chan struct{}
+}
+
+func newPipeHead(n int) (*pipeHead, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	p := &pipeHead{r: r, w: w, buf: &headBuffer{n: n}, drained: make(chan struct{})}
+	go func() {
+		defer close(p.drained)
+		_, _ = io.Copy(p.buf, r)
+	}()
+	return p, nil
+}
+
+// finish closes the writing end, once supervision ended what the program left, and waits for what came.
+func (p *pipeHead) finish() {
+	_ = p.w.Close()
+	select {
+	case <-p.drained:
+	case <-time.After(time.Second): // something holds it anyway: what came is enough
+		_ = p.r.Close()
+		<-p.drained
+	}
+}
+
+func (p *pipeHead) close() {
+	_ = p.r.Close()
+	_ = p.w.Close()
 }
 
 // errProgramMissing is an engine's program that can't start, which the launcher says on its own standard error, where

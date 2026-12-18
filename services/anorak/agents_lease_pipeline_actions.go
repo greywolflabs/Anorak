@@ -294,12 +294,8 @@ func (d *pipelineDriver) linkState(ctx context.Context, name string) (*agent.Pip
 	if err != nil {
 		return nil, err
 	}
-	store, err := anorak_model.OwnStoreOf(ctx, d.repo.ID)
-	if err != nil {
-		return nil, err
-	}
 	return &agent.PipelineLinkState{
-		Repo: ci.FullName(), RepoID: ci.ID, Private: ci.IsPrivate, OwnStore: store != nil && store.ID == ci.ID,
+		Repo: ci.FullName(), RepoID: ci.ID, Private: ci.IsPrivate,
 		Linked: slices.ContainsFunc(links, func(r *repo_model.Repository) bool { return r.ID == ci.ID }),
 	}, nil
 }

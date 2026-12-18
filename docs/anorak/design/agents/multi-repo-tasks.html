@@ -1,0 +1,284 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak multi-repo tasks mockup</title>
+<style>
+  /* the tokens of the agents mockups (changes.html, workspace-polish.html) */
+  .mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--line2:#353748;--text:#e6e6ef;--t1:#c6c7d4;--dim:#9a9bb0;--faint:#6d6e84;
+    --purple:#925beb;--purple2:#bd96fa;--psurf:rgba(146,91,235,.14);--pline:rgba(146,91,235,.45);--green:#3fb950;--red:#f85149;--blue:#4e96cc;
+    --amber:#e3b45d;--amberbg:#493b24;--ambertx:#edc77c;--chipbg:#25242e;--btn:#252630;
+    font:12.5px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);display:flex;flex-direction:column;gap:26px;max-width:1180px;padding:4px 0}
+  body{margin:0}
+  .comp,.warnline,.pick,.chat,.card,.prpage,.legend{max-width:100%}
+  .mk *{box-sizing:border-box}
+  h1{font-size:18px;margin:0}
+  .cap{font:600 11px/1 system-ui;color:var(--dim);letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px 2px}
+  .note{color:var(--faint);margin:8px 2px 0;max-width:560px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .row2{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+  .n{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border-radius:50%;background:#ff5fa2;color:#14151b;font:700 10px/1 system-ui;position:relative;top:-1px}
+  .pin{position:absolute;top:-8px;right:-8px}
+  svg.i{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+  /* prompt box */
+  .comp{position:relative;width:640px;padding:10px 11px 9px;background:var(--panel);border:1px solid var(--line2);border-radius:11px}
+  .comp .ph{color:var(--text);padding:2px 2px 16px;font-size:13px}
+  .crow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .ic{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:var(--dim)}
+  .chip{position:relative;display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:1px solid var(--line2);border-radius:6px;background:var(--chipbg);color:var(--t1);font-size:11.5px;white-space:nowrap}
+  .chip .car{font-size:8px;color:var(--faint)}
+  .chip .x{color:var(--faint);margin-left:2px}
+  .chip.home{border-color:var(--pline);background:var(--psurf);color:var(--text);font-weight:600}
+  .chip.warn{border-color:rgba(227,180,93,.55)}
+  .chip.add{border-style:dashed;color:var(--purple2);background:none}
+  .eng{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border-radius:3px;background:#d97757;color:#fff;font:700 8.5px/1 system-ui}
+  .seg{display:inline-flex;border:1px solid var(--line2);border-radius:6px;overflow:hidden;font-size:11.5px}
+  .seg span{padding:3px 9px;color:var(--dim)} .seg span.on{background:var(--btn);color:var(--text);font-weight:600}
+  .send{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:7px;background:var(--purple);color:#fff;font-weight:600;font-size:12px;white-space:nowrap}
+  .vis{display:flex;align-items:center;gap:6px;margin:8px 0 0 4px;color:var(--dim);font-size:11.5px}
+  .warnline{display:flex;gap:8px;align-items:flex-start;width:640px;margin-top:8px;padding:8px 10px;border:1px solid rgba(227,180,93,.4);background:rgba(227,180,93,.08);border-radius:8px;color:var(--ambertx);font-size:12px}
+
+  /* repo picker */
+  .pick{width:340px;background:var(--panel);border:1px solid var(--line2);border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:6px;position:relative}
+  .pick input{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);padding:5px 8px;font:inherit;margin-bottom:4px}
+  .pr{display:flex;align-items:center;gap:7px;padding:5px 7px;border-radius:6px}
+  .pr.hov{background:var(--panel2)}
+  .pr .o{color:var(--dim)} .pr b{font-weight:500}
+  .pr .r{margin-left:auto;font-size:10.5px;color:var(--faint)}
+  .pr.off{opacity:.45}
+  .badge{font-size:9.5px;padding:1px 5px;border-radius:4px;border:1px solid var(--line2);color:var(--t1)}
+  .badge.amber{border-color:rgba(227,180,93,.5);color:var(--ambertx)}
+  .ph2{font:600 10px/1 system-ui;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:8px 7px 4px}
+  .check{color:var(--green)}
+
+  /* chat card */
+  .chat{width:560px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;position:relative}
+  .msg{color:var(--t1);margin-bottom:10px}
+  .msg .who{font-weight:600;color:var(--text)}
+  .ask{border:1px solid var(--pline);background:var(--psurf);border-radius:9px;padding:10px 12px}
+  .ask .t{font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px}
+  .ask .d{color:var(--t1);margin-bottom:9px}
+  .btns{display:flex;gap:6px}
+  .b{padding:4px 10px;border-radius:6px;border:1px solid var(--line2);background:var(--btn);color:var(--text);font-weight:500;font-size:12px}
+  .b.p{background:var(--purple);border-color:var(--purple);color:#fff;font-weight:600}
+  .b.dis{opacity:.4}
+
+  /* side column card */
+  .card{width:380px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;flex:none;position:relative}
+  .head{display:flex;align-items:center;gap:6px;font:600 11px/1 system-ui;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+  .head .vs{font-weight:400;text-transform:none;letter-spacing:0;color:var(--faint)}
+  .sp{flex:1}
+  .rr{display:grid;grid-template-columns:12px 16px 1fr auto;gap:6px;align-items:start;padding:7px 4px;border-top:1px solid var(--line)}
+  .rr:first-of-type{border-top:0}
+  .grip{color:var(--faint);font-size:11px;line-height:1.3;cursor:grab;user-select:none}
+  .ord{width:16px;height:16px;border-radius:50%;border:1px solid var(--line2);display:grid;place-items:center;font:600 10px/1 system-ui;color:var(--dim);margin-top:1px}
+  .ord.done{background:var(--green);border-color:var(--green);color:#0d1a10}
+  .ord.bad{background:var(--red);border-color:var(--red);color:#fff}
+  .rn{font-weight:600;display:flex;align-items:center;gap:6px}
+  .rn .home{font-size:9.5px;font-weight:500;color:var(--purple2);border:1px solid var(--pline);border-radius:4px;padding:0 4px}
+  .br{font:11px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--dim);overflow-wrap:anywhere}
+  .br a,.lnk{color:var(--purple2);text-decoration:none}
+  .meta{font-size:11px;color:var(--faint)}
+  .st{font-size:11px;white-space:nowrap;text-align:right;line-height:1.5}
+  .ok{color:var(--green)} .bad{color:var(--red)} .wait{color:var(--amber)}
+  .foot{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:9px;border-top:1px solid var(--line)}
+  .foot .why{font-size:11px;color:var(--faint);line-height:1.35}
+  .mall{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:7px;background:var(--green);color:#0b1a0f;font-weight:700;font-size:12px;white-space:nowrap}
+  .mall.dis{background:var(--btn);color:var(--faint);border:1px solid var(--line2);font-weight:600}
+  .menu{color:var(--faint);padding:0 2px}
+  .stopnote{margin-top:8px;padding:8px 10px;border-radius:7px;border:1px solid rgba(248,81,73,.45);background:rgba(248,81,73,.08);color:#ffb3ae;font-size:11.5px}
+
+  /* PR page banner */
+  .prpage{width:760px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;position:relative}
+  .prt{font-size:17px;font-weight:600;margin-bottom:4px}
+  .prt .num{color:var(--faint);font-weight:400}
+  .open{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;background:#238636;color:#fff;font-weight:600;font-size:11.5px;margin-right:6px}
+  .set{margin-top:12px;border:1px solid var(--pline);background:var(--psurf);border-radius:8px;padding:9px 12px}
+  .set .t{font-weight:600;display:flex;align-items:center;gap:6px;margin-bottom:6px}
+  .set ol{margin:0;padding-left:20px;color:var(--t1)} .set li{margin:2px 0}
+  .set .this{color:var(--text);font-weight:600}
+
+  .legend{list-style:none;margin:0;padding:12px 14px;display:grid;gap:7px;max-width:900px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+  .legend li{display:flex;gap:8px;align-items:baseline;color:var(--t1)}
+  .legend b{color:var(--text)}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-repo" viewBox="0 0 16 16"><path d="M3 2.5h8.5v9H4.2A1.2 1.2 0 0 0 3 12.7V2.5zM3 12.7a1.2 1.2 0 0 0 1.2 1.2h7.3M6 2.5v9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-issue" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2L8 2.5zM8 6.5v3M8 11.3v.2"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="9.5" r="1.5"/><path d="M4.5 5v6M4.5 5c0 3 3 4.5 5.5 4.5"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7m0 0 1.5-1.5M7 4.5 8.5 6"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 16 16"><path d="M8 2 14 5 8 8 2 5zM2 8l6 3 6-3M2 11l6 3 6-3"/></symbol>
+</svg>
+
+<div class="mk">
+  <div>
+    <h1>Tasks that change several repos</h1>
+    <p class="note" style="max-width:900px;margin-top:6px">One task, one conversation (kept in the repo it started in, its <b>home</b>), one branch and one pull request in each repo it changes, and one button that merges them in order. TJ's picks: home = the repo it started in (1a), Merge all in order (2b), more private repos allowed with a warning (3a).</p>
+  </div>
+
+  <!-- 1 + 2: prompt box and picker -->
+  <div>
+    <div class="cap">1 · Starting a task: the prompt box gets + Add repo</div>
+    <div class="row2">
+      <div>
+        <div class="comp">
+          <span class="n pin">1</span>
+          <div class="ph">Add refunds to the orders API, then use them in billing-ledger and web</div>
+          <div class="crow">
+            <span class="ic"><svg class="i"><use href="#i-plus"/></svg></span>
+            <span class="ic"><svg class="i"><use href="#i-issue"/></svg></span>
+            <span class="chip home"><svg class="i"><use href="#i-repo"/></svg>acme/orders <span class="car">▼</span></span>
+            <span class="chip warn"><svg class="i" style="color:var(--amber)"><use href="#i-lock"/></svg>billing-ledger <span class="x">×</span></span>
+            <span class="chip"><svg class="i"><use href="#i-repo"/></svg>web <span class="x">×</span></span>
+            <span class="chip add"><svg class="i"><use href="#i-plus"/></svg>Add repo</span>
+          </div>
+          <div class="crow" style="margin-top:7px">
+            <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+            <span class="chip"><span class="eng">C</span>Claude · medium <span class="car">▼</span></span>
+            <span style="flex:1"></span>
+            <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+            <span class="send">Start task <kbd style="font:500 9.5px/1 system-ui;padding:2px 4px;border-radius:3px;background:rgba(255,255,255,.18)">⏎</kbd></span>
+          </div>
+        </div>
+        <div class="vis"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see acme/orders' code can see this task</div>
+        <div class="warnline"><svg class="i" style="margin-top:2px"><use href="#i-warn"/></svg><span><span class="n" style="margin-right:4px">2</span><b>billing-ledger is more private than orders.</b> People who can see orders but not billing-ledger will still see what the agent writes about it in this task. <span class="lnk" style="color:var(--ambertx);text-decoration:underline">Remove it</span></span></div>
+        <div class="warnline" style="border-color:var(--pline);background:var(--psurf);color:var(--t1)"><svg class="i" style="margin-top:2px"><use href="#i-lock"/></svg><span><span class="n" style="margin-right:4px">2b</span><b>web can be seen by people who can't see orders.</b> So in web the branch and pull request get a plain name instead of orders' name and the task title: <span class="mono" style="color:var(--text)">task/17-add-refunds</span> (issue #17, then a short name). <span style="color:var(--purple2);text-decoration:underline">Edit</span></span></div>
+        <p class="note">The first chip is the home repo, as today (purple). Each added repo is a plain chip with × to drop it. Each repo starts from its own default branch. The branch chip applies to the home repo.</p>
+      </div>
+
+      <div class="pick">
+        <span class="n pin">3</span>
+        <input value="bill" readonly>
+        <div class="ph2">Repos this task changes</div>
+        <div class="pr"><span class="check">✓</span><span class="o">acme/</span><b>web</b><span class="r">public · plain branch name</span></div>
+        <div class="ph2">Add</div>
+        <div class="pr hov"><svg class="i"><use href="#i-repo"/></svg><span class="o">acme/</span><b>billing-ledger</b><span class="r"><span class="badge amber">more private</span></span></div>
+        <div class="pr"><svg class="i"><use href="#i-repo"/></svg><span class="o">acme/</span><b>billing-reports</b><span class="r">private · same people</span></div>
+        <div class="pr off"><svg class="i"><use href="#i-repo"/></svg><span class="o">tj/</span><b>billing-scratch</b><span class="r">you can't push here</span></div>
+        <p class="note" style="margin:8px 7px 2px;font-size:11px">Lists repos you can push to. "More private" means some people who see the home repo can't see that one. When the home repo is public, private repos are greyed out: "orders is public, so this task can't include a private repo".</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3: mid-task card -->
+  <div>
+    <div class="cap">2 · Mid-task: the agent asks before adding a repo</div>
+    <div class="chat">
+      <span class="n pin">4</span>
+      <div class="msg"><span class="who">Agent</span> · The refund email goes out from <span class="mono">notify</span>, which doesn't have a refund template yet.</div>
+      <div class="ask">
+        <div class="t"><svg class="i"><use href="#i-stack"/></svg>Add acme/notify to this task?</div>
+        <div class="d">It gets its own branch, <span class="mono">orders/task/42-add-refunds</span>, and its own pull request. The agent can push only that branch there.</div>
+        <div class="btns"><span class="b p">Add notify</span><span class="b">Not now</span></div>
+      </div>
+    </div>
+    <p class="note">This uses the same card as other Ask me requests. A repo the driver can't push to never gets a card: the agent is told it can't add it. A repo that's more private shows the warning from (2) on the card.</p>
+  </div>
+
+  <!-- 4 + 5: side column -->
+  <div>
+    <div class="cap">3 · Task page, side column: the repos card replaces the single Branch card</div>
+    <div class="row2">
+      <div>
+        <div class="card">
+          <span class="n pin">5</span>
+          <div class="head"><svg class="i"><use href="#i-stack"/></svg>Repos <span class="vs">· 3 · merge order</span><span class="sp"></span><span class="menu">⋯</span></div>
+          <div class="rr">
+            <span class="grip">⋮⋮</span><span class="ord">1</span>
+            <div>
+              <div class="rn">orders <span class="home">home</span></div>
+              <div class="br"><a href="#">task/42-add-refunds</a> ← main</div>
+              <div class="meta">3 ahead · 0 behind · <a class="lnk" href="#">#12</a></div>
+            </div>
+            <div class="st"><span class="ok">✓ checks</span><br><span class="ok">mergeable</span></div>
+          </div>
+          <div class="rr">
+            <span class="grip">⋮⋮</span><span class="ord">2</span>
+            <div>
+              <div class="rn">billing-ledger <svg class="i" style="color:var(--amber)"><use href="#i-lock"/></svg></div>
+              <div class="br"><a href="#">orders/task/42-add-refunds</a> ← main</div>
+              <div class="meta">2 ahead · 0 behind · <a class="lnk" href="#">#7</a></div>
+            </div>
+            <div class="st"><span class="ok">✓ checks</span><br><span class="ok">mergeable</span></div>
+          </div>
+          <div class="rr">
+            <span class="grip">⋮⋮</span><span class="ord">3</span>
+            <div>
+              <div class="rn">web</div>
+              <div class="br"><a href="#">task/17-add-refunds</a> ← main</div>
+              <div class="meta">4 ahead · 1 behind · <a class="lnk" href="#">#30</a></div>
+            </div>
+            <div class="st"><span class="wait">● checks running</span><br><span class="ok">mergeable</span></div>
+          </div>
+          <div class="foot">
+            <span class="why">Waiting for web's checks. The button turns on once every pull request is green and mergeable.</span>
+            <span class="sp"></span>
+            <span class="mall dis"><svg class="i"><use href="#i-merge"/></svg>Merge all in order</span>
+          </div>
+        </div>
+        <p class="note" style="max-width:380px">Drag ⋮⋮ to change the order. The agent suggests one (the API before the code that uses it). Each repo's pull request still has its own Merge button on its page, for when one is ready by itself. ⋯ holds "Remove from task" for a repo without a pull request.</p>
+      </div>
+
+      <div>
+        <div class="card">
+          <span class="n pin">6</span>
+          <div class="head"><svg class="i"><use href="#i-stack"/></svg>Repos <span class="vs">· 3 · merge order</span><span class="sp"></span><span class="menu">⋯</span></div>
+          <div class="rr"><span class="grip"></span><span class="ord done">✓</span>
+            <div><div class="rn">orders <span class="home">home</span></div><div class="meta"><a class="lnk" href="#">#12</a> merged · 12:04</div></div>
+            <div class="st ok">merged</div></div>
+          <div class="rr"><span class="grip"></span><span class="ord done">✓</span>
+            <div><div class="rn">billing-ledger <svg class="i" style="color:var(--amber)"><use href="#i-lock"/></svg></div><div class="meta"><a class="lnk" href="#">#7</a> merged · 12:05</div></div>
+            <div class="st ok">merged</div></div>
+          <div class="rr"><span class="grip">⋮⋮</span><span class="ord bad">3</span>
+            <div><div class="rn">web</div><div class="meta"><a class="lnk" href="#">#30</a> · main moved, now conflicts</div></div>
+            <div class="st bad">✗ conflict</div></div>
+          <div class="stopnote"><b>Stopped after 2 of 3.</b> Someone pushed to web's main while merging, and #30 now conflicts. orders and billing-ledger are already merged. Git can't take those back. Ask the agent to fix #30, then merge the rest.</div>
+          <div class="foot">
+            <span class="b">Ask the agent to fix #30</span>
+            <span class="sp"></span>
+            <span class="mall dis"><svg class="i"><use href="#i-merge"/></svg>Merge the rest</span>
+          </div>
+        </div>
+        <p class="note" style="max-width:380px">Before merging anything, it checks that every pull request is green and mergeable. It then merges one at a time in order and stops at the first problem. The chat records each merge and the stop. A task with only its home repo shows today's Branch card, unchanged.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6: PR page -->
+  <div>
+    <div class="cap">4 · Each pull request names the others</div>
+    <div class="prpage">
+      <span class="n pin">7</span>
+      <div class="prt">Use refund events from orders <span class="num">#7</span></div>
+      <div><span class="open"><svg class="i"><use href="#i-pr"/></svg>Open</span><span style="color:var(--dim)">agent wants to merge 2 commits into <span class="mono">main</span> from <span class="mono">orders/task/42-add-refunds</span></span></div>
+      <div class="set">
+        <div class="t"><svg class="i"><use href="#i-stack"/></svg>Part of a change across 3 repos · <a class="lnk" href="#">task acme/orders #42</a></div>
+        <ol>
+          <li><a class="lnk" href="#">acme/orders#12</a> · checks ✓</li>
+          <li class="this">acme/billing-ledger#7 (this one) · checks ✓</li>
+          <li><a class="lnk" href="#">acme/web#30</a> · checks running</li>
+        </ol>
+        <div class="meta" style="margin-top:6px">Merged in this order by <b>Merge all in order</b> on the task. Merging this one alone is still allowed.</div>
+      </div>
+    </div>
+    <p class="note" style="max-width:760px">Someone who can see billing-ledger but not orders sees "a task in a repo you can't see" instead of the task link and orders' pull request. A repo's name is never shown to people who can't see it.</p>
+  </div>
+
+  <div>
+    <div class="cap">What the numbers mean</div>
+    <ul class="legend">
+      <li><span class="n">1</span><span><b>+ Add repo</b> beside the repo chip. The first chip stays the home repo, which holds the conversation. Each added repo gets the branch <span class="mono">orders/task/42-…</span>, named the way pipeline drafts are named today.</span></li>
+      <li><span class="n">2</span><span><b>The privacy warning (3a).</b> It shows when an added repo is more private than the home repo. A private repo can't be added to a task whose home repo is public.</span></li>
+      <li><span class="n">2b</span><span><b>The more-open case (TJ: option 2 + a naming standard).</b> When people who can see an added repo can't see the home repo, its branch and pull request are named <span class="mono">task/&lt;issue id or task number&gt;-&lt;short name&gt;</span> with a generic description, never the home repo's name or the task title. The person sees the exact name first and can edit it.</span></li>
+      <li><span class="n">3</span><span><b>The picker</b> lists repos you can push to, marks the more private ones, and greys out the ones you can't add, with the reason.</span></li>
+      <li><span class="n">4</span><span><b>The agent asks</b> on a card before adding a repo mid-task. Nothing is added without your click.</span></li>
+      <li><span class="n">5</span><span><b>The Repos card</b> has one row per repo: branch, ahead/behind, pull request, checks, and a drag handle for the merge order. <b>Merge all in order</b> stays off until every pull request is green and mergeable (2b).</span></li>
+      <li><span class="n">6</span><span><b>Stopped partway.</b> If a merge fails midway, it shows what's merged, what stopped it and what to do next. "Merge the rest" carries on from there.</span></li>
+      <li><span class="n">7</span><span><b>Each pull request</b> lists the others in order and links to the task, hiding repos the reader can't see.</span></li>
+    </ul>
+  </div>
+</div>
+</body></html>

@@ -3,11 +3,11 @@ import {newInplacePluginPdfViewer} from '../render/plugins/inplace-pdf-viewer.ts
 import {getComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {GET} from '../modules/fetch.ts';
 import {formatBytes} from '../utils.ts';
-import {pathEscapeSegments} from '../utils/url.ts';
 import {html, htmlRaw} from '../utils/html.ts';
 import {createElementFromHTML} from '../utils/dom.ts';
 import {svg} from '../svg.ts';
 import {checkUpload} from './repo-docs-check.ts';
+import {initDocsCopyBanner, initDocsStorage} from './repo-docs-storage.ts';
 
 function fmt(s: string, ...args: Array<string | number>): string {
   let i = 0;
@@ -245,17 +245,6 @@ function initDocsDrop(el: HTMLElement, uploader: DocsUploader) {
   });
 }
 
-function initNewFolder() {
-  const form = document.querySelector<HTMLFormElement>('#docs-new-folder-modal');
-  form?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = form.querySelector<HTMLInputElement>('[name=name]')!.value.replace(/^\/+|\/+$/g, '');
-    if (!name) return;
-    const folder = form.getAttribute('data-folder');
-    window.location.assign(`${form.getAttribute('data-docs-link')}/${pathEscapeSegments(folder ? `${folder}/${name}` : name)}`);
-  });
-}
-
 // initDocsMenus closes an open menu on a click outside it, on choosing an item, and on Escape
 function initDocsMenus() {
   const closeAll = (except?: Element | null) => {
@@ -283,7 +272,8 @@ export function initRepoDocs(): void {
     const uploader = el.hasAttribute('data-upload-url') ? new DocsUploader(el) : null;
     initDocsContent(el, uploader);
     if (uploader) initDocsDrop(el, uploader);
-    initNewFolder();
     initDocsMenus();
   });
+  registerGlobalInitFunc('initDocsStorage', initDocsStorage);
+  registerGlobalInitFunc('initDocsCopyBanner', initDocsCopyBanner);
 }

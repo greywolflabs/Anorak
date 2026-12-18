@@ -6,7 +6,6 @@ package anorak
 import (
 	"context"
 	"slices"
-	"strconv"
 	"testing"
 
 	anorak_model "gitea.dev/models/anorak"
@@ -70,7 +69,7 @@ func TestCILinks(t *testing.T) {
 	require.NoError(t, err)
 	_, err = anorak_model.RemoveCILink(ctx, 1, 16)
 	require.NoError(t, err)
-	store, err := anorak_model.OwnStoreOf(ctx, 1)
+	store, err := anorak_model.UnconvertedStoreOf(ctx, 1)
 	require.NoError(t, err)
 	assert.EqualValues(t, 16, store.ID, "unlinking keeps where it came from")
 
@@ -129,52 +128,29 @@ func TestLeaseCILinks(t *testing.T) {
 	assert.Len(t, names, 1, "the query stops at the limit")
 }
 
-func TestCILinksFromTriggers(t *testing.T) {
+func TestResolveCIRepoDefault(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
-	require.NoError(t, db.TruncateBeans(ctx, new(system_model.AppState), new(anorak_model.Trigger), new(anorak_model.PipelineRepo), new(anorak_model.CILink)))
-	t.Cleanup(func() { require.NoError(t, db.TruncateBeans(context.Background(), new(system_model.AppState))) })
+	require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.Trigger), new(anorak_model.PipelineRepo), new(anorak_model.CILink)))
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	for _, id := range []int64{2, 15, 3} { // user2's repo2 and repo15, org3's repo3
+	for _, id := range []int64{2, 15} { // user2's repo2 and repo15
 		require.NoError(t, anorak_model.MarkPipelineRepo(ctx, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: id})))
 	}
-	for i, ci := range []int64{2, 2, 3} {
-		require.NoError(t, anorak_model.InsertTrigger(ctx, &anorak_model.Trigger{OwnerID: 2, RepoID: 1, Name: strconv.Itoa(i), CIRepoID: ci, CreatedBy: 2}))
-	}
-	linkedIDs := func() []int64 {
-		repos, err := anorak_model.ListCILinks(ctx, 1)
-		require.NoError(t, err)
-		ids := make([]int64, 0, len(repos))
-		for _, r := range repos {
-			ids = append(ids, r.ID)
-		}
-		return ids
-	}
+	require.NoError(t, anorak_model.InsertTrigger(ctx, &anorak_model.Trigger{OwnerID: 2, RepoID: 1, Name: "build", CIRepoID: 2, CreatedBy: 2}))
+	linked, err := anorak_model.ListCILinks(ctx, 1)
+	require.NoError(t, err)
+	assert.Empty(t, linked, "a use is no link")
+	reach, err := anorak_model.ListReachableCIRepos(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{2}, repoIDs(reach), "but its pipeline repo is reached")
 
-	_, err := resolveCIRepo(ctx, repo, "")
+	_, err = resolveCIRepo(ctx, repo, "")
 	require.Error(t, err, "two pipeline repos and no link: name one")
-
-	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
-	require.NoError(t, BackfillCILinks(ctx))
-	assert.Equal(t, []int64{2}, linkedIDs(), "another owner's pipeline repo isn't linked")
-	events := auditEvents(t, 1)
-	require.Len(t, events, 1)
-	assert.Equal(t, audit_model.RepositoryAnorakCILinkAdd, events[0].Action)
-	assert.Contains(t, events[0].Metadata, `"backfill":true`)
-
+	_, err = anorak_model.AddCILink(ctx, 1, 2, 2)
+	require.NoError(t, err)
 	ci, err := resolveCIRepo(ctx, repo, "")
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, ci.ID, "the one linked pipeline repo is the default")
-
-	_, err = anorak_model.RemoveCILink(ctx, 1, 2)
-	require.NoError(t, err)
-	require.NoError(t, BackfillCILinks(ctx))
-	assert.Empty(t, linkedIDs(), "the backfill runs once, so an unlink stays")
-
-	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	linkTriggerCIRepo(ctx, doer, repo, 15)
-	linkTriggerCIRepo(ctx, doer, repo, 3)
-	assert.Equal(t, []int64{15}, linkedIDs(), "saving a trigger links its pipeline repo of the same owner")
 }
 
 func TestReservedCIBranchMade(t *testing.T) {
@@ -190,7 +166,7 @@ func TestReservedCIBranchMade(t *testing.T) {
 	assert.False(t, made("no-such-branch", "985f0301dba5e7b34be866819cd15ad3d8f508ee", 1))
 }
 
-func TestDropUnusedCILinks(t *testing.T) {
+func TestDropImplicitCILinks(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
 	require.NoError(t, db.TruncateBeans(ctx, new(system_model.AppState), new(anorak_model.Trigger), new(anorak_model.PipelineRepo), new(anorak_model.CILink)))
@@ -216,18 +192,30 @@ func TestDropUnusedCILinks(t *testing.T) {
 	}
 
 	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
-	require.NoError(t, DropUnusedCILinks(ctx))
-	assert.Equal(t, []int64{15, 16}, linkedIDs(), "the unused link goes; a used one and the own store's stay")
-	done, err := system_model.GetAppStateContent(ctx, ciLinksFollowUsesKey)
+	require.NoError(t, DropImplicitCILinks(ctx))
+	assert.Equal(t, []int64{16}, linkedIDs(), "only the own store's link stays, a used one goes too")
+	reach, err := anorak_model.ListReachableCIRepos(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{15, 16}, repoIDs(reach), "the use still reaches its pipeline repo")
+	done, err := system_model.GetAppStateContent(ctx, ciLinksExplicitKey)
 	require.NoError(t, err)
 	assert.Equal(t, "done", done)
 	events := auditEvents(t, 1)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2)
 	assert.Equal(t, audit_model.RepositoryAnorakCILinkRemove, events[0].Action)
-	assert.Contains(t, events[0].Metadata, `"unused":true`)
+	assert.Contains(t, events[0].Metadata, `"upgrade":true`)
 
-	_, err = anorak_model.AddCILink(ctx, 1, 2, 2) // linked by hand afterwards, over REST or by an agent
+	_, err = anorak_model.AddCILink(ctx, 1, 2, 2) // linked afterwards, by an admin
 	require.NoError(t, err)
-	require.NoError(t, DropUnusedCILinks(ctx))
-	assert.Equal(t, []int64{2, 15, 16}, linkedIDs(), "it runs once: a later link by hand stays")
+	require.NoError(t, DropImplicitCILinks(ctx))
+	assert.Equal(t, []int64{2, 16}, linkedIDs(), "it runs once: a later link stays")
+}
+
+func repoIDs(repos []*repo_model.Repository) []int64 {
+	ids := make([]int64, 0, len(repos))
+	for _, r := range repos {
+		ids = append(ids, r.ID)
+	}
+	slices.Sort(ids)
+	return ids
 }

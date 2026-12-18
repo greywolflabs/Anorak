@@ -525,6 +525,17 @@ func TestHeartbeatConnections(t *testing.T) {
 		agent.ConnectionReport{Person: 4, Engine: "claude", Connected: true, Login: agent.LoginSubscription, Account: "max"},
 	))
 	assert.Zero(t, events(2)+events(4), "only a newer check")
+	cfg, err := RunnerHeartbeat(f.ctx, runner, &agent.HeartbeatRequest{Users: hostUsers(2, 4), Connections: []agent.ConnectionReport{
+		{Person: 4, Engine: "claude", Result: agent.CheckFailed, Note: "the server is busy"},
+	}})
+	require.NoError(t, err)
+	assert.True(t, cfg.ConnectionNotes)
+	got = conn(4, "claude")
+	assert.Equal(t, anorak_model.ConnectionConnected, got.Status, "a failed check keeps the sign-in")
+	assert.Equal(t, agent.LoginSubscription, got.Login)
+	assert.True(t, got.CheckFailed)
+	assert.Equal(t, "the server is busy", got.Note)
+	assert.Equal(t, 1, events(4), "the page shows it")
 
 	require.NoError(t, beat(
 		agent.ConnectionReport{Person: 5, Engine: "claude", Connected: true, Login: agent.LoginSubscription},

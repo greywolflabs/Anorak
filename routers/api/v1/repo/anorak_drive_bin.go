@@ -198,6 +198,10 @@ func RestoreDriveBin(ctx *context.APIContext) {
 	//     "$ref": "#/responses/conflict"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
+	//   "507":
+	//     "$ref": "#/responses/error"
 
 	// swagger:operation POST /user/drive/bin/{id}/restore user userRestoreDriveBin
 	// ---
@@ -229,6 +233,10 @@ func RestoreDriveBin(ctx *context.APIContext) {
 	//     "$ref": "#/responses/conflict"
 	//   "422":
 	//     "$ref": "#/responses/validationError"
+	//   "503":
+	//     "$ref": "#/responses/error"
+	//   "507":
+	//     "$ref": "#/responses/error"
 	opt := web.GetForm[*api.RestoreDriveDeletedOption](ctx)
 	w, err := apiDriveWriter(ctx)
 	var restored []*anorak_model.Doc

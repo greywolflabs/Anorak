@@ -75,7 +75,7 @@ func TestAnorakPipelinesTabRuns(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, html, "hidden-name", "nothing from a repo user4 can't read: no trigger names")
 		assert.NotContains(t, html, private.Name)
-		assert.NotContains(t, html, "#"+idText(privateRun.ID))
+		assert.NotContains(t, outsider.doc.Text(), "#"+idText(privateRun.ID)) // text: the page escapes quotes as &#34;
 		assert.Equal(t, 1, outsider.Find(".pb-f .pb-dot.d-ok").Length(), "the dot is the visible last run's")
 		assert.Zero(t, outsider.Find(".pb-btn[href$='/run']").Length(), "user4 may not run the trigger")
 
@@ -83,13 +83,15 @@ func TestAnorakPipelinesTabRuns(t *testing.T) {
 		anonHTML, err := anonymous.doc.Html()
 		require.NoError(t, err)
 		assert.NotContains(t, anonHTML, "hidden-name", "a signed-out viewer of the public pipeline repo learns nothing of the private repo either")
-		assert.NotContains(t, anonHTML, "#"+idText(privateRun.ID))
+		assert.NotContains(t, anonymous.doc.Text(), "#"+idText(privateRun.ID))
 		assert.Contains(t, anonymous.Find(".pb-hchips, #pb-side").Text(), "#"+idText(publicRun.ID))
 
 		owner := page(user2)
 		assert.Contains(t, owner.Find(".pb-hchips, #pb-side").Text(), "#"+idText(privateRun.ID), "user2 reads both repos: the private run is the newest")
 		assert.Equal(t, 1, owner.Find(".pb-f .pb-dot.d-fail").Length())
-		assert.Equal(t, 2, owner.Find(".pb-run-pick .item").Length(), "two triggers user2 may run make a picker")
+		assert.Equal(t, 2, owner.Find(".pb-run-menu a.item[href$='/run']").Length(), "two triggers user2 may run make two Run now items")
+		assert.Regexp(t, `^The live version \(\d+\), on a branch you pick`, owner.Find(".pb-run-menu a.item .pb-mi-desc").First().Text(), "Run now names the live version it runs")
+		assert.Contains(t, owner.Find("[data-testid=pb-run-foot]").Text(), "Run one node: open it and use Test this node")
 		_, err = anorak_model.AddCILink(ctx, public.ID, ciRepo.ID, user2.ID)
 		require.NoError(t, err)
 		usePage := fmt.Sprintf("/%s/pipelines/shared/%d", public.FullName(), publicTrigger.ID) // the code repo's page for the file it uses

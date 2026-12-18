@@ -75,6 +75,13 @@ type swaggerResponsePipelineLinks struct {
 	Body api.PipelineLinks `json:"body"`
 }
 
+// PipelineRepoSettings
+// swagger:response PipelineRepoSettings
+type swaggerResponsePipelineRepoSettings struct {
+	// in:body
+	Body api.PipelineRepoSettings `json:"body"`
+}
+
 // RunAsOKList
 // swagger:response RunAsOKList
 type swaggerResponseRunAsOKList struct {
@@ -87,4 +94,45 @@ type swaggerResponseRunAsOKList struct {
 type swaggerResponseMCPAllowance struct {
 	// in:body
 	Body api.MCPAllowance `json:"body"`
+}
+
+// PipelineUnsavedList
+// swagger:response PipelineUnsavedList
+type swaggerResponsePipelineUnsavedList struct {
+	// in:body
+	Body api.PipelineUnsavedList `json:"body"`
+}
+
+// PipelineUnsaved
+// swagger:response PipelineUnsaved
+type swaggerResponsePipelineUnsaved struct {
+	// in:body
+	Body api.PipelineUnsaved `json:"body"`
+}
+
+// PipelineUnsavedCheck
+// swagger:response PipelineUnsavedCheck
+type swaggerResponsePipelineUnsavedCheck struct {
+	// in:body
+	Body api.PipelineUnsavedCheck `json:"body"`
+}
+
+// PipelineSaved
+// swagger:response PipelineSaved
+type swaggerResponsePipelineSaved struct {
+	// in:body
+	Body api.PipelineSaved `json:"body"`
+}
+
+// PipelinePromotion
+// swagger:response PipelineTakeBack
+type swaggerResponsePipelineTakeBack struct {
+	// in:body
+	Body api.PipelineTakeBack `json:"body"`
+}
+
+// swagger:response PipelinePromotion
+type swaggerResponsePipelinePromotion struct {
+	// in:body
+	Body api.PipelinePromotion `json:"body"`
 }

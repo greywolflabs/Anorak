@@ -31,9 +31,6 @@ func AddOrUpdateCollaborator(ctx context.Context, repo *repo_model.Repository, u
 	if err := repo.LoadOwner(ctx); err != nil {
 		return err
 	}
-	if err := repo_model.CheckAccessNotFollowed(ctx, repo); err != nil {
-		return err
-	}
 
 	if user_model.IsUserBlockedBy(ctx, u, repo.OwnerID) || user_model.IsUserBlockedBy(ctx, repo.Owner, u.ID) {
 		return user_model.ErrBlockedUser

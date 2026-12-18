@@ -299,11 +299,7 @@ func TeamsRepoAction(ctx *context.Context) {
 		err = repo_service.RemoveAllRepositoriesFromTeam(ctx, ctx.Org.Team)
 	}
 
-	if follows, ok := errors.AsType[repo_model.ErrAccessFollowsCode](err); ok {
-		ctx.Flash.Error(ctx.Tr("repo.settings.access_follows", follows.Code))
-		ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName) + "/repositories")
-		return
-	} else if err != nil {
+	if err != nil {
 		log.Error("Action(%s): '%s' %v", ctx.PathParam("action"), ctx.Org.Team.Name, err)
 		ctx.ServerError("TeamsRepoAction", err)
 		return
@@ -433,8 +429,8 @@ func TeamRepositories(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeamRepos"] = true
 
 	repos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{
-		TeamID:        ctx.Org.Team.ID,
-		HideOwnStores: true,
+		TeamID:          ctx.Org.Team.ID,
+		HideHiddenRepos: true,
 	})
 	if err != nil {
 		ctx.ServerError("GetTeamRepositories", err)

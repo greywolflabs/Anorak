@@ -402,6 +402,26 @@ func (w *declaringWriter) Declared(size int64) error {
 	return w.refuse
 }
 
+// TestFetchAttachment keeps an attachment only with exactly the size its message recorded, and answers its checksum.
+func TestFetchAttachment(t *testing.T) {
+	content := []byte("a logo")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(content)
+	}))
+	defer srv.Close()
+	c := runner.NewClient(srv.URL, "uuid", "token")
+	var dst bytes.Buffer
+	sum, err := c.FetchAttachment(t.Context(), "att", 7, "u1", int64(len(content)), &dst)
+	require.NoError(t, err)
+	want := sha256.Sum256(content)
+	assert.Equal(t, hex.EncodeToString(want[:]), sum)
+	assert.Equal(t, content, dst.Bytes())
+	for _, size := range []int64{0, 3, int64(len(content)) + 1} {
+		_, err := c.FetchAttachment(t.Context(), "att", 7, "u1", size, io.Discard)
+		assert.ErrorIs(t, err, runner.ErrUnexpectedAnswer, size)
+	}
+}
+
 // TestFetchDriveFile keeps a Drive file only when it has exactly its declared bytes and checksum and the end the server
 // writes after checking the attempt's access again.
 func TestFetchDriveFile(t *testing.T) {

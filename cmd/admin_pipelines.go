@@ -24,15 +24,15 @@ func newAdminPipelinesCommand() *cli.Command {
 		Commands: []*cli.Command{
 			{
 				Name:  "convert-triggers",
-				Usage: "Write each trigger of a repository's own pipeline store into its pipeline file, once; a dry run unless --write",
-				Description: "Each trigger following the store's production branch, with the file's default settings and the first on its " +
-					"file, goes into that file's on: and anorak: block, one commit per store, and is then owned by the file. The others " +
+				Usage: "Write each trigger of a former pipeline store, now a pipeline repository, into its pipeline file, once; a dry run unless --write",
+				Description: "Each trigger following the pipeline repository's production branch, with the file's default settings and the first on its " +
+					"file, goes into that file's on: and anorak: block, one commit per pipeline repository, and is then owned by the file. The others " +
 					"keep running as they are and are listed with why, as are files that start running once synced. Run it with the " +
 					"server running: the commits go through its hooks.",
 				Action: runConvertTriggers,
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "write", Usage: "Commit the files and mark the triggers owned by them"},
-					&cli.StringSliceFlag{Name: "repo", Usage: "Only this code repository, as owner/name; repeat for more (default: every one with a store)"},
+					&cli.StringSliceFlag{Name: "repo", Usage: "Only this code repository, as owner/name; repeat for more (default: every one whose store was converted)"},
 					&cli.StringFlag{Name: "as", Usage: "The account the commits are made as (default: the agents instance's owner)"},
 				},
 			},

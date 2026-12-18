@@ -20,7 +20,15 @@ func IsNodeID(s string) bool {
 }
 
 // stepFields are the step keys SetStepField writes, besides with.<input>; the node page edits no others.
-var stepFields = []string{"name", "run", "uses"}
+var stepFields = []string{"name", "run", "uses", "if"}
+
+// errStepOff refuses a change to the condition of a step DisableStep turned off, which holds the switch too.
+var errStepOff = errors.New("the step is switched off: switch it on to change its condition")
+
+func stepOff(want map[string]any) bool {
+	cond, ok := want["if"]
+	return ok && Step{If: stripExpr(fmt.Sprint(cond))}.Disabled()
+}
 
 // step returns a job's step and its decoded form.
 func (e *editor) step(id string, index int) (*yaml.Node, map[string]any, error) {
@@ -61,6 +69,8 @@ func SetStepField(content []byte, id string, index int, field, value string) ([]
 		return nil, fmt.Errorf("%s isn't a step field the editor sets", field)
 	case field == "run" && keyIndex(step, "uses") >= 0, field == "uses" && keyIndex(step, "run") >= 0:
 		return nil, errors.New("a step has either uses or run")
+	case field == "if" && stepOff(want):
+		return nil, errStepOff
 	case !isInput:
 		at := -1
 		if field == "name" {
@@ -96,7 +106,61 @@ func SetStepField(content []byte, id string, index int, field, value string) ([]
 	return e.finish()
 }
 
-// RemoveStepField removes a job step's name or one of its inputs; the only input takes with: along.
+// SetStepKind makes a job's step a command (field run) or an action (field uses) with value, in place: its name, id and
+// condition stay. A command's shell and working-directory, and an action's with:, go with the kind they belong to.
+func SetStepKind(content []byte, id string, index int, field, value string) ([]byte, error) {
+	e, err := open(content, fmt.Sprintf("jobs.%s.steps[%d].%s", id, index, field))
+	if err != nil {
+		return nil, err
+	}
+	step, want, err := e.step(id, index)
+	if err != nil {
+		return nil, err
+	}
+	other, drop := "uses", []string{"with"}
+	switch {
+	case field == "uses":
+		other, drop = "run", []string{"shell", "working-directory"}
+	case field != "run":
+		return nil, fmt.Errorf("%s isn't a step kind", field)
+	}
+	if strings.TrimSpace(value) == "" {
+		return nil, fmt.Errorf("%s needs a value", field)
+	}
+	if err := e.block(step); err != nil {
+		return nil, err
+	}
+	i := keyIndex(step, other)
+	if i < 0 {
+		if err := e.setKey(step, want, field, value, -1); err != nil {
+			return nil, err
+		}
+		return e.finish()
+	}
+	if keyIndex(step, field) >= 0 {
+		return nil, errors.New("a step has either uses or run")
+	}
+	if err := e.shared(step.Content[i+1]); err != nil {
+		return nil, err
+	}
+	if err := e.replaceScalar(step, step.Content[i+1], value); err != nil {
+		return nil, err
+	}
+	key := e.m.ext[step.Content[i]]
+	e.splice(key.start, key.end, field)
+	delete(want, other)
+	if _, want[field] = scalarValue(value); strings.Contains(value, "\n") {
+		want[field] = value
+	}
+	for _, k := range drop {
+		if err := e.removeKey(step, want, k); err != nil {
+			return nil, err
+		}
+	}
+	return e.finish()
+}
+
+// RemoveStepField removes a job step's name, condition or one of its inputs; the only input takes with: along.
 func RemoveStepField(content []byte, id string, index int, field string) ([]byte, error) {
 	e, err := open(content, fmt.Sprintf("jobs.%s.steps[%d].%s", id, index, field))
 	if err != nil {
@@ -108,8 +172,10 @@ func RemoveStepField(content []byte, id string, index int, field string) ([]byte
 	}
 	input, isInput := strings.CutPrefix(field, "with.")
 	switch {
-	case field == "name":
-		if err := e.removeKey(step, want, "name"); err != nil {
+	case field == "if" && stepOff(want):
+		return nil, errStepOff
+	case field == "name", field == "if":
+		if err := e.removeKey(step, want, field); err != nil {
 			return nil, err
 		}
 		return e.finish()

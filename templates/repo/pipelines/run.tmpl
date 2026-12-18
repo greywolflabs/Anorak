@@ -7,7 +7,6 @@
 		<h4 class="ui top attached header">{{.Title}}</h4>
 		<div class="ui attached segment">
 			<form class="ui form" action="{{.RunLink}}" method="post">
-				{{if .IsDebugRun}}<div class="ui warning message">{{ctx.Locale.Tr "repo.pipelines_debug_run_desc" .Trigger.Name}}</div>{{end}}
 				{{with or (index .FormErrors "") (index .FormErrors "ci_repo")}}<div class="ui negative message">{{.}}</div>{{end}}
 				{{with index .FormErrors "pipelines"}}<div class="ui negative message">{{.}}</div>{{end}}
 				<p>
@@ -25,18 +24,9 @@
 					{{with index .FormErrors "code_ref"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
 				</div>
 
-				<div class="required field{{if index .FormErrors "ci_ref"}} error{{end}}">
-					<label for="ci_ref">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref"}}</label>
-					{{if .CIRefOwn}}
-						<input type="hidden" name="ci_ref" value="{{.Opts.CIRef}}">
-						<div id="ci_ref" class="tw-max-w-96">{{range .CIRefs}}{{if eq .Value $.Opts.CIRef}}{{.Label}}{{end}}{{end}}</div>
-						<div class="help">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref_own_helper" .UsePageLink}}</div>
-					{{else}}
-						<select id="ci_ref" name="ci_ref" class="ui search dropdown tw-max-w-96">
-							{{range .CIRefs}}<option value="{{.Value}}"{{if eq .Value $.Opts.CIRef}} selected{{end}}>{{.Label}}</option>{{end}}
-						</select>
-						<div class="help">{{ctx.Locale.Tr "repo.pipelines_run_ci_ref_helper"}}</div>
-					{{end}}
+				<div class="field{{if index .FormErrors "ci_ref"}} error{{end}}">
+					<label>{{ctx.Locale.Tr "repo.pipelines_run_ci_ref"}}</label>
+					{{with .LiveVersion}}<div data-testid="run-live-version">{{ctx.Locale.Tr "repo.pipelines_run_live" . $.Trigger.Name}}</div>{{end}}
 					{{with index .FormErrors "ci_ref"}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
 				</div>
 
@@ -48,7 +38,7 @@
 					{{template "repo/pipelines/param_fields" .}}
 				</div>
 
-				<button type="submit" class="ui primary button">{{if .IsDebugRun}}{{ctx.Locale.Tr "repo.pipelines_debug_run"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_run"}}{{end}}</button>
+				<button type="submit" class="ui primary button">▶ {{ctx.Locale.Tr "repo.pipelines_run_now"}}</button>
 				<a class="ui button" href="{{.UsePageLink}}">{{ctx.Locale.Tr "cancel"}}</a>
 			</form>
 		</div>

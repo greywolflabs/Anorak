@@ -175,11 +175,11 @@ func TestAnorakNodeTest(t *testing.T) {
 		assert.Equal(t, strconv.FormatInt(src.ID, 10), doc.Find("[data-pb-test]").AttrOr("data-run", ""), "the tester may test with the panel's run")
 		doc = NewHTMLParser(t, loginUser(t, reader.Name).MakeRequest(t, NewRequest(t, "GET", nodePage), http.StatusOK).Body)
 		assert.Equal(t, 0, doc.Find("[data-pb-test]").Length())
-		assert.Contains(t, doc.Find("span[data-tooltip-content*='debug runs']:has(button[disabled])").AttrOr("data-tooltip-content", ""), "You can't start debug runs of review")
+		assert.Contains(t, doc.Find("span[data-tooltip-content*='write access to the code']:has(button[disabled])").AttrOr("data-tooltip-content", ""), "You can't run review: that needs write access to the code")
 
 		loginUser(t, ciOnly.Name).MakeRequest(t, NewRequestWithJSON(t, "POST", testLink, body("prompt: x")), http.StatusNotFound)
 		resp := loginUser(t, reader.Name).MakeRequest(t, NewRequestWithJSON(t, "POST", testLink, body("prompt: x")), http.StatusForbidden)
-		assert.Contains(t, resp.Body.String(), "start debug runs of review")
+		assert.Contains(t, resp.Body.String(), "run review: that needs write access to the code")
 		check, err := anorak_service.CanTestNode(ctx, reader, &pipeline.Node{ID: "review", Kind: pipeline.KindAgent}, src)
 		require.NoError(t, err)
 		assert.Equal(t, anorak_service.NodeTestCheck{Off: anorak_service.NodeTestOffNoRight, Name: "review"}, check)
@@ -200,7 +200,7 @@ func TestAnorakNodeTest(t *testing.T) {
 		assert.False(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.NodeTest{ID: started.ID}).Drafted)
 		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%d", apiTests, started.ID)).AddTokenAuth(getUserToken(t, user2.Name, auth_model.AccessTokenScopeReadRepository)), http.StatusNotFound) // only the tester's
 		resp = MakeRequest(t, NewRequestWithJSON(t, "POST", apiTests, apiBody(ciSHA)).AddTokenAuth(getUserToken(t, reader.Name, auth_model.AccessTokenScopeWriteRepository)), http.StatusForbidden)
-		assert.Contains(t, resp.Body.String(), "start debug runs of review")
+		assert.Contains(t, resp.Body.String(), "run review: that needs write access to the code")
 		resp = MakeRequest(t, NewRequestWithJSON(t, "POST", apiTests, apiBody(strings.Repeat("0", len(ciSHA)))).AddTokenAuth(testerToken), http.StatusUnprocessableEntity)
 		assert.Contains(t, resp.Body.String(), "moved since")
 	})

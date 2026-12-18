@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -52,7 +51,7 @@ type AgentHome struct {
 	Failing   []*FailingRun
 	Approvals []*HomeApproval
 	MCPNeeds  []*HomeMCPNeed
-	Paused    map[int64]string // a queued task's reason, by task ID
+	Paused    map[int64]PausedReason // a queued task's reason, by task ID
 	Alerts    []*HomeAlert
 }
 
@@ -137,14 +136,14 @@ func AgentsHome(ctx context.Context, doer *user_model.User) (*AgentHome, error) 
 // last; more says there may be others past those.
 func AgentRepos(ctx context.Context, doer *user_model.User) (repos []*HomeRepo, more bool, err error) {
 	found, _, err := repo_model.SearchRepository(ctx, repo_model.SearchRepoOptions{
-		HideOwnStores: true,
-		ListOptions:   db.ListOptions{PageSize: homeReposLooked},
-		Actor:         doer,
-		OwnerID:       doer.ID,
-		Private:       true,
-		Archived:      optional.Some(false),
-		Mirror:        optional.Some(false),
-		OrderBy:       db.SearchOrderByRecentUpdated,
+		HideHiddenRepos: true,
+		ListOptions:     db.ListOptions{PageSize: homeReposLooked},
+		Actor:           doer,
+		OwnerID:         doer.ID,
+		Private:         true,
+		Archived:        optional.Some(false),
+		Mirror:          optional.Some(false),
+		OrderBy:         db.SearchOrderByRecentUpdated,
 	})
 	if err != nil {
 		return nil, false, err
@@ -164,7 +163,7 @@ func AgentRepos(ctx context.Context, doer *user_model.User) (repos []*HomeRepo, 
 
 // waitingRepos are the repos past listed with a task asking the doer something where they may run agents, which the
 // AI sidebar's Needs you counts wherever they are; listable
-// are those Home may list among its repos, every one but an own pipeline store, as AgentRepos leaves those out.
+// are those Home may list among its repos, every one but a hidden repo, as AgentRepos leaves those out.
 func waitingRepos(ctx context.Context, doer *user_model.User, listed []*HomeRepo, now time.Time) (waiting []*HomeRepo, listable map[int64]bool, err error) {
 	counts, err := TasksNeedingByRepo(ctx, doer.ID, 0, now)
 	if err != nil {
@@ -225,8 +224,8 @@ func HomeRepoLink(repo *repo_model.Repository) string {
 }
 
 // HomeRepoNamed is the repo named owner/name as Home offers it for a new task, wherever it stands among the doer's
-// repos; nil for any other: a name that isn't one, a repo that isn't there or that the doer may not run agents in, an
-// own pipeline store, an empty repo or one with no default branch.
+// repos; nil for any other: a name that isn't one, a repo that isn't there or that the doer may not run agents in, a
+// hidden repo, an empty repo or one with no default branch.
 func HomeRepoNamed(ctx context.Context, doer *user_model.User, fullName string) (*HomeRepo, error) {
 	owner, name, ok := strings.Cut(fullName, "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
@@ -242,7 +241,7 @@ func HomeRepoNamed(ctx context.Context, doer *user_model.User, fullName string) 
 	if repo.IsEmpty || repo.DefaultBranch == "" {
 		return nil, nil //nolint:nilnil // nil is "not offered"
 	}
-	if code, err := anorak_model.CreatedFor(ctx, repo.ID); err != nil || code != 0 {
+	if hidden, err := repo_model.IsHiddenRepo(ctx, repo.ID); err != nil || hidden {
 		return nil, err
 	}
 	return homeRepoOf(ctx, doer, repo)

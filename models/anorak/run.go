@@ -122,6 +122,12 @@ func OlderRunsOf(ctx context.Context, run *Run) ([]*Run, error) {
 	}.And(builder.Lt{"id": run.ID}, builder.Neq{"commit_sha": run.CommitSHA})).Asc("id").Find(&runs)
 }
 
+// DraftRunCIRepoIDs are the CI repos of the draft runs of draft, each once.
+func DraftRunCIRepoIDs(ctx context.Context, draft string) ([]int64, error) {
+	var ids []int64
+	return ids, db.GetEngine(ctx).Table(new(Run)).Where(builder.Eq{"draft": true, "draft_branch": draft}).Distinct("ci_repo_id").Find(&ids)
+}
+
 // OlderDraftRunsOf are the draft runs of run's person, draft and pipeline still running, inserted before it, which a new
 // try replaces.
 func OlderDraftRunsOf(ctx context.Context, run *Run) ([]*Run, error) {

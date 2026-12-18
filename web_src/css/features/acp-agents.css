@@ -6,10 +6,10 @@
   display: inline-grid;
   place-items: center;
   font-weight: var(--font-weight-semibold);
-  color: var(--color-white);
   flex: none;
   font-size: 13px;
-  background: var(--color-grey);
+  color: var(--eng-fg, var(--color-white));
+  background: var(--eng-bg, var(--color-grey));
 }
 
 .acp-tile.acp-mini {
@@ -19,29 +19,38 @@
   border-radius: 3px;
 }
 
+/* none of the built-in engines' colours (agent-profiles.css), so every engine's tile stands apart; a white letter keeps 4.5:1 */
 .acp-tile-0 {
-  background: var(--color-orange);
+  --eng-bg: #c0287a;
+  --eng-line: transparent;
 }
 
 .acp-tile-1 {
-  background: var(--color-purple);
+  --eng-bg: #a333c8;
+  --eng-line: transparent;
 }
 
 .acp-tile-2 {
-  background: var(--color-yellow);
-  color: var(--color-black);
+  --eng-bg: var(--color-yellow);
+  --eng-fg: var(--color-black);
+  --eng-line: transparent;
 }
 
 .acp-tile-3 {
-  background: var(--color-teal);
+  --eng-bg: var(--color-olive);
+  --eng-fg: var(--color-black);
+  --eng-line: transparent;
 }
 
 .acp-tile-4 {
-  background: var(--color-blue);
+  --eng-bg: var(--color-gold);
+  --eng-fg: var(--color-black);
+  --eng-line: transparent;
 }
 
 .acp-tile-5 {
-  background: var(--color-brown);
+  --eng-bg: #956042;
+  --eng-line: transparent;
 }
 
 .acp-lbl {

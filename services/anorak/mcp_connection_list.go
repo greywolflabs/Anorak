@@ -154,7 +154,7 @@ func scanMCPRepoServers(ctx context.Context, doer *user_model.User) ([]MCPRepoSe
 				continue
 			}
 			if users == nil {
-				if users, err = anorak_model.ListCILinkUsers(ctx, ci.ID); err != nil {
+				if users, err = anorak_model.ListCIReachingRepos(ctx, ci.ID); err != nil {
 					return nil, err
 				}
 			}

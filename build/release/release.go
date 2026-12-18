@@ -93,6 +93,7 @@ type Manifest struct {
 	Node       string  `json:"node,omitempty"`
 	BuildTags  string  `json:"build_tags"`
 	Assets     []Asset `json:"assets"`
+	Images     []Image `json:"images"` // added to schema 1, which only ever gains fields
 }
 
 // Asset is one binary of a release.
@@ -203,12 +204,33 @@ func VerifyDir(dir string) error {
 	return nil
 }
 
-// Verify checks a release directory: SHA256SUMS over exactly its files, and release.json over its binaries.
+// Verify checks a release directory: SHA256SUMS over exactly its files, and release.json over its binaries and agent host
+// images. It checks a directory built by the same revision, so never an older release without images.
 func Verify(dir string) error {
 	if err := VerifyDir(dir); err != nil {
 		return err
 	}
-	return VerifyAssets(dir)
+	if err := VerifyAssets(dir); err != nil {
+		return err
+	}
+	m, err := ReadManifest(dir)
+	if err != nil {
+		return err
+	}
+	return VerifyImages(dir, m)
+}
+
+// ReadManifest reads release.json in dir.
+func ReadManifest(dir string) (*Manifest, error) {
+	data, err := os.ReadFile(filepath.Join(dir, ManifestName))
+	if err != nil {
+		return nil, err
+	}
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("%s: %w", ManifestName, err)
+	}
+	return &m, nil
 }
 
 // ErrAsset is a binary that release.json doesn't describe, or one that isn't built for its platform.

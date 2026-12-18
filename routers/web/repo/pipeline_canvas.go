@@ -7,8 +7,6 @@ import (
 	"net/url"
 	"slices"
 
-	anorak_model "gitea.dev/models/anorak"
-	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/anorak/pipeline"
 	"gitea.dev/modules/json"
 	anorak_service "gitea.dev/services/anorak"
@@ -88,8 +86,8 @@ var canvasTexts = []string{
 func setCanvasEditor(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, view *pipelineFileView, files *anorak_service.PipelineFiles, runs *anorak_service.PipelineFileRuns) bool {
 	data := canvasEditorData{pipelineEditing: siteEditingFor(ctx, site, ref, view.Path), Texts: map[string]string{}}
 	switch data.ReadOnly {
-	case "in_draft":
-		ctx.Data["PipelineDraftNote"] = ctx.Locale.Tr("repo.pipelines_builder_read_only_in_draft", data.Draft.DraftLink)
+	case "old_draft":
+		ctx.Data["PipelineDraftNote"] = ctx.Locale.Tr("repo.pipelines_builder_read_only_old_draft", data.ReadOnlyWhy)
 	case "others_draft":
 		ctx.Data["PipelineDraftNote"] = ctx.Locale.Tr("repo.pipelines_builder_read_only_others_draft", data.ReadOnlyWhy)
 	}
@@ -216,10 +214,10 @@ type filesEditorData struct {
 	Nodes       []anorak_service.NodeFileSummary `json:"nodes"`      // the node files read at the commit, which the changeset goes on top of
 	NodeFiles   int                              `json:"node_files"` // and how many there are
 	Texts       map[string]string                `json:"texts"`
-	StartsOn    *startsOnAsk                     `json:"starts_on,omitempty"` // a repository's own store: New pipeline asks what starts it
+	StartsOn    *startsOnAsk                     `json:"starts_on,omitempty"` // New pipeline asks what starts it
 	SecretHint  string                           `json:"secret_hint"`         // where + Add server's secret comes from, as this tab says it
 	SecretNames []mcpSecretSuggestion            `json:"secret_names,omitempty"`
-	NewStore    bool                             `json:"new_store,omitempty"` // FilesLink makes the code repo's pipeline store first
+	Code        string                           `json:"code,omitempty"` // the code repo whose tab it is, which StartsOn's push names
 }
 
 // startsOnAsk is the New pipeline dialog's "What starts it?": its choices, and the code repo's default branch the first
@@ -237,15 +235,9 @@ func newStartsOnAsk(branch string) *startsOnAsk {
 	return a
 }
 
-// isOwnStoreOf reports whether repo is code's own pipeline store.
-func isOwnStoreOf(ctx *context.Context, repo, code *repo_model.Repository) bool {
-	of, err := anorak_model.StoreCodeRepo(ctx, repo.ID)
-	return err == nil && of != nil && of.ID == code.ID
-}
-
 var filesTexts = []string{
 	"new_title", "new_node_title", "copy_title", "name", "name_hint", "node_name_hint", "start_from", "blank", "blank_agent",
-	"blank_prompt", "blank_tool", "copy_of", "create", "cancel", "new_tag", "renamed_tag", "deleted_tag", "renamed_from", "no_storage",
+	"blank_prompt", "blank_tool", "copy_of", "create", "cancel", "new_tag", "renamed_tag", "deleted_tag", "unsaved_tag", "renamed_from", "no_storage",
 	"node_used_none", "starts_on", "starts_on_push_pr", "starts_on_schedule", "starts_on_issue", "starts_on_manual",
 	"starts_on_none", "starts_on_hint", "add_server", "server_title", "server_name",
 	"server_name_hint", "server_url", "server_url_hint", "server_secret", "server_secret_note", "server_description", "optional",
@@ -274,8 +266,9 @@ func setFilesEditor(ctx *context.Context, ref anorak_service.PipelineRef, files 
 			data.Files = append(data.Files, f.Path)
 		}
 	}
-	if site.Code != nil && isOwnStoreOf(ctx, site.Repo, site.Code) {
+	if site.Code != nil { // its pipelines start in the code repo whose tab it is
 		data.StartsOn = newStartsOnAsk(site.Code.DefaultBranch)
+		data.Code = site.Code.FullName()
 	}
 	data.SecretHint = mcpSecretHint(ctx)
 	names, ok := mcpSecretNamesFor(ctx)

@@ -4,6 +4,7 @@
 package drivedav
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/typesniffer"
+	"gitea.dev/modules/util"
 	anorak_service "gitea.dev/services/anorak"
 
 	"github.com/klauspost/compress/gzhttp"
@@ -61,7 +63,7 @@ func serve(s *store, w http.ResponseWriter, r *http.Request, a Access) {
 					_, err = f.Readdir(0)
 					f.Close()
 					if errors.Is(err, errTooManyChildren) {
-						writeStatus(w, http.StatusInsufficientStorage)
+						writeStatus(w, http.StatusInsufficientStorage, "")
 						return
 					}
 				}
@@ -70,12 +72,12 @@ func serve(s *store, w http.ResponseWriter, r *http.Request, a Access) {
 	case "COPY", "MOVE":
 		u, err := url.Parse(r.Header.Get("Destination"))
 		if err != nil || r.Header.Get("Destination") == "" {
-			writeStatus(w, http.StatusBadRequest)
+			writeStatus(w, http.StatusBadRequest, "")
 			return
 		}
 		dst, ok := strings.CutPrefix(u.Path, a.Prefix)
 		if u.Host != "" && u.Host != r.Host || !ok || dst != "" && dst[0] != '/' {
-			writeStatus(w, http.StatusBadGateway)
+			writeStatus(w, http.StatusBadGateway, "")
 			return
 		}
 		fs.dstName = strings.TrimSuffix(dst, "/")
@@ -143,7 +145,37 @@ func (fs *FileSystem) descendantsMatter(name string) bool {
 	return false
 }
 
-// statusOf is the status an error stands for, 0 when x/net's own one stays.
+// statusOf is the status an error stands for, 0 when x/net's own one stays, and the text that says it when it isn't
+// the status's own: a Drive on a share's, as the web says them. A write the client made conditional answers a refusal
+// for a changed or taken file with 412.
+func (fs *FileSystem) statusOf(err error) (int, string) {
+	if err == nil {
+		return 0, ""
+	}
+	if shareErr, ok := errors.AsType[*anorak_service.ShareError](err); ok {
+		return http.StatusServiceUnavailable, shareErr.Error()
+	} else if full, ok := errors.AsType[*anorak_service.ShareFullError](err); ok {
+		return http.StatusInsufficientStorage, full.Error()
+	}
+	read := fs.method == http.MethodGet || fs.method == http.MethodHead || fs.method == "PROPFIND"
+	cond := conditional(fs.header)
+	switch {
+	case errors.Is(err, anorak_service.ErrDocShareChanged) && read:
+		return http.StatusServiceUnavailable, err.Error()
+	case errors.Is(err, anorak_service.ErrDocShareConflict), errors.Is(err, anorak_service.ErrDocShareChanged), errors.Is(err, anorak_service.ErrDocShareNameTaken),
+		errors.Is(err, anorak_service.ErrDriveStorageChanged), errors.Is(err, errShareFolderKept):
+		return util.Iif(cond, http.StatusPreconditionFailed, http.StatusConflict), err.Error()
+	case errors.Is(err, anorak_service.ErrDriveShareCopying):
+		return http.StatusForbidden, err.Error()
+	case errors.Is(err, anorak_service.ErrDocNoContent):
+		return http.StatusNotFound, err.Error()
+	case cond && errors.Is(err, anorak_service.ErrDocExists):
+		return http.StatusPreconditionFailed, ""
+	}
+	return statusOf(err), ""
+}
+
+// statusOf is the status an error of the mount or the store stands for, 0 when x/net's own one stays.
 func statusOf(err error) int {
 	switch {
 	case err == nil:
@@ -176,14 +208,15 @@ func statusOf(err error) int {
 	return 0
 }
 
-func writeStatus(w http.ResponseWriter, code int) {
+// writeStatus answers code with text, the status's own when empty.
+func writeStatus(w http.ResponseWriter, code int, text string) {
 	switch code {
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		w.Header().Set("Retry-After", "10")
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(code)
-	_, _ = io.WriteString(w, webdav.StatusText(code))
+	_, _ = io.WriteString(w, cmp.Or(text, webdav.StatusText(code)))
 }
 
 // statusWriter turns x/net's catch-all error statuses (405 for any failed PUT, 403 for any failed MOVE, 500) into the
@@ -201,9 +234,9 @@ func (w *statusWriter) WriteHeader(code int) {
 	}
 	w.wrote = true
 	if code >= http.StatusBadRequest {
-		if mapped := statusOf(w.fs.err); mapped != 0 && mapped != code {
+		if mapped, text := w.fs.statusOf(w.fs.err); mapped != 0 && (mapped != code || text != "") {
 			w.Header().Del("Content-Disposition")
-			writeStatus(w.ResponseWriter, mapped)
+			writeStatus(w.ResponseWriter, mapped, text)
 			w.swallow = true
 			return
 		}

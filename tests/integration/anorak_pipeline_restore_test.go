@@ -10,8 +10,7 @@ import (
 	"testing"
 	"time"
 
-	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	auth_model "gitea.dev/models/auth"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
@@ -26,8 +25,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestAnorakPipelineRestore restores versions of rs/app's store: user2 owns rs, user4 and user5 change rs/app's code
-// through a team and may promote while writers promote.
+// TestAnorakPipelineRestore restores versions of rs/app-ci, rs/app's pipeline repository: user2 owns rs, user4 and
+// user5 change both through a team and may promote while writers promote.
 func TestAnorakPipelineRestore(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		ctx := t.Context()
@@ -50,9 +49,9 @@ func TestAnorakPipelineRestore(t *testing.T) {
 		}
 		apiAs(ownerToken, "PUT", fmt.Sprintf("/api/v1/teams/%d/repos/rs/app", team.ID), nil, http.StatusNoContent)
 		code := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "rs", LowerName: "app"})
-		store, _, err := anorak_service.EnsureOwnStore(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), code)
-		require.NoError(t, err)
-		require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, true))
+		store := linkedPipelineRepo(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), code)
+		adminsPutLive(t, store, false)
+		apiAs(ownerToken, "PUT", fmt.Sprintf("/api/v1/teams/%d/repos/rs/app-ci", team.ID), nil, http.StatusNoContent)
 		user4, user5 := loginUser(t, "user4"), loginUser(t, "user5")
 		token5 := getTokenForLoggedInUser(t, user5, auth_model.AccessTokenScopeWriteRepository)
 		gitRepo, err := git.OpenRepository(ctx, store)
@@ -70,9 +69,9 @@ func TestAnorakPipelineRestore(t *testing.T) {
 			return b
 		}
 		pipelineFile := func(status, step string) string {
-			s := "on: workflow_dispatch\n"
+			s := "on: workflow_dispatch\nanorak:\n  runs-here: true\n" // its own rows, whose status names must differ
 			if status != "" {
-				s += "anorak:\n  status: " + status + "\n"
+				s += "  status: " + status + "\n"
 			}
 			return s + "jobs:\n  build:\n    runs-on: x\n    steps:\n      - run: " + step + "\n"
 		}
@@ -153,7 +152,7 @@ func TestAnorakPipelineRestore(t *testing.T) {
 			assert.Equal(t, treeOf(vA), treeOf(head("main")), "production is version A again")
 			assert.Equal(t, fmt.Sprintf("Restore version %d", versionOf(vA)), newestNote())
 			assert.Equal(t, draft5, head("drafts/5"), "drafts are left alone")
-			d, err := anorak_service.ReadDraft(ctx, store, ownstore.DraftBranch(5))
+			d, err := anorak_service.ReadDraft(ctx, store, putlive.DraftBranch(5))
 			require.NoError(t, err)
 			assert.True(t, d.ProductionMoved())
 		})
@@ -167,7 +166,7 @@ func TestAnorakPipelineRestore(t *testing.T) {
 		})
 
 		t.Run("Review", func(t *testing.T) {
-			owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/rs/app/settings/pipelines/promote", map[string]string{"writers_promote": "true", "review_approvals": "1"}), http.StatusOK)
+			owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/rs/app-ci/settings/pipelines/promote", map[string]string{"admins_put_live": "false", "review_approvals": "1"}), http.StatusOK)
 			check := restore(user4, map[string]any{"check": true, "version": vC}, http.StatusOK)
 			require.NotNil(t, check["review"], "asks for a review first")
 			out := restore(user4, map[string]any{"version": vC, "production": check["head"], "note": check["title"], "reviewers": []int64{5}}, http.StatusOK)
@@ -187,7 +186,7 @@ func TestAnorakPipelineRestore(t *testing.T) {
 		})
 
 		t.Run("AskToRestore", func(t *testing.T) {
-			owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/rs/app/settings/pipelines/promote", map[string]string{"review_approvals": "0"}), http.StatusOK)
+			owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/rs/app-ci/settings/pipelines/promote", map[string]string{"review_approvals": "0", "admins_put_live": "true"}), http.StatusOK)
 			before := head("main")
 			check := restore(user4, map[string]any{"check": true, "version": vA}, http.StatusOK)
 			assert.Equal(t, true, check["ask"])

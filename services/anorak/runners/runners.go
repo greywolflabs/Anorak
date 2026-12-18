@@ -6,6 +6,7 @@
 package runners
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -101,8 +102,22 @@ type Commands interface {
 
 type execCommands struct{}
 
+// waitKey holds how long a command may wait at least, see MayWait
+type waitKey struct{}
+
+// MayWait lets the account's commands under ctx take up to d: a person's container's first start copies the agent
+// host image, which holds every other Podman command of the account for minutes
+func MayWait(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, waitKey{}, d)
+}
+
+func waitFor(ctx context.Context, d time.Duration) time.Duration {
+	w, _ := ctx.Value(waitKey{}).(time.Duration)
+	return max(d, w)
+}
+
 func (execCommands) Run(ctx context.Context, env []string, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second) // a wedged user manager never holds the mutex for long
+	ctx, cancel := context.WithTimeout(ctx, waitFor(ctx, 30*time.Second)) // a wedged user manager never holds the mutex for long
 	defer cancel()
 	cmd := process.CommandContext(ctx, name, args...)
 	cmd.Env, cmd.Dir = env, "/"
@@ -444,6 +459,8 @@ var Controllers = func(uid string) ([]string, error) {
 	return strings.Fields(string(data)), nil
 }
 
+// quadlet is an Add runner's unit. Its IDs are the account and the 65536 after it, as a single-user install's whole
+// map, so none is a person's container's (SlotBase)
 func quadlet(key, state string, have []string) string {
 	args := []string{"--privileged"} // inside the account's user namespace, as rootless Podman's always is
 	for _, l := range []struct{ controller, arg string }{
@@ -464,6 +481,8 @@ Volume=%[3]s:/data
 Volume=%[1]s-docker:/var/lib/docker
 Environment=CONFIG_FILE=/data/config.yaml
 Network=slirp4netns
+UIDMap=0:0:%[5]d
+GIDMap=0:0:%[5]d
 PodmanArgs=%[4]s
 
 [Service]
@@ -473,7 +492,78 @@ TimeoutStartSec=900
 
 [Install]
 WantedBy=default.target
-`, key, Image, state, strings.Join(args, " "))
+`, key, Image, state, strings.Join(args, " "), personBase)
+}
+
+// markerStarted is a fence marker's content once its runner was stopped and given its token, until confirmStarts sees
+// its new start run
+const markerStarted = "started"
+
+// confirmWait is confirmStarts' first wait; tests shorten it
+var confirmWait = 10 * time.Second
+
+// confirmStarts keeps each fenced runner's marker until its unit is active, starting it again while it isn't, with a
+// wait that grows to 5 minutes, until the server stops
+func confirmStarts(ctx context.Context, acc Account, names []string) {
+	for wait := confirmWait; len(names) > 0; wait = min(2*wait, 5*time.Minute) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		names = confirmPass(ctx, acc, names)
+	}
+}
+
+func confirmPass(ctx context.Context, acc Account, names []string) []string {
+	mu.Lock()
+	defer mu.Unlock()
+	rows, err := managed(ctx)
+	if err != nil {
+		log.Error("runner containers: %v", err)
+		return names
+	}
+	var left []string
+	for _, name := range names {
+		i := slices.IndexFunc(rows, func(r *actions_model.ActionRunner) bool { return r.Name == name })
+		if i < 0 { // deleted meanwhile
+			continue
+		}
+		if _, err := os.Stat(acc.deleting(name)); err == nil { // its delete is unfinished
+			continue
+		}
+		if _, err := os.Stat(restartMarker(acc, name)); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			log.Error("runner container %s: %v", name, err)
+			left = append(left, name)
+			continue
+		}
+		out, err := acc.run(ctx, "systemctl", "--user", "show", "--property=Id,ActiveState", name+".service")
+		var state string
+		for line := range strings.SplitSeq(out, "\n") {
+			if v, ok := strings.CutPrefix(line, "ActiveState="); ok {
+				state = v
+			}
+		}
+		switch {
+		case err != nil:
+			log.Error("runner container %s: %v", name, err)
+		case rows[i].IsDisabled || state == "active":
+			err := os.Remove(restartMarker(acc, name))
+			if err == nil || errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			log.Error("runner container %s: %v", name, err)
+		case state != "activating":
+			log.Warn("runner container %s isn't running on its new unit: starting it again", name)
+			if _, err := acc.run(ctx, "systemctl", "--user", "start", "--no-block", name+".service"); err != nil {
+				log.Error("runner container %s: %v", name, err)
+			}
+		}
+		left = append(left, name)
+	}
+	return left
 }
 
 func restartMarker(acc Account, key string) string {
@@ -708,16 +798,25 @@ func Reconcile(ctx context.Context) {
 		log.Warn("runner containers: %v after 5 minutes, so what a crash left stays until the next start", cerr)
 		return
 	}
+	confirmStarts(ctx, acc, reconcileLocked(ctx, acc, have, files))
+}
+
+// reconcileLocked is Reconcile's pass under the lock: it answers the fenced runners it started, whose markers stay until
+// confirmStarts sees them run
+func reconcileLocked(ctx context.Context, acc Account, have, files []string) []string {
 	mu.Lock()
 	defer mu.Unlock()
 	rows, err := managed(ctx)
 	if err != nil {
 		log.Error("runner containers: %v", err)
-		return
+		return nil
 	}
 	known := map[string]bool{}
 	var start []string
 	var fenced []*actions_model.ActionRunner
+	var confirm []string
+	_, err = People()
+	multi := !errors.Is(err, ErrPeopleOff) && !errors.Is(err, ErrUnsupported)
 	for _, r := range rows {
 		known[r.Name] = true
 		if _, err := os.Stat(acc.deleting(r.Name)); err == nil {
@@ -739,6 +838,14 @@ func Reconcile(ctx context.Context) {
 			continue
 		}
 		if now := quadlet(r.Name, acc.stateDir(r.Name), have); string(old) != now {
+			// on multi-user one without its own IDs shares people's containers' since the switch restarted it: it is
+			// fenced as below, the marker first, so a restart that fails is tried again
+			if multi && !bytes.Contains(old, []byte("\nUIDMap=")) {
+				if err := writeFile(restartMarker(acc, r.Name), nil); err != nil {
+					log.Error("runner container %s: %v", r.Name, err)
+					continue
+				}
+			}
 			if err := writeFile(acc.unitFile(r.Name), []byte(now)); err != nil {
 				log.Error("runner container %s: %v", r.Name, err)
 				continue
@@ -747,8 +854,10 @@ func Reconcile(ctx context.Context) {
 		if err := setAddress(acc, r.Name); err != nil {
 			log.Error("runner container %s: %v", r.Name, err)
 		}
-		if _, err := os.Stat(restartMarker(acc, r.Name)); err == nil {
+		if mark, err := os.ReadFile(restartMarker(acc, r.Name)); err == nil && string(mark) != markerStarted {
 			fenced = append(fenced, r)
+		} else if err == nil && !r.IsDisabled { // a server stop cut its confirming short
+			confirm = append(confirm, r.Name)
 		}
 		if !r.IsDisabled {
 			start = append(start, r.Name+".service")
@@ -770,8 +879,14 @@ func Reconcile(ctx context.Context) {
 					log.Error("runner container %s: %v", r.Name, err)
 					continue
 				}
-				if err := os.Remove(restartMarker(acc, r.Name)); err != nil {
+				if r.IsDisabled { // stopped, so any later start is on the new unit
+					if err := os.Remove(restartMarker(acc, r.Name)); err != nil {
+						log.Error("runner container %s: %v", r.Name, err)
+					}
+				} else if err := writeFile(restartMarker(acc, r.Name), []byte(markerStarted)); err != nil {
 					log.Error("runner container %s: %v", r.Name, err)
+				} else {
+					confirm = append(confirm, r.Name)
 				}
 			}
 			if len(start) > 0 {
@@ -786,4 +901,5 @@ func Reconcile(ctx context.Context) {
 			log.Warn("runner container %s has a unit file but no runner, after a restore perhaps: remove %s and its container by hand", key, f)
 		}
 	}
+	return confirm
 }

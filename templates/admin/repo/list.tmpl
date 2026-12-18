@@ -65,9 +65,6 @@
 								{{if eq .ObjectFormatName "sha256"}}
 									<span class="ui basic label">{{ctx.Locale.Tr "repo.desc.sha256"}}</span>
 								{{end}}
-								{{with index $.StoreOf .ID}}
-									<span class="ui basic label">{{ctx.Locale.Tr "admin.repos.store_of" .}}</span>
-								{{end}}
 								{{if and $.FleetRepoID (eq $.FleetRepoID .ID)}}
 									<span class="ui basic label">{{ctx.Locale.Tr "admin.repos.fleet_repo"}}</span>
 								{{end}}

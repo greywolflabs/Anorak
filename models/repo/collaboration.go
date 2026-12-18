@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
@@ -119,8 +120,7 @@ func HasAccessToRepoCodeUnit(ctx context.Context, repo *Repository, userID int64
 	if repo.OwnerID == userID {
 		return true, nil
 	}
-	repo, err := StoreCodeRepoOr(ctx, repo)
-	if err != nil {
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending { // its own rows count for nothing
 		return false, err
 	}
 	teamMember, err := db.GetEngine(ctx).Table("team_user").

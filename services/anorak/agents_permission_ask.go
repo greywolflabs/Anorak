@@ -136,7 +136,7 @@ func AgentWordsPlaceholders() []string {
 // resolvedPlaceholders resolve to an ID or a commit; literalPlaceholders are IDs already, or names of things the
 // request itself names, pinned as written by the canonical request.
 var (
-	resolvedPlaceholders = []string{"o", "r", "org", "user", "owner", "index", "branch", "tag", "team", "teamid", "ciowner", "cirepo"}
+	resolvedPlaceholders = []string{"o", "r", "org", "user", "owner", "index", "branch", "tag", "team", "teamid"}
 	literalPlaceholders  = []string{"id", "runner", "cron", "name", "name2", "type", "version", "secret", "variable", "artifact", "run", "job", "workflow", "sha", "rule", "topic", "page", "file", "attachment", "position", "column", "issue", "folder", "task", "oid", "invite"}
 )
 
@@ -437,15 +437,6 @@ func (p *askPin) resolve(ctx context.Context, driver *user_model.User, vals map[
 		names["repo"] = repo.FullName()
 		p.IDs["repo"] = repo.ID
 		p.Touches = append(p.Touches, fmt.Sprintf("Repository %s (%s)", repo.FullName(), visibilityWord(repo)))
-	}
-	if o, r := vals["ciowner"], vals["cirepo"]; o != "" && r != "" {
-		ci, err := resolveAskRepo(ctx, driver, o, r)
-		if err != nil {
-			return nil, err
-		}
-		names["ci"] = ci.FullName()
-		p.IDs["ci_repo"] = ci.ID
-		p.Touches = append(p.Touches, fmt.Sprintf("Pipeline repository %s (%s)", ci.FullName(), visibilityWord(ci)))
 	}
 	for _, key := range []string{"org", "user", "owner"} {
 		if vals[key] == "" {
@@ -784,7 +775,7 @@ func AgentLeaseCheckPermissionAsk(ctx context.Context, runner *anorak_model.Agen
 	if err != nil {
 		return nil, err
 	}
-	return &agent.PermissionCheck{Card: *card, Expect: expect, Pin: digest, Seal: cardSeal(attemptID, agent.ToolAskPermission, sentence, digest, card)}, nil
+	return &agent.PermissionCheck{Card: *card, Expect: expect, Pin: digest, Seal: cardSeal(attemptID, agent.ToolAskPermission, sentence, digest, card, "")}, nil
 }
 
 // The limits of an allowed request: how long it may run, and when a claim still running counts as cut off.

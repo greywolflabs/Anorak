@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -76,18 +77,28 @@ func (l layout) newTurnDir(kind, workspace string) (string, error) {
 // own, an empty private folder: only the account's settings, and the repo's instructions, skills without hooks and
 // allowed MCP servers given back, the servers not in a turn that starts only Anorak's own; a turn that names its own
 // setting sources keeps them.
-func claudeArgs(dir, own string, c *ClaudeExec, strictMCP, ownSources bool) (args, env []string, err error) {
+func claudeArgs(dir, own string, c *ClaudeExec, children []string, strictMCP, ownSources bool) (args, env []string, err error) {
 	args = []string{"--add-dir", dir}
 	if !ownSources {
 		args = append([]string{"--setting-sources", "user"}, args...)
 	}
 	env = []string{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"}
-	if agentsMDOnly(dir) && !strings.ContainsAny(dir, " \t\n") { // an import ends at a space
+	// each added repo's folder too, so its own CLAUDE.md, or AGENTS.md, loads
+	for i, d := range append([]string{dir}, children...) {
+		if i > 0 {
+			args = append(args, "--add-dir", d)
+		}
+		if !agentsMDOnly(d) || strings.ContainsAny(d, " \t\n") { // an import ends at a space
+			continue
+		}
 		imports := filepath.Join(own, agent.ClaudeAgentsMD)
+		if i > 0 {
+			imports += "-" + strconv.Itoa(i)
+		}
 		if err := os.Mkdir(imports, 0o700); err != nil {
 			return nil, nil, err
 		}
-		if err := os.WriteFile(filepath.Join(imports, "CLAUDE.md"), []byte("@"+filepath.Join(dir, "AGENTS.md")+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(imports, "CLAUDE.md"), []byte("@"+filepath.Join(d, "AGENTS.md")+"\n"), 0o600); err != nil {
 			return nil, nil, err
 		}
 		args = append(args, "--add-dir", imports)

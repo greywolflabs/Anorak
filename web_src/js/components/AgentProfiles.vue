@@ -10,7 +10,7 @@ import {html, htmlRaw} from '../utils/html.ts';
 import {effortOptions, modelEfforts, modelGroups as pickGroups, parseValue, serverValue, type EngineChoices, type ModelChoice, type PickTexts} from '../features/agents/model-choices.ts';
 import {
   badges, changeSummary, cloneState, copyName, deleteLines, engineLetter, engineName, fill, isDirty, maxInstructions, maxName, mergeAfterDelete,
-  modelAgent, modelLabel, nameError, runes, savePayload, usedIn, valid, type Agent, type CardState, type Lists, type Texts, type Uses,
+  modelAgent, modelLabel, nameError, runes, savePayload, tileClass, usedIn, valid, type Agent, type CardState, type Lists, type Texts, type Uses,
 } from '../features/agents/agent-profiles.ts';
 
 const props = defineProps<{
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
           <li v-for="(agentID, i) in working.lists[l.key]" :key="agentID" class="agent-card-row" :class="{sel: open === agentID, new: agentID < 0}">
             <span class="agent-card-n" aria-hidden="true">{{ i + 1 }}</span>
             <button type="button" class="agent-card-open" :aria-pressed="open === agentID" :aria-controls="open === agentID ? `${id}-edit` : undefined" @click="toggle(agentID)">
-              <span class="agent-eng" :class="`agent-eng-${byID(agentID)!.engine}`" aria-hidden="true">{{ engineLetter(byID(agentID)!.engine) }}</span>
+              <span class="agent-eng" :class="tileClass(byID(agentID)!.engine, Boolean(byID(agentID)!.model_server))" aria-hidden="true">{{ engineLetter(byID(agentID)!.engine) }}</span>
               <span class="agent-card-nm">{{ shownName(byID(agentID)!) }}</span>
               <span v-if="hint(byID(agentID)!)" class="agent-card-hint">{{ hint(byID(agentID)!) }}</span>
             </button>
@@ -345,14 +345,14 @@ onBeforeUnmount(() => {
             <div v-if="addable(l.key).length" role="group" :aria-label="texts.add_agents">
               <div class="agent-card-mh" aria-hidden="true">{{ texts.add_agents }}</div>
               <button v-for="a in addable(l.key)" :key="a.id" type="button" class="agent-profiles-it" role="menuitem" @click="addTo(l.key, a.id)">
-                <span class="agent-eng" :class="`agent-eng-${a.engine}`" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
+                <span class="agent-eng" :class="tileClass(a.engine, Boolean(a.model_server))" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
                 <span class="gt-ellipsis">{{ shownName(a) }}</span>
                 <small>{{ label(a) }}</small>
               </button>
             </div>
             <div v-for="c in menuModels(l.key)" :key="c.name" role="group" :aria-label="fill(texts.add_models, engineName(c.name))">
               <div class="agent-card-mh" aria-hidden="true">
-                <span class="agent-eng" :class="`agent-eng-${c.name}`">{{ engineLetter(c.name) }}</span>{{ fill(texts.add_models, engineName(c.name)) }}
+                <span class="agent-eng" :class="tileClass(c.name)">{{ engineLetter(c.name) }}</span>{{ fill(texts.add_models, engineName(c.name)) }}
               </div>
               <button v-for="m in c.models" :key="m.id" type="button" class="agent-profiles-it" role="menuitem" @click="addModel(l.key, c.name, m)">
                 <span class="gt-ellipsis">{{ m.name || m.id }}</span>
@@ -360,7 +360,7 @@ onBeforeUnmount(() => {
             </div>
             <div v-for="s in menuServerModels(l.key)" :key="`${s.engine}:${s.group.source}:${s.group.server}`" role="group" :aria-label="fill(texts.add_models, `${engineName(s.engine)} · ${s.group.server}`)">
               <div class="agent-card-mh" aria-hidden="true">
-                <span class="agent-eng" :class="`agent-eng-${s.engine}`">{{ engineLetter(s.engine) }}</span>{{ fill(texts.add_models, `${engineName(s.engine)} · ${s.group.server}`) }}
+                <span class="agent-eng" :class="tileClass(s.engine, true)">{{ engineLetter(s.engine) }}</span>{{ fill(texts.add_models, `${engineName(s.engine)} · ${s.group.server}`) }}
               </div>
               <button v-for="m in s.group.models" :key="m.id" type="button" class="agent-profiles-it" role="menuitem" @click="addModel(l.key, s.engine, m, s.group.server, s.group.source)">
                 <span class="gt-ellipsis">{{ m.name || m.id }}</span>
@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
           v-for="a in working.agents" :key="a.id" type="button" class="agent-card-chip" :class="{sel: open === a.id}" :aria-pressed="open === a.id"
           :aria-controls="open === a.id ? `${id}-edit` : undefined" @click="toggle(a.id)"
         >
-          <span class="agent-eng" :class="`agent-eng-${a.engine}`" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
+          <span class="agent-eng" :class="tileClass(a.engine, Boolean(a.model_server))" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
           <span class="gt-ellipsis">{{ shownName(a) }}</span>
           <span v-for="b in badges(a.id, working.lists)" :key="b" class="agent-profiles-badge" :class="b">{{ texts[`badge_${b}`] }}</span>
         </button>

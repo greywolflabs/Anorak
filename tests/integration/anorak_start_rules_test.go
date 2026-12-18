@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestAnorakStartRules promotes pipelines whose files say what starts them in user2/rules's own store.
+// TestAnorakStartRules promotes pipelines whose files say what starts them in user2/rules-ci, which user2/rules links.
 func TestAnorakStartRules(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		ctx := t.Context()
@@ -42,8 +41,7 @@ func TestAnorakStartRules(t *testing.T) {
 		if !code.UnitEnabled(ctx, unit_model.TypeActions) {
 			require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: code.ID, Type: unit_model.TypeActions, Config: &repo_model.ActionsConfig{}}))
 		}
-		store, _, err := anorak_service.EnsureOwnStore(ctx, user2, code)
-		require.NoError(t, err)
+		store := linkedPipelineRepo(t, user2, code)
 		gitRepo, err := git.OpenRepository(ctx, store)
 		require.NoError(t, err)
 		defer gitRepo.Close()
@@ -87,9 +85,6 @@ func TestAnorakStartRules(t *testing.T) {
 			save(map[string]any{"path": "build.yaml", "op": "create", "content": build})
 			c, _ := check(http.StatusOK)
 			require.Len(t, c.Files, 1)
-			require.NotNil(t, c.Files[0].StartsOn)
-			assert.Equal(t, "Push: main · Pull request", c.Files[0].StartsOn.Summary)
-			assert.Equal(t, "main", c.Files[0].StartsOn.NextPush)
 			assert.Empty(t, rows(), "nothing until promoted")
 			promote()
 			require.Len(t, rows(), 1)
@@ -116,26 +111,11 @@ func TestAnorakStartRules(t *testing.T) {
 			assert.Equal(t, "anorak/build", statuses[0].Context)
 		})
 
-		t.Run("UnchangedRuleStillShows", func(t *testing.T) {
-			save(map[string]any{"path": "build.yaml", "op": "update", "blob": blob("main", "build.yaml"), "content": strings.Replace(build, "make", "make test", 1)})
-			c, _ := check(http.StatusOK)
-			require.Len(t, c.Files, 1)
-			s := c.Files[0].StartsOn
-			require.NotNil(t, s, "the dialog says what starts it, not that nothing does")
-			assert.Equal(t, "Push: main · Pull request", s.Summary)
-			assert.Empty(t, slices.Concat(s.Added, s.Removed, s.Changed))
-			assert.Equal(t, "main", s.NextPush)
-			owner.MakeRequest(t, NewRequestWithJSON(t, "POST", "/"+store.FullName()+"/pipelines/draft/discard", map[string]any{"head": head("drafts/2")}), http.StatusOK)
-		})
-
 		t.Run("DraftWaitsForPromote", func(t *testing.T) {
 			save(map[string]any{
 				"path": "build.yaml", "op": "update", "blob": blob("main", "build.yaml"),
 				"content": "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, labeled]\n    labels: [deploy]\nanorak:\n  status: ci\n  cancel-older: true\n" + job,
 			})
-			c, _ := check(http.StatusOK)
-			require.NotNil(t, c.Files[0].StartsOn)
-			assert.Equal(t, []string{"Pull request"}, c.Files[0].StartsOn.Changed)
 			assert.Equal(t, "build", rows()[0].Name, "production keeps its rule")
 			promote()
 			got := rows()
@@ -189,14 +169,10 @@ func TestAnorakStartRules(t *testing.T) {
 			require.NoError(t, err)
 			save(map[string]any{"path": "lint.yaml", "op": "create", "content": "on: push\n" + job})
 			_, raw := check(http.StatusUnprocessableEntity)
-			assert.Contains(t, fmt.Sprint(raw["errors"]), "already posts anorak/lint")
-			save(map[string]any{
-				"path": "lint.yaml", "op": "update", "blob": blob("drafts/2", "lint.yaml"),
-				"content": "on:\n  workflow_run:\n    triggers: [user2/missing/build]\nanorak:\n  status: after\n" + job,
-			})
-			_, raw = check(http.StatusUnprocessableEntity)
-			assert.Contains(t, fmt.Sprint(raw["errors"]), "no pipeline you can read posts")
-			owner.MakeRequest(t, NewRequestWithJSON(t, "POST", "/"+store.FullName()+"/pipelines/draft/discard", map[string]any{"head": head("drafts/2")}), http.StatusOK)
+			assert.Contains(t, fmt.Sprint(raw["errors"]), "in "+code.FullName()+": the pipeline lint already posts anorak/lint", "anorak/lint is taken in the code repo")
+			save(map[string]any{"path": "lint.yaml", "op": "update", "content": "on: push\nanorak:\n  status: lint-file\n" + job, "blob": blob("drafts/2", "lint.yaml")})
+			promote()
+			assert.True(t, slices.ContainsFunc(rows(), func(r *anorak_model.Trigger) bool { return r.File == "lint.yaml" && r.Name == "lint-file" }))
 		})
 
 		t.Run("MadeBeforeStartRules", func(t *testing.T) {
@@ -218,18 +194,20 @@ func TestAnorakStartRules(t *testing.T) {
 
 		t.Run("HealAndRetry", func(t *testing.T) {
 			require.NoError(t, createOrReplaceFileInBranch(user2, store, "chain.yaml", "main", "on:\n  workflow_run:\n    triggers: [nope]\n"+job))
-			sha, err := anorak_model.StartRulesCommit(ctx, store.ID)
+			state, err := anorak_model.GetLinkSync(ctx, store.ID, code.ID)
 			require.NoError(t, err)
-			assert.Equal(t, head("main"), sha, "a push brings rows in line even with a rule it can't apply, which its page shows")
+			assert.Equal(t, head("main"), state.Commit, "a push brings rows in line even with a rule it can't apply, which its page shows")
+			assert.Empty(t, state.Error)
 
-			require.NoError(t, anorak_model.SetStartRulesCommit(ctx, store.ID, ""))
+			require.NoError(t, anorak_model.ForgetLinkSync(ctx, code.ID, store.ID))
 			require.NoError(t, anorak_service.SyncStartRules(ctx, store, anorak_service.TriggerChangeBy{}, true))
-			sha, err = anorak_model.StartRulesCommit(ctx, store.ID)
+			state, err = anorak_model.GetLinkSync(ctx, store.ID, code.ID)
 			require.NoError(t, err)
-			assert.Empty(t, sha, "a page load's heal leaves a refused rule to the next push")
+			assert.Equal(t, []string{head("main"), ""}, []string{state.Commit, state.Error}, "a heal writes the rows as whoever linked it, still its admin")
 
 			_, err = db.GetEngine(ctx).ID(rule.ID).Delete(new(anorak_model.Trigger)) // as if a sync were missed
 			require.NoError(t, err)
+			require.NoError(t, anorak_model.ForgetLinkSync(ctx, code.ID, store.ID))
 			owner.MakeRequest(t, NewRequest(t, "GET", "/"+code.FullName()+"/pipelines"), http.StatusOK)
 			assert.True(t, func() bool {
 				for _, r := range rows() {
@@ -252,9 +230,9 @@ func TestAnorakStartRules(t *testing.T) {
 			assert.True(t, has, "its runs stay")
 		})
 
-		t.Run("StoreGoes", func(t *testing.T) {
+		t.Run("PipelineRepoGoes", func(t *testing.T) {
 			require.NoError(t, anorak_model.DeletePipelineRowsByRepo(ctx, store.ID))
-			assert.Empty(t, rows(), "a store's start rules go with it")
+			assert.Empty(t, rows(), "its start rules go with it")
 		})
 	})
 }

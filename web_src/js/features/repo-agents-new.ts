@@ -1,5 +1,6 @@
 import {createApp, h, reactive} from 'vue';
 import AgentComposerIssues from '../components/AgentComposerIssues.vue';
+import AgentComposerRepos from '../components/AgentComposerRepos.vue';
 import {POST} from '../modules/fetch.ts';
 import {applyAreYouSure} from '../modules/are-you-sure.ts';
 import {svg} from '../svg.ts';
@@ -14,13 +15,15 @@ const errorTexts: Record<string, string> = {
   not_connected: 'not_connected', no_server: 'no_server', no_host: 'no_host', no_own_host: 'no_own_host', not_mapped: 'not_mapped', invalid: 'invalid', too_large: 'too_large',
   forbidden: 'forbidden', not_eligible: 'forbidden', no_base: 'no_base', invalid_attachment: 'invalid_attachment',
   host_too_old: 'host_too_old', invalid_issue: 'issues_invalid',
+  name_needed: 'repos_err_name_needed', name_changed: 'repos_err_name_changed', too_many: 'repos_err_too_many', exists: 'repos_err_exists',
+  added_repo_private: 'repos_err_private', refused: 'repos_err_refused', project_mode: 'repos_blocked_project_mode', not_available: 'repos_blocked_not_available',
 };
 
 const format = (text: string, ...args: Array<string | number>) => text.replace(/%\[(\d+)\][sd]/g, (m, n) => (Number(n) <= args.length ? String(args[Number(n) - 1]) : m));
 
 // the fields a create sends, with the attachments; agent is the picked agent's ID, a number the route takes or none
 const textFields = ['title', 'base_branch', 'text', 'mode'];
-const sentFields = [...textFields, 'agent', 'issues'];
+const sentFields = [...textFields, 'agent', 'issues', 'repos'];
 
 // a create's body from the composer's fields
 export function createBody(fields: FormData, attachments: string[]): Record<string, unknown> {
@@ -34,6 +37,8 @@ export function createBody(fields: FormData, attachments: string[]): Record<stri
   const issuesValue = fields.get('issues');
   const issues = createIssues(typeof issuesValue === 'string' ? issuesValue : '');
   if (issues.length) body.issues = issues;
+  const repos = fields.get('repos');
+  if (typeof repos === 'string' && repos) body.repos = JSON.parse(repos);
   return body;
 }
 
@@ -128,6 +133,7 @@ function initTaskForm(form: HTMLFormElement) {
 
   const uploads = composerUploads(form, texts, showText, () => sending);
   composerIssues(form, texts);
+  composerRepos(form, texts);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -213,6 +219,35 @@ function composerIssues(form: HTMLFormElement, texts: Record<string, string>) {
     render: () => h(AgentComposerIssues, {
       field, texts, textarea: form.querySelector<HTMLTextAreaElement>('textarea[name=text]')!,
       buttonSlot: form.querySelector<HTMLElement>('.agent-composer-issue-slot')!, ...state,
+      onChange: (value: string) => {
+        field.value = value;
+        field.dispatchEvent(new Event('change', {bubbles: true})); // a new send with a new key, and the leave prompt
+      },
+    }),
+  }).mount(mount);
+}
+
+// the repos the task changes besides the form's, for the repo the form names, and locked while a send is on its way
+function composerRepos(form: HTMLFormElement, texts: Record<string, string>) {
+  const field = form.querySelector<HTMLInputElement>('input[name=repos]');
+  const chipSlot = form.querySelector<HTMLElement>('.agent-composer-repo-slot');
+  const notesSlot = form.querySelector<HTMLElement>('.agent-repo-notes');
+  if (!field || !chipSlot || !notesSlot) return;
+  const state = reactive({repoId: 0, repoName: '', busy: false});
+  const sync = () => {
+    state.repoId = Number(form.getAttribute('data-repo-id')) || 0;
+    state.repoName = form.getAttribute('data-repo') ?? '';
+    state.busy = form.hasAttribute('aria-busy');
+  };
+  sync();
+  new MutationObserver(sync).observe(form, {attributes: true, attributeFilter: ['data-repo-id', 'data-repo', 'aria-busy']});
+  const mount = document.createElement('span');
+  mount.hidden = true; // what it draws goes to its slots
+  form.append(mount);
+  createApp({
+    render: () => h(AgentComposerRepos, {
+      texts, textarea: form.querySelector<HTMLTextAreaElement>('textarea[name=text]')!, issuesField: form.querySelector<HTMLInputElement>('input[name=issues]')!,
+      chipSlot, notesSlot, ...state,
       onChange: (value: string) => {
         field.value = value;
         field.dispatchEvent(new Event('change', {bubbles: true})); // a new send with a new key, and the leave prompt

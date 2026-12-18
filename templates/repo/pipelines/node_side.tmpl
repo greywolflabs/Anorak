@@ -1,8 +1,14 @@
-{{/* the node page's right side: its Last run, or with ?test= the viewer's test of the node; each refreshes itself while it runs */}}
+{{/* the node page's right side: its Last run, or with ?test= the viewer's test of the node; each refreshes itself while it runs. Above the run, the form puts its Job or Node | run tabs in #pb-side-tabs and the node's Runs after, Only if, Job and Steps in #pb-settings-slot; with the Runs as card under them that is the Job or Node tab's panel, #pb-node-tab */}}
 {{if .NodeTest}}
 	{{$label := ctx.Locale.Tr "repo.pipelines_node_test"}}
 	{{if .NodeTestUpToStep}}{{$label = ctx.Locale.Tr "repo.pipelines_node_test_upto" .NodeTestUpToStep}}{{end}}
-	<aside class="pb-right pb-nside" id="pb-side" aria-labelledby="pb-side-h" data-pb-test-panel{{if not .NodeTestDone}} data-pb-side-refresh="{{.NodeTestFragmentLink}}"{{end}}>
+	<aside class="pb-right pb-nside" id="pb-side" aria-labelledby="pb-side-h" data-pb-test-panel>
+		<div id="pb-side-tabs"></div>
+		<div id="pb-node-tab">
+			<div id="pb-settings-slot"></div>
+			{{template "repo/pipelines/node_runs_as" $}}
+		</div>
+		<div class="pb-side-run" id="pb-side-run"{{if not .NodeTestDone}} data-pb-side-refresh="{{.NodeTestFragmentLink}}"{{end}}>
 		{{$many := and .NodeTestNodeRun (gt (len .NodeTestNodeRun.Jobs) 1)}}
 		<div class="pb-rtop">
 			<div class="pb-rhead" data-pb-side-status aria-live="polite">
@@ -32,10 +38,17 @@
 			{{if .NodeTestActionLink}}<a href="{{.NodeTestActionLink}}">{{ctx.Locale.Tr "repo.pipelines_node_test_open_run"}}</a>{{end}}
 			<a href="{{.NodeTestBackLink}}">{{ctx.Locale.Tr "repo.pipelines_node_test_show_run" .NodeTestSourceNumber}}</a>
 		</div>
+		</div>
 	</aside>
 {{else}}
 	{{$many := and .NodeRun (gt (len .NodeRun.Jobs) 1)}}
-	<aside class="pb-right pb-nside" id="pb-side" aria-labelledby="pb-side-h"{{with .NodeRunRefresh}} data-pb-side-refresh="{{.}}"{{end}}>
+	<aside class="pb-right pb-nside" id="pb-side" aria-labelledby="pb-side-h">
+		<div id="pb-side-tabs"></div>
+		<div id="pb-node-tab">
+			<div id="pb-settings-slot"></div>
+			{{template "repo/pipelines/node_runs_as" $}}
+		</div>
+		<div class="pb-side-run" id="pb-side-run"{{with .NodeRunRefresh}} data-pb-side-refresh="{{.}}"{{end}}>
 		<div class="pb-rtop">
 			<div class="pb-rhead">
 				<h2 id="pb-side-h">{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}</h2>
@@ -68,5 +81,6 @@
 		{{else}}
 			<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_details_no_runs"}}</div>
 		{{end}}
+		</div>
 	</aside>
 {{end}}

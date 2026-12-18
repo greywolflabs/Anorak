@@ -231,7 +231,7 @@ func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch,
 	}
 
 	if !protectBranch.EnableApprovalsWhitelist {
-		// Anyone with write access is considered official reviewer; in a pipeline store, anyone who may promote
+		// Anyone with write access is considered official reviewer; in a pipeline repo where only admins put changes live, anyone who may promote
 		p, err := access_model.GetIndividualUserRepoPermission(ctx, repo, user)
 		if err != nil {
 			return false, err

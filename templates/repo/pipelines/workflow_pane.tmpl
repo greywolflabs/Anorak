@@ -25,7 +25,9 @@
 						<button type="button" role="tab" id="pb-tab-yaml" aria-controls="pb-pane-yaml" aria-selected="false" tabindex="-1" data-pb-view="yaml">{{ctx.Locale.Tr "repo.pipelines_builder_yaml"}}</button>
 					</div>
 				{{end}}
-				{{if .TraceGraphJSON}}
+				{{if and .WorkflowTraceRun (not .TracePicked) .WorkflowTraceRun.Status.IsDone}}
+					<a class="pb-btn" id="pb-view-latest-run" href="{{$.RepoLink}}/actions/runs/{{.WorkflowTraceRun.ID}}">{{ctx.Locale.Tr "repo.pipelines_workflow_view_latest_run"}}</a>
+				{{else if .TraceGraphJSON}}
 					{{$show := ctx.Locale.Tr (Iif .TracePicked "repo.pipelines_builder_show_run" "repo.pipelines_builder_show_last_run")}}
 					<button type="button" class="pb-btn" id="pb-trace-toggle" aria-pressed="false" data-show="{{$show}}" data-hide="{{ctx.Locale.Tr "repo.pipelines_builder_hide_run"}}"{{if or .TracePicked .TraceLive}} data-open{{end}}{{if .TraceLive}} data-live="{{.TraceLive}}" data-live-interval="{{.TraceLiveIntervalMs}}"{{end}}>{{$show}}</button>
 				{{end}}
@@ -51,7 +53,6 @@
 		</div>
 	</div>
 </div>
-<div id="pb-save-slot"></div>
 {{if $wf.Missing}}
 	<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_workflow_missing" $wf.Name}}</div>
 {{else}}
@@ -61,6 +62,7 @@
 	{{else}}
 		{{template "repo/pipelines/graph_pane" .}}
 	{{end}}
+	<div id="pb-save-slot"></div>
 	{{if $wf.CanRun}}{{template "repo/actions/workflow_dispatch_modal" .}}{{end}}
 	{{if .WorkflowBadge}}{{template "repo/actions/workflow_badge_modal" .}}{{end}}
 {{end}}

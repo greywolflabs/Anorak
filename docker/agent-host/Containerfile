@@ -34,7 +34,8 @@ RUN case "$TARGETARCH" in \
 RUN groupadd --gid 1000 agent \
  && useradd --uid 1000 --gid agent --home-dir /home/agent --create-home --shell /bin/bash agent \
  && chmod 0700 /home/agent \
- && install -d -o root -g root -m 0755 /etc/anorak /usr/local/lib/anorak
+ && install -d -o root -g root -m 0755 /etc/anorak /usr/local/lib/anorak \
+ && echo 'export ANORAK_RUNNER_CONFIG=/dev/shm/anorak-host/runner.json' >/etc/profile.d/anorak-runner.sh
 
 COPY --chmod=0755 entrypoint.sh /usr/local/lib/anorak/agent-host-entrypoint
 

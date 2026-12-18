@@ -37,6 +37,7 @@ func OnFields(event string) []string { return onFields[event] }
 // own pipeline file's, whose on: is its start rule and also takes Anorak's events and filters by their API names.
 type OnSpec struct {
 	Events []string            // in the order the page shows and writes them
+	Hidden []string            // events left as written without showing them: neither editable nor kept
 	fields map[string][]string // each event's, in the order it writes them
 	File   bool                // a pipeline file: its last event may go, as nothing then starts it
 }
@@ -44,9 +45,11 @@ type OnSpec struct {
 // WorkflowOn is a workflow file's on:.
 var WorkflowOn = &OnSpec{Events: OnEvents, fields: onFields}
 
-// PipelineOn is a pipeline file's on:, its start rule.
+// PipelineOn is a pipeline file's on:, its start rule. ▶ Run now runs every pipeline, so workflow_dispatch isn't offered;
+// a file's is never removed, since it may carry inputs.
 var PipelineOn = &OnSpec{
-	Events: []string{"push", "pull_request", "pull_request_review", "create", "delete", "workflow_dispatch", "schedule", "release", "registry_package", "drive", "issues", "issue_comment", "workflow_run", "repository_dispatch"},
+	Events: []string{"push", "pull_request", "pull_request_review", "create", "delete", "schedule", "release", "registry_package", "drive", "issues", "issue_comment", "workflow_run", "repository_dispatch"},
+	Hidden: []string{"workflow_dispatch"},
 	fields: map[string][]string{
 		"push":                {"branches", "tags", "paths"},
 		"pull_request":        {"types", "labels", "branches", "paths"},
@@ -95,9 +98,10 @@ type OnEvent struct {
 // OnView is a workflow's on: as the Starts on page shows it.
 type OnView struct {
 	Events []OnEvent `json:"events"`
-	Kept   []string  `json:"kept,omitempty"`   // what the page leaves as written: other events and fields
-	Locked string    `json:"locked,omitempty"` // why the page can't edit on: at all
-	Text   string    `json:"text"`             // the on: entry's lines, as the file has them
+	ByHand bool      `json:"by_hand,omitempty"` // a hidden workflow_dispatch: ▶ Run now runs it though no event shows
+	Kept   []string  `json:"kept,omitempty"`    // what the page leaves as written: other events and fields
+	Locked string    `json:"locked,omitempty"`  // why the page can't edit on: at all
+	Text   string    `json:"text"`              // the on: entry's lines, as the file has them
 }
 
 // ReadOn reads a workflow's on: for the Starts on page.
@@ -125,6 +129,8 @@ func (s *OnSpec) Read(content []byte) OnView {
 	named := func(n *yaml.Node) {
 		if n.Kind != yaml.ScalarNode {
 			v.Locked = "on: lists something that isn't an event name"
+		} else if slices.Contains(s.Hidden, n.Value) {
+			v.ByHand = true
 		} else if slices.Contains(s.Events, n.Value) {
 			v.Events = append(v.Events, OnEvent{Name: n.Value})
 		} else {
@@ -141,6 +147,10 @@ func (s *OnSpec) Read(content []byte) OnView {
 	case yaml.MappingNode:
 		for j := 0; j+1 < len(on.Content); j += 2 {
 			name := on.Content[j].Value
+			if slices.Contains(s.Hidden, name) {
+				v.ByHand = true
+				continue
+			}
 			if !slices.Contains(s.Events, name) {
 				v.Kept = append(v.Kept, name)
 				continue
@@ -364,24 +374,17 @@ func AddOnEvent(content []byte, event string) ([]byte, error) {
 
 // AddEvent adds an event to on:, adding on: when the file has none. An event already there is left as it is.
 func (s *OnSpec) AddEvent(content []byte, event string) ([]byte, error) {
-	if err := s.checkOnEvent(event); err != nil {
-		return nil, err
+	if !slices.Contains(s.Hidden, event) { // a hidden one is added only by its own link, giving an event-less file ▶ Run now
+		if err := s.checkOnEvent(event); err != nil {
+			return nil, err
+		}
 	}
 	e, on, want, err := s.openOn(content, "on."+event)
 	if err != nil {
 		return nil, err
 	}
 	if e == nil { // no events at all: on: with this one
-		e, err = openDoc(content, "on", "a workflow file must be a block mapping")
-		if err != nil {
-			return nil, err
-		}
-		entries := []kv{{event, newEventValue(event)}}
-		if err := e.insertEntry(e.root, keyIndex(e.root, "jobs"), "on", entries); err != nil {
-			return nil, err
-		}
-		e.want["on"] = wantOf(entries)
-		return e.finish()
+		return addOn(content, event)
 	}
 	if keyIndex(on, event) >= 0 {
 		return content, nil
@@ -421,7 +424,11 @@ func (s *OnSpec) RemoveEvent(content []byte, event string) ([]byte, error) {
 		if err := e.removeKey(e.root, e.want, "on"); err != nil {
 			return nil, err
 		}
-		return e.finish()
+		out, err := e.finish()
+		if err != nil || !slices.Contains(s.Hidden, "workflow_dispatch") {
+			return out, err
+		}
+		return addOn(out, "workflow_dispatch") // its trigger row stays, so ▶ Run now still runs it
 	}
 	if len(on.Content) == 2 {
 		return nil, errors.New("a workflow needs an event to run on: add another one first")
@@ -429,6 +436,20 @@ func (s *OnSpec) RemoveEvent(content []byte, event string) ([]byte, error) {
 	if err := e.removeKey(on, want, event); err != nil {
 		return nil, err
 	}
+	return e.finish()
+}
+
+// addOn adds on: with event to a file that has none.
+func addOn(content []byte, event string) ([]byte, error) {
+	e, err := openDoc(content, "on", "a workflow file must be a block mapping")
+	if err != nil {
+		return nil, err
+	}
+	entries := []kv{{event, newEventValue(event)}}
+	if err := e.insertEntry(e.root, keyIndex(e.root, "jobs"), "on", entries); err != nil {
+		return nil, err
+	}
+	e.want["on"] = wantOf(entries)
 	return e.finish()
 }
 

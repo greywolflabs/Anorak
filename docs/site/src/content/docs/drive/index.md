@@ -34,7 +34,9 @@ The Drive takes any file up to 1 GiB. Its type is read from its content, not its
 files (also the older `.doc`, `.xls` and `.ppt`, and OpenDocument files), audio, video and archives get their own icon
 and name in the list. A repository's Drive holds 10 GiB, counting the revisions kept. The line under the list shows how
 much is used. A site administrator can change these limits for the whole site, for one repository or for one person's own Drive, and
-can limit the Drive to some types (see [Drive storage](/install-and-upgrade/#drive-storage)).
+can limit the Drive to some types (see [Drive storage](/install-and-upgrade/#drive-storage)). A Drive can also keep its
+files on a Samba or NFS share on your network, where the share's free space is the limit (see
+[Keep a Drive on a share](/drive/shares/)).
 
 ## Folders
 

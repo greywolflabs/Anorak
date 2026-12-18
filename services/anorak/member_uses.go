@@ -58,7 +58,7 @@ func checkMemberUseAllowed(ctx context.Context, repo *repo_model.Repository, t *
 var registerCheckMemberUsesTask = func() error {
 	return cron.RegisterTask("anorak_check_member_pipeline_uses", &cron.BaseConfig{Enabled: true, RunAtStart: true, Schedule: "@every 5m"},
 		func(ctx context.Context, _ *user_model.User, _ *cron.BaseConfig) error {
-			return CheckMemberUses(ctx, 0)
+			return errors.Join(CheckMemberUses(ctx, 0), ReconcileStartRules(ctx)) // after, so a pair whose access came back syncs
 		})
 }
 
@@ -98,6 +98,11 @@ func turnOffLostMemberUse(ctx context.Context, code, ci *repo_model.Repository, 
 		return "", err
 	}
 	if !t.Enabled {
+		if ok && t.OffReason != "" && t.IsFileOwned() { // its file may have changed meanwhile, which the sync skipped
+			if err := anorak_model.ForgetLinkSync(ctx, code.ID, ci.ID); err != nil {
+				return reason, err
+			}
+		}
 		if ok && t.OffReason != "" || !ok && t.OffReason != reason {
 			return reason, anorak_model.SetUseOffReason(ctx, t, util.Iif(ok, "", reason))
 		}

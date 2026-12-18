@@ -5,6 +5,7 @@ package anorak
 
 import (
 	"context"
+	"slices"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
@@ -68,7 +69,7 @@ type Trigger struct {
 	Enabled          bool               `xorm:"NOT NULL DEFAULT true"`
 	OffReason        UseOffReason       `xorm:"VARCHAR(32) NOT NULL DEFAULT ''"`  // why Anorak turned it off, '' when it didn't
 	CancelOlder      bool               `xorm:"NOT NULL DEFAULT false"`           // a new automatic run cancels its older running ones of the same ref
-	File             string             `xorm:"VARCHAR(512) NOT NULL DEFAULT ''"` // the pipeline file of the repo's own store whose start rule this is, '' for a trigger set by hand
+	File             string             `xorm:"VARCHAR(512) NOT NULL DEFAULT ''"` // the linked pipeline repo's file whose start rule this is, '' for a trigger set by hand
 	Version          int64              `xorm:"NOT NULL DEFAULT 0"`               // moves at every edit of its fields but enabled, so a write built from an older read is refused
 	ScheduleNextUnix timeutil.TimeStamp `xorm:"INDEX NOT NULL DEFAULT 0"`         // when its schedule events fire next, 0 for none or while disabled
 	CreatedBy        int64              `xorm:"NOT NULL"`
@@ -114,7 +115,7 @@ func (t *Trigger) IsFileOwned() bool {
 	return t.File != ""
 }
 
-// ListFileTriggers are the start rules of a store's pipeline files, in the code repo repoID.
+// ListFileTriggers are the start rules of a pipeline repo's files, in the code repo repoID.
 func ListFileTriggers(ctx context.Context, repoID, storeID int64) ([]*Trigger, error) {
 	triggers := make([]*Trigger, 0, 8)
 	return triggers, db.GetEngine(ctx).Where("repo_id = ? AND ci_repo_id = ? AND file <> ''", repoID, storeID).Asc("id").Find(&triggers)
@@ -123,6 +124,21 @@ func ListFileTriggers(ctx context.Context, repoID, storeID int64) ([]*Trigger, e
 func ListTriggers(ctx context.Context, repoID int64) ([]*Trigger, error) {
 	triggers := make([]*Trigger, 0, 8)
 	return triggers, db.GetEngine(ctx).Where("repo_id = ?", repoID).Asc("id").Find(&triggers)
+}
+
+// ListTriggersOfRepos are the triggers of the repos, by repo, in id order.
+func ListTriggersOfRepos(ctx context.Context, repoIDs []int64) (map[int64][]*Trigger, error) {
+	out := make(map[int64][]*Trigger, len(repoIDs))
+	for chunk := range slices.Chunk(repoIDs, 500) {
+		var triggers []*Trigger
+		if err := db.GetEngine(ctx).In("repo_id", chunk).Asc("id").Find(&triggers); err != nil {
+			return nil, err
+		}
+		for _, t := range triggers {
+			out[t.RepoID] = append(out[t.RepoID], t)
+		}
+	}
+	return out, nil
 }
 
 // ListOwnerTriggers are up to limit triggers of ownerID's repos, by repo.

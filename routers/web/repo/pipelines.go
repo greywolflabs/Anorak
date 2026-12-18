@@ -179,6 +179,8 @@ func pipelineEventCards(events []*anorak_model.EventConfig) []*pipelineEventCard
 		}
 		if i := slices.IndexFunc(events, func(ev *anorak_model.EventConfig) bool { return ev.Type == et.Name }); i >= 0 {
 			card.Selected, card.Config = true, events[i]
+		} else if et.Name == "workflow_dispatch" {
+			continue // ▶ Run now runs every pipeline: Run by hand is no longer offered, and a use that has it keeps it
 		}
 		cards = append(cards, card)
 	}
@@ -475,7 +477,7 @@ func renderPipelineTriggerForm(ctx *context.Context, trigger *anorak_model.Trigg
 		}
 	}
 
-	ciRepos, ok := shareableRepos(ctx, trigger)
+	ciRepos, ok := shareableRepos(ctx)
 	if !ok {
 		return
 	}
@@ -610,21 +612,12 @@ func labelNames(ctx *context.Context, repo *repo_model.Repository) ([]string, er
 	return names, nil
 }
 
-// shareableRepos are the pipeline repos a use may run: those the repo may use, without its own store for a new use,
-// whose pipelines say what starts them in their files. A use made on it before keeps it offered.
-func shareableRepos(ctx *context.Context, use *anorak_model.Trigger) ([]*repo_model.Repository, bool) {
+// shareableRepos are the pipeline repos a use may run: those the repo may use.
+func shareableRepos(ctx *context.Context) ([]*repo_model.Repository, bool) {
 	ciRepos, err := anorak_service.ListVisiblePipelineRepos(ctx, ctx.Repo.Repository)
 	if err != nil {
 		ctx.ServerError("ListVisiblePipelineRepos", err)
 		return nil, false
-	}
-	store, err := anorak_model.OwnStoreOf(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerError("OwnStoreOf", err)
-		return nil, false
-	}
-	if store != nil && (use == nil || use.CIRepoID != store.ID) {
-		ciRepos = slices.DeleteFunc(ciRepos, func(r *repo_model.Repository) bool { return r.ID == store.ID })
 	}
 	return ciRepos, true
 }
@@ -636,7 +629,7 @@ func PipelineTriggerNew(ctx *context.Context) {
 		Enabled:   true,
 		Events:    []*anorak_model.EventConfig{{Type: "push", Branches: []string{ctx.Repo.Repository.DefaultBranch}}},
 	}
-	ciRepos, ok := shareableRepos(ctx, nil)
+	ciRepos, ok := shareableRepos(ctx)
 	if !ok {
 		return
 	}
@@ -656,12 +649,6 @@ func PipelineTriggerNewPost(ctx *context.Context) {
 	}
 	if len(errs) > 0 {
 		if errs, ok = addServiceFieldErrors(ctx, 0, opts, errs); !ok {
-			return
-		}
-	} else if err := anorak_service.RefuseOwnStore(ctx, ctx.Repo.Repository, opts.CIRepoID); err != nil {
-		errs = asFieldErrors(err)
-		if errs == nil {
-			ctx.ServerError("RefuseOwnStore", err)
 			return
 		}
 	} else {

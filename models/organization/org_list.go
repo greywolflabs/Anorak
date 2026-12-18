@@ -161,7 +161,7 @@ func GetUserOrgsList(ctx context.Context, user *user_model.User) ([]*MinimalOrg,
 			builder.In("repository.id", builder.Select("repo_id").From("collaboration").
 				Where(builder.Eq{"user_id": user.ID})),
 		)).
-		And(hiddenrepo.NotIn("repository.id")). // own pipeline stores and the fleet repo aren't listed
+		And(hiddenrepo.NotIn("repository.id")). // unconverted stores and the fleet repo aren't listed
 		GroupBy("owner_id").Find(&orgCounts); err != nil {
 		return nil, err
 	}

@@ -6,7 +6,7 @@ package organization
 import (
 	"context"
 
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
@@ -66,10 +66,8 @@ func GetTeamsWithAccessToAnyRepoUnit(ctx context.Context, orgID, repoID int64, m
 }
 
 func getTeamIDsWithAccessToAnyRepoUnit(ctx context.Context, orgID, repoID int64, mode perm.AccessMode, unitType unit.Type, unitTypesMore ...unit.Type) (teamIDs []int64, err error) {
-	if codeID, err := ownstore.CodeRepoID(ctx, repoID); err != nil {
+	if pending, err := putlive.Pending(ctx, repoID); err != nil || pending { // its own teams count for nothing
 		return nil, err
-	} else if codeID != 0 { // a store's teams are its code repo's, every unit following the code
-		repoID, unitType, unitTypesMore = codeID, unit.TypeCode, nil
 	}
 	sub := builder.Select("team_id").From("team_unit").
 		Where(builder.Expr("team_unit.team_id = team.id")).

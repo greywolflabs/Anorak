@@ -347,7 +347,11 @@ func grantLease(ctx context.Context, repo *repo_model.Repository, index, runnerI
 			return nil, agentErr(http.StatusConflict, "not_queued", "the task has no turn to dispatch")
 		}
 		// re-read under the repo's lock, which a retirement takes before marking the host: it sees this grant or refuses it
-		if active, err := db.Exist[anorak_model.AgentRunner](ctx, builder.Eq{"id": runnerID}.And(builder.Neq{"state": anorak_model.HostRetiring})); err != nil || !active {
+		host, has, err := db.Get[anorak_model.AgentRunner](ctx, builder.Eq{"id": runnerID}.And(builder.Neq{"state": anorak_model.HostRetiring}))
+		if err != nil || !has {
+			return nil, cmp.Or[error](err, errFenced)
+		}
+		if draining, err := personHostDraining(ctx, host); err != nil || draining { // the drain's barrier, as the retiring check's
 			return nil, cmp.Or[error](err, errFenced)
 		}
 		if check != nil {
@@ -355,11 +359,15 @@ func grantLease(ctx context.Context, repo *repo_model.Repository, index, runnerI
 				return nil, err
 			}
 		}
+		if err := taskReposGrant(ctx, repo, task, runnerID); err != nil {
+			return nil, err
+		}
 		baseSHA, failure, err := checkTaskBranch(ctx, repo, task)
 		if err != nil {
 			return nil, err
 		}
-		if turn, has, err := anorak_model.GetAgentTurn(ctx, task.TurnID); err != nil {
+		turn, has, err := anorak_model.GetAgentTurn(ctx, task.TurnID)
+		if err != nil {
 			return nil, err
 		} else if has && turn.Mode == agent.PhaseReview && turn.Review != nil {
 			baseSHA, failure = turn.Review.HeadSHA, "" // what it reviews, whatever the branch did since
@@ -377,13 +385,25 @@ func grantLease(ctx context.Context, repo *repo_model.Repository, index, runnerI
 		if err != nil {
 			return nil, err
 		}
-		if len(events) >= journal.MaxBatchEvents { // a batch's worth completed since the drain: the next try writes them first
+		var repos []agent.AttemptRepo
+		var used []agent.Envelope
+		if has {
+			if repos, used, err = grantRepos(ctx, task, turn); err != nil {
+				return nil, err
+			}
+			for _, r := range repos { // the host makes the person's mirror of each, which that repo's rules save and remove
+				if err := anorak_model.RecordAgentHostWorkspace(ctx, runnerID, r.RepoID, turn.Identity.CredentialOwnerID); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if len(events)+len(used) >= journal.MaxBatchEvents { // a batch's worth completed since the drain: the next try writes them first
 			return nil, errAgentsBusy
 		}
 		attemptID, gen, expires = newAgentID(), task.Generation+1, agentNow().Add(agent.LeaseTTL)
-		data, _ := json.Marshal(agent.AttemptStarted{RunnerID: runnerID, ConnectionID: connectionID, Gen: gen, ExpiresAt: expires, BaseSHA: baseSHA})
+		data, _ := json.Marshal(agent.AttemptStarted{RunnerID: runnerID, ConnectionID: connectionID, Gen: gen, ExpiresAt: expires, BaseSHA: baseSHA, Repos: repos})
 		events = append(events, agent.Envelope{Kind: agent.KindAttemptStarted, Turn: task.TurnID, Attempt: attemptID, Gen: gen, Actor: system, Data: data})
-		return &writePlan{events: events}, nil
+		return &writePlan{events: append(events, used...)}, nil
 	})
 	if err == nil && failed != nil {
 		return "", 0, time.Time{}, failed
@@ -661,7 +681,8 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		if d.Permission != nil && (!agent.ValidPermissionPin(d.PermissionPin) || st.turn.Mode != agent.PhaseBuild || !slices.Equal(d.Options, []agent.ApprovalDecision{agent.AllowOnce, agent.Deny})) || d.Permission == nil && d.PermissionPin != "" {
 			return nil, errors.New("an ask_permission card has its pin, allow_once and deny only, in a build turn")
 		}
-		if d.Pin != "" && (d.Seal == "" || d.Permission != nil || !agent.ValidPermissionPin(d.Pin)) || d.Seal != "" && (!agent.ValidPermissionPin(d.Seal) || !checkCardSeal(st.attemptID, &d)) {
+		if d.Pin != "" && (d.Seal == "" || d.Permission != nil || !agent.ValidPermissionPin(d.Pin)) || d.Seal != "" && (!agent.ValidPermissionPin(d.Seal) || !checkCardSeal(st.attemptID, &d)) ||
+			d.Edit != "" && (d.Seal == "" || strings.TrimPrefix(d.Tool, "mcp__anorak__") != agent.ToolAddRepo) {
 			return nil, errors.New("a card the server made carries its words, pin and seal as the server gave them")
 		}
 		for i, o := range d.Options {
@@ -727,6 +748,30 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		}
 		if st.turn.Mode == agent.PhaseReview || st.turn.Mode == agent.PhaseNode {
 			return nil, errors.New("a review or node turn changes no code")
+		}
+		var attempt *anorak_model.AgentAttempt
+		if len(d.Repos) > 0 {
+			var err error
+			if attempt, _, err = anorak_model.GetAgentAttempt(ctx, st.attemptID); err != nil {
+				return nil, err
+			}
+		}
+		for id, c := range d.Repos {
+			row, has, err := anorak_model.GetAgentTaskRepo(ctx, st.task.ID, id)
+			if err != nil {
+				return nil, err
+			}
+			if !has || !shaRe.MatchString(c.SHA) {
+				return nil, errors.New("a checkpoint's repos are commit IDs on the task's branches in its added repos")
+			}
+			ours := attempt != nil && slices.ContainsFunc(attempt.Repos, func(r agent.AttemptRepo) bool { return r.RepoID == id && r.AddedSeq == row.AddedSeq })
+			if row.Removed || c.AddedSeq != row.AddedSeq || !ours { // taken before a removal or another add, which the host hadn't seen yet: it moves nothing
+				delete(d.Repos, id)
+				continue
+			}
+			if row.State != anorak_model.TaskRepoReady {
+				return nil, errors.New("a checkpoint's repos are commit IDs on the task's ready branches in its added repos")
+			}
 		}
 	case agent.KindReviewCompleted:
 		var d agent.ReviewCompleted
@@ -854,6 +899,9 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		}
 		if d.Reason != agent.FailWorkspaceBlocked || !d.Blocker.Valid() {
 			d.Blocker = "" // dropped rather than refusing the turn over it
+		}
+		if d.Reason != "engine_failed" || !agent.ValidNote(d.Detail) {
+			d.Detail = ""
 		}
 	default:
 		return nil, fmt.Errorf("a runner cannot send %s", in.Kind)

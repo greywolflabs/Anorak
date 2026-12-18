@@ -33,6 +33,13 @@ func TestAttachments(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(strings.ToLower(prompt), "</attachment>"), "a file can't close its block")
 	assert.Equal(t, []Attachment{img}, Images([]Attachment{img, txt, bin}))
 	assert.Empty(t, AttachmentsPrompt(nil))
+	assert.NotContains(t, prompt, "the file is at", "nothing kept")
+	bin.Path = "/drive/attachments/u3/data.bin"
+	assert.Contains(t, AttachmentsPrompt([]Attachment{bin}), `"data.bin", which can't be shown to you; the file is at "/drive/attachments/u3/data.bin"`)
+
+	for name, want := range map[string]string{"logo.png": "logo.png", `a/b\\c.png`: "c.png", "..": "attachment", "x/": "attachment", "a\x00b\x7f.txt": "ab.txt", strings.Repeat("é", 200): strings.Repeat("é", 127)} {
+		assert.Equal(t, want, attachmentFileName(name), name)
+	}
 
 	msg := func(refs ...agent.AttachmentRef) agent.Envelope {
 		data, _ := json.Marshal(agent.MessageUser{Text: "x", Attachments: refs})
@@ -41,6 +48,7 @@ func TestAttachments(t *testing.T) {
 	ref := agent.AttachmentRef{ID: "u1", Name: "a.png"}
 	assert.Equal(t, []agent.AttachmentRef{ref}, turnAttachments([]agent.Envelope{msg(agent.AttachmentRef{ID: "u0"}), msg(ref)}))
 	assert.Empty(t, turnAttachments([]agent.Envelope{msg(ref), {Kind: agent.KindPlanApproved}}), "a plan approval started the turn")
+	assert.Equal(t, []agent.AttachmentRef{{ID: "u0"}}, earlierAttachments([]agent.Envelope{msg(agent.AttachmentRef{ID: "u0"}), {Kind: agent.KindPlanApproved}, msg(ref, agent.AttachmentRef{ID: "u0"})}, []agent.AttachmentRef{ref}), "each once, the turn's own left out")
 	created, _ := json.Marshal(agent.TaskCreated{Text: "x", Attachments: []agent.AttachmentRef{ref}})
 	assert.Equal(t, []agent.AttachmentRef{ref}, turnAttachments([]agent.Envelope{{Kind: agent.KindTaskCreated, Data: created}}), "the first instruction's")
 }

@@ -122,6 +122,8 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 		&anorak_model.MCPConnection{OwnerID: u.ID},
 		&anorak_model.MCPClient{OwnerID: u.ID},
 		&anorak_model.MCPJob{ActorID: u.ID},
+		&anorak_model.PipelineUnsaved{UserID: u.ID},
+		&anorak_model.PipelineUnsavedImport{UserID: u.ID},
 		&user_model.Blocking{BlockerID: u.ID},
 		&user_model.Blocking{BlockeeID: u.ID},
 		&actions_model.ActionRunnerToken{OwnerID: u.ID},

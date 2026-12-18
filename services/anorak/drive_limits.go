@@ -178,5 +178,6 @@ func SetSiteDriveLimits(ctx context.Context, file, space, personal string) error
 
 // IsDriveLimitKey reports whether the setting is one of the Drive limits, which only their own form saves.
 func IsDriveLimitKey(key string) bool {
-	return strings.HasPrefix(key, "anorak_drive.")
+	cfg := setting.Config().AnorakDrive
+	return key == cfg.MaxFileSize.DynKey() || key == cfg.MaxDocsSize.DynKey() || key == cfg.MaxPersonalSize.DynKey()
 }

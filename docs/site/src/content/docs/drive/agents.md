@@ -40,6 +40,13 @@ the search words or what came back; you see all of it. Agents read its files' te
 themselves. What your agent writes in the chat, a commit or an artifact is part of the task like anything else, so
 it's up to you to ask it not to repeat something private.
 
+A Drive [kept on a share](/drive/shares/) works the same for agents: they read and write the files on the share. What
+an agent reads says whether the file is on the share (`on_share`), whether it was added or changed there since anyone
+opened it (`outside`), and its version on the share (`share_version`); a folder listing says which items on the share
+the Drive doesn't show. If the file changed on the share since the agent read it, its write is refused and it reads the
+file again. While the share doesn't answer, the agent is told the Drive's share can't be reached, with the reason, and
+tells you; a full share is reported with its free space.
+
 Agents also search the [outside sources](/drive/outside-sources/) linked to the repository, next to its files: each tool
 lists them by name, a result from one says which source and page it came from with the page's address, and the agent
 can read the page's fetched text or search and list one source on its own. In your own tasks, the agent reaches your
@@ -127,4 +134,4 @@ revision only, for the people who can read their task.
 Uploading, changing, moving or deleting files in a repository's Drive, and agents publishing artifacts there, can start
 pipelines: add a **Drive files changed** event to a pipeline's **Starts on**, or to a shared pipeline's card, filtered by
 path, media type and whether it's a file or an artifact. Changes collect until the Drive has been quiet for 30 seconds,
-then each pipeline runs once with the list of files. See [What starts a store's pipelines](/pipelines/starts/#in-the-file). Your own Drive starts nothing.
+then each pipeline runs once with the list of files. See [What starts a pipeline](/pipelines/starts/#in-the-file). Your own Drive starts nothing.

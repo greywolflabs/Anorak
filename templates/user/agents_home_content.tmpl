@@ -2,7 +2,7 @@
 <div class="agents-home-grid">
 	<div class="agents-home-main">
 		{{range .HomeAlerts}}
-		<div class="agents-home-alert" role="status"><span aria-hidden="true">●</span><span><b>{{.Title}}</b><br>{{.Line}}</span></div>
+		<div class="agents-home-alert" role="status"><span aria-hidden="true">●</span><span><b>{{.Title}}</b><br>{{.Line}}{{if .Link}} · <a href="{{.Link}}">{{.LinkText}}</a>{{end}}</span></div>
 		{{end}}
 		<div class="agents-home-head">
 			<h1>{{ctx.Locale.Tr "agents.home.title"}}</h1>

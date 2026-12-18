@@ -3,7 +3,7 @@ title: Agent hosts and connections
 head:
   - tag: title
     content: "Agent hosts for Claude Code, Codex and Gemini CLI | Anorak"
-description: Where agents run, signing Claude, Codex, OpenCode, Gemini CLI and Antigravity in with your own account or pointing them at your own model server, your agents and repository defaults, and adding or removing agent hosts.
+description: "Where agents run: sign in Claude, Codex, OpenCode, Gemini CLI and Antigravity with your own account or model server, set defaults, add or remove hosts."
 ---
 
 Agents don't run inside the Anorak server. They run on an **agent host**, a machine running `anorak agent-runner`,
@@ -14,16 +14,34 @@ too.
 
 The install sets up an agent host next to the server, the built-in host. It runs as the account that installed
 Anorak, the same way the server does, and uses that account's own Claude Code, Codex, OpenCode, Gemini CLI and Antigravity, those the install set up. It runs agents only for the
-instance's owner.
+instance's owner. To run agents for other people, see [Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team).
 
 Every repository uses the built-in host unless a repository admin picks another host, or none, under the
 repository's **Settings → Agents**.
 
-On an install for several people, the same list also offers **Each person's own container**: each person's tasks and
+On a multi-user install, the same list also offers **Each person's own container**: each person's tasks and
 terminals then run in their own agent host on the server, signed in with their own account. Someone
 who has none yet is told to set it up in **Settings → AI → Agents**. Taking over a task moves its next turns into the
 new driver's container, starting from the task's branch; anything the previous driver hadn't pushed stays in theirs.
 Picking a host again ends it.
+
+### Your agent host on a multi-user install
+
+On a multi-user install, every person's agents run in a container of their own on the server,
+which keeps their sign-ins and work and keeps running while they are away:
+
+1. Open **Settings → AI → Agents** and click **Sign in to Claude** or **Sign in to Codex** under **Your agent host**.
+2. The card shows how far it is: making your container, installing Claude Code and Codex, connecting to Anorak. The
+   first time takes about 5 minutes: making the container alone takes about 3, as the server copies the agent host
+   image for you, and the install depends on your download speed. After that it takes seconds, except for the
+   container's 3 minutes after each upgrade of Anorak. While someone else's container is being made, yours waits for
+   it. You can leave the page; it carries on.
+3. Once it's ready, the sign-in terminal for the one you clicked opens by itself (also when you come back later). Sign
+   in as below.
+
+If the server has no free place for another person, the card says so: ask a site administrator to make room. If your
+container doesn't start, Anorak keeps trying every 10 seconds, and **Try again** asks at once; a site administrator can
+see why in **Site Administration → Agents**, which lists every person's agent host with its state, image and disk.
 
 ## Connect Claude, Codex, OpenCode, Gemini CLI or Antigravity
 
@@ -60,6 +78,14 @@ it needs Anorak's settings, the host's admin hasn't run `anorak agent-runner gem
 lacks a processor feature Antigravity needs (see [What Antigravity may do](#what-antigravity-may-do)). Either way your
 agents can't use it there, and tasks for it wait,
 until the host's admin installs, updates or sets it up. The page shows the change within two minutes.
+
+If the host can't tell whether you're signed in, the engine's line says **The last sign-in check failed**, followed
+by the first line the tool printed about it, for example "Antigravity says: the server is busy". Your sign-in stays as
+it was, and the host checks again every two minutes. **Signed in, but can't be used** means the tool signed you in,
+but won't run for that account. Antigravity says this for a Google account that isn't eligible yet, for example
+because its age isn't verified. Fix it with the account's provider, or click **Reconnect** and sign in with another
+account. Anorak keeps only that one line, with e-mail addresses, what looks like a token, key or account name, and
+paths outside your home folder hidden, and only you see it.
 
 An [agent from the ACP list](#agents-from-the-acp-list) shows **From the ACP list** next to its version. You connect
 it the same way, through the sign-in command your site admin set. Its row shows **Signed in** once it opens a session for you: the host checks that every ten minutes, and
@@ -100,6 +126,8 @@ Anorak gives OpenCode its own settings on top of yours, so it works like the oth
   of their own: OpenCode limits them per internet address, so everyone on the same agent host shares that limit, and
   some use what you send to improve the model ([OpenCode's Zen page](https://opencode.ai/docs/zen/) says which). For
   your own limit and terms, pick a model of a provider you signed in to. An agent on a model server never uses them.
+  They don't run [pipeline nodes](/pipelines/nodes/): they answer only requests that carry OpenCode's own tools, and a
+  node gets only Anorak's. Give a node a model of a provider you signed in to, or a model server.
 
 ### What Gemini CLI may do
 
@@ -114,7 +142,8 @@ Anorak runs Gemini CLI with settings of its own, so it works like the other engi
   the web. You answer in the task, as you do for Claude and Codex.
 - A planning or review turn only reads, apart from Gemini CLI's own plan file; a pipeline node uses only Anorak's tools.
 - A repository's own Gemini CLI hooks, MCP servers, tool discovery command and extensions are off. A repository with a
-  `.gemini/.env` file, which could change how Gemini CLI runs, isn't run at all: its turns fail until the file goes. Its
+  `.gemini/.env` file, which could change how Gemini CLI runs, isn't run at all: its turns
+  [fail, naming the file](#when-an-agent-doesnt-start), until the file goes. Its
   `GEMINI.md` and `AGENTS.md` still reach Gemini CLI.
 - "Always allow" and YOLO mode are off, and nothing in your own Gemini CLI settings can loosen these rules.
 - **Disconnect** removes Gemini CLI's sign-in files from the host, as its own sign-out does.
@@ -136,12 +165,13 @@ Anorak runs Antigravity with settings of its own for each turn, so it works like
 - A planning or review turn only reads files, by their path; a pipeline node uses only Anorak's tools.
 - A repository with Antigravity hooks, plugins or MCP servers of its own (`.agents/hooks.json`, `.agents/plugins`,
   `.agents/plugins.json`, `.agents/mcp_config.json`, or the same under `.agent/`) isn't run at all: Antigravity would
-  run them before anyone is asked, and has no way to turn them off. Its turns fail, naming the file, until the file
-  goes; pick another agent for that repository meanwhile. A repository's own Antigravity settings are ignored. Its
+  run them before anyone is asked, and has no way to turn them off. Its turns
+  [fail, naming the file](#when-an-agent-doesnt-start), until the file goes; pick another agent for that repository meanwhile. A repository's own Antigravity settings are ignored. Its
   `GEMINI.md`, `AGENTS.md`, rules and skills still reach Antigravity.
 - Your own Antigravity settings can't loosen these rules. If your own Antigravity MCP servers include one named
   `anorak`, rename it: its name is taken by Anorak's tools.
-- Antigravity's own updates are off: the host's admin updates it. A newer version than the one Anorak was checked with
+- Antigravity's own updates are off, also in the host's terminal: the host's admin updates it, and running the
+  install script again with `--antigravity` puts back the checked release if it moved. A newer version than the one Anorak was checked with
   (1.5.27) runs build turns, and its planning, review and pipeline turns, effort and picking up a turn after a restart wait until Anorak is checked with it.
 
 Antigravity needs a processor with PCLMUL. Most do, but a virtual machine whose CPU type doesn't pass it on (for
@@ -282,6 +312,8 @@ in the list, greyed out with **Doesn't answer · checked** and when, and they ca
 - An agent on a server's model takes no effort: the server runs the model as it is set up there.
 - The agent names the server, not its address: it runs on whichever agent host the task runs on that has a server of
   yours with that name, and can't run on a host without one.
+- An agent on a model server has a small green dot on its engine's letter, in your agent lists and pickers, so you can
+  tell it from the same engine's signed-in agents.
 - The composer's agent chip shows the agent with its model and server, like **Local coder** *qwen3-coder:30b ·
   home-ollama*, and each reply in the chat is marked **Claude · qwen3-coder:30b · home-ollama**, so you can see it came
   from your own model.
@@ -555,6 +587,18 @@ A repository admin sets these under the repository's **Settings → Agents**:
 
 When a host is offline, the page says so, and agent turns wait in the queue until it's back.
 
+### Tasks that change several repositories
+
+Tasks that change several repositories aren't turned on yet. When they are, they need the task's agent host at the
+server's own version or newer: Home names that version when a host is too old. The host keeps each extra repository
+in a folder inside the task's, `.anorak-repos/<owner>/<name>`, and needs **A worktree per task**: a task in **One
+project folder** mode can't change other repositories.
+
+Work an agent left unsaved in one of those folders stays with that repository: before the host removes the folder, it
+keeps the work in that repository's own copy on the host, and it reaches the server with that repository's saved work,
+never with the task's own repository. If a folder can't be kept, the host leaves it and the task's folder for its admin
+(`recovery_required`, naming the repository).
+
 ## Add another agent host
 
 You can run agents on another Linux machine, for example one with more CPU. These steps are for Linux: on macOS and
@@ -618,6 +662,14 @@ The host shows **Online** once it reports in, and the people its config maps und
 [agents spec](https://github.com/greywolflabs/Anorak/blob/main/docs/anorak/agents.md#the-sandbox) describes the
 rest of the sandbox config.
 
+## When an agent doesn't start
+
+When the agent host refuses to start a turn's agent, such as for a repository with Antigravity MCP servers of its own,
+the chat says **The turn failed. The agent didn't start. The agent host says:** and the host's reason, in one line.
+Only the person whose agent it is and site admins see that line, with e-mail addresses, what looks like a token, key or
+account name, and paths outside the home folder hidden; everyone else reading the task sees **The turn failed** alone.
+The host's admin finds the whole message in the host's log.
+
 ## When a workspace is blocked
 
 An agent host leaves a folder alone when it can't safely use it: a copy of the repository whose records don't agree on
@@ -651,7 +703,8 @@ Never delete a blocked folder by hand: it can hold unsaved work, a task's histor
 
 ### Clear a blocked folder
 
-On the host, as the account `agent-runner run` runs as, list what is blocked:
+On the host, as the account `agent-runner run` runs as, list what is blocked. For your own agent host on a
+multi-user install, that's any terminal you open in Anorak:
 
 ```sh
 anorak agent-runner blockers
@@ -730,7 +783,8 @@ Two switches decide who runs agents at all:
   repository**.
 
 The second setting decides who may use agents, but it doesn't give anyone a host: the built-in host only ever runs the
-owner's agents. Someone else also needs a host whose sandbox config runs agents for them.
+owner's agents. Someone else also needs a host whose sandbox config runs agents for them: see
+[Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team).
 
 Each repository also has an **Agents** unit, on by default, which a repository admin can turn off under
 **Settings → Repository**.

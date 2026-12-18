@@ -22,6 +22,9 @@
 			{{end}}
 		</nav>
 		{{end}}
+		{{if .DocsSearchAsOf}}
+		<div class="docs-textnote">{{svg "octicon-info"}}<span>{{ctx.Locale.Tr "repo.docs.storage.search_as_of" (DateUtils.TimeSince .DocsSearchAsOf)}}</span></div>
+		{{end}}
 		{{if .DocsSearchLiveError}}
 		<div class="docs-textnote docs-fail">{{svg "octicon-alert"}}<span>{{.DocsSearchLiveError}}</span></div>
 		{{else if .DocsSearchNotReady}}

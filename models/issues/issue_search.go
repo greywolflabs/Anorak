@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
@@ -288,7 +288,7 @@ func applyConditions(sess db.Session, opts *IssuesOptions) {
 
 // teamUnitsRepoReaderCond returns query condition for those repo id in the special org team with special units access
 func teamUnitsRepoReaderCond(id string, userID, orgID, teamID int64, units ...unit.Type) builder.Cond {
-	return ownstore.Follow(id, teamUnitsRepoReaders(userID, orgID, teamID, units), teamUnitsRepoReaders(userID, orgID, teamID, []unit.Type{unit.TypeCode}))
+	return putlive.In(id, teamUnitsRepoReaders(userID, orgID, teamID, units))
 }
 
 func teamUnitsRepoReaders(userID, orgID, teamID int64, units []unit.Type) *builder.Builder {

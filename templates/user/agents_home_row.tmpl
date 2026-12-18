@@ -5,7 +5,7 @@
 {{- else if and (eq .Group 2) (not $running)}}{{$dot = "waiting"}}{{end}}
 {{- $msg := ""}}
 {{- if eq $t.Status "needs_you"}}{{if .Driving}}{{$msg = ctx.Locale.Tr "agents.home.approval_waiting"}}{{else}}{{$msg = ctx.Locale.Tr "agents.home.approval_waiting_for" .Driver.GetDisplayName}}{{end}}
-{{- else if and (eq $t.Status "failed") (StringUtils.HasPrefix $t.FailReason "workspace_")}}{{$msg = ctx.Locale.Tr (print "agents.home.failed_" $t.FailReason)}}
+{{- else if and (eq $t.Status "failed") (or (StringUtils.HasPrefix $t.FailReason "workspace_") (eq $t.FailReason "free_models_refused"))}}{{$msg = ctx.Locale.Tr (print "agents.home.failed_" $t.FailReason)}}
 {{- else if eq $t.Status "failed"}}{{$msg = ctx.Locale.Tr "agents.chat.turn_failed" (or $t.FailReason "failed")}}
 {{- else if eq $t.Status "plan_ready"}}{{$msg = ctx.Locale.Tr "agents.home.plan_ready_line"}}
 {{- else if and (eq $t.Status "idle") $t.ReviewStalled}}{{$msg = ctx.Locale.Tr "agents.chat.review_stalled_line"}}

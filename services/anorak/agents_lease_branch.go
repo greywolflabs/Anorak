@@ -8,6 +8,7 @@ import (
 	"context"
 
 	anorak_model "gitea.dev/models/anorak"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/anorak/agent"
 )
 
@@ -32,6 +33,37 @@ func AgentLeaseBranch(ctx context.Context, runner *anorak_model.AgentRunner, att
 	if task.Branch == "" {
 		return out, nil
 	}
-	out.Head, err = taskBranchHead(ctx, repo, task.Branch)
-	return out, err
+	if out.Head, err = taskBranchHead(ctx, repo, task.Branch); err != nil {
+		return nil, err
+	}
+	return out, leaseRepoBranches(ctx, task, attempt, out)
+}
+
+// leaseRepoBranches adds where the attempt's added repos' branches stand, each with its last checkpoint, else the
+// commit it was made at: those of current, ready rows only, as a checkpoint takes no other.
+func leaseRepoBranches(ctx context.Context, task *anorak_model.AgentTask, attempt *anorak_model.AgentAttempt, out *agent.LeaseBranch) error {
+	for _, r := range attempt.Repos {
+		row, has, err := anorak_model.GetAgentTaskRepo(ctx, task.ID, r.RepoID)
+		if err != nil {
+			return err
+		}
+		if !has || row.Removed || row.State != anorak_model.TaskRepoReady || row.Branch != r.Branch || row.AddedSeq != r.AddedSeq { // an add since reaches the next turn
+			continue
+		}
+		added, err := repo_model.GetRepositoryByID(ctx, r.RepoID)
+		if repo_model.IsErrRepoNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		head, err := taskBranchHead(ctx, added, row.Branch)
+		if err != nil {
+			return err
+		}
+		if out.Repos == nil {
+			out.Repos = map[int64]agent.LeaseBranch{}
+		}
+		out.Repos[r.RepoID] = agent.LeaseBranch{Head: head, Checkpoint: cmp.Or(row.CheckpointSHA, row.BranchSHA)}
+	}
+	return nil
 }

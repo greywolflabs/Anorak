@@ -140,6 +140,7 @@ make test-migration
 ## Continuous integration
 
 CI runs the unit tests, runs the integration tests against every supported database,
+runs the end-to-end tests of the terminal page and the pipeline node pages,
 and tests migration from several recent Gitea versions. Please submit your pull
 request with additional unit and integration tests as appropriate. Prefer unit tests
 when the logic can be tested in isolation, and keep local integration and e2e tests

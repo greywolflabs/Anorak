@@ -8,8 +8,7 @@ description: Your first steps after installing Anorak, and what works the same a
 
 Anorak is a self-hosted forge built on [Gitea](https://about.gitea.com/). Git hosting, issues, pull requests
 and packages work the way they do in Gitea. On top of that, Anorak adds AI agents that plan and write code
-in your repositories, and Pipelines, which you build, save as a draft and promote to production, kept apart from
-the code.
+in your repositories, and Pipelines, which you build on a canvas, try first and save live, kept apart from the code.
 
 This page covers the first steps after you've installed Anorak, as [Install and upgrade](/install-and-upgrade/)
 describes.
@@ -20,8 +19,8 @@ The install script ends with the address Anorak answers on, such as `http://<you
 `https://<your domain>/` when you installed it with a domain. Open it and sign in with the owner account you made
 during the install.
 
-The owner account is a site administrator and the instance's owner. On a single-user install, it's the only
-account that runs agents.
+The owner account is a site administrator and the instance's owner. Out of the box, it's the only
+account that runs agents ([Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team)).
 
 ## 2. Home
 
@@ -146,8 +145,8 @@ Your sign-in is yours: other people's agents on that host never use it. To sign 
 Click **New repository** or **Import** under the task list's repositories. Importing works as in Gitea, from GitHub, GitLab, another Gitea
 and more (see Gitea's [migration docs](https://docs.gitea.com/28/usage/repository/migration/)).
 
-There's nothing to set up for CI here: the repository's pipelines get a place of their own the first time you build one
-(see [Set up CI](#6-set-up-ci-optional)).
+Workflows in the code run as they are. Anorak pipelines live in a pipeline repository that the code repository links:
+the **Pipelines** tab makes or links one in a click (see [Set up CI](#6-set-up-ci-optional)).
 
 The import page also has **Offer to move workflows to pipelines**, ticked by default: if the imported repository has
 workflow files, its **Pipelines** tab offers to have an agent move them into pipelines (see
@@ -172,21 +171,25 @@ In Work mode, the agent works on a new branch named after the task, such as `tas
 a command, it may ask first, and the task shows **Needs you** until you answer. When it's done, the task shows
 **Your turn**: reply to keep going, or open a pull request from the task's branch.
 
+A change that spans several repositories can be one task: **+ Add repo** beside the repository chip adds the others,
+and the task gets a branch and a pull request in each ([Tasks across repos](/ai-workspace/repos/)).
+
 Everyone who can read the repository's code can read its tasks' conversations. [AI workspace and tasks](/ai-workspace/)
 covers tasks in full.
 
 ## 6. Set up CI (optional)
 
-Every repository has pipelines, with nothing to set up. Workflow files already in the code keep running as they are
+Every repository has pipelines. Workflow files already in the code keep running as they are
 (see [Traditional pipelines](/pipelines/workflows/)). Your first [Anorak pipeline](/pipelines/anorak/):
 
-1. Open your repository's **Pipelines** tab. It says *Build this repo's first pipeline*: click **+ New pipeline**, or
-   **Ask an agent to write one**.
+1. Open your repository's **Pipelines** tab. It says *Anorak pipelines live in a pipeline repository*: click
+   **Make one**, **Create Repository**, then **Link** when the tab asks. Then click **+ New pipeline**, or **Ask an
+   agent to write one**.
 2. Give it a file name, such as `build.yaml`, and pick **What starts it?**, such as every push. **Create** opens it on
    the canvas.
 3. Add nodes from **Add nodes** on the right, wire them in order and click a card to fill it in.
-4. **Save draft** keeps your work on the server, **▶ Try draft** runs it once on the code you pick, and **Promote to
-   production** puts it live.
+4. Your changes are kept unsaved on the server as you go: **▶ Run ▾ › Try first** runs them once on the code you pick, and
+   **Save** puts them live.
 5. Each run reports one commit status, `anorak/<name>`, which branch protection can require.
 
 [Your first pipeline](/pipelines/anorak/#your-first-pipeline) walks through it with pictures, and
@@ -206,9 +209,9 @@ Sign-up is off. To add someone, open **Site Administration → User Accounts →
 sends no email, so send the link yourself. It works once, and lasts 7 days unless you pick 1 to 30
 ([more on invites](/install-and-upgrade/#invite-people)).
 
-On a single-user install, invited people use Git, issues, pull requests and comments, and can read the tasks of
-repositories whose code they can read. They can't start tasks: the built-in agent host runs only the owner's
-agents.
+Invited people use Git, issues, pull requests and comments, and can read the tasks of repositories whose code they
+can read. Out of the box they can't start tasks, because the built-in agent host runs only the owner's agents:
+[Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team) says how to let them.
 
 ## What works as in Gitea
 

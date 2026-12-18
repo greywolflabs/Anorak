@@ -443,9 +443,9 @@ func runsGraphSites(ctx *context.Context, runs []*anorak_model.Run) (map[int64]s
 				uses[t.ID] = t.PipelineFile()
 			}
 		}
-		linked, err := anorak_model.ListCILinks(ctx, ctx.Repo.Repository.ID)
+		linked, err := anorak_model.ListReachableCIRepos(ctx, ctx.Repo.Repository.ID)
 		if err != nil {
-			ctx.ServerError("ListCILinks", err)
+			ctx.ServerError("ListReachableCIRepos", err)
 			return nil, false
 		}
 		for _, ci := range linked {

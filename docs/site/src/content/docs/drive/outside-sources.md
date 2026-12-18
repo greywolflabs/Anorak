@@ -1,5 +1,8 @@
 ---
 title: Outside sources
+head:
+  - tag: title
+    content: "Search websites, git and Kiwix in Drive | Anorak"
 description: Fetch websites and git repositories into Drive search, or search Kiwix libraries live, and link them to repositories.
 ---
 

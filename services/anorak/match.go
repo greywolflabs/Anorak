@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -180,6 +181,15 @@ func draftPull(ctx context.Context, pr *issues_model.PullRequest) bool {
 	return isCI
 }
 
+// startRuleLinked reports whether t, when it is a pipeline file's row, still has the link that made it: a row left by
+// an unlink or transfer that wasn't cleaned up yet never starts.
+func startRuleLinked(ctx context.Context, repo *repo_model.Repository, t *anorak_model.Trigger) (bool, error) {
+	if !t.IsFileOwned() || t.CIRepoID == repo.ID {
+		return true, nil
+	}
+	return anorak_model.HasCILink(ctx, repo.ID, t.CIRepoID)
+}
+
 // fillRequest sets what a run of t takes from it, and why it can't start when its CI repo or ref is gone.
 func fillRequest(ctx context.Context, req *RunRequest, repo *repo_model.Repository, t *anorak_model.Trigger, event string, ciRepos []*repo_model.Repository) (off bool) {
 	req.TriggerID, req.TriggerName, req.Repo, req.Event, req.Stages, req.Params = t.ID, t.Name, repo, event, t.Stages, t.Params
@@ -189,6 +199,8 @@ func fillRequest(ctx context.Context, req *RunRequest, repo *repo_model.Reposito
 		if reason := turnOffLostMemberUseOf(ctx, repo, t); reason != "" {
 			req.Err, off = &UseOffError{Reason: reason}, true
 		}
+	} else if linked, err := startRuleLinked(ctx, repo, t); err != nil || !linked {
+		req.Err = cmp.Or(err, fmt.Errorf("%s is no longer linked to %s", repo.FullName(), ciRepos[i].FullName()))
 	} else {
 		req.CIRepo = ciRepos[i]
 		if sha, err := ResolveCIRef(ctx, req.CIRepo, t.CIRefType, t.CIRef); err != nil {

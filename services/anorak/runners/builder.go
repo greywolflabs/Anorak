@@ -39,7 +39,7 @@ type Streamer interface {
 type execStream struct{}
 
 func (execStream) Run(ctx context.Context, env []string, stdin io.Reader, timeout time.Duration, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, waitFor(ctx, timeout))
 	defer cancel()
 	cmd := process.CommandContext(ctx, name, args...)
 	cmd.Env, cmd.Dir, cmd.Stdin = env, "/", stdin

@@ -15,10 +15,9 @@ reach it. Nothing is copied: each run reads the file from the pipeline repositor
 ## Use a shared pipeline
 
 To use a pipeline of a shared pipeline repository, a repository admin clicks **+ Use a shared pipeline** under the code
-repository's Pipelines list (or *Use a shared pipeline* on its first-pipeline page). It saves right away, with no draft
-or promote, and lands on [its page](#a-shared-pipelines-page). The same pipeline can be used more than once, each with
-its own name and settings, and each is its own line under **Shared**. The repository's own
-[pipeline store](/pipelines/anorak/#the-pipeline-store) isn't offered: its pipelines say what starts them in their file.
+repository's Pipelines list (or *Use a shared pipeline* on its first-pipeline page). It saves right away and lands on [its page](#a-shared-pipelines-page). The same pipeline can be used more than once, each with
+its own name and settings, and each is its own line under **Shared**. Pipeline repositories the repository links aren't
+offered: their pipelines say what starts them in their file.
 The form asks:
 
 ### The pipeline it runs
@@ -29,13 +28,13 @@ The form asks:
   repositories [shared with members' own repositories](/pipelines/repositories/#share-with-members-own-repositories)
   that one of your teams can read, after your own.
 - **Version** picks which version of the pipeline repository runs:
-  - **Production**: whatever the pipeline repository promotes, so every promote runs here next. To stay on one
+  - **Production**: whatever is live in the pipeline repository, so every save there runs here next. To stay on one
     version, or to be asked before new ones run, pick that on [its page](#a-shared-pipelines-page) once it's saved.
   - **Tag**: a tag, picked from a list, newest release first.
   - **Newest tag**: a pattern such as `v*`. Each run takes the highest version among the matching tags, leaving out
     pre-releases, so a new release is picked up without changing anything here.
 
-  A pipeline repository's other branches are people's drafts, so a use can't follow one.
+  A pipeline repository's other branches hold changes waiting for review and agents' drafts, so a use can't follow one.
 - **Pipeline file** picks one of the pipeline repository's pipeline files, grouped by folder, by its path (past 200
   files, you type the path). A file that declares `on: workflow_call`, and not `workflow_dispatch`, runs as one Actions
   run: Actions runs its jobs by their `needs`, and its `workflow_call` inputs are its params. Each job sees the event that
@@ -68,35 +67,34 @@ you opened it, saving says so instead of overwriting their change. The same form
 ## A shared pipeline's page
 
 Each pipeline a code repository uses from a shared pipeline repository has its own page in the code repository, at
-`/pipelines/shared/<id>`. Its bar names it, tagged *from owner/pipelines*, with **▶ Run**, its **On** switch and **Stop
+`/pipelines/shared/<id>`. Its bar names it, tagged *from owner/pipelines*, with **▶ Run now**, its **On** switch and **Stop
 using**. The line under it says it's read-only here, with **Edit it in owner/pipelines →**, which opens the file in
 that repository, how many repositories use it (only the ones you can read are counted), and **Activity**, its change
 history (see [Activity](/pipelines/runs/#activity)). Below, its graph is drawn read-only at the version this repository
 runs, with this repository's last run of it; a run picked from **Runs** with **Show on graph** opens here too. People who
 can't read the pipeline repository see the page without the graph.
 
-The card **In this repo it starts on** belongs to the code repository, so what you change there saves at once, with no
-draft or promote:
+The card **In this repo it starts on** belongs to the code repository, so what you change there saves at once:
 
 - its events, as chips: click one to change its filters (the same cards as a pipeline's
   [Starts on](/pipelines/starts/) page), **×** removes it, **+ Add an event** adds one. Each change saves
   as you make it.
 - **Updates**: how new versions of the pipeline reach this repository, one of three, saved as you pick:
-  - **Automatically**: whatever the pipeline repository promotes runs here next.
+  - **Automatically**: whatever is saved in the pipeline repository runs here next.
   - **Ask me**: stays on the version it runs now, and asks this repository's admins when a newer one comes out.
   - **Stay on this version**: stays on the version it runs now, and doesn't ask.
 
   When newer versions change the pipeline, the Pipelines list tags it *update* and its page shows a box above the
-  card: how many updates there are since its version, each one's note, who promoted it and when, with **Update to
+  card: how many updates there are since its version, each one's note, who saved it and when, with **Update to
   version N** and **See what changed**. Both open the update dialog: what changes in the pipeline's files, the
   settings the new version takes (new ones marked, with their defaults), and **Update**, which moves this repository to
   that version and keeps Ask me or Stay. **Try it first** runs the new version once on a branch, tag or open pull
-  request you pick, as you, like [Try draft](/pipelines/build/#try-a-draft): it posts no check, nothing here changes,
+  request you pick, as you, like [Try first](/pipelines/build/#try-first): it posts no check, nothing here changes,
   and its result shows in the box (running, passed or failed, with **Open run**). It needs write access to the code and
   its Actions. **Runs** tags the run *update try*.
 
   Under them the card says which version runs (its number and note from the pipeline repository's
-  [History](/pipelines/build/#history-and-roll-back), who promoted it and when), with **Version history**. A use
+  [History](/pipelines/build/#history-and-roll-back), who saved it and when), with **Version history**. A use
   set to a tag says so; pick one of the three to follow versions instead, or change the tag with **Change pipeline**.
 - **Settings it takes**: the pipeline's settings, with this repository's values.
 - the status it posts, `anorak/<name>`, and what happens when a newer run starts.
@@ -111,17 +109,45 @@ stay on **Runs**.
 
 ## Links
 
-There's nothing to link by hand: Anorak keeps a code repository's links. Its own
-[pipeline store](/pipelines/anorak/#the-pipeline-store) is always linked, and a shared pipeline repository is linked
-while the code repository uses a pipeline from it: using the first one links it, and **Stop using** on the last one
-unlinks it. Settings has no list of links.
+A link is a choice a repository admin makes, and it makes pipelines run. Linking a pipeline repository to a code
+repository makes every pipeline in it start on the code repository's events, as each pipeline's
+[Starts on](/pipelines/starts/) says, with the code repository's runners and secrets. Using a single shared pipeline
+doesn't link its repository: that use keeps its own settings and events.
 
-Links decide what's offered first: **Use a shared pipeline** lists linked pipeline repositories first, and agents working
-in the code repository are told about them. A repository can still use any pipeline repository it may use: those of
-the same owner, and for a repository of your own those
-[shared with members' own repositories](/pipelines/repositories/#share-with-members-own-repositories).
+To link one, a repository admin opens **Settings → Pipelines** in the code repository. **Linked pipeline repositories**
+lists the linked ones, each with how many of its pipelines start here, and **Unlink**. Under it, **Link a pipeline
+repository** lists the ones it may link: those of the same owner, and for a repository of your own those
+[shared with members' own repositories](/pipelines/repositories/#share-with-members-own-repositories) that you can
+read. **Link** asks first: *People who can change `<pipeline repository>` can change what runs here, with this
+repository's secrets.* **Single shared pipelines** lists the pipelines it uses one at a time, each with **Open**.
+
+The code repository's **Pipelines** tab links one too, with the same question: **Link one you have** while nothing is
+linked, **Link another** at the foot of the list after that, and **Make one**, which makes a new pipeline repository and
+comes back to link it (see [Pipelines from linked repositories](/pipelines/#pipelines-from-linked-repositories)). Its
+list then groups the pipelines under each linked repository, and you edit them right there, with your own rights in
+the pipeline repository.
+
+![Settings → Pipelines of a code repository: Linked pipeline repositories with Unlink, Link a pipeline repository, and Single shared pipelines](../../../assets/pipelines-links.png)
+
+- Once linked, each pipeline gets a start rule in the code repository, switched on, also a pipeline without events,
+  which only [▶ Run now](/pipelines/starts/#run-now) starts. A save in the pipeline repository brings every linked
+  repository in line. Each code repository's runs, statuses and secrets are its own, and its admins turn each pipeline
+  off or on there, on the pipeline's [Starts in](/pipelines/starts/#starts-in) card.
+- **Unlink** removes those start rules; their runs stay on **Runs**, and single shared pipelines from the same
+  repository keep running.
+- When the code repository may no longer use the pipeline repository (an organization's sharing turned off, or a
+  member losing a team's read access), its pipelines from there are turned off, saying why, as single shared pipelines
+  are; once access is back, an admin turns them on again. Moving the code repository to another owner removes its links.
+- A pipeline used one at a time from a linked repository keeps its own settings: the linked start rule of that file
+  isn't made, and Starts in offers **Switch to linked**.
+- An [agent](/ai-workspace/) in the code repository may link or unlink with its `link_pipeline_repo` tool, which always asks
+  the person driving the task on a card, and may push its own branch to a pipeline repository the code repository links or uses a pipeline from.
 
 Over the REST API, `GET /api/v1/repos/<owner>/<repo>/pipelines/links` lists the linked pipeline repositories you can
 read and those you may link, and `PUT` or `DELETE .../pipelines/links/<owner>/<name>` links or unlinks one, as a
-repository admin. A link made that way stays until it's unlinked or the repository's last use of that pipeline
-repository goes.
+repository admin.
+
+Links made before this worked this way only put a pipeline repository first in lists. When Anorak is upgraded, those
+are removed, so nothing starts running anywhere new, and the shared pipelines that made them keep running; only a
+repository's link to its own pipeline store stayed, and the store became an ordinary pipeline repository (see
+[Pipeline stores become pipeline repositories](/install-and-upgrade/#pipeline-stores-become-pipeline-repositories)).

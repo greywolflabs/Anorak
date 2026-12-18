@@ -8,7 +8,8 @@
 		const free = w - 480 - (listShown ? 16 : 0) - (sideShown ? 16 : 0);
 		const list = clamp(saved('pipelines-list-width', 280), listShown ? free - (sideShown ? 200 : 0) : Infinity, 280);
 		ws.style.setProperty('--pb-list-width', `${list}px`);
-		ws.style.setProperty('--pb-side-width', `${clamp(saved('{{or . "pipelines-side"}}-width', 300), sideShown ? free - (listShown ? list : 0) : Infinity, 300)}px`);
+		const sideDef = {{if eq . "pipelines-node-side"}}400{{else}}300{{end}};
+		ws.style.setProperty('--pb-side-width', `${clamp(saved('{{or . "pipelines-side"}}-width', sideDef), sideShown ? free - (listShown ? list : 0) : Infinity, sideDef)}px`);
 		ws.classList.toggle('pb-list-collapsed', listHidden);
 		ws.classList.toggle('pb-side-collapsed', sideHidden);
 		ws.classList.toggle('pb-side-drawer', drawer);

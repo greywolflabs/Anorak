@@ -18,10 +18,10 @@ import (
 )
 
 // Builds Anorak's release assets into an empty directory, from a tree whose frontend and embedded files are generated
-// already (make release-anorak does both), with the install script stamped with the tag, checks a release directory
-// against its SHA256SUMS and release.json, or says what a tag releases:
+// already, with the install script stamped with the tag and the agent host image built already (make release-anorak
+// does all three), checks a release directory against its SHA256SUMS and release.json, or says what a tag releases:
 //
-//	go run build/anorak-release.go -tag v1.2.3 -out dist/anorak
+//	go run build/anorak-release.go -tag v1.2.3 -out dist/anorak -agent-host-image dist/agent-host/anorak-agent-host-1.2.3-linux-amd64.oci.tar
 //	go run build/anorak-release.go -verify dist/anorak
 //	go run build/anorak-release.go -tag v1.2.3-rc.1 -describe  # version=1.2.3-rc.1, prerelease=true
 func main() {
@@ -30,6 +30,7 @@ func main() {
 	verify := flag.String("verify", "", "check this release directory against its SHA256SUMS and release.json instead")
 	describe := flag.Bool("describe", false, "print the tag's version and whether it is a pre-release, as version= and prerelease= lines")
 	installer := flag.String("installer", "tools/install.sh", "the install script the release carries, stamped with the tag")
+	image := flag.String("agent-host-image", "", "the agent host image tools/release-agent-host.sh built for the release, moved into it")
 	flag.Parse()
 	var err error
 	if *verify != "" {
@@ -41,7 +42,7 @@ func main() {
 			fmt.Printf("version=%s\nprerelease=%t\n", version, prerelease)
 		}
 	} else {
-		err = build(*tag, *out, *installer)
+		err = build(*tag, *out, *installer, *image)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "anorak-release:", err)
@@ -49,7 +50,7 @@ func main() {
 	}
 }
 
-func build(tag, out, installer string) error {
+func build(tag, out, installer, image string) error {
 	version, prerelease, err := release.ParseTag(tag)
 	if err != nil {
 		return err
@@ -102,6 +103,26 @@ func build(tag, out, installer string) error {
 			return err
 		}
 		m.Assets = append(m.Assets, release.Asset{Name: name, OS: t.OS, Arch: t.Arch, Level: t.Level, Size: size, SHA256: sum})
+		names = append(names, name)
+	}
+	for _, t := range release.ImageTargets { // one target for now, so one file
+		name := t.ImageName(version)
+		if image == "" || filepath.Base(image) != name {
+			return fmt.Errorf("-agent-host-image must be the image tools/release-agent-host.sh built, %s", name)
+		}
+		path := filepath.Join(out, name)
+		if err := os.Rename(image, path); err != nil {
+			return err
+		}
+		img, err := release.InspectImage(path, t, version)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		img.Name = name
+		if img.SHA256, img.Size, err = release.FileSHA256(path); err != nil {
+			return err
+		}
+		m.Images = append(m.Images, img)
 		names = append(names, name)
 	}
 	if err := release.WriteManifest(out, m); err != nil {

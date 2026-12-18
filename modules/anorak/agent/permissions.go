@@ -86,28 +86,45 @@ func (p Permissions) Resolve(allowAll bool) Permissions {
 // runner and the server's lease routes both follow the task's answer for it. ask_permission isn't here: it always
 // asks, in the group of the request it carries.
 var ToolGroups = map[string]string{
-	"create_pipeline":         GroupPipelines,
-	"update_pipeline":         GroupPipelines,
-	"add_pipeline_trigger":    GroupPipelines,
-	"update_pipeline_trigger": GroupPipelines,
-	"remove_pipeline_trigger": GroupPipelines,
-	"run_pipeline":            GroupPipelines,
-	"propose_pipeline_change": GroupPipelines,
-	"merge_pipeline_change":   GroupPipelines,
-	"propose_runner_change":   GroupPipelines,
-	"test_pipeline_node":      GroupPipelines,
-	"test_mcp_server":         GroupPipelines,
-	"link_pipeline_repo":      GroupPipelines,
-	"start_pipeline_change":   GroupEveryday,
-	"create_issue":            GroupEveryday,
-	"set_steps":               GroupEveryday,
-	"publish_artifact":        GroupDrive,
-	"docs_write":              GroupDrive,
-	"docs_move":               GroupDrive,
-	"docs_delete":             GroupDrive, // to Deleted files, restorable
-	"docs_restore":            GroupDrive,
-	"artifact_copy":           GroupDrive,
-	"artifact_delete":         GroupDelete, // for good
+	"create_pipeline":                 GroupPipelines,
+	"update_pipeline":                 GroupPipelines,
+	"add_pipeline_trigger":            GroupPipelines,
+	"update_pipeline_trigger":         GroupPipelines,
+	"remove_pipeline_trigger":         GroupPipelines,
+	"run_pipeline":                    GroupPipelines,
+	"propose_pipeline_change":         GroupPipelines,
+	"merge_pipeline_change":           GroupPipelines,
+	"propose_runner_change":           GroupPipelines,
+	"test_pipeline_node":              GroupPipelines,
+	"test_mcp_server":                 GroupPipelines,
+	"link_pipeline_repo":              GroupPipelines,
+	"write_unsaved_pipeline_change":   GroupPipelines,
+	"try_unsaved_pipeline_changes":    GroupPipelines,
+	"save_unsaved_pipeline_changes":   GroupPipelines,
+	"ask_unsaved_pipeline_changes":    GroupPipelines,
+	"discard_unsaved_pipeline_change": GroupPipelines,
+	"undo_pipeline_save":              GroupPipelines,
+	"start_pipeline_change":           GroupEveryday,
+	"create_issue":                    GroupEveryday,
+	"set_steps":                       GroupEveryday,
+	"publish_artifact":                GroupDrive,
+	"docs_write":                      GroupDrive,
+	"docs_move":                       GroupDrive,
+	"docs_delete":                     GroupDrive, // to Deleted files, restorable
+	"docs_restore":                    GroupDrive,
+	"artifact_copy":                   GroupDrive,
+	"artifact_delete":                 GroupDelete, // for good
+}
+
+// AlwaysAsks are the runner tools of a group that ask on a card even when the driver's answer is Do it: putting the
+// person's own unsaved changes live, or out of reach, and linking a pipeline repository, which makes its pipelines run
+// with the repository's secrets, are theirs to say each time. Never still refuses them.
+var AlwaysAsks = map[string]bool{
+	"link_pipeline_repo":              true,
+	"save_unsaved_pipeline_changes":   true,
+	"ask_unsaved_pipeline_changes":    true,
+	"discard_unsaved_pipeline_change": true,
+	"undo_pipeline_save":              true,
 }
 
 // PermissionNeverMessage is what a refusal by a group's Never says, in the API's words.

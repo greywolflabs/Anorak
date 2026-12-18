@@ -96,19 +96,51 @@ func CheckAgentGitAccessBranch(ctx context.Context, repo *repo_model.Repository,
 	if taskRepo.ID == repo.ID {
 		return task, task.Branch, nil
 	}
+	if addedReposOn() {
+		row, has, err := anorak_model.GetAgentTaskRepo(ctx, task.ID, repo.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		if has && !row.Removed {
+			branch, err := checkAgentAddedRepoAccess(ctx, taskRepo, repo, doer, row, push)
+			return task, branch, err
+		}
+	}
 	branch, err := checkAgentCIRepoAccess(ctx, taskRepo, repo, doer, task, push)
 	return task, branch, err
+}
+
+// checkAgentAddedRepoAccess is the rest of the check for a request to one of the task's added repos: every rule of
+// who may add it again, its branch made and not the repo's default branch, on every fetch and push.
+func checkAgentAddedRepoAccess(ctx context.Context, home, added *repo_model.Repository, doer *user_model.User, row *anorak_model.AgentTaskRepo, push bool) (string, error) {
+	refusal, err := addedRepoRefusal(ctx, doer, home, added)
+	if err != nil {
+		return "", err
+	}
+	if refusal != nil {
+		return "", agentErr(http.StatusForbidden, "push_refused", "%s", refusal.Msg)
+	}
+	if row.State != anorak_model.TaskRepoReady || row.Branch == "" {
+		return "", agentErr(http.StatusForbidden, "push_refused", "the task's branch in %s isn't ready", added.FullName())
+	}
+	if row.Branch == added.DefaultBranch { // made the default since: changes reach it only through a pull request
+		return "", agentErr(http.StatusForbidden, "push_refused", "%s is now %s's default branch", row.Branch, added.FullName())
+	}
+	if !push {
+		return "", nil
+	}
+	return row.Branch, nil
 }
 
 // checkAgentCIRepoAccess is the rest of the check for a request to one of the task repo's linked CI repos: a fetch needs
 // the link and the driver's read access, a push also the task's ready branch there and write access.
 func checkAgentCIRepoAccess(ctx context.Context, taskRepo, ci *repo_model.Repository, doer *user_model.User, task *anorak_model.AgentTask, push bool) (string, error) {
-	linked, err := anorak_model.IsCILinked(ctx, taskRepo.ID, ci.ID)
+	linked, err := anorak_model.IsCIReachable(ctx, taskRepo.ID, ci.ID)
 	if err != nil {
 		return "", err
 	}
 	if !linked {
-		return "", agentErr(http.StatusForbidden, "push_refused", "%s is not a pipeline repository this task's repository links to", ci.FullName())
+		return "", agentErr(http.StatusForbidden, "push_refused", "%s is not a pipeline repository this task's repository links to or uses", ci.FullName())
 	}
 	perm, err := access_model.GetDoerRepoPermission(ctx, ci, doer)
 	if err != nil {

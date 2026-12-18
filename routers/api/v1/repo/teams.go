@@ -4,13 +4,11 @@
 package repo
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
-	repo_model "gitea.dev/models/repo"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	repo_service "gitea.dev/services/repository"
@@ -215,10 +213,7 @@ func changeRepoTeam(ctx *context.APIContext, add bool) {
 		}
 		err = repo_service.RemoveRepositoryFromTeam(ctx, team, ctx.Repo.Repository.ID)
 	}
-	if _, follows := errors.AsType[repo_model.ErrAccessFollowsCode](err); follows {
-		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		return
-	} else if err != nil {
+	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}

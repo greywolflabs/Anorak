@@ -94,9 +94,10 @@ func (l layout) terminalWorkspace(repo int64, window string) (string, error) {
 
 // terminalEnv is the environment of a terminal's server and shells: the sandbox's, with its git config and no token,
 // askpass or anything of the runner's; in ModeAccount the account's own, with its git config and logins. term and
-// shell are the window's, empty for the server.
+// shell are the window's, empty for the server. Antigravity's updates are off there too, so signing in to it on the
+// terminal keeps the release the host installed.
 func (l layout) terminalEnv(c *AdminConfig, osUser, term, shell string) []string {
-	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, utf8Env()}
+	env := []string{"HOME=" + l.home(), "USER=" + osUser, "LOGNAME=" + osUser, "PATH=" + c.Path, utf8Env(), agent.AntigravityNoUpdate}
 	if !l.account {
 		env = append(env, l.engineHomes()...)
 		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+l.gitconfig(), "GIT_LFS_SKIP_SMUDGE=1")

@@ -504,7 +504,7 @@ func GetPipelineRunPreview(ctx *context.APIContext) {
 func RunPipeline(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/pipelines/{id}/runs repository repoRunPipeline
 	// ---
-	// summary: Run a pipeline by hand, as a debug run for a repository admin when it has no Manual trigger
+	// summary: Run a pipeline by hand, as a debug run when ci_ref names another version than its own
 	// consumes:
 	// - application/json
 	// produces:

@@ -34,6 +34,7 @@ type cardCall struct {
 	attemptID string
 	gen       int64
 	d         *leaseDriver
+	edit      string // the maker's ToolCard.Edit
 }
 
 // cardMakers are the runner tools whose cards the server makes, by name; connected services' write tools have
@@ -45,8 +46,15 @@ var cardMakers = map[string]cardMaker{
 	"update_pipeline": updatePipelineCard, "run_pipeline": runPipelineCard, "create_pipeline": createPipelineCard,
 	"start_pipeline_change": startCIChangeCard, "propose_pipeline_change": proposeCIChangeCard, "merge_pipeline_change": mergeCIChangeCard,
 	"propose_runner_change": proposeRunnerChangeCard, "test_pipeline_node": testNodeCard, "test_mcp_server": testMCPServerCard,
-	"link_pipeline_repo": linkPipelineRepoCard,
+	"link_pipeline_repo": linkPipelineRepoCard, agent.ToolAddRepo: addRepoCard,
+	"write_unsaved_pipeline_change": writeUnsavedCard, "discard_unsaved_pipeline_change": discardUnsavedCard,
+	"try_unsaved_pipeline_changes": tryUnsavedCard, "save_unsaved_pipeline_changes": saveUnsavedCard,
+	"ask_unsaved_pipeline_changes": askUnsavedCard, "undo_pipeline_save": undoSaveCard,
 }
+
+// alwaysAsks are the runner tools in no group, whose every call asks on a card whatever the driver's settings; the
+// ones in a group that always ask are agent.AlwaysAsks.
+var alwaysAsks = map[string]bool{agent.ToolAddRepo: true}
 
 // AgentLeaseToolCard makes the card of a runner tool's call: what the driver reads, and the request the call sends,
 // pinned and sealed.
@@ -59,10 +67,10 @@ func AgentLeaseToolCard(ctx context.Context, runner *anorak_model.AgentRunner, a
 	if _, _, ok := agent.SplitPersonalMCPName(ask.Tool); ok && maker == nil {
 		maker, group = personalMCPCard, agent.GroupConnections
 	}
-	if maker == nil || group == "" {
+	if maker == nil || group == "" && !alwaysAsks[ask.Tool] {
 		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "%s has no card the server makes", ask.Tool)
 	}
-	if d.task.Permissions.Resolve(false)[group] == agent.PermissionNever {
+	if group != "" && d.task.Permissions.Resolve(false)[group] == agent.PermissionNever {
 		e := agentErr(http.StatusForbidden, "refused", "%s", agent.PermissionNeverMessage(group))
 		e.Group = group
 		return nil, e
@@ -70,7 +78,8 @@ func AgentLeaseToolCard(ctx context.Context, runner *anorak_model.AgentRunner, a
 	if ask.Content != nil && (!agent.ValidPermissionPin(ask.Content.SHA256) || ask.Content.Size < 0) {
 		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "content is the file's sha256 (hex) and size")
 	}
-	summary, req, err := maker(ctx, &cardCall{tool: ask.Tool, runner: runner, attemptID: attemptID, gen: gen, d: d}, ask.Input, ask.Content)
+	c := &cardCall{tool: ask.Tool, runner: runner, attemptID: attemptID, gen: gen, d: d}
+	summary, req, err := maker(ctx, c, ask.Input, ask.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +99,7 @@ func AgentLeaseToolCard(ctx context.Context, runner *anorak_model.AgentRunner, a
 		return nil, err
 	}
 	pin := canon.pin(ask.Tool)
-	return &agent.ToolCard{Summary: summary, Request: req, Pin: pin, Seal: cardSeal(attemptID, ask.Tool, summary, pin, nil)}, nil
+	return &agent.ToolCard{Summary: summary, Request: req, Pin: pin, Seal: cardSeal(attemptID, ask.Tool, summary, pin, nil, c.edit), Edit: c.edit}, nil
 }
 
 // redactCard is a card's words, and an ask_permission card's content, as the journal keeps them: redacted with the
@@ -115,16 +124,21 @@ func redactCard(ctx context.Context, task *anorak_model.AgentTask, summary strin
 	return out.Summary, out.Permission, err
 }
 
-// cardSeal is the server's seal of a card it made, which only it can make: of the attempt, the tool, the words, the pin
-// and an ask_permission card's content.
-func cardSeal(attemptID, tool, summary, pin string, permission *agent.PermissionCard) string {
+// cardSeal is the server's seal of a card it made, which only it can make: of the attempt, the tool, the words, the pin,
+// an ask_permission card's content and an add_repo card's name to edit, the last only when set, so other cards' seals
+// stay as they were.
+func cardSeal(attemptID, tool, summary, pin string, permission *agent.PermissionCard, edit string) string {
 	card := ""
 	if permission != nil { // canonical, as the card comes back through the host's JSON
 		b, _ := json.Marshal(permission)
 		b, _ = agent.CanonicalJSON(b)
 		card = string(b)
 	}
-	return serverDigest("anorak card seal", attemptID, strings.TrimPrefix(tool, "mcp__anorak__"), summary, pin, card)
+	parts := []string{"anorak card seal", attemptID, strings.TrimPrefix(tool, "mcp__anorak__"), summary, pin, card}
+	if edit != "" {
+		parts = append(parts, edit)
+	}
+	return serverDigest(parts...)
 }
 
 // checkCardSeal reports whether a card's seal is the server's for its words and pin.
@@ -133,7 +147,7 @@ func checkCardSeal(attemptID string, r *agent.ApprovalRequested) bool {
 	if r.Permission != nil {
 		pin = r.PermissionPin
 	}
-	want := cardSeal(attemptID, r.Tool, r.Summary, pin, r.Permission)
+	want := cardSeal(attemptID, r.Tool, r.Summary, pin, r.Permission, r.Edit)
 	return hmac.Equal([]byte(r.Seal), []byte(want))
 }
 

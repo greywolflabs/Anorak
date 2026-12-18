@@ -56,11 +56,14 @@ type RepositoryStruct struct {
 	GitGuideRemoteName *config.Option[string]
 }
 
-// AnorakDriveStruct is the site's Drive limits set in Site Administration; 0 (unset) takes [anorak.docs]'s.
+// AnorakDriveStruct is the site's Drive limits set in Site Administration, 0 (unset) taking [anorak.docs]'s, and its
+// switches for Drives on shares.
 type AnorakDriveStruct struct {
 	MaxFileSize     *config.Option[int64]
 	MaxDocsSize     *config.Option[int64]
 	MaxPersonalSize *config.Option[int64]
+	SharesSMB       *config.Option[bool] // new Drives may connect a Samba share
+	SharesFolder    *config.Option[bool] // site admins may connect a Drive to a folder on the server
 }
 
 type ConfigStruct struct {
@@ -94,6 +97,8 @@ func initDefaultConfig() {
 			MaxFileSize:     config.NewOption[int64]("anorak_drive.max_file_size").WithDefaultFunc(func() int64 { return AnorakDocs.MaxFileSize }).WithEmptyAsDefault(),
 			MaxDocsSize:     config.NewOption[int64]("anorak_drive.max_docs_size").WithDefaultFunc(func() int64 { return AnorakDocs.MaxDocsSize }).WithEmptyAsDefault(),
 			MaxPersonalSize: config.NewOption[int64]("anorak_drive.max_personal_size").WithDefaultFunc(func() int64 { return AnorakDocs.MaxPersonalSize }).WithEmptyAsDefault(),
+			SharesSMB:       config.NewOption[bool]("anorak_drive.shares_smb").WithDefaultSimple(true),
+			SharesFolder:    config.NewOption[bool]("anorak_drive.shares_folder").WithDefaultSimple(true),
 		},
 	}
 }

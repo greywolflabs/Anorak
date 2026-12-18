@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
@@ -22,7 +23,7 @@ import (
 
 const tplPipelineRun templates.TplName = "repo/pipelines/run"
 
-// PipelineRun shows the form that runs a trigger now.
+// PipelineRun shows Run now's form: the pipeline's live version, on a branch or tag picked, with this run's params.
 func PipelineRun(ctx *context.Context) {
 	t := getRunnablePipelineTrigger(ctx)
 	if t == nil {
@@ -40,7 +41,7 @@ func PipelineRunPost(ctx *context.Context) {
 		ctx.HTTPError(http.StatusBadRequest, err.Error())
 		return
 	}
-	opts := anorak_service.ManualRunOptions{CodeRef: git.RefName(ctx.Req.PostForm.Get("code_ref")), CIRef: strings.TrimSpace(ctx.Req.PostForm.Get("ci_ref"))}
+	opts := anorak_service.ManualRunOptions{CodeRef: git.RefName(ctx.Req.PostForm.Get("code_ref")), Live: true}
 	for key, vs := range ctx.Req.PostForm {
 		// the last value wins, so a checked boolean overrides its hidden "false", and an empty field is left out
 		if name, ok := strings.CutPrefix(key, "params."); ok && name != "" && len(vs) > 0 && vs[len(vs)-1] != "" {
@@ -71,7 +72,7 @@ func PipelineRunPost(ctx *context.Context) {
 // getRunnablePipelineTrigger hides a trigger the doer may not run by hand, as Gitea hides what a user cannot reach.
 func getRunnablePipelineTrigger(ctx *context.Context) *anorak_model.Trigger {
 	t := getPipelineTrigger(ctx)
-	if t != nil && !anorak_service.CanRunTrigger(ctx.Repo.Permission, t) {
+	if t != nil && !anorak_service.CanRunTrigger(ctx.Repo.Permission) {
 		ctx.NotFound(nil)
 		return nil
 	}
@@ -84,7 +85,6 @@ func renderPipelineRunForm(ctx *context.Context, t *anorak_model.Trigger, opts a
 		return
 	}
 	ctx.Data["Trigger"], ctx.Data["UsePageLink"] = t, usePageLink(ctx, t)
-	ctx.Data["IsDebugRun"] = !anorak_service.IsManualTrigger(t)
 	ctx.Data["Pipelines"] = pipeline.FormatStages(t.Stages)
 
 	branches, err := branchNames(ctx, ctx.Repo.Repository.ID)
@@ -107,16 +107,14 @@ func renderPipelineRunForm(ctx *context.Context, t *anorak_model.Trigger, opts a
 	ctx.Data["CodeRefs"] = codeRefs
 
 	var params []pipeline.Param
-	defaults, err := anorak_service.ManualRunDefaults(ctx, ctx.Repo.Repository, t, opts.CIRef)
+	defaults, err := anorak_service.ManualRunDefaults(ctx, ctx.Repo.Repository, t, "")
 	if err != nil {
 		ctx.ServerError("ManualRunDefaults", err)
 		return
 	}
 	if defaults.CIRepo != nil {
-		opts.CIRef = defaults.CIRef
 		ctx.Data["CIRepo"] = defaults.CIRepo
-		ctx.Data["CIRefs"] = useVersionChoices(ctx, defaults.CIRefs)
-		ctx.Data["CIRefOwn"] = defaults.Own
+		ctx.Data["LiveVersion"] = liveVersionLabel(ctx, defaults.CIRefs, defaults.CIRef)
 		params = defaults.Source.Params
 	}
 	if errs == nil && t.HasStageLine() {
@@ -131,27 +129,19 @@ func renderPipelineRunForm(ctx *context.Context, t *anorak_model.Trigger, opts a
 	ctx.HTML(http.StatusOK, tplPipelineRun)
 }
 
-type useVersionChoice struct {
-	Value, Label string
-}
-
-// useVersionChoices label what a run by hand may run: production, a version, or a tag, and which the pipeline runs.
-func useVersionChoices(ctx *context.Context, versions []anorak_service.UseVersion) []useVersionChoice {
-	out := make([]useVersionChoice, 0, len(versions))
-	for _, v := range versions {
-		label := v.Ref
-		switch {
-		case v.Type == anorak_model.CIRefVersion && v.Head:
-			label = ctx.Locale.TrString("repo.pipelines_run_version_production", v.Number)
-		case v.Type == anorak_model.CIRefVersion && v.Number > 0:
-			label = ctx.Locale.TrString("repo.pipelines_run_version", v.Number, v.Note)
-		case v.Type == anorak_model.CIRefVersion:
-			label = v.Ref[:min(len(v.Ref), 10)]
-		}
-		if v.Own {
-			label = ctx.Locale.TrString("repo.pipelines_run_version_own", label)
-		}
-		out = append(out, useVersionChoice{Value: v.Ref, Label: label})
+// liveVersionLabel names the version Run now runs, ref: production, a version, or a tag.
+func liveVersionLabel(ctx *context.Context, versions []anorak_service.UseVersion, ref string) string {
+	i := slices.IndexFunc(versions, func(v anorak_service.UseVersion) bool { return v.Ref == ref })
+	if i < 0 {
+		return ref
 	}
-	return out
+	switch v := versions[i]; {
+	case v.Type == anorak_model.CIRefVersion && v.Head:
+		return ctx.Locale.TrString("repo.pipelines_run_version_production", v.Number)
+	case v.Type == anorak_model.CIRefVersion && v.Number > 0:
+		return ctx.Locale.TrString("repo.pipelines_run_version", v.Number, v.Note)
+	case v.Type == anorak_model.CIRefVersion:
+		return v.Ref[:min(len(v.Ref), 10)]
+	}
+	return ref
 }

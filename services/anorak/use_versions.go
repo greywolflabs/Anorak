@@ -44,7 +44,7 @@ func FollowProductionForNamedBranches(ctx context.Context) error {
 		return err
 	}
 	by := TriggerChangeBy{Doer: user_model.NewActionsUser(), nobody: true}
-	var ciRepos []int64
+	var repos []int64
 	for _, id := range ids {
 		t, changes, err := followProduction(ctx, by, id.RepoID, id.ID)
 		if err != nil {
@@ -56,10 +56,12 @@ func FollowProductionForNamedBranches(ctx context.Context) error {
 		if repo, err := repo_model.GetRepositoryByID(ctx, t.RepoID); err == nil {
 			recordTriggerUpdate(ctx, by, repo, t, changes)
 		}
-		ciRepos = append(ciRepos, t.CIRepoID)
+		repos = append(repos, t.RepoID)
 	}
-	slices.Sort(ciRepos)
-	forgetStartRules(ctx, slices.Compact(ciRepos)...) // a hand-made trigger on production holds back its file's start rule
+	slices.Sort(repos)
+	for _, id := range slices.Compact(repos) {
+		forgetStartRules(ctx, id) // a hand-made trigger on production holds back its file's start rule
+	}
 	return system_model.SaveAppStateContent(ctx, useBranchesFollowProductionKey, "done")
 }
 
@@ -105,9 +107,9 @@ type UseVersion struct {
 	Head   bool   // production's newest version
 }
 
-// ListUseVersions lists what a run by hand of t may run, t's own first: for a trigger of its code repo's own store only
-// that; otherwise production, then the newer and older versions that change the pipeline (versionAffects), newest
-// first, and for a trigger on tags the tags it takes, newest first.
+// ListUseVersions lists what a run by hand of t may run, t's own first, then production, then the newer and older
+// versions that change the pipeline (versionAffects), newest first, and for a trigger on tags the tags it takes, newest
+// first.
 func ListUseVersions(ctx context.Context, ciRepo *repo_model.Repository, t *anorak_model.Trigger) ([]UseVersion, error) {
 	commits, err := readVersions(ctx, ciRepo)
 	if err != nil {
@@ -144,11 +146,6 @@ func ListUseVersions(ctx context.Context, ciRepo *repo_model.Repository, t *anor
 		if own, err := ResolveCIRef(ctx, ciRepo, t.CIRefType, t.CIRef); err == nil {
 			out = append(out, versionAt(own, true))
 		}
-	}
-	if store, err := anorak_model.OwnStoreOf(ctx, t.RepoID); err != nil {
-		return nil, err
-	} else if store != nil && store.ID == ciRepo.ID {
-		return out, nil
 	}
 	listed := func(ref string) bool {
 		return slices.ContainsFunc(out, func(v UseVersion) bool { return v.Ref == ref })
@@ -277,11 +274,6 @@ func manualCIRef(ctx context.Context, ciRepo *repo_model.Repository, t *anorak_m
 	}
 	if i := slices.IndexFunc(versions, func(v UseVersion) bool { return v.Ref == ciRef }); i >= 0 {
 		return versions[i].Type, ciRef, nil, nil
-	}
-	if store, err := anorak_model.OwnStoreOf(ctx, t.RepoID); err != nil {
-		return "", "", nil, err
-	} else if store != nil && store.ID == ciRepo.ID {
-		return refuse("this repository's own pipelines run production: try your draft to run your changes")
 	}
 	if _, err := git.NewIDFromString(ciRef); err == nil { // a version past the listing
 		if _, err := VersionAt(ctx, ciRepo, ciRef); err == nil {

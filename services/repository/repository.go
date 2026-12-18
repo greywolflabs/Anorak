@@ -210,14 +210,6 @@ func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private
 			}
 		}
 
-		if store, err := anorak_model.OwnStoreOf(ctx, repo.ID); err != nil {
-			return err
-		} else if store != nil && store.IsPrivate != private { // a store follows its repository's visibility
-			if err = setRepoVisibility(ctx, store, private); err != nil {
-				return fmt.Errorf("setRepoVisibility[%d]: %w", store.ID, err)
-			}
-		}
-
 		// If visibility is changed, we need to update the issue indexer.
 		// Since the data in the issue indexer have field to indicate if the repo is public or not.
 		issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
@@ -341,15 +333,6 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 			forkRepos[i].IsPrivate = repo.IsPrivate || repo.Owner.Visibility == structs.VisibleTypePrivate
 			if err = updateRepository(ctx, forkRepos[i], true); err != nil {
 				return fmt.Errorf("updateRepository[%d]: %w", forkRepos[i].ID, err)
-			}
-		}
-
-		if store, err := anorak_model.OwnStoreOf(ctx, repo.ID); err != nil {
-			return err
-		} else if store != nil && store.IsPrivate != repo.IsPrivate { // a store follows its repository's visibility
-			store.IsPrivate = repo.IsPrivate
-			if err = updateRepository(ctx, store, true); err != nil {
-				return fmt.Errorf("updateRepository[%d]: %w", store.ID, err)
 			}
 		}
 

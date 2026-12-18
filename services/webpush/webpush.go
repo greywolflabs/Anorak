@@ -224,7 +224,11 @@ func allowed(ctx context.Context, item *Item) (*user_model.User, bool, error) {
 // compose fills an event's title and its body, "subject · owner/repo", shortening the subject, never the repo.
 func compose(item *Item, locale translation.Locale) {
 	if item.Title == "" {
-		item.Title = locale.TrString("settings.push.title."+string(item.Event), item.Doer)
+		var args []any
+		if item.Doer != "" { // only the inbox events' titles name who did it; an extra arg prints %!(EXTRA ...)
+			args = append(args, item.Doer)
+		}
+		item.Title = locale.TrString("settings.push.title."+string(item.Event), args...)
 	}
 	if item.Body != "" || item.Subject == "" {
 		item.Body = truncate(item.Body, bodyRunes)

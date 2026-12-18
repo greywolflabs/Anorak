@@ -1,0 +1,15 @@
+{{/* a list's pipeline files by folder: Folders, and per path Runs (dot), Tags (live/off) and Subtitles; Href is a file's
+   page with its path appended, On the open one */}}
+{{$d := .}}
+<div class="pb-file-list">
+	{{range $d.Folders}}
+		{{if .Folder}}<div class="pb-folder" data-folder="{{.Folder}}">{{.Folder}}/</div>{{end}}
+		{{range .Files}}
+		<a class="pb-f{{if and $d.On (eq .Path $d.On)}} on{{end}}" href="{{$d.Href}}{{QueryEscape .Path}}" data-filter="{{.Path}} {{.Name}}" data-folder="{{.Folder}}" data-path="{{.Path}}"{{with .Description}} title="{{.}}"{{end}}>
+			{{$dot := ""}}{{with index $d.Runs .Path}}{{$dot = .Dot}}{{end}}
+			<span class="pb-n"><span class="pb-dot{{if $dot}} d-{{$dot}}{{end}}"></span><span class="tw-font-mono">{{.Base}}</span>{{with and $d.Tags (index $d.Tags .Path)}}<span class="pb-ftag pb-ftag-{{.}}" data-pb-file-tag>{{ctx.Locale.Tr (printf "repo.pipelines_file_tag_%s" .)}}</span>{{end}}</span>
+			{{if .Broken}}<small class="pb-broken">{{ctx.Locale.Tr "repo.pipelines_builder_broken"}}</small>{{else}}<small>{{index $d.Subtitles .Path}}</small>{{end}}
+		</a>
+		{{end}}
+	{{end}}
+</div>

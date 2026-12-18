@@ -84,7 +84,7 @@ func newDumpCommand() *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:  "skip-anorak-docs",
-				Usage: "Skip Anorak docs and artifacts",
+				Usage: "Skip Anorak docs and artifacts (files of a Drive on a share are never in the dump: back up the share itself)",
 			},
 			&cli.BoolFlag{
 				Name:  "skip-index",

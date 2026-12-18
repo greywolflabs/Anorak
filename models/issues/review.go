@@ -284,7 +284,7 @@ func IsOfficialReviewer(ctx context.Context, issue *Issue, reviewer *user_model.
 		return false, err
 	}
 	if rule == nil {
-		// if no rule is found, then user with write access can make official reviews; in a pipeline store, who may promote
+		// if no rule is found, then user with write access can make official reviews; in a pipeline repo where only admins put changes live, who may promote
 		if err := pr.LoadBaseRepo(ctx); err != nil {
 			return false, err
 		}

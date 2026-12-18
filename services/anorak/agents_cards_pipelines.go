@@ -412,7 +412,7 @@ type ciChangeInput struct {
 func decodeCIChange(input json.Value) (ciChangeInput, error) {
 	var in ciChangeInput
 	if json.Unmarshal(input, &in) != nil {
-		return in, cardInvalid("give repo, a pipeline repository this repository links to, or leave it out for its own pipeline store")
+		return in, cardInvalid("give repo, a pipeline repository this repository links to, or leave it out for the one linked pipeline repository the driver can change")
 	}
 	return in, nil
 }
@@ -429,14 +429,15 @@ func startCIChangeCard(ctx context.Context, c *cardCall, input json.Value, _ *ag
 	if err != nil {
 		return "", agent.LeaseRequest{}, err
 	}
-	words := "Start a branch for a pipeline change in " + in.Repo
-	if in.Repo == "" {
-		if in.Repo, err = OwnStoreName(ctx, c.d.repo); err != nil {
+	if in.Repo == "" { // the card names, and the call then sends, the one it reads now
+		ci, err := defaultCIRepo(ctx, &pipelineDriver{repo: c.d.repo, driver: c.d.driver, perm: c.d.perm, lease: c.d})
+		if err != nil {
 			return "", agent.LeaseRequest{}, err
 		}
-		words = "Start a branch for a pipeline change in " + in.Repo + ", this repository's pipeline store"
+		in.Repo = ci.FullName()
 	}
-	body, err := json.Marshal(map[string]string{"repo": in.Repo}) // the store's name this turn's git token reaches
+	words := "Start a branch for a pipeline change in " + in.Repo
+	body, err := json.Marshal(map[string]string{"repo": in.Repo})
 	return words, agent.LeaseRequest{Method: http.MethodPost, Path: "/ci-branches", Body: body}, err
 }
 
@@ -450,7 +451,7 @@ func proposeCIChangeCard(ctx context.Context, c *cardCall, input json.Value, _ *
 		return "", agent.LeaseRequest{}, err
 	}
 	body, err := json.Marshal(map[string]string{"repo": check.Repo, "title": in.Title, "at": check.At}) // the card's repository, even when the call named none
-	return fmt.Sprintf("Ready to promote: %s in %s (%s)", check.Branch, check.Repo, cardCommits(check.Commits, check.Files)),
+	return fmt.Sprintf("Ready to apply: %s in %s (%s)", check.Branch, check.Repo, cardCommits(check.Commits, check.Files)),
 		agent.LeaseRequest{Method: http.MethodPost, Path: "/ci-changes", Body: body}, err
 }
 
@@ -464,7 +465,7 @@ func mergeCIChangeCard(ctx context.Context, c *cardCall, input json.Value, _ *ag
 		return "", agent.LeaseRequest{}, err
 	}
 	body, err := json.Marshal(map[string]any{"repo": check.Repo, "number": check.Number, "base": check.BaseBranch, "head": check.Head})
-	return fmt.Sprintf("Promote to production: %s @ %s in %s (%s): %s", check.Branch, cardSHA(check.Head), check.Repo, cardCommits(check.Commits, check.Files), check.URL),
+	return fmt.Sprintf("Apply, live at once: %s @ %s in %s (%s): %s", check.Branch, cardSHA(check.Head), check.Repo, cardCommits(check.Commits, check.Files), check.URL),
 		agent.LeaseRequest{Method: http.MethodPost, Path: "/ci-merges", Body: body}, err
 }
 
@@ -556,16 +557,14 @@ func linkPipelineRepoCard(ctx context.Context, c *cardCall, input json.Value, _ 
 		return "", agent.LeaseRequest{}, cardInvalid("the server didn't read that repository")
 	case in.Unlink && !s.Linked:
 		return "", agent.LeaseRequest{}, cardInvalid("%s isn't linked", s.Repo)
-	case in.Unlink && s.OwnStore:
-		return "", agent.LeaseRequest{}, cardInvalid("%s is this repository's own pipeline store, which stays linked", s.Repo)
 	case !in.Unlink && s.Linked:
 		return "", agent.LeaseRequest{}, cardInvalid("%s is linked already", s.Repo)
 	case !in.Unlink && !slices.Contains(links.Linkable, s.Repo):
 		return "", agent.LeaseRequest{}, cardInvalid("%s isn't a pipeline repository this repository may link; it may link: %s", s.Repo, strings.Join(links.Linkable, ", "))
 	}
-	summary := fmt.Sprintf("Link pipeline repository %s: this repository's triggers may use its pipeline files, and its agent tasks may push their own branch there", s.Repo)
+	summary := fmt.Sprintf("Link pipeline repository %s: each of its pipelines starts on this repository's events with this repository's secrets, and people who can change %[1]s change what runs here", s.Repo)
 	if in.Unlink {
-		summary = fmt.Sprintf("Unlink pipeline repository %s: triggers that use it keep running", s.Repo)
+		summary = fmt.Sprintf("Unlink pipeline repository %s: its pipelines stop starting here; their runs stay, and single pipelines used from it keep running", s.Repo)
 	}
 	body, err := json.Marshal(agent.PipelineLinkChange{Repo: s.Repo, Unlink: in.Unlink, RepoID: s.RepoID, Linked: s.Linked})
 	return summary, agent.LeaseRequest{Method: http.MethodPost, Path: "/pipeline-links", Body: body}, err

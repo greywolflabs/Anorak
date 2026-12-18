@@ -40,6 +40,8 @@ export async function initRepoPipelinesBuilder() {
     createApp(PipelineSharedUse, {data: JSON.parse(shared.getAttribute('data-card')!), title: shared.getAttribute('data-title')!}).mount(shared);
   }
   initStoreClone(page);
+  // Make one comes back with ?link=: its Link confirm opens, so the admin reads the warning and links it
+  page.querySelector<HTMLElement>('[data-pb-link-open]')?.click();
   const list = page.querySelector<HTMLElement>('.pb-files');
   const closeMenus = list ? pinListMenus(list) : () => {};
   if (page.classList.contains('pb-ws')) {
@@ -54,7 +56,7 @@ export async function initRepoPipelinesBuilder() {
     const tab = (e.target as Element).closest<HTMLButtonElement>('[data-pb-side]');
     if (tab) selectSideTab(page, tab.getAttribute('data-pb-side')!);
   });
-  const sidePanel = page.querySelector<HTMLElement>('#pb-side[data-pb-side-refresh]');
+  const sidePanel = page.querySelector<HTMLElement>('#pb-side-run[data-pb-side-refresh]');
   if (sidePanel) refreshSidePanel(sidePanel);
   const filter = page.querySelector<HTMLInputElement>('.pb-search');
   filter?.addEventListener('input', () => {

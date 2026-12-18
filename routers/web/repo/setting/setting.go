@@ -91,23 +91,6 @@ func SettingsCtxData(ctx *context.Context) {
 		}
 		ctx.Data["DriveLimits"] = limits
 	}
-	store, err := anorak_model.OwnStoreOf(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerError("OwnStoreOf", err)
-		return
-	}
-	if store != nil {
-		shared, err := anorak_model.IsStoreUsedByOthers(ctx, store.ID, ctx.Repo.Repository.ID)
-		if err != nil {
-			ctx.ServerError("IsStoreUsedByOthers", err)
-			return
-		}
-		ctx.Data["OwnStore"], ctx.Data["OwnStoreShared"] = store, shared
-	}
-	if ctx.Data["StoreOf"], err = anorak_model.StoreCodeRepo(ctx, ctx.Repo.Repository.ID); err != nil {
-		ctx.ServerError("StoreCodeRepo", err)
-		return
-	}
 
 	signing, _ := git.GetSigningKey(ctx)
 	ctx.Data["SigningKeyAvailable"] = signing != nil
@@ -1156,16 +1139,6 @@ func handleSettingsPostVisibility(ctx *context.Context) {
 		ctx.JSONError(ctx.Tr("form.enterred_invalid_repo_name"))
 		return
 	}
-	if !private {
-		if code, err := anorak_model.StoreCodeRepo(ctx, repo.ID); err != nil {
-			ctx.ServerError("StoreCodeRepo", err)
-			return
-		} else if code != nil && code.IsPrivate {
-			ctx.JSONError(ctx.Tr("repo.settings.visibility.store_error", code.FullName()))
-			return
-		}
-	}
-
 	err := repo_service.MakeRepoPrivate(ctx, repo, private)
 	if _, locked := errors.AsType[anorak_model.ErrFleetRepoLocked](err); locked {
 		ctx.JSONError(err.Error())

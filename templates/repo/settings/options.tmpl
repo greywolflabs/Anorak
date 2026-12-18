@@ -991,12 +991,6 @@
 				{{if .Repository.NumForks}}<br>
 				{{ctx.Locale.Tr "repo.settings.delete_notices_fork_1"}}
 				{{end}}
-				{{if .OwnStore}}<br>
-				{{if .OwnStoreShared}}{{ctx.Locale.Tr "repo.settings.delete_store_stays" .OwnStore.Link .OwnStore.FullName}}{{else}}{{ctx.Locale.Tr "repo.settings.delete_store_too" .OwnStore.Link .OwnStore.FullName}}{{end}}
-				{{end}}
-				{{if .StoreOf}}<br>
-				{{ctx.Locale.Tr "repo.settings.delete_store_itself" .StoreOf.Link .StoreOf.FullName}}
-				{{end}}
 			</div>
 			{{template "repo/settings/dangerous_operation_form" (dict
 				"RepoFullName" .Repository.FullName

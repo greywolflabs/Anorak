@@ -13,7 +13,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
@@ -178,8 +178,8 @@ func nodeTestAccess(ctx context.Context, doer *user_model.User, repoID, triggerI
 	} else if err != nil {
 		return nil, nil, err
 	}
-	if !CanRunTrigger(perm, t) {
-		return nil, nil, refuse(NodeTestCheck{Off: NodeTestOffNoRight, Name: t.Name}, true, "you can't start debug runs of %s", t.Name)
+	if !CanRunTrigger(perm) {
+		return nil, nil, refuse(NodeTestCheck{Off: NodeTestOffNoRight, Name: t.Name}, true, "you can't run %s: that needs write access to the code", t.Name)
 	}
 	return repo, t, nil
 }
@@ -267,7 +267,7 @@ func StartNodeTest(ctx context.Context, doer *user_model.User, ciRepo *repo_mode
 		if may {
 			// on production and in their draft unsaved changes are the person's draft: the right to save it tests them
 			branch := ref.Name
-			if mine := ownstore.DraftBranch(doer.ID); branch == ciRepo.DefaultBranch {
+			if mine := putlive.DraftBranch(doer.ID); branch == ciRepo.DefaultBranch {
 				branch = mine
 			}
 			if may, err = ciPerm.CanWriteRef(ctx, ciRepo.ID, doer, git.RefNameFromBranch(branch)); err != nil {

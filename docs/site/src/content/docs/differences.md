@@ -8,8 +8,8 @@ description: What Anorak adds to Gitea, what it changes, what it hides, and how 
 
 Anorak is a fork of Gitea. Repositories, issues, pull requests, packages, organizations, users and settings
 work as [Gitea's docs](https://docs.gitea.com/28/) describe. On top of them, Anorak adds AI agents that plan and write
-code in your repositories, the machines they run on, and pipelines kept apart from the code, which you save as drafts
-and promote, with agent, approval and tool steps. This page lists what's different.
+code in your repositories, the machines they run on, and pipelines kept apart from the code, which you change on a
+canvas and save live, with agent, approval and tool steps. This page lists what's different.
 
 ## Added
 
@@ -68,20 +68,20 @@ and promote, with agent, approval and tool steps. This page lists what's differe
 
 ### Pipelines
 
-- **[Pipelines kept apart from the code](/pipelines/anorak/#the-pipeline-store).** Every repository has its own pipeline
-  store, a pipeline repository Anorak makes the first time you build a pipeline and keeps out of your lists. Changing
-  CI never needs a change to the code, nobody has to set anything up, and the pipelines still have git's history,
-  review, export and a clone link. Pipelines several repositories share live in pipeline repositories of their own.
-- **[Draft and promote](/pipelines/anorak/#your-first-pipeline).** Changes are saved to a draft on the server, one per
-  person, can be [tried](/pipelines/build/#try-a-draft) on any branch without posting a status, and go live with
-  **Promote to production**, which can ask for an approval first. Every promote is a
+- **[Pipelines kept apart from the code](/pipelines/anorak/#pipeline-repositories-you-link).** A repository's pipelines
+  live in a pipeline repository it links, made in one click from its Pipelines tab. Changing CI never needs a change to
+  the code, one pipeline repository can serve many repositories, and the pipelines still have git's history, review,
+  export and a clone link.
+- **[Save and try](/pipelines/anorak/#your-first-pipeline).** Your unsaved changes are kept on the server, for you
+  alone, can be [tried](/pipelines/build/#try-first) on any branch without posting a status, and go live with
+  **Save**, which can ask for an approval first, and **Undo** right after. Every save is a
   [version](/pipelines/build/#history-and-roll-back) that can be looked at, exported and restored.
 - **[Pipelines that say what starts them](/pipelines/starts/).** Each pipeline's file says what starts it, or
   the repository [uses a shared one](/pipelines/shared/#use-a-shared-pipeline): on push, pull request,
   release, package, Drive or issue activity, a comment command, another pipeline's run finishing, a call to its webhook
   URL, a schedule or by hand, with params and **Cancel older runs**. Each reports one commit status, `anorak/<name>`,
-  which branch protection can require, and admins can start **[debug runs](/pipelines/starts/#manual-and-debug-runs)**
-  that post a separate status.
+  which branch protection can require, and every pipeline with a start rule has **[▶ Run now](/pipelines/starts/#run-now)** for
+  whoever can change the code.
 - **[A pipeline builder](/pipelines/build/#the-list-and-the-graph)** on the Pipelines tab that lists the
   pipelines and draws each as a graph of its jobs, with which files call it, what starts it, and its last run on the
   graph, down to each job's input, output, log and an agent's transcript.
@@ -100,7 +100,7 @@ and promote, with agent, approval and tool steps. This page lists what's differe
   pushing a branch forward, or merging a pull request, with the access of the person the run runs as, and a loop guard
   that stops a node's writes from setting off the same pipeline again.
 - **[Agents that write pipelines](/pipelines/nodes/#agents-and-pipelines).** A task's agent writes pipelines in
-  a draft of its own, which you try and promote from the chat, and can read what starts the repository's pipelines
+  a draft of its own, which you try and apply from the chat, and can read what starts the repository's pipelines
   and, for a repository admin (on a card each, unless they let agents change pipelines without asking), use shared
   pipelines and run them.
 
@@ -151,7 +151,7 @@ reference at `/api/swagger` on your server):
   `anorak admin docs convert-wikis` [copies a wiki into the Drive](/drive/more/#move-a-wiki-into-the-drive).
 - **[Pipeline repositories](/pipelines/repositories/#make-a-pipeline-repository).** A repository can be a
   pipeline repository, for pipelines several repositories share, chosen when you create it or later under **Settings →
-  Pipelines**. It has **Used by**, listing the repositories that use its files, and runs only its own workflows whose
+  Pipelines**. It has **Used by**, listing the repositories that link it or use its files, and runs only its own workflows whose
   file names start with `self-`, and the pipelines marked to
   [run in it](/pipelines/repositories/#run-a-pipeline-in-its-own-repository). Its other files run for the code
   repositories that use them. Pipeline files go in any folder. A pipeline repository's header shows which repositories

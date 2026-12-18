@@ -200,6 +200,7 @@ func CreateAgentTask(ctx *context.APIContext) {
 	runAgentCommand(ctx, 0, anorak_service.AgentCommand{
 		Op: anorak_service.OpCreate, Title: opt.Title, BaseBranch: opt.BaseBranch, Agent: opt.Agent, Engine: opt.Engine, Model: opt.Model, Text: opt.Text,
 		Mode: agent.Phase(opt.Mode), Attachments: opt.Attachments, Reviewers: common.FromAPIReviewerIDs(opt.Reviewers), Issues: common.FromAPIIssueLinks(opt.Issues),
+		Repos: common.FromAPITaskRepos(opt.Repos),
 	})
 }
 
@@ -602,7 +603,7 @@ func ListAgentTaskEvents(ctx *context.APIContext) {
 		writeAgentError(ctx, err)
 		return
 	}
-	hider, err := anorak_service.NewMemoryHider(ctx, ctx.Repo.Repository.ID, ctx.Doer)
+	hider, err := anorak_service.NewReaderHider(ctx, ctx.Repo.Repository.ID, ctx.Doer)
 	if err == nil {
 		err = hider.Events(ctx, events)
 	}

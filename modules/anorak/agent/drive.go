@@ -55,15 +55,24 @@ type DriveSourceRef struct {
 // DriveList is a page of one Drive folder: its subfolders, then its files, by path. The top's first page also names the
 // outside sources the scope's search covers, when the runner asks; a list of one source holds its pages by path.
 type DriveList struct {
-	Folder     string             `json:"folder"`
-	Task       int64              `json:"task,omitzero"` // the task whose artifacts these are, 0 for the Drive's files
-	Source     int64              `json:"source,omitzero"`
-	SourceName string             `json:"source_name,omitzero"`
-	Sources    []DriveSourceEntry `json:"sources,omitzero"`
-	Folders    []DriveFolder      `json:"folders"`
-	Files      []DriveFile        `json:"files"`
-	Pages      []DriveSourcePage  `json:"pages,omitzero"`
-	Next       string             `json:"next,omitzero"` // the after of the next page, empty at the end
+	Folder      string             `json:"folder"`
+	Task        int64              `json:"task,omitzero"` // the task whose artifacts these are, 0 for the Drive's files
+	Source      int64              `json:"source,omitzero"`
+	SourceName  string             `json:"source_name,omitzero"`
+	Sources     []DriveSourceEntry `json:"sources,omitzero"`
+	Folders     []DriveFolder      `json:"folders"`
+	Files       []DriveFile        `json:"files"`
+	Pages       []DriveSourcePage  `json:"pages,omitzero"`
+	Next        string             `json:"next,omitzero"`         // the after of the next page, empty at the end
+	Skipped     []DriveSkipped     `json:"skipped,omitzero"`      // on a Drive on a share, its first page's names there the Drive doesn't show, at most 20
+	SkippedMore int                `json:"skipped_more,omitzero"` // how many more such names there are than skipped holds
+	OnShare     bool               `json:"on_share,omitzero"`     // the Drive keeps its files on a share, which other computers also change
+}
+
+// DriveSkipped is a name on a Drive's share that the Drive doesn't show, and why.
+type DriveSkipped struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
 }
 
 // DriveSourceEntry is an outside source at the top of a DriveList. A library (Live) is searched live in its Books and
@@ -110,25 +119,28 @@ type DriveFile struct {
 // DriveText is a stretch of a Drive file's stored text, its latest revision's, or of an outside source's page, whose
 // Revision is its generation.
 type DriveText struct {
-	Kind       string          `json:"kind,omitzero"` // a past task's conversation (task) or an issue or pull request (issue, pull)
-	Repo       string          `json:"repo,omitzero"` // owner/name of another repository's task
-	Path       string          `json:"path,omitzero"`
-	Task       int64           `json:"task,omitzero"`  // the task whose artifact or conversation this is, 0 for a Drive file
-	Issue      int64           `json:"issue,omitzero"` // the issue's or pull request's number
-	State      string          `json:"state,omitzero"` // an issue's or pull request's: open or closed
-	Source     int64           `json:"source,omitzero"`
-	SourceName string          `json:"source_name,omitzero"`
-	Title      string          `json:"title,omitzero"`
-	URL        string          `json:"url,omitzero"`
-	MediaType  string          `json:"media_type,omitzero"`
-	Revision   int64           `json:"revision"`
-	Pages      int             `json:"pages,omitzero"` // a PDF's page count, a task's turns, an issue's posts
-	Text       string          `json:"text"`           // as DriveFile.Text
-	Reason     string          `json:"reason,omitzero"`
-	Cut        bool            `json:"cut,omitzero"`
-	Changed    bool            `json:"changed,omitzero"` // the cursor was of an older revision: this reads the new one from its start
-	Parts      []DriveTextPart `json:"parts"`
-	Next       string          `json:"next,omitzero"` // the cursor of the next stretch, empty at the end
+	Kind         string          `json:"kind,omitzero"` // a past task's conversation (task) or an issue or pull request (issue, pull)
+	Repo         string          `json:"repo,omitzero"` // owner/name of another repository's task
+	Path         string          `json:"path,omitzero"`
+	Task         int64           `json:"task,omitzero"`  // the task whose artifact or conversation this is, 0 for a Drive file
+	Issue        int64           `json:"issue,omitzero"` // the issue's or pull request's number
+	State        string          `json:"state,omitzero"` // an issue's or pull request's: open or closed
+	Source       int64           `json:"source,omitzero"`
+	SourceName   string          `json:"source_name,omitzero"`
+	Title        string          `json:"title,omitzero"`
+	URL          string          `json:"url,omitzero"`
+	MediaType    string          `json:"media_type,omitzero"`
+	Revision     int64           `json:"revision"`
+	Pages        int             `json:"pages,omitzero"` // a PDF's page count, a task's turns, an issue's posts
+	Text         string          `json:"text"`           // as DriveFile.Text
+	Reason       string          `json:"reason,omitzero"`
+	Cut          bool            `json:"cut,omitzero"`
+	Changed      bool            `json:"changed,omitzero"`  // the cursor was of an older revision: this reads the new one from its start
+	OnShare      bool            `json:"on_share,omitzero"` // a Drive file on a share, as DriveState's
+	Outside      string          `json:"outside,omitzero"`
+	ShareVersion string          `json:"share_version,omitzero"`
+	Parts        []DriveTextPart `json:"parts"`
+	Next         string          `json:"next,omitzero"` // the cursor of the next stretch, empty at the end
 }
 
 // DriveTextPart is a stored part, or the piece of one that fits an answer: Continued says it goes on in the next.

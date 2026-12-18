@@ -63,6 +63,34 @@ func TestEditNodeSteps(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestEditStepCondAndKind(t *testing.T) {
+	src := "jobs:\n  a:\n    runs-on: x\n    steps:\n      - name: one\n        run: |\n          make a\n          make b\n        shell: bash\n        working-directory: w\n      - uses: o/a@v1 # pinned\n        id: s\n        if: ${{ false && (github.ref == 'r') }}\n        with:\n          one: 1\n      - {run: c}\n"
+	got, err := SetStepField([]byte(src), "a", 0, "if", "github.ref == 'r'")
+	require.NoError(t, err)
+	assert.Contains(t, string(got), "        if: github.ref == 'r'\n")
+	got, err = RemoveStepField(got, "a", 0, "if")
+	require.NoError(t, err)
+	assert.Equal(t, src, string(got))
+	_, err = SetStepField([]byte(src), "a", 1, "if", "true")
+	require.ErrorIs(t, err, errStepOff, "its if: holds the switch too")
+	_, err = RemoveStepField([]byte(src), "a", 1, "if")
+	require.ErrorIs(t, err, errStepOff)
+	g, err := ParseGraph("p.yaml", []byte(src))
+	require.NoError(t, err)
+	assert.Equal(t, "github.ref == 'r'", g.Nodes[0].Steps[1].Cond())
+
+	got, err = SetStepKind([]byte(src), "a", 0, "uses", "o/b@v2")
+	require.NoError(t, err)
+	assert.Contains(t, string(got), "      - name: one\n        uses: o/b@v2\n      - uses: o/a@v1 # pinned\n", "shell and working-directory go with the command")
+	got, err = SetStepKind([]byte(src), "a", 1, "run", "make a\nmake b")
+	require.NoError(t, err)
+	assert.Contains(t, string(got), "      - run: |- # pinned\n          make a\n          make b\n        id: s\n        if: ${{ false && (github.ref == 'r') }}\n      - {run: c}\n", "with: goes with the action")
+	_, err = SetStepKind([]byte(src), "a", 0, "uses", " ")
+	require.Error(t, err)
+	_, err = SetStepKind([]byte(src), "a", 2, "uses", "o/b@v2")
+	require.Error(t, err, "a flow-style step is left to YAML")
+}
+
 func TestNodeTextRoundTrip(t *testing.T) {
 	_, btd := readMockup(t, "build-test-deploy.yaml")
 	for _, id := range []string{"test", "review", "deploy"} {

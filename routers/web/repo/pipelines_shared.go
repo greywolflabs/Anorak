@@ -29,7 +29,7 @@ import (
 
 const tplPipelineShared templates.TplName = "repo/pipelines/shared"
 
-// sharedUseLink is a use's page in its code repo: a shared pipeline it uses, or an extra start rule of its own store.
+// sharedUseLink is a use's page in its code repo: a shared pipeline it uses.
 func sharedUseLink(repo *repo_model.Repository, id int64) string {
 	return repo.Link() + "/pipelines/shared/" + strconv.FormatInt(id, 10)
 }
@@ -59,7 +59,6 @@ func getPipelineUse(ctx *context.Context) *anorak_model.Trigger {
 type sharedUse struct {
 	Trigger   *anorak_model.Trigger
 	CI        *repo_model.Repository // nil when its pipeline repo is no longer one the code repo may use
-	Extra     bool                   // an extra start rule of the code repo's own store
 	ReadCI    bool                   // the viewer reads the pipeline repo's code, so its graph shows
 	File      string                 // "" for an older line of several files
 	Files     string                 // that line, which no longer runs
@@ -202,7 +201,7 @@ func setSharedPageList(ctx *context.Context) bool {
 		return setCodeWorkflowFiles(ctx, ctx.Repo.RepoLink+"/pipelines", "", url.Values{}, false)
 	}
 	ctx.Data["PipelineSite"] = site
-	return setPageList(ctx, "") && setStoreFoot(ctx, site)
+	return setPageList(ctx, "")
 }
 
 // sharedUseOf looks up what the use's page shows of its pipeline repo for the viewer: its name only when the code repo
@@ -212,7 +211,7 @@ func sharedUseOf(ctx *context.Context, t *anorak_model.Trigger) (*sharedUse, acc
 	use := &sharedUse{
 		Trigger: t, File: t.PipelineFile(),
 		CanEdit: ctx.IsSigned && anorak_service.CanEditTriggers(ctx.Repo.Permission, code),
-		CanRun:  ctx.IsSigned && !code.IsArchived && anorak_service.CanRunTrigger(ctx.Repo.Permission, t),
+		CanRun:  ctx.IsSigned && !code.IsArchived && anorak_service.CanRunTrigger(ctx.Repo.Permission),
 	}
 	if t.HasStageLine() {
 		use.Files = pipeline.FormatStages(t.Stages)
@@ -231,19 +230,9 @@ func sharedUseOf(ctx *context.Context, t *anorak_model.Trigger) (*sharedUse, acc
 		}
 		use.ReadCI = perm.CanRead(unit.TypeCode)
 	}
-	store, err := anorak_model.OwnStoreOf(ctx, code.ID)
-	if err != nil {
-		ctx.ServerError("OwnStoreOf", err)
-		return nil, perm, false
-	}
-	use.Extra = store != nil && store.ID == t.CIRepoID
-	use.CanRun = use.CanRun && (use.CI != nil || use.Extra) // a run of a pipeline repo it may no longer use would only fail
+	use.CanRun = use.CanRun && use.CI != nil // a run of a pipeline repo it may no longer use would only fail
 	switch {
 	case use.CI == nil || !use.ReadCI:
-	case use.Extra:
-		if use.File != "" {
-			use.EditLink = code.Link() + "/pipelines?file=" + url.QueryEscape(use.File)
-		}
 	default:
 		q := url.Values{}
 		switch t.CIRefType {
@@ -568,7 +557,6 @@ type sharedRow struct {
 	ID     int64
 	Name   string
 	From   string // the pipeline repo, only while the code repo may use it, as the Triggers page named it
-	Extra  string // an extra start rule: the own pipeline file it also starts
 	Events string
 	Dot    string
 	Link   string
@@ -577,8 +565,7 @@ type sharedRow struct {
 	Off    string // why Anorak turned it off, "" when it didn't
 }
 
-// setSharedRows fills the list's Shared section of a code repo: the pipelines it uses from pipeline repos, and the
-// extra start rules of its own pipelines.
+// setSharedRows fills the list's Shared section of a code repo: the pipelines it uses from pipeline repos.
 func setSharedRows(ctx *context.Context) bool {
 	code := ctx.Repo.Repository
 	triggers, err := anorak_model.ListTriggers(ctx, code.ID)
@@ -589,11 +576,6 @@ func setSharedRows(ctx *context.Context) bool {
 	visible, err := anorak_service.ListVisiblePipelineRepos(ctx, code)
 	if err != nil {
 		ctx.ServerError("ListVisiblePipelineRepos", err)
-		return false
-	}
-	store, err := anorak_model.OwnStoreOf(ctx, code.ID)
-	if err != nil {
-		ctx.ServerError("OwnStoreOf", err)
 		return false
 	}
 	latest, err := anorak_model.LatestShownRuns(ctx, code.ID)
@@ -608,9 +590,7 @@ func setSharedRows(ctx *context.Context) bool {
 			continue
 		}
 		row := sharedRow{ID: t.ID, Name: t.Name, Events: eventsSummary(ctx, t.Events), Link: sharedUseLink(code, t.ID), Off: useOffText(ctx, t.OffReason)}
-		if store != nil && t.CIRepoID == store.ID {
-			row.Extra = fileStemOf(t.PipelineFile())
-		} else if i := slices.IndexFunc(visible, func(r *repo_model.Repository) bool { return r.ID == t.CIRepoID }); i >= 0 {
+		if i := slices.IndexFunc(visible, func(r *repo_model.Repository) bool { return r.ID == t.CIRepoID }); i >= 0 {
 			row.From = visible[i].FullName()
 			if t.CIRefType == anorak_model.CIRefVersion {
 				if v, err := anorak_service.VersionAt(ctx, visible[i], t.CIRef); err == nil {
@@ -808,5 +788,22 @@ func useOffText(ctx *context.Context, reason anorak_model.UseOffReason) string {
 		return ctx.Locale.TrString("repo.pipelines_shared_off_no_team_read", ctx.Repo.Repository.OwnerName)
 	default:
 		return ctx.Locale.TrString("repo.pipelines_shared_off_not_shared")
+	}
+}
+
+// PipelineSharedUseToLinkedPost stops a use of a linked pipeline repository's file, so the file gets its linked row
+// here and starts as its Starts on says. Its runs stay.
+func PipelineSharedUseToLinkedPost(ctx *context.Context) {
+	err := anorak_service.SwitchUseToLinked(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, ctx.PathParamInt64("id"))
+	switch {
+	case errors.Is(err, util.ErrNotExist):
+		ctx.NotFound(nil)
+	case errors.Is(err, util.ErrInvalidArgument), errors.Is(err, anorak_service.ErrTriggerChanged):
+		ctx.JSONError(err.Error())
+	case err != nil:
+		ctx.ServerError("SwitchUseToLinked", err)
+	default:
+		ctx.Flash.Success(ctx.Tr("repo.pipelines_starts_in_switched"))
+		ctx.JSONOK()
 	}
 }

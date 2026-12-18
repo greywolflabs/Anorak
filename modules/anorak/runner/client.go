@@ -555,6 +555,39 @@ func (c *Client) Attachment(ctx context.Context, attempt string, gen int64, id s
 	return b, true, nil
 }
 
+// FetchAttachment streams the whole of one of the task's attachments into dst and answers its checksum once dst holds
+// exactly size bytes, the size its message recorded.
+func (c *Client) FetchAttachment(ctx context.Context, attempt string, gen int64, id string, size int64, dst io.Writer) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, driveFetchTimeout)
+	defer cancel()
+	q := url.Values{"gen": {strconv.FormatInt(gen, 10)}}
+	resp, err := c.request(ctx, exchange{hc: c.saves}, http.MethodGet, "/leases/"+url.PathEscape(attempt)+"/attachments/"+url.PathEscape(id)+"?"+q.Encode(), "", nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		if err != nil {
+			return "", err
+		}
+		return "", refusal(resp.StatusCode, b)
+	}
+	sum := sha256.New()
+	n, err := io.CopyN(io.MultiWriter(dst, sum), resp.Body, size)
+	if errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("%w: an attachment of %d bytes, %d recorded", ErrUnexpectedAnswer, n, size)
+	} else if err != nil {
+		return "", err
+	}
+	if more, err := io.CopyN(io.Discard, resp.Body, 1); more > 0 {
+		return "", fmt.Errorf("%w: an attachment longer than the %d bytes recorded", ErrUnexpectedAnswer, size)
+	} else if !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
 // MemoryCall answers the memory tool through the server, see agent.MemoryRequest.
 func (c *Client) MemoryCall(ctx context.Context, attempt string, req *agent.MemoryRequest) (*agent.MemoryAnswer, error) {
 	var a agent.MemoryAnswer

@@ -1,0 +1,7 @@
+{{/* the line under the Drive's toolbar: where its files live */}}
+{{with .DocsStorage}}
+<div class="docs-where">
+	{{template "repo/docs/storage_dot" .}}
+	<span>{{template "repo/docs/storage_place" (dict "Storage" .)}}{{if $.DocsShareReached}} · {{ctx.Locale.Tr "repo.docs.storage.reached" (ctx.Locale.Tr "repo.docs.storage.just_now")}}{{end}}{{with $.DocsShareFree}} · {{ctx.Locale.Tr "repo.docs.storage.free" (FormatByteSize .)}}{{end}}</span>
+</div>
+{{end}}

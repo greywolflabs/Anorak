@@ -81,6 +81,12 @@ func GetAgentAttempt(ctx context.Context, attemptID string) (*AgentAttempt, bool
 	return db.Get[AgentAttempt](ctx, builder.Eq{"attempt_id": attemptID})
 }
 
+// SetAgentAttemptRepos saves an attempt's added repos.
+func SetAgentAttemptRepos(ctx context.Context, a *AgentAttempt) error {
+	_, err := db.GetEngine(ctx).ID(a.ID).Cols("repos").Update(a)
+	return err
+}
+
 // RecentAgentAttemptIDs lists a task's newest attempts, newest first.
 func RecentAgentAttemptIDs(ctx context.Context, taskID int64, limit int) ([]string, error) {
 	var ids []string

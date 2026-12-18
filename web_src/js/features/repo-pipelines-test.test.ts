@@ -3,7 +3,7 @@ import {refreshSidePanel, swapSidePanel} from './repo-pipelines-test.ts';
 
 vi.mock('../modules/fetch.ts', () => ({GET: vi.fn()}));
 
-const panelHTML = (status: string, refresh: string, approval = '') => `<aside id="pb-side"${refresh ? ` data-pb-side-refresh="${refresh}"` : ''}>
+const panelHTML = (status: string, refresh: string, approval = '') => `<aside id="pb-side-run"${refresh ? ` data-pb-side-refresh="${refresh}"` : ''}>
   <div data-pb-side-status aria-live="polite">${status}</div>
   <button data-pb-side="in" class="on"></button><button data-pb-side="out"></button>
   <pre data-pb-side-pane="in">in</pre><pre data-pb-side-pane="out" class="tw-hidden">out ${status}</pre>${approval}

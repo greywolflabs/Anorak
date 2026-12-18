@@ -151,16 +151,3 @@ func UsedByRepos(ctx context.Context, doer *user_model.User, ci *repo_model.Repo
 	}
 	return len(repos), nil
 }
-
-// RefuseOwnStore refuses a new use of the repository's own store: its pipelines say what starts them in their file's on:,
-// so Use a shared pipeline and create_pipeline never offer it. Uses made before that (extra start rules) keep working.
-func RefuseOwnStore(ctx context.Context, repo *repo_model.Repository, ciRepoID int64) error {
-	store, err := anorak_model.OwnStoreOf(ctx, repo.ID)
-	if err != nil {
-		return err
-	}
-	if store != nil && store.ID == ciRepoID {
-		return pipeline.FieldErrors{{Field: "ci_repo_id", Message: store.FullName() + " is this repository's own pipeline store: its pipelines say what starts them in their file's on:, changed on their Starts on page"}}
-	}
-	return nil
-}

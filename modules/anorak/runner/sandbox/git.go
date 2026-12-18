@@ -131,9 +131,14 @@ func (l layout) credentialEnv(h *ExecHeader) []string {
 	origin := u.Scheme + "://" + u.Host
 	prefix := strings.TrimSuffix(path.Dir(path.Dir(u.Path)), "/") + "/" // the instance's subpath, under which its repositories are
 	instance := origin + prefix
+	pushFile := ""
+	if h.Attempt != "" {
+		pushFile = l.pushList(h.Attempt)
+	}
 	return []string{
 		"ANORAK_GIT_TOKEN=" + h.Token, "ANORAK_GIT_READ_TOKEN=" + h.ReadToken,
 		"ANORAK_GIT_ORIGIN=" + origin, "ANORAK_GIT_REPO=" + u.Path, "ANORAK_GIT_PREFIX=" + prefix, "ANORAK_GIT_PUSH_REPOS=" + pushRepos(h.PushRepos),
+		"ANORAK_GIT_PUSH_FILE=" + pushFile,
 		"GIT_CONFIG_COUNT=4",
 		"GIT_CONFIG_KEY_0=credential." + origin + ".useHttpPath", "GIT_CONFIG_VALUE_0=true",
 		"GIT_CONFIG_KEY_1=credential." + instance + ".helper", "GIT_CONFIG_VALUE_1=",
@@ -261,7 +266,14 @@ case "/$path" in
 "$ANORAK_GIT_REPO" | "${ANORAK_GIT_REPO%.git}") token=$ANORAK_GIT_TOKEN ;;
 "$ANORAK_GIT_PREFIX"*)
 	token=$ANORAK_GIT_READ_TOKEN
-	for r in $ANORAK_GIT_PUSH_REPOS; do
+	push=$ANORAK_GIT_PUSH_REPOS
+	if [ -n "$ANORAK_GIT_PUSH_FILE" ]; then
+		push=
+		[ -f "$ANORAK_GIT_PUSH_FILE" ] && [ ! -L "$ANORAK_GIT_PUSH_FILE" ] && [ "$(wc -c < "$ANORAK_GIT_PUSH_FILE")" -le 65536 ] &&
+			push=$(head -c 65536 -- "$ANORAK_GIT_PUSH_FILE")
+	fi
+	set -f
+	for r in $push; do
 		case "/$path" in
 		"$ANORAK_GIT_PREFIX$r.git" | "$ANORAK_GIT_PREFIX$r") token=$ANORAK_GIT_TOKEN ;;
 		esac

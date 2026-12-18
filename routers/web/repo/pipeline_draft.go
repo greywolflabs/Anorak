@@ -6,11 +6,10 @@ package repo
 import (
 	"errors"
 	"net/http"
-	"path"
 	"strconv"
 
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
@@ -139,7 +138,7 @@ func (s *pipelineSite) draftSaver(ctx *context.Context) (bool, error) {
 	if isCI, _ := ctx.Data["IsAnorakPipelineRepo"].(bool); s.Code == nil && !isCI {
 		return false, nil
 	}
-	return s.Perm.CanWriteRef(ctx, s.Repo.ID, ctx.Doer, git.RefNameFromBranch(ownstore.DraftBranch(ctx.Doer.ID)))
+	return s.Perm.CanWriteRef(ctx, s.Repo.ID, ctx.Doer, git.RefNameFromBranch(putlive.DraftBranch(ctx.Doer.ID)))
 }
 
 // draft is the doer's draft on this site, nil when they don't save drafts here. Read once per request.
@@ -150,7 +149,7 @@ func (s *pipelineSite) draft(ctx *context.Context) (*anorak_service.Draft, error
 	s.draftDone = true
 	var saver bool
 	if saver, s.draftErr = s.draftSaver(ctx); saver && s.draftErr == nil {
-		s.draftOf, s.draftErr = anorak_service.ReadDraft(ctx, s.Repo, ownstore.DraftBranch(ctx.Doer.ID))
+		s.draftOf, s.draftErr = anorak_service.ReadDraft(ctx, s.Repo, putlive.DraftBranch(ctx.Doer.ID))
 	}
 	return s.draftOf, s.draftErr
 }
@@ -158,6 +157,7 @@ func (s *pipelineSite) draft(ctx *context.Context) (*anorak_service.Draft, error
 // pageAt is the request's page with its ref set to a branch.
 func (s *pipelineSite) pageAt(ctx *context.Context, branch string) string {
 	q := ctx.Req.URL.Query()
+	q.Del("run") // a run picked at one ref 404s a node page at another, as a try does on production after its promote
 	q.Set(s.RefPrefix+"ref_type", "branch")
 	q.Set(s.RefPrefix+"ref", branch)
 	return ctx.Req.URL.Path + "?" + q.Encode()
@@ -239,13 +239,18 @@ func (s *pipelineSite) askBar(ctx *context.Context, draft anorak_service.DraftRe
 	return b, nil
 }
 
-// setDraftEditing gives a draft saver's page on production or their draft its bar. On production while they have a
-// draft, a file the draft leaves as it is edits into the draft and the page then switches to it; one the draft changes
-// is read-only there. Another person's draft is read-only to everyone else.
+// setDraftEditing gives the page its save bar: on production, the live bar of a person whose Save puts changes live; on
+// one of their agent tasks' branches, that draft's bar (Try, Apply). Their own draft from before is read-only, offered
+// on production as unsaved changes. Another person's draft is read-only to everyone else.
 func setDraftEditing(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, file string, e *pipelineEditing) {
 	if e.ReadOnly != "" || site.Workflows {
 		return
 	}
+	defer func() {
+		if e.Draft != nil && e.Draft.TryLink != "" || e.Live && site.live.TryLink != "" {
+			ctx.Data["PipelineCanTry"] = true // the Run menu's Try my unsaved changes, which the bar fills in
+		}
+	}()
 	if ref.Type == "branch" && ref.Name != site.Repo.DefaultBranch {
 		draft, ok, err := anorak_service.ResolveDraft(ctx, site.Repo, ref.Name)
 		if err != nil {
@@ -271,28 +276,17 @@ func setDraftEditing(ctx *context.Context, site *pipelineSite, ref anorak_servic
 		log.Error("draft of %s in %s: %v", ctx.Doer.Name, site.Repo.FullName(), err)
 		return
 	}
-	if d == nil || ref.Name != site.Repo.DefaultBranch && ref.Name != d.Branch {
-		return
+	switch {
+	case d == nil: // they don't save their own changes here
+	case task != nil:
+		if e.Draft, err = site.draftBarFor(ctx, ref, d, task); err != nil {
+			log.Error("draft bar of %s in %s: %v", ctx.Doer.Name, site.Repo.FullName(), err)
+		}
+	case ref.Name == d.Branch:
+		*e = pipelineEditing{Repo: e.Repo, File: file, ReadOnly: "old_draft", ReadOnlyWhy: site.pageAt(ctx, site.Repo.DefaultBranch)}
+	case ref.Name == site.Repo.DefaultBranch:
+		e.Live = site.liveOn(ctx, ref, file) != nil
 	}
-	if e.Draft, err = site.draftBarFor(ctx, ref, d, task); err != nil {
-		log.Error("draft bar of %s in %s: %v", ctx.Doer.Name, site.Repo.FullName(), err)
-		return
-	}
-	if ref.Name != site.Repo.DefaultBranch || !d.Exists() {
-		return
-	}
-	same := true
-	if file != "" {
-		atProd, errProd := anorak_service.PipelineFileBlobID(ctx, site.Repo, ref.Commit, file)
-		atDraft, errDraft := anorak_service.PipelineFileBlobID(ctx, site.Repo, d.Head, file)
-		same = atProd == atDraft && (errProd == nil) == (errDraft == nil)
-	}
-	if same {
-		e.Branch, e.SwitchLink = d.Branch, e.Draft.DraftLink
-		return
-	}
-	draft := e.Draft
-	*e = pipelineEditing{Repo: e.Repo, File: file, ReadOnly: "in_draft", Draft: draft}
 }
 
 type draftSaveRequest struct {
@@ -324,7 +318,7 @@ func PipelineDraftSavePost(ctx *context.Context) {
 	}
 	branch := req.Branch
 	if branch == site.Repo.DefaultBranch {
-		branch = ownstore.DraftBranch(ctx.Doer.ID)
+		branch = putlive.DraftBranch(ctx.Doer.ID)
 	}
 	shared_anorak.AnswerProposal(ctx, map[string]string{"branch": branch, "head": head}, err)
 }
@@ -412,57 +406,29 @@ func draftMarks(ctx *context.Context, site *pipelineSite, d *anorak_service.Draf
 	return anorak_service.NodeMarks(file, base, content)
 }
 
-// draftListRow is a pipeline file the list shows only because of the doer's draft: one only the draft has, listed on
-// production, or one the draft removes, listed on the draft.
-type draftListRow struct {
-	Path string
-	Base string
-	Link string
-}
-
-// setDraftTags tags the list's pipeline files for a draft saver with a draft: draft, new draft or live, and lists
-// the files only one side has.
-func setDraftTags(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, files *anorak_service.PipelineFiles) {
-	d := site.draftShown(ctx, ref)
-	if d == nil || !d.Exists() {
-		return
+// fileTags tags the list's pipelines on the live version: live when something starts them (a trigger that's on, or a
+// shared pipeline repository running it itself), off when everything that would start them is switched off.
+func fileTags(site *pipelineSite, ref anorak_service.PipelineRef, fileRuns map[string]*anorak_service.PipelineFileRuns, runsHere []string) map[string]string {
+	if ref.Type != "branch" || ref.Name != site.Repo.DefaultBranch {
+		return nil
 	}
-	onDraft := ref.Name == d.Branch
 	tags := map[string]string{}
-	var extra []draftListRow
-	row := func(p, branch string) draftListRow {
-		q := site.RefValues("branch", branch)
-		q.Set("file", p)
-		return draftListRow{Path: p, Base: path.Base(p), Link: site.Page("", q)}
-	}
-	for _, c := range d.Changes {
-		if !isPipelineFile(c.Path) {
+	for p, r := range fileRuns {
+		if !isPipelineFile(p) {
 			continue
 		}
-		switch {
-		case onDraft && c.Op == "create":
-			tags[c.Path] = "newdraft"
-		case onDraft && c.Op == "delete":
-			extra = append(extra, row(c.Path, site.Repo.DefaultBranch))
-		case onDraft:
-			tags[c.Path] = "draft"
-		case c.Op == "create":
-			extra = append(extra, row(c.Path, d.Branch))
-		case c.Op == "delete":
-			tags[c.Path] = "removed"
-		case c.Op == "rename":
-			tags[c.From] = "draft"
-			extra = append(extra, row(c.Path, d.Branch))
-		default:
-			tags[c.Path] = "draft"
+		for _, t := range r.Triggers {
+			if t.Trigger.Enabled {
+				tags[p] = "live"
+				break
+			}
+			tags[p] = "off"
 		}
 	}
-	for _, f := range files.Files {
-		if _, ok := tags[f.Path]; !ok {
-			tags[f.Path] = "live"
-		}
+	for _, p := range runsHere {
+		tags[p] = "live"
 	}
-	ctx.Data["DraftTags"], ctx.Data["DraftExtraRows"], ctx.Data["DraftExtraRemoved"] = tags, extra, onDraft
+	return tags
 }
 
 // isPipelineFile reports whether p is a pipeline file, not a node or MCP server file.
@@ -488,13 +454,13 @@ func PipelinePromotePost(ctx *context.Context) {
 	}
 	site := pipelineSiteOf(ctx)
 	if req.Branch == "" && req.Owner != 0 && req.Owner != ctx.Doer.ID {
-		req.Branch = ownstore.DraftBranch(req.Owner)
+		req.Branch = putlive.DraftBranch(req.Owner)
 	}
 	if req.Check {
 		c, err := anorak_service.CheckPromote(ctx, ctx.Doer, site.Perm, site.Repo, req.Branch)
 		if err == nil {
 			for _, f := range c.Files {
-				labelStartsOn(ctx, f.StartsOn)
+				labelStarts(ctx, f)
 			}
 		}
 		shared_anorak.AnswerProposal(ctx, c, err)

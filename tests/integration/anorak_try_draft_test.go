@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -60,8 +62,8 @@ func TestAnorakTryDraft(t *testing.T) {
 		if !code.UnitEnabled(ctx, unit_model.TypeActions) {
 			require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: code.ID, Type: unit_model.TypeActions, Config: &repo_model.ActionsConfig{}}))
 		}
-		store, _, err := anorak_service.EnsureOwnStore(ctx, user2, code)
-		require.NoError(t, err)
+		store := linkedPipelineRepo(t, user2, code)
+		apiAs("PUT", fmt.Sprintf("/api/v1/teams/%d/repos/td/app-ci", team.ID), nil, http.StatusNoContent)
 
 		const live = "on: workflow_dispatch\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"
 		apiAs("POST", "/api/v1/repos/td/app-ci/contents/pipelines/build.yaml", map[string]any{"content": base64.StdEncoding.EncodeToString([]byte(live))}, http.StatusCreated)
@@ -119,7 +121,7 @@ func TestAnorakTryDraft(t *testing.T) {
 		c := ask(map[string]any{"page": "pipelines/build.yaml"})
 		assert.Equal(t, "pipelines/build.yaml", c.Files[0], "the page's pipeline first, then what the draft changes")
 		assert.ElementsMatch(t, []string{"pipelines/build.yaml", "pipelines/brand.yaml", "pipelines/lib.yaml"}, c.Files)
-		assert.Equal(t, code.ID, c.RepoID, "a store's drafts run in its own code repo")
+		assert.Equal(t, code.ID, c.RepoID, "a draft runs in the code repo that links it")
 		assert.Equal(t, "main", c.Branches[0])
 		assert.Contains(t, c.Branches, "feature/x")
 		assert.Equal(t, []string{"env"}, []string{ask(map[string]any{"file": "pipelines/brand.yaml"}).Params[0].Name})
@@ -159,10 +161,10 @@ func TestAnorakTryDraft(t *testing.T) {
 			assert.Contains(t, nodePage, fmt.Sprintf(">#%d</a>", first.ID), "a draft run's node opens on that run")
 			var ed map[string]any
 			require.NoError(t, json.Unmarshal([]byte(NewHTMLParser(t, strings.NewReader(nodePage)).Find("#pb-node-editor").AttrOr("data-editor", "")), &ed))
-			assert.Equal(t, "Edit in your draft", ed["edit_at_label"], "the run's version is read-only, and its button opens the node in the draft")
+			assert.Equal(t, "Edit the current version", ed["edit_at_label"], "the run's version is read-only, and its button opens the node live")
 			editAt, err := url.Parse(fmt.Sprint(ed["edit_at"]))
 			require.NoError(t, err)
-			assert.Equal(t, []string{"/td/app/pipelines/pipelines/build.yaml/build", "branch", ownstore.DraftBranch(user2.ID)}, []string{editAt.Path, editAt.Query().Get("ref_type"), editAt.Query().Get("ref")})
+			assert.Equal(t, []string{"/td/app-ci/pipelines/pipelines/build.yaml/build", "branch", "main"}, []string{editAt.Path, editAt.Query().Get("ref_type"), editAt.Query().Get("ref")})
 			runs := NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/td/app/pipelines/runs"), http.StatusOK).Body)
 			assert.Equal(t, "draft run", strings.TrimSpace(runs.Find(fmt.Sprintf("#run-tr-%d .pipelines-tag-draft", first.ID)).Text()))
 
@@ -208,7 +210,7 @@ func TestAnorakTryDraft(t *testing.T) {
 		})
 
 		t.Run("YourDraftRuns", func(t *testing.T) {
-			const draftPage = "/td/app/pipelines?file=pipelines/build.yaml" // a draft saver's pages open on their draft
+			draftPage := "/td/app/pipelines?file=pipelines/build.yaml&ref_type=branch&ref=" + putlive.DraftBranch(user2.ID) // a draft from before, read-only
 			get := func(link string) *HTMLDoc {
 				return NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body)
 			}
@@ -229,7 +231,7 @@ func TestAnorakTryDraft(t *testing.T) {
 			assert.Equal(t, 1, doc.Find(fmt.Sprintf("#draft-run-%d", second.ID)).Length())
 			assert.True(t, picked(doc), "a picked try opens Details")
 
-			prod := get(draftPage + "&ref_type=branch&ref=main")
+			prod := get("/td/app/pipelines?file=pipelines/build.yaml")
 			assert.Equal(t, "Last run", strings.TrimSpace(prod.Find("#pb-details-run").Text()))
 			assert.Equal(t, "No runs yet.", prod.Find("[data-testid=details-run] .pb-rnone").Text(), "production lists no draft runs")
 
@@ -239,8 +241,8 @@ func TestAnorakTryDraft(t *testing.T) {
 				require.NoError(t, db.Insert(ctx, r))
 			}
 			for _, r := range []*anorak_model.Run{
-				{TriggerUserID: 4, DraftBranch: ownstore.DraftBranch(4)}, // someone else's
-				{TriggerUserID: user2.ID, DraftBranch: "anorak/task-1"},  // user2's agent task's
+				{TriggerUserID: 4, DraftBranch: putlive.DraftBranch(4)}, // someone else's
+				{TriggerUserID: user2.ID, DraftBranch: "anorak/task-1"}, // user2's agent task's
 			} {
 				insert(r)
 				owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s&run=%d", draftPage, r.ID)), http.StatusNotFound)
@@ -250,66 +252,19 @@ func TestAnorakTryDraft(t *testing.T) {
 			assert.Equal(t, 1, doc.Find("[data-testid=draft-runs] .pb-runrow").Length())
 
 			for range anorak_service.DraftRunsShown {
-				insert(&anorak_model.Run{TriggerUserID: user2.ID, DraftBranch: ownstore.DraftBranch(user2.ID)})
+				insert(&anorak_model.Run{TriggerUserID: user2.ID, DraftBranch: putlive.DraftBranch(user2.ID)})
 			}
 			doc = get(show)
 			assert.Equal(t, fmt.Sprintf("#%d", first.ID), top(doc), "a pick older than the newest tries still shows on top")
 			assert.Equal(t, anorak_service.DraftRunsShown-1, doc.Find("[data-testid=draft-runs] .pb-runrow").Length(), "with the newest five under it")
 		})
 
-		t.Run("ResultsOnTheGraphYouEdit", func(t *testing.T) {
-			branch := ownstore.DraftBranch(user2.ID)
-			v2 := strings.Replace(draft, "prompt: check it, when-no-starter: user2", "prompt: check it twice, when-no-starter: user2", 1) +
-				"  extra:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
-			owner.MakeRequest(t, NewRequestWithJSON(t, "POST", "/td/app-ci/pipelines/draft", map[string]any{"branch": branch, "files": []map[string]any{
-				{"path": "pipelines/build.yaml", "op": "update", "content": v2, "blob": pipelineBlob(t, store, branch, "pipelines/build.yaml")},
-			}}), http.StatusOK)
-			graph := NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/td/app/pipelines?file=pipelines/build.yaml&run=%d", first.ID)), http.StatusOK).Body).Find("#pipeline-graph")
-			assert.JSONEq(t, `{"mine":"changed","extra":"new"}`, graph.AttrOr("data-trace-since", ""), "the draft's page draws the earlier try on the version it edits")
-			assert.Equal(t, c.Head, graph.AttrOr("data-trace-commit", ""))
-			ranAt, editAt := graph.AttrOr("data-trace-node-link", ""), graph.AttrOr("data-trace-run-node-link", "")
-			require.NotEmpty(t, editAt)
-
-			node := func(link, id string, status int) string {
-				return owner.MakeRequest(t, NewRequest(t, "GET", strings.Replace(link, "{node}", id, 1)), status).Body.String()
-			}
-			page := node(editAt, "build", http.StatusOK)
-			assert.Contains(t, page, fmt.Sprintf(">#%d</a>", first.ID))
-			assert.NotContains(t, page, "ran another version", "a node as it ran shows the try's jobs on the draft")
-			assert.Contains(t, node(editAt, "mine", http.StatusOK), "ran another version", "one edited since links to the version that ran")
-			others := unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{TriggerUserID: 4, Draft: true})
-			node(strings.Replace(editAt, fmt.Sprintf("run=%d", first.ID), fmt.Sprintf("run=%d", others.ID), 1), "build", http.StatusNotFound)
-
-			var ed map[string]any
-			require.NoError(t, json.Unmarshal([]byte(NewHTMLParser(t, strings.NewReader(node(ranAt, "mine", http.StatusOK))).Find("#pb-node-editor").AttrOr("data-editor", "")), &ed))
-			assert.Equal(t, []any{"draft_run", "mine", float64(first.ID), "Edit in your draft"}, []any{ed["read_only"], ed["read_only_why"], ed["read_only_run"], ed["edit_at_label"]},
-				"the version that ran says the draft has changed it since")
-
-			var editor struct {
-				EditLink string `json:"edit_link"`
-			}
-			require.NoError(t, json.Unmarshal([]byte(graph.AttrOr("data-editor", "")), &editor))
-			since := func(content, commit string) any {
-				resp := owner.MakeRequest(t, NewRequestWithJSON(t, "POST", editor.EditLink, map[string]any{"branch": branch, "file": "pipelines/build.yaml", "content": content, "run_commit": commit}), http.StatusOK)
-				var out struct {
-					Graph map[string]any `json:"graph"`
-				}
-				require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &out))
-				got, ok := out.Graph["since"]
-				require.True(t, ok)
-				return got
-			}
-			assert.Equal(t, map[string]any{}, since(draft, c.Head), "an edit back to the version that ran marks nothing")
-			assert.Equal(t, map[string]any{"mine": "changed", "extra": "new"}, since(v2, c.Head))
-			assert.Nil(t, since(v2, strings.Repeat("0", 40)), "nor does a commit that isn't there")
-		})
-
 		t.Run("LastRunRefreshes", func(t *testing.T) {
 			node := func(id int64, query string) string {
-				return fmt.Sprintf("/td/app/pipelines/pipelines/build.yaml/build?ref_type=branch&ref=%s&run=%d%s", url.QueryEscape(ownstore.DraftBranch(user2.ID)), id, query)
+				return fmt.Sprintf("/td/app/pipelines/pipelines/build.yaml/build?ref_type=branch&ref=%s&run=%d%s", url.QueryEscape(putlive.DraftBranch(user2.ID)), id, query)
 			}
 			side := func(link string) *goquery.Selection {
-				return NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body).Find("#pb-side")
+				return NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body).Find("#pb-side-run")
 			}
 			require.Equal(t, anorak_model.RunRunning, latest(second.ID).Status)
 			part := side(node(second.ID, "")).AttrOr("data-pb-side-refresh", "")
@@ -320,7 +275,7 @@ func TestAnorakTryDraft(t *testing.T) {
 
 			starting := &anorak_model.Run{
 				OwnerID: code.OwnerID, RepoID: code.ID, CIRepoID: store.ID, CommitSHA: feature.CommitID, CICommitSHA: c.Head, Status: anorak_model.RunRunning,
-				Ref: "refs/heads/feature/x", PipelinePath: "pipelines/build.yaml", Debug: true, NoStatus: true, Draft: true, TriggerUserID: user2.ID, DraftBranch: ownstore.DraftBranch(user2.ID),
+				Ref: "refs/heads/feature/x", PipelinePath: "pipelines/build.yaml", Debug: true, NoStatus: true, Draft: true, TriggerUserID: user2.ID, DraftBranch: putlive.DraftBranch(user2.ID),
 			}
 			require.NoError(t, db.Insert(ctx, starting))
 			got = side(node(starting.ID, "&part=last-run"))
@@ -366,4 +321,112 @@ func pipelineBlob(t *testing.T, repo *repo_model.Repository, branch, p string) s
 	b, err := anorak_service.PipelineFileBlobID(t.Context(), repo, head, p)
 	require.NoError(t, err)
 	return b
+}
+
+// TestAnorakTryUnsaved tries user2's unsaved changes to tu/app's build pipeline: each try runs a commit kept at
+// refs/anorak/tries/<run>, never a branch, production and the changes stay as they were, a newer try replaces an older
+// one, and the daily sweep removes ended tries' commits.
+func TestAnorakTryUnsaved(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		owner := loginUser(t, "user2")
+		token := getTokenForLoggedInUser(t, owner, auth_model.AccessTokenScopeWriteOrganization, auth_model.AccessTokenScopeWriteRepository)
+		call := func(method, path string, body any, status int, out any) {
+			req := NewRequest(t, method, path).AddTokenAuth(token)
+			if body != nil {
+				req = NewRequestWithJSON(t, method, path, body).AddTokenAuth(token)
+			}
+			if b := MakeRequest(t, req, status).Body.Bytes(); out != nil {
+				require.NoError(t, json.Unmarshal(b, out))
+			}
+		}
+		call("POST", "/api/v1/orgs", map[string]any{"username": "tu"}, http.StatusCreated, nil)
+		call("POST", "/api/v1/orgs/tu/repos", map[string]any{"name": "app", "auto_init": true, "readme": "Default", "default_branch": "main"}, http.StatusCreated, nil)
+		code := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "tu", LowerName: "app"})
+		if !code.UnitEnabled(ctx, unit_model.TypeActions) {
+			require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: code.ID, Type: unit_model.TypeActions, Config: &repo_model.ActionsConfig{}}))
+		}
+		store := linkedPipelineRepo(t, user2, code)
+		const live = "on: workflow_dispatch\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"
+		call("POST", "/api/v1/repos/tu/app-ci/contents/pipelines/build.yaml", map[string]any{"content": base64.StdEncoding.EncodeToString([]byte(live))}, http.StatusCreated, nil)
+		gitRepo, err := git.OpenRepository(ctx, store)
+		require.NoError(t, err)
+		defer gitRepo.Close()
+		production, err := gitRepo.GetBranchCommitID(ctx, "main")
+		require.NoError(t, err)
+
+		const tried = live + "      - run: make lint\n"
+		var row api.PipelineUnsaved
+		call("PUT", "/api/v1/repos/tu/app-ci/pipelines/unsaved/files/pipelines/build.yaml", map[string]any{"version": 0, "base": production, "files": []any{
+			map[string]any{"path": "pipelines/build.yaml", "op": "update", "content": tried, "blob": pipelineBlob(t, store, "main", "pipelines/build.yaml")},
+		}}, http.StatusOK, &row)
+		rows := []any{map[string]any{"path": row.Path, "version": row.Version}}
+
+		var c struct {
+			Head   string   `json:"head"`
+			Files  []string `json:"files"`
+			RepoID int64    `json:"repo_id"`
+		}
+		require.NoError(t, json.Unmarshal(owner.MakeRequest(t, NewRequestWithJSON(t, "POST", "/tu/app-ci/pipelines/unsaved/try", map[string]any{"check": true, "rows": rows}), http.StatusOK).Body.Bytes(), &c))
+		assert.Equal(t, []string{"pipelines/build.yaml"}, c.Files)
+		assert.Equal(t, code.ID, c.RepoID)
+		assert.NotEqual(t, production, c.Head)
+
+		tryOnce := func() *anorak_model.Run {
+			out := map[string]any{}
+			require.NoError(t, json.Unmarshal(owner.MakeRequest(t, NewRequestWithJSON(t, "POST", "/tu/app-ci/pipelines/unsaved/try", map[string]any{
+				"rows": rows, "file": "pipelines/build.yaml", "repo_id": code.ID, "ref": "refs/heads/main",
+			}), http.StatusOK).Body.Bytes(), &out))
+			id, ok := out["run_id"].(float64)
+			require.True(t, ok)
+			return unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{ID: int64(id)})
+		}
+		kept := func(run *anorak_model.Run) string {
+			id, err := gitRepo.GetRefCommitID(ctx, anorak_service.TriesRef+strconv.FormatInt(run.ID, 10))
+			if err != nil {
+				return ""
+			}
+			return id
+		}
+		first := tryOnce()
+		assert.True(t, first.Draft && first.Debug && first.NoStatus)
+		assert.Equal(t, anorak_service.TriesRef, first.DraftBranch)
+		assert.Equal(t, first.CICommitSHA, kept(first), "the run's commit is kept at refs/anorak/tries/<run>")
+		content, err := anorak_service.ReadPipelineSource(ctx, store, first.CICommitSHA, "pipelines/build.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, tried, string(content))
+		branches, err := git_model.FindBranchNames(ctx, git_model.FindBranchOptions{RepoID: store.ID, ListOptions: db.ListOptionsAll})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"main"}, branches, "no branch for a try")
+		now, err := gitRepo.GetBranchCommitID(ctx, "main")
+		require.NoError(t, err)
+		assert.Equal(t, production, now)
+		unittest.AssertExistsAndLoadBean(t, &anorak_model.PipelineUnsaved{RepoID: store.ID, UserID: user2.ID, Path: row.Path}) // still unsaved
+
+		second := tryOnce()
+		assert.Equal(t, anorak_model.RunCancelled, unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{ID: first.ID}).Status, "the newer try replaces it")
+
+		var started api.PipelineRunStarted // REST takes the only code repo and its default branch when left out
+		call("POST", "/api/v1/repos/tu/app-ci/pipelines/unsaved/try", map[string]any{"rows": rows, "file": "pipelines/build.yaml"}, http.StatusCreated, &started)
+		assert.Equal(t, "refs/heads/main", started.Ref)
+		call("POST", "/api/v1/repos/tu/app-ci/pipelines/unsaved/try", map[string]any{"rows": rows, "file": "pipelines/none.yaml"}, http.StatusUnprocessableEntity, nil)
+
+		blob := pipelineBlob(t, store, "main", "pipelines/build.yaml")
+		call("PUT", "/api/v1/repos/tu/app-ci/contents/pipelines/build.yaml", map[string]any{"sha": blob, "content": base64.StdEncoding.EncodeToString([]byte(tried))}, http.StatusOK, nil)
+		call("POST", "/api/v1/repos/tu/app-ci/pipelines/unsaved/try", map[string]any{"rows": rows, "file": "pipelines/build.yaml"}, http.StatusUnprocessableEntity, nil)
+		unittest.AssertExistsAndLoadBean(t, &anorak_model.PipelineUnsaved{RepoID: store.ID, UserID: user2.ID, Path: row.Path}) // only a save or discard drops them
+
+		require.NoError(t, anorak_model.UnmarkPipelineRepo(ctx, store.ID)) // the sweep still finds its tries
+		_, err = db.GetEngine(ctx).Exec("UPDATE branci_run SET updated_unix = ? WHERE id = ?", time.Now().Add(-anorak_service.TriesKept-time.Hour).Unix(), first.ID)
+		require.NoError(t, err)
+		require.NoError(t, anorak_service.SweepUnsaved(ctx))
+		assert.Empty(t, kept(first), "an ended try's commit goes after a while")
+		assert.NotEmpty(t, kept(second), "a recent try's stays")
+
+		require.NoError(t, anorak_model.MarkPipelineRepo(ctx, store))
+		require.NoError(t, anorak_service.SetPipelineRepo(ctx, store, false))
+		assert.Empty(t, kept(second), "no longer a pipeline repository: ended tries go at once")
+		assert.NotEmpty(t, kept(unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{ID: started.RunID})), "a running one stays")
+	})
 }

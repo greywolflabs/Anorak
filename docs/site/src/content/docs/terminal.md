@@ -44,7 +44,7 @@ The bar above the terminal says why. The common reasons:
 |---|---|
 | This repo has no agent host. | A repository admin picks one under **Settings → Agents**. |
 | This repo runs agents in each person's own container, and yours isn't set up yet. | Set it up under **Settings → AI → Agents**. |
-| The host's admin needs to add you before you can use a terminal on it. | The host doesn't run agents for you. On a single-user install, only the owner gets agents and terminals. |
+| The host's admin needs to add you before you can use a terminal on it. | The host doesn't run agents for you. Out of the box, only the owner gets agents and terminals: see [Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team). |
 | The repo's agent host has no terminals. | The host's admin adds tmux 3.2 or later to its sandbox config. |
 | The agent host is offline. | Anorak keeps trying. Check that the agent host is running. |
 | Your workspace is being reset for a save, a removal or a new turn. | Wait a moment, then click **Reconnect**. |

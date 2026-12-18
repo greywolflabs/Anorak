@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unit"
@@ -53,7 +53,7 @@ func (ctx *preReceiveContext) canWriteCodeRef(refFullName git.RefName) bool {
 		}
 		if !ok {
 			ctx.PrivateUserErrorf(http.StatusForbidden, "You can save your own drafts in %s (branch %s) and your agent tasks' branches; changing anything else takes promoting.",
-				ctx.Repo.Repository.FullName(), ownstore.DraftBranch(ctx.Doer.ID))
+				ctx.Repo.Repository.FullName(), putlive.DraftBranch(ctx.Doer.ID))
 		}
 		return ok
 	}

@@ -24,7 +24,7 @@ import (
 	"gitea.dev/services/context"
 )
 
-// pipelineSite is where the builder runs: a CI repo's own Pipelines tab, or a code repo's page on its own store. Pages
+// pipelineSite is where the builder runs: a CI repo's own Pipelines tab, or a code repo's page on a linked one. Pages
 // link within the site; edits post to the CI repo's own endpoints, whose route checks the doer's rights there, so writing
 // the code repo alone never edits its pipelines.
 type pipelineSite struct {
@@ -49,6 +49,9 @@ type pipelineSite struct {
 	tasksDone bool
 	tasks     []*taskDraft
 	tasksErr  error
+
+	liveDone bool
+	live     *liveBar
 }
 
 // fork is the doer's fork that a proposal goes through when they can't write the repo's code, nil for a writer, or why
@@ -147,19 +150,9 @@ func (s *pipelineSite) FilesLink(refType, ref string) string {
 }
 
 // Ref resolves the site's ref from the request: ref_type and ref, or the wf_ ones of a code repo's workflows; without
-// them the doer's draft when they have one, else the default branch. A ref that doesn't resolve is a 404.
+// them the default branch, where a draft from before is offered. A ref that doesn't resolve is a 404.
 func (s *pipelineSite) Ref(ctx *context.Context) (anorak_service.PipelineRef, bool) {
 	refType, name := ctx.FormString(s.RefPrefix+"ref_type"), ctx.FormString(s.RefPrefix+"ref")
-	if refType == "" && name == "" { // a draft saver's pages open on their draft
-		d, err := s.draft(ctx)
-		if err != nil {
-			ctx.ServerError("draft", err)
-			return anorak_service.PipelineRef{}, false
-		}
-		if d != nil && d.Exists() {
-			refType, name = "branch", d.Branch
-		}
-	}
 	ref, err := anorak_service.ResolvePipelineRef(ctx, s.Repo, refType, name)
 	if errors.Is(err, util.ErrNotExist) {
 		ctx.NotFound(nil)
@@ -182,22 +175,10 @@ func setPipelineRef(ctx *context.Context, ref anorak_service.PipelineRef) {
 	setTaskDraftLines(ctx, site, ref)
 }
 
-// draftChoice is one of the doer's drafts in the Production / Your draft switch.
-type draftChoice struct {
-	Name string // a task's title; "" for the doer's own draft
-	Link string
-	On   bool
-}
-
-// setDraftSwitch gives a page on production or one of the doer's drafts the switch between them: their own draft and
-// each of their agent tasks' drafts with changes, named after the task.
+// setDraftSwitch marks a page on one of the doer's agent tasks' drafts with the task's name and the way back to the live
+// version. Their own changes are unsaved changes on the live version, so there's nothing else to switch between.
 func setDraftSwitch(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef) {
-	if ref.Type != "branch" {
-		return
-	}
-	own, err := site.draft(ctx)
-	if err != nil {
-		log.Error("draft of %s in %s: %v", ctx.Doer.Name, site.Repo.FullName(), err)
+	if ref.Type != "branch" || ref.Name == site.Repo.DefaultBranch {
 		return
 	}
 	tasks, err := site.taskDrafts(ctx)
@@ -205,20 +186,10 @@ func setDraftSwitch(ctx *context.Context, site *pipelineSite, ref anorak_service
 		log.Error("task drafts of %s in %s: %v", ctx.Doer.Name, site.Repo.FullName(), err)
 		return
 	}
-	var choices []draftChoice
-	shown := ref.Name == site.Repo.DefaultBranch
-	if own != nil && own.Exists() {
-		choices = append(choices, draftChoice{Link: site.pageAt(ctx, own.Branch), On: ref.Name == own.Branch})
-		shown = shown || ref.Name == own.Branch
-	}
 	for _, t := range tasks {
-		if t.Branch == ref.Name || t.Draft.Count() > 0 {
-			choices = append(choices, draftChoice{Name: t.Task.Title, Link: site.pageAt(ctx, t.Branch), On: t.Branch == ref.Name})
-			shown = shown || t.Branch == ref.Name
+		if t.Branch == ref.Name {
+			ctx.Data["PipelineTaskDraftChip"] = map[string]any{"Agent": t.Agent, "Title": t.Task.Title, "LiveLink": site.pageAt(ctx, site.Repo.DefaultBranch)}
 		}
-	}
-	if shown && len(choices) > 0 {
-		ctx.Data["PipelineDraftSwitch"] = map[string]any{"OnProduction": ref.Name == site.Repo.DefaultBranch, "ProductionLink": site.pageAt(ctx, site.Repo.DefaultBranch), "Choices": choices}
 	}
 }
 
@@ -343,39 +314,71 @@ func workflowSiteOf(ctx *context.Context) *pipelineSite {
 	return s
 }
 
-// codePipelineSite resolves the code repo's page's pipeline repo: its own store, when the doer can read it; nil without
-// one. unreadable is the store when the doer can't read it. A ci= naming another pipeline repo is an older address of
-// the list's picker, which redirects (redirectSharedCI).
+// codeLink is a pipeline repository linked to the code repo whose tab it is, with the doer's permission there.
+type codeLink struct {
+	Repo *repo_model.Repository
+	Perm access_model.Permission
+}
+
+// codeLinks are the code repo's linked pipeline repos as its tab shows them, read once per request
+// (linked until it becomes a normal repository), then the others by name; those the doer can't read apart.
+func codeLinks(ctx *context.Context) (readable []codeLink, unreadable []*repo_model.Repository, err error) {
+	type both struct {
+		readable   []codeLink
+		unreadable []*repo_model.Repository
+	}
+	if b, ok := ctx.Data["codeLinks"].(*both); ok {
+		return b.readable, b.unreadable, nil
+	}
+	code := ctx.Repo.Repository
+	links, err := anorak_model.ListCILinks(ctx, code.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	b := &both{}
+	for _, r := range links {
+		perm, err := access_model.GetDoerRepoPermission(ctx, r, ctx.Doer)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !perm.CanRead(unit.TypeCode) {
+			b.unreadable = append(b.unreadable, r)
+			continue
+		}
+		if err := r.LoadOwner(ctx); err != nil {
+			return nil, nil, err
+		}
+		b.readable = append(b.readable, codeLink{Repo: r, Perm: perm})
+	}
+	ctx.Data["codeLinks"] = b
+	return b.readable, b.unreadable, nil
+}
+
+// codePipelineSite resolves the code repo's page's pipeline repo: the linked one ci= names, else the first the doer can
+// read; nil when it links none they can read, with unreadable the linked ones they can't. A ci= naming a pipeline repo
+// that isn't linked is an older address of the list's picker, which redirects (redirectSharedCI).
 func codePipelineSite(ctx *context.Context) (site *pipelineSite, unreadable []*repo_model.Repository, ok bool) {
 	code := ctx.Repo.Repository
-	store, err := anorak_model.OwnStoreOf(ctx, code.ID)
+	links, unreadable, err := codeLinks(ctx)
 	if err != nil {
-		ctx.ServerError("OwnStoreOf", err)
+		ctx.ServerError("codeLinks", err)
 		return nil, nil, false
 	}
-	if want := ctx.FormString("ci"); want != "" && (store == nil || !strings.EqualFold(store.FullName(), want)) {
-		redirectSharedCI(ctx, want)
-		return nil, nil, false
+	i := 0
+	if want := ctx.FormString("ci"); want != "" {
+		if i = slices.IndexFunc(links, func(l codeLink) bool { return strings.EqualFold(l.Repo.FullName(), want) }); i < 0 {
+			redirectSharedCI(ctx, want)
+			return nil, nil, false
+		}
 	}
-	if store == nil {
-		return nil, nil, true
+	if len(links) == 0 {
+		return nil, unreadable, true
 	}
-	perm, err := access_model.GetDoerRepoPermission(ctx, store, ctx.Doer)
-	if err != nil {
-		ctx.ServerError("GetDoerRepoPermission", err)
-		return nil, nil, false
+	l := links[i]
+	if err := anorak_service.SyncStartRules(ctx, l.Repo, anorak_service.TriggerChangeBy{}, true); err != nil { // makes up for a missed push
+		log.Error("SyncStartRules(%s): %v", l.Repo.FullName(), err)
 	}
-	if !perm.CanRead(unit.TypeCode) {
-		return nil, []*repo_model.Repository{store}, true
-	}
-	if err := store.LoadOwner(ctx); err != nil {
-		ctx.ServerError("LoadOwner", err)
-		return nil, nil, false
-	}
-	if err := anorak_service.SyncStartRules(ctx, store, anorak_service.TriggerChangeBy{}, true); err != nil { // makes up for a missed push
-		log.Error("SyncStartRules(%s): %v", store.FullName(), err)
-	}
-	return &pipelineSite{Repo: store, Perm: perm, Link: ctx.Repo.RepoLink + "/pipelines", CI: store.FullName(), Code: code}, nil, true
+	return &pipelineSite{Repo: l.Repo, Perm: l.Perm, Link: ctx.Repo.RepoLink + "/pipelines", CI: l.Repo.FullName(), Code: code}, unreadable, true
 }
 
 // redirectSharedCI sends an older address of a code repo's Pipelines page on another pipeline repo it links and the doer
@@ -383,9 +386,9 @@ func codePipelineSite(ctx *context.Context) (site *pipelineSite, unreadable []*r
 // repo's own tab, which checks access itself. Any other ci= is a 404, the same for unlinked, missing and unreadable repos.
 func redirectSharedCI(ctx *context.Context, want string) {
 	code := ctx.Repo.Repository
-	links, err := anorak_model.ListCILinks(ctx, code.ID)
+	links, err := anorak_model.ListReachableCIRepos(ctx, code.ID)
 	if err != nil {
-		ctx.ServerError("ListCILinks", err)
+		ctx.ServerError("ListReachableCIRepos", err)
 		return
 	}
 	i := slices.IndexFunc(links, func(r *repo_model.Repository) bool { return strings.EqualFold(r.FullName(), want) })
@@ -491,4 +494,27 @@ func sharedUseOfFile(ctx *context.Context, ci *repo_model.Repository, file strin
 		link += "?run=" + strconv.FormatInt(run, 10)
 	}
 	return link, true
+}
+
+// linkingCodeRepo is the code repo a request sent from its tab names, by full name, when it links the pipeline repo whose
+// endpoint this is and the doer can read it; nil otherwise, so the request is answered as on the pipeline repo's own tab.
+func linkingCodeRepo(ctx *context.Context, name string) (*repo_model.Repository, error) {
+	owner, repoName, ok := strings.Cut(name, "/")
+	if !ok {
+		return nil, nil //nolint:nilnil // nil: no linking code repo named
+	}
+	code, err := repo_model.GetRepositoryByOwnerAndName(ctx, owner, repoName)
+	if repo_model.IsErrRepoNotExist(err) {
+		return nil, nil //nolint:nilnil // nil: no linking code repo named
+	} else if err != nil {
+		return nil, err
+	}
+	if linked, err := anorak_model.IsCILinked(ctx, code.ID, ctx.Repo.Repository.ID); err != nil || !linked {
+		return nil, err
+	}
+	perm, err := access_model.GetDoerRepoPermission(ctx, code, ctx.Doer)
+	if err != nil {
+		return nil, err
+	}
+	return util.Iif(perm.CanRead(unit.TypeCode), code, nil), nil
 }

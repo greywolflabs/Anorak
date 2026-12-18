@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"gitea.dev/models/anorak/putlive"
 	asymkey_model "gitea.dev/models/asymkey"
 	deploykey_model "gitea.dev/models/deploykey"
 	"gitea.dev/models/perm"
@@ -236,13 +237,22 @@ func ServCommand(ctx *context.PrivateContext) {
 		return
 	}
 
+	pending := false
+	if repo != nil {
+		if pending, err = putlive.Pending(ctx, repo.ID); err != nil {
+			ctx.PrivateInternalErrorf("Unable to check %s for a pipeline store not converted yet: %v", repoLogName, err)
+			return
+		}
+	}
+
 	// Permissions checking:
 	if repo != nil &&
 		(mode > perm.AccessModeRead ||
 			repo.IsPrivate ||
 			owner.Visibility.IsPrivate() ||
 			user.IsRestricted ||
-			setting.Service.RequireSignInViewStrict) {
+			setting.Service.RequireSignInViewStrict ||
+			pending) { // locked to all but its owners until converted, public or not
 		// Because of the special ref "refs/for" (AGit) we will need to delay write permission check,
 		// AGit flow needs to write its own ref when the doer has "reader" permission (allowing to create PR).
 		// The real permission check is done in HookPreReceive (routers/private/hook_pre_receive.go).

@@ -46,3 +46,17 @@ type swaggerResponseDriveFileList struct {
 	// in:body
 	Body []api.DriveFile `json:"body"`
 }
+
+// DriveStorage
+// swagger:response DriveStorage
+type swaggerResponseDriveStorage struct {
+	// in:body
+	Body api.DriveStorage `json:"body"`
+}
+
+// DriveStorageTest
+// swagger:response DriveStorageTest
+type swaggerResponseDriveStorageTest struct {
+	// in:body
+	Body api.DriveStorageTest `json:"body"`
+}

@@ -149,8 +149,8 @@ func (*FleetSlot) TableName() string { return "anorak_fleet_slot" }
 
 // FleetRunnerConfig counts changes to what a fleet runner's files let its jobs reach. A long-lived slot made for an
 // older one claims nothing and is replaced; 1 took Docker from a long-lived runner's jobs, 2 reaches the server on this
-// machine rather than at ROOT_URL.
-const FleetRunnerConfig = 2
+// machine rather than at ROOT_URL, 3 has IDs apart from people's containers.
+const FleetRunnerConfig = 3
 
 // OldConfig reports whether the slot's runner was made for an older FleetRunnerConfig
 func (s *FleetSlot) OldConfig() bool { return s.Config < FleetRunnerConfig }

@@ -37,6 +37,7 @@ func TestAnorakMemberPipelineUse(t *testing.T) {
 		require.NoError(t, db.Insert(ctx, &organization.TeamRepo{OrgID: 3, TeamID: 2, RepoID: ci.ID}))
 		testCreateFileInBranch(t, user2, ci, createFileInBranchOptions{OldBranch: "main"}, map[string]string{
 			"build.yaml": "on:\n  workflow_call:\njobs:\n  build:\n    runs-on: x\n    steps: [{run: make}]\n",
+			"test.yaml":  "on: push\njobs:\n  test:\n    runs-on: x\n    steps: [{run: make test}]\n",
 		})
 		sess := loginUser(t, "user2")
 		settings := "/" + ci.FullName() + "/settings/pipelines"
@@ -67,7 +68,12 @@ func TestAnorakMemberPipelineUse(t *testing.T) {
 		require.NoError(t, err)
 		linked, err := anorak_model.IsCILinked(ctx, code.ID, ci.ID)
 		require.NoError(t, err)
-		assert.True(t, linked)
+		assert.False(t, linked, "using one pipeline links nothing")
+		require.NoError(t, anorak_service.LinkCIRepo(ctx, user2, code, ci))
+		rows, err := anorak_model.ListFileTriggers(ctx, code.ID, ci.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "build.yaml is used by hand, so only test.yaml gets a linked row")
+		assert.True(t, rows[0].Enabled)
 
 		share(false)
 		page := fmt.Sprintf("/%s/pipelines/shared/%d", code.FullName(), use.ID)
@@ -81,5 +87,6 @@ func TestAnorakMemberPipelineUse(t *testing.T) {
 		got, err := anorak_model.GetTrigger(ctx, code.ID, use.ID)
 		require.NoError(t, err)
 		assert.False(t, got.Enabled)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.Trigger{ID: rows[0].ID}).Enabled, "the linked pipeline turns off too")
 	})
 }

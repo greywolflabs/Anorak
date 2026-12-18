@@ -98,6 +98,7 @@ func (e *Engine) CheckConnection(ctx context.Context, run runner.EngineRun) (run
 	out, err = run(ctx, true, "login", "status")
 	for line := range strings.Lines(string(out)) { // a warning may come first on the same stream
 		switch line = strings.TrimSpace(line); {
+		case err != nil && strings.HasPrefix(line, "Logged in"): // a sign-in counts only from a command that succeeded
 		case strings.HasPrefix(line, "Logged in using ChatGPT"):
 			return runner.Connection{Connected: true, Login: agent.LoginSubscription}, nil
 		case strings.HasPrefix(line, "Logged in using an API key"):
@@ -107,9 +108,9 @@ func (e *Engine) CheckConnection(ctx context.Context, run runner.EngineRun) (run
 		}
 	}
 	if err != nil {
-		return runner.Connection{}, fmt.Errorf("codex login status: %w", err)
+		return runner.Connection{}, &runner.CheckFailed{Err: fmt.Errorf("codex login status: %w", err)}
 	}
-	return runner.Connection{}, errors.New("codex login status said something unknown")
+	return runner.Connection{}, &runner.CheckFailed{Err: errors.New("codex login status said something unknown")}
 }
 
 // ListModels lists the app-server's models that aren't hidden, run as the person start runs it for.

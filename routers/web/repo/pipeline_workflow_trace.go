@@ -62,16 +62,18 @@ func pickedWorkflowRun(ctx *context.Context, site *pipelineSite, file string) (*
 	return run, true
 }
 
-// setWorkflowTrace gives a workflow's Files page Show last run, or with ?wf_run= that run: the file at the run's commit
-// with each job's status, live while it runs. Only viewers who can read the repo's Actions see runs.
+// setWorkflowTrace gives a workflow's Files page its newest run, drawn on the graph while it runs, or with ?wf_run= that
+// run: the file at the run's commit with each job's status. A finished newest run is only linked, as View latest run.
+// Only viewers who can read the repo's Actions see runs.
 func setWorkflowTrace(ctx *context.Context, site *pipelineSite, ref anorak_service.PipelineRef, view *pipelineFileView, last *actions_model.ActionRun) bool {
 	if !ctx.Repo.Permission.CanRead(unit.TypeActions) {
 		return true
 	}
 	run, ok := pickedWorkflowRun(ctx, site, view.Path)
+	picked := run != nil
 	if !ok {
 		return false
-	} else if run != nil {
+	} else if picked {
 		ctx.Data["TracePicked"] = true
 	} else {
 		run = last
@@ -80,6 +82,9 @@ func setWorkflowTrace(ctx *context.Context, site *pipelineSite, ref anorak_servi
 		return true
 	}
 	ctx.Data["WorkflowTraceRun"] = run
+	if !picked && run.Status.IsDone() {
+		return true
+	}
 	file, err := anorak_service.WorkflowRunPath(ctx, site.Repo, run) // the workflow folder may have moved since
 	if errors.Is(err, util.ErrNotExist) {
 		ctx.Data["TraceUnavailable"] = run.Index

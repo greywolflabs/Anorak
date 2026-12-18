@@ -20,20 +20,11 @@ type PipelineRepo struct {
 	OwnerID     int64              `xorm:"INDEX NOT NULL"`
 	RepoID      int64              `xorm:"UNIQUE NOT NULL"`
 	CreatedFor  int64              `xorm:"'created_for_repo_id' INDEX NOT NULL DEFAULT 0"`       // the code repo it was created together with, kept when unlinked
-	StartRules  string             `xorm:"'start_rules_commit' VARCHAR(64) NOT NULL DEFAULT ''"` // a store's production commit its start rules were last brought in line with
+	StartRules  string             `xorm:"'start_rules_commit' VARCHAR(64) NOT NULL DEFAULT ''"` // read once at upgrade to seed anorak_link_sync
+	AdminsLive  bool               `xorm:"'admins_put_live' NOT NULL DEFAULT false"`             // only admins put changes live; writers save their own branches and ask
+	Converted   int64              `xorm:"'converted_from' NOT NULL DEFAULT 0"`                  // the code repo it was the hidden store of, before it became an ordinary one
+	StartOff    bool               `xorm:"'runs_here_start_off' NOT NULL DEFAULT false"`         // its first runs-here rows start off: a store ignored runs-here
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
-}
-
-// StartRulesCommit is the store's production commit its pipelines' trigger rows last matched, "" for none yet.
-func StartRulesCommit(ctx context.Context, storeID int64) (string, error) {
-	var sha string
-	_, err := db.GetEngine(ctx).Table(new(PipelineRepo)).Where("repo_id = ?", storeID).Cols("start_rules_commit").Get(&sha)
-	return sha, err
-}
-
-func SetStartRulesCommit(ctx context.Context, storeID int64, sha string) error {
-	_, err := db.GetEngine(ctx).Where("repo_id = ?", storeID).Cols("start_rules_commit").Update(&PipelineRepo{StartRules: sha})
-	return err
 }
 
 func (*PipelineRepo) TableName() string {
@@ -102,7 +93,7 @@ func DeletePipelineRowsByRepo(ctx context.Context, repoID int64) error {
 		if _, err := sess.In("run_id", runs).Delete(new(RunFile)); err != nil {
 			return err
 		}
-		for _, table := range []any{new(Run), new(TriggerHistory), new(TriggerWebhook), new(PipelineRepo), new(WorkflowMove), new(PipelineSetting)} {
+		for _, table := range []any{new(Run), new(TriggerHistory), new(TriggerWebhook), new(PipelineRepo), new(WorkflowMove), new(PipelineSetting), new(PipelineUnsaved), new(PipelineUnsavedImport)} {
 			if _, err := sess.Where(byRepo).Delete(table); err != nil {
 				return err
 			}
@@ -120,9 +111,6 @@ func DeletePipelineRowsByRepo(ctx context.Context, repoID int64) error {
 			return err
 		}
 		if err := clearFleetRepo(ctx, repoID); err != nil {
-			return err
-		}
-		if err := ClearStoresOf(ctx, repoID); err != nil { // the delete decides about the store once this commits
 			return err
 		}
 		return DeleteCILinksOf(ctx, repoID)
@@ -146,4 +134,40 @@ func ListPipelineRepos(ctx context.Context) ([]*repo_model.Repository, error) {
 		Join("INNER", "branci_pipeline_repo", "branci_pipeline_repo.repo_id = repository.id").
 		OrderBy("repository.owner_name, repository.lower_name").
 		Find(&repos)
+}
+
+// SetAdminsPutLive sets whether only admins put changes live in pipeline repository repoID; changed says whether it was
+// otherwise. A store's rule stays its code repo's writers_promote.
+func SetAdminsPutLive(ctx context.Context, repoID int64, on bool) (changed bool, err error) {
+	n, err := db.GetEngine(ctx).Table(new(PipelineRepo)).
+		Where(builder.Eq{"repo_id": repoID, "created_for_repo_id": 0}.And(builder.Neq{"admins_put_live": on})).
+		Cols("admins_put_live").Update(&PipelineRepo{AdminsLive: on})
+	return n > 0, err
+}
+
+// ConvertStore makes store an ordinary pipeline repository: out of every hidden list, its access its own rows from now
+// on. codeID is the code repo it was the store of, adminsLive whether only admins put changes live there, and its first
+// runs-here rows start off, as a store ignored runs-here.
+func ConvertStore(ctx context.Context, storeID, codeID int64, adminsLive bool) error {
+	_, err := db.GetEngine(ctx).Table(new(PipelineRepo)).Where("repo_id = ?", storeID).
+		Cols("created_for_repo_id", "admins_put_live", "converted_from", "runs_here_start_off").
+		Update(&PipelineRepo{AdminsLive: adminsLive, Converted: codeID, StartOff: true})
+	return err
+}
+
+// RunsHereStartsOff reports whether repoID's runs-here rows made next start off.
+func RunsHereStartsOff(ctx context.Context, repoID int64) (bool, error) {
+	return db.GetEngine(ctx).Table(new(PipelineRepo)).Where("repo_id = ? AND runs_here_start_off = ?", repoID, true).Exist()
+}
+
+// ClearRunsHereStartOff lets repoID's runs-here rows start on again, once its first ones were made off.
+func ClearRunsHereStartOff(ctx context.Context, repoID int64) error {
+	_, err := db.GetEngine(ctx).Table(new(PipelineRepo)).Where("repo_id = ?", repoID).Cols("runs_here_start_off").Update(&PipelineRepo{})
+	return err
+}
+
+// ClearLinkAuthor writes a converted store's link as the store's was: its rows are written as whoever moves production.
+func ClearLinkAuthor(ctx context.Context, repoID, ciRepoID int64) error {
+	_, err := db.GetEngine(ctx).Table(new(CILink)).Where("repo_id = ? AND ci_repo_id = ?", repoID, ciRepoID).Cols("created_by").Update(&CILink{})
+	return err
 }

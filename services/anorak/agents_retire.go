@@ -149,6 +149,9 @@ func ForgetAgentHost(ctx context.Context, host *anorak_model.AgentRunner, retire
 	if err != nil {
 		return err
 	}
+	if IsPersonHost(host) {
+		KickPeople()
+	}
 	log.Info("%s agents forgot retiring host %d (retirement %s)", logPrefix, host.ID, retirementID)
 	recordAgentHostForget(ctx, host, retirementID)
 	publishSaveHints(cancelled...)

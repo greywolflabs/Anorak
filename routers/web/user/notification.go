@@ -392,7 +392,7 @@ func NotificationWatching(ctx *context.Context) {
 	ctx.Data["IsPrivate"] = private
 
 	repos, count, err := repo_model.SearchRepository(ctx, repo_model.SearchRepoOptions{
-		HideOwnStores: true,
+		HideHiddenRepos: true,
 		ListOptions: db.ListOptions{
 			PageSize: setting.UI.User.RepoPagingNum,
 			Page:     page,

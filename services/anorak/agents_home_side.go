@@ -76,6 +76,7 @@ type HomeAlert struct {
 	Host   *anorak_model.AgentRunner // nil for no_host
 	Engine string
 	Reason string // a Paused* code
+	Repo   string // the added repo an added_repo_* reason names
 	Count  int
 }
 
@@ -105,7 +106,7 @@ func homePulls(ctx context.Context, doer *user_model.User, repos map[int64]*repo
 
 // homePaused says, for each queued task the doer drives, why the repo's host can't start it, as dispatch decides, and
 // sums those reasons into alerts. A task that only waits for the host's capacity isn't paused.
-func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*repo_model.Repository) (map[int64]string, []*HomeAlert, error) {
+func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*repo_model.Repository) (map[int64]PausedReason, []*HomeAlert, error) {
 	ids := make([]int64, 0, len(repos))
 	for id := range repos {
 		ids = append(ids, id)
@@ -135,7 +136,7 @@ func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*rep
 	}
 	hosts := map[[2]int64]*anorak_model.AgentRunner{}
 	placed := map[string]string{} // a reason by repo and turn identity, each placed once
-	paused := map[int64]string{}
+	paused := map[int64]PausedReason{}
 	alerts := map[string]*HomeAlert{}
 	var order []string
 	for _, task := range tasks {
@@ -154,8 +155,21 @@ func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*rep
 			}
 			hosts[hostKey] = host
 		}
-		reason := PausedNoHost
-		if host != nil {
+		reason, addedRepo := PausedNoHost, ""
+		if host == nil {
+			if personal, err := RepoRunsPersonal(ctx, repo); err != nil {
+				log.Error("%s agents home: placement of repo %d: %v", logPrefix, repo.ID, err)
+				continue
+			} else if personal { // Home lists the doer's own tasks: theirs to set up
+				reason = PausedNoOwnHost
+			}
+		}
+		if b, err := taskReposBlocker(ctx, repo, task, turn, host); err != nil { // the task's own repos, never one placement's
+			log.Error("%s agents home: added repos of task %d: %v", logPrefix, task.ID, err)
+			continue
+		} else if b != nil && (host != nil || b.Repo != "") {
+			reason, addedRepo = b.Code, b.Repo
+		} else if host != nil {
 			id := turn.Identity
 			key := fmt.Sprint(repo.ID, "/", id.DriverID, "/", id.CredentialOwnerID, "/", id.Engine, "/", id.Login, "/", id.ModelServer, "/", id.ModelServerSource, "/", turn.Mode, "/", turn.Fix != nil)
 			var known bool
@@ -174,13 +188,13 @@ func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*rep
 			continue
 		}
 		if reason == PausedOwnerNotMapped || reason == PausedNotSignedIn && turn.Identity.CredentialOwnerID != doer.ID {
-			paused[task.ID] = PausedWaitingSignIn // someone else's account: the row says it waits, and no more
+			paused[task.ID] = PausedReason{Code: PausedWaitingSignIn} // someone else's account: the row says it waits, and no more
 			continue
 		}
-		paused[task.ID] = reason
-		key := fmt.Sprint(cmp.Or(host, &anorak_model.AgentRunner{}).ID, "/", turn.Identity.Engine, "/", reason)
+		paused[task.ID] = PausedReason{Code: reason, Repo: addedRepo}
+		key := fmt.Sprint(cmp.Or(host, &anorak_model.AgentRunner{}).ID, "/", turn.Identity.Engine, "/", reason, "/", addedRepo)
 		if alerts[key] == nil {
-			alerts[key], order = &HomeAlert{Host: host, Engine: turn.Identity.Engine, Reason: reason}, append(order, key)
+			alerts[key], order = &HomeAlert{Host: host, Engine: turn.Identity.Engine, Reason: reason, Repo: addedRepo}, append(order, key)
 		}
 		alerts[key].Count++
 	}

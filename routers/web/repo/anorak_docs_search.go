@@ -54,6 +54,9 @@ func DocsSearch(ctx *context.Context) {
 		return
 	}
 	docsData(ctx, "")
+	if v := docsStorageData(ctx); v != nil && v.Reason != "" && !v.LastOK.IsZero() {
+		ctx.Data["DocsSearchAsOf"] = v.LastOK // the share doesn't answer: results are as its last check left them
+	}
 	ctx.Data["Title"] = ctx.Locale.TrString("repo.docs.search_title", q)
 	ctx.Data["DocsCrumbSuffix"] = ctx.Locale.TrString("repo.docs.search_crumb")
 	ctx.Data["DocsKeyword"] = q

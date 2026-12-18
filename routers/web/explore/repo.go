@@ -29,8 +29,8 @@ type RepoSearchOptions struct {
 	Restricted       bool
 	PageSize         int
 	OnlyShowRelevant bool
-	HideOwnStores    bool // every list but the site admin's
-	TagOwnStores     bool // the site admin's: whose store a repository is
+	HideHiddenRepos  bool // every list but the site admin's
+	TagFleetRepo     bool // the site admin's
 	TplName          templates.TplName
 }
 
@@ -105,7 +105,7 @@ func RenderRepoSearch(ctx *context.Context, opts *RepoSearchOptions) {
 		Actor:              ctx.Doer,
 		OrderBy:            orderBy,
 		Private:            opts.Private,
-		HideOwnStores:      opts.HideOwnStores,
+		HideHiddenRepos:    opts.HideHiddenRepos,
 		Keyword:            keyword,
 		OwnerID:            opts.OwnerID,
 		AllPublic:          true,
@@ -136,15 +136,7 @@ func RenderRepoSearch(ctx *context.Context, opts *RepoSearchOptions) {
 		return
 	}
 
-	if opts.TagOwnStores {
-		ids := make([]int64, 0, len(repos))
-		for _, r := range repos {
-			ids = append(ids, r.ID)
-		}
-		if ctx.Data["StoreOf"], err = anorak_model.OwnStoreNames(ctx, ids); err != nil {
-			ctx.ServerError("OwnStoreNames", err)
-			return
-		}
+	if opts.TagFleetRepo {
 		if ctx.Data["FleetRepoID"], err = anorak_model.GetFleetRepoID(ctx, 0); err != nil {
 			ctx.ServerError("GetFleetRepoID", err)
 			return
@@ -191,6 +183,6 @@ func Repos(ctx *context.Context) {
 		Private:          ctx.Doer != nil,
 		TplName:          tplExploreRepos,
 		OnlyShowRelevant: onlyShowRelevant,
-		HideOwnStores:    true,
+		HideHiddenRepos:  true,
 	})
 }

@@ -7,14 +7,37 @@ to production ([releases.md](releases.md#promoting-to-production)):
 | System | Checked by | How |
 |---|---|---|
 | Linux, `amd64` and `arm64` | CI, on every pull request and release | `tools/release-smoke.sh` ([releases.md](releases.md#building)) and the deploy to the test node ([install.md](install.md#the-test-node)) |
+| Linux multi-user, `amd64` | a person, by hand | a throwaway VM, [below](#multi-user-linux) |
 | Windows (WSL2) | a person, by hand | the Windows 11 test VM, [below](#windows-wsl2) |
 | macOS, Apple silicon | a person, by hand | the macOS test VM, [below](#macos) |
 
-No CI runner runs Windows or macOS, so a person runs both lists on the release before it's promoted. The results go
+No CI runner runs Windows or macOS, or a multi-user install, so a person runs these lists on the release before it's promoted. The results go
 in a comment on the pull request that readies the release, one line per system with the step numbers that passed and
 what failed, and a failure holds the promotion. An engine or feature that's new on one system gets its first check in
 the issue that adds it (Gemini CLI and Antigravity on macOS: issue 1064);
 these lists cover what every release must keep working.
+
+## Multi-user (Linux)
+
+On a throwaway Ubuntu 24.04 VM with 4 cores and 8 GB, started from a clean disk for each check, never the test node,
+which stays single-user. What multi-user does is in [install.md](install.md#peoples-containers-multi-user).
+
+1. **Fresh install.** `sudo bash install.sh --version <tag> --mode multi` downloads and checks the release and loads
+   the agent host image. The owner clicks **Sign in to Claude** under Settings → AI → Agents: the card goes through
+   making (about 3 minutes the first time), installing and connecting to ready, and the sign-in terminal opens. After
+   signing in to Claude Code and Codex, a task with each finishes and pushes its branch.
+2. **A second person.** An invited person signs in the same way and their task finishes. Site Administration → Agents
+   lists both containers as running, 2 places used.
+3. **Remove and sign in again.** **Remove** on the second person's host: the container goes, its files are kept, and
+   signing in again brings them back, ready. **Remove** again, then **Delete files** frees the place.
+4. **Upgrade.** Install the next build with a task running: the turn ends, people's containers come back on the new
+   image (Site Administration → Agents) and a new task finishes. `sudo bash install.sh --restore-last` puts the previous
+   release back.
+5. **Switch.** On a clean disk, install production's latest release single-user, start a task, then run the new
+   release's `install.sh` with `--mode multi`: it says `outcome=switched` in `--result-file`, the built-in host's
+   retirement finishes (`anorak admin agents builtin-status`, as the install says), the task's unpushed work is saved,
+   and the owner signs in to their own container. The next run of the install removes the built-in host's service.
+   `--restore` of the backup the switch took brings back single-user with the built-in host, and a task finishes.
 
 ## Windows (WSL2)
 
@@ -39,8 +62,9 @@ a Proxmox VM at Windows 11's minimum, built once and rolled back to its `clean` 
    It says how much memory WSL has before it asks about containers (answer yes), ends with `http://localhost:3000/`,
    and asks "Keep Anorak running?": answer yes.
 2. **Use it.** `http://localhost:3000/` opens in Edge. Connect Claude and Codex under **Settings → Agents**; a Work
-   task with each finishes in a new repository; the repository's Terminal keeps its output after its tab is closed and
-   opened again.
+   task with each finishes in a new repository; a Claude task there with a second new repository added (**+ Add repo**)
+   commits in both, **Open pull request** opens both pull requests and **Merge all in order** merges them; the
+   repository's Terminal keeps its output after its tab is closed and opened again.
 3. **Runners.** **Site Administration → Actions → Runners → Add runners** with one runner of `Memory each` 1G
    deploys and the runner comes online. In a private repository, a workflow on that runner's label with
    `actions/checkout`, a step that uploads an artifact and a job after it that downloads it, and `actions/cache` saving
@@ -75,8 +99,9 @@ on a fresh clone each time. The check runs the release's own darwin-arm64 binary
    `sudo bash install.sh --local-binary anorak-<version>-darwin-arm64 --release-json release.json --checksums SHA256SUMS`.
    It asks nothing about containers and ends with `http://<name>.local:3000/`.
 2. **Use it.** The address opens in Safari on the VM and on the host Mac. Connect Claude and Codex under
-   **Settings → Agents**; a Work task with each finishes in a new repository; the repository's Terminal keeps its
-   output after its tab is closed and opened again.
+   **Settings → Agents**; a Work task with each finishes in a new repository; a Claude task there with a second new
+   repository added (**+ Add repo**) commits in both, **Open pull request** opens both pull requests and **Merge all in
+   order** merges them; the repository's Terminal keeps its output after its tab is closed and opened again.
 3. **Restart.** Restart the VM and log in to nothing: from the host Mac the address answers, **Site Administration →
    Agents** shows the built-in host online, and a Claude task finishes.
 4. **Upgrade and restore.** On a fresh clone, install production's latest release with the one-line command, then the

@@ -40,6 +40,15 @@ func PersonHostScope(userID int64) anorak_model.HostScope {
 // new one would take over its container before it finished.
 func EnsurePersonHost(ctx context.Context, userID int64) (host *anorak_model.AgentRunner, token string, err error) {
 	err = globallock.LockAndDo(ctx, anorak_model.HostScopeLockKey(PersonHostScope(userID)), func(ctx context.Context) error {
+		host, token, err = ensurePersonHostLocked(ctx, userID)
+		return err
+	})
+	return host, token, err
+}
+
+// ensurePersonHostLocked is EnsurePersonHost for a caller holding the person's lock.
+func ensurePersonHostLocked(ctx context.Context, userID int64) (host *anorak_model.AgentRunner, token string, err error) {
+	err = func() error {
 		release, err := globallock.Lock(ctx, anorak_model.AgentModeLockKey)
 		if err != nil {
 			return err
@@ -85,7 +94,7 @@ func EnsurePersonHost(ctx context.Context, userID int64) (host *anorak_model.Age
 			host.TokenHash = auth_model.HashToken(token, host.TokenSalt)
 			return db.Insert(ctx, host)
 		})
-	})
+	}()
 	if err != nil {
 		return nil, "", err
 	}
@@ -104,4 +113,33 @@ func IsPersonHost(host *anorak_model.AgentRunner) bool {
 func PersonAgentHosts(ctx context.Context) ([]*anorak_model.AgentRunner, error) {
 	var hosts []*anorak_model.AgentRunner
 	return hosts, db.GetEngine(ctx).Where(builder.Eq{"level": anorak_model.HostLevelPerson}).OrderBy("id").Find(&hosts)
+}
+
+// personHostLocked returns the person's host, active or retiring, nil when there is none. Call it under the person's
+// lock.
+func personHostLocked(ctx context.Context, userID int64) (*anorak_model.AgentRunner, error) {
+	var hosts []*anorak_model.AgentRunner
+	if err := db.GetEngine(ctx).Where(PersonHostScope(userID).Cond()).OrderBy("id").Limit(1).Find(&hosts); err != nil || len(hosts) == 0 {
+		return nil, err
+	}
+	return hosts[0], nil
+}
+
+// rotatePersonHostTokenLocked gives the person's host, active or retiring, a new token, for a container made again: the
+// old one stops working, while the host, its leases and its retirement stay. Call it under the person's lock, with the
+// host's container stopped.
+func rotatePersonHostTokenLocked(ctx context.Context, host *anorak_model.AgentRunner) (string, error) {
+	token := hex.EncodeToString(util.CryptoRandomBytes(20))
+	salt := util.CryptoRandomString(10)
+	n, err := db.GetEngine(ctx).ID(host.ID).Where(builder.Eq{"level": anorak_model.HostLevelPerson}).Cols("token_salt", "token_hash", "token_last_eight").
+		Update(&anorak_model.AgentRunner{TokenSalt: salt, TokenHash: auth_model.HashToken(token, salt), TokenLastEight: token[len(token)-8:]})
+	if err != nil {
+		return "", err
+	}
+	if n == 0 {
+		return "", errRunnerNotFound
+	}
+	host.TokenSalt, host.TokenHash, host.TokenLastEight = salt, auth_model.HashToken(token, salt), token[len(token)-8:]
+	log.Info("%s agents: person host %d got a new token for its container", logPrefix, host.ID)
+	return token, nil
 }

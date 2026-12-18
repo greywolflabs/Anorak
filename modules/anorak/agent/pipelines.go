@@ -25,7 +25,7 @@ type PipelineSummary struct {
 	Source    PipelineSource    `json:"source"`
 	Triggers  []PipelineTrigger `json:"triggers"`
 	LastRun   *PipelineRunRef   `json:"last_run"`
-	// StartRuleFile is set when the pipeline is a pipeline file's start rule in the repository's own pipeline store: its
+	// StartRuleFile is set when the pipeline is a pipeline file's start rule in a linked pipeline repository: its
 	// triggers, name, source and cancel_older change only in that file's on: and anorak: block; enabled changes here
 	StartRuleFile string `json:"start_rule_file,omitempty"`
 	Kind          string `json:"kind"` // own (StartRuleFile set) or shared: a use of a pipeline repository's file
@@ -77,7 +77,7 @@ type PipelineRunRef struct {
 type Pipeline struct {
 	PipelineSummary
 	Version     int64          `json:"version"` // moves at every edit but enabling or disabling it
-	Manual      bool           `json:"manual"`  // has the workflow_dispatch trigger, so code writers may run it, not only admins
+	Manual      bool           `json:"manual"`  // has the workflow_dispatch trigger
 	CancelOlder bool           `json:"cancel_older"`
 	CanEdit     bool           `json:"can_edit"`
 	CanRun      bool           `json:"can_run"`
@@ -325,10 +325,30 @@ type PipelineLinks struct {
 	Linkable []string       `json:"linkable"`
 }
 
-// PipelineLink is a linked pipeline repository; OwnStore is the repository's own pipeline store, which stays linked.
+// PipelineLink is a linked pipeline repository.
 type PipelineLink struct {
 	FullName string `json:"full_name"`
-	OwnStore bool   `json:"own_store,omitempty"`
+}
+
+// PipelineRepoSettings are a pipeline repository's settings, as its Settings › Pipelines shows them.
+type PipelineRepoSettings struct {
+	// only the repository's admins put changes live; false: everyone who can change its code
+	AdminsPutLive bool `json:"admins_put_live"`
+	// approvals production asks for before changes go live, 0 for none; null while review_custom
+	ReviewApprovals *int64 `json:"review_approvals"`
+	// production has protection rules set by hand that the setting can't show
+	ReviewCustom bool `json:"review_custom"`
+	// members' own repositories may use it through team read; only an organization's pipeline repository has it
+	MembersOwnRepos *bool `json:"members_own_repos,omitempty"`
+}
+
+// EditPipelineRepoSettingsOption changes a pipeline repository's settings: one left out, or null, keeps its value.
+type EditPipelineRepoSettingsOption struct {
+	AdminsPutLive *bool `json:"admins_put_live,omitempty"`
+	// 0, 1 or 2; replaces or removes the protection rule named after production, other rules covering it stay
+	ReviewApprovals *int64 `json:"review_approvals,omitempty"`
+	// only on an organization's pipeline repository
+	MembersOwnRepos *bool `json:"members_own_repos,omitempty"`
 }
 
 // NodeTestsMax is how many node tests an attempt starts at most: each is an Actions run.
@@ -390,9 +410,8 @@ type PipelineLinkChange struct {
 
 // PipelineLinkState is a pipeline repository as link_pipeline_repo's card reads it.
 type PipelineLinkState struct {
-	Repo     string `json:"repo"`
-	RepoID   int64  `json:"repo_id"`
-	Private  bool   `json:"private,omitzero"`
-	Linked   bool   `json:"linked,omitzero"`
-	OwnStore bool   `json:"own_store,omitzero"`
+	Repo    string `json:"repo"`
+	RepoID  int64  `json:"repo_id"`
+	Private bool   `json:"private,omitzero"`
+	Linked  bool   `json:"linked,omitzero"`
 }

@@ -78,7 +78,7 @@ function onReset() {
 // within the edit's turn in the queue, whether it applied
 function editFile(build: EditOps | (() => EditOps), field = '', changes = 0, applied?: (ok: boolean) => void) {
   if (!editable) return Promise.resolve();
-  return d.queue(async (live) => {
+  return d.queue(async (live, markFailed) => {
     try {
       const ops = nodeFileOps(typeof build === 'function' ? build() : build);
       if (!ops.length) return;
@@ -87,6 +87,7 @@ function editFile(build: EditOps | (() => EditOps), field = '', changes = 0, app
       if (!live()) return;
       if (!resp.ok) {
         errors.value = {...errors.value, [field || '_']: json.errorMessage ?? resp.statusText}; // its field shows the file's value again
+        markFailed();
         applied?.(false);
         return;
       }
@@ -98,6 +99,7 @@ function editFile(build: EditOps | (() => EditOps), field = '', changes = 0, app
       applied?.(true);
     } catch (err) {
       errors.value = {...errors.value, [field || '_']: String(err)};
+      markFailed();
       applied?.(false);
     }
   });
@@ -235,7 +237,7 @@ watch(() => view.value?.kind ?? '', (kind) => {
 
 const unapplied = () => (f.failed.value ? t.node_file_unapplied : ''); // Propose, Rename and Delete wait for the YAML to apply
 const blocked = computed(() => props.data.propose_off || (stale.value ? t.stale : '') || unapplied());
-const showBar = computed(() => d.cs.total.value > 0 || d.opened.value !== null || d.bar !== null);
+const showBar = computed(() => d.cs.live !== null || d.cs.total.value > 0 || d.opened.value !== null || d.bar !== null);
 const onBeforeUnload = (e: BeforeUnloadEvent) => {
   if (busy.value > 0 || f.dirty.value || typed.dirty.value || !d.storable.value && d.cs.total.value > 0) e.preventDefault();
 };

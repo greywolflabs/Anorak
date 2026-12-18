@@ -41,9 +41,8 @@ func TestAnorakTaskDraft(t *testing.T) {
 		if !code.UnitEnabled(ctx, unit_model.TypeActions) {
 			require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: code.ID, Type: unit_model.TypeActions, Config: &repo_model.ActionsConfig{}}))
 		}
-		store, _, err := anorak_service.EnsureOwnStore(ctx, user2, code)
-		require.NoError(t, err)
-		require.NoError(t, anorak_model.SetWritersPromote(ctx, code.OwnerID, code.ID, false))
+		store := linkedPipelineRepo(t, user2, code)
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, store, user4, perm_model.AccessModeWrite))
 		gitRepo, err := git.OpenRepository(ctx, store)
 		require.NoError(t, err)
 		defer gitRepo.Close()
@@ -82,20 +81,21 @@ func TestAnorakTaskDraft(t *testing.T) {
 		const branch = "td/agent-1"
 		task := taskDraft(1, user2, "Label new issues", branch)
 
-		t.Run("SwitchAndLine", func(t *testing.T) {
+		t.Run("ChipAndLine", func(t *testing.T) {
 			doc := page(owner, "?file=pipelines/live.yaml")
-			assert.Equal(t, "Label new issues", strings.TrimSpace(doc.Find(`[data-testid="draft-switch-task"] .pb-draft-name`).Text()), "one more choice, named after the task")
 			line := doc.Find(`[data-testid="pipeline-task-draft"]`)
 			assert.Contains(t, line.Text(), "Claude has a draft in Label new issues")
 			link, _ := line.Find("a").Attr("href")
 			assert.Contains(t, link, "ref="+url.QueryEscape(branch))
 			onIt := page(owner, "?file=pipelines/live.yaml&ref_type=branch&ref="+url.QueryEscape(branch))
 			assert.Zero(t, onIt.Find(`[data-testid="pipeline-task-draft"]`).Length(), "not on the draft it names")
-			assert.True(t, onIt.Find(`[data-testid="draft-switch-task"]`).HasClass("on"))
+			chip := onIt.Find(`[data-testid="task-draft-chip"]`)
+			assert.Contains(t, chip.Text(), "Label new issues", "the task's page says whose change it is")
+			back, _ := chip.Find("a").Attr("href")
+			assert.NotContains(t, back, url.QueryEscape(branch), "back to the live version")
 
-			other := page(writer, "?file=pipelines/live.yaml")
-			assert.Zero(t, other.Find(`[data-testid="draft-switch-task"]`).Length(), "only its driver sees it")
-			assert.Zero(t, other.Find(`[data-testid="pipeline-task-draft"]`).Length())
+			assert.Zero(t, page(writer, "?file=pipelines/live.yaml&ref_type=branch&ref="+url.QueryEscape(branch)).Find(`[data-testid="task-draft-chip"]`).Length(), "only its driver sees it")
+			assert.Zero(t, page(writer, "?file=pipelines/live.yaml").Find(`[data-testid="pipeline-task-draft"]`).Length())
 		})
 
 		t.Run("Save", func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestAnorakTaskDraft(t *testing.T) {
 			versions, _, err := anorak_service.ListVersions(ctx, store, "", 1)
 			require.NoError(t, err)
 			assert.Equal(t, "Claude", versions[0].Agent, "History names the agent")
-			assert.Zero(t, page(owner, "?file=pipelines/live.yaml").Find(`[data-testid="draft-switch-task"]`).Length(), "nothing left to show")
+			assert.Zero(t, page(owner, "?file=pipelines/live.yaml").Find(`[data-testid="pipeline-task-draft"]`).Length(), "nothing left to show")
 		})
 
 		t.Run("Ask", func(t *testing.T) {

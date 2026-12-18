@@ -1,0 +1,19 @@
+{{/* where the move goes: Card is the page's MoveCard, Btn the classes of its button, Icon whether it shows the sparkle */}}
+{{$c := .Card}}
+{{if eq (len $c.Into) 1}}
+	{{$in := index $c.Into 0}}
+	<input type="hidden" name="ci_repo" value="{{$in.Repo.ID}}">
+	<button type="submit" class="{{.Btn}}" data-move-into="{{$in.Repo.FullName}}">{{if .Icon}}{{svg "octicon-sparkle-fill" 12}} {{end}}{{ctx.Locale.Tr "repo.pipelines_move_into" $in.Repo.FullName}}</button>
+	{{if $in.Others}}<span class="pipelines-move-dim" data-move-others>{{ctx.Locale.TrN $in.Others "repo.pipelines_move_others_1" "repo.pipelines_move_others_n" $in.Repo.FullName $in.Others}}</span>{{end}}
+{{else if $c.Into}}
+	<label class="flex-text-inline">{{ctx.Locale.Tr "repo.pipelines_move_into_pick"}}
+		<select name="ci_repo" class="pipelines-move-select" data-move-pick>
+			{{range $c.Into}}<option value="{{.Repo.ID}}">{{.Repo.FullName}}{{if .Others}} · {{ctx.Locale.TrN .Others "repo.pipelines_move_option_others_1" "repo.pipelines_move_option_others_n" .Others}}{{end}}</option>{{end}}
+		</select>
+	</label>
+	<button type="submit" class="{{.Btn}}">{{if .Icon}}{{svg "octicon-sparkle-fill" 12}} {{end}}{{ctx.Locale.Tr "repo.pipelines_move_button"}}</button>
+{{else if $c.Locked}}
+	<span class="pipelines-move-dim" data-move-locked>{{ctx.Locale.Tr "repo.pipelines_move_locked_link" (StringUtils.Join $c.Locked ", ") $c.Link}}</span>
+{{else}}
+	<span class="pipelines-move-dim" data-move-none>{{if $c.Make}}{{ctx.Locale.Tr "repo.pipelines_move_none_linked_link" $c.Make $c.Link}}{{else}}{{ctx.Locale.Tr "repo.pipelines_move_none_linked"}}{{end}}</span>
+{{end}}

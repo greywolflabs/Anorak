@@ -290,3 +290,72 @@ func pipelineLinkDone(ctx *context.APIContext, err error) {
 	links, err := anorak_service.ListPipelineLinks(ctx, ctx.Doer, ctx.Repo.Repository)
 	writePipelineAnswer(ctx, links, err)
 }
+
+// GetPipelineRepoSettings reads a pipeline repository's settings.
+func GetPipelineRepoSettings(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/pipelines/settings repository repoGetPipelineRepoSettings
+	// ---
+	// summary: Read a pipeline repository's settings, as its Settings → Pipelines shows them
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the pipeline repository
+	//   type: string
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/PipelineRepoSettings"
+	//   "404":
+	//     "$ref": "#/responses/AgentError"
+	settings, err := anorak_service.ReadPipelineRepoSettings(ctx, ctx.Repo.Repository)
+	writePipelineAnswer(ctx, settings, err)
+}
+
+// EditPipelineRepoSettings changes a pipeline repository's settings.
+func EditPipelineRepoSettings(ctx *context.APIContext) {
+	// swagger:operation PATCH /repos/{owner}/{repo}/pipelines/settings repository repoEditPipelineRepoSettings
+	// ---
+	// summary: Change a pipeline repository's settings, as its Settings → Pipelines does; a value left out or null stays
+	// description: Every value is checked before any is saved. A server error can still leave the values before it
+	//   saved (in the order admins_put_live, review_approvals, members_own_repos), so read the settings again.
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the pipeline repository
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/EditPipelineRepoSettingsOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/PipelineRepoSettings"
+	//   "403":
+	//     "$ref": "#/responses/forbidden"
+	//   "404":
+	//     "$ref": "#/responses/AgentError"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	//   "423":
+	//     "$ref": "#/responses/repoArchivedError"
+	opt := web.GetForm[*api.EditPipelineRepoSettingsOption](ctx)
+	settings, err := anorak_service.EditPipelineRepoSettings(ctx, ctx.Doer, ctx.Repo.Repository, *opt)
+	writePipelineAnswer(ctx, settings, err)
+}

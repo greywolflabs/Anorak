@@ -821,6 +821,54 @@ func TestClaudeConnections(t *testing.T) {
 	assert.NotContains(t, f.bodies.String(), claudetest.Account)
 }
 
+// TestConnectionCheckFailed reports a check whose status command failed as failed, with the line the program said
+// cleaned up, and only to a server that takes it: to an older one, as nothing, as before.
+func TestConnectionCheckFailed(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, time.Minute, time.Minute, time.Second))
+	t.Cleanup(runner.SetHeartbeat(50 * time.Millisecond))
+	f := newFakeServer(t)
+	f.polled = true
+	beats := make(chan agent.HeartbeatRequest, 16)
+	var notes atomic.Bool
+	f.heartbeat = func(req agent.HeartbeatRequest) (int, any) {
+		select {
+		case beats <- req:
+		default:
+		}
+		return 200, agent.RunnerConfig{ID: 1, Protocol: 1, ConnectionNotes: notes.Load()}
+	}
+	runClaudeIn(t, f, nil, &fakeSandbox{engineOut: func(person int64, args []string) ([]byte, error) {
+		switch {
+		case slices.Equal(args, []string{"--version"}):
+			return []byte("2.1.323 (Claude Code)\n"), nil
+		case person == 2:
+			return nil, fmt.Errorf("%w: exit status 1", &runner.ProgramSaid{Line: "Error: the session of " + claudetest.Account + " ended"})
+		}
+		return []byte(`{"loggedIn":false}`), errors.New("exit status 1")
+	}})
+	want := []agent.ConnectionReport{{Person: 4, Engine: "claude"}}
+	for beat := range beats {
+		if len(beat.Connections) > 0 {
+			assert.Equal(t, want, beat.Connections, "an older server is sent no failed check")
+			break
+		}
+	}
+	notes.Store(true)
+	want = []agent.ConnectionReport{{Person: 2, Engine: "claude", Result: agent.CheckFailed, Note: "the session of [email] ended"}, {Person: 4, Engine: "claude"}}
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case beat := <-beats:
+			if len(beat.Connections) == 2 {
+				assert.Equal(t, want, beat.Connections)
+				return
+			}
+		case <-timeout:
+			t.Fatal("no failed check reported")
+		}
+	}
+}
+
 // loginSandbox is a fakeSandbox that signs people in to its engines.
 type loginSandbox struct{ *fakeSandbox }
 

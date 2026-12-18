@@ -30,6 +30,12 @@ const (
 	ActionBlocked = "blocked" // the folder is in no state the host can recover from
 	ActionBusy    = "busy"    // a project folder holds another task's changes
 	ActionDrain   = "drain"   // the folder can't stay as it is, and its terminal window ends before it changes
+	// ActionEvacuate is a task folder that would be moved or made again while it holds added repos' folders: they
+	// go first, their work kept, and prepare is asked again.
+	ActionEvacuate = "evacuate"
+	// ActionSetAside is an added repo's folder that fails validation, or that no record knows: its files are kept in its
+	// repo's mirror and it goes before it is made again.
+	ActionSetAside = "set_aside"
 )
 
 // PrepareResponse is what the launcher's prepare answers.
@@ -83,6 +89,9 @@ func (f *folder) inspect() (*PrepareResponse, error) {
 	resp := &PrepareResponse{Dir: f.dir}
 	rec := f.req.Record
 	switch {
+	case rec != nil && rec.State == StateCreating && f.req.Children:
+		resp.Action = ActionEvacuate
+		return resp, nil
 	case rec != nil && rec.State == StateCreating:
 		resp.Action = ActionCreate // nothing of the person's reached it
 		return resp, f.setTarget(resp)
@@ -106,8 +115,15 @@ func (f *folder) inspect() (*PrepareResponse, error) {
 		var err error
 		admin, err = f.validate()
 		if err != nil {
-			if f.req.Hold {
+			switch {
+			case f.req.Hold:
 				resp.Action = ActionDrain // nothing is set aside while a terminal's shell may run in it
+				return resp, nil
+			case f.req.Added != nil:
+				resp.Action = ActionSetAside
+				return resp, nil
+			case f.req.Children:
+				resp.Action = ActionEvacuate
 				return resp, nil
 			}
 			if resp.Quarantined, err = f.quarantine(rec.Gen); err != nil {
@@ -116,6 +132,14 @@ func (f *folder) inspect() (*PrepareResponse, error) {
 			admin = ""
 		}
 	} else if _, err := os.Lstat(f.dir); err == nil {
+		switch {
+		case f.req.Added != nil:
+			resp.Action = ActionSetAside
+			return resp, nil
+		case f.req.Children:
+			resp.Action = ActionEvacuate
+			return resp, nil
+		}
 		// a folder no record knows, such as one whose record was lost, is kept aside rather than made over
 		if resp.Quarantined, err = f.quarantine(0); err != nil {
 			return nil, err
@@ -159,6 +183,9 @@ func (f *folder) inspect() (*PrepareResponse, error) {
 	}
 	if unsaved && f.req.Kind == agent.WorkspacePlan {
 		resp.Action = ActionCreate // a planning copy holds no work: one a command changed is made again at the base
+		if f.req.Children {
+			resp.Action = ActionEvacuate
+		}
 		return resp, f.setTarget(resp)
 	}
 	if !unsaved {
@@ -183,8 +210,13 @@ func (f *folder) apply() (*PrepareResponse, error) {
 	var admin string
 	switch rec.State {
 	case StateCreating:
-		if err := f.l.removeDriveOf(f.dir); err != nil { // first, so a crash never leaves it without its folder
-			return nil, err
+		if f.req.Children {
+			return nil, errors.New("a task folder is made again only once its added repos' folders are gone")
+		}
+		if f.req.Added == nil {
+			if err := f.l.removeDriveOf(f.dir); err != nil { // first, so a crash never leaves it without its folder
+				return nil, err
+			}
 		}
 		if err := os.RemoveAll(f.dir); err != nil {
 			return nil, err

@@ -1072,6 +1072,17 @@ func (s Step) Disabled() bool {
 	return s.If == "false" || strings.HasPrefix(s.If, disabledPrefix) && strings.HasSuffix(s.If, ")")
 }
 
+// Cond is the step's own condition: what a step DisableStep turned off goes back to when it's turned on.
+func (s Step) Cond() string {
+	switch {
+	case !s.Disabled():
+		return s.If
+	case s.If == "false":
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(s.If, disabledPrefix), ")")
+}
+
 // DisableStep turns a job's step off with if: false, keeping a condition it had as if: false && (<condition>), or turns it
 // back on.
 func DisableStep(content []byte, id string, index int, disabled bool) ([]byte, error) {
@@ -1108,7 +1119,7 @@ func DisableStep(content []byte, id string, index int, disabled bool) ([]byte, e
 	case cur.If == "false":
 		err = e.removeKey(step, want, "if")
 	default:
-		err = e.setKey(step, want, "if", wrap(strings.TrimSuffix(strings.TrimPrefix(cur.If, disabledPrefix), ")")), -1)
+		err = e.setKey(step, want, "if", wrap(cur.Cond()), -1)
 	}
 	if err != nil {
 		return nil, err

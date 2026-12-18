@@ -6,6 +6,7 @@ package anorak
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,9 +26,22 @@ type StartRule struct {
 	Problems    []string // why the rule can't be used as written: the pipeline keeps the rule it had
 }
 
-// Starts reports whether the rule has events, so the pipeline has a trigger row.
+// HasRow reports whether the pipeline gets a trigger row, which ▶ Run now runs: every file whose rule can be used.
+func (r *StartRule) HasRow() bool {
+	return len(r.Problems) == 0
+}
+
+// Starts reports whether an event starts the pipeline on its own, not only ▶ Run now.
 func (r *StartRule) Starts() bool {
-	return len(r.Events) > 0 && len(r.Problems) == 0
+	return r.HasRow() && slices.ContainsFunc(r.Events, func(e *anorak_model.EventConfig) bool { return e.Type != "workflow_dispatch" })
+}
+
+// RowEvents are the events of its row: a file without any gets workflow_dispatch, which only ▶ Run now fires.
+func (r *StartRule) RowEvents() []*anorak_model.EventConfig {
+	if len(r.Events) == 0 {
+		return []*anorak_model.EventConfig{{Type: "workflow_dispatch"}}
+	}
+	return r.Events
 }
 
 // anorakBlockKeys are the keys of a pipeline file's top-level anorak: block.
@@ -57,13 +71,12 @@ func StartRuleOf(path string, content []byte) *StartRule {
 			r.Notes = append(r.Notes, n.Text)
 		}
 	}
-	if len(events) == 0 {
-		return r
+	if len(events) > 0 { // none: it still gets a row, for ▶ Run now
+		for _, e := range normalizeEvents(events) {
+			r.Problems = append(r.Problems, "on: "+eventFieldName(e.Field, events)+": "+e.Message)
+		}
+		r.Events = events
 	}
-	for _, e := range normalizeEvents(events) {
-		r.Problems = append(r.Problems, "on: "+eventFieldName(e.Field, events)+": "+e.Message)
-	}
-	r.Events = events
 
 	p, err := pipeline.ParseFile(path, content)
 	if errs, ok := errors.AsType[pipeline.FieldErrors](err); ok {
@@ -72,9 +85,11 @@ func StartRuleOf(path string, content []byte) *StartRule {
 		}
 	} else if err != nil {
 		r.Problems = append(r.Problems, err.Error())
-	} else if errs, ok := errors.AsType[pipeline.FieldErrors](pipeline.ValidateParams(p.Params, map[string]any{})); ok {
-		for _, e := range errs { // a start rule runs with the settings' defaults
-			r.Problems = append(r.Problems, fmt.Sprintf("setting %s: %s, and a start rule runs with the defaults: give it a default", e.Field, e.Message))
+	} else if slices.ContainsFunc(events, func(e *anorak_model.EventConfig) bool { return e.Type != "workflow_dispatch" }) { // ▶ Run now asks for the settings
+		if errs, ok := errors.AsType[pipeline.FieldErrors](pipeline.ValidateParams(p.Params, map[string]any{})); ok {
+			for _, e := range errs { // an event runs it with the settings' defaults
+				r.Problems = append(r.Problems, fmt.Sprintf("setting %s: %s, and a start rule runs with the defaults: give it a default", e.Field, e.Message))
+			}
 		}
 	}
 	return r

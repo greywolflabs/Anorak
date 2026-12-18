@@ -54,36 +54,8 @@ func deleteDBRepository(ctx context.Context, repoID int64) error {
 	return nil
 }
 
-// DeleteRepositoryDirectly deletes a repository for a user or organization, and its own pipeline store unless another
-// repository uses that, which then stays as an ordinary pipeline repository.
+// DeleteRepositoryDirectly deletes a repository for a user or organization.
 func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams ...bool) error {
-	if db.InTransaction(ctx) {
-		return errors.New("DeleteRepositoryDirectly must not be called within a transaction, it deletes storage once its own transaction commits")
-	}
-	store, err := anorak_model.OwnStoreOf(ctx, repoID)
-	if err != nil {
-		return err
-	}
-	if err := deleteRepositoryDirectly(ctx, repoID, ignoreOrgTeams...); err != nil {
-		return err
-	}
-	if store == nil {
-		return nil
-	}
-	if used, err := anorak_model.IsStoreUsedByOthers(ctx, store.ID, repoID); err != nil || used {
-		return err
-	}
-	if err := deleteRepositoryDirectly(ctx, store.ID); err != nil {
-		if repo_model.IsErrRepoNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("delete the pipeline store %s: %w", store.FullName(), err)
-	}
-	audit.Record(ctx, audit_model.RepositoryDelete, store)
-	return nil
-}
-
-func deleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams ...bool) error {
 	if db.InTransaction(ctx) {
 		return errors.New("DeleteRepositoryDirectly must not be called within a transaction, it deletes storage once its own transaction commits")
 	}

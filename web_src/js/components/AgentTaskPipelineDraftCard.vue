@@ -8,7 +8,8 @@ import type {PipelineDraftItem} from '../features/agents/chat-model.ts';
 // the card of a task's pipeline draft that propose_pipeline_change made ready (mockup scene 6); draft is its state from the
 // task's git, null while unread or for a viewer who can't read the pipeline repository; only the latest card of a
 // repository acts
-const props = defineProps<{item: PipelineDraftItem, draft: GitCIDraft | null, texts: Record<string, string>}>();
+// agent names who wrote it, for its tag
+const props = defineProps<{item: PipelineDraftItem, draft: GitCIDraft | null, agent: string, texts: Record<string, string>}>();
 const emit = defineEmits<{changed: []}>();
 const t = props.texts;
 
@@ -76,13 +77,13 @@ async function promote() {
     <template v-if="pipelines.length">
       <template v-for="p in pipelines" :key="p.file">
         <div class="agent-draft-h">
-          <span class="pb-ftag" :class="`pb-ftag-${p.tag}`">{{ t[`draft_card_tag_${p.tag}`] }}</span>
+          <span class="pb-ftag" :class="`pb-ftag-${p.tag}`">{{ format(t.draft_card_tag_change, agent) }}</span>
           <span class="tw-font-mono tw-truncate">{{ p.name }}</span>
           <span class="tw-flex-1"/>
           <span class="agent-draft-faint">{{ format(p.node_count === 1 ? t.draft_card_node : t.draft_card_nodes, p.node_count) }}</span>
         </div>
         <div class="agent-draft-b">
-          <div class="agent-draft-dim">{{ t.draft_card_starts_on }} <b>{{ p.starts_on }}</b><template v-if="runsAs(p.runs_as)"> · {{ runsAs(p.runs_as) }}</template></div>
+          <div class="agent-draft-dim">{{ format(t.draft_card_in, item.repo) }} · {{ t.draft_card_starts_on }} <b>{{ p.starts_on }}</b><template v-if="runsAs(p.runs_as)"> · {{ runsAs(p.runs_as) }}</template></div>
           <div class="agent-draft-steps">
             <span class="agent-draft-stp">{{ t.draft_card_starts_on }}</span>
             <template v-for="n in p.nodes" :key="n"><span class="agent-draft-arr">→</span><span class="agent-draft-stp tw-font-mono">{{ n }}</span></template>

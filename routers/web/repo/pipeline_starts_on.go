@@ -45,11 +45,13 @@ func startsOnCard(ctx *context.Context, site *pipelineSite, ref anorak_service.P
 	} else { // the card names the events, as the mockup's; the list line and the page give their filters
 		parts := []string{}
 		for _, ev := range anorak_service.StartRuleOf(file, content).Events {
-			parts = append(parts, eventLabel(ctx, ev.Type))
+			if ev.Type != "workflow_dispatch" { // ▶ Run now runs every pipeline, so Run by hand says nothing
+				parts = append(parts, eventLabel(ctx, ev.Type))
+			}
 		}
 		summary = strings.Join(parts, " · ")
 		if summary == "" {
-			summary = ctx.Locale.TrString("repo.pipelines_file_starts_on_none")
+			summary = ctx.Locale.TrString("repo.pipelines_files_starts_on_manual") // every pipeline file has a row
 		}
 	}
 	return startsOnCardData{
@@ -96,6 +98,9 @@ func eventLabel(ctx *context.Context, name string) string {
 func eventsSummary(ctx *context.Context, events []*anorak_model.EventConfig) string {
 	parts := make([]string, 0, len(events))
 	for _, ev := range events {
+		if ev.Type == "workflow_dispatch" {
+			continue // ▶ Run now runs every pipeline, so Run by hand says nothing
+		}
 		label := eventLabel(ctx, ev.Type)
 		if detail := slices.Concat(ev.Branches, ev.Cron); len(detail) > 0 {
 			label += ": " + strings.Join(detail, ", ")
@@ -103,22 +108,30 @@ func eventsSummary(ctx *context.Context, events []*anorak_model.EventConfig) str
 		parts = append(parts, label)
 	}
 	if len(parts) == 0 {
-		return ctx.Locale.TrString("repo.pipelines_starts_on_none")
+		return ctx.Locale.TrString("repo.pipelines_files_starts_on_manual") // every pipeline file has a row
 	}
 	return strings.Join(parts, " · ")
 }
 
-// labelStartsOn names the event types of what Promote changes in a start rule, for the dialog.
-func labelStartsOn(ctx *context.Context, s *anorak_service.ProposalStartsOn) {
-	if s == nil {
-		return
+// labelStarts names the event types of what Promote changes in what starts a file's pipeline, for the dialog.
+func labelStarts(ctx *context.Context, f anorak_service.ProposalFileCheck) {
+	if s := f.StartsOn; s != nil {
+		labelEvents(ctx, s.Added, s.Removed, s.Changed)
+		s.Summary = eventsSummary(ctx, s.Events)
 	}
-	for _, list := range [][]string{s.Added, s.Removed, s.Changed} {
+	if s := f.StartsIn; s != nil {
+		labelEvents(ctx, s.Added, s.Removed, s.Changed)
+		s.Summary = eventsSummary(ctx, s.Events)
+	}
+}
+
+// labelEvents names event types in place.
+func labelEvents(ctx *context.Context, lists ...[]string) {
+	for _, list := range lists {
 		for i, t := range list {
 			list[i] = eventLabel(ctx, t)
 		}
 	}
-	s.Summary = eventsSummary(ctx, s.Events)
 }
 
 // fileStemOf is a pipeline file's name without its folder and extension, as the builder names a pipeline.
@@ -141,17 +154,15 @@ func startsOnSpec(ctx *context.Context, repo *repo_model.Repository, file string
 	return pipeline.PipelineOn
 }
 
-// startRuleHome is where the site's pipeline files' start rules live: an own store's code repo, or on a shared pipeline
-// repo's own tab the repo itself (shared), which runs a file only when it says runs-here; nil for a site without.
-func (s *pipelineSite) startRuleHome(ctx *context.Context) (_ *repo_model.Repository, shared bool) {
+// startRuleHome is where the site's pipeline files' start rules live: on a code repo's tab that repo, which links the
+// site's pipeline repo, or on a shared pipeline repo's own tab the repo itself (shared), which runs a file only when it
+// says runs-here; nil for a site without.
+func (s *pipelineSite) startRuleHome() (_ *repo_model.Repository, shared bool) {
 	switch {
 	case s.Workflows:
 		return nil, false
 	case s.Code != nil:
-		return util.Iif(isOwnStoreOf(ctx, s.Repo, s.Code), s.Code, nil), false
-	}
-	if code, err := anorak_model.StoreCodeRepo(ctx, s.Repo.ID); err != nil || code != nil {
-		return nil, false
+		return s.Code, false
 	}
 	return s.Repo, true
 }
@@ -170,15 +181,11 @@ type startRuleView struct {
 	RunsLink    string   `json:"runs_link,omitempty"` // its Runs page
 }
 
-// startRuleViewOf is a pipeline file's start rule: in an own store, whose runs-here does nothing, or in a shared
-// pipeline repo, where its problems matter only once it runs there.
+// startRuleViewOf is a pipeline file's start rule; in a pipeline repo its problems matter only once it runs there.
 func startRuleViewOf(_ *context.Context, file string, content []byte, shared bool) *startRuleView {
 	r := anorak_service.StartRuleOf(file, content)
-	switch {
-	case shared && !r.RunsHere:
+	if shared && !r.RunsHere {
 		r.Problems = nil
-	case !shared && r.RunsHere:
-		r.Notes = append(r.Notes, anorak_service.OwnStoreRunsHereNote)
 	}
 	return &startRuleView{Status: r.Name, CancelOlder: r.CancelOlder, Problems: r.Problems, Notes: r.Notes, Shared: shared, RunsHere: r.RunsHere}
 }
@@ -270,8 +277,9 @@ func startsOnEvents(ctx *context.Context, spec *pipeline.OnSpec) []startsOnEvent
 type startsOnEditorData struct {
 	pipelineEditing
 	View       pipeline.OnView   `json:"view"`
-	Rule       *startRuleView    `json:"rule,omitempty"`   // a pipeline file's start rule
-	Switch     *startsOnSwitch   `json:"switch,omitempty"` // and its On switch
+	Rule       *startRuleView    `json:"rule,omitempty"`      // a pipeline file's start rule
+	Switch     *startsOnSwitch   `json:"switch,omitempty"`    // and its On switch
+	StartsIn   []startsInRow     `json:"starts_in,omitempty"` // the code repositories linking its pipeline repository
 	Events     []startsOnEvent   `json:"events"`
 	InputTypes []string          `json:"input_types"`
 	FileLink   string            `json:"file_link"`
@@ -283,9 +291,59 @@ var startsOnTexts = []string{
 	"remove_x", "add", "add_event", "kept", "kept_note", "edit_as_text", "writes", "writes_note", "locked", "locked_field",
 	"manual_hint", "input", "type", "required", "default", "options", "options_hint", "add_input", "input_name",
 	"input_locked", "input_taken", "description", "no_inputs", "none", "unapplied", "gone", "add_an_event", "add_note",
-	"status", "newer", "newer_cancel", "newer_both", "on", "off", "goes_on", "problems", "notes", "also", "nothing", "settings_note",
-	"runs_here", "runs_here_on", "runs_here_runs", "runs_here_runs_link", "runs_here_off", "runs_here_also_1", "runs_here_also_n",
+	"status", "newer", "newer_cancel", "newer_both", "on", "off", "goes_on", "problems", "notes", "also", "nothing_run",
+	"runs_here_on", "runs_here_runs", "runs_here_runs_link", "runs_here_off", "runs_here_also_1", "runs_here_also_n",
 	"runs_here_count_1", "runs_here_count_n", "runs_here_used", "runs_here_unused", "runs_here_see",
+	"starts_in", "starts_in_linked", "starts_in_this", "starts_in_none", "starts_in_pending", "starts_in_blocked",
+	"starts_in_open", "starts_in_switch", "starts_in_switch_confirm", "starts_in_taken", "starts_in_error",
+}
+
+// startsInRow is a code repository linking the pipeline file's repository, on its Starts in card.
+type startsInRow struct {
+	Repo     string `json:"repo"`
+	Link     string `json:"link"`
+	On       bool   `json:"on"`
+	Can      bool   `json:"can"`                 // the viewer may switch it: an admin of that repository
+	Switch   string `json:"switch,omitempty"`    // its row's address, enable and disable appended; "" before it has one
+	Events   string `json:"events,omitempty"`    // what starts it there
+	Off      string `json:"off,omitempty"`       // why Anorak turned it off
+	Blocked  string `json:"blocked,omitempty"`   // a single-pipeline use of the file there, which keeps its row from being made
+	UseLink  string `json:"use_link,omitempty"`  // that use's page
+	ToLinked string `json:"to_linked,omitempty"` // the post that stops the use and makes the linked row, for admins
+	Taken    string `json:"taken,omitempty"`     // the pipeline posting its status name there
+	Error    string `json:"error,omitempty"`     // why its last sync failed
+}
+
+// startsInRows lists the code repositories store's file starts in, for the Starts in card.
+func startsInRows(ctx *context.Context, store *repo_model.Repository, file string, rule *startRuleView) ([]startsInRow, error) {
+	repos, err := anorak_service.StartsIn(ctx, ctx.Doer, store, file, rule.Status)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]startsInRow, 0, len(repos))
+	for _, in := range repos {
+		row := startsInRow{Repo: in.Repo.FullName(), Link: in.Repo.Link(), Can: in.CanEdit, Error: in.Error}
+		switch {
+		case in.Row != nil:
+			row.On, row.Switch, row.Events = in.Row.Enabled, fmt.Sprintf("%s/triggers/%d/", in.Repo.Link(), in.Row.ID), eventsSummary(ctx, in.Row.Events)
+			switch in.Row.OffReason {
+			case "":
+			case anorak_model.UseOffNoTeamRead:
+				row.Off = ctx.Locale.TrString("repo.pipelines_shared_off_no_team_read", in.Repo.OwnerName)
+			default:
+				row.Off = ctx.Locale.TrString("repo.pipelines_shared_off_not_shared")
+			}
+		case in.Blocked != nil:
+			row.Blocked, row.UseLink = in.Blocked.Name, sharedUseLink(in.Repo, in.Blocked.ID)
+			if in.CanEdit {
+				row.ToLinked = fmt.Sprintf("%s/pipelines/shared/%d/to-linked", in.Repo.Link(), in.Blocked.ID)
+			}
+		default:
+			row.Taken = in.Taken
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }
 
 // PipelineStartsOn is a workflow file's Starts on page, its on: as a form of events, or a repository's own pipeline
@@ -304,7 +362,7 @@ func PipelineStartsOn(ctx *context.Context, file string) {
 		if _, ok := activeWorkflowEntry(ctx, site, ref, file); !ok {
 			return
 		}
-	} else if home, _ := site.startRuleHome(ctx); spec != pipeline.PipelineOn || home == nil {
+	} else if home, _ := site.startRuleHome(); spec != pipeline.PipelineOn || home == nil {
 		ctx.NotFound(nil)
 		return
 	}
@@ -340,13 +398,19 @@ func PipelineStartsOn(ctx *context.Context, file string) {
 	data.Content, data.Blob = string(view.Content), blob
 	if spec.File {
 		ctx.Data["StartsOnPipeline"] = fileStemOf(file)
-		home, shared := site.startRuleHome(ctx)
+		home, shared := site.startRuleHome()
 		data.Rule = startRuleViewOf(ctx, file, view.Content, shared)
 		var owned *anorak_model.Trigger
 		var err error
 		if data.Switch, owned, err = startsOnSwitchOf(ctx, site, home, file); err != nil {
 			ctx.ServerError("startsOnSwitchOf", err)
 			return
+		}
+		if site.Code == nil { // on a code repo's tab the page is about that repo alone
+			if data.StartsIn, err = startsInRows(ctx, site.Repo, file, data.Rule); err != nil {
+				ctx.ServerError("startsInRows", err)
+				return
+			}
 		}
 		if shared {
 			if owned == nil && !data.Rule.RunsHere { // other repositories start it: it has no switch here

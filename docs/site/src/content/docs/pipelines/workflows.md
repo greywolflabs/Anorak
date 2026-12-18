@@ -37,9 +37,11 @@ Click a file to open it as a graph, in the same editor as pipeline files (**YAML
 that file's runs. **+ New workflow** under the list opens the editor with a new file in the workflows folder.
 Viewing a workflow file in the code view shows **Open in pipeline editor**, which opens it here on the same branch.
 
-People who can read the repository's Actions also get **Show last run** above a workflow's graph: its newest run drawn on
-the graph as the file was at that run's commit, each card with its job's status and time, live while it runs. Clicking a
-card opens that job's page with the run in its **Last run** panel.
+People who can read the repository's Actions also get **View latest run** above a workflow's graph, which opens the
+workflow's newest run on its own page. While that run is still going, the graph draws it instead, as the file was at the
+run's commit, each card with its job's status and time, updating live; **Hide run** goes back. **Show on graph** in Runs, or
+**Open in Pipelines** on a run's page, opens the workflow with that run drawn the same way. Clicking a card on a drawn run
+opens that job's page with the run in its **Last run** panel.
 
 ## Edit a workflow
 
@@ -52,8 +54,12 @@ the menu ends with **Move this repo's workflows to pipelines** (see
 [Move them to Anorak pipelines](#move-them-to-anorak-pipelines)).
 
 Nothing is saved as you make changes. **Propose changes** saves them to **this** repository, the one that holds the
-file: one commit on a new branch (named `workflow/…`) and a pull request, or a commit added to the open pull request of
-the branch you're on (see [Propose changes](/pipelines/build/#propose-changes)). People who can read the code but not
+file. If you can change the code and the branch you're on heads no open pull request, the dialog offers **Save to
+`main`** (or that branch): one commit by you, straight onto it, with no pull request. It opens on that choice unless the
+branch's protection rule asks for approvals or status checks, or doesn't let you push the file: then **Save to** is
+greyed out with the reason. The other choice is one commit on a new branch (named `workflow/…`) and a pull request, or,
+on the branch of an open pull request, a commit added to it (see [Propose changes](/pipelines/build/#propose-changes)).
+With pull requests turned off in the repository, **Save to** is the only choice. People who can read the code but not
 change it propose [through their fork](/pipelines/build/#propose-from-a-fork). Renaming and deleting a workflow stays in
 the code view, and a file the graph can't be drawn from opens with what's wrong with it.
 
@@ -82,26 +88,36 @@ request run gets no secrets and a read-only token, as that run did.
 
 ## Move them to Anorak pipelines
 
-To have a repository's workflows in the pipeline builder, with drafts, history and agent steps, an agent can move them
+To have a repository's workflows in the pipeline builder, with Try first, Save, history and agent steps, an agent can move them
 into [Anorak pipelines](/pipelines/anorak/) for you. Repository admins of a code repository with workflow files see on
 **Pipelines**: on the [first-pipeline page](/pipelines/anorak/#your-first-pipeline), *N workflows already run from the
 code* with **Move them to pipelines** and **Not now**, or else a smaller one at the top of **Workflows in the code**,
 whose button opens the whole card, *N workflows found in `.github/workflows`* with the files' names, above the open
-pipeline. **Move them to pipelines** starts a Work task in the repository with your default agent and opens it. The files
-always go into the repository's own [pipeline store](/pipelines/anorak/#the-pipeline-store), made first when it has
-none. With no agent host, no agent signed in for you, or if you can't run the repository's agents, the card says so
-instead, with a link to fix it. While the task is open, the card links to it rather than starting another.
+pipeline. The files move into a [pipeline repository this repository links](/pipelines/shared/#links):
+
+- with one you can change, the button says **Move them to** *owner/name*;
+- with several, **Move into** lets you pick one first;
+- with none, the card says so, with **Make one** (a new repository of type Pipeline) and **Link one** (this repository's
+  **Settings → Pipelines**); link it, then come back;
+- when the ones linked are ones you can't change, it says so: link one you can change, or ask someone who can.
+
+When the pipeline repository is also linked to other repositories, the card says so: the moved pipelines start there
+too, like every pipeline of a linked repository, and each of those repositories can switch them off on the pipeline's
+[Starts on](/pipelines/starts/) page. Moving them into a pipeline repository of their own keeps them to this
+repository. **Move them to pipelines** starts a Work task in the repository with your default agent and opens it. With
+no agent host, no agent signed in for you, or if you can't run the repository's agents, the card says so instead, with
+a link to fix it. While the task is open, the card links to it rather than starting another.
 
 The task's first message tells the agent the files, their events and the runner labels here, and how a pipeline run
 differs from a workflow run. The agent then:
 
-1. writes one pipeline file per workflow in [its own draft](/pipelines/build/#an-agents-draft) in the pipeline
-   store, under a folder named after this repository, with the workflow's events in its `on:`
+1. writes one pipeline file per workflow on [a branch of its own](/pipelines/build/#an-agents-draft) in the pipeline
+   repository, under a folder named after this repository, with the workflow's events in its `on:`
    ([what starts it](/pipelines/starts/#in-the-file); a workflow disabled in Actions gets none), shows you the
-   draft's card, and promotes it: under Ask me, each step waits for you to approve a card in the chat. The promote is
-   yours, as **Promote to production**: when production asks for a review first, the agent asks you to promote it from
-   the draft's card and carries on once it's live;
-2. checks that the promote made each moved pipeline's start rule, turned off for now, since this promote was the move
+   change's card, and applies it: under Ask me, each step waits for you to approve a card in the chat. Applying is
+   yours, as **Apply** on its card is: when the pipeline repository asks for a review first, the agent asks you to use
+   **Apply** on the card and carries on once it's live;
+2. checks that applying made each moved pipeline's start rule here, turned off for now, since that change was the move
    task's;
 3. removes the moved workflow files in this repository and asks you to open the task's pull request and merge it.
    When that pull request merges, Anorak turns those pipelines on (as the task's driver, or as whoever merged it if the
@@ -110,7 +126,8 @@ differs from a workflow run. The agent then:
    as it is;
 4. ends with a table of what moved and what didn't carry over: secrets and variables to add under
    **Settings → Actions** (their values can't be copied), `runs-on` labels no runner here has (such as `ubuntu-latest`),
-   calls to other repositories' workflows, workflows that stayed and why, and anything it changed by judgment.
+   calls to other repositories' workflows, workflows that stayed and why, anything it changed by judgment, and, when
+   the pipeline repository is linked to other repositories too, that the moved pipelines start there as well.
 
 A workflow with events Anorak pipelines don't have (such as `watch` or `pull_request_target`) stays in the repository.
 In a pipeline run, `actions/checkout` still checks out this repository and a step's local action (`uses: ./path`) is

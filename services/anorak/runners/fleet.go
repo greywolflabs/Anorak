@@ -623,6 +623,8 @@ Volume=%[1]s-docker:/var/lib/docker
 Volume=%[3]s/daemon.json:/etc/docker/daemon.json:ro
 %[6]sEnvironment=CONFIG_FILE=/data/config.yaml
 Network=slirp4netns
+UIDMap=0:0:%[7]d
+GIDMap=0:0:%[7]d
 PodmanArgs=%[4]s
 
 [Service]
@@ -631,7 +633,7 @@ TimeoutStartSec=900
 
 [Install]
 WantedBy=default.target
-`, s.Key, Image, state, strings.Join(args, " "), s.Description, caches.String())
+`, s.Key, Image, state, strings.Join(args, " "), s.Description, caches.String(), personBase) // IDs as quadlet's
 }
 
 // runnerConfig is a fleet runner's act_runner config. Pulls stay off, so a job takes the loaded image or fails. Each

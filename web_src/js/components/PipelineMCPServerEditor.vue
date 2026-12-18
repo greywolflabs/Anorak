@@ -85,7 +85,7 @@ function onReset() {
 // file once after all of them, and a refusal comes back on the field it's about
 function edit(build: ServerOp[] | (() => ServerOp[]), field: string, applied?: (ok: boolean) => void) {
   if (!editable) return Promise.resolve();
-  return d.queue(async (live) => {
+  return d.queue(async (live, markFailed) => {
     try {
       const ops = typeof build === 'function' ? build() : build;
       if (!ops.length) return;
@@ -94,6 +94,7 @@ function edit(build: ServerOp[] | (() => ServerOp[]), field: string, applied?: (
       if (!live()) return;
       if (!resp.ok) {
         errors.value = {...errors.value, [json.field || field]: json.errorMessage ?? resp.statusText};
+        markFailed();
         applied?.(false);
         return;
       }
@@ -103,6 +104,7 @@ function edit(build: ServerOp[] | (() => ServerOp[]), field: string, applied?: (
       applied?.(true);
     } catch (err) {
       errors.value = {...errors.value, [field]: String(err)};
+      markFailed();
       applied?.(false);
     }
   });
@@ -344,7 +346,7 @@ const deleted = () => leavePage(props.data.files_link!);
 
 const unapplied = () => (f.failed.value ? t.mcp_unapplied : '');
 const blocked = computed(() => props.data.propose_off || (stale.value ? t.stale : '') || unapplied());
-const showBar = computed(() => d.cs.total.value > 0 || d.opened.value !== null || d.bar !== null);
+const showBar = computed(() => d.cs.live !== null || d.cs.total.value > 0 || d.opened.value !== null || d.bar !== null);
 const refresh = () => d.queue(async (live) => {
   try {
     const resp = await POST(props.data.edit_link!, {data: {branch: props.data.branch, file: props.data.file, content: draft.value.content, overlay: d.overlay()}});

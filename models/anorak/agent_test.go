@@ -84,17 +84,41 @@ func TestAgentTables(t *testing.T) {
 func TestSetAgentConnection(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
-	set := func(connected bool, login agent.Login, account string) bool {
-		changed, err := SetAgentConnection(ctx, 2, 1, "codex", connected, login, account)
+	report := func(r agent.ConnectionReport) bool {
+		r.Engine = "codex"
+		changed, err := SetAgentConnection(ctx, 2, 1, r)
 		require.NoError(t, err)
 		return changed
+	}
+	set := func(connected bool, login agent.Login, account string) bool {
+		return report(agent.ConnectionReport{Connected: connected, Login: login, Account: account})
+	}
+	row := func() *AgentConnection {
+		return unittest.AssertExistsAndLoadBean(t, &AgentConnection{OwnerID: 2, RunnerID: 1, Engine: "codex"})
 	}
 	assert.True(t, set(true, agent.LoginSubscription, "plus"), "a first report")
 	assert.False(t, set(true, agent.LoginSubscription, "plus"), "the same again is only a newer check")
 	assert.True(t, set(true, agent.LoginSubscription, "pro"))
 	assert.True(t, set(true, agent.LoginAPIKey, "pro"))
+
+	assert.True(t, report(agent.ConnectionReport{Result: agent.CheckFailed, Note: "busy"}))
+	c := row()
+	assert.Equal(t, ConnectionConnected, c.Status, "a failed check keeps the sign-in")
+	assert.Equal(t, agent.LoginAPIKey, c.Login)
+	assert.Equal(t, "pro", c.Account)
+	assert.True(t, c.CheckFailed)
+	assert.Equal(t, "busy", c.Note)
+	assert.True(t, set(true, agent.LoginAPIKey, "pro"), "a check that works clears it")
+	assert.False(t, row().CheckFailed)
+	assert.Empty(t, row().Note)
+
+	assert.True(t, report(agent.ConnectionReport{Result: agent.SignInUnusable, Note: "not eligible"}))
+	assert.Equal(t, ConnectionUnusable, row().Status)
+	assert.Equal(t, "not eligible", row().Note)
+
 	assert.True(t, set(false, agent.LoginSubscription, ""))
-	c := unittest.AssertExistsAndLoadBean(t, &AgentConnection{OwnerID: 2, RunnerID: 1, Engine: "codex"})
+	c = row()
 	assert.Equal(t, agent.LoginAPIKey, c.Login, "signing out keeps the login it had")
+	assert.Empty(t, c.Note)
 	assert.False(t, set(false, agent.LoginSubscription, ""))
 }

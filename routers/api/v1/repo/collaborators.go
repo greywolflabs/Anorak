@@ -187,8 +187,6 @@ func AddOrUpdateCollaborator(ctx *context.APIContext) {
 	if err := repo_service.AddOrUpdateCollaborator(ctx, ctx.Repo.Repository, collaborator, p); err != nil {
 		if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.APIError(http.StatusForbidden, err.Error())
-		} else if _, follows := errors.AsType[repo_model.ErrAccessFollowsCode](err); follows {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 		} else {
 			ctx.APIErrorInternal(err)
 		}

@@ -10,7 +10,7 @@ description: A repository's pipeline runs, the commit statuses they post, a pipe
 pipelines' runs, tagged *pipeline*, one row per pipeline run. Each row shows the title, the run's number, event, branch
 or tag and who started it, when it started, and how long it took or whether it's still running or waiting. A pipeline
 run that never started its file, such as one whose pipeline repository version doesn't exist, reads *Didn't start*
-with why. [Draft runs](/pipelines/build/#try-a-draft) are tagged *draft run*. Rows still going update in place; new runs show when you reload the page.
+with why. [Draft runs](/pipelines/build/#try-first) are tagged *draft run*. Rows still going update in place; new runs show when you reload the page.
 
 Filter by file or pipeline, status, and branch or tag, or search by title, commit SHA or who started the run. **Job queue**
 at the top right opens the queue of Actions jobs waiting for a runner. A workflow run's **⋯** has **View workflow file**,
@@ -21,11 +21,11 @@ and **Cancel** or **Delete** for people who can write Actions.
 On a pipeline repository, Runs lists its `self-` workflows' runs and the runs of its pipeline files, tagged with the code
 repository that started them, only from code repositories you can read. **Started from** filters by that repository.
 
-**Show on graph** on a pipeline run opens its pipeline with that run drawn on the graph: an own pipeline on Pipelines, a
+**Show on graph** on a pipeline run opens its pipeline with that run drawn on the graph: a pipeline of a linked repository on Pipelines, a
 shared one on [its page](/pipelines/shared/#a-shared-pipelines-page) (see [Show last run](/pipelines/build/#the-list-and-the-graph)).
 On a workflow run it opens the workflow on Pipelines with that run drawn (see [Traditional pipelines](/pipelines/workflows/)).
 
-The filter's list names the repository's own pipelines and the shared ones it uses, *Pipeline · name*, and the run's tag
+The filter's list names the repository's linked pipelines and the shared ones it uses, *Pipeline · name*, and the run's tag
 says *pipeline* where a workflow run's says *workflow*.
 
 A run opens on the **Actions** run page of the file it ran, where its jobs, graph, logs and artifacts are:
@@ -48,7 +48,7 @@ On that page the buttons act on the whole pipeline run:
 - **Re-run** starts a new run with the same commits and params. A pipeline run re-runs as a whole: neither a single job
   nor only the failed jobs can be re-run on their own.
 - **Cancel** ends the run.
-- Re-run and Cancel need write access to Actions and to the code (for a debug run, repository admin).
+- Re-run and Cancel need write access to Actions and to the code (for a debug run, started over the API, repository admin).
 - Gitea's Actions API does the same: `rerun` starts a new pipeline run (`rerun-failed-jobs` and a job's `rerun` are
   refused), `cancel` and `force-cancel` end the pipeline run, and `approve` approves it.
 - An approval node's approval is also at `/api/v1/repos/<owner>/<repo>/actions/runs/<run>/jobs/<job>/approval`:
@@ -100,9 +100,10 @@ change it. A pipeline's file changes are in its [History](/pipelines/build/#hist
 ## Over the REST API
 
 The REST API under `/api/v1/repos/<owner>/<repo>/pipelines` reads and changes what starts a repository's pipelines (its
-own pipelines' start rules and the shared pipelines it uses), as the token's user, with the same permissions. There
+linked pipelines' start rules and the shared pipelines it uses), as the token's user, with the same permissions. There
 each is called a pipeline and its events its triggers, the words the agents' tools use too. It lists and reads triggers and their runs, creates,
-changes and deletes triggers (repository admins), runs one by hand (a debug run for repository admins), and re-runs,
+changes and deletes triggers (repository admins), runs one by hand (any of them, as [▶ Run now](/pipelines/starts/#run-now) does, with write access to the code; one on
+another version is a debug run), and re-runs,
 cancels or approves a run (write access to Actions, and to the code to re-run or cancel). Your instance's API browser
 at `/api/swagger` lists every route with its fields. With the [tea](https://gitea.com/gitea/tea) CLI:
 
@@ -112,6 +113,9 @@ tea api -X POST /repos/org/app/pipelines/runs/12/rerun
 ```
 
 A trigger created without `triggers` gets the events of its pipeline file's `on:`, as the **New** form fills them.
+
+A pipeline repository's own settings (who puts changes live, Before changes go live, sharing with members) are at
+`/pipelines/settings` on it: see [Settings over the REST API](/pipelines/build/#settings-over-the-rest-api).
 
 ## Runners
 

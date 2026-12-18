@@ -6,18 +6,32 @@
 #
 #   real-cli-check.sh DIR ADMIN_USER RUN SCENARIOS
 #
-# DIR/kiwix-url, when the workflow wrote one, is a real Kiwix library's address the kiwix scenario also searches.
+# DIR/kiwix-url, when the workflow wrote one, is a real Kiwix library's address the kiwix scenario also searches. The
+# shares scenario's Samba server runs in a rootless container of this account, which the check removes, and this
+# script's trap too when the check was killed.
 set -uo pipefail
 
 dir=$1
 admin_user=$2
 run=$3
 scenarios=$4
-status=1
+status=1 locked=false
 exec >"$dir/check.log" 2>&1
+
+# rootless podman for the shares scenario, as tools/check-containers.sh runs it
+uid=$(id -u)
+export XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
+
+# sweep_shares removes the shares scenario's labelled containers and volumes, which the check removes itself unless killed
+sweep_shares() {
+  command -v podman >/dev/null || return 0
+  podman ps -aq --filter label=anorak-real-cli-check | xargs -r podman rm --force --volumes --time 2 >/dev/null # their /data volumes too
+  podman volume ls -q --filter label=anorak-real-cli-check | xargs -r podman volume rm --force >/dev/null
+}
 
 finish() {
   rm -f "$dir/admin-password" "$dir/auth" "$dir/kiwix-url"
+  ! $locked || sweep_shares # never another check's, which holds the lock
   echo "$status" >"$dir/status.new" && mv "$dir/status.new" "$dir/status"
 }
 trap finish EXIT
@@ -32,6 +46,9 @@ rm -f "$dir/admin-password"
 sudo install -d -m 0755 /run/anorak && sudo touch /run/anorak/deploy.lock || exit 1
 exec 8</run/anorak/deploy.lock
 flock -w 600 8 || { echo "a deploy holds the node"; exit 1; }
+locked=true
+# what a shares scenario of an earlier check left when its unit was killed outright
+sweep_shares
 
 # the report never shows the node's names or addresses, which stay out of the logs
 root_host=$(sed -n 's/^ROOT_URL *= *//p' /etc/anorak/app.ini | sed -E 's#^[a-z]+://##; s#[:/].*##')

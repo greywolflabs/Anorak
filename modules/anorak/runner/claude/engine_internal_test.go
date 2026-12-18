@@ -70,6 +70,28 @@ func TestEfforts(t *testing.T) {
 	assert.ErrorIs(t, err, runner.ErrEffortUnsupported)
 }
 
+// TestCheckConnectionFailed: a sign-in counts only from `claude auth status` that succeeded; signed out also from one
+// that failed.
+func TestCheckConnectionFailed(t *testing.T) {
+	check := func(status string) (runner.Connection, error) {
+		return (&Engine{}).CheckConnection(t.Context(), func(_ context.Context, _ bool, args ...string) ([]byte, error) {
+			if args[0] == "--version" {
+				return []byte("2.1.323 (Claude Code)\n"), nil
+			}
+			if args[0] == "--help" {
+				return []byte(help2_1), nil
+			}
+			return []byte(status), errors.New("exit status 1")
+		})
+	}
+	c, err := check(`{"loggedIn":true,"authMethod":"claude.ai"}`)
+	assert.ErrorAs(t, err, new(*runner.CheckFailed))
+	assert.False(t, c.Connected)
+	c, err = check(`{"loggedIn":false}`)
+	require.NoError(t, err)
+	assert.False(t, c.Connected)
+}
+
 // TestMainWindow: the main model's window, found by its name, as the only entry, or by a variant's prefix; never a
 // helper model's.
 func TestMainWindow(t *testing.T) {

@@ -1,0 +1,8 @@
+{{/* the foot of a code repo's list: the pipeline repos it links, and Link another for its admins */}}
+{{$f := .LinkedFoot}}
+<div class="pb-stored" data-linked-foot>
+	{{ctx.Locale.Tr "repo.pipelines_linked_foot"}}
+	{{range $i, $r := $f.Readable}}{{if $i}}, {{end}}<a class="pb-stored-link tw-font-mono" href="{{$r.Link}}">{{$r.FullName}}</a>{{end}}
+	{{with $f.Unreadable}}{{if $f.Readable}}, {{end}}{{ctx.Locale.TrN . "repo.pipelines_linked_unreadable_1" "repo.pipelines_linked_unreadable_n" .}}{{end}}
+	{{with .PipelineLinkMenu}} · {{template "repo/pipelines/link_menu" dict "Menu" . "Label" (ctx.Locale.Tr "repo.pipelines_link_another") "Class" "pb-stored-link pb-link-another"}}{{end}}
+</div>

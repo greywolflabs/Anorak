@@ -272,8 +272,8 @@ A node calling an MCP tool fails, and says why in its log, when:
 The **MCP servers** list on the **Pipelines** tab adds, edits, renames and deletes server files without writing the YAML
 by hand. Anyone who can read the pipeline repository's code sees the list and the server pages; adding and changing them
 needs what any change in the builder needs: write access to the pipeline repository's code. Like every builder
-change, it joins your unsaved changes, which only you see, goes into [your draft](/pipelines/build/#your-draft)
-with **Save draft** and live with **Promote to production** (on another branch, through
+change, it joins your unsaved changes, which only you see, and goes live with
+[**Save**](/pipelines/build/#save-your-changes) (on another branch, through
 [Propose changes](/pipelines/build/#propose-changes)).
 
 - **+ Add server** asks for the server's **Name** (it's saved as `mcp/<name>.yaml`, and tool nodes call its tools as
@@ -329,7 +329,7 @@ with **Save draft** and live with **Promote to production** (on another branch, 
   address needs `ALLOWED_HOST_LIST` in `[security]`, redirects aren't followed, and a server that doesn't answer in 20
   seconds fails.
   `POST /api/v1/repos/<owner>/<code repo>/pipelines/mcp-test` does the same over the REST API, with the same checks:
-  `ci_repo` (a pipeline repository the code repository links; the first one by default), `file`, and `content` for
+  `ci_repo` (a pipeline repository the code repository links or uses a pipeline from; the first one by default), `file`, and `content` for
   an unsaved form, or `ref_type` and `ref` to test the file as a branch or tag of the pipeline repository has it.
   Secrets the server sends back are hidden. A server that signs in each person uses your own connection instead and
   says *Connected as you · 14 tools*, or offers **Connect** when you haven't connected it.

@@ -11,6 +11,7 @@ import (
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/common"
@@ -49,17 +50,24 @@ type homeNoStart struct {
 
 // homeAlert is a red line atop Home: why some of the doer's queued tasks can't start, and how many.
 type homeAlert struct {
-	Title string
-	Line  template.HTML
+	Title    string
+	Line     template.HTML
+	Link     string // where the doer fixes it themselves, "" when they can't
+	LinkText string
 }
 
-// pausedText says a Paused* reason under prefix, naming the engine (%[1]s) and the host (%[2]s, alerts only) where
-// the text does.
-func pausedText(ctx *context.Context, prefix, reason, engine, host string) string {
+// pausedText says a Paused* reason under prefix, naming the engine (%[1]s), the host (%[2]s, alerts only) and the
+// added repo (%[3]s) where the text does.
+func pausedText(ctx *context.Context, prefix, reason, engine, host, repo string) string {
 	var args []any
 	switch reason {
 	case anorak_service.PausedNotSignedIn, anorak_service.PausedHostCantRun, anorak_service.PausedNoServer, anorak_service.PausedServerKey:
 		args = []any{engine, host}
+	case anorak_service.PausedAddedReposHost:
+		args = []any{engine, host, setting.AppVer}
+	case anorak_service.PausedAddedRepoPending, anorak_service.PausedAddedRepoCollision, anorak_service.PausedAddedRepoMissing,
+		anorak_service.PausedAddedRepoGone, anorak_service.PausedAddedRepoRefused:
+		args = []any{engine, host, repo}
 	case anorak_service.PausedHostOffline, anorak_service.PausedNotMapped:
 		if host != "" {
 			args = []any{host}
@@ -304,8 +312,8 @@ func prepareAgentsHome(ctx *context.Context, full bool, ask homeAsk) bool {
 			if engine := cmp.Or(perRepo[row.Repo.ID], fallback); engine != "" && row.Task.Engine != engine {
 				r.OtherEngine = true
 			}
-			if reason := home.Paused[row.Task.ID]; reason != "" {
-				r.Paused = pausedText(ctx, "agents.home.paused_", reason, engineName(row.Task.Engine), "")
+			if reason := home.Paused[row.Task.ID]; reason.Code != "" {
+				r.Paused = pausedText(ctx, "agents.home.paused_", reason.Code, engineName(row.Task.Engine), "", reason.Repo)
 			}
 			groups[i].Rows = append(groups[i].Rows, r)
 			taskRows = taskRows[1:]
@@ -349,10 +357,14 @@ func prepareAgentsHome(ctx *context.Context, full bool, ask homeAsk) bool {
 				host = ctx.Locale.TrString("agents.home.builtin_host")
 			}
 		}
-		alerts = append(alerts, homeAlert{
-			Title: pausedText(ctx, "agents.home.alert_", a.Reason, engineName(a.Engine), host),
+		alert := homeAlert{
+			Title: pausedText(ctx, "agents.home.alert_", a.Reason, engineName(a.Engine), host, a.Repo),
 			Line:  ctx.Locale.TrN(a.Count, "agents.home.paused_1", "agents.home.paused_n", a.Count),
-		})
+		}
+		if a.Reason == anorak_service.PausedNoOwnHost {
+			alert.Link, alert.LinkText = setting.AppSubURL+"/user/settings/agents", ctx.Locale.TrString("agents.home.alert_no_own_host_link")
+		}
+		alerts = append(alerts, alert)
 	}
 	ctx.Data["HomeAlerts"] = alerts
 	repos, byID := homeStartRepos(ctx, home, setups) // a refresh hands the kept prompt box these too

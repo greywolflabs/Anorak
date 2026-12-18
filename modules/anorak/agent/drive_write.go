@@ -36,6 +36,11 @@ type DriveState struct {
 	Print      string `json:"print,omitzero"`
 	Group      int    `json:"group,omitzero"`   // a deleted file's: how many files its delete still has in Deleted files
 	Expires    string `json:"expires,omitzero"` // a deleted file's, RFC 3339
+	// a file on a Drive on a share: Outside is added or changed when its latest version came from another computer and
+	// nobody opened it since, ShareVersion a short form of the version the share had last
+	OnShare      bool   `json:"on_share,omitzero"`
+	Outside      string `json:"outside,omitzero"`
+	ShareVersion string `json:"share_version,omitzero"`
 	// a file's kept revisions, newest first, which docs_restore names by number
 	Kept []DriveKeptRevision `json:"kept,omitzero"`
 }

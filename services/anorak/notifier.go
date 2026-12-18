@@ -47,20 +47,10 @@ func NewNotifier() notify_service.Notifier {
 
 // TransferRepository writes the stops and issue unlinks the transfer's transaction decided for the repo's agent tasks.
 // Reconciliation writes any this misses.
-func (n *Notifier) TransferRepository(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, _ string) {
+func (n *Notifier) TransferRepository(ctx context.Context, _ *user_model.User, repo *repo_model.Repository, _ string) {
 	stopPendingAgentTasks(ctx, repo)
 	unlinkTransferredIssues(ctx, repo.ID)
 	pushRepoPilots(ctx, repo)
-	if err := storeFollowsTransfer(ctx, doer, repo); err != nil {
-		log.Error("%s TransferRepository: the pipeline store of %s: %v", logPrefix, repo.FullName(), err)
-	}
-}
-
-// RenameRepository renames the repo's own pipeline store with it.
-func (n *Notifier) RenameRepository(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldName string) {
-	if err := storeFollowsRename(ctx, doer, repo, oldName); err != nil {
-		log.Error("%s RenameRepository: the pipeline store of %s: %v", logPrefix, repo.FullName(), err)
-	}
 }
 
 // DeleteIssue removes the agent tasks' links to the issue and its made by agent marker. Reconciliation removes any this
@@ -197,6 +187,9 @@ func (n *Notifier) NewPullRequest(ctx context.Context, pr *issues_model.PullRequ
 	if err := recordTaskPull(ctx, pr); err != nil {
 		log.Error("%s NewPullRequest: record it as its task's: %v", logPrefix, err)
 	}
+	if err := recordAddedPullOf(ctx, pr); err != nil {
+		log.Error("%s NewPullRequest: record it as its task's added repo's: %v", logPrefix, err)
+	}
 }
 
 // PullRequestSynchronized logs when a PR's head is updated by a new push.
@@ -218,6 +211,9 @@ func (n *Notifier) PullRequestSynchronized(ctx context.Context, doer *user_model
 // MergePullRequest also runs closed, which a merge doesn't send through IssueChangeStatus.
 func (n *Notifier) MergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
 	noteCIPullMerged(ctx, doer, pr)
+	if err := noteAddedPullMerged(ctx, pr, userIDOf(doer)); err != nil {
+		log.Error("%s MergePullRequest: its task's added repo: %v", logPrefix, err)
+	}
 	noteFleetMerge(ctx, doer, pr) // not an auto-merge: its head can move on after a site admin scheduled it
 	turnOnMovedTriggers(ctx, pr, userIDOf(doer))
 	matchPullRequest(ctx, doer, pr, &pullActivity{name: "closed"})
@@ -258,6 +254,9 @@ func (n *Notifier) WorkflowJobStatusUpdate(ctx context.Context, _ *repo_model.Re
 
 func (n *Notifier) AutoMergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
 	noteCIPullMerged(ctx, doer, pr)
+	if err := noteAddedPullMerged(ctx, pr, userIDOf(doer)); err != nil {
+		log.Error("%s MergePullRequest: its task's added repo: %v", logPrefix, err)
+	}
 	turnOnMovedTriggers(ctx, pr, userIDOf(doer))
 	matchPullRequest(ctx, doer, pr, &pullActivity{name: "closed"})
 	dropMergedDraft(ctx, doer, pr)

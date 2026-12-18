@@ -34,6 +34,7 @@ import (
 	"gitea.dev/modules/optional"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	asymkey_service "gitea.dev/services/asymkey"
 
@@ -541,7 +542,12 @@ func repoAssignmentPrepareOwner(ctx *Context, data *repoAssignmentPrepareDataStr
 				}
 
 				if redirectUserID, err := user_model.LookupUserRedirect(ctx, userName); err == nil {
-					RedirectToUser(ctx.Base, ctx.Doer, userName, redirectUserID)
+					if renamed, err := user_model.GetUserByID(ctx, redirectUserID); user_model.IsErrUserNotExist(err) ||
+						err == nil && ctx.Doer == nil && renamed.Visibility != structs.VisibleTypePublic {
+						ctx.NotFound(nil) // the page's 404, which RedirectToUser can only answer bare
+					} else {
+						RedirectToUser(ctx.Base, ctx.Doer, userName, redirectUserID)
+					}
 				} else if user_model.IsErrUserRedirectNotExist(err) {
 					ctx.NotFound(nil)
 				} else {
@@ -653,22 +659,6 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		if ctx.Data["AnorakCIUsedBy"], err = readableCILinkUsers(ctx, repo.ID); err != nil {
 			ctx.ServerError("readableCILinkUsers", err)
 			return
-		}
-		code, err := anorak_model.StoreCodeRepo(ctx, repo.ID)
-		if err != nil {
-			ctx.ServerError("StoreCodeRepo", err)
-			return
-		}
-		ctx.Data["AnorakIsStore"] = code != nil
-		if code != nil { // named only to who can read its code
-			codePerm, err := access_model.GetDoerRepoPermission(ctx, code, ctx.Doer)
-			if err != nil {
-				ctx.ServerError("GetDoerRepoPermission", err)
-				return
-			}
-			if codePerm.CanRead(unit_model.TypeCode) {
-				ctx.Data["AnorakStoreOf"] = code
-			}
 		}
 	}
 	var doerID int64

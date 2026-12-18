@@ -120,7 +120,10 @@ the rest of its home).
 
 ### Windows (WSL2)
 
-On Windows, Anorak installs in Ubuntu 24.04 inside WSL2, single-user only, with the same script
+On Windows, Anorak installs in Ubuntu 24.04 inside WSL2 with the same script, single-user, or multi-user when WSL
+hands the account's user session its memory, pids and cpu controllers (the container check stops it otherwise) and
+ROOT_URL isn't WSL's default `localhost` (`multi_preflight` stops a multi-user install on a loopback ROOT_URL, which
+people's containers can't reach)
 (issue 594; native Windows is parked in
 issue 593). The script takes a kernel whose
 `/proc/sys/kernel/osrelease` holds `microsoft` (WSL 2's is `<version>-microsoft-standard-WSL2`) as WSL; everything
@@ -234,10 +237,21 @@ The by-hand check on the macOS test VM is in [release-checks.md](release-checks.
 
 ## Containers
 
-`--mode single` is the only mode for now: `--mode multi` stops the install until multi-user lands
-. A single-user install's agents run as the account, so it needs
-no containers; they are for Actions runners. Multi-user will also run each person's agent host in a container from
-the agent host image (`make agent-host-image`, docs/anorak/agents.md, A person's container), which no install uses yet. A first interactive install asks whether to set them up (default yes), and
+`--mode single` (the default) or `--mode multi` sets who uses the install:
+`--mode multi` installs multi-user afresh, reruns one installed multi-user before, or switches a single-user one
+([Switching to multi-user](#switching-to-multi-user)); a later run without `--mode` keeps the install's mode,
+and `--mode single` on a multi-user one is refused, as there is no way back. A single-user install's agents run as the
+account, so it needs no containers; they are for Actions runners. Multi-user also runs each person's agent host in a container from
+the agent host image every release carries (docs/anorak/releases.md; docs/anorak/agents.md, A person's container), and a
+multi-user install sets it up: it refuses a Mac and an account that runs its own rootless Docker before anything
+changes, as people's containers need Podman; downloads the image for this machine with the binary and checks it the
+same way, against `SHA256SUMS` and the `images` of `release.json` (amd64 only for now, so an arm64 machine stops there);
+after the container setup below, loads it into the account's Podman, unless an image with its ID is there already,
+once the account's container storage has the image's unpacked size and a tenth more free and `/var/tmp` the archive's
+size, and tags it `localhost/anorak-agent-host:<version>`; and records its ID and start contract in `containers.json`
+(`agent_host_image`, `agent_host_image_contract`) once the install or upgrade has finished, so a failed one keeps the
+record before it. An upgrade leaves the image before in place, so a restore still has it. `--local-image FILE` gives a
+`--local-binary` multi-user install its image. A first interactive install asks whether to set them up (default yes), and
 a `--non-interactive` one sets them up only with `--containers`. A later run keeps what was chosen; `--containers` turns
 them on, and `--no-containers` stops using them, leaving what was set up for them as it is. With containers on, every
 run does this before anything of Anorak's changes:
@@ -265,7 +279,12 @@ Quadlet unit named after the runner (`anorak-container-` and 12 hex digits),
 `~/.config/containers/systemd/<name>.container` in the account's home, under the account's own systemd, which lingering
 keeps across logouts and reboots, with `--privileged` (inside the account's user namespace), 3 GB of memory, 2 CPUs and
 4096 processes where the user session can set those limits, `Restart=always`, and a volume for its Docker's images, so a
-restart doesn't download them again. The server makes the runner itself and hands it only its own credentials, in
+restart doesn't download them again. Its IDs are the account and the 65536 after it (`UIDMap=0:0:65537`, as a
+single-user install's whole map), below every person's slot, so a runner kept after a switch to multi-user shares no ID
+with people's containers. A unit made before that takes the map at its next restart; on multi-user, where the switch
+restarted it with the account's whole map, startup fences it as below (a `.restart` marker, then stop, ending a job it
+runs, new token, start), and a fleet's long-lived runner (`FleetRunnerConfig` 3) takes no job and is replaced once its
+job ends (issue 351, part C3). The server makes the runner itself and hands it only its own credentials, in
 `~/.local/share/anorak/runners/<name>/.runner` (0600), so no registration token goes into the container; the runner
 takes act_runner's default labels (`ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.04`, Gitea's runner images, which have
 bash). It starts in the background, its first start downloading the image; the runner's page shows the unit's state, and
@@ -278,13 +297,131 @@ jobs fetch code and call the API at ROOT_URL, as the task context's `server_url`
 except on a loopback ROOT_URL (WSL's `localhost`), where jobs on Anorak's own runners (Add, fleet and trial: a site
 runner with one of their names whose state folder holds its `.runner`) get that address instead (`runners.JobURL`),
 so a ROOT_URL that works keeps the links jobs write. A loopback ROOT_URL with no such address (HTTPS, one listen
-address, no default route) is refused. The event payload, LFS and submodule URLs keep ROOT_URL. Podman 5's pasta
-networking (Debian 13, Ubuntu 26.04) and a `--domain` without hairpin NAT are untested. With the account's rootless
+address, no default route) is refused. The event payload, LFS and submodule URLs keep ROOT_URL. Slirp4netns works
+where Podman 5 defaults to pasta: on Ubuntu 26.04 jobs ran with the install's default ROOT_URL, the machine's address.
+A `--domain` without hairpin NAT is untested. With the account's rootless
 Docker there is no Add runner, as Quadlet is Podman's; `--no-containers` hides it, while runners added before keep
 running until deleted. A newer Anorak with a newer image rewrites their units at startup, and each takes the image at
 its next restart. A job's Docker reaches the runner's own credentials, so these runners give their jobs none: their
 `config.yaml` sets act_runner's `docker_host: "-"`, and startup rewrites an older one with a fresh token and restarts
 the runner, ending a job it runs, before the new token reaches it.
+A fenced runner's `.restart` marker says `started` once it has its token, and goes only when its unit is active: until
+then the server starts it again, waiting 10 seconds and then twice as long each time, up to 5 minutes.
+
+### People's containers (multi-user)
+
+On a multi-user install every person, the owner included, has their own agent host in a container on the server,
+always running (docs/anorak/agents.md, A person's container). A fresh multi-user install sets up no built-in host,
+lets whoever can write to a repo use agents (`anorak admin agents owner --policy writers`; a single-user install lets only
+the owner, and later runs keep what the admin chose) and saves the instance as multi-user (`anorak admin agents mode
+multi`, which refuses an instance without the install's people's containers or whose built-in host still serves it, so
+it never half-converts a single-user one, and which, the first time, also runs the agents of repos that never picked a host in
+each person's own container; Site Administration → Agents shows both lines). The server, as the account,
+makes each container a Quadlet unit `anorak-person-<user id>` under the account's systemd, like the runners above:
+
+- **Caps.** `--memory 4g --memory-swap 4g --cpus 2 --pids-limit 4096` by default. `containers.json` holds them as
+  `person_limits` `{"memory", "cpus", "pids"}` beside `max_people`; an admin may change them there (memory as `<n>m` or
+  `<n>g`, at least 512m; cpus 0.5 to 64; pids 256 to 65536), the install keeps them on a later run, and a running
+  container takes them at its next start. Multi-user needs the user session's memory, pids and cpu controllers: the
+  container check fails without them rather than warning.
+- **How many.** `--max-people N` (default 16, at most 256, saved in the install state) sets how many people can have a
+  container; each holds a uid/gid slot until their volume is gone. The install warns when `max_people` times the memory
+  cap is more than the machine's memory and swap. An idle container (host running, no agent) takes about 40 MB of memory.
+- **Slots and subordinate IDs.** Slot `k` maps the container's IDs 0-2047 to the account's namespace IDs from
+  `65537 + k × 2048`, after the account and the 65536 runner containers use, so no two people's files or processes,
+  nor a person's and a runner's, share an ID. The install gives the account `65536 + max_people × 2048` subordinate user and group IDs in all, adding a range
+  after every one in use when it has fewer, and migrates Podman when its map changes (that stops the account's running
+  containers, which systemd starts again). The server refuses to make a container while the account's map doesn't
+  cover every slot.
+- **What it gets.** The person's volume `anorak-home-<user id>` at `/home/agent` (labelled with the person and the slot),
+  the server's binary read-only (`/usr/local/bin/anorak`, resolved at each start, so an upgraded server reaches the host
+  at its next restart), the host's credentials as the Podman secret `anorak-host-<user id>` (`/run/secrets/anorak-host`,
+  0400), `--security-opt no-new-privileges`, `--stop-timeout 60` with `TimeoutStopSec=90`, `Restart=always`. No host
+  sockets and no other mounts. Its network is slirp4netns (`Network=slirp4netns`, as the runners') with full internet
+  and the machine's loopback closed: Podman 5's default, pasta, gives the container the machine's own address, where an
+  address ROOT_URL such as the install's default would lead back into the container (issue 351,
+  part C3); ROOT_URL's name is mapped to the machine (`--add-host <name>:host-gateway`) when the server answers there
+  itself: its own `--domain`, or a name that resolves to one of this machine's addresses. A proxy elsewhere is reached as
+  people reach it; a loopback ROOT_URL is refused (409 `loopback_root_url`).
+- **Disk.** Volumes have no quota, and each slot's own ID map makes Podman keep its own copy of the image's layers
+  (about 1.1 GB per person with today's image, on top of the image itself). Podman makes it at the container's first
+  start, holding every other Podman command of the account for those minutes (about 5 on a slow disk). A start cut
+  short copies again from the beginning, and two copies at once slow each other down, so a person's unit may take
+  30 minutes to start (`runners.PeopleWait`), and the server's commands for people's containers (making, removing, the
+  reconcile) wait as long instead of 30 seconds: after an upgrade the copies run one after another. A sign-in or
+  removal carries on after its browser stops waiting, for an hour at most and not past a server stop. The list (the API's `volume_bytes`, null
+  when Podman can't measure it, and `anorak admin agents containers`, run as the account with `--config` and
+  `--work-path` as the install does) shows the disk each person's volume uses, without those copies or the image.
+- **Starting.** A person starts their own container with **Sign in to Claude** or **Sign in to Codex** on Settings →
+  Agents (`POST /user/settings/agents/host`, only ever for the person signed in), which shows how far it is and opens
+  the sign-in terminal once their host reports in (docs/anorak/agents.md, A person's container). A site admin can also
+  start anyone's with `POST /api/v1/admin/agents/containers/{user_id}`. Both are refused while an upgrade drains
+  people's hosts (409 `upgrading`), and when every place is taken (409 `no_slot`: the person is told to ask a site
+  admin, a site admin how to make room).
+- **Listing, removing.** Site Administration → Agents lists people's agent hosts: "N of M places used" (rows and
+  volumes holding a slot, out of `max_people`), each container's caps from `containers.json`, and per person the
+  container (Running, Getting ready, Didn't start, Stopped, Being removed, Removed with files kept, Left over), the
+  image (current, or old until it is made again after an upgrade), the volume's disk and the host's last report. When
+  the containers can't be read (Podman or `containers.json` failing), it says why and still lists people's hosts.
+  **Remove** retires the person's host; their container comes down once its retirement is over, and their volume stays
+  (their files and sign-ins come back when they sign in again). **Delete files**, for a person without a host, deletes
+  their volume and frees their place; it is checked again when clicked, so a person who signed in again meanwhile keeps
+  everything. The same through the API: `GET /api/v1/admin/agents/containers` and
+  `DELETE /api/v1/admin/agents/containers/{user_id}` (`?volume=true` removes the volume too, with everything in it, and
+  frees the slot), refused while the person has an agent host, active or retiring. A container that didn't start shows
+  why in `journalctl --user -u anorak-person-<user id>` as the account.
+- **Reconcile.** At start and every two minutes the server keeps containers in step with hosts and people: every host,
+  active or retiring, gets a running container (a retiring one finishes its retirement inside); a container whose host's
+  retirement finished or was forgotten goes, with its volume and slot once the person is deleted, keeping them while
+  the person exists (their logins come back with their next container); a removal cut short is finished; a container
+  or secret no record names goes unless its person has a host, and a volume no record names stays, coming back as a
+  kept slot when its label's slot is free, or listed as a conflict, which refuses that person's container until an admin
+  removes the volume.
+
+Upgrades, backups and restores of people's containers are under [Upgrading](#upgrading) and [Backups](#backups).
+
+### Switching to multi-user
+
+Running the script with `--mode multi` on a single-user install switches it (TJ's decision 7 in
+issue 351). It runs on Linux and WSL2 on amd64, as multi-user does; macOS is
+refused. Before Anorak changes it checks and sets up what multi-user needs: the account's rootless Podman with
+people's subordinate IDs and the user session's controllers (refused for an account with its own rootless Docker),
+and the agent host image, loaded into the account's Podman. That setup is the account's, not Anorak's: a run refused
+later keeps it, and the next one reuses it. Anorak stays single-user until the restart. Then, like an upgrade (with a
+version change it is one too):
+
+1. it says what changes and asks to restart Anorak (or `--allow-restart`); once approved, the install state journals
+   the switch (`switch=`, the release and who uses agents), so any rerun carries on with that release;
+2. it stops the built-in agent host and the server, and takes a backup as an upgrade does, the single-user install to
+   go back to, which the journal then names (a recorded backup that is gone stops a rerun, as it is the way back); a
+   backup that fails clears the journal and starts Anorak again, changing nothing;
+3. after the binary and the migration, it writes `containers.json` and, with the server stopped, runs `anorak admin
+   agents switch-multi`, one database transaction: the instance becomes multi-user, repos that never chose a host and
+   those that chose the built-in host run their agents in each person's own container, the default host goes,
+   whoever can write to a repo may use agents, and last the built-in host
+   starts its retirement (docs/anorak/agents.md, Removing a host): it takes no new work, the turns it held stop, and it
+   saves the work its workspaces hold before the server deletes it. The install state says `mode=multi` from here;
+4. it starts the server and the retiring built-in host, whose service now restarts only on a failure, as it ends once
+   the server deleted it. A host with nothing left may finish at once. The script doesn't wait for the retirement: it
+   says what the retirement waits for (`anorak admin agents builtin-status`), and Site Administration → Agents shows
+   it. A retirement that can't finish (`recovery_required`) waits there for an admin, who can forget the host.
+
+The owner then signs in again with **Sign in to Claude** or **Sign in to Codex** on Settings → Agents, which makes
+their own container: no login is copied from the account. Every later run of the script asks the server about the
+built-in host: while it retires its service keeps running; once the server deleted it, the run signs its config off
+(`agent-runner unregister`, which deletes `/var/lib/anorak/agent-host/runner.json` only when the host's spool says its
+retirement finished; a forgotten host's config is renamed `runner.json.forgotten` and its folder kept, and the run says
+so once) and then removes its service. Nothing of the host's is deleted before that. A run that can't read where the
+host stands fails a switch, keeping its journal, and only warns on a later run.
+
+A run cut short is finished by running the script again (`--mode multi` or none): the journal makes it carry on as a
+switch with the same release (another release is refused until it finished), keeping the backup it took first, and
+every step runs again safely. To go back, `--restore` that backup, which also clears the journal: the single-user
+install returns with its built-in host set up again and started (`/var/backups/anorak/rollback-host` marks such a
+restore until then, so one cut short and run again still does it), and people's containers stop (found by their unit
+files, or by their `anorak-host-<id>` secrets when a setup was cut short; a restore that can't look stops before
+changing anything), their secrets go and their unit files move into the restore's `failed` folder; their volumes stay, so
+a later switch finds them again (`--uninstall --purge` removes them).
 
 ## Inviting people
 
@@ -308,16 +445,51 @@ restarting the host when its config or service changed, as with a Claude Code fo
 `--allow-restart`), it stops Anorak, which lets the git over SSH running in it finish first (it waits up to 90
 seconds), backs up `/etc/anorak`, `/var/lib/anorak/data` (with `--full-backup`,
 all of `/var/lib/anorak`) and the binary into `/var/backups/anorak/upgrades`, keeping 3, and reads the backup back. A
-backup that fails changes nothing and starts the old version again. Then it switches the binary, migrates and starts
+backup that fails changes nothing and starts the old version again (on a multi-user install, people's containers too). Then it switches the binary, migrates and starts
 it, and checks the service runs that binary and answers healthy with its database as the new version. The previous
-binary stays. `--result-file FILE` writes what the run did: `outcome=` `fresh`, `unchanged`, `upgraded`, `reinstalled`,
+binary stays. `--result-file FILE` writes what the run did: `outcome=` `fresh`, `unchanged`, `upgraded`, `switched`, `reinstalled`,
 `restored`, `failed-before-change` or `failed-after-change`, and `snapshot=` the backup it took.
 
 When the migration or the health check fails, Anorak stays stopped and the script names the backup to put back. It
 never starts the old binary on a database the new one may have migrated. `--restore FILE` puts a backup back: it first
-checks the backup holds its install state and binary, then what is there moves to `/var/backups/anorak/failed` (the
+checks the backup holds its install state and binary and nothing outside what a backup holds (Anorak's settings and
+data, the binary it names in Anorak's own folder, and the account's agents' folders), then what is there moves to `/var/backups/anorak/failed` (the
 last 2 kept), the backup's files return (all of `/var/lib/anorak` for a full backup, its data folder otherwise), and
 its binary starts again. `--restore-last` puts back the last backup taken while the install answered healthy.
+
+On a multi-user install an upgrade also moves people's containers to the new release:
+
+- **The prompt** lists the people's containers that run (`anorak admin agents containers --running`), which restart.
+- **The drain.** While the old server still answers, the install runs `anorak admin agents drain --wait <n>m`
+  (`--drain-wait MINUTES`, default 10, 0 not to wait): people's own hosts get no new turns (a queued one shows
+  "Paused: Anorak is being upgraded"), and it waits until their running turns end or the wait is over, saying whose are
+  left. A turn still running then stops with its container and carries on after the restart, resumed from the host's
+  spool or, when its lease ran out meanwhile, as a new attempt from the conversation, which asks again for an approval
+  it was waiting on. The hold lasts the wait plus 5 minutes at most, and every server start ends it.
+- **Then** the server stops, then every `anorak-person-*` unit (as the account, waiting up to 180 seconds), so neither a
+  grant nor the server's reconcile starts one in between; a container that doesn't stop starts the old server again and
+  changes nothing. The backup follows; `--full-backup` adds people's volumes (below).
+- **After the migration**, before the new server starts, `containers.json` gets the new image, so the server's first
+  reconcile makes each person's container again on it, once: it stops it, gives its host a new token, writes the
+  secret and the unit, starts it, and only then records the image and the token's hash, so a run cut short anywhere
+  is made again by the next pass. A container already on the image just starts again, taking the new binary.
+  `GET /api/v1/admin/agents/containers` (or the CLI above) shows each one's `image_current`.
+- **Pruning.** Once no container is left to make again, the server removes the agent host images
+  (`localhost/anorak-agent-host:*`) that neither `containers.json`'s `agent_host_image` nor its
+  `keep_agent_host_images` name, nor any person's unit file: the install keeps there the image recorded before and the
+  one of each upgrade backup it keeps, so `--restore` and `--restore-last` find theirs. Podman keeps one a running
+  container uses.
+- **A restore** of a multi-user backup first checks that the image its containers ran is still in the account's
+  Podman (else it names the release archive to load again), then stops the server and people's units, removes every
+  person's `anorak-host-<id>` secret, so whatever server starts next gives each host a new token (the restored
+  database holds older tokens' hashes than the secrets), and puts the files back. A full backup's volumes come back
+  journaled in `/var/backups/anorak/restore-volumes`: the list is checked whole first (one entry per person, each slot
+  once, below `max_people`, every archive there and readable; a multi-user full backup without the list is refused); every current volume the backup names is exported into
+  `/var/backups/anorak/restore-volumes.d` and read back before any is removed; then each is removed, made again with
+  the backup's labels and imported. A run cut short is finished by running the same restore again (an install says
+  so), never exporting a volume half put back; what the volumes held before ends up in the `failed` folder's `volumes`.
+  Volumes the backup doesn't hold stay; one whose slot the backup gives another person gets a warning, and its
+  person's container waits until one of the two is removed. The server's reconcile then makes every container again.
 
 Every run holds `/run/anorak/install.lock` (`/var/run/anorak/install.lock` on macOS), which the nightly dump also takes, so two never overlap; the folder is root's own, made at each boot by `systemd-tmpfiles` on Linux and by the dump job's script on macOS.
 
@@ -351,7 +523,8 @@ outside the `/etc/anorak` it moves aside, and an install finding it says to run 
 whose Anorak doesn't stop changes nothing.
 
 `--purge` writes `phase=purging`, removes the runner containers (live and parked unit files, containers, their
-`-docker` volumes and the fleet's cache volumes), `~/.local/share/anorak`, `~/.anorak`, `/var/lib/anorak`,
+`-docker` volumes and the fleet's cache volumes), the agent host images tagged `localhost/anorak-agent-host:<version>` (one a
+container still uses stays, and the uninstall says so), `~/.local/share/anorak`, `~/.anorak`, `/var/lib/anorak`,
 `/var/backups/anorak`, and `/etc/anorak` last, each only at its exact path. Until it finishes, an install or a restore
 refuses to run and says to finish the purge, and a plain `--uninstall` finishes it; a purge whose account's home can't be found stops before removing anything, as the
 records and the folders go together. A fresh install that finds `~/.anorak` without `/var/lib/anorak` moves it to
@@ -362,6 +535,13 @@ records and the folders go together. A fresh install that finds `~/.anorak` with
 `anorak-dump.timer` (the `sh.anorak.dump` job on macOS) runs `anorak dump` every night at 03:00, as the account, into `/var/backups/anorak/nightly` (0700), keeping
 the last 7. It runs while Anorak does, so it isn't one consistent snapshot of the database and the repositories; the
 upgrade backups, taken while Anorak is stopped, are. Both hold secrets, so only `root` and the account read them.
+
+On a multi-user install, an upgrade's `--full-backup` also holds people's volumes, their homes with their engines'
+sign-ins: with their containers stopped, each `anorak-home-<id>` is exported as the account
+(`podman volume export`) into a private staging folder in `/var/backups/anorak` (every file 0600 root from the start),
+read back, and stored under `anorak-volumes/` in the backup with `volumes.json` (each volume's person and slot), so
+its files come back owned by the same slot. It needs twice the volumes' size free there and says so before it starts.
+The default backup, and the nightly dump, leave people's volumes out.
 
 Running as the account means the server, like its agents, can read and change everything the account can, and the
 account everything of Anorak's: it is the person's own system, trusted as their own programs are.
@@ -498,8 +678,10 @@ each engine, Drive files fetched with `docs_fetch`, and artifacts published with
 path, revised) and downloaded from the web, and the Drive mounted over WebDAV (`webdav`, issue 643): a throwaway
 account with read-write and read-only tokens lists, writes, reads and moves files with a pinned, SHA256-checked rclone
 downloaded into the check's folder (and `rclone mount` or `gio` when the node has FUSE or gvfs), checking each write's
-revision on the Drive tab and the 403/404 refusals; it installs nothing. `engines` (issue 1012; `acp` is its old name) runs last and alone, for each engine the owner is signed in to on the built-in host, Claude Code, Codex, the ACP engines and agents from the ACP list alike: the sign-in as Settings shows it, a task whose first command card is allowed and must run and whose second is denied, each card matched to its command, a pipeline agent node (on the ACP engine one saying it has no tools of its own, elsewhere one giving an output back), a planning turn that asks to change nothing, a turn stopped in its middle after which the next message's turn runs, and a turn the same attempt finishes after `sudo -n systemctl restart anorak-agent-host`, only while the host's spool (`-spool`) holds no attempt but the probe's (one it takes in the moment before the restart is named in the report and resumed like the probe's), waiting for the host to be online again; a route starts only in the check's first 60 minutes and stops at its 72nd, leaving cleanup its time before the unit's 80, and says so; node, planning and restart only on versions the engine list checked, never for agents from the ACP list, and each step it can't try says why. `model-servers`, named only, runs after it, the same steps for Claude Code, Codex and OpenCode on model servers: on a fake the check serves on loopback (`services/anorak/modelfake`, scripted by probe words in the prompt), which it adds as the owner's model server with an agent per engine for the run and removes after, with any an earlier run cut off left (the owner's own servers named `real-cli-check real-cli-check-…` on loopback, where only the fake serves, and their agents; when those can't all go, the scenario doesn't run), and on every agent the owner has on a model server of their own, so a real model's run needs one; for each route it reports whether the engine's requests reached the fake and the header names of any that carried a credential other than the fake's own key, such as a sign-in of the same person, and keeps no header value. `tools/real-cli-check.sh` runs `tools/real-cli-check.go` on the node under the deploys' lock, as the
-admin, in a private repo it makes and deletes at the end, with the task's build reviews off; its `scenarios` input runs
+revision on the Drive tab and the 403/404 refusals; it installs nothing. `added-repos` makes two throwaway repos, starts a task in one with the other added, lets Claude Code commit a probe file in both in one build turn, opens both pull requests with Open pull request and merges them with Merge all, checking both merged and the journal's `repo_pr.merged` and `merge_all.finished`, all through the API (the pages have their own tests). `engines` (issue 1012; `acp` is its old name) runs last and alone, for each engine the owner is signed in to on the built-in host, Claude Code, Codex, the ACP engines and agents from the ACP list alike: the sign-in as Settings shows it, a task whose first command card is allowed and must run and whose second is denied, each card matched to its command, a pipeline agent node (on the ACP engine one saying it has no tools of its own, elsewhere one giving an output back), a planning turn that asks to change nothing, a turn stopped in its middle after which the next message's turn runs, and a turn the same attempt finishes after `sudo -n systemctl restart anorak-agent-host`, only while the host's spool (`-spool`) holds no attempt but the probe's (one it takes in the moment before the restart is named in the report and resumed like the probe's), waiting for the host to be online again; a route starts only in the check's first 60 minutes and stops at its 72nd, leaving cleanup its time before the unit's 80, and says so; node, planning and restart only on versions the engine list checked, never for agents from the ACP list, and each step it can't try says why. `model-servers`, named only, runs after it, the same steps for Claude Code, Codex and OpenCode on model servers: on a fake the check serves on loopback (`services/anorak/modelfake`, scripted by probe words in the prompt), which it adds as the owner's model server with an agent per engine for the run and removes after, with any an earlier run cut off left (the owner's own servers named `real-cli-check real-cli-check-…` on loopback, where only the fake serves, and their agents; when those can't all go, the scenario doesn't run), and on every agent the owner has on a model server of their own, so a real model's run needs one; for each route it reports whether the engine's requests reached the fake and the header names of any that carried a credential other than the fake's own key, such as a sign-in of the same person, and keeps no header value. `shares`, named only, proves Drives on shares against a real Samba server, a pinned `crazymax/samba` image the check runs in a rootless Podman container of the install account on a free port of 127.0.0.1 (so the node's `[security] ALLOWED_HOST_LIST` must allow loopback), with a throwaway Samba user, its container and volume removed at the end (and by `tools/real-cli-check.sh`'s trap after a killed check), changed from "another computer" with the pinned rclone's `smb` backend: an empty Drive tested, connected and written through the API, files added there listed as added and a PDF's text found after Check now, a change there listed, in History, refused as a stale edit and kept when the edit goes through, a file deleted there in Deleted files and restored onto the share, a Drive pipeline (one approval node) started once by a file added there, a Claude Code build turn listing, reading and writing it, a WebDAV write by a throwaway writer of the repo, the server stopped (unreachable, 503) and started again (ok), a second Drive with five files and a name clash connected with Keep and switched back, the share's own files unchanged, and, as the site admin, a Drive on a folder in the check's own folder changed beside Anorak. Its three repos and the account go at the end. `tools/real-cli-check.sh` runs `tools/real-cli-check.go` on the node under the deploys' lock, as the
+admin, in a private repo it makes and archives at the end, so the task a push notification links to still opens (it
+keeps the newest five, `-keep`, and deletes its older ones; one where something may still run is deleted at once),
+with the task's build reviews off; its `scenarios` input runs
 some of them. `workflow-move`, run only when named (`all` leaves it out), moves a migrated repo's workflows to pipelines
 end to end: the Triggers card's button making the pipeline repo,
 the agent's pipeline pull request (merged by the check), its triggers added turned off, its own pull request removing the

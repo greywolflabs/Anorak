@@ -6,6 +6,7 @@ package pull
 import (
 	"context"
 
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
@@ -30,12 +31,11 @@ func GetReviewers(ctx context.Context, repo *repo_model.Repository, doerID, post
 	e := db.GetEngine(ctx)
 	uniqueUserIDs := make(container.Set[int64])
 
-	people, err := repo_model.StoreCodeRepoOr(ctx, repo) // a store's collaborators are its code repo's
-	if err != nil {
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending { // its own rows count for nothing
 		return nil, err
 	}
 	collaboratorIDs := make([]int64, 0, 10)
-	if err := e.Table("collaboration").Where("repo_id=?", people.ID).
+	if err := e.Table("collaboration").Where("repo_id=?", repo.ID).
 		And("mode >= ?", perm.AccessModeRead).
 		Select("user_id").
 		Find(&collaboratorIDs); err != nil {

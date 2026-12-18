@@ -19,11 +19,11 @@ import (
 // getWatchedRepos returns the repos that the user with the specified userID is watching
 func getWatchedRepos(ctx *context.APIContext, user *user_model.User, private bool) ([]*api.Repository, int64, error) {
 	opts := &repo_model.WatchedReposOptions{
-		ListOptions:    utils.GetListOptions(ctx),
-		WatcherID:      user.ID,
-		IncludePrivate: private,
-		Actor:          user,
-		HideOwnStores:  true,
+		ListOptions:     utils.GetListOptions(ctx),
+		WatcherID:       user.ID,
+		IncludePrivate:  private,
+		Actor:           user,
+		HideHiddenRepos: true,
 	}
 	opts.ApplyPublicOnly(ctx.PublicOnly)
 

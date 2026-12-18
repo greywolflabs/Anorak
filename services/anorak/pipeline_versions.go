@@ -78,7 +78,8 @@ type versionCommit struct {
 	anorak                                bool // Anorak wrote it, as its Anorak-Fleet trailer says
 }
 
-// FleetTrailer marks a commit Anorak writes to the fleet repository itself, so History doesn't call it pushed with git.
+// FleetTrailer marks a commit Anorak writes itself (to the fleet repository, or a Save), so History doesn't call it
+// pushed with git.
 const FleetTrailer = "Anorak-Fleet"
 
 // readVersions lists production's first-parent commits, newest first, each with the files it changes against its first

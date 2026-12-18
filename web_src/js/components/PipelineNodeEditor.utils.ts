@@ -379,3 +379,17 @@ export function choiceOps(i: NodeInput | undefined, name: string, value: string)
   if (value !== (i?.default ?? '')) return [{op: 'set_field', field: `with.${name}`, value}];
   return i?.set ? [removeOp(name)] : [];
 }
+
+// stepSelectionAfter is which step stays picked once a change to a job's steps applied: the picked step follows a move,
+// a copy gets picked, and a removed one hands over to the step that took its place. count is the steps after the change.
+export function stepSelectionAfter(kind: 'move' | 'duplicate' | 'remove', selected: number, count: number, index: number, to = 0): number {
+  switch (kind) {
+    case 'duplicate': return index + 1;
+    case 'remove': return Math.max(0, Math.min(selected > index ? selected - 1 : selected, count - 1));
+    case 'move':
+      if (selected === index) return to;
+      if (index < selected && to >= selected) return selected - 1;
+      if (index > selected && to <= selected) return selected + 1;
+      return selected;
+  }
+}

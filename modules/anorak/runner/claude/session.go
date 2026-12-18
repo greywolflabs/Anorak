@@ -710,7 +710,7 @@ func (s *session) request(ctx context.Context, req *CanUseTool, a runner.Asked, 
 		s.mu.Unlock()
 		s.emit(agent.KindApprovalRequested, agent.ApprovalRequested{
 			RequestID: id, CallID: safeName(req.ToolUseID), Tool: safeName(req.ToolName), Summary: conversation.Cut(a.Summary, 1024),
-			Options: options, Permission: a.Permission, PermissionPin: a.PermissionPin, Pin: a.Pin, Seal: a.Seal,
+			Options: options, Permission: a.Permission, PermissionPin: a.PermissionPin, Pin: a.Pin, Seal: a.Seal, Edit: a.Edit,
 		})
 	})
 	if wait == nil { // nothing went out: the slot is free again

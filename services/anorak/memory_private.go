@@ -34,6 +34,10 @@ type MemoryHider struct {
 	legacy bool // hide memory a journal written before #307 still holds, which was the instance owner's
 	repoID int64
 	userID int64
+	// failures puts back why the agent host refused to start a turn's engine, for a person reading the task, never for
+	// a turn's conversation: the turn's person sees their own, and a site admin (admin) everyone's.
+	failures bool
+	admin    bool
 }
 
 // NewMemoryHider is the hider for the doer reading the repo's tasks.
@@ -49,6 +53,13 @@ func NewMemoryHider(ctx context.Context, repoID int64, doer *user_model.User) (M
 	return h, nil
 }
 
+// NewReaderHider is NewMemoryHider for a person reading the task, who may also see why its turns didn't start.
+func NewReaderHider(ctx context.Context, repoID int64, doer *user_model.User) (MemoryHider, error) {
+	h, err := NewMemoryHider(ctx, repoID, doer)
+	h.failures, h.admin = true, doer != nil && doer.IsAdmin
+	return h, err
+}
+
 // Events are the events as the reader may see them, changed in place.
 func (h MemoryHider) Events(ctx context.Context, events []agent.Envelope) error {
 	if h.legacy {
@@ -59,10 +70,15 @@ func (h MemoryHider) Events(ctx context.Context, events []agent.Envelope) error 
 	if h.userID == 0 {
 		return nil
 	}
-	ids := map[int64][]string{} // by task index
+	ids := map[int64][]string{}    // by task index
+	failed := map[int64][]string{} // turn.failed events whose detail was kept apart, by task index
 	for i := range events {
-		if events[i].Kind == agent.KindContextLoaded && accountContextLeftOut(&events[i]) || memoryLeftOut(&events[i]) || driveMineLeftOut(&events[i]) {
-			ids[events[i].Task] = append(ids[events[i].Task], events[i].ID)
+		switch e := &events[i]; {
+		case e.Kind == agent.KindContextLoaded && accountContextLeftOut(e) || memoryLeftOut(e) || driveMineLeftOut(e):
+			ids[e.Task] = append(ids[e.Task], e.ID)
+		case h.failures && failureLeftOut(e):
+			ids[e.Task] = append(ids[e.Task], e.ID)
+			failed[e.Task] = append(failed[e.Task], e.ID)
 		}
 	}
 	for index, taskIDs := range ids {
@@ -75,6 +91,17 @@ func (h MemoryHider) Events(ctx context.Context, events []agent.Envelope) error 
 		data, err := anorak_model.AgentPrivateEventData(ctx, task.ID, h.userID, taskIDs)
 		if err != nil {
 			return err
+		}
+		if h.admin && len(failed[index]) > 0 {
+			others, err := anorak_model.AgentPrivateEventDataOfAnyone(ctx, task.ID, failed[index]) // only failures: an admin reads no one's memory
+			if err != nil {
+				return err
+			}
+			for id, d := range others {
+				if _, own := data[id]; !own {
+					data[id] = d
+				}
+			}
 		}
 		for i := range events {
 			if d, ok := data[events[i].ID]; ok && events[i].Task == index {
@@ -90,7 +117,7 @@ func (h MemoryHider) Payload(ctx context.Context, payload []byte) []byte {
 	var head struct {
 		Kind agent.Kind `json:"kind"`
 	}
-	if json.Unmarshal(payload, &head) != nil || head.Kind != agent.KindToolCall && head.Kind != agent.KindToolResult && head.Kind != agent.KindMemoryReviewed && head.Kind != agent.KindContextLoaded {
+	if json.Unmarshal(payload, &head) != nil || head.Kind != agent.KindToolCall && head.Kind != agent.KindToolResult && head.Kind != agent.KindMemoryReviewed && head.Kind != agent.KindContextLoaded && head.Kind != agent.KindTurnFailed {
 		return payload // deltas and the rest hold nothing private
 	}
 	var e agent.Envelope
@@ -131,6 +158,12 @@ func memoryLeftOut(e *agent.Envelope) bool {
 		return true
 	}
 	return false
+}
+
+// failureLeftOut reports whether the event may be a turn that didn't start whose detail the journal left out.
+func failureLeftOut(e *agent.Envelope) bool {
+	var d agent.TurnFailed
+	return e.Kind == agent.KindTurnFailed && json.Unmarshal(e.Data, &d) == nil && d.Reason == "engine_failed" && d.Detail == ""
 }
 
 func isMemoryTool(tool string) bool {
@@ -226,6 +259,17 @@ func (s *memorySplit) event(ctx context.Context, id string, kind agent.Kind, dat
 			s.rows = append(s.rows, &anorak_model.AgentPrivateEvent{EventID: id, AttemptID: s.attemptID, UserID: s.account, Data: string(data)})
 		}
 		return journal, nil
+	case agent.KindTurnFailed:
+		var d agent.TurnFailed
+		if json.Unmarshal(data, &d) != nil || d.Detail == "" {
+			return data, nil
+		}
+		d.Detail = ""
+		remarshal(&e, d)
+		if s.account != 0 {
+			s.rows = append(s.rows, &anorak_model.AgentPrivateEvent{EventID: id, AttemptID: s.attemptID, UserID: s.account, Data: string(data)})
+		}
+		return e.Data, nil
 	case agent.KindToolCall:
 		var c agent.ToolCall
 		if json.Unmarshal(data, &c) != nil {

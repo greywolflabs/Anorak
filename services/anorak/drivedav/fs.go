@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,8 +36,11 @@ import (
 const MyDrive = "My Drive"
 
 var (
-	maxChildren  = 10000 // a folder's entries a Depth 1 PROPFIND lists
-	rootPageSize = 100   // repos read per query for the top of the mount
+	// shareReadWhole is the size up to which a GET reads a share file whole before answering, so a file changing on
+	// the share meanwhile is read again
+	shareReadWhole int64 = 1024 * 1024
+	maxChildren          = 10000 // a folder's entries a Depth 1 PROPFIND lists
+	rootPageSize         = 100   // repos read per query for the top of the mount
 )
 
 var (
@@ -50,6 +54,7 @@ var (
 	errBusy            = errors.New("the mount is busy")
 	errLockCap         = errors.New("too many locks")
 	errBodyAborted     = errors.New("the request body ended early")
+	errShareFolderKept = util.NewAlreadyExistErrorf("Some files were added on the share and were kept.")
 )
 
 // Access is who the mount serves and what their credential allows, from authenticated state only.
@@ -81,11 +86,13 @@ func (n *node) child(name string) string { return n.name + "/" + name }
 // entry is what is at a node.
 type entry struct {
 	*node
-	doc   *anorak_model.Doc
-	junk  *junkFile
-	dir   bool
-	mod   time.Time
-	under []*anorak_model.Doc // a Drive folder's stored files at any depth
+	doc    *anorak_model.Doc
+	junk   *junkFile
+	dir    bool
+	mod    time.Time
+	under  []*anorak_model.Doc // a Drive folder's stored files at any depth
+	dirs   []string            // on a Drive on a share, the names of the folders right in it there, empty ones too
+	listed bool                // a folder the Drive's share has
 }
 
 type repoAccess struct {
@@ -112,6 +119,7 @@ type FileSystem struct {
 	entries   map[string]*entry
 	children  map[string][]os.FileInfo
 	quota     map[string][2]int64
+	shares    map[string]bool
 	err       error
 	listedSet bool
 }
@@ -120,7 +128,7 @@ func newFileSystem(ctx context.Context, s *store, a Access, r *http.Request) *Fi
 	return &FileSystem{
 		ctx: ctx, access: a, s: s, method: r.Method, header: r.Header, contentLength: r.ContentLength,
 		owners: map[string]*user_model.User{}, repos: map[string]*repoAccess{}, entries: map[string]*entry{},
-		children: map[string][]os.FileInfo{}, quota: map[string][2]int64{},
+		children: map[string][]os.FileInfo{}, quota: map[string][2]int64{}, shares: map[string]bool{},
 	}
 }
 
@@ -268,9 +276,9 @@ func (fs *FileSystem) listRepos(ctx context.Context) ([]*repo_model.Repository, 
 	doer := fs.access.Doer
 	for page := 1; ; page++ {
 		repos, _, err := repo_model.SearchRepository(ctx, repo_model.SearchRepoOptions{
-			HideOwnStores: true,
-			ListOptions:   db.ListOptions{Page: page, PageSize: rootPageSize},
-			Actor:         doer, OwnerID: doer.ID, Private: !fs.access.PublicOnly, UnitType: unit.TypeCode,
+			HideHiddenRepos: true,
+			ListOptions:     db.ListOptions{Page: page, PageSize: rootPageSize},
+			Actor:           doer, OwnerID: doer.ID, Private: !fs.access.PublicOnly, UnitType: unit.TypeCode,
 			OrderBy: db.SearchOrderByID,
 		})
 		if err != nil {
@@ -298,8 +306,21 @@ func (fs *FileSystem) listRepos(ctx context.Context) ([]*repo_model.Repository, 
 	return fs.listed, nil
 }
 
-func (fs *FileSystem) docsUnder(n *node) ([]*anorak_model.Doc, error) {
-	return anorak_service.ListDocsUnder(fs.ctx, *n.drive, n.path.Lower())
+// docsUnder lists a Drive folder, reading the share first for a Drive on one: its files at any depth, and its
+// folders there, empty ones too.
+func (fs *FileSystem) docsUnder(n *node) (*anorak_service.DriveFolderList, error) {
+	return anorak_service.ListDriveFolder(fs.ctx, *n.drive, n.path.String())
+}
+
+// fillFolder gives a folder entry what a listing found in it.
+func fillFolder(e *entry, list *anorak_service.DriveFolderList) {
+	e.under, e.listed = list.Docs, list.Listed
+	for _, d := range list.Docs {
+		e.mod = latest(e.mod, d.UpdatedUnix.AsTime())
+	}
+	for _, p := range list.Folders {
+		e.dirs = append(e.dirs, path.Base(p))
+	}
 }
 
 // stat finds what is at a node: a stored file, a folder of stored files, or the person's junk file or empty folder.
@@ -331,12 +352,9 @@ func (fs *FileSystem) stat(ctx context.Context, n *node) (*entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		e.under = list
-		for _, d := range list {
-			e.mod = latest(e.mod, d.UpdatedUnix.AsTime())
-		}
+		fillFolder(e, list)
 	default:
-		doc, err := anorak_service.GetDocByPath(ctx, *n.drive, docs.KindDoc, 0, n.path.String())
+		doc, err := anorak_service.GetDriveFile(ctx, *n.drive, n.path.String())
 		if err == nil {
 			e.doc, e.dir, e.mod = doc, false, doc.UpdatedUnix.AsTime()
 			break
@@ -347,11 +365,8 @@ func (fs *FileSystem) stat(ctx context.Context, n *node) (*entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(list) > 0 {
-			e.under = list
-			for _, d := range list {
-				e.mod = latest(e.mod, d.UpdatedUnix.AsTime())
-			}
+		if len(list.Docs) > 0 || list.Listed {
+			fillFolder(e, list)
 			break
 		}
 		var found bool
@@ -401,8 +416,14 @@ func (fs *FileSystem) info(e *entry) *fileInfo {
 	return fi
 }
 
+// docETag is the doc and its latest revision, and on a share the version the share had last, so a client's If-Match
+// catches a change made there.
 func docETag(doc *anorak_model.Doc) string {
-	return `"` + strconv.FormatInt(doc.ID, 10) + "-" + strconv.FormatInt(doc.LatestRevisionID, 10) + `"`
+	etag := strconv.FormatInt(doc.ID, 10) + "-" + strconv.FormatInt(doc.LatestRevisionID, 10)
+	if v := anorak_service.ShareVersion(doc); v != "" {
+		etag += "-" + v
+	}
+	return `"` + etag + `"`
 }
 
 // readdir lists a folder: the Drives at the top, an owner's repos, or a Drive folder's stored files and folders with the
@@ -515,6 +536,16 @@ func (fs *FileSystem) readdir(ctx context.Context, e *entry) ([]os.FileInfo, err
 			f.under = append(f.under, d)
 			f.mod = latest(f.mod, d.UpdatedUnix.AsTime())
 		}
+		for _, name := range e.dirs { // a share's folders that hold no file the listing has
+			if lower := strings.ToLower(name); folders[lower] == nil {
+				n, err := fs.resolve(ctx, e.child(name))
+				if err != nil {
+					return nil, err
+				}
+				folders[lower], stored[n.key] = &entry{node: n, dir: true, mod: e.mod}, true
+				order = append(order, lower)
+			}
+		}
 		for _, lower := range order {
 			f := folders[lower]
 			if err := add(f.node, f); err != nil {
@@ -560,11 +591,36 @@ func (fs *FileSystem) readdir(ctx context.Context, e *entry) ([]os.FileInfo, err
 	return list, nil
 }
 
-// quotaOf is RFC 4331's used and available bytes of the folder's Drive, available -1 when it has no limit.
-func (fs *FileSystem) quotaOf(n *node) ([2]int64, error) {
+func driveKey(n *node) string {
 	scope := n.drive.Scope()
-	key := strconv.FormatInt(scope.OwnerID, 10) + "/" + strconv.FormatInt(scope.RepoID, 10)
+	return strconv.FormatInt(scope.OwnerID, 10) + "/" + strconv.FormatInt(scope.RepoID, 10)
+}
+
+// onShare reports whether the node's Drive keeps its files on a share.
+func (fs *FileSystem) onShare(n *node) (bool, error) {
+	key := driveKey(n)
+	if on, ok := fs.shares[key]; ok {
+		return on, nil
+	}
+	on, err := anorak_service.DriveOnShare(fs.ctx, *n.drive)
+	if err == nil {
+		fs.shares[key] = on
+	}
+	return on, err
+}
+
+// quotaOf is RFC 4331's used and available bytes of the folder's Drive, available -1 when it has no limit. A Drive on
+// a share has the share's free space, -1 when it doesn't say, and no used bytes (-1).
+func (fs *FileSystem) quotaOf(n *node) ([2]int64, error) {
+	scope, key := n.drive.Scope(), driveKey(n)
 	if q, ok := fs.quota[key]; ok {
+		return q, nil
+	}
+	if onShare, free, err := anorak_service.DriveShareFree(fs.ctx, *n.drive); err != nil {
+		return [2]int64{}, err
+	} else if onShare {
+		q := [2]int64{-1, free}
+		fs.quota[key] = q
 		return q, nil
 	}
 	used, err := anorak_model.SumDocRevisionSizes(fs.ctx, scope, docs.KindDoc)
@@ -639,7 +695,13 @@ func (fs *FileSystem) OpenFile(ctx context.Context, name string, flag int, _ os.
 	if fs.method == "COPY" && n.name == fs.srcName {
 		return &copySource{fs: fs, e: e}, nil
 	}
-	return &readFile{fs: fs, e: e}, nil
+	f := &readFile{fs: fs, e: e}
+	if fs.method == http.MethodGet && e.doc != nil && e.doc.OnShare() {
+		if err := f.openShare(); err != nil {
+			return nil, fs.fail(err)
+		}
+	}
+	return f, nil
 }
 
 func (fs *FileSystem) openWrite(ctx context.Context, n *node) (webdav.File, error) {
@@ -701,7 +763,20 @@ func (fs *FileSystem) Mkdir(ctx context.Context, name string, _ os.FileMode) err
 		return fs.fail(anorak_service.ErrDocPermission)
 	}
 	fs.forget(n)
-	return fs.fail(fs.s.with(fs.access.Doer.ID, func(p *person) error { return fs.s.addFolder(p, n.key, n.label) }))
+	return fs.fail(fs.makeFolder(ctx, n))
+}
+
+// makeFolder makes a folder on a Drive on a share there, and keeps any other, or a client's own junk folder, in the
+// person's memory until a file is stored in it.
+func (fs *FileSystem) makeFolder(ctx context.Context, n *node) error {
+	onShare, err := fs.onShare(n)
+	if err != nil {
+		return err
+	} else if onShare && !isJunk(n.path) && !docs.IsJunkFolder(strings.ToLower(n.path.Name)) {
+		_, err := anorak_service.MakeDriveFolder(ctx, *n.drive, fs.writer(), n.path.String())
+		return err
+	}
+	return fs.s.with(fs.access.Doer.ID, func(p *person) error { return fs.s.addFolder(p, n.key, n.label) })
 }
 
 // RemoveAll implements webdav.FileSystem. The destination of a COPY or MOVE is never removed: x/net removes it before an
@@ -729,8 +804,11 @@ func (fs *FileSystem) RemoveAll(ctx context.Context, name string) error {
 	switch {
 	case e.doc != nil:
 		err = anorak_service.DeleteDoc(ctx, *n.drive, fs.writer(), e.doc.ID)
-	case len(e.under) > 0:
-		_, err = anorak_service.DeleteFolder(ctx, *n.drive, fs.writer(), n.path.String())
+	case len(e.under) > 0 || e.listed:
+		var kept bool
+		if _, kept, err = anorak_service.DeleteDriveFolder(ctx, *n.drive, fs.writer(), n.path.String()); err == nil && kept {
+			err = errShareFolderKept
+		}
 	}
 	fs.forget(n)
 	if err != nil {
@@ -752,7 +830,7 @@ func (fs *FileSystem) keepParent(ctx context.Context, n *node) {
 	if err != nil {
 		return
 	}
-	if list, err := fs.docsUnder(p); err != nil || len(list) > 0 {
+	if list, err := anorak_service.ListDocsUnder(fs.ctx, *p.drive, p.path.Lower()); err != nil || len(list) > 0 {
 		return
 	}
 	fs.forget(p)

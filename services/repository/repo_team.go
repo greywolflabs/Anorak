@@ -24,8 +24,6 @@ func TeamAddRepository(ctx context.Context, t *organization.Team, repo *repo_mod
 		return errors.New("repository does not belong to organization")
 	} else if organization.HasTeamRepo(ctx, t.OrgID, t.ID, repo.ID) {
 		return nil
-	} else if err := repo_model.CheckAccessNotFollowed(ctx, repo); err != nil {
-		return err
 	}
 
 	if err := db.WithTx(ctx, func(ctx context.Context) error {

@@ -15,10 +15,15 @@ type StartRule = {
 };
 // Switch is the pipeline's On switch, which repository admins flip at once, outside the draft
 type Switch = {on: boolean; can: boolean; pending?: boolean; link?: string; also?: string};
+// StartsIn is a code repository linking the pipeline repository, with the file's row there and its own On switch
+type StartsIn = {
+  repo: string; link: string; on: boolean; can: boolean; switch?: string; events?: string; off?: string;
+  blocked?: string; use_link?: string; to_linked?: string; taken?: string; error?: string;
+};
 type StartsOnData = {
   view: OnView; content: string; blob: string; repo: string; branch?: string; file: string; edit_link?: string; propose_link?: string;
   propose_off?: string; node_link?: string; files_link?: string; read_only?: string; events: EventSpec[]; input_types: string[];
-  file_link: string; texts: Record<string, string>; rule?: StartRule; switch?: Switch;
+  file_link: string; texts: Record<string, string>; rule?: StartRule; switch?: Switch; starts_in?: StartsIn[];
 };
 
 const props = defineProps<{data: StartsOnData; page: HTMLElement}>();
@@ -28,6 +33,7 @@ const view = ref<OnView>(props.data.view);
 const rule = ref<StartRule | undefined>(props.data.rule); // a pipeline file: its on: is its start rule
 const pipelineFile = Boolean(props.data.rule);
 const sw = ref<Switch | undefined>(props.data.switch);
+const startsIn = ref<StartsIn[]>(props.data.starts_in ?? []);
 const d = usePipelineDraft(props.data, editable, onReset);
 const {draft, stale, busy, frozen, locked} = d;
 const error = ref('');
@@ -59,12 +65,13 @@ function onReset() {
 
 function edit(ops: OnOp[]) {
   if (!editable) return Promise.resolve();
-  return d.queue(async (live) => {
+  return d.queue(async (live, markFailed) => {
     try {
       const resp = await POST(props.data.edit_link!, {data: {branch: props.data.branch, file: props.data.file, content: draft.value.content, on_ops: ops, overlay: d.overlay()}});
       const json = await resp.json();
       if (!live()) return;
       if (!resp.ok) {
+        markFailed();
         error.value = json.errorMessage ?? resp.statusText;
         return;
       }
@@ -72,6 +79,7 @@ function edit(ops: OnOp[]) {
       answered(json, ops.length);
       f.reset(json.content);
     } catch (err) {
+      markFailed();
       error.value = String(err);
     }
   });
@@ -98,6 +106,36 @@ async function flip() {
     const resp = await POST(`${s.link}${s.on ? 'disable' : 'enable'}`);
     if (resp.ok) s.on = !s.on;
     else error.value = resp.statusText;
+  } catch (err) {
+    error.value = String(err);
+  } finally {
+    switching_.value = false;
+  }
+}
+
+// a linked repository's switch works at once too, in that repository, for its admins
+async function flipIn(r: StartsIn) {
+  if (!r.can || !r.switch || switching_.value) return;
+  switching_.value = true;
+  try {
+    const resp = await POST(`${r.switch}${r.on ? 'disable' : 'enable'}`);
+    if (resp.ok) r.on = !r.on;
+    else error.value = resp.statusText;
+  } catch (err) {
+    error.value = String(err);
+  } finally {
+    switching_.value = false;
+  }
+}
+
+// Switch to linked stops the use there, so the file gets its linked row instead
+async function toLinked(r: StartsIn) {
+  if (!r.to_linked || switching_.value || !window.confirm(format(t.starts_in_switch_confirm, r.blocked!))) return;
+  switching_.value = true;
+  try {
+    const resp = await POST(r.to_linked);
+    if (resp.ok) window.location.reload();
+    else error.value = (await resp.json().catch(() => ({})))?.errorMessage || resp.statusText;
   } catch (err) {
     error.value = String(err);
   } finally {
@@ -156,7 +194,7 @@ async function switchTab(name: 'form' | 'yaml') {
 const onTabClick = (e: Event) => switchTab((e.currentTarget as HTMLElement).getAttribute('data-pb-view') as 'form' | 'yaml');
 
 const blocked = computed(() => props.data.propose_off || (stale.value ? t.stale : '') || (f.failed.value ? t.unapplied : ''));
-const showBar = computed(() => d.cs.total.value > 0 || d.opened.value !== null || d.bar !== null);
+const showBar = computed(() => d.cs.live !== null || d.cs.total.value > 0 || d.opened.value !== null || d.bar !== null);
 const onBeforeUnload = (e: BeforeUnloadEvent) => {
   if (busy.value > 0 || f.dirty.value || !d.storable.value && d.cs.total.value > 0) e.preventDefault();
 };
@@ -184,27 +222,50 @@ onBeforeUnmount(() => {
         <div v-if="error" class="pb-warn" role="alert">{{ error }}</div>
         <template v-if="tab === 'form' && !view.locked">
           <div class="tw-flex tw-flex-col tw-gap-[10px]" :inert="switching || frozen || locked || undefined">
-            <div v-if="rule?.shared" class="pb-card pb-here" data-testid="runs-here">
-              <div class="pb-card-h pb-row">
-                <span id="pb-here-label">{{ t.runs_here }}</span>
-                <span class="tw-flex-1"/>
-                <span class="pb-seg" role="radiogroup" aria-labelledby="pb-here-label">
-                  <button type="button" :class="{on: !rule.runs_here}" role="radio" :aria-checked="!rule.runs_here" :disabled="!editable" @click="rule.runs_here && setAnorak({runs_here: false})">{{ t.off }}</button>
-                  <button type="button" :class="{on: rule.runs_here}" role="radio" :aria-checked="Boolean(rule.runs_here)" :disabled="!editable" @click="!rule.runs_here && setAnorak({runs_here: true})">{{ t.on }}</button>
-                </span>
-              </div>
-              <div class="pb-card-b">
-                <div v-if="rule.runs_here">
-                  {{ around(t.runs_here_on)[0] }}<b>{{ rule.here }}</b>{{ around(t.runs_here_on)[1] }}
-                  {{ around(t.runs_here_runs)[0] }}<a :href="rule.runs_link">{{ t.runs_here_runs_link }}</a>{{ around(t.runs_here_runs)[1] }}
+            <div v-if="rule && (rule.shared || startsIn.length)" class="pb-card pb-here" data-testid="starts-in">
+              <div class="pb-card-h">{{ t.starts_in }}</div>
+              <div class="pb-card-b tw-flex tw-flex-col tw-gap-2">
+                <div v-for="r in startsIn" :key="r.repo" class="tw-flex tw-flex-col tw-gap-1" data-testid="starts-in-repo">
+                  <div class="pb-row">
+                    <a :href="r.link" class="tw-font-mono">{{ r.repo }}</a>
+                    <span class="pb-faint">{{ t.starts_in_linked }}</span>
+                    <span class="pb-faint tw-flex-1 gt-ellipsis">{{ r.events }}</span>
+                    <template v-if="r.switch">
+                      <span class="pb-faint">{{ r.on ? t.on : t.off }}</span>
+                      <button type="button" :class="['pb-tog', {off: !r.on}]" role="switch" :aria-checked="r.on" :aria-label="`${r.repo} ${t.on}`" :disabled="!r.can || switching_" @click="flipIn(r)"/>
+                    </template>
+                  </div>
+                  <div v-if="r.off" class="pb-note">{{ r.off }}</div>
+                  <div v-if="r.blocked" class="pb-note">
+                    {{ format(t.starts_in_blocked, r.blocked) }} · <a :href="r.use_link">{{ t.starts_in_open }}</a>
+                    <template v-if="r.to_linked"> · <button type="button" class="pb-addl" :disabled="switching_" @click="toLinked(r)">{{ t.starts_in_switch }}</button></template>
+                  </div>
+                  <div v-else-if="r.taken" class="pb-note">{{ format(t.starts_in_taken, r.taken) }}</div>
+                  <div v-else-if="!r.switch" class="pb-note">{{ t.starts_in_pending }}</div>
+                  <div v-if="r.error" class="pb-warn">{{ format(t.starts_in_error, r.error) }}</div>
                 </div>
-                <div v-else>{{ t.runs_here_off }}</div>
-                <div v-if="rule.runs_here && rule.used_by" class="pb-note">
-                  {{ around(rule.used_by === 1 ? t.runs_here_also_1 : t.runs_here_also_n)[0] }}<b>{{ usedCount }}</b>{{ around(rule.used_by === 1 ? t.runs_here_also_1 : t.runs_here_also_n)[1] }}
-                </div>
-                <div v-else-if="!rule.runs_here" class="pb-note">
-                  <template v-if="rule.used_by">{{ format(t.runs_here_used, usedCount) }} · <a :href="rule.used_by_link">{{ t.runs_here_see }}</a></template>
-                  <template v-else>{{ t.runs_here_unused }}</template>
+                <div v-if="!startsIn.length && rule.shared" class="pb-note">{{ t.starts_in_none }}</div>
+                <div v-if="rule.shared" class="tw-flex tw-flex-col tw-gap-1" data-testid="runs-here">
+                  <div class="pb-row">
+                    <span id="pb-here-label" class="tw-font-mono">{{ rule.here }}</span>
+                    <span class="pb-faint tw-flex-1">{{ t.starts_in_this }}</span>
+                    <span class="pb-seg" role="radiogroup" aria-labelledby="pb-here-label">
+                      <button type="button" :class="{on: !rule.runs_here}" role="radio" :aria-checked="!rule.runs_here" :disabled="!editable" @click="rule.runs_here && setAnorak({runs_here: false})">{{ t.off }}</button>
+                      <button type="button" :class="{on: rule.runs_here}" role="radio" :aria-checked="Boolean(rule.runs_here)" :disabled="!editable" @click="!rule.runs_here && setAnorak({runs_here: true})">{{ t.on }}</button>
+                    </span>
+                  </div>
+                  <div v-if="rule.runs_here">
+                    {{ around(t.runs_here_on)[0] }}<b>{{ rule.here }}</b>{{ around(t.runs_here_on)[1] }}
+                    {{ around(t.runs_here_runs)[0] }}<a :href="rule.runs_link">{{ t.runs_here_runs_link }}</a>{{ around(t.runs_here_runs)[1] }}
+                  </div>
+                  <div v-else>{{ t.runs_here_off }}</div>
+                  <div v-if="rule.runs_here && rule.used_by" class="pb-note">
+                    {{ around(rule.used_by === 1 ? t.runs_here_also_1 : t.runs_here_also_n)[0] }}<b>{{ usedCount }}</b>{{ around(rule.used_by === 1 ? t.runs_here_also_1 : t.runs_here_also_n)[1] }}
+                  </div>
+                  <div v-else-if="!rule.runs_here" class="pb-note">
+                    <template v-if="rule.used_by">{{ format(t.runs_here_used, usedCount) }} · <a :href="rule.used_by_link">{{ t.runs_here_see }}</a></template>
+                    <template v-else>{{ t.runs_here_unused }}</template>
+                  </div>
                 </div>
               </div>
             </div>
@@ -214,11 +275,12 @@ onBeforeUnmount(() => {
             </div>
             <div v-if="rule?.notes?.length" class="pb-note">{{ t.notes }} <span class="tw-font-mono">{{ rule.notes.join(' · ') }}</span></div>
             <div v-if="sw?.also" class="pb-note">{{ format(t.also, sw.also) }}</div>
-            <div v-if="pipelineFile && (!rule?.shared || rule.runs_here) && !view.events.some((v) => data.events.some((e) => e.name === v.name))" class="pb-note">{{ t.nothing }}</div>
+            <div v-if="pipelineFile && (!rule?.shared || rule.runs_here) && !view.events.some((v) => data.events.some((e) => e.name === v.name))" class="pb-note">
+              {{ t.nothing_run }}
+            </div>
             <PipelineOnEvents :view="view" :events="data.events" :texts="t" :editable="editable" :grid="pipelineFile" :keep-one="!pipelineFile" @edit="edit">
               <template #dispatch>
-                <div v-if="pipelineFile" class="pb-note">{{ t.settings_note }}</div>
-                <template v-else>
+                <template v-if="!pipelineFile">
                   <div v-if="inputs.length" class="pb-inr pb-lbl"><span>{{ t.input }}</span><span>{{ t.type }}</span><span>{{ t.required }}</span><span>{{ t.default }}</span><span/></div>
                   <span v-else class="pb-faint">{{ t.no_inputs }}</span>
                   <template v-for="input in inputs" :key="input.name">

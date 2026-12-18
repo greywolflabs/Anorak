@@ -234,6 +234,11 @@ func (u *UnixUser) scopeInUse(key Key) (live bool, quarantine string, err error)
 		return false, "", err
 	}
 	live = slices.ContainsFunc(recs, func(r *Record) bool { return r.OSUser == key.OSUser && r.Repo == key.Repo })
+	if !live { // an added repo's folder is made from the mirror too
+		if live, err = u.records.addedInScope(key.OSUser, key.Repo); err != nil {
+			return false, "", err
+		}
+	}
 	damaged, err := u.records.listDamaged()
 	if err != nil {
 		return false, "", err

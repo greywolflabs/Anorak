@@ -3,7 +3,7 @@ title: Issues and epics
 head:
   - tag: title
     content: "AI agents for issues and epics | Anorak"
-description: The issue a task makes for itself, issues the agent creates, epics with a step issue per part and a project board, and auto pilot, which runs an epic to the end.
+description: "Issues a task makes for itself or an agent creates, epics with a step issue per part and a project board, and auto pilot, which runs an epic to the end."
 ---
 
 Anorak keeps the issue tracker up to date with what agents do. When the agent first changes a file, its task opens an

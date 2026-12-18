@@ -13,6 +13,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
@@ -366,4 +367,47 @@ func TestEpicPilotCleanup(t *testing.T) {
 	require.NoError(t, RebuildAgentTasks(f.ctx, f.repo))
 	rebuilt, _ := taskEpic(t, f, maker.Index)
 	assert.Zero(t, rebuilt.PilotID, "no journal holds the switch")
+}
+
+// TestEpicPilotAcross: auto pilot waits while the step task's Merge all run runs, and stops when only home's pull
+// request merged, since that alone closes the step while another repo's change is still out.
+func TestEpicPilotAcross(t *testing.T) {
+	f := newAgentsFixture(t)
+	defer test.MockVariableValue(&automergequeue.AddToQueue, func(automergequeue.AutoMergeItem) {})()
+	epic, steps, issue := pilotEpic(t, f)
+	pilotReady(t, f, f.user.ID)
+	require.NoError(t, SetEpicAutopilot(f.ctx, f.user, f.perm, f.repo, issue, true, "on"))
+	pass := func() *anorak_model.AgentEpic {
+		t.Helper()
+		require.NoError(t, syncEpicPilot(f.ctx, epic.ID))
+		return freshEpic(t, epic.ID)
+	}
+	task := stepTasks(t, steps[0].IssueID)[0]
+	require.Equal(t, task.ID, pass().PilotTask)
+	pilotTaskOn(t, f, task, agent.StatusIdle)
+	added := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}) // user3/repo3
+	require.NoError(t, db.Insert(f.ctx, &anorak_model.AgentTaskRepo{
+		OwnerID: f.repo.OwnerID, RepoID: f.repo.ID, TaskID: task.ID, AddedRepoID: added.ID, FullNameAtAdd: added.FullName(),
+		Folder: "repo3", Position: 1, BaseBranch: "master", Branch: "repo1/task/1-x", State: anorak_model.TaskRepoReady, PRIndex: 1,
+	}))
+	merge := func(state, reason string) {
+		t.Helper()
+		task.MergeState, task.MergeReason, task.MergeBy = state, reason, f.user.ID
+		_, err := db.GetEngine(f.ctx).ID(task.ID).Cols("merge_state", "merge_reason", "merge_by").Update(task)
+		require.NoError(t, err)
+	}
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+
+	merge(agent.MergeRunning, "")
+	on := pass()
+	assert.Equal(t, []any{f.user.ID, task.ID}, []any{on.PilotID, on.PilotTask}, "a run under way is waited for")
+	assert.Zero(t, scheduledBy(t, pr.ID), "home's pull request doesn't merge by itself")
+
+	pr.HasMerged = true
+	_, err := db.GetEngine(f.ctx).ID(pr.ID).Cols("has_merged").Update(pr)
+	require.NoError(t, err)
+	merge(agent.MergeStopped, agent.MergeStopChecks)
+	off := pass()
+	assert.Equal(t, anorak_model.PilotMergeBlocked, off.StoppedReason, "home merged, repo3 not: the step isn't done")
+	assert.Zero(t, off.PilotID)
 }

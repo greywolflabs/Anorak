@@ -111,6 +111,7 @@ type Asked struct {
 	Permission    *agent.PermissionCard
 	PermissionPin string
 	Pin, Seal     string // the server's card's pin of the request and its seal, which approval.requested carries
+	Edit          string // the name the card offers to edit, sealed with it
 }
 
 // JournalInput is a call's input as its tool.call keeps it.
@@ -360,7 +361,37 @@ type Connection struct {
 	Connected bool
 	Login     agent.Login // how, when connected
 	Account   string      // the plan's name, when the engine shows one
+	// Unusable is a sign-in the program won't run for, with Note, the line it said why.
+	Unusable bool
+	Note     string
 }
+
+// ProgramSaid is a program that failed with Line, the first line it wrote on its standard error. Its text leaves the
+// line out, so a log never holds it.
+type ProgramSaid struct{ Line string }
+
+func (p *ProgramSaid) Error() string { return "the program said why on its standard error" }
+
+// ProgramLine is the line a failed program said, "" when it said none.
+func ProgramLine(err error) string {
+	if p, ok := errors.AsType[*ProgramSaid](err); ok {
+		return p.Line
+	}
+	return ""
+}
+
+// LauncherSaid is a program the sandbox's launcher refused to start, with Line, why it said it did. Its text leaves the
+// line out, as ProgramSaid's does.
+type LauncherSaid struct{ Line string }
+
+func (l *LauncherSaid) Error() string { return "the sandbox refused to start the program" }
+
+// CheckFailed is a sign-in check whose status command failed or answered something unknown: the person's sign-in stays
+// as the server has it, and the page says the check failed, with the line the program said, if any.
+type CheckFailed struct{ Err error }
+
+func (c *CheckFailed) Error() string { return c.Err.Error() }
+func (c *CheckFailed) Unwrap() error { return c.Err }
 
 // ConnectionChecker is an engine that tells whether a person is signed in to it, by asking its program as them.
 type ConnectionChecker interface {
@@ -398,6 +429,15 @@ type WorkspaceNote struct {
 	// Rewound is the tip of commits the server's branch dropped that the folder still holds; they mustn't be pushed
 	// back. It stays on every turn until the folder no longer holds them or the server has them again.
 	Rewound string `json:"rewound,omitempty"`
+	// Kept are the added repos whose folder was made again, and where an earlier one's unsaved work was kept.
+	Kept []KeptWork `json:"kept,omitempty"`
+}
+
+// KeptWork is the ref in an added repo, seen from its folder, holding unsaved work of its folder's earlier copy.
+type KeptWork struct {
+	Repo   int64  `json:"repo"`
+	Folder string `json:"folder"` // the repo's folder now
+	Ref    string `json:"ref"`
 }
 
 // InventoryEntry is one thing the host keeps for a person in a repo, as a format-3 heartbeat reports it.
@@ -538,6 +578,17 @@ func (e *BlockedError) Error() string {
 
 func (e *BlockedError) Is(target error) bool { return target == ErrWorkspaceBlocked }
 
+// RefusedError is a turn the host won't prepare for a reason of the task's, its turn.failed reason, which sending again
+// doesn't change.
+type RefusedError struct {
+	Reason string
+	Detail string // for the host's log only
+}
+
+func (e *RefusedError) Error() string {
+	return "the agent host refused the turn's workspace (" + e.Reason + "): " + e.Detail
+}
+
 // Sandbox runs turns as their person's OS user, each in a workspace of the task's own, so the runner never runs engine
 // code itself. issue 81 has the Unix-user one, in package sandbox.
 // ClearSandbox is a sandbox whose admin can clear blocked entries with `agent-runner clear`.
@@ -627,6 +678,16 @@ type Worktree struct {
 	r     *redactor
 	log   *slog.Logger
 	quiet bool // its engines' standard error is dropped, not logged
+
+	mu      sync.Mutex
+	refused string // the last LauncherSaid line of a program it started
+}
+
+// LauncherSaid is why the sandbox last refused to start one of the worktree's programs, "" when it didn't.
+func (w *Worktree) LauncherSaid() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.refused
 }
 
 func (w *Worktree) Dir() string { return w.ws.Dir() }
@@ -644,22 +705,33 @@ func (w *Worktree) StartWith(ctx context.Context, opts StartOptions, engine stri
 		}
 		return w.ws.Start(ctx, stderr, engine, args...)
 	}
-	if w.quiet {
-		return start(io.Discard)
+	stderr := io.Discard
+	closeLog := func() {}
+	if !w.quiet {
+		l := newStderrLog(w.r, w.log.With("engine", engine))
+		stderr, closeLog = l, l.Close
 	}
-	stderr := newStderrLog(w.r, w.log.With("engine", engine))
 	p, err := start(stderr)
 	if err != nil {
-		stderr.Close()
-		return nil, err
+		closeLog()
+		return nil, w.keepRefusal(err)
 	}
 	wait := p.wait
 	p.wait = func() error {
 		err := wait()
-		stderr.Close()
-		return err
+		closeLog()
+		return w.keepRefusal(err)
 	}
 	return p, nil
+}
+
+func (w *Worktree) keepRefusal(err error) error {
+	if said, ok := errors.AsType[*LauncherSaid](err); ok {
+		w.mu.Lock()
+		w.refused = said.Line
+		w.mu.Unlock()
+	}
+	return err
 }
 
 // Process is a program a sandbox started. Stdin and Stdout connect to it.

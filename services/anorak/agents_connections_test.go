@@ -67,7 +67,7 @@ func TestAgentConnections(t *testing.T) {
 	before, err := AgentConnections(f.ctx, f.user)
 	require.NoError(t, err)
 	assert.Nil(t, before[1].Engines[1].Connection, "never signed in")
-	_, err = anorak_model.SetAgentConnection(f.ctx, 2, laptop.ID, "codex", false, agent.LoginSubscription, "")
+	_, err = anorak_model.SetAgentConnection(f.ctx, 2, laptop.ID, agent.ConnectionReport{Engine: "codex", Login: agent.LoginSubscription})
 	require.NoError(t, err)
 
 	list, err := AgentConnections(f.ctx, f.user)
@@ -86,7 +86,14 @@ func TestAgentConnections(t *testing.T) {
 	assert.NotZero(t, got.Engines[1].Connection.Checked)
 	assert.Equal(t, []string{"claude"}, RunnableEngines(list))
 
-	_, err = anorak_model.SetAgentConnection(f.ctx, 2, laptop.ID, "codex", true, agent.LoginAPIKey, "")
+	_, err = anorak_model.SetAgentConnection(f.ctx, 2, laptop.ID, agent.ConnectionReport{Engine: "codex", Result: agent.SignInUnusable, Note: "not eligible"})
+	require.NoError(t, err)
+	list, err = AgentConnections(f.ctx, f.user)
+	require.NoError(t, err)
+	assert.Equal(t, ConnectionState{Login: agent.LoginSubscription, Checked: list[1].Engines[1].Connection.Checked, Unusable: true, Note: "not eligible"}, *list[1].Engines[1].Connection)
+	assert.Equal(t, []string{"claude"}, RunnableEngines(list), "an unusable sign-in runs nothing")
+
+	_, err = anorak_model.SetAgentConnection(f.ctx, 2, laptop.ID, agent.ConnectionReport{Engine: "codex", Connected: true, Login: agent.LoginAPIKey})
 	require.NoError(t, err)
 	list, err = AgentConnections(f.ctx, f.user)
 	require.NoError(t, err)
@@ -180,7 +187,7 @@ func TestModelServers(t *testing.T) {
 		return n
 	}
 	assert.Equal(t, int64(7), signIns(), "the sign-in and three rows for each server")
-	_, err = anorak_model.SetAgentConnection(f.ctx, 2, host.ID, "codex", true, agent.LoginSubscription, "")
+	_, err = anorak_model.SetAgentConnection(f.ctx, 2, host.ID, agent.ConnectionReport{Engine: "codex", Connected: true, Login: agent.LoginSubscription})
 	require.NoError(t, err)
 	assert.Equal(t, int64(8), signIns(), "a host's report touches only sign-in rows")
 	logins, err := eligibleLogins(f.ctx, f.repo, 2, "claude")

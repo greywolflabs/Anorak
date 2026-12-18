@@ -3,12 +3,12 @@ title: What starts a pipeline
 head:
   - tag: title
     content: "Pipeline triggers, events and schedules | Anorak"
-description: The Starts on page, start rules in the pipeline file, every event and its filters, and scheduled, manual and debug runs.
+description: The Starts on page, start rules in the pipeline file, every event and its filters, scheduled runs and Run now.
 ---
 
 
 A pipeline says what starts it in its own file, like a Jenkins job (see [In the file](#in-the-file)), so what starts
-it is part of your draft and goes live with Promote. The first card of its graph is **Starts on**, with
+it is part of your unsaved changes and goes live with Save. The first card of its graph is **Starts on**, with
 what starts it, such as *Push: main · Pull request*; click it to open its page:
 
 - one card per event with its filters, two across: branches, tags and paths, activity types, and Anorak's own filters
@@ -20,23 +20,49 @@ what starts it, such as *Push: main · Pull request*; click it to open its page:
   starts**: *Cancel the older run* or *Let both run*. They're written in the file's `anorak:` block.
 - A rule that can't be used as written is listed at the top, and the pipeline keeps the start rule it had until it's
   fixed; events that can't start a pipeline, such as `pull_request_target`, are listed as left out.
-- **On**, at the top, turns the pipeline on or off at once, outside your draft, for repository admins. A pipeline that
-  isn't in production yet shows it greyed, *goes on when promoted*.
+- **On**, at the top, turns the pipeline on or off at once, outside your unsaved changes, for repository admins. A
+  pipeline that isn't live yet shows it greyed, *goes on when saved*.
 
-Changes on the page join your draft like any other edit and go live when you promote. In the list, each pipeline says
-what starts it in the version you're looking at, your draft or production, or *not started*, or *called by 2* when
+Changes on the page join your unsaved changes like any other edit and go live when you save. In the list, each
+pipeline says what starts it in the version you're looking at, or *not started*, or *called by 2* when
 other pipelines call it.
 
 ![The Starts on page of a pipeline: Push and Pull request cards, + Add an event, the status and newer-run row, and the On switch](../../../assets/pipelines-starts-on.png)
 
-A shared pipeline that other repositories use gets its events from each of them instead (see
-[Use a shared pipeline](/pipelines/shared/)), unless it
-[runs in its own repository](/pipelines/repositories/#run-a-pipeline-in-its-own-repository) too.
+In a shared pipeline repository, a pipeline's events start it in each code repository that
+[links](/pipelines/shared/#links) the pipeline repository, and in the pipeline repository itself when it
+[runs there](/pipelines/repositories/#run-a-pipeline-in-its-own-repository); see [Starts in](#starts-in). A code
+repository that [uses it on its own](/pipelines/shared/#use-a-shared-pipeline) picks its events itself instead.
+
+## Starts in
+
+On a pipeline of a shared pipeline repository, the first card of its Starts on page, **Starts in**, lists each code
+repository linking the pipeline repository that you can read, marked *linked*, with what starts it there and its own
+**On** switch, which that repository's admins flip for that repository only. Last comes the pipeline repository
+itself, **Off** unless the pipeline [runs there](/pipelines/repositories/#run-a-pipeline-in-its-own-repository). A
+repository's line also says when the pipeline doesn't start there:
+
+- *Already used by hand here*, when that repository uses the same file on its own: that use keeps its own settings, and
+  **Open** goes to it. Its admins get **Switch to linked**, which stops using it by hand (its runs stay) so the pipeline
+  starts there as linked.
+- *Not started there*, when another pipeline there already posts the same `anorak/` status: set another status name.
+  Save, Restore and Apply refuse such a change in the repositories you can read, naming them (see
+  [What starts it where](/pipelines/build/#what-starts-it-where)); this line is how the others' admins find out.
+- *No start rule here yet*, for a link made a moment ago, or an error saying what kept it from being brought in line;
+  Anorak tries again within a few minutes.
+
+With no repository linking it yet, the card says so: a code repository's admins link it under its
+**Settings → Pipelines**, or on its **Pipelines** tab.
+
+Opened from a code repository's **Pipelines** tab, a linked pipeline's Starts on page is about that repository: it shows
+what starts the pipeline there and the **On** switch, which that repository's admins flip. The events you change are
+written to the file, with your own rights in the pipeline repository (see
+[Pipelines from linked repositories](/pipelines/#pipelines-from-linked-repositories)).
 
 ## In the file
 
-Each pipeline of a repository's store says what starts it in its own file, so the rule is part of your draft, goes
-live with [Promote](/pipelines/build/#promote-to-production), and travels with the file. The Starts on page
+Each pipeline says what starts it in its own file, so the rule is part of your unsaved changes,
+goes live with [Save](/pipelines/build/#save-your-changes), and travels with the file. The Starts on page
 writes it, and people and agents who edit the file as text write the same words:
 
 ```yaml
@@ -63,13 +89,16 @@ anorak:
   `paths` on reviews, `package_types`, `package_names` and `package_versions`, `commands` on comments, the `drive` event
   with `paths`, `media_types` and `drive_kinds`, and `workflow_run` with `triggers` (the status names of the pipelines it
   waits for) and `results`. Every event and filter under [Events](#events) can be written.
-- `workflow_dispatch:` means it can be run by hand. A file with only `workflow_call` is started by nothing: other
-  pipelines call it. A file without `on:` starts nothing either.
-- The pipeline runs with its settings' defaults: a setting that is required and has no default is a problem. To run the
+- `workflow_dispatch:` is kept as written, inputs and all, but the Starts on page doesn't show it: [▶ Run now](#run-now)
+  runs a pipeline whatever its events. Removing a pipeline's last event on the page leaves `workflow_dispatch:` so
+  ▶ Run now still runs it. A file with only `workflow_call` is started by nothing: other pipelines call it. A file
+  without `on:` starts nothing either.
+- An event runs the pipeline with its settings' defaults: a setting that is required and has no default is a problem,
+  unless only ▶ Run now runs it, whose form asks for it. To run the
   same pipeline twice with different settings, copy it, or call it from a second small pipeline with a workflow node.
 - Gitea's own Actions never start these files, so only Anorak reads these words.
 
-When the store's production branch moves (a promote, or a push by hand), Anorak brings the repository's start rules in
+When the pipeline repository's production branch moves (a save, or a push by hand), Anorak brings the repository's start rules in
 line with the files, and does it again when the **Pipelines** page opens, in case one was missed: a pipeline with events
 gets a start rule, one whose file changed gets it updated, and one whose file is gone or starts nothing any more loses it
 (its runs stay on **Runs**). A file renamed in one go keeps its start rule, runs and history. A new start rule is on,
@@ -257,8 +286,8 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
   app's tests for a library's release run. **Pipelines** lists the ones it waits for, one per line: a pipeline of
   this repository by its status name, such as `build`, or one of another repository you can read as `owner/repo/name`,
   such as `acme/lib/release` (the list suggests your organization's). **Results** picks how the finished run must
-  have ended: success (ticked on a new card), failure or cancelled. Runs started by hand and re-runs count; a
-  debug run doesn't. Renaming a pipeline it waits for, or its repository, stops it until you pick the pipeline again.
+  have ended: success (ticked on a new card), failure or cancelled. Runs started with ▶ Run now and re-runs count; a
+  debug run (started over the API on another version) doesn't. Renaming a pipeline it waits for, or its repository, stops it until you pick the pipeline again.
 
   For a pipeline of this repository it runs on the finished run's commit and branch and posts its
   `anorak/<name>` status there, so a deploy after a pull request's build shows in that pull request's
@@ -316,7 +345,6 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
   this repository. Anorak adds `webhook`: the `ref` and `inputs` the call set. A file that declares params gets
   them as `inputs.*`, as on a manual run, and keeps these fields. In a pipeline file it is `on: repository_dispatch:` with `types:` (the
   event types) and `branches:`.
-- **Run by hand**, which lets anyone with write access run it by hand (see [manual runs](#manual-and-debug-runs))
 - **Schedule**, which runs on the default branch's latest commit on a cron (see [scheduled runs](#scheduled-runs))
 
 ### Patterns and events copied from the file
@@ -349,23 +377,37 @@ expressions name, and posts its `anorak/<name>` status there, as a push would.
   pipeline runs once, and a re-enabled one waits for its next time.
 - An archived repository, or one with Actions turned off, skips its scheduled runs.
 
-## Manual and debug runs
+## Run now
 
-A pipeline with the **Run by hand** event has **▶ Run** for everyone who can write to the code repository. The form
-picks the **Code ref** (a branch or tag of the code repository), the **Version** of the pipeline and params for this
-run only. One of the repository's own pipelines runs production, so the form shows it without a choice and links
-[Try draft](/pipelines/build/#try-a-draft) for your changes. A shared pipeline lists the version this
-repository runs first, then production and the other versions that changed it, newest first, and for a pipeline on
-tags its tags, newest first.
+Every pipeline with a start rule has **▶ Run ▾** for everyone who can write to the code repository, whatever starts it:
 
-A pipeline without it has **Debug run** for repository admins only, so pipelines can be tried without letting every
-writer start them. A debug run posts `anorak/<name> (debug)`, so it never stands in for the pipeline's real
-status. So does a manual run on another version than the one it uses. Agents start neither: they
-[try their draft](/pipelines/build/#try-a-draft) instead, which posts no status.
+- **▶ Run now** opens a form that picks the **Code ref** (a branch or tag of the code repository) and the settings for
+  this run only, and runs the pipeline's live version: production for a pipeline from a linked repository, the
+  version or tag this repository runs for a shared one. The menu names it: *The live version (8)*, or *Version 5* or
+  *Tag v1.2* for a shared one kept to a version. It posts the pipeline's `anorak/<name>` status on the commit,
+  as any other run of it does. There's no version to pick: to run changes that aren't live yet,
+  [try them](/pipelines/build/#try-first).
+- **▶ Try my unsaved changes** shows while you have changes, and runs them once with
+  [Try first](/pipelines/build/#try-first), posting no status (**▶ Try my draft** on an agent's draft).
+- The menu ends with *Run one node: open it and use Test this node*: running a single node stays on the node
+  ([Test a node](/pipelines/build/#test-a-node)).
 
-Pipelines that are off can be run by hand too. [Testing a node](/pipelines/build/#test-a-node) takes the same right, but runs only that
+There's no **Run by hand** event to add any more; a `workflow_dispatch` already in a pipeline file stays as written.
+Workflows in the code are unchanged: their **▶ Run** needs `workflow_dispatch`, as on GitHub (see
+[workflows](/pipelines/workflows/)).
+
+A pipeline file nothing starts on its own (no `on:`, or only `workflow_call` for one other pipelines call) still gets a
+start rule with only **▶ Run now**, in its own repository and in each repository linking it: its Starts on page says
+so, and the list says *Only ▶ Run now* (or *called by 2* when other pipelines call it).
+
+Pipelines that are off can be run too. [Testing a node](/pipelines/build/#test-a-node) takes the same right, but runs only that
 node, with what a run gave it, and posts no status.
 
-A [draft run](/pipelines/build/#try-a-draft) is neither: it runs a saved draft, not production, needs no Run by hand
-event and no admin, and posts no status at all, not even a debug one. It isn't one of the pipeline's runs: no last run,
+Over the [REST API](/pipelines/runs/#over-the-rest-api) and from agents, the same right runs any pipeline, with or
+without `workflow_dispatch`. There a run may also pick another version than the one the pipeline uses: such a *debug
+run* posts `anorak/<name> (debug)`, so it never stands in for the pipeline's real status. Agents run their own changes
+by [trying their draft](/pipelines/build/#try-first) instead.
+
+A [draft run](/pipelines/build/#try-first) is neither: it runs unsaved changes or a draft, not production, and posts no status
+at all, not even a debug one. It isn't one of the pipeline's runs: no last run,
 no dots, no history, and real runs never cancel it, nor it them.

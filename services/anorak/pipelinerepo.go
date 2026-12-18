@@ -6,6 +6,7 @@ package anorak
 import (
 	"context"
 	"errors"
+	"time"
 
 	anorak_model "gitea.dev/models/anorak"
 	audit_model "gitea.dev/models/audit"
@@ -48,6 +49,9 @@ func setPipelineRepo(ctx context.Context, repo *repo_model.Repository, on bool, 
 	if !on {
 		if err := dropRunsHereRows(ctx, repo); err != nil {
 			log.Error("drop the runs-here start rules of %s: %v", repo.FullName(), err) // they can't run outside a pipeline repo
+		}
+		if err := sweepTriesIn(ctx, repo, time.Now()); err != nil { // the daily sweep finds the rest only while their runs last
+			log.Error("removing the ended tries in %s: %v", repo.FullName(), err)
 		}
 	}
 	if !unit_model.TypeActions.UnitGlobalDisabled() && repo.UnitEnabled(ctx, unit_model.TypeActions) {
@@ -128,11 +132,7 @@ func SetMembersOwnRepos(ctx context.Context, doer *user_model.User, repo *repo_m
 	if err != nil {
 		return err
 	}
-	store, err := anorak_model.CreatedFor(ctx, repo.ID)
-	if err != nil {
-		return err
-	}
-	if !is || store != 0 || !repo.Owner.IsOrganization() { // a store's access follows its code repo, not teams
+	if !is || !repo.Owner.IsOrganization() {
 		return util.NewInvalidArgumentErrorf("only an organization's pipeline repository can share with members' own repositories")
 	}
 	changed, err := anorak_model.SetMembersOwnRepos(ctx, repo.OwnerID, repo.ID, on)
@@ -144,4 +144,15 @@ func SetMembersOwnRepos(ctx context.Context, doer *user_model.User, repo *repo_m
 		return nil
 	}
 	return CheckMemberUses(ctx, repo.ID)
+}
+
+// SetAdminsPutLive sets who puts changes live in repo, a pipeline repository: only its admins (on), or everyone who can
+// change its code. Writers who may not keep saving to their own branches and ask.
+func SetAdminsPutLive(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, on bool) error {
+	changed, err := anorak_model.SetAdminsPutLive(ctx, repo.ID, on)
+	if err != nil || !changed {
+		return err
+	}
+	audit.RecordAs(ctx, doer, util.Iif(on, audit_model.RepositoryAnorakPipelineAdminsLive, audit_model.RepositoryAnorakPipelineWritersLive), repo)
+	return nil
 }

@@ -26,6 +26,7 @@ type HostConnections struct {
 	ID            int64              `json:"id"`
 	Name          string             `json:"name"`
 	Builtin       bool               `json:"builtin"`
+	Own           bool               `json:"own,omitzero"` // the person's own host on a multi-user server
 	Online        bool               `json:"online"`
 	SignIn        bool               `json:"sign_in"` // it opens sign-in terminals
 	Engines       []EngineConnection `json:"engines"`
@@ -96,13 +97,17 @@ func serverRow(s *anorak_model.ModelServer, engines []ServerEngine, on bool) Mod
 	return row
 }
 
-// ConnectionState is the metadata the host reported of a sign-in: never a credential.
+// ConnectionState is the metadata the host reported of a sign-in: never a credential. Note is the engine's own line, for
+// a failed check or an unusable sign-in, which only its owner sees.
 type ConnectionState struct {
-	Connected bool               `json:"connected"`
-	Runnable  bool               `json:"runnable"` // connected with a login the host still runs
-	Login     agent.Login        `json:"login"`
-	Account   string             `json:"account"`
-	Checked   timeutil.TimeStamp `json:"checked"`
+	Connected   bool               `json:"connected"`
+	Runnable    bool               `json:"runnable"` // connected with a login the host still runs
+	Login       agent.Login        `json:"login"`
+	Account     string             `json:"account"`
+	Checked     timeutil.TimeStamp `json:"checked"`
+	Unusable    bool               `json:"unusable"` // signed in to an account the engine won't run for
+	CheckFailed bool               `json:"check_failed"`
+	Note        string             `json:"note"`
 }
 
 // AgentConnections lists the hosts the doer may sign in on, the built-in one first, with their sign-ins on each.
@@ -135,7 +140,7 @@ func AgentConnections(ctx context.Context, doer *user_model.User) ([]*HostConnec
 	list := make([]*HostConnections, 0, len(hosts))
 	for _, h := range hosts {
 		hc := &HostConnections{
-			ID: h.ID, Name: h.Name, Builtin: h.Builtin, Online: AgentHostOnline(h),
+			ID: h.ID, Name: h.Name, Builtin: h.Builtin, Own: IsPersonHost(h) && h.OwnerID == doer.ID, Online: AgentHostOnline(h),
 			SignIn:  slices.Contains(h.Capabilities.Extensions, agent.ExtensionEngineLogin),
 			Engines: make([]EngineConnection, 0, len(h.Capabilities.Engines)), ServerEngines: serverEnginesOf(h), ModelServers: []ModelServerRow{},
 		}
@@ -159,6 +164,7 @@ func AgentConnections(ctx context.Context, doer *user_model.User) ([]*HostConnec
 				connected := c.Status == anorak_model.ConnectionConnected
 				ec.Connection = &ConnectionState{
 					Connected: connected, Runnable: connected && e.Problem == "" && slices.Contains(e.Logins, c.Login), Login: c.Login, Account: c.Account, Checked: c.CheckedUnix,
+					Unusable: c.Status == anorak_model.ConnectionUnusable, CheckFailed: c.CheckFailed, Note: c.Note,
 				}
 			}
 			hc.Engines = append(hc.Engines, ec)

@@ -157,8 +157,20 @@ func startsOnText(key, branch string) (string, error) {
 // CheckChangeset refuses a changeset the page couldn't have made: too many or too large files, paths that aren't
 // canonical, unknown operations.
 func CheckChangeset(drafts map[string]FileDraft) error {
-	if len(drafts) > MaxChangesetFiles {
-		return &ChangesetError{Message: fmt.Sprintf("at most %d files can change in one proposal", MaxChangesetFiles)}
+	return checkChangesetWithin(drafts, proposalLimits)
+}
+
+var proposalLimits = changesetLimits{files: MaxChangesetFiles, size: MaxChangesetSize, what: "one proposal", tooLarge: "the changes are over 4 MiB: propose some of them first"}
+
+// changesetLimits are how many files and how much text a changeset may hold, and how a refusal says so.
+type changesetLimits struct {
+	files, size    int
+	what, tooLarge string
+}
+
+func checkChangesetWithin(drafts map[string]FileDraft, limits changesetLimits) error {
+	if len(drafts) > limits.files {
+		return &ChangesetError{Message: fmt.Sprintf("at most %d files can change in %s", limits.files, limits.what)}
 	}
 	size := 0
 	froms := map[string]bool{}
@@ -192,8 +204,8 @@ func CheckChangeset(drafts map[string]FileDraft) error {
 			}
 		}
 	}
-	if size > MaxChangesetSize {
-		return &ChangesetError{Message: "the changes are over 4 MiB: propose some of them first"}
+	if size > limits.size {
+		return &ChangesetError{Message: limits.tooLarge}
 	}
 	return nil
 }
@@ -237,7 +249,7 @@ type NewFileInput struct {
 	Kind   pipeline.Kind    // agent, prompt or tool for a node file in nodes/
 	MCP    *MCPServerFields // a server file in mcp/
 	Drafts map[string]FileDraft
-	// StartsOn is a blank pipeline file's answer to "What starts it?" in a repository's own store, a StartsOnChoices key
+	// StartsOn is a blank pipeline file's answer to "What starts it?" a StartsOnChoices key
 	// ("" asks nothing), and CodeBranch that repository's default branch
 	StartsOn, CodeBranch string
 }
@@ -309,6 +321,31 @@ func NewPipelineFile(ctx context.Context, in NewFileInput) (FileDraft, error) {
 		return FileDraft{}, err
 	}
 	return FileDraft{Op: "create", Content: string(content)}, nil
+}
+
+// KeepCopyFile answers the draft of a second copy of a file, holding content, at a free path that fits the file's kind
+// (a pipeline, node or MCP server file): how a browser's older edits are kept beside the file the page shows.
+func KeepCopyFile(ctx context.Context, in NewFileInput, content string) (FileDraft, error) {
+	if err := CheckChangeset(in.Drafts); err != nil {
+		return FileDraft{}, err
+	}
+	node, server := pipeline.IsNodeFilePath(in.Path), pipeline.IsMCPServerPath(in.Path)
+	if !canonicalPath(in.Path) || !node && !server && !CanonicalPipelinePath(in.Path) {
+		return FileDraft{}, &ChangesetError{Message: in.Path + " isn't a pipeline, node or MCP server file's path"}
+	}
+	if len(in.Drafts) >= MaxChangesetFiles {
+		return FileDraft{}, &ChangesetError{Message: fmt.Sprintf("at most %d files can change in one proposal: propose these first", MaxChangesetFiles)}
+	}
+	if err := pathFree(ctx, in.CIRepo, in.Commit, in.Path, in.Drafts); err != nil {
+		return FileDraft{}, err
+	}
+	d := FileDraft{Op: "create", Content: content}
+	if node {
+		d.Node = NodeFileMetaOf(in.Path, []byte(content))
+	} else if server {
+		d.Server = MCPServerMetaOf(in.Path, []byte(content))
+	}
+	return d, CheckChangeset(map[string]FileDraft{in.Path: d}) // its size counts as any draft's
 }
 
 // pathFree refuses a new file's path when anything is at it, in the commit or the changeset, or when one of its folders

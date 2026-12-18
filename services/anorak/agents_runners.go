@@ -270,7 +270,7 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 	if err := recordConnections(ctx, runner, req.Connections); err != nil {
 		return nil, err
 	}
-	cfg.Remove, cfg.Save, cfg.Clears = remove, save, intake
+	cfg.Remove, cfg.Save, cfg.Clears, cfg.ConnectionNotes = remove, save, intake, true
 	if !runner.Active() {
 		cfg.Retirement = runner.RetirementID
 	}
@@ -313,7 +313,7 @@ func recordConnections(ctx context.Context, runner *anorak_model.AgentRunner, re
 		} else if !listed {
 			continue
 		}
-		changed, err := anorak_model.SetAgentConnection(ctx, r.Person, runner.ID, r.Engine, r.Connected, r.Login, r.Account)
+		changed, err := anorak_model.SetAgentConnection(ctx, r.Person, runner.ID, r)
 		if err != nil {
 			return err
 		}

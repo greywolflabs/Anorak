@@ -1,9 +1,9 @@
 import {followRename, nodeFileOps, readyFor, renameQueue, useAppliedText, useTypedFields} from './pipelineNodeFile.ts';
 
 test('a failed edit stays dirty with its error until a retry applies it', async () => {
-  const queue = async (task: (live: () => boolean) => Promise<void>) => {
+  const queue = async (task: (live: () => boolean, failed: () => void) => Promise<void>) => {
     await Promise.resolve(); // the task reaches the front after the edits typed meanwhile
-    await task(() => true);
+    await task(() => true, () => {});
   };
   const answers = ['the server is down', '', ''];
   const sent: string[] = [];
@@ -30,10 +30,10 @@ test('a failed edit stays dirty with its error until a retry applies it', async 
 
 test('a rename or delete waits for the queued YAML edit and is refused while it failed', async () => {
   let pending = Promise.resolve();
-  const queue = (task: (live: () => boolean) => Promise<void>) => {
+  const queue = (task: (live: () => boolean, failed: () => void) => Promise<void>) => {
     pending = (async () => {
       await Promise.resolve();
-      await task(() => true);
+      await task(() => true, () => {});
     })();
     return pending;
   };

@@ -52,6 +52,7 @@ func TaskFormTexts(ctx *context.Context) map[string]string {
 	for _, name := range []string{"link", "remove", "suggest", "dismiss", "invalid", "chip_closes", "chip_refs"} {
 		texts["issues_"+name] = ctx.Locale.TrString("agents.composer.issues_" + name)
 	}
+	AddRepoTexts(ctx, texts)
 	return texts
 }
 
@@ -150,9 +151,9 @@ func StartPrefill(ctx *context.Context, repo *repo_model.Repository) (string, bo
 		prefill = ctx.Locale.TrString("agents.workspace.write_first_pipeline")
 	}
 	if name := ctx.FormTrim("ci_repo"); name != "" {
-		links, err := anorak_model.ListCILinks(ctx, repo.ID)
+		links, err := anorak_model.ListReachableCIRepos(ctx, repo.ID)
 		if err != nil {
-			ctx.ServerError("ListCILinks", err)
+			ctx.ServerError("ListReachableCIRepos", err)
 			return "", false
 		}
 		if slices.ContainsFunc(links, func(r *repo_model.Repository) bool { return r.FullName() == name }) {

@@ -71,11 +71,13 @@ type Record struct {
 	Target   *Position   `json:"target,omitempty"` // creating and changing: where it goes
 	LastBase string      `json:"last_base,omitempty"`
 	// Rewound is the tip of commits the server's branch dropped that the folder still holds.
-	Rewound  string `json:"rewound,omitempty"`
-	LastTask int64  `json:"last_task,omitempty"` // a project folder's task that held it last; 0 when a terminal made it
-	Attempt  string `json:"attempt,omitempty"`
-	LeaseGen int64  `json:"lease_gen,omitempty"`
-	Turn     string `json:"turn,omitempty"`
+	Rewound string `json:"rewound,omitempty"`
+	// KeptAdded are its added repos' folders made again, and where their earlier copies' work was kept, told every turn.
+	KeptAdded []runner.KeptWork `json:"kept_added,omitempty"`
+	LastTask  int64             `json:"last_task,omitempty"` // a project folder's task that held it last; 0 when a terminal made it
+	Attempt   string            `json:"attempt,omitempty"`
+	LeaseGen  int64             `json:"lease_gen,omitempty"`
+	Turn      string            `json:"turn,omitempty"`
 	// Execs are the executions started in the folder, recorded before each starts, whose programs may still run
 	// until the launcher confirms them gone: the workspace's hold.
 	Execs []string `json:"execs,omitempty"`
@@ -291,7 +293,7 @@ func (r *records) list() ([]*Record, error) {
 	var all []*Record
 	for _, e := range entries {
 		name := e.Name()
-		if !e.Type().IsRegular() || !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, "damaged-") || strings.HasPrefix(name, "mirror-") || strings.HasPrefix(name, ".") {
+		if !e.Type().IsRegular() || !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, "damaged-") || strings.HasPrefix(name, "mirror-") || isAddedRecord(name) || strings.HasPrefix(name, ".") {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(r.dir, name))

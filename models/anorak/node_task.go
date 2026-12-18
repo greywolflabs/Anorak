@@ -24,6 +24,7 @@ type NodeTask struct {
 	DeadlineUnix   timeutil.TimeStamp  `xorm:"NOT NULL"`
 	AgentTaskIndex int64               `xorm:"NOT NULL DEFAULT 0"`
 	MCPTools       []agent.NodeMCPTool `xorm:"JSON LONGTEXT"`                   // the node's MCP tools as their servers described them, before its task starts
+	RunContext     string              `xorm:"LONGTEXT"`                        // the run as its prompt gives it, read once so every attempt sends the same task
 	Done           bool                `xorm:"INDEX NOT NULL DEFAULT false"`    // the executor saw the agent task end, or stopped it
 	ConnFailed     string              `xorm:"TEXT"`                            // a lease call found the person's MCP connection missing or broken: the node fails with this
 	ConnAttempt    string              `xorm:"VARCHAR(36) NOT NULL DEFAULT ''"` // the lease attempt ConnFailed is for

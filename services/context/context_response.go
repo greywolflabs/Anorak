@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -122,6 +123,10 @@ func (ctx *Context) RenderWithErrDeprecated(msg any, tpl templates.TplName, form
 	ctx.HTML(http.StatusOK, tpl)
 }
 
+// pushTargetPath is a page a phone notification opens, which may be gone by the time it's tapped; same words whether it
+// was deleted or is private, so the page says nothing about which.
+var pushTargetPath = regexp.MustCompile(`^/[^/]+/[^/]+/(agents|issues|pulls)/[0-9]+/?$`)
+
 // NotFound displays a 404 (Not Found) page and prints the given error, if any.
 func (ctx *Context) NotFound(logErr error) {
 	ctx.notFoundInternal(1, "", logErr)
@@ -147,6 +152,11 @@ func (ctx *Context) notFoundInternal(skip int, logMsg string, logErr error) {
 		return
 	}
 
+	if ctx.Data["NotFoundPrompt"] == nil && pushTargetPath.MatchString(ctx.Req.URL.Path) {
+		ctx.Data["NotFoundPrompt"] = ctx.Locale.Tr("error404_gone")
+		ctx.Data["NotFoundGoBackURL"] = setting.AppSubURL + "/"
+		ctx.Data["NotFoundGoBackLabel"] = ctx.Locale.Tr("go_home")
+	}
 	ctx.Data["IsRepo"] = ctx.Repo.Repository != nil
 	ctx.Data["Title"] = "Page Not Found"
 	ctx.Data["ErrorMsg"] = "" // FIXME: the template never renders this message, need to fix in the future (and show safe messages to end users)

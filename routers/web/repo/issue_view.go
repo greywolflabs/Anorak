@@ -96,11 +96,7 @@ func roleDescriptor(ctx *context.Context, repo *repo_model.Repository, poster *u
 	}
 
 	// If the poster is the collaborator of the repo
-	people, err := repo_model.StoreCodeRepoOr(ctx, repo) // a store's collaborators are its code repo's
-	if err != nil {
-		return roleDesc, err
-	}
-	if isCollaborator, err := repo_model.IsCollaborator(ctx, people.ID, poster.ID); err != nil {
+	if isCollaborator, err := repo_model.IsCollaborator(ctx, repo.ID, poster.ID); err != nil {
 		return roleDesc, err
 	} else if isCollaborator {
 		roleDesc.RoleInRepo = issues_model.RoleRepoCollaborator
@@ -388,6 +384,7 @@ func ViewIssue(ctx *context.Context) {
 		prepareFuncs = append(prepareFuncs,
 			prViewInfo.prepareViewInfo,
 			prViewInfo.prepareMergeBox,
+			prepareIssueViewAgentPullSet,
 		)
 	}
 	for _, prepareFunc := range prepareFuncs {

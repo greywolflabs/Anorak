@@ -38,65 +38,92 @@ func ciBranchName(repo *repo_model.Repository, taskBranch string) string {
 	return repo.Name + "/" + taskBranch
 }
 
-// leaseCIRepo is the CI repo a CI branch call names by full name among the repo's links, or the repo's own store when
-// it names none or the store, made then under the name the call gives, which the turn's git token reaches (no name: the
-// first free one, from a host that sends none); the driver must be able to write to it.
+// leaseCIRepo is the pipeline repository a CI branch call names by full name among those the repository links or uses a
+// pipeline of, or with no name the one linked pipeline repository the driver can change; the driver must be able to
+// write to it.
 func leaseCIRepo(ctx context.Context, d *pipelineDriver, name string) (*repo_model.Repository, error) {
+	if name == "" {
+		return defaultCIRepo(ctx, d)
+	}
+	repos, err := anorak_model.ListReachableCIRepos(ctx, d.repo.ID)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(repos, func(r *repo_model.Repository) bool { return strings.EqualFold(r.FullName(), name) })
+	if i < 0 {
+		return nil, agentErr(http.StatusForbidden, "refused", "%s is not a pipeline repository this repository links to or uses a pipeline of", name)
+	}
+	if can, err := canWriteCode(ctx, repos[i], d.driver); err != nil || !can {
+		return nil, cmp.Or[error](err, agentErr(http.StatusForbidden, "refused", "%s can't push to %s", d.driver.Name, repos[i].FullName()))
+	}
+	return repos[i], nil
+}
+
+// defaultCIRepo is the one linked pipeline repository the driver can change. It picks and names only the linked
+// repositories the turn's lease already names (readable by the driver and the turn's account), since whoever reads
+// the task reads them.
+func defaultCIRepo(ctx context.Context, d *pipelineDriver) (*repo_model.Repository, error) {
 	links, err := anorak_model.ListCILinks(ctx, d.repo.ID)
 	if err != nil {
 		return nil, err
 	}
-	ci, err := storeOrLink(ctx, d, links, name)
-	if err != nil {
-		return nil, err
+	var writable []*repo_model.Repository
+	var names []string
+	for _, r := range links {
+		shown, err := nameableCIRepo(ctx, d, r)
+		if err != nil {
+			return nil, err
+		}
+		if !shown {
+			continue
+		}
+		names = append(names, r.FullName())
+		if can, err := canWriteCode(ctx, r, d.driver); err != nil {
+			return nil, err
+		} else if can {
+			writable = append(writable, r)
+		}
 	}
-	perm, err := access_model.GetDoerRepoPermission(ctx, ci, d.driver)
-	if err != nil {
-		return nil, err
+	listed := func() string {
+		if len(names) == 0 {
+			return ""
+		}
+		return " (" + strings.Join(names, ", ") + ")"
 	}
-	if !perm.CanWrite(unit_model.TypeCode) {
-		return nil, agentErr(http.StatusForbidden, "refused", "%s can't push to %s", d.driver.Name, ci.FullName())
-	}
-	return ci, nil
-}
-
-func storeOrLink(ctx context.Context, d *pipelineDriver, links []*repo_model.Repository, name string) (*repo_model.Repository, error) {
-	if i := slices.IndexFunc(links, func(r *repo_model.Repository) bool { return strings.EqualFold(r.FullName(), name) }); name != "" && i >= 0 {
-		return links[i], nil
-	}
-	store, err := anorak_model.OwnStoreOf(ctx, d.repo.ID)
-	if err != nil {
-		return nil, err
-	}
-	var storeName string // the name to make the store under
-	switch owner, base, _ := strings.Cut(name, "/"); {
-	case name == "":
-	case store != nil && strings.EqualFold(name, store.FullName()):
-	case store == nil && strings.EqualFold(owner, d.repo.OwnerName) && isStoreNameOf(base, d.repo.Name):
-		storeName = base
-	case store != nil && strings.EqualFold(owner, d.repo.OwnerName) && isStoreNameOf(base, d.repo.Name): // made meanwhile under another name
-		return nil, agentErr(http.StatusConflict, "collision", "this repository's pipeline store was made as %s since this turn started: your git token reaches it in your next turn", store.FullName())
-	default:
-		return nil, agentErr(http.StatusForbidden, "refused", "%s is not a pipeline repository this repository links to: leave repo out for its own pipeline store", name)
-	}
-	ci, _, err := EnsureOwnStoreNamed(ctx, d.driver, d.repo, storeName)
 	switch {
-	case errors.Is(err, ErrStoreNameTaken):
-		return nil, agentErr(http.StatusConflict, "collision", "%s was taken by another repository since this turn started: the pipeline store gets another name in your next turn", name)
-	case errors.Is(err, util.ErrPermissionDenied), errors.Is(err, util.ErrInvalidArgument):
-		return nil, agentErr(http.StatusForbidden, "refused", "%s", err.Error())
+	case len(writable) == 1:
+		return writable[0], nil
+	case len(writable) > 1:
+		return nil, agentErr(http.StatusConflict, "choose", "this repository links several pipeline repositories %s can change%s: name one with repo", d.driver.Name, listed())
+	case len(links) > 0:
+		return nil, agentErr(http.StatusForbidden, "refused", "%s can't change the pipeline repositories this repository links%s: ask the person for write access there, or to link one they can change", d.driver.Name, listed())
 	}
-	return ci, err
+	return nil, agentErr(http.StatusConflict, "no_pipeline_repo", "this repository links no pipeline repository: ask the person to make one (a new repository of type Pipeline) and link it in Settings › Pipelines, or offer to link one they have with link_pipeline_repo")
 }
 
-// isStoreNameOf reports whether name is one a store of the repo named code gets: <code>-ci or <code>-ci-N.
-func isStoreNameOf(name, code string) bool {
-	rest, ok := strings.CutPrefix(strings.ToLower(name), strings.ToLower(code)+"-ci")
-	if !ok || rest == "" {
-		return ok
+// nameableCIRepo reports whether ci's name may go into the task: the driver reads it, and so does the turn's account,
+// whose readable links the lease names.
+func nameableCIRepo(ctx context.Context, d *pipelineDriver, ci *repo_model.Repository) (bool, error) {
+	users := []*user_model.User{d.driver}
+	if d.lease != nil && d.lease.turn.Identity.CredentialOwnerID != d.driver.ID {
+		_, account, err := user_model.GetPossibleUserByID(ctx, d.lease.turn.Identity.CredentialOwnerID)
+		if err != nil {
+			return false, err
+		}
+		users = append(users, account)
 	}
-	n, err := strconv.Atoi(strings.TrimPrefix(rest, "-"))
-	return strings.HasPrefix(rest, "-") && err == nil && n >= 2
+	for _, u := range users {
+		perm, err := access_model.GetDoerRepoPermission(ctx, ci, u)
+		if err != nil || !perm.CanRead(unit_model.TypeCode) {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func canWriteCode(ctx context.Context, repo *repo_model.Repository, doer *user_model.User) (bool, error) {
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
+	return err == nil && perm.CanWrite(unit_model.TypeCode), err
 }
 
 // AgentLeaseStartCIBranch makes the task's branch in a linked CI repo from its default branch, or answers the one it
@@ -222,25 +249,26 @@ func startCIBranch(ctx context.Context, taskID int64, code *repo_model.Repositor
 	return nil, errCIBranchCollision
 }
 
-// leaseCIBranch is the task's ready branch in the CI repo a propose call names, or its only one, still linked and
-// still writable by the driver.
+// leaseCIBranch is the task's ready branch in the CI repo a propose call names, or with none named its only one, else
+// the default one's, still reachable and still writable by the driver.
 func leaseCIBranch(ctx context.Context, d *pipelineDriver, repoName string) (*anorak_model.AgentCIBranch, *repo_model.Repository, error) {
-	ci, err := leaseCIRepo(ctx, d, repoName)
-	if err != nil && repoName == "" {
-		branches, lerr := anorak_model.ListAgentCIBranches(ctx, d.taskID)
-		if lerr != nil {
-			return nil, nil, lerr
+	if repoName == "" {
+		branches, err := anorak_model.ListAgentCIBranches(ctx, d.taskID)
+		if err != nil {
+			return nil, nil, err
 		}
 		ready := slices.DeleteFunc(branches, func(b *anorak_model.AgentCIBranch) bool {
 			return b.State != anorak_model.CIBranchReady || isFleetRow(ctx, b)
 		})
-		if len(ready) != 1 {
-			return nil, nil, err
-		}
-		if ci, err = repo_model.GetRepositoryByID(ctx, ready[0].CIRepoID); err == nil {
-			ci, err = leaseCIRepo(ctx, d, ci.FullName())
+		if len(ready) == 1 {
+			ci, err := repo_model.GetRepositoryByID(ctx, ready[0].CIRepoID)
+			if err != nil {
+				return nil, nil, err
+			}
+			repoName = ci.FullName()
 		}
 	}
+	ci, err := leaseCIRepo(ctx, d, repoName)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -299,11 +327,14 @@ func AgentLeaseProposeCIChange(ctx context.Context, runner *anorak_model.AgentRu
 	}); err != nil {
 		return nil, nil, err
 	}
-	next := "The person sees the draft's card in the chat and promotes it from there or from the Pipelines tab; promote it yourself with merge_pipeline_change only when they ask you to."
+	next := "The person sees the change's card in the chat and applies it there with Apply; apply it yourself with merge_pipeline_change only when they ask you to."
 	if pc.Ask {
-		next = d.driver.Name + " can't promote in " + ci.FullName() + ": they ask someone who can from the draft's card, so don't call merge_pipeline_change."
+		next = d.driver.Name + " can't apply changes in " + ci.FullName() + ": Apply on the change's card asks someone who can for a review, so don't call merge_pipeline_change."
 	}
-	return c, &agent.CIDraft{Repo: ci.FullName(), Branch: b.Branch, Head: pc.Head, Files: c.Files, URL: absoluteLink(draftPageLink(ctx, ci, b.Branch)), State: "ready", Next: next}, nil
+	if n, err := anorak_model.ListCILinkUsers(ctx, ci.ID); err == nil && len(n) > 1 {
+		next += fmt.Sprintf(" Once applied it is live in each of the %d repositories linked to %s.", len(n), ci.FullName())
+	}
+	return c, &agent.CIDraft{Repo: ci.FullName(), Branch: b.Branch, Head: pc.Head, Files: c.Files, URL: absoluteLink(draftPageLink(ci, b.Branch)), State: "ready", Next: next}, nil
 }
 
 // draftAgentErr is what an agent tool says when Promote's checks refuse the task's draft at branch in ci.
@@ -352,7 +383,7 @@ func AgentLeaseMergeCIChange(ctx context.Context, runner *anorak_model.AgentRunn
 	}
 	if merged, err := promotedPull(ctx, ci, b); err != nil || merged != nil {
 		if merged != nil && check {
-			return nil, nil, agentErr(http.StatusConflict, "merged", "%s's draft was promoted already (%s#%d): go on", ci.FullName(), ci.FullName(), merged.Number)
+			return nil, nil, agentErr(http.StatusConflict, "merged", "the task's change in %s was applied already (%s#%d): go on", ci.FullName(), ci.FullName(), merged.Number)
 		}
 		return nil, merged, err // a repeat changes nothing
 	}
@@ -366,16 +397,16 @@ func AgentLeaseMergeCIChange(ctx context.Context, runner *anorak_model.AgentRunn
 	}
 	switch {
 	case pc.Ask:
-		return nil, nil, agentErr(http.StatusForbidden, "refused", "%s can't promote in %s: they ask someone who can from the draft's card in the chat", d.driver.Name, ci.FullName())
+		return nil, nil, agentErr(http.StatusForbidden, "refused", "%s can't apply changes in %s: Apply on the change's card in the chat asks someone who can for a review", d.driver.Name, ci.FullName())
 	case pc.Review != nil && pc.Review.Approvals > 0:
-		return nil, nil, agentErr(http.StatusConflict, "review", "production in %s asks for %d approval(s) before changes go live: the person promotes it from the draft's card in the chat, which asks for the review", ci.FullName(), pc.Review.Approvals)
+		return nil, nil, agentErr(http.StatusConflict, "review", "%s asks for %d approval(s) before changes go live: the person applies it with Apply on the change's card in the chat, which asks for the review", ci.FullName(), pc.Review.Approvals)
 	}
 	if check {
 		c, err := ciChangeCheck(ctx, ci, b.Branch, ci.DefaultBranch, pc.Head) // the commit the card pins
 		if err != nil {
 			return nil, nil, err
 		}
-		return &agent.CIMergeCheck{CIChangeCheck: *c, URL: absoluteLink(draftPageLink(ctx, ci, b.Branch)), Head: pc.Head}, nil, nil
+		return &agent.CIMergeCheck{CIChangeCheck: *c, URL: absoluteLink(draftPageLink(ci, b.Branch)), Head: pc.Head}, nil, nil
 	}
 	if err := checkLeaseTool(ctx, d.lease, attemptID, "merge_pipeline_change"); err != nil {
 		return nil, nil, err
@@ -396,13 +427,13 @@ func AgentLeaseMergeCIChange(ctx context.Context, runner *anorak_model.AgentRunn
 	return nil, answer, nil
 }
 
-// promotedNext says what follows a promote: a store's start rules are its files', a shared pipeline repository's file
-// runs once a repository uses it.
+// promotedNext says what follows an apply: a linked pipeline repository's files say what starts them, a pipeline
+// repository the code repository only uses a pipeline of runs a file once a use of it is made.
 func promotedNext(ctx context.Context, code, ci *repo_model.Repository) string {
-	if store, err := anorak_model.OwnStoreOf(ctx, code.ID); err == nil && store != nil && store.ID == ci.ID {
-		return "It is live: each pipeline's on: block is what starts it now, so don't call create_pipeline. Your next pipeline change starts again with start_pipeline_change."
+	if linked, err := anorak_model.IsCILinked(ctx, code.ID, ci.ID); err == nil && linked {
+		return "It is live: each pipeline's on: block is what starts it in every repository linked to " + ci.FullName() + ", this one included, so don't call create_pipeline. Your next pipeline change starts again with start_pipeline_change."
 	}
-	return "It is live in " + ci.FullName() + ": add or change this repository's use of it with create_pipeline. Your next pipeline change starts again with start_pipeline_change."
+	return "It is live in " + ci.FullName() + ", which this repository doesn't link: add or change this repository's use of it with create_pipeline. Your next pipeline change starts again with start_pipeline_change."
 }
 
 // absoluteLink is a page's link, as Link() gives it, as a full address for agents.
@@ -648,7 +679,7 @@ func taskCIBranchesGit(ctx context.Context, doer *user_model.User, task *anorak_
 		g := &api.AgentGitCIBranch{
 			Repo: ci.FullName(), RepoURL: link, Branch: b.Branch, Base: ci.DefaultBranch, State: "ok",
 			URL:        link + "/src/branch/" + util.PathEscapeSegments(b.Branch),
-			DraftURL:   draftPageLink(ctx, ci, b.Branch),
+			DraftURL:   draftPageLink(ci, b.Branch),
 			CompareURL: link + "/compare/" + util.PathEscapeSegments(ci.DefaultBranch) + "..." + util.PathEscapeSegments(b.Branch),
 		}
 		out = append(out, g)

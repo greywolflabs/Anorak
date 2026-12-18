@@ -2,8 +2,8 @@
 export type ModelChoice = {id: string, name: string, efforts: string[], default?: boolean};
 export type ModelGroup = {server: string, source: string, answers: boolean, checked: number, models: ModelChoice[]};
 export type EngineChoices = {name: string, models: ModelChoice[], efforts: string[], groups?: ModelGroup[]};
-// tile: an engine, shown as its letter; server: the model server a model is on, shown beside it once picked
-export type PickOption = {value: string, label: string, model?: string, unlisted?: boolean, tile?: string, hint?: string, server?: string, disabled?: boolean};
+// tile: an engine, shown as its letter, with a dot when onServer; server: the model server a model is on, shown beside it once picked
+export type PickOption = {value: string, label: string, model?: string, unlisted?: boolean, tile?: string, onServer?: boolean, hint?: string, server?: string, disabled?: boolean};
 export type PickTexts = {default: string, default_named: string, unlisted: string};
 // a picker's group: a model server's has its source's badge and, when it doesn't answer, when it was checked
 export type PickGroup = {label: string, options: PickOption[], badge?: string, source?: string, checked?: number};

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -61,7 +62,7 @@ func (fs *FileSystem) transfer(ctx context.Context, src, dst *node, move bool, d
 		switch {
 		case se.doc != nil:
 			_, err = anorak_service.MoveDoc(ctx, *src.drive, fs.writer(), se.doc.ID, dst.path.String())
-		case len(se.under) > 0:
+		case len(se.under) > 0 || se.listed:
 			_, err = anorak_service.MoveFolder(ctx, *src.drive, fs.writer(), src.path.String(), dst.path.String())
 		}
 		if err != nil {
@@ -107,6 +108,12 @@ func (fs *FileSystem) transfer(ctx context.Context, src, dst *node, move bool, d
 		sources = slices.Clone(se.under)
 		slices.SortFunc(sources, func(a, b *anorak_model.Doc) int { return strings.Compare(a.LowerPath, b.LowerPath) })
 	}
+	var folders []shareFolder
+	if se.dir && se.listed && depth != 0 {
+		if folders, err = shareFolders(ctx, *src.drive, src.path.String(), ""); err != nil {
+			return err
+		}
+	}
 	var target *anorak_model.Doc
 	if de != nil {
 		target = de.doc
@@ -127,13 +134,30 @@ func (fs *FileSystem) transfer(ctx context.Context, src, dst *node, move bool, d
 			return err
 		}
 	}
-	if move && se.dir {
-		fs.keepParent(ctx, src)
-	}
-	if se.dir && (len(sources) == 0 || depth == 0) {
-		if err := fs.s.with(fs.access.Doer.ID, func(p *person) error { return fs.s.addFolder(p, dst.key, dst.label) }); err != nil {
+	for _, f := range folders {
+		if !f.empty {
+			continue
+		}
+		n, err := fs.resolve(ctx, dst.child(f.rel))
+		if err == nil {
+			err = fs.makeFolder(ctx, n)
+		}
+		if err != nil {
 			return err
 		}
+	}
+	if se.dir && (len(sources) == 0 || depth == 0) {
+		if err := fs.makeFolder(ctx, dst); err != nil {
+			return err
+		}
+	}
+	if move && se.dir && se.listed { // the folder itself on the share goes too, once its files did, only while empty
+		if err := fs.removeMovedFolder(ctx, src, depth, folders); err != nil {
+			return err
+		}
+	}
+	if move && se.dir {
+		fs.keepParent(ctx, src)
 	}
 	if depth == 0 && se.dir {
 		return fs.s.with(fs.access.Doer.ID, func(p *person) error {
@@ -158,6 +182,9 @@ func (fs *FileSystem) transferFile(ctx context.Context, src, dst *node, doc, tar
 	rev, obj, err := anorak_service.OpenDocRevision(ctx, doc, doc.LatestRevisionID)
 	if err != nil {
 		return err
+	} else if !anorak_service.IsRevisionContent(obj, rev) { // a newer version on the share: the source isn't what was read
+		obj.Close()
+		return anorak_service.ErrDocShareConflict
 	}
 	opts := anorak_service.PutDocOptions{Path: to, Content: obj, Size: rev.Size, CreateOnly: true}
 	if target != nil {
@@ -195,4 +222,55 @@ func (fs *FileSystem) remember(src, dst *node, move bool) error {
 	return fs.s.with(fs.access.Doer.ID, func(p *person) error {
 		return fs.s.copyUnder(p, src.key, dst.key, dst.label, true, move)
 	})
+}
+
+// removeMovedFolder deletes a moved folder on a share, only while it holds no file and no folder the move didn't see:
+// anything added there meanwhile stays.
+func (fs *FileSystem) removeMovedFolder(ctx context.Context, src *node, depth int, seen []shareFolder) error {
+	if depth != 0 {
+		now, err := shareFolders(ctx, *src.drive, src.path.String(), "")
+		if err != nil {
+			return err
+		}
+		known := map[string]bool{}
+		for _, f := range seen {
+			known[strings.ToLower(f.rel)] = true
+		}
+		for _, f := range now {
+			if !known[strings.ToLower(f.rel)] {
+				return errShareFolderKept
+			}
+		}
+	}
+	kept, err := anorak_service.DeleteEmptyDriveFolder(ctx, *src.drive, fs.writer(), src.path.String())
+	if kept || errors.Is(err, anorak_service.ErrDocConflict) {
+		return errShareFolderKept
+	}
+	return err
+}
+
+type shareFolder struct {
+	rel   string // below the folder walked
+	empty bool   // holds no file
+}
+
+// shareFolders lists the folders under folder on a Drive on a share, parents first, so a folder copied or moved to
+// another Drive keeps its empty ones.
+func shareFolders(ctx context.Context, d anorak_service.Drive, folder, rel string) ([]shareFolder, error) {
+	list, err := anorak_service.ListDriveFolder(ctx, d, folder)
+	if err != nil {
+		return nil, err
+	}
+	var out []shareFolder
+	if rel != "" {
+		out = append(out, shareFolder{rel: rel, empty: len(list.Docs) == 0})
+	}
+	for _, sub := range list.Folders {
+		more, err := shareFolders(ctx, d, sub, path.Join(rel, path.Base(sub)))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	return out, nil
 }

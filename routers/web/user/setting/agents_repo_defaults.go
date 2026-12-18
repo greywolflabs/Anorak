@@ -138,15 +138,15 @@ func AgentRepoSearch(ctx *context.Context) {
 	hits := make([]repoHit, 0, repoSearchShown)
 	for page := 1; page <= repoSearchPages && len(hits) < repoSearchShown; page++ {
 		found, _, err := repo_model.SearchRepository(ctx, repo_model.SearchRepoOptions{
-			HideOwnStores: true,
-			ListOptions:   db.ListOptions{Page: page, PageSize: repoSearchPage},
-			Actor:         ctx.Doer,
-			OwnerID:       ctx.Doer.ID,
-			Private:       true,
-			Keyword:       ctx.FormTrim("q"),
-			Archived:      optional.Some(false),
-			Mirror:        optional.Some(false),
-			OrderBy:       db.SearchOrderByAlphabetically,
+			HideHiddenRepos: true,
+			ListOptions:     db.ListOptions{Page: page, PageSize: repoSearchPage},
+			Actor:           ctx.Doer,
+			OwnerID:         ctx.Doer.ID,
+			Private:         true,
+			Keyword:         ctx.FormTrim("q"),
+			Archived:        optional.Some(false),
+			Mirror:          optional.Some(false),
+			OrderBy:         db.SearchOrderByAlphabetically,
 		})
 		if err != nil {
 			ctx.ServerError("SearchRepository", err)

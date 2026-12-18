@@ -1,7 +1,20 @@
 import {readFileSync} from 'node:fs';
 import {env} from 'node:process';
-import {test, expect} from '@playwright/test';
+import {test, expect, type APIRequestContext, type Locator} from '@playwright/test';
 import {apiCreateFiles, apiCreateRepo, apiDeleteRepo, apiHeaders, assertNoJsError, baseUrl, login, randomString} from './utils.ts';
+
+// saveLive presses the bar's Save, which puts the changes on production, and waits for the reloaded page to say so
+async function saveLive(bar: Locator) {
+  await bar.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect(bar.page().getByTestId('live-toast')).toContainText('Saved. Live now');
+}
+
+async function fileOn(request: APIRequestContext, repo: string, path: string) {
+  const resp = await request.get(`${baseUrl()}/api/v1/repos/${env.GITEA_TEST_E2E_USER}/${repo}/raw/${path}`, {headers: apiHeaders()});
+  if (resp.status() === 404) return null;
+  expect(resp.ok()).toBeTruthy();
+  return resp.text();
+}
 
 test('a node page edits a field and keeps YAML edits', async ({page, request}) => {
   const user = env.GITEA_TEST_E2E_USER;
@@ -21,7 +34,7 @@ test('a node page edits a field and keeps YAML edits', async ({page, request}) =
   await page.getByLabel('Timeout').press('Enter');
   const bar = page.locator('.pb-save');
   await expect(bar).toContainText('1 unsaved change');
-  await expect(bar.getByRole('button', {name: 'Propose changes'})).toBeEnabled();
+  await expect(bar.getByRole('button', {name: 'Save', exact: true})).toBeEnabled();
 
   await page.getByRole('tab', {name: 'Edit in YAML'}).click();
   const yaml = page.getByRole('textbox', {name: 'Edit in YAML'});
@@ -31,6 +44,39 @@ test('a node page edits a field and keeps YAML edits', async ({page, request}) =
   await expect(page.locator('.pb-step-row', {hasText: 'make more'})).toBeVisible();
   await expect(page.getByLabel('Timeout')).toHaveValue('45 min');
   await expect(bar).toContainText('2 unsaved changes');
+  await assertNoJsError(page);
+
+  await apiDeleteRepo(request, user, ci);
+});
+
+test('a job step is edited in the middle, picked from the list on the side', async ({page, request}) => {
+  const user = env.GITEA_TEST_E2E_USER;
+  const ci = `e2e-node-${randomString(6)}`;
+  await apiCreateRepo(request, {name: ci});
+  await apiCreateFiles(request, user, ci, [
+    {path: 'pipelines/build.yaml', content: 'on: workflow_call\njobs:\n  build:\n    runs-on: pmox-runner\n    steps:\n      - run: make build\n      - run: make more\n'},
+  ]);
+  await login(page);
+  await page.goto(`/${user}/${ci}/settings/pipelines`);
+  await page.locator('input[name="pipeline_repo"] + label').click();
+  await page.getByRole('button', {name: 'Update Settings'}).click();
+  await expect(page.locator('.flash-success')).toBeVisible();
+
+  await page.goto(`/${user}/${ci}/pipelines/pipelines/build.yaml/build`);
+  const form = page.locator('#pb-step-panel');
+  await expect(form).toContainText('Step 1 of 2'); // the first step is picked
+  await page.getByRole('button', {name: /make more/}).click();
+  await expect(form).toContainText('Step 2 of 2');
+  await form.getByLabel('Command').fill('make most');
+  await form.getByLabel('Command').blur();
+  await expect(page.locator('.pb-step-row.pb-step-sel', {hasText: 'make most'})).toBeVisible();
+  await page.getByRole('button', {name: '+ Add step'}).click();
+  await expect(form).toContainText('Step 3 of 3');
+  await expect(page.locator('#pb-side #pb-node-panel')).toContainText('Runs after');
+  await page.getByRole('tab', {name: 'Last run'}).click();
+  await expect(page.locator('#pb-side-run')).toBeVisible();
+  await expect(page.locator('#pb-node-panel')).toBeHidden();
+  await expect(form).toBeVisible(); // the step's form stays in the middle
   await assertNoJsError(page);
 
   await apiDeleteRepo(request, user, ci);
@@ -56,6 +102,8 @@ test('agent and tool node cards edit their inputs', async ({page, request}) => {
   await expect(bar).toContainText('1 unsaved change');
   await page.getByRole('button', {name: '+ Fail the node on a value'}).click();
   await expect(page.locator('.pb-cond')).toBeVisible();
+  await expect(bar).toContainText('2 unsaved changes');
+  await expect(bar).not.toContainText('keeping them'); // a goto doesn't wait for the server to keep the edit, as links do
 
   await page.goto(`/${user}/${ci}/pipelines/pipelines/review.yaml/comment`); // the draft follows to the file's other nodes
   await page.getByLabel('Tool', {exact: true}).selectOption({label: 'Anorak · read issue'});
@@ -71,7 +119,7 @@ test('agent and tool node cards edit their inputs', async ({page, request}) => {
   await apiDeleteRepo(request, user, ci);
 });
 
-test('Propose changes opens a pull request holding exactly the edit', async ({page, request}) => {
+test('on a branch other than production, Propose changes opens a pull request holding exactly the edit', async ({page, request}) => {
   const user = env.GITEA_TEST_E2E_USER;
   const ci = `e2e-node-${randomString(6)}`;
   const file = 'pipelines/build.yaml';
@@ -79,13 +127,14 @@ test('Propose changes opens a pull request holding exactly the edit', async ({pa
   await apiCreateFiles(request, user, ci, [
     {path: file, content: 'on: workflow_call\njobs:\n  build:\n    runs-on: pmox-runner\n    steps:\n      - run: make build\n  check:\n    needs: build\n    runs-on: pmox-runner\n    steps:\n      - run: make check\n'},
   ]);
+  expect((await request.post(`${baseUrl()}/api/v1/repos/${user}/${ci}/branches`, {headers: apiHeaders(), data: {new_branch_name: 'feature'}})).ok()).toBeTruthy();
   await login(page);
   await page.goto(`/${user}/${ci}/settings/pipelines`);
   await page.locator('input[name="pipeline_repo"] + label').click();
   await page.getByRole('button', {name: 'Update Settings'}).click();
   await expect(page.locator('.flash-success')).toBeVisible();
 
-  await page.goto(`/${user}/${ci}/pipelines/${file}/check`);
+  await page.goto(`/${user}/${ci}/pipelines/${file}/check?ref_type=branch&ref=feature`); // production's Save goes live instead
   await page.getByLabel('Timeout').fill('45 min');
   await page.getByLabel('Timeout').press('Enter');
   const bar = page.locator('.pb-save');
@@ -98,7 +147,7 @@ test('Propose changes opens a pull request holding exactly the edit', async ({pa
   const diff = dialog.getByTestId('propose-diff');
   await expect(diff.locator('.pb-diff-a')).toHaveText([/^\+ +timeout-minutes: 45$/]);
   await expect(diff.locator('.pb-diff-r')).toHaveCount(0);
-  await expect(dialog).toContainText('No trigger runs this file yet.');
+  await expect(dialog).toContainText('Nothing starts this file yet.');
   await dialog.getByRole('button', {name: 'Open pull request'}).click();
   await expect(page.locator('.pb-save a', {hasText: 'Opened pull request #1'})).toBeVisible();
   await expect(dialog).toHaveCount(0);
@@ -111,10 +160,10 @@ test('Propose changes opens a pull request holding exactly the edit', async ({pa
   await page.getByLabel('Timeout').fill('50 min');
   await page.getByLabel('Timeout').press('Enter');
   await expect(bar).toContainText('1 unsaved change');
-  const current = await (await request.get(`${baseUrl()}/api/v1/repos/${user}/${ci}/contents/${file}`, {headers: apiHeaders()})).json();
+  const current = await (await request.get(`${baseUrl()}/api/v1/repos/${user}/${ci}/contents/${file}?ref=feature`, {headers: apiHeaders()})).json();
   const updated = `# changed elsewhere\n${Buffer.from(current.content, 'base64').toString('utf8')}`;
   expect((await request.post(`${baseUrl()}/api/v1/repos/${user}/${ci}/contents`, {
-    headers: apiHeaders(), data: {files: [{operation: 'update', path: file, sha: current.sha, content: Buffer.from(updated, 'utf8').toString('base64')}]},
+    headers: apiHeaders(), data: {branch: 'feature', files: [{operation: 'update', path: file, sha: current.sha, content: Buffer.from(updated, 'utf8').toString('base64')}]},
   })).ok()).toBeTruthy();
   await bar.getByRole('button', {name: 'Propose changes'}).click();
   await expect(page.locator('.pb-warn', {hasText: 'This file changed since your edits started'})).toBeVisible();
@@ -248,6 +297,7 @@ test('Add nodes: a node dropped on a zoomed graph lands there, the other cards k
   await page.getByRole('button', {name: 'Update Settings'}).click();
   await expect(page.locator('.flash-success')).toBeVisible();
 
+  await page.setViewportSize({width: 1280, height: 1000}); // a drop lands inside the room the canvas shows, which is the window's below it
   await page.goto(`/${user}/${ci}/pipelines?file=${file}`);
   const nodesTab = page.getByRole('tab', {name: 'Add nodes'});
   await nodesTab.focus();
@@ -262,12 +312,11 @@ test('Add nodes: a node dropped on a zoomed graph lands there, the other cards k
   await page.keyboard.press('ArrowLeft');
   await expect(nodesTab).toHaveAttribute('aria-selected', 'true');
 
-  const stage = page.locator('.pb-stage');
-  const scale = await stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  const scale = await page.locator('.pb-stage').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
   expect(scale).toBeGreaterThan(1);
-  const box = (await stage.boundingBox())!, area = (await page.locator('.pb-canvas-area').boundingBox())!;
-  const width = box.width / scale; // the stage's own width; with no saved spots its origin is its top middle, 14px down
-  const at = {x: box.x + (-112 + 64 + width / 2) * scale, y: box.y + (128 + 25 + 14) * scale}; // a card's centre at spot -112,128, inside the room the canvas shows
+  const build = (await page.locator('.pb-node').filter({has: page.locator('b', {hasText: /^build$/})}).boundingBox())!; // at spot -64,0
+  const area = (await page.locator('.pb-canvas-area').boundingBox())!;
+  const at = {x: build.x + build.width / 2 + (-112 + 64) * scale, y: build.y + build.height / 2 + 128 * scale}; // a card's centre at spot -112,128
   await page.locator('#pb-add-nodes').getByRole('button', {name: /Approval/}).dragTo(page.locator('.pb-canvas-area'), {targetPosition: {x: at.x - area.x, y: at.y - area.y}});
   await expect(page.locator('.pb-save')).toContainText('1 unsaved change');
   await page.getByRole('tab', {name: 'YAML'}).click();
@@ -350,7 +399,7 @@ test('wires on the canvas: drag to add a need, loops refused, delete by keyboard
   await apiDeleteRepo(request, user, ci);
 });
 
-test('a new blank file gets two nodes and goes out as a pull request', async ({page, request}) => {
+test('a new blank file gets two nodes and Save puts it live', async ({page, request}) => {
   const user = env.GITEA_TEST_E2E_USER;
   const ci = `e2e-node-${randomString(6)}`;
   const file = 'pipelines/deploy.yaml';
@@ -382,18 +431,10 @@ test('a new blank file gets two nodes and goes out as a pull request', async ({p
   await addApproval('approval-2');
   const bar = page.locator('.pb-save');
   await expect(bar).toContainText('3 unsaved changes');
-  await bar.getByRole('button', {name: 'Propose changes'}).click();
-  await expect(dialog).toContainText('Propose changes to deploy.yaml');
-  await expect(dialog).toContainText('new file');
-  await expect(dialog.getByLabel('Pull request title')).toHaveValue('ci(deploy): add deploy.yaml');
-  await expect(dialog.getByTestId('propose-diff').locator('.pb-diff-r')).toHaveCount(0);
-  await dialog.getByRole('button', {name: 'Open pull request'}).click();
-  await expect(page.locator('.pb-save a', {hasText: 'Opened pull request #1'})).toBeVisible();
-
-  const prDiff = await (await request.get(`${baseUrl()}/api/v1/repos/${user}/${ci}/pulls/1.diff`, {headers: apiHeaders()})).text();
-  expect(prDiff).toContain(`+++ b/${file}`);
-  expect(prDiff).toContain('+  approval-2:\n');
-  expect(prDiff).not.toContain('needs:'); // + Add node wires nothing
+  await saveLive(bar);
+  const saved = await fileOn(request, ci, file);
+  expect(saved).toContain('  approval-2:\n');
+  expect(saved).not.toContain('needs:'); // + Add node wires nothing
   await assertNoJsError(page);
 
   await apiDeleteRepo(request, user, ci);
@@ -431,20 +472,16 @@ test('renaming a called file rewrites its caller, and a called file cannot be de
   await expect(dialog.getByRole('button', {name: 'Delete'})).toBeDisabled();
   await dialog.getByRole('button', {name: 'Cancel'}).click();
 
-  await bar.getByRole('button', {name: 'Propose changes'}).click();
-  await expect(dialog).toContainText('Propose changes to 2 files');
-  await expect(dialog).toContainText('renamed from pipelines/deploy.yaml');
-  await dialog.getByRole('button', {name: 'Open pull request'}).click();
-  await expect(page.locator('.pb-save a', {hasText: 'Opened pull request #1'})).toBeVisible();
-  const prDiff = await (await request.get(`${baseUrl()}/api/v1/repos/${user}/${ci}/pulls/1.diff`, {headers: apiHeaders()})).text();
-  expect(prDiff).toContain('rename to pipelines/ops/deploy.yaml');
-  expect(prDiff).toContain('+    uses: ./pipelines/ops/deploy.yaml');
+  await saveLive(bar);
+  expect(await fileOn(request, ci, 'pipelines/deploy.yaml')).toBeNull();
+  expect(await fileOn(request, ci, 'pipelines/ops/deploy.yaml')).toContain('uses: anorak/approval@v1');
+  expect(await fileOn(request, ci, 'pipelines/build.yaml')).toContain('    uses: ./pipelines/ops/deploy.yaml\n');
   await assertNoJsError(page);
 
   await apiDeleteRepo(request, user, ci);
 });
 
-test('your own nodes: add one from nodes/, set an input, edit its node file in the form and YAML, propose both', async ({page, request}) => {
+test('your own nodes: add one from nodes/, set an input, edit its node file in the form and YAML, save both', async ({page, request}) => {
   const user = env.GITEA_TEST_E2E_USER;
   const ci = `e2e-node-${randomString(6)}`;
   const nodeFile = (name: string) => readFileSync(new URL(`../../modules/anorak/pipeline/testdata/nodes/${name}.yaml`, import.meta.url), 'utf8');
@@ -499,22 +536,19 @@ test('your own nodes: add one from nodes/, set an input, edit its node file in t
   await yaml.fill((await yaml.inputValue()).replace('fails on one', 'fails on the first one'));
   await yaml.blur();
   await expect(bar).toContainText('4 unsaved changes in 2 files');
-  await bar.getByRole('button', {name: 'Propose changes'}).click();
-  await expect(dialog).toContainText('Propose changes to 2 files');
-  await dialog.getByRole('button', {name: 'Open pull request'}).click();
-  await expect(page.locator('.pb-save a', {hasText: 'Opened pull request #1'})).toBeVisible();
-
-  const prDiff = await (await request.get(`${baseUrl()}/api/v1/repos/${user}/${ci}/pulls/1.diff`, {headers: apiHeaders()})).text();
-  expect(prDiff).toContain('+description: Reviews a pull request\'s changes for security problems and fails on the first one');
-  expect(prDiff).toContain('+      - uses: ./nodes/security-review.yaml');
-  expect(prDiff).toContain('+          fail-on: medium');
-  expect(prDiff).toContain('+    default: secrets first');
+  await saveLive(bar);
+  const node = await fileOn(request, ci, 'nodes/security-review.yaml');
+  expect(node).toContain('description: Reviews a pull request\'s changes for security problems and fails on the first one');
+  expect(node).toContain('    default: secrets first');
+  const pipeline = await fileOn(request, ci, 'pipelines/review.yaml');
+  expect(pipeline).toContain('      - uses: ./nodes/security-review.yaml');
+  expect(pipeline).toContain('          fail-on: medium');
   await assertNoJsError(page);
 
   await apiDeleteRepo(request, user, ci);
 });
 
-test('+ Add server makes an MCP server, its page adds a header, and it goes out as a pull request', async ({page, request}) => {
+test('+ Add server makes an MCP server, its page adds a header, and Save puts it live', async ({page, request}) => {
   const user = env.GITEA_TEST_E2E_USER;
   const ci = `e2e-node-${randomString(6)}`;
   await apiCreateRepo(request, {name: ci});
@@ -547,14 +581,10 @@ test('+ Add server makes an MCP server, its page adds a header, and it goes out 
   const bar = page.locator('.pb-save');
   await expect(bar).toContainText('3 unsaved changes');
 
-  await bar.getByRole('button', {name: 'Propose changes'}).click();
-  await expect(dialog).toContainText('Propose changes to slack.yaml');
-  await expect(dialog.getByLabel('Pull request title')).toHaveValue('ci(mcp): add slack');
-  await dialog.getByRole('button', {name: 'Open pull request'}).click();
-  await expect(page.locator('.pb-save a', {hasText: 'Opened pull request #1'})).toBeVisible();
-  const prDiff = await (await request.get(`${baseUrl()}/api/v1/repos/${user}/${ci}/pulls/1.diff`, {headers: apiHeaders()})).text();
-  expect(prDiff).toContain(`+  Authorization: Bearer \${{ secrets.SLACK_BOT_TOKEN }}`);
-  expect(prDiff).toContain('+  X-Team: ops');
+  await saveLive(bar);
+  const saved = await fileOn(request, ci, 'mcp/slack.yaml');
+  expect(saved).toContain(`  Authorization: Bearer \${{ secrets.SLACK_BOT_TOKEN }}`);
+  expect(saved).toContain('  X-Team: ops');
   await assertNoJsError(page);
 
   await apiDeleteRepo(request, user, ci);

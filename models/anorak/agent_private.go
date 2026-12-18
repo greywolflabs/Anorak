@@ -81,6 +81,23 @@ func AgentPrivateEventData(ctx context.Context, taskID, userID int64, eventIDs [
 	return data, nil
 }
 
+// AgentPrivateEventDataOfAnyone is the data of the task's events among eventIDs, whoever reads it, by event ID: only
+// for events a site admin may read too.
+func AgentPrivateEventDataOfAnyone(ctx context.Context, taskID int64, eventIDs []string) (map[string]string, error) {
+	data := make(map[string]string, len(eventIDs))
+	if len(eventIDs) == 0 {
+		return data, nil
+	}
+	var rows []*AgentPrivateEvent
+	if err := db.GetEngine(ctx).Where(builder.Eq{"task_id": taskID}.And(builder.In("event_id", eventIDs))).Find(&rows); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		data[row.EventID] = row.Data
+	}
+	return data, nil
+}
+
 // DeleteAgentPrivateEventsByUser forgets what only the user could read, as their memory goes with them.
 func DeleteAgentPrivateEventsByUser(ctx context.Context, userID int64) error {
 	_, err := db.GetEngine(ctx).Where("user_id = ?", userID).Delete(new(AgentPrivateEvent))

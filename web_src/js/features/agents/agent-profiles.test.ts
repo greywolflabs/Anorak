@@ -1,4 +1,4 @@
-import {badges, changeSummary, copyName, deleteLines, engineLetter, isDirty, mergeAfterDelete, modelAgent, modelLabel, nameError, ordinal, savePayload, uniqueName, usedIn, valid, type Agent, type CardState} from './agent-profiles.ts';
+import {badges, changeSummary, copyName, deleteLines, engineLetter, isDirty, mergeAfterDelete, modelAgent, modelLabel, nameError, ordinal, savePayload, tileClass, uniqueName, usedIn, valid, type Agent, type CardState} from './agent-profiles.ts';
 
 const agent = (id: number, name: string, more: Partial<Agent> = {}): Agent => ({id, name, engine: 'claude', model: '', effort: '', model_server: '', model_server_source: '', instructions: '', ...more});
 const texts: Record<string, string> = {
@@ -20,6 +20,7 @@ test('rows: badges, labels, engine letters', () => {
   expect(badges(4, lists)).toEqual(['none']);
   expect(badges(-1, {coding: [], reviewers: [-1]})).toEqual(['reviewer', 'new']);
   expect([engineLetter('claude'), engineLetter('codex'), engineLetter('gemini')]).toEqual(['C', 'X', 'G']);
+  expect([tileClass('codex'), tileClass('claude', true)]).toEqual(['agent-eng-codex', 'agent-eng-claude agent-eng-server']);
   const choices = [{name: 'claude', efforts: [], models: [{id: 'opus', name: 'Opus 5.5', efforts: ['high'], default: true}, {id: 'sonnet', name: '', efforts: []}]}];
   const signIn = {model_server: '', model_server_source: ''};
   expect(modelLabel({engine: 'claude', model: 'opus', effort: 'high', ...signIn}, choices, 'Default')).toBe('Opus 5.5 · high');

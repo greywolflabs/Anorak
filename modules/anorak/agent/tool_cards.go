@@ -46,4 +46,7 @@ type ToolCard struct {
 	Request LeaseRequest `json:"request"`
 	Pin     string       `json:"pin"`
 	Seal    string       `json:"seal"`
+	// Edit is the name an add_repo card shows a more open repo's branch and pull request by, which the page offers to
+	// change; sealed with the words when set.
+	Edit string `json:"edit,omitzero"`
 }

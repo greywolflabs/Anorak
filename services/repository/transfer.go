@@ -538,7 +538,7 @@ func ChangeRepositoryName(ctx context.Context, doer *user_model.User, repo *repo
 }
 
 // TransferOwnershipDirectly moves repo to newOwner at once, with no permission or limit check, for a repository that
-// follows one its owner moved, as a repository's own pipeline store follows it.
+// follows one its owner moved, as the fleet's hidden repo follows it.
 func TransferOwnershipDirectly(ctx context.Context, doer, newOwner *user_model.User, repo *repo_model.Repository) error {
 	releaser, err := globallock.Lock(ctx, getRepoWorkingLockKey(repo.ID))
 	if err != nil {

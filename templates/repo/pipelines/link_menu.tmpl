@@ -1,0 +1,16 @@
+{{/* Link one you have / Link another: the pipeline repos the code repo's admins may link, each confirmed with Settings ›
+   Pipelines' warning; .Label is the button's text, .Class its look */}}
+{{$m := .Menu}}
+<div class="ui dropdown {{.Class}}" data-pb-link-menu>
+	<span>{{.Label}}</span>{{svg "octicon-triangle-down" 12}}
+	<div class="menu">
+		{{range $m.Choices}}
+			<a class="item link-action" data-url="{{$m.Post}}{{.Repo.ID}}"{{if .Open}} data-pb-link-open{{end}}
+				data-modal-confirm-header="{{ctx.Locale.Tr "repo.settings.pipelines_link_header" .Repo.FullName}}"
+				data-modal-confirm-content="{{ctx.Locale.Tr "repo.settings.pipelines_link_desc" .Repo.FullName}}"
+			><span class="tw-font-mono">{{.Repo.FullName}}</span></a>
+		{{else}}
+			<div class="item disabled">{{ctx.Locale.Tr "repo.pipelines_link_none"}}</div>
+		{{end}}
+	</div>
+</div>

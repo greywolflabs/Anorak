@@ -4,7 +4,7 @@ import SvgIcon from './SvgIcon.vue';
 import AgentPickMenu from './AgentPickMenu.vue';
 import {GET, POST} from '../modules/fetch.ts';
 import {showErrorToast, showSuccessToast} from '../modules/toast.ts';
-import {engineLetter, fill, modelLabel, type Agent, type CardState, type Lists, type Texts} from '../features/agents/agent-profiles.ts';
+import {engineLetter, fill, modelLabel, tileClass, type Agent, type CardState, type Lists, type Texts} from '../features/agents/agent-profiles.ts';
 import type {EngineChoices, PickTexts} from '../features/agents/model-choices.ts';
 import {
   cloneRows, codingOptions, maxReviewers, mergeRows, reviewerChoices, reviewerSummary, rowError, rowsDirty, rowsPayload,
@@ -231,7 +231,7 @@ onBeforeUnmount(() => {
           <SvgIcon name="octicon-repo" :size="14" class="tw-text-text-light-3"/>
           <b class="gt-ellipsis">{{ row.repository }}</b>
           <span v-if="byID(row.coding_agent)" class="agent-repo-coding">
-            <span class="agent-eng" :class="`agent-eng-${byID(row.coding_agent)!.engine}`" aria-hidden="true">{{ engineLetter(byID(row.coding_agent)!.engine) }}</span>
+            <span class="agent-eng" :class="tileClass(byID(row.coding_agent)!.engine, Boolean(byID(row.coding_agent)!.model_server))" aria-hidden="true">{{ engineLetter(byID(row.coding_agent)!.engine) }}</span>
             <span class="gt-ellipsis">{{ byID(row.coding_agent)!.name }}</span>
           </span>
           <span v-else class="agent-repo-coding tw-text-text-light-2">{{ texts.your_default }}</span>
@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
                   type="checkbox" :checked="Boolean(row.reviewers?.includes(a.id))" :disabled="atLimit(row, a.id)"
                   @change="tick(row, a.id, ($event.target as HTMLInputElement).checked)"
                 >
-                <span class="agent-eng" :class="`agent-eng-${a.engine}`" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
+                <span class="agent-eng" :class="tileClass(a.engine, Boolean(a.model_server))" aria-hidden="true">{{ engineLetter(a.engine) }}</span>
                 <span class="gt-ellipsis">{{ a.name }}</span>
                 <small>{{ label(a) }}</small>
               </label>

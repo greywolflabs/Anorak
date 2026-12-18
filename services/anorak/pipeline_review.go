@@ -10,7 +10,8 @@ import (
 	"slices"
 
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -20,6 +21,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/automerge"
 	issue_service "gitea.dev/services/issue"
 	pull_service "gitea.dev/services/pull"
@@ -94,7 +96,7 @@ func ReadReviewRule(ctx context.Context, repo *repo_model.Repository) (*ReviewRu
 
 // SetReviewRule sets "Before changes go live" on repo's production: n approvals, 0 for none. It writes or removes the
 // rule named after production, a hand-made one of that name included; other rules covering production stay.
-func SetReviewRule(ctx context.Context, repo *repo_model.Repository, n int64) error {
+func SetReviewRule(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, n int64) error {
 	if n < 0 || n > maxReviewApprovals {
 		return util.ErrInvalidArgument
 	}
@@ -106,13 +108,24 @@ func SetReviewRule(ctx context.Context, repo *repo_model.Repository, n int64) er
 		if existing == nil {
 			return nil
 		}
-		return git_model.DeleteProtectedBranch(ctx, repo, existing.ID)
+		if err := git_model.DeleteProtectedBranch(ctx, repo, existing.ID); err != nil {
+			return err
+		}
+		audit.RecordAs(ctx, doer, audit_model.RepositoryBranchProtectionRemove, repo, "rule", existing.RuleName)
+		return nil
+	}
+	if existing != nil && existing.RequiredApprovals == n && isManagedRule(existing, repo.DefaultBranch) {
+		return nil
 	}
 	rule := managedRule(repo, n)
 	if existing != nil {
 		rule.ID, rule.Priority = existing.ID, existing.Priority
 	}
-	return pull_service.CreateOrUpdateProtectedBranch(ctx, repo, rule, git_model.WhitelistOptions{})
+	if err := pull_service.CreateOrUpdateProtectedBranch(ctx, repo, rule, git_model.WhitelistOptions{}); err != nil {
+		return err
+	}
+	audit.RecordAs(ctx, doer, util.Iif(existing == nil, audit_model.RepositoryBranchProtectionAdd, audit_model.RepositoryBranchProtectionUpdate), repo, "rule", rule.RuleName)
+	return nil
 }
 
 // approvalsMissing is how many more approvals production's protection asks of pr, nil for one not opened yet.
@@ -418,7 +431,7 @@ func ListAsks(ctx context.Context, repo *repo_model.Repository, doerID int64) ([
 	}
 	asks := make([]DraftAsk, 0, len(prs))
 	for _, pr := range prs {
-		restore := ownstore.RestoreOwnerID(pr.HeadBranch)
+		restore := putlive.RestoreOwnerID(pr.HeadBranch)
 		ref, ok, err := ResolveDraft(ctx, repo, pr.HeadBranch)
 		if err != nil {
 			return nil, err

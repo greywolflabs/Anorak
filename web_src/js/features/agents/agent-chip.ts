@@ -2,7 +2,7 @@ import {POST} from '../../modules/fetch.ts';
 import {fomanticQuery} from '../../modules/fomantic/base.ts';
 import {showErrorToast} from '../../modules/toast.ts';
 import {htmlEscape} from '../../utils/html.ts';
-import {engineLetter, engineName, fill, modelLabel} from './agent-profiles.ts';
+import {engineLetter, engineName, fill, modelLabel, tileClass} from './agent-profiles.ts';
 import type {EngineChoices} from './model-choices.ts';
 
 // the agent chip of the composers that start a task (templates/shared/anorak/agent_menu.tmpl), from what
@@ -48,7 +48,7 @@ export function agentMenuHTML(agents: ChipAgent[], engines: ChipEngine[], texts:
       const runs = pickable(a, engines);
       const down = () => (a.model_server ? fill(texts.server_down, a.model_server) : fill(texts.sign_in_to, engineName(engine.name)));
       const hint = runs ? modelLabel(a, engines, texts.default_model) : down();
-      const tile = `<span class="agent-eng agent-eng-${htmlEscape(a.engine)}" aria-hidden="true">${htmlEscape(engineLetter(a.engine))}</span>`;
+      const tile = `<span class="agent-eng ${htmlEscape(tileClass(a.engine, Boolean(a.model_server)))}" aria-hidden="true">${htmlEscape(engineLetter(a.engine))}</span>`;
       return `<div class="item${runs ? '' : ' disabled'}" data-value="${a.id}">${tile}<span class="gt-ellipsis">${htmlEscape(a.name)}</span><small${runs && a.model_server ? ' class="agent-menu-server"' : ''}>${htmlEscape(hint)}</small></div>`;
     }).join('')}`;
   }).join('');

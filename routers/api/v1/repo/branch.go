@@ -159,7 +159,7 @@ func DeleteBranch(ctx *context.APIContext) {
 			ctx.APIError(http.StatusForbidden, "can not delete default or pull request target branch")
 		case errors.Is(err, git_model.ErrBranchIsProtected):
 			ctx.APIError(http.StatusForbidden, "branch protected")
-		case errors.Is(err, util.ErrPermissionDenied): // a branch of someone else's in a pipeline store
+		case errors.Is(err, util.ErrPermissionDenied): // a branch of someone else's where only admins put changes live
 			ctx.APIError(http.StatusForbidden, err.Error())
 		default:
 			ctx.APIErrorInternal(err)
@@ -256,7 +256,7 @@ func CreateBranch(ctx *context.APIContext) {
 			ctx.APIError(http.StatusConflict, "The branch already exists.")
 		} else if git_model.IsErrBranchNameConflict(err) {
 			ctx.APIError(http.StatusConflict, "The branch with the same name already exists.")
-		} else if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok { // the push hook's refusal, as a pipeline store's
+		} else if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok { // the push hook's refusal, as where only admins put changes live
 			ctx.APIError(http.StatusForbidden, rejected.Message)
 		} else {
 			ctx.APIErrorInternal(err)

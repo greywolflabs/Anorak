@@ -7,7 +7,7 @@ import (
 	"context"
 	"strings"
 
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
@@ -150,10 +150,8 @@ func SearchTeam(ctx context.Context, opts *SearchTeamOptions) (TeamList, int64, 
 
 // GetRepoTeams gets the list of teams that has access to the repository
 func GetRepoTeams(ctx context.Context, orgID, repoID int64) (teams TeamList, err error) {
-	if codeID, err := ownstore.CodeRepoID(ctx, repoID); err != nil {
+	if pending, err := putlive.Pending(ctx, repoID); err != nil || pending { // its own teams count for nothing
 		return nil, err
-	} else if codeID != 0 { // a store's teams are its code repo's
-		repoID = codeID
 	}
 	return teams, db.GetEngine(ctx).
 		Join("INNER", "team_repo", "team_repo.team_id = team.id").

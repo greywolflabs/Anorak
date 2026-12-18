@@ -233,6 +233,10 @@ const ExtensionFirstTurnAttachments = ExtensionCapabilityPrefix + "first-turn-at
 // without them, so the server leases a turn with instructions to no other host.
 const ExtensionAgentInstructions = ExtensionCapabilityPrefix + "agent-instructions"
 
+// ExtensionAddedRepos is a host that works in a task's added repos (docs/anorak/agents.md, "Added repos"): an older one
+// would leave them out, so the server leases a task with added repos to no other host.
+const ExtensionAddedRepos = ExtensionCapabilityPrefix + "added-repos"
+
 // Capabilities is what a runner reports when it registers, and again whenever it changes.
 type Capabilities struct {
 	Protocol    ProtocolRange `json:"protocol"`
@@ -333,6 +337,8 @@ const (
 	CommandInterrupt  RunnerCommand = "interrupt"
 	CommandCheckpoint RunnerCommand = "checkpoint"
 	CommandStop       RunnerCommand = "stop"
+	// CommandRepoRemoved says an added repo left the task: the host stops sending it the push token.
+	CommandRepoRemoved RunnerCommand = "repo_removed"
 )
 
 // EngineOp is an operation every engine adapter in the runner implements.
@@ -458,14 +464,29 @@ type PollRequest struct {
 const MaxConnectionReports = 256
 
 // ConnectionReport is whether a person is signed in to an engine on the host, as the engine's own program said when
-// the host asked it as them: metadata only, never a credential or the account's name or address.
+// the host asked it as them: metadata only, never a credential or the account's name or address. Note is the
+// program's own line, through ProgramNote, for a check that failed or a sign-in it won't run for.
 type ConnectionReport struct {
-	Person    int64  `json:"person"`
-	Engine    string `json:"engine"`
-	Connected bool   `json:"connected"`
-	Login     Login  `json:"login,omitzero"`   // how they are signed in, when they are
-	Account   string `json:"account,omitzero"` // the plan's name, as the engine shows it
+	Person    int64            `json:"person"`
+	Engine    string           `json:"engine"`
+	Connected bool             `json:"connected"`
+	Login     Login            `json:"login,omitzero"`   // how they are signed in, when they are
+	Account   string           `json:"account,omitzero"` // the plan's name, as the engine shows it
+	Result    ConnectionResult `json:"result,omitzero"`
+	Note      string           `json:"note,omitzero"`
 }
+
+// ConnectionResult is what a sign-in check found beyond signed in or out, for a server that takes it
+// (RunnerConfig.ConnectionNotes).
+type ConnectionResult string
+
+const (
+	// CheckFailed is a status command that failed or answered something Anorak doesn't know: the sign-in stays as the
+	// server has it.
+	CheckFailed ConnectionResult = "check_failed"
+	// SignInUnusable is a sign-in the program won't run for, such as an account it says isn't eligible.
+	SignInUnusable ConnectionResult = "unusable"
+)
 
 // ValidateConnections checks connection reports.
 func ValidateConnections(reports []ConnectionReport) error {
@@ -482,6 +503,10 @@ func ValidateConnections(reports []ConnectionReport) error {
 			return errors.New("a report that isn't connected has no login")
 		case len(r.Account) > 64 || !accountRe.MatchString(r.Account):
 			return errors.New("a connection report's account is at most 64 letters, digits, spaces and _.-")
+		case r.Result != "" && (r.Connected || r.Result != CheckFailed && r.Result != SignInUnusable):
+			return errors.New("a connection report's result is check_failed or unusable, and not connected")
+		case r.Note != "" && r.Result == "" || !ValidNote(r.Note):
+			return fmt.Errorf("a connection report's note is one line of at most %d bytes, with a result", MaxNoteBytes)
 		}
 	}
 	return nil
@@ -650,6 +675,8 @@ type RunnerConfig struct {
 	Retirement string `json:"retirement,omitzero"`
 	// Clears says the server takes the host's clears: an older server never says so, and is sent none.
 	Clears bool `json:"clears,omitzero"`
+	// ConnectionNotes says the server takes connection reports with a Result: an older server is sent none.
+	ConnectionNotes bool `json:"connection_notes,omitzero"`
 	// CloseTerminals are reported terminal windows the host must close: their person may no longer use the repo's
 	// agents on it.
 	CloseTerminals []TerminalWindowReport `json:"close_terminals,omitzero"`
@@ -747,6 +774,13 @@ type Lease struct {
 	// runner asks it for them; an older server doesn't, and a newer host's calls of those tools then say to update the
 	// server.
 	ToolCards bool `json:"tool_cards,omitzero"`
+	// UnsavedChanges offers the tools on the driver's own unsaved pipeline changes: reads in a planning or build turn,
+	// changes in a build turn. Only a turn a person drives, on
+	// their own account, gets it.
+	UnsavedChanges bool `json:"unsaved_changes,omitzero"`
+	// AddRepo says the server answers add_repo's card and call in this build turn
+	//, and the repos call a resumed host reads them back from.
+	AddRepo bool `json:"add_repo,omitzero"`
 	// WithdrawApprovals says the server takes a runner's approval.voided (VoidGivenUp) for a card whose call the engine
 	// gave up; an older server refuses the kind, so a runner withdraws nothing without it.
 	WithdrawApprovals bool `json:"withdraw_approvals,omitzero"`
@@ -834,6 +868,29 @@ type Lease struct {
 	// ModelServer is the model server the turn runs on, for Login LoginModelServer, sent only to a host with
 	// ExtensionModelServers.
 	ModelServer *LeaseModelServer `json:"model_server,omitzero"`
+	// Repos are the task's added repos as the attempt was granted, sent only to a host with ExtensionAddedRepos.
+	Repos []LeaseAddedRepo `json:"repos,omitzero"`
+}
+
+// LeaseAddedRepo is one of a task's added repos (docs/anorak/agents.md, "Added repos"): its folder inside the task's,
+// where the attempt starts it, and the one branch its push token reaches there.
+type LeaseAddedRepo struct {
+	ID         int64  `json:"id"`
+	Owner      string `json:"owner"`
+	Name       string `json:"name"`
+	CloneURL   string `json:"clone_url"`
+	Folder     string `json:"folder"` // .anorak-repos/<owner>/<name> as the repo was added
+	BaseBranch string `json:"base_branch"`
+	Branch     string `json:"branch,omitzero"` // empty until the task's first build turn, as Lease.Branch
+	BaseSHA    string `json:"base_sha"`
+	// AddedSeq is the seq of the repo.added the entry is of, so a host tells a removal before it from one after.
+	AddedSeq int64 `json:"added_seq,omitzero"`
+}
+
+// Valid checks what a host builds a folder from: a positive ID, a folder AddedRepoFolder could have made, a commit,
+// and a branch git takes when there is one.
+func (r *LeaseAddedRepo) Valid() bool {
+	return r.ID > 0 && ValidAddedRepoFolder(r.Folder) && validObjectID(r.BaseSHA) && (r.Branch == "" || validSavedRefName("refs/heads/"+r.Branch))
 }
 
 // LeaseAuthor is a git identity, as GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL take it.
@@ -889,7 +946,6 @@ type LeaseRepo struct {
 	CloneURL string   `json:"clone_url"`
 	CIRepo   bool     `json:"ci_repo,omitzero"`     // its pipeline files run for other repos' triggers
 	CILinks  []string `json:"ci_links,omitempty"`   // the pipeline repos a code repo's pipelines come from, by full name
-	CIStore  string   `json:"ci_store,omitempty"`   // a code repo's own pipeline store, or the name it gets when first used
 	CIUsedBy []string `json:"ci_used_by,omitempty"` // the public code repos linked to a pipeline repo, at most MaxCIUsedBy
 }
 
@@ -958,12 +1014,15 @@ type Command struct {
 	Op        RunnerCommand    `json:"op"`
 	RequestID string           `json:"request_id,omitzero"`
 	Decision  ApprovalDecision `json:"decision,omitzero"`
+	RepoID    int64            `json:"repo_id,omitzero"`
 }
 
 // LeaseBranch is where the task's branch stands on the server, for the checkpoints of a build turn.
 type LeaseBranch struct {
 	Head       string `json:"head"`       // empty while the task has no branch or it is missing
 	Checkpoint string `json:"checkpoint"` // the last recorded checkpoint, else the commit the branch was created at
+	// Repos are the attempt's added repos' branches, by repo ID; an older server sends none.
+	Repos map[int64]LeaseBranch `json:"repos,omitzero"`
 }
 
 // ConversationPage is a page of the durable events an attempt starts from. Next is the seq to continue after, 0 at

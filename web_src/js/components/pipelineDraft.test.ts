@@ -26,6 +26,25 @@ test('the changeset queue runs requests in order and a discard drops the queued 
   expect(sessionStorage.getItem('pb-drafts:o/ci-queue:main')).toBeNull();
 });
 
+test('a failed or throwing request is counted and the requests after it still run', async () => {
+  const cs = useChangeset('o/ci-fail', 'main');
+  const ran: string[] = [];
+  cs.queue((_, failed) => {
+    failed();
+    return Promise.resolve();
+  });
+  const thrown = cs.queue(() => Promise.reject(new Error('boom')));
+  cs.queue(() => {
+    ran.push('after');
+    return Promise.resolve();
+  });
+  await expect(thrown).rejects.toThrow('boom');
+  await cs.drain();
+  expect(ran).toEqual(['after']);
+  expect(cs.failed()).toBe(2);
+  expect(cs.busy.value).toBe(0);
+});
+
 test('leaving with unsaved changes asks, except for another builder page', () => {
   window.history.replaceState(null, '', '/o/code/pipelines?file=a.yaml');
   const cs = useChangeset('o/ci-leave', 'main');
@@ -33,16 +52,20 @@ test('leaving with unsaved changes asks, except for another builder page', () =>
   expect(leave()).toBe(false);
   cs.put('a.yaml', {op: 'create', original: '', content: 'jobs:\n', count: 1, blob: ''});
   expect(leave()).toBe(true);
-  const link = (href: string) => {
+  const link = (href: string) => { // whether following it asks, as its navigation would ask right after the click
     const a = document.createElement('a');
     document.body.append(a);
     a.href = href;
-    a.addEventListener('click', (e) => e.preventDefault());
+    let asked = false;
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      asked = leave();
+    });
     a.click();
+    return asked;
   };
-  link('/o/code/pipelines/a.yaml/build?ref=main');
-  expect(leave()).toBe(false);
-  link('/o/code/issues');
-  expect(leave()).toBe(true);
+  expect(link('/o/code/pipelines/a.yaml/build?ref=main')).toBe(false);
+  expect(leave()).toBe(true); // the click didn't leave: a reload still asks
+  expect(link('/o/code/issues')).toBe(true);
   cs.discard();
 });

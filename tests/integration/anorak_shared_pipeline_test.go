@@ -153,14 +153,6 @@ func TestAnorakSharedPipelinePage(t *testing.T) {
 			assert.Equal(t, link, owner.MakeRequest(t, NewRequest(t, "GET", old), http.StatusFound).Header().Get("Location"), "the picker's old address of a used file opens its use")
 		})
 
-		t.Run("NotTheOwnStore", func(t *testing.T) {
-			store, _, err := anorak_service.EnsureOwnStore(ctx, user2, code)
-			require.NoError(t, err)
-			err = anorak_service.RefuseOwnStore(ctx, code, store.ID)
-			assert.ErrorContains(t, err, "own pipeline store")
-			require.NoError(t, anorak_service.RefuseOwnStore(ctx, code, ci.ID))
-		})
-
 		t.Run("StopUsing", func(t *testing.T) {
 			resp := owner.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/%s/triggers/%d/delete", code.FullName(), use.ID)), http.StatusOK)
 			assert.Contains(t, resp.Body.String(), `"/`+code.FullName()+`/pipelines"`, "back to the Pipelines page")

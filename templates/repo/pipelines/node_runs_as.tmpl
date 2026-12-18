@@ -1,0 +1,47 @@
+{{/* the node page's Runs as card, the first thing under the right side's form: who the node runs as and their OKs; under a node file's own Runs as card it joins that card and leaves out what that card says (pb-runs-as-said) */}}
+{{if .NodeRunsAs}}
+<div class="pb-form pb-form-after" id="pb-side-after"{{if or .NodePersonalMCP .NodeRunAsHolders .NodeRunAsCanOK}} data-pb-more{{end}}>
+	<div class="pb-card pb-runs-as">
+		<div class="pb-card-h">{{ctx.Locale.Tr "repo.pipelines_node_runs_as"}}</div>
+		<div class="pb-card-b">
+			<div class="pb-runs-as-said">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_starter"}}</div>
+			<div class="pb-runs-as-said">{{if .NodeWhenNoStarter}}{{ctx.Locale.Tr "repo.pipelines_node_runs_as_named" .NodeWhenNoStarter}}{{else}}<span class="pb-faint">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_none"}}</span>{{end}}</div>
+			{{if .NodePersonalMCP}}
+				<div class="pb-runs-as-mcp">
+					<div class="pb-lbl">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp"}}</div>
+					{{range .NodePersonalMCP}}
+						<div class="pb-row" data-mcp-server="{{.URL}}">
+							<b class="tw-font-mono">{{.Server}}</b>
+							<span class="tw-flex-1"></span>
+							{{if $.IsSigned}}
+								{{if eq .State "connected"}}<span class="pb-badge pb-badge-ok">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp_connected"}}</span>
+								{{else if eq .State "broken"}}<span class="pb-badge pb-badge-w">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp_broken"}}</span>
+								{{else}}<span class="pb-badge pb-badge-w">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp_none"}}</span>{{end}}
+								{{if ne .State "connected"}}
+									{{if .Connect}}<button type="button" class="pb-btn pb-bp" data-mcp-connect="{{.Connect}}" data-replace-header="{{ctx.Locale.Tr "agents.mcp.replace_header"}}">{{ctx.Locale.Tr "agents.mcp.connect"}}</button>
+									{{else}}<a class="pb-btn" href="{{AppSubUrl}}/user/settings/agents#mcp">{{ctx.Locale.Tr "agents.mcp.connect"}}</a>{{end}}
+								{{end}}
+							{{end}}
+						</div>
+					{{end}}
+				</div>
+			{{end}}
+			{{range .NodeRunAsHolders}}
+				<div class="pb-row">
+					{{ctx.AvatarUtils.Avatar .User 20}}<a href="{{.User.HomeLink}}">{{.User.GetDisplayName}}</a>
+					<span class="pb-faint">{{if .ThisVersion}}{{ctx.Locale.Tr "repo.pipelines_node_run_as_this_version"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_node_run_as_other_version"}}{{end}}</span>
+					<span class="tw-flex-1"></span>
+					{{if $.NodeRunAsCanRemove}}
+						<form method="post" action="{{$.NodeRunAsLink}}"><input type="hidden" name="remove" value="{{.User.ID}}"><button type="submit" class="pb-btn">{{ctx.Locale.Tr "repo.pipelines_node_run_as_remove"}}</button></form>
+					{{end}}
+				</div>
+			{{end}}
+			{{if .NodeRunAsCanOK}}
+				<form method="post" action="{{.NodeRunAsLink}}"><input type="hidden" name="commit" value="{{.NodeRunAsCommit}}"><button type="submit" class="pb-btn">{{ctx.Locale.Tr "repo.pipelines_node_run_as_me"}}</button></form>
+			{{end}}
+			<div class="pb-note pb-runs-as-said">{{ctx.Locale.Tr "repo.pipelines_node_run_as_note"}}</div>
+			{{if .NodePersonalMCP}}<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_node_runs_as_mcp_note" .NodePersonalMCPNames}}</div>{{end}}
+		</div>
+	</div>
+</div>
+{{end}}

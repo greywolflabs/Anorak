@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
@@ -674,7 +674,7 @@ func RestoreFleet(ctx context.Context, in *FleetRestoreInput) (*FleetPromoted, e
 	if err != nil {
 		return nil, err
 	}
-	branch := ownstore.RestoreBranch(in.Doer.ID)
+	branch := putlive.RestoreBranch(in.Doer.ID)
 	head, err := commitFleetRestore(ctx, in.Doer, repo, production, v.Commit, branch, title)
 	if err != nil {
 		return nil, err

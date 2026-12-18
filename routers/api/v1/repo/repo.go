@@ -147,7 +147,7 @@ func Search(ctx *context.APIContext) {
 		TopicOnly:          ctx.FormBool("topic"),
 		Collaborate:        optional.None[bool](),
 		Private:            private,
-		HideOwnStores:      true,
+		HideHiddenRepos:    true,
 		Template:           optional.None[bool](),
 		StarredByID:        ctx.FormInt64("starredBy"),
 		IncludeDescription: ctx.FormBool("includeDesc"),
@@ -688,16 +688,6 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 			err := errors.New("cannot change private repository to public")
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 			return err
-		}
-		if visibilityChanged && !*opts.Private {
-			if code, err := anorak_model.StoreCodeRepo(ctx, repo.ID); err != nil {
-				ctx.APIErrorInternal(err)
-				return err
-			} else if code != nil && code.IsPrivate {
-				err := errors.New("a private repository's pipeline store stays private")
-				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-				return err
-			}
 		}
 
 		repo.IsPrivate = *opts.Private

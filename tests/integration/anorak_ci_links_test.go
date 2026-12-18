@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,9 +46,9 @@ func TestAnorakCILinks(t *testing.T) {
 		}
 
 		body := sess.MakeRequest(t, NewRequest(t, "GET", pageURL), http.StatusOK).Body.String()
-		assert.NotContains(t, body, "/links/add", "links are kept by Anorak: no list to manage")
-		assert.Contains(t, body, "No pipelines yet. The store is made when the first one is saved.")
-		sess.MakeRequest(t, NewRequestWithValues(t, "POST", pageURL+"/links/add", map[string]string{"ci_repo_id": "2"}), http.StatusNotFound)
+		assert.Contains(t, body, pageURL+"/link?ci_repo_id=2", "a pipeline repository it may use is offered")
+		assert.Contains(t, body, "People who can change user2/repo2 can change what runs here, with this repository&#39;s secrets.")
+		assert.NotContains(t, body, "data-pipeline-store", "no store card: nothing makes one")
 
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		code := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
@@ -63,25 +64,36 @@ func TestAnorakCILinks(t *testing.T) {
 		_, err := repo_module.SyncRepoBranches(t.Context(), ci.ID, user2.ID) // the fixture has no branch rows for repo2
 		require.NoError(t, err)
 		testCreateFileInBranch(t, user2, ci, createFileInBranchOptions{OldBranch: ci.DefaultBranch}, map[string]string{"x.yaml": "on: workflow_call\njobs:\n  b:\n    runs-on: x\n    steps: [{run: make}]\n"})
-		first, second := use("one"), use("two")
-		assert.Equal(t, []string{"repo2"}, linked(), "using a shared pipeline links its repo")
+		first := use("one")
+		assert.Empty(t, linked(), "using a shared pipeline links nothing")
 		require.NoError(t, anorak_service.DeleteTrigger(t.Context(), code, anorak_service.TriggerChangeBy{Doer: user2}, first.ID))
-		assert.Equal(t, []string{"repo2"}, linked(), "another use keeps the link")
-		require.NoError(t, anorak_service.DeleteTrigger(t.Context(), code, anorak_service.TriggerChangeBy{Doer: user2}, second.ID))
-		assert.Empty(t, linked(), "the last use's Stop using unlinks it")
 
-		store, _, err := anorak_service.EnsureOwnStore(t.Context(), user2, code)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"repo1-ci"}, linked())
-		readme := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1-ci/raw/branch/master/README.md"), http.StatusOK).Body.String()
-		assert.True(t, strings.HasPrefix(readme, "# repo1-ci\n"))
-		assert.Contains(t, readme, "pipeline store of user2/repo1")
+		rows := func() []*anorak_model.Trigger {
+			all, err := anorak_model.ListTriggers(t.Context(), repoID)
+			require.NoError(t, err)
+			return slices.DeleteFunc(all, func(tr *anorak_model.Trigger) bool { return !tr.IsFileOwned() || tr.CIRepoID != ci.ID })
+		}
+		sess.MakeRequest(t, NewRequestWithValues(t, "POST", pageURL+"/link?ci_repo_id=2", map[string]string{}), http.StatusOK)
+		assert.Equal(t, []string{"repo2"}, linked())
+		got := rows()
+		require.Len(t, got, 1, "linking makes a row for each pipeline, one called by others too")
+		assert.Equal(t, "x.yaml", got[0].File)
+		assert.Equal(t, []*anorak_model.EventConfig{{Type: "workflow_dispatch"}}, got[0].Events, "only ▶ Run now starts it")
+		assert.True(t, got[0].Enabled)
+		assert.EqualValues(t, 2, got[0].CreatedBy, "the admin who linked")
 		body = sess.MakeRequest(t, NewRequest(t, "GET", pageURL), http.StatusOK).Body.String()
-		assert.Contains(t, body, `href="/user2/repo1-ci">Open as a repository</a>`)
-		assert.Regexp(t, `data-clipboard-text="[^"]*/user2/repo1-ci\.git"`, body)
-		require.Error(t, anorak_service.UnlinkCIRepo(t.Context(), user2, code, store.ID), "the store stays linked")
+		assert.Contains(t, body, pageURL+"/unlink?ci_repo_id=2")
+		assert.Contains(t, body, "1 pipeline")
+		loginUser(t, "user4").MakeRequest(t, NewRequestWithValues(t, "POST", pageURL+"/unlink?ci_repo_id=2", map[string]string{}), http.StatusNotFound) // settings are admins'
+		sess.MakeRequest(t, NewRequestWithValues(t, "POST", pageURL+"/unlink?ci_repo_id=2", map[string]string{}), http.StatusOK)
+		assert.Empty(t, linked())
+		assert.Empty(t, rows(), "unlinking removes its rows")
+
+		store := linkedPipelineRepo(t, user2, code)
 		require.NoError(t, anorak_service.LinkCIRepo(t.Context(), user2, code, ci)) // REST and agents still link by hand
 		assert.Equal(t, []string{"repo1-ci", "repo2"}, linked())
+		require.NoError(t, anorak_service.UnlinkCIRepo(t.Context(), user2, code, store.ID))
+		assert.Equal(t, []string{"repo2"}, linked(), "every link unlinks")
 
 		create := func(fields map[string]string) *repo_model.Repository {
 			fields["uid"] = "2"
@@ -122,9 +134,7 @@ func TestAnorakCILinks(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, move.Dismissed, "no move offer")
 
-		_, _, err = anorak_service.EnsureOwnStore(t.Context(), user2, app)
-		require.NoError(t, err)
-		appCI := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 2, Name: "app1-ci"})
+		appCI := linkedPipelineRepo(t, user2, app)
 		assert.Equal(t, "/user2/app1/pipelines", sess.MakeRequest(t, NewRequest(t, "GET", "/user2/app1/triggers"), http.StatusFound).Header().Get("Location"), "the Triggers page went")
 		shared, err := repo_service.CreateRepositoryDirectly(t.Context(), user2, user2, repo_service.CreateRepoOptions{Name: "team-ci", AutoInit: true, Readme: "Default", DefaultBranch: "main"}, true)
 		require.NoError(t, err)
@@ -136,6 +146,6 @@ func TestAnorakCILinks(t *testing.T) {
 		body = sess.MakeRequest(t, NewRequest(t, "GET", useLink), http.StatusOK).Body.String()
 		assert.Contains(t, body, fmt.Sprintf(`<option value="%d" selected>team-ci</option>`, shared.ID))
 		assert.Contains(t, body, `<optgroup label="team-a/"><option value="team-a/build.yml" selected>`, "the picker groups files by folder")
-		assert.NotContains(t, body, fmt.Sprintf(`<option value="%d"`, appCI.ID), "the repo's own store is never offered: its pipelines say what starts them")
+		assert.Contains(t, body, fmt.Sprintf(`<option value="%d">app1-ci</option>`, appCI.ID), "a linked pipeline repository's files can be used one by one too")
 	})
 }

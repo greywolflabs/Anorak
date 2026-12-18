@@ -111,7 +111,7 @@ func TestFleetPass(t *testing.T) {
 		unit, err := os.ReadFile(acc.unitFile(g.Key))
 		require.NoError(t, err)
 		assert.Contains(t, string(unit), "PodmanArgs=--privileged --memory 3072m --cpus 2 --pids-limit 4096\n")
-		assert.Contains(t, string(unit), "Network=slirp4netns\n")
+		assert.Contains(t, string(unit), "Network=slirp4netns\nUIDMap=0:0:65537\nGIDMap=0:0:65537\n")
 		assert.Contains(t, string(unit), "Restart=no\n", "the fleet owns restarts")
 		config, err := os.ReadFile(filepath.Join(acc.stateDir(g.Key), "config.yaml"))
 		require.NoError(t, err)

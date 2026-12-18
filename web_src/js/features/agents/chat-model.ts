@@ -41,7 +41,7 @@ export type ChatItem =
   {type: 'thinking', key: string, time: string, text: string} |
   {type: 'tool', key: string, time: string, end: string, callId: string, tool: string, title: string, input: string, status: string, output: string, omitted: number, memory?: MemoryCard} |
   {type: 'plan', key: string, id: string, revisionId: string, number: number, text: string, steps: PlanStep[], latest: boolean, approvedBy: number, approvedAt: string, branch: string} |
-  {type: 'approval', key: string, time: string, end: string, requestId: string, callId: string, tool: string, summary: string, options: string[], state: 'pending' | 'answered' | 'voided', decision: string, reason: string, permission: PermissionCard | null} |
+  {type: 'approval', key: string, time: string, end: string, requestId: string, callId: string, tool: string, summary: string, options: string[], state: 'pending' | 'answered' | 'voided', decision: string, reason: string, permission: PermissionCard | null, edit: string} |
   {type: 'checkpoint', key: string, time: string, sha: string, branch: string, adopted: boolean} |
   {type: 'review', key: string, time: string, reviewer?: TurnAgent, verdict: string, summary: string, findings: ReviewFinding[]} |
   {type: 'system', key: string, time: string, kind: string, userId: number, data: any} |
@@ -54,7 +54,8 @@ export type PipelineDraftItem = Extract<ChatItem, {type: 'pipeline_draft'}>;
 export type FleetDraftItem = Extract<ChatItem, {type: 'fleet_draft'}>;
 
 // the kinds of docs/anorak/agents.md that show as a line of their own; bookkeeping and context.loaded (#85) show none
-const systemKinds = new Set(['turn.failed', 'lease.lost', 'workspace.saved', 'task.stopped', 'task.resumed', 'task.takeover', 'task.closed', 'task.reopened', 'pr.opened', 'task.settings', 'memory.reviewed', 'review.requested', 'review.skipped', 'review.fixes', 'review.disputed', 'review.stalled', 'upstream.sent', 'ci_pull.merged', 'history.summarized']);
+const systemKinds = new Set(['turn.failed', 'lease.lost', 'workspace.saved', 'task.stopped', 'task.resumed', 'task.takeover', 'task.closed', 'task.reopened', 'pr.opened', 'task.settings', 'memory.reviewed', 'review.requested', 'review.skipped', 'review.fixes', 'review.disputed', 'review.stalled', 'upstream.sent', 'ci_pull.merged', 'history.summarized',
+  'repo.added', 'repo.removed', 'merge.ordered', 'repo_pr.opened', 'repo_pr.merged', 'merge_all.started', 'merge_all.stopped', 'merge_all.finished']);
 // what ends every attempt's live text: the lease ended, or a new attempt began
 const endsAllDeltas = new Set(['turn.failed', 'lease.lost', 'task.stopped', 'task.takeover', 'task.closed', 'attempt.started']);
 
@@ -253,7 +254,7 @@ export class ChatModel {
         }
         case 'approval.requested': {
           const approval = {type: 'approval' as const, key, time: e.time, end: '', requestId: d.request_id ?? '', callId: d.call_id ?? '', tool: d.tool ?? '', summary: d.summary ?? '',
-            options: d.options ?? [], state: 'pending' as const, decision: '', reason: '', permission: d.permission ?? null};
+            options: d.options ?? [], state: 'pending' as const, decision: '', reason: '', permission: d.permission ?? null, edit: d.edit ?? ''};
           approvals.set(approval.requestId, approval);
           items.push(approval);
           break;
@@ -354,7 +355,8 @@ function turnAgent(identity: any): TurnAgent {
 // agentName names a message's agent by its copy, "<name> (deleted)" once the task says it's gone; a turn without a copy by
 // its model
 // failedLine says in words why a turn failed, from the page's texts, for the reasons that have words; empty for the rest.
-export function failedLine(texts: Record<string, string>, d: {reason?: string, blocker?: string}): string {
+export function failedLine(texts: Record<string, string>, d: {reason?: string, blocker?: string, detail?: string}): string {
+  if (d.reason === 'engine_failed' && d.detail) return texts.failed_engine_detail.replace('%[1]s', () => d.detail!);
   const line = texts[`failed_${d.reason}`];
   if (!line || d.reason !== 'workspace_blocked') return line ?? '';
   return line.replace('%[1]s', () => texts[`blocked_${d.blocker}`] ?? texts.blocked_unknown);

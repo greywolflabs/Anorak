@@ -18,7 +18,7 @@ import (
 	"unicode/utf8"
 
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
@@ -110,11 +110,13 @@ type ProposalInput struct {
 	Fork      bool           // the person can't write the repo's code, so the changes go through their fork
 	OwnDrafts bool           // the person may only save their own drafts in this store: a new branch is their draft branch
 	Draft     bool           // a saved draft of the person's goes out as it is: Branch is it, Files are read from it
+	Save      bool           // Save to the branch: one commit straight onto Branch, no pull request
 	restore   *restoreSource // a Restore of one of production's versions: Files are what puts it back
+	unsaved   bool           // the person's unsaved changes going live: Files are theirs, checked against production's head
 }
 
 // goesLive reports whether the changes go straight into production: a saved draft or a Restore.
-func (in *ProposalInput) goesLive() bool { return in.Draft || in.restore != nil }
+func (in *ProposalInput) goesLive() bool { return in.Draft || in.restore != nil || in.unsaved }
 
 // ProposalTrigger is a trigger that runs the file, as the dialog says when it picks up the change.
 type ProposalTrigger struct {
@@ -138,6 +140,7 @@ type ProposalFileCheck struct {
 	Original *string           `json:"original,omitempty"`
 	Content  *string           `json:"content,omitempty"`
 	StartsOn *ProposalStartsOn `json:"starts_on,omitempty"` // a repository's own pipeline that has a start rule, before or after
+	StartsIn *ProposalStartsIn `json:"starts_in,omitempty"` // a pipeline starting in code repositories linking it, before or after
 }
 
 // ProposalCheck is what the dialog opens with.
@@ -150,12 +153,14 @@ type ProposalCheck struct {
 	Pull      *ProposalCheckPull  `json:"pull,omitempty"`
 	Fork      *ProposalFork       `json:"fork,omitempty"` // the fork the pull request comes from, for someone who can't write the repo
 	// DraftBranch is the person's own draft branch, the only new branch they may make, when they only save drafts here
-	DraftBranch string         `json:"draft_branch,omitempty"`
-	DraftLink   string         `json:"draft_link,omitempty"` // the builder on DraftBranch once it exists, where changes add to it
-	Head        string         `json:"head,omitempty"`       // a saved draft's head, which Promote pins
-	Ask         bool           `json:"ask,omitempty"`        // the person saves drafts but may not promote: Promote asks people who can
-	Review      *PromoteReview `json:"review,omitempty"`     // Promote's: production asks for approvals first
-	behind      bool           // a saved draft production moved on from
+	DraftBranch string             `json:"draft_branch,omitempty"`
+	DraftLink   string             `json:"draft_link,omitempty"` // the builder on DraftBranch once it exists, where changes add to it
+	Head        string             `json:"head,omitempty"`       // a saved draft's head, which Promote pins
+	Ask         bool               `json:"ask,omitempty"`        // the person saves drafts but may not promote: Promote asks people who can
+	Review      *PromoteReview     `json:"review,omitempty"`     // Promote's: production asks for approvals first
+	Save        *ProposalCheckSave `json:"save,omitempty"`       // offered for a code repository's workflow files
+	PullsOff    bool               `json:"pulls_off,omitzero"`   // pull requests are off in the repository: only Save takes them
+	behind      bool               // a saved draft production moved on from
 }
 
 // ProposalCheckPull is the open pull request whose head is the page's branch, which can take the changes as one more
@@ -174,21 +179,31 @@ type ProposalPull struct {
 	URL    string `json:"url"`
 	Added  bool   `json:"added,omitempty"`
 	Fork   string `json:"fork,omitempty"` // the fork it comes from
+	Saved  bool   `json:"saved,omitzero"` // Save to the branch: URL is the commit's
+	Commit string `json:"commit,omitempty"`
+	Warn   string `json:"warn,omitempty"` // a saved commit that read back wrong: it landed, so the person checks it
 }
 
 // proposal is a changeset that passed the checks shared by CheckProposal and Propose: the files in write order, with
 // the old content of each update.
 type proposal struct {
-	ref      PipelineRef
-	files    []ProposalFile
-	old      map[string][]byte
-	draft    *Draft                       // a saved draft's, as read
-	startsOn map[string]*ProposalStartsOn // a saved draft's changes to what starts its own store's pipelines
+	ref    PipelineRef
+	files  []ProposalFile
+	old    map[string][]byte
+	draft  *Draft            // a saved draft's, as read
+	starts startRulesOutcome // what the changes going live do to what starts their pipelines
 }
 
 func prepareProposal(ctx context.Context, in *ProposalInput) (*proposal, error) {
-	if !in.CIRepo.UnitEnabled(ctx, unit.TypePullRequests) {
-		return nil, &ProposalRefused{Message: "pull requests are off in this repository"}
+	if in.unsaved { // Save pushes, so it needs no pull requests; Save and ask checks for them itself
+		return prepareUnsavedProposal(ctx, in)
+	}
+	if !in.CIRepo.UnitEnabled(ctx, unit.TypePullRequests) { // only Save to the branch can take the changes then
+		if offered, err := saveOffered(ctx, in); err != nil {
+			return nil, err
+		} else if !offered {
+			return nil, &ProposalRefused{Message: "pull requests are off in this repository"}
+		}
 	}
 	if in.Draft {
 		return prepareDraftProposal(ctx, in)
@@ -216,6 +231,11 @@ func prepareProposal(ctx context.Context, in *ProposalInput) (*proposal, error) 
 // branch has and every new path is free. A file left as it is refuses it, or with dropSame is left out. The files come
 // back in write order.
 func prepareChangeset(ctx context.Context, repo *repo_model.Repository, branch string, files []ProposalFile, dropSame bool) (*proposal, error) {
+	return prepareChangesetWithin(ctx, repo, branch, files, dropSame, proposalLimits)
+}
+
+// prepareChangesetWithin is prepareChangeset with the limits given.
+func prepareChangesetWithin(ctx context.Context, repo *repo_model.Repository, branch string, files []ProposalFile, dropSame bool, limits changesetLimits) (*proposal, error) {
 	drafts := make(map[string]FileDraft, len(files))
 	for _, f := range files {
 		if _, dup := drafts[f.Path]; dup {
@@ -223,7 +243,7 @@ func prepareChangeset(ctx context.Context, repo *repo_model.Repository, branch s
 		}
 		drafts[f.Path] = FileDraft{Op: f.Op, From: f.From, Content: string(f.Content)}
 	}
-	if err := CheckChangeset(drafts); err != nil {
+	if err := checkChangesetWithin(drafts, limits); err != nil {
 		return nil, err
 	}
 	ref, err := ResolvePipelineRef(ctx, repo, "branch", branch)
@@ -530,12 +550,14 @@ func CheckProposal(ctx context.Context, in *ProposalInput) (*ProposalCheck, erro
 	if in.Draft {
 		c.Base, c.Head, c.behind = in.CIRepo.DefaultBranch, p.draft.Head, p.draft.ProductionMoved()
 	}
-	if in.restore != nil {
-		c.Base, c.Branch = in.CIRepo.DefaultBranch, ownstore.RestoreBranch(in.Doer.ID)
+	if in.unsaved {
+		c.Base, c.Branch, c.Head = in.CIRepo.DefaultBranch, in.CIRepo.DefaultBranch, p.ref.Commit
+	} else if in.restore != nil {
+		c.Base, c.Branch = in.CIRepo.DefaultBranch, putlive.RestoreBranch(in.Doer.ID)
 	} else if in.Draft {
 		c.Branch, c.DraftBranch = in.Branch, in.Branch
 	} else if in.OwnDrafts {
-		c.Branch, c.DraftBranch = ownstore.DraftBranch(in.Doer.ID), ownstore.DraftBranch(in.Doer.ID)
+		c.Branch, c.DraftBranch = putlive.DraftBranch(in.Doer.ID), putlive.DraftBranch(in.Doer.ID)
 	} else if c.Branch, err = freeBranch(ctx, branchRepo, branchGit, branchPrefix(in.Files)+slugName); err != nil {
 		return nil, err
 	}
@@ -580,7 +602,7 @@ func CheckProposal(ctx context.Context, in *ProposalInput) (*ProposalCheck, erro
 			fc.Triggers = []ProposalTrigger{} // the dialog lists them
 		}
 		if in.goesLive() { // the page has no changeset to draw the diff from
-			fc.StartsOn = p.startsOn[f.Path]
+			fc.StartsOn, fc.StartsIn = p.starts.on[f.Path], p.starts.in[f.Path]
 			if f.Op != "create" {
 				fc.Original = new(string(p.old[f.Path]))
 			}
@@ -607,6 +629,24 @@ func CheckProposal(ctx context.Context, in *ProposalInput) (*ProposalCheck, erro
 		if err := setBranchPull(ctx, in, gitRepo, p.files, c); err != nil {
 			return nil, err
 		}
+	}
+	if offered, err := saveOffered(ctx, in); err != nil {
+		return nil, err
+	} else if offered {
+		why, err := branchSaveBlocked(ctx, in.CIRepo, gitRepo, in.Doer, in.Branch, p.files)
+		if err != nil {
+			return nil, err
+		}
+		c.Save = &ProposalCheckSave{CanSave: why == "", Why: why}
+	}
+	if !in.CIRepo.UnitEnabled(ctx, unit.TypePullRequests) && !in.unsaved {
+		switch { // prepareProposal let it through when Save was offered; a pull request opened since takes it away
+		case c.Save == nil:
+			return nil, &ProposalRefused{Message: "pull requests are off in this repository"}
+		case !c.Save.CanSave:
+			return nil, &ProposalRefused{Message: "pull requests are off in this repository, and " + c.Save.Why}
+		}
+		c.PullsOff = true
 	}
 	return c, nil
 }
@@ -677,7 +717,7 @@ func pushRefusal(err error, branch string) error {
 // request from it to that branch, or with AddToPull as one commit on the page's branch, which heads that pull request,
 // or with Fork on a new branch of their fork.
 func Propose(ctx context.Context, in *ProposalInput) (*ProposalPull, error) {
-	title, err := proposalTitleOf(in.Title, in.AddToPull != 0 && !in.Fork)
+	title, err := proposalTitleOf(in.Title, in.AddToPull != 0 && !in.Fork || in.Save)
 	if err != nil {
 		return nil, err
 	}
@@ -687,6 +727,12 @@ func Propose(ctx context.Context, in *ProposalInput) (*ProposalPull, error) {
 	p, err := prepareProposal(ctx, in)
 	if err != nil {
 		return nil, err
+	}
+	if in.Save {
+		return saveToBranch(ctx, in, title, p)
+	}
+	if !in.CIRepo.UnitEnabled(ctx, unit.TypePullRequests) {
+		return nil, &ProposalRefused{Message: "pull requests are off in this repository"}
 	}
 	if in.Fork {
 		return proposeThroughFork(ctx, in, title, p)
@@ -835,7 +881,7 @@ func checkOwnBranch(ctx context.Context, in *ProposalInput) error {
 	if !in.OwnDrafts {
 		return nil
 	}
-	own, err := ownstore.IsOwnBranch(ctx, in.CIRepo.ID, in.Doer.ID, in.Branch)
+	own, err := putlive.IsOwnBranch(ctx, in.CIRepo.ID, in.Doer.ID, in.Branch)
 	if err != nil || own {
 		return err
 	}
@@ -847,7 +893,7 @@ func checkDraftBranch(ctx context.Context, in *ProposalInput) error {
 	if !in.OwnDrafts {
 		return nil
 	}
-	draft := ownstore.DraftBranch(in.Doer.ID)
+	draft := putlive.DraftBranch(in.Doer.ID)
 	if in.NewBranch != draft {
 		return &ProposalFieldError{Field: "branch", Message: "your changes here go to your own draft, " + draft}
 	}

@@ -54,3 +54,22 @@ runs:
       run: |
         go run build/anorak-release.go -verify "$DIR"
         echo "::notice::anorak-$VERSION-darwin-arm64 is checked, not run: the by-hand macOS check runs it (docs/anorak/releases.md)"
+    # the agent host image (docker/agent-host), which -verify above checked whole: it loads and runs, and its start
+    # refuses to go on without the server's binary, as without the rest of its start contract (docs/anorak/agents.md)
+    - name: The agent host image
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIR: ${{ inputs.dir }}
+      run: |
+        archive=$DIR/anorak-agent-host-$VERSION-linux-amd64.oci.tar
+        # by its manifest's digest, the ID Docker's containerd store gives it, so a load beside it moving the tag can't swap it
+        ref=$(tar -xOf "$archive" index.json | jq -r '.manifests[0].digest')
+        exec 9>/tmp/anorak-agent-host-smoke.lock # one smoke at a time per Docker, so none removes the image under another
+        flock 9
+        docker load -i "$archive" >/dev/null
+        trap 'docker rmi "$ref" >/dev/null || echo "::warning::the agent host image $ref stays until the runner prunes it"' EXIT
+        docker run --rm --entrypoint /bin/sh "$ref" -c \
+          'set -e; [ "$(id -u agent)" = 1000 ]; tmux -V; git --version; tea --version >/dev/null; test -x /usr/bin/tini'
+        if out=$(docker run --rm "$ref" 2>&1); then echo "::error::the image started without the server's binary"; exit 1; fi
+        [[ "$out" == "anorak agent host: /usr/local/bin/anorak, "* ]] || { echo "::error::the image's start failed another way: $out"; exit 1; }

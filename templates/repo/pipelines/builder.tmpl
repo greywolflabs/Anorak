@@ -58,11 +58,15 @@
 									<span class="pb-hchip{{with $.SelectedRuns.Dot}} pb-hchip-{{.}}{{end}}">{{if eq $.SelectedRuns.Dot "ok"}}✓ {{else if eq $.SelectedRuns.Dot "fail"}}✕ {{end}}{{if $.TracePicked}}{{ctx.Locale.Tr "repo.pipelines_builder_run_picked"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}{{end}} <a href="{{$.SelectedRuns.LastRunRepo.Link}}/triggers/runs/{{.ID}}">#{{.ID}}</a> · {{template "repo/pipelines/file_run_status" $}} · {{DateUtils.TimeSince .CreatedUnix}}</span>
 								{{end}}{{end}}
 								{{with .TraceUnavailable}}<span class="pb-hchip">{{ctx.Locale.Tr "repo.pipelines_builder_trace_unavailable" .}}</span>{{end}}
-								{{if or .PipelineDraftSwitch .PipelineVersionLine}}{{template "repo/pipelines/draft_switch" .}}{{else}}
-									<span class="pb-hchip">{{svg "octicon-git-branch" 13}} <b class="tw-font-mono">{{if eq .PipelineRef.Type "commit"}}{{ShortSha .PipelineRef.Name}}{{else}}{{.PipelineRef.Name}}{{end}}</b> · {{$site.Repo.FullName}}</span>
+								{{if or .PipelineTaskDraftChip .PipelineVersionLine}}{{template "repo/pipelines/draft_switch" .}}{{else}}
+									{{if $site.Code}}
+										<span class="pb-hchip" data-testid="kept-in">{{svg "octicon-repo" 13}} {{ctx.Locale.Tr "repo.pipelines_kept_in" $site.Repo.Link $site.Repo.FullName}}{{if or (ne .PipelineRef.Type "branch") (ne .PipelineRef.Name $site.Repo.DefaultBranch)}} · <b class="tw-font-mono">{{if eq .PipelineRef.Type "commit"}}{{ShortSha .PipelineRef.Name}}{{else}}{{.PipelineRef.Name}}{{end}}</b>{{end}}</span>
+									{{else}}
+										<span class="pb-hchip">{{svg "octicon-git-branch" 13}} <b class="tw-font-mono">{{if eq .PipelineRef.Type "commit"}}{{ShortSha .PipelineRef.Name}}{{else}}{{.PipelineRef.Name}}{{end}}</b> · {{$site.Repo.FullName}}</span>
+									{{end}}
 								{{end}}
 								{{with .FileVersion}}<a class="pb-hchip" href="{{.Link}}" data-testid="file-version">{{svg "octicon-history" 13}} {{ctx.Locale.Tr "repo.pipelines_version_chip" .Number}}</a>{{end}}
-								{{if .PipelineDraftNote}}<span class="pb-hchip" data-testid="draft-read-only">{{.PipelineDraftNote}}</span>{{else if not .CanvasEditable}}<span class="pb-hchip">{{ctx.Locale.Tr "repo.pipelines_builder_read_only"}}</span>{{end}}
+								{{if .PipelineDraftNote}}<span class="pb-hchip" data-testid="draft-read-only">{{.PipelineDraftNote}}</span>{{else if not .CanvasEditable}}<span class="pb-hchip" data-testid="read-only">{{if $site.Code}}{{ctx.Locale.Tr "repo.pipelines_builder_read_only_in" $site.Repo.FullName}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_read_only"}}{{end}}</span>{{end}}
 							</div>
 						</div>
 						<div class="pb-acts">
@@ -77,23 +81,26 @@
 									{{$show := ctx.Locale.Tr (Iif .CanvasEditable "repo.pipelines_builder_show_results" (Iif .TracePicked "repo.pipelines_builder_show_run" "repo.pipelines_builder_show_last_run"))}}
 									<button type="button" class="pb-btn" id="pb-trace-toggle" aria-pressed="false" data-show="{{$show}}" data-hide="{{ctx.Locale.Tr (Iif .CanvasEditable "repo.pipelines_builder_hide_results" "repo.pipelines_builder_hide_run")}}"{{if or .TracePicked .TraceLive}} data-open{{end}}{{if .TraceLive}} data-live="{{.TraceLive}}" data-live-interval="{{.TraceLiveIntervalMs}}"{{end}}>{{$show}}</button>
 								{{end}}
-								{{with .RunnableTriggers}}
-									{{if eq (len .) 1}}
-										{{with index . 0}}<a class="pb-btn" href="{{.Repo.Link}}/triggers/{{.Trigger.ID}}/run">▶ {{ctx.Locale.Tr "repo.pipelines_builder_run"}}</a>{{end}}
-									{{else}}
-										<div class="ui dropdown pb-btn pb-run-pick">
-											<span>▶ {{ctx.Locale.Tr "repo.pipelines_builder_run"}}</span>{{svg "octicon-triangle-down" 12}}
-											<div class="left menu">
-												{{range .}}<a class="item" href="{{.Repo.Link}}/triggers/{{.Trigger.ID}}/run">{{if not $site.Code}}{{.Repo.FullName}} › {{end}}{{.Trigger.Name}}</a>{{end}}
-											</div>
+								{{if or .RunnableTriggers .PipelineCanTry}}
+									<div class="ui dropdown pb-btn pb-bp pb-run-menu{{if not .RunnableTriggers}} tw-hidden{{end}}" data-testid="pb-run-menu" data-run-now="{{len .RunnableTriggers}}">
+										<span>▶ {{ctx.Locale.Tr "repo.pipelines_builder_run"}}</span>{{svg "octicon-triangle-down" 12}}
+										<div class="left menu">
+											{{$several := gt (len .RunnableTriggers) 1}}
+											{{range .RunnableTriggers}}
+												<a class="item" href="{{.Repo.Link}}/triggers/{{.Trigger.ID}}/run"><b>▶ {{ctx.Locale.Tr "repo.pipelines_run_now"}}{{if $several}} · {{if not $site.Code}}{{.Repo.FullName}} › {{end}}{{.Trigger.Name}}{{end}}</b><small class="pb-mi-desc">{{.Desc}}</small></a>
+											{{end}}
+											<div id="pb-run-try-slot" class="tw-contents"></div>
+											{{if .RunnableTriggers}}
+												<div class="divider"></div>
+												<div class="pb-mi-foot" data-testid="pb-run-foot">{{ctx.Locale.Tr "repo.pipelines_builder_run_one_node" (HTMLFormat "<b>%s</b>" (ctx.Locale.Tr "repo.pipelines_editor_test_node"))}}</div>
+											{{end}}
 										</div>
-									{{end}}
+									</div>
 								{{end}}
 							</div>
 							<button type="button" class="pb-btn pb-show-side" aria-controls="pb-side" aria-expanded="false" data-details="{{ctx.Locale.Tr "repo.pipelines_side_show_details"}}">{{svg "octicon-sidebar-expand" 14}} <span>{{ctx.Locale.Tr (Iif .CanvasEditable "repo.pipelines_side_show_nodes" "repo.pipelines_side_show_details")}}</span></button>
 						</div>
 					</div>
-					<div id="pb-save-slot"></div>
 					{{with .PipelineAskBar}}<div id="pb-ask-bar" data-bar="{{.}}"></div>{{end}}
 					{{if and .PipelineFile.Missing (not .CanvasEditable)}}
 						<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_missing" .PipelineFile.Path}}</div>
@@ -103,6 +110,7 @@
 						{{template "repo/pipelines/graph_pane" .}}
 						{{if .PipelineFile.Missing}}<div class="pb-empty tw-hidden" id="pb-missing">{{ctx.Locale.Tr "repo.pipelines_builder_missing" .PipelineFile.Path}}</div>{{end}}
 					{{end}}
+					<div id="pb-save-slot"></div>
 				{{end}}
 				{{if $newFile}}<div id="pb-files-app" data-files="{{.FilesEditor}}"></div>{{end}}
 			</div>
@@ -113,4 +121,5 @@
 		</div>
 	</div>
 </div>
+{{template "repo/pipelines/live_data" .}}
 {{template "base/footer" .}}

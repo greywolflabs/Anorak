@@ -82,6 +82,23 @@ func issueTasksShown(ctx *context.Context, issue *issues_model.Issue) bool {
 	return !issue.IsPull && ctx.Repo.Permission.CanRead(unit.TypeIssues) && anorak_service.AgentsOn(ctx)
 }
 
+// prepareIssueViewAgentPullSet shows the "Part of a change" box on a pull request a task with added repos opened.
+func prepareIssueViewAgentPullSet(ctx *context.Context, issue *issues_model.Issue) {
+	if !anorak_service.AgentsOn(ctx) {
+		return
+	}
+	if err := issue.LoadPullRequest(ctx); err != nil {
+		ctx.ServerError("LoadPullRequest", err)
+		return
+	}
+	set, err := anorak_service.TaskPullSet(ctx, ctx.Doer, issue.PullRequest)
+	if err != nil {
+		ctx.ServerError("TaskPullSet", err)
+		return
+	}
+	ctx.Data["AgentPullSet"] = set
+}
+
 type agentMadeIssue struct{ TaskURL string } // empty when the viewer can't read the task, or it is gone
 
 // prepareIssueViewAgentMarker shows the Made by agent badge of an issue Anorak made, linking to its task for a viewer

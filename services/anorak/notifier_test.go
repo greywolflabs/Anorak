@@ -66,6 +66,8 @@ func TestInit_RegistersNotifier(t *testing.T) {
 	defer test.MockVariableValue(&registerSweepNodeRunAsTask, func() error { return nil })()
 	defer test.MockVariableValue(&registerSweepMCPConnectionsTask, func() error { return nil })()
 	defer test.MockVariableValue(&registerPurgeBinsTask, func() error { return nil })()
+	defer test.MockVariableValue(&registerSweepUnsavedTask, func() error { return nil })()
+	defer test.MockVariableValue(&registerShareChecksTask, func() error { return nil })()
 	defer test.MockVariableValue(&registerUpstreamPullsTask, func() error { return nil })()
 	defer test.MockVariableValue(&registerReconcileAgentsTask, func() error { return nil })()
 	defer test.MockVariableValue(&addAgentsUnitToEveryRepo, func(context.Context) error { return nil })()

@@ -138,7 +138,7 @@ func AgentsLive(ctx *context.Context) {
 		}
 		return
 	}
-	hider, err := anorak_service.NewMemoryHider(ctx, repo.ID, ctx.Doer)
+	hider, err := anorak_service.NewReaderHider(ctx, repo.ID, ctx.Doer)
 	if err != nil {
 		s.close(gitea_ws.StatusTryAgainLater, "try again")
 		return

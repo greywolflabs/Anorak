@@ -32,6 +32,7 @@ type leaseMemory struct {
 	owner    *user_model.User
 	readable bool
 	shared   bool
+	added    []int64 // the attempt's added repos, whose shared notes it reads only
 }
 
 func hostKnowsSharedMemory(runner *anorak_model.AgentRunner) bool {
@@ -48,8 +49,15 @@ func leaseMemoryOwner(ctx context.Context, runner *anorak_model.AgentRunner, att
 	} else if !ok {
 		return nil, errMemoryOff
 	}
-	_, _, index, err := leaseTask(ctx, runner, attemptID)
-	return &leaseMemory{repo: repo, index: index, owner: owner, readable: perm.CanRead(unit_model.TypeCode), shared: hostKnowsSharedMemory(runner)}, err
+	_, attempt, index, err := leaseTask(ctx, runner, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	l := &leaseMemory{repo: repo, index: index, owner: owner, readable: perm.CanRead(unit_model.TypeCode), shared: hostKnowsSharedMemory(runner)}
+	for _, r := range attempt.Repos {
+		l.added = append(l.added, r.RepoID)
+	}
+	return l, nil
 }
 
 func noteOf(notes []MemoryNote, n memory.Note) MemoryNote {
@@ -124,7 +132,41 @@ func memorySnapshotOf(ctx context.Context, l *leaseMemory) (*agent.MemorySnapsho
 	for _, n := range notes {
 		snapshot.Notes = append(snapshot.Notes, toAgentMemoryNote(n, l.repo, l.shared))
 	}
+	if l.shared {
+		if snapshot.Added, err = addedRepoNotes(ctx, l); err != nil {
+			return nil, err
+		}
+	}
 	return snapshot, nil
+}
+
+// addedRepoNotes are the shared notes of the attempt's added repos whose code the owner can read, given to read only:
+// memory writes go to home alone (docs/anorak/agents.md, "Memory").
+func addedRepoNotes(ctx context.Context, l *leaseMemory) ([]agent.MemoryNote, error) {
+	var out []agent.MemoryNote
+	for _, id := range l.added {
+		added, err := repo_model.GetRepositoryByID(ctx, id)
+		if repo_model.IsErrRepoNotExist(err) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		perm, err := access_model.GetIndividualUserRepoPermission(ctx, added, l.owner)
+		if err != nil {
+			return nil, err
+		}
+		if !perm.CanRead(unit_model.TypeCode) {
+			continue
+		}
+		_, entries, err := readSharedMemory(ctx, l.owner, id)
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) > 0 {
+			out = append(out, toAgentMemoryNote(MemoryNote{Note: memory.NoteRepo, RepoID: id, Entries: entries}, added, true))
+		}
+	}
+	return out, nil
 }
 
 // AgentLeaseMemoryCall answers the memory tool: a read of a note, also another repo's whose code the owner can read,

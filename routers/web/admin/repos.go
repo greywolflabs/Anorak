@@ -36,7 +36,7 @@ func Repos(ctx *context.Context) {
 		PageSize:         setting.UI.Admin.RepoPagingNum,
 		TplName:          tplRepos,
 		OnlyShowRelevant: false,
-		TagOwnStores:     true,
+		TagFleetRepo:     true,
 	})
 }
 

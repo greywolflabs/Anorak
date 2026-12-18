@@ -72,6 +72,7 @@
   .pick .cmds { display: none; }
   .pick[data-os="linux"] .for-linux, .pick[data-os="windows"] .for-windows, .pick[data-os="macos"] .for-macos, .pick[data-os="all"] .for-all { display: grid; }
   .pick .note { margin: 0; font-size: 14px; color: var(--muted); }
+  .solo { margin: 0; font-size: 14px; color: var(--muted); text-align: center; }
   .others { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 4px; font-size: 14px; color: var(--muted); }
   .others button { appearance: none; background: none; border: 0; cursor: pointer; padding: 10px 6px; min-height: 44px; font: 14px var(--sans); color: var(--accent); }
   .others button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
@@ -143,6 +144,7 @@
   .install { text-align: center; }
   .install .wrap { display: flex; flex-direction: column; align-items: center; }
   .install .pick { margin-top: 32px; }
+  .install .solo { margin-top: 16px; }
   .install .cmd { font-size: 16px; }
   .systems-cards { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px; margin-top: 44px; text-align: left; }
   .install .systems-cards .card { padding: 24px; display: flex; flex-direction: column; gap: 14px; }
@@ -278,8 +280,9 @@
         </div>
         <div class="others"><span class="label">Show only:</span><button type="button" data-pick="linux" aria-pressed="false">Linux</button><button type="button" data-pick="windows" aria-pressed="false">Windows</button><button type="button" data-pick="macos" aria-pressed="false">macOS</button><span aria-hidden="true">·</span><a href="https://docs.anorak.sh/install-and-upgrade/#pick-your-system">Install guide</a></div>
       </div>
+      <p class="solo">Out of the box only the owner runs agents; with <code>--mode multi</code>, everyone who can write to a repository gets an agent host of their own. <a href="https://docs.anorak.sh/install-and-upgrade/#using-anorak-with-a-team">Using Anorak with a team</a></p>
       <div class="btn-row">
-        <a class="btn btn-primary" href="https://docs.anorak.sh/getting-started/">Get started<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a>
+        <a class="btn btn-primary" href="https://docs.anorak.sh/install-and-upgrade/#pick-your-system">Get started<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a>
         <a class="btn btn-ghost" href="https://github.com/greywolflabs/Anorak">View on GitHub</a>
       </div>
       <div class="systems"><span><b>Linux</b> Debian 13 · Ubuntu 24.04 or 26.04 · amd64 or arm64</span><span><b>Windows 11</b> through WSL2</span><span><b>macOS 13+</b> on Apple silicon</span></div>
@@ -521,6 +524,7 @@
       </div>
       <div class="others"><span class="label">Show only:</span><button type="button" data-pick="linux" aria-pressed="false">Linux</button><button type="button" data-pick="windows" aria-pressed="false">Windows</button><button type="button" data-pick="macos" aria-pressed="false">macOS</button><span aria-hidden="true">·</span><a href="https://docs.anorak.sh/install-and-upgrade/#pick-your-system">Install guide</a></div>
     </div>
+    <p class="solo">Out of the box only the owner runs agents; with <code>--mode multi</code>, everyone who can write to a repository gets an agent host of their own. <a href="https://docs.anorak.sh/install-and-upgrade/#using-anorak-with-a-team">Using Anorak with a team</a></p>
     <div class="systems-cards">
       <div class="card"><h3>Linux</h3><ul><li>Debian 13, Ubuntu 24.04 or 26.04</li><li>amd64 or arm64, with systemd</li><li>Runner containers, on by default</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-linux">Install on Linux →</a></div>
       <div class="card"><h3>Windows</h3><ul><li>Windows 11, through WSL2</li><li>First <code>wsl --install -d Ubuntu-24.04</code>, then the Linux line in Ubuntu</li><li>Runner containers, on by default</li></ul><a href="https://docs.anorak.sh/install-and-upgrade/#install-on-windows-wsl2">Install on Windows →</a></div>

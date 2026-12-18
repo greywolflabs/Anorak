@@ -11,7 +11,7 @@
 </p>
 
 Anorak is a self-hosted forge that oversees the whole of your development: your code and its history, every review,
-issue and project, every pipeline run, and AI agents that plan and write code alongside your team. One server, one database,
+issue and project, every pipeline run, and AI agents that plan, write and review code. One server, one database,
 one place to look.
 
 The user docs, at [docs.anorak.sh](https://docs.anorak.sh/), cover what Anorak adds
@@ -22,11 +22,10 @@ to Gitea.
 - **Code and review.** Git hosting over HTTP and SSH, branches, tags and releases, pull requests with line comments,
   reviews and protected branches.
 - **Issues and projects.** Issues with labels, milestones and assignees, and project boards to plan the work.
-- **Pipelines.** Every repository has pipelines with nothing to set up, kept apart from the code in a pipeline store
-  of its own. Build one on a canvas, with agent, approval and tool steps, save it as a draft, try it, and promote it to
-  production; every promote is a version you can restore. Each pipeline says what starts it and reports one commit
-  status `anorak/<name>`, and pipeline repositories hold pipelines several repositories share. Pipelines run on Gitea
-  Actions, which stays available as well.
+- **Pipelines.** Kept apart from the code, in a pipeline repository the code repository links. Build one on a canvas,
+  with agent, approval and tool steps, try it first, and save it live; every save is a version you can restore. Each
+  pipeline says what starts it and reports one commit status `anorak/<name>`, and one pipeline repository can hold
+  pipelines several repositories share. Pipelines run on Gitea Actions, which stays available as well.
   See [docs/anorak/design.md](docs/anorak/design.md).
 - **AI agents.** Start a task from a repository and guide it as a conversation. In Plan mode an agent reads the code,
   answers and proposes a plan, in Work mode it does the work on a branch, and reviewer agents can check it before you
@@ -58,6 +57,10 @@ On a Mac, which has no `wget`:
 ```bash
 curl -fsSL https://anorak.sh/install | sudo bash
 ```
+
+Out of the box only the owner runs agents. With `--mode multi` (Linux and WSL2, amd64), everyone who can write to a
+repository runs agents, each in a container of their own on the server; on an installed single-user Anorak it switches
+it. See [Using Anorak with a team](https://docs.anorak.sh/install-and-upgrade/#using-anorak-with-a-team).
 
 See [docs/anorak/install.md](docs/anorak/install.md) for the options, upgrades, backups and restores, and
 [docs/anorak/releases.md](docs/anorak/releases.md) for what a release holds.

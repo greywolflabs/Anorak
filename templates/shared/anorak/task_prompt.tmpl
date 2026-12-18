@@ -1,10 +1,11 @@
 {{/* Home's box that starts a task; its script fills the branch chip per picked repository and shows + once its agent host
-takes files (agents-home-composer.ts) */}}
+takes files (agents-home-composer.ts); the repos the task changes besides it are AgentComposerRepos.vue's */}}
 <div class="agent-composer agent-prompt">
 	<label for="{{.ID}}" class="tw-sr-only">{{.Label}}</label>
 	<div class="agent-uploads" role="group" aria-label="{{ctx.Locale.Tr "agents.chat.attachments"}}"></div>
 	<div class="agent-composer-issues"></div>
 	<input type="hidden" name="issues" value="{{.Issues}}" autocomplete="off">
+	<input type="hidden" name="repos" value="" autocomplete="off">
 	<textarea id="{{.ID}}" class="agent-prompt-text" name="text" rows="2" required data-enter-sends{{if .Autofocus}} autofocus{{end}} placeholder="{{.Placeholder}}">{{.Prefill}}</textarea>
 	<div class="agent-prompt-row">
 		<button class="agent-composer-icon agent-attach tw-hidden" type="button" aria-label="{{ctx.Locale.Tr "agents.chat.attach"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.chat.attach"}}">{{svg "octicon-plus"}}</button>
@@ -25,6 +26,7 @@ takes files (agents-home-composer.ts) */}}
 				</div>
 			</div>
 		</div>
+		<span class="agent-composer-repo-slot"></span>
 		<div class="ui dropdown custom agent-prompt-chip agent-prompt-branch ays-ignore" aria-label="{{ctx.Locale.Tr "agents.new.base_branch"}}">
 			<input type="hidden" name="base_branch" value="{{.Branch}}">
 			{{svg "octicon-git-branch" 14}}

@@ -74,6 +74,19 @@ const (
 	KindArtifactDeleted   Kind = "artifact.deleted"
 	KindHistorySummarized Kind = "history.summarized"
 
+	// The kinds of a task's added repos (docs/anorak/agents.md, "Added repos").
+	KindRepoAdded          Kind = "repo.added"
+	KindRepoRemoved        Kind = "repo.removed"
+	KindRepoBranchCreating Kind = "repo.branch_creating"
+	KindRepoBranchMade     Kind = "repo.branch_made"
+	KindRepoUsed           Kind = "repo.used"
+	KindRepoPROpened       Kind = "repo_pr.opened"
+	KindRepoPRMerged       Kind = "repo_pr.merged"
+	KindMergeOrdered       Kind = "merge.ordered"
+	KindMergeAllStarted    Kind = "merge_all.started"
+	KindMergeAllStopped    Kind = "merge_all.stopped"
+	KindMergeAllFinished   Kind = "merge_all.finished"
+
 	KindDeltaMessage    Kind = "delta.message"
 	KindDeltaThinking   Kind = "delta.thinking"
 	KindDeltaToolOutput Kind = "delta.tool_output"
@@ -85,59 +98,70 @@ type kindInfo struct {
 }
 
 var kinds = map[Kind]kindInfo{
-	KindTaskCreated:       {},
-	KindMessageUser:       {},
-	KindComment:           {},
-	KindTurnStarted:       {},
-	KindAttemptStarted:    {},
-	KindMessageAgent:      {runner: true},
-	KindAgentThinking:     {runner: true},
-	KindToolCall:          {runner: true},
-	KindToolResult:        {runner: true},
-	KindApprovalRequested: {runner: true},
-	KindApprovalAnswered:  {},
-	KindApprovalVoided:    {runner: true}, // only given_up, see runnerBatchState.validate
-	KindPlanRevised:       {runner: true},
-	KindPlanApproved:      {},
-	KindCheckpoint:        {runner: true},
-	KindContextLoaded:     {runner: true},
-	KindTurnCompleted:     {runner: true},
-	KindTurnFailed:        {runner: true},
-	KindLeaseLost:         {},
-	KindTaskStopped:       {},
-	KindTaskResumed:       {},
-	KindTaskTakeover:      {},
-	KindPROpened:          {},
-	KindTaskClosed:        {},
-	KindTaskReopened:      {},
-	KindTaskSettings:      {},
-	KindTaskRenamed:       {},
-	KindCommandNoop:       {},
-	KindWorkspaceSaved:    {},
-	KindMemoryReviewed:    {},
-	KindReviewRequested:   {},
-	KindReviewCompleted:   {runner: true},
-	KindReviewSkipped:     {},
-	KindReviewFixes:       {},
-	KindReviewDisputed:    {runner: true},
-	KindReviewStalled:     {},
-	KindNodeCompleted:     {runner: true},
-	KindUpstreamSent:      {},
-	KindCIPullMerged:      {},
-	KindPipelineDraft:     {},
-	KindFleetDraft:        {},
-	KindIssueLinked:       {},
-	KindIssueUnlinked:     {},
-	KindIssueCreated:      {},
-	KindEpicCreated:       {},
-	KindEpicUnmade:        {},
-	KindAutopilotStopped:  {},
-	KindArtifactPublished: {},
-	KindArtifactDeleted:   {},
-	KindHistorySummarized: {runner: true},
-	KindDeltaMessage:      {live: true, runner: true},
-	KindDeltaThinking:     {live: true, runner: true},
-	KindDeltaToolOutput:   {live: true, runner: true},
+	KindTaskCreated:        {},
+	KindMessageUser:        {},
+	KindComment:            {},
+	KindTurnStarted:        {},
+	KindAttemptStarted:     {},
+	KindMessageAgent:       {runner: true},
+	KindAgentThinking:      {runner: true},
+	KindToolCall:           {runner: true},
+	KindToolResult:         {runner: true},
+	KindApprovalRequested:  {runner: true},
+	KindApprovalAnswered:   {},
+	KindApprovalVoided:     {runner: true}, // only given_up, see runnerBatchState.validate
+	KindPlanRevised:        {runner: true},
+	KindPlanApproved:       {},
+	KindCheckpoint:         {runner: true},
+	KindContextLoaded:      {runner: true},
+	KindTurnCompleted:      {runner: true},
+	KindTurnFailed:         {runner: true},
+	KindLeaseLost:          {},
+	KindTaskStopped:        {},
+	KindTaskResumed:        {},
+	KindTaskTakeover:       {},
+	KindPROpened:           {},
+	KindTaskClosed:         {},
+	KindTaskReopened:       {},
+	KindTaskSettings:       {},
+	KindTaskRenamed:        {},
+	KindCommandNoop:        {},
+	KindWorkspaceSaved:     {},
+	KindMemoryReviewed:     {},
+	KindReviewRequested:    {},
+	KindReviewCompleted:    {runner: true},
+	KindReviewSkipped:      {},
+	KindReviewFixes:        {},
+	KindReviewDisputed:     {runner: true},
+	KindReviewStalled:      {},
+	KindNodeCompleted:      {runner: true},
+	KindUpstreamSent:       {},
+	KindCIPullMerged:       {},
+	KindPipelineDraft:      {},
+	KindFleetDraft:         {},
+	KindIssueLinked:        {},
+	KindIssueUnlinked:      {},
+	KindIssueCreated:       {},
+	KindEpicCreated:        {},
+	KindEpicUnmade:         {},
+	KindAutopilotStopped:   {},
+	KindArtifactPublished:  {},
+	KindArtifactDeleted:    {},
+	KindHistorySummarized:  {runner: true},
+	KindRepoAdded:          {},
+	KindRepoRemoved:        {},
+	KindRepoBranchCreating: {},
+	KindRepoBranchMade:     {},
+	KindRepoUsed:           {},
+	KindRepoPROpened:       {},
+	KindRepoPRMerged:       {},
+	KindMergeOrdered:       {},
+	KindMergeAllStarted:    {},
+	KindMergeAllStopped:    {},
+	KindMergeAllFinished:   {},
+	KindDeltaMessage:       {live: true, runner: true},
+	KindDeltaThinking:      {live: true, runner: true},
+	KindDeltaToolOutput:    {live: true, runner: true},
 }
 
 // ExtensionPrefix starts the kinds plugins may add later. They are stored and shown generically and never change status.
@@ -472,6 +496,8 @@ type MessageUser struct {
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
 	Branch      string          `json:"branch,omitzero"`     // set by the task's first build turn, when no plan approval set it
 	BranchSHA   string          `json:"branch_sha,omitzero"` // the base branch's head the branch is created at, set with Branch
+	// RepoBranches are the branches of the added repos that have none yet, set with Branch
+	RepoBranches map[int64]RepoBranch `json:"repo_branches,omitempty"`
 }
 
 // AttachmentRef is a file a person sent with a message, kept as one of the repo's attachments.
@@ -499,6 +525,19 @@ type AttemptStarted struct {
 	Gen          int64     `json:"gen"`
 	ExpiresAt    time.Time `json:"expires_at"` // the lease's first expiry, so a lease granted just before a crash still expires
 	BaseSHA      string    `json:"base_sha"`
+	// Repos are the task's added repos as the attempt starts them, so its lease reads the same after any change.
+	Repos []AttemptRepo `json:"repos,omitempty"`
+}
+
+// AttemptRepo is an added repo as an attempt starts it: its folder, branch and base as they stood at the grant, and the
+// commit it starts from.
+type AttemptRepo struct {
+	RepoID     int64  `json:"repo_id"`
+	Folder     string `json:"folder"`
+	BaseBranch string `json:"base_branch"`
+	Branch     string `json:"branch,omitempty"`
+	BaseSHA    string `json:"base_sha"`
+	AddedSeq   int64  `json:"added_seq,omitzero"` // the repo.added it is of, so one added again isn't taken for it
 }
 
 type MessageAgent struct {
@@ -579,6 +618,8 @@ type ApprovalRequested struct {
 	// made: of a runner tool's words and pin, or of an ask_permission card's.
 	Pin  string `json:"pin,omitzero"`
 	Seal string `json:"seal,omitzero"`
+	// Edit is an add_repo card's public name (ToolCard.Edit), sealed with it.
+	Edit string `json:"edit,omitzero"`
 }
 
 type ApprovalAnswered struct {
@@ -607,12 +648,23 @@ type PlanApproved struct {
 	Number     int    `json:"number"`
 	Branch     string `json:"branch,omitzero"`     // set once, when this approval starts the task's first build turn
 	BranchSHA  string `json:"branch_sha,omitzero"` // the base branch's head the branch is created at, set with Branch
+	// RepoBranches are the branches of the added repos that have none yet, set with Branch
+	RepoBranches map[int64]RepoBranch `json:"repo_branches,omitempty"`
 }
 
 type Checkpoint struct {
 	SHA     string `json:"sha"`
 	Branch  string `json:"branch"`
 	Adopted bool   `json:"adopted,omitzero"` // the attempt took over a head it did not push
+	// Repos are the added repos' branches whose heads moved from their last checkpoint, by repo ID
+	Repos map[int64]RepoCheckpoint `json:"repos,omitempty"`
+}
+
+// RepoCheckpoint is an added repo's branch head in a checkpoint.
+type RepoCheckpoint struct {
+	SHA      string `json:"sha"`
+	Adopted  bool   `json:"adopted,omitzero"`   // the attempt took over a head it did not push
+	AddedSeq int64  `json:"added_seq,omitzero"` // the add of the repo it was taken in, from the lease
 }
 
 // The kinds of a context item that name the repo's other tasks a turn read, or a linked issue it was given, rather than a
@@ -712,11 +764,25 @@ type TurnCompleted struct {
 // FailWorkspaceBlocked is a turn.failed reason: the host won't use the turn's folders until its admin checks them.
 const FailWorkspaceBlocked = "workspace_blocked"
 
+// Turn.failed reasons of a task with added repos that its host can't prepare: the home repo or the task's folder
+// already holds an .anorak-repos the host didn't make, or the task runs in the person's project folder.
+const (
+	FailAddedFolderTaken  = "added_folder_taken"
+	FailAddedReposProject = "added_repos_project"
+)
+
+// FailFreeModelsRefused is a turn.failed reason: the engine's free models refused the turn, for their shared limit or,
+// as OpenCode's do, for a request without the engine's own tools, which a node turn never has.
+const FailFreeModelsRefused = "free_models_refused"
+
 type TurnFailed struct {
 	Reason        string         `json:"reason"`
 	Retryable     bool           `json:"retryable"`
 	ContextWindow *ContextWindow `json:"context_window,omitzero"` // as it stood when the turn failed, a claim
 	Blocker       BlockerCode    `json:"blocker,omitzero"`        // why a workspace_blocked one is, never its detail
+	// Detail is why the agent host refused to start an engine_failed one's engine, as ProgramNote cleans it: the
+	// journal keeps it apart, for the turn's person and site admins alone.
+	Detail string `json:"detail,omitzero"`
 }
 
 type LeaseLost struct {
@@ -756,6 +822,138 @@ type TaskTakeover struct {
 type PROpened struct {
 	Index int64 `json:"index"`
 }
+
+// MaxAddedRepos is how many repos a task may change besides its home repo.
+const MaxAddedRepos = 9
+
+// AddedRepoFolder is where an added repo's folder is inside the task's, by its full name when added.
+func AddedRepoFolder(fullName string) string { return AddedReposDir + "/" + fullName }
+
+// AddedReposDir is the folder inside a task's that holds its added repos' folders.
+const AddedReposDir = ".anorak-repos"
+
+// ValidAddedRepoFolder reports whether folder is AddedReposDir/<owner>/<name> with an owner and a name a repo can
+// have, so a host can take it as a path inside the task's folder.
+func ValidAddedRepoFolder(folder string) bool {
+	rest, ok := strings.CutPrefix(folder, AddedReposDir+"/")
+	owner, name, ok2 := strings.Cut(rest, "/")
+	return ok && ok2 && validFolderName(owner) && validFolderName(name)
+}
+
+// validFolderName is one path element of a repo's full name (a name such as .github is one): no separator, not . or
+// .., at most 255 bytes.
+func validFolderName(s string) bool {
+	return s != "" && s != "." && s != ".." && len(s) <= 255 && !strings.ContainsAny(s, "/\\\x00") && strings.TrimSpace(s) == s
+}
+
+// Who added a repo, repo.added's added_by.
+const (
+	AddedByPerson = "person"
+	AddedByAgent  = "agent"
+)
+
+// RepoBranch is an added repo's task branch and the commit it is made at.
+type RepoBranch struct {
+	Branch    string `json:"branch"`
+	BranchSHA string `json:"branch_sha"`
+}
+
+// RepoAdded is a repo the task changes besides its home repo, by ID, its name and folder as they were when added. The
+// branch is left out while the task has no home branch: the event that sets that sets this too, as RepoBranches.
+type RepoAdded struct {
+	RepoID     int64  `json:"repo_id"`
+	FullName   string `json:"full_name"`
+	Folder     string `json:"folder"`
+	BaseBranch string `json:"base_branch"`
+	BaseSHA    string `json:"base_sha"`
+	Branch     string `json:"branch,omitzero"`
+	BranchSHA  string `json:"branch_sha,omitzero"`
+	PublicName string `json:"public_name,omitzero"` // the generic name, for a repo more open than home
+	AddedBy    string `json:"added_by"`
+}
+
+type RepoRemoved struct {
+	RepoID int64 `json:"repo_id"`
+}
+
+// RepoBranchCreating is written right before the server's create push of an added repo's branch.
+type RepoBranchCreating struct {
+	RepoID  int64     `json:"repo_id"`
+	Started time.Time `json:"started"`
+}
+
+type RepoBranchMade struct {
+	RepoID int64  `json:"repo_id"`
+	SHA    string `json:"sha"`
+}
+
+// RepoUsed is the first build attempt that prepared an added repo's folder.
+type RepoUsed struct {
+	RepoID  int64  `json:"repo_id"`
+	BaseSHA string `json:"base_sha"`
+	// Attempt is the live attempt that took the repo in its turn through add_repo, which then works in it as in a repo
+	// its lease named.
+	Attempt string `json:"attempt,omitzero"`
+}
+
+// RepoPROpened is a pull request from an added repo's task branch; pr.opened stays the home repo's.
+type RepoPROpened struct {
+	RepoID int64 `json:"repo_id"`
+	Index  int64 `json:"index"`
+}
+
+type RepoPRMerged struct {
+	RepoID int64  `json:"repo_id"`
+	Index  int64  `json:"index"`
+	SHA    string `json:"sha"`          // the merge commit
+	Run    string `json:"run,omitzero"` // the Merge all run that merged it
+}
+
+// MergeOrdered is the order Merge all merges in: every repo the task changes, home included.
+type MergeOrdered struct {
+	Repos []int64 `json:"repos"`
+}
+
+// MergePR is a pull request as a Merge all run pinned it.
+type MergePR struct {
+	PRID  int64  `json:"pr_id"`
+	Index int64  `json:"index,omitzero"`
+	Head  string `json:"head"`
+	Base  string `json:"base,omitzero"`
+}
+
+type MergeAllStarted struct {
+	Run   string            `json:"run"`
+	Order []int64           `json:"order"`
+	PRs   map[int64]MergePR `json:"prs"`
+	By    int64             `json:"by"` // who the run acts as
+}
+
+type MergeAllStopped struct {
+	Run    string `json:"run"`
+	RepoID int64  `json:"repo_id"`
+	Reason string `json:"reason"`
+}
+
+type MergeAllFinished struct {
+	Run string `json:"run"`
+}
+
+// The states of a task's latest Merge all run.
+const (
+	MergeRunning  = "running"
+	MergeStopped  = "stopped"
+	MergeFinished = "finished"
+)
+
+// Why a Merge all run stopped.
+const (
+	MergeStopPRChanged    = "pr_changed"
+	MergeStopChecks       = "checks"
+	MergeStopNotMergeable = "not_mergeable"
+	MergeStopNoPermission = "no_permission"
+	MergeStopFailed       = "merge_failed"
+)
 
 // CommandNoop records a user command that changed nothing, so it is still in the journal under its client key.
 type CommandNoop struct {
@@ -961,4 +1159,25 @@ func (item *ContextItem) Valid() bool {
 		return item.Path == "" && item.SHA == "" && item.Issue > 0 && item.Task == 0 && item.FromSeq == 0 && item.ToSeq == 0 && item.FromTurn == 0 && item.ToTurn == 0 && item.SummarySeq == 0 && !fileFields && item.Count == 0 && item.LeftOut == 0
 	}
 	return false
+}
+
+// MergeOrderSet is the set_merge_order tool's call and the server's answer: every repo of the task by owner/name, its
+// own included, in merge order.
+type MergeOrderSet struct {
+	Repos []string `json:"repos"`
+}
+
+// ToolAddRepo is the runner tool an agent asks to add a repo to its task with, on a card whatever the driver's settings.
+const ToolAddRepo = "add_repo"
+
+// AddRepoCall is the add_repo tool's call, as its card pins it: the repo by its name and ID when the card was made,
+// the generic name of the more-open case, and what the card showed: the privacy warning, and the branch.
+type AddRepoCall struct {
+	Repo   string `json:"repo"`
+	RepoID int64  `json:"repo_id"`
+	Name   string `json:"name,omitzero"`
+	Warn   bool   `json:"warn,omitzero"`
+	Public bool   `json:"public,omitzero"`
+	Base   string `json:"base,omitzero"` // the branch it starts from
+	Branch string `json:"branch,omitzero"`
 }

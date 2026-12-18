@@ -8,6 +8,7 @@
 #   sudo bash install.sh                             # a release's install.sh, downloaded
 #   sudo bash install.sh --version v1.2.3 --token-file ~/github-token  # from a private repo
 #   sudo bash install.sh --local-binary anorak-1.2.3-linux-amd64 --release-json release.json --checksums SHA256SUMS
+#     [--local-image anorak-agent-host-1.2.3-linux-amd64.oci.tar]  # with --mode multi
 #   sudo bash install.sh --restore-last
 #   sudo bash install.sh --uninstall [--purge]       # removes Anorak, keeping its data unless --purge
 if [ -z "${BASH_VERSION:-}" ]; then
@@ -29,6 +30,9 @@ units=/etc/systemd/system
 # the built-in agent host's own folder (credentials, spool, workspace records) and the sandbox's config, root's
 hostdir=$data/agent-host
 restore_pending=$backups/restore-pending # names the backup a restore after an uninstall is putting back
+# a restore putting people's volumes back (multi-user): its journal, and the copies of what they held before
+volumes_journal=$backups/restore-volumes
+rollback_pending=$backups/rollback-host # a restore undoing a switch to multi-user, until its built-in host runs again
 sandbox_conf=$etc/agent-runner-sandbox.json
 # tells the server it may add runner containers (services/anorak/runners), root's, 0644
 containers_conf=$etc/containers.json
@@ -43,16 +47,22 @@ test_image=docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4
 min_podman=4.9.0 # Ubuntu 24.04's, the oldest of the supported systems
 opencode_version=2.5.0 # the release Anorak's OpenCode config was checked on (agent.Engines)
 gemini_version=0.73.0 # the release Anorak's Gemini CLI config was checked on (agent.Engines)
-antigravity_url=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440 # Antigravity CLI 1.5.27, the release checked (agent.Engines)
+antigravity_version=1.5.27 # the release Anorak's Antigravity CLI settings were checked on (agent.Engines)
+antigravity_url=https://storage.googleapis.com/antigravity-public/antigravity-cli/$antigravity_version-6126849739325440
 
 args=("$@")
-version='' token_file='' local_binary='' release_json='' checksums='' root_url='' http_port=3000 domain='' acme_email=''
+version='' token_file='' local_binary='' local_image='' release_json='' checksums='' root_url='' http_port=3000 domain='' acme_email=''
 accept_acme_tos=false admin_user='' admin_email='' admin_password_file='' non_interactive=false allow_restart=false
 full_backup=false restore='' allow_unsupported_os=false result_file='' install_user='' ssh_port=2222 reset_legacy=false
 install_claude=true install_codex=true install_opencode=false install_gemini=false install_antigravity=false mode='' containers='' engine='' engine_socket=''
-uninstall=false purge=false memory_noted=false
+uninstall=false purge=false memory_noted=false max_people='' drain_wait=10 staging=''
 user='' uid='' gid='' group='' home='' login_shell='' claude='' claude_dir='' codex='' codex_dir='' opencode='' opencode_dir='' gemini='' gemini_dir='' antigravity='' antigravity_dir='' node_dir='' found='' found_dir='' engine_env='{}'
 host_changed=false
+# a switch from single- to multi-user (issue 351, part I), and who uses
+# agents after it: writers, whoever can write to a repo, as on a fresh multi-user install
+switching=false switch_policy=writers
+# multi-user's agent host image (docs/anorak/releases.md): its file in $work and what release.json says of it
+image_asset='' image_id='' image_contract='' image_unpacked=0
 outcome=failed-before-change snapshot=
 # Windows' WSL, whose kernel names itself <version>-microsoft-standard-WSL2 (docs/anorak/install.md, Windows (WSL2))
 wsl=false
@@ -87,6 +97,7 @@ What to install (one of):
                              installs that release, and no other
   --token-file FILE          a GitHub token that can read the repo, while it is private
   --local-binary FILE        a binary built here, with --release-json FILE and --checksums FILE
+  --local-image FILE         with --local-binary and --mode multi: the agent host image built with it
   --restore FILE             put back a backup an upgrade took, instead of installing
   --restore-last             put back the last backup taken while the install was healthy
   --uninstall                remove Anorak: its services, programs and runner containers' services, keeping its
@@ -113,8 +124,10 @@ Who Anorak runs as (first install only; a later run keeps it):
                              /var/backups/anorak and install afresh
 
 How it is used (every run):
-  --mode single              just you, the only mode until multi-user lands
-                            
+  --mode single              just you: your agents run on the built-in host, as this account (the default)
+  --mode multi               you and other people: each person's agents, yours too, run in a container of their
+                             own on this server (Linux and WSL2, amd64 only for now); on a single-user install it
+                             switches it to multi-user, which can't go back
   --containers               set up rootless containers for the account, for Actions runners: asked on a first
                              interactive install (default yes), off on a --non-interactive one unless given; a
                              later run keeps what was chosen, or turns them on; not on macOS
@@ -129,7 +142,8 @@ Agents (every run):
                              20 or later), and write its machine-wide settings in /etc/gemini-cli, on macOS in
                              /Library/Application Support/GeminiCli (one it has is used anyway)
   --antigravity              install Antigravity CLI 1.5.27 for the account when it has none, checked against its
-                             SHA-512 (one it has is used anyway); on Linux it needs a processor with PCLMUL
+                             SHA-512, or put it back in place of another version in ~/.local/bin (one elsewhere is
+                             used anyway); on Linux it needs a processor with PCLMUL
 
 Owner account (created only when missing; a first install makes it the instance's owner, the only account that
 uses agents, and checks it before Anorak is installed; a first interactive install asks for what isn't given: the
@@ -138,10 +152,14 @@ email, then a username made from it, then the password twice; a first --non-inte
 
   --non-interactive          never ask; fail instead
   --allow-restart            restart a running Anorak for an upgrade without asking
-  --full-backup              back up repositories too before an upgrade, not just the database and settings
+  --drain-wait MINUTES       multi-user: how long an upgrade waits for people's agents to end their turns before it
+                             restarts their containers anyway (default 10, 0 not to wait)
+  --full-backup              back up repositories too before an upgrade, not just the database and settings, and in
+                             multi-user people's volumes
   --allow-unsupported-os     try another Linux than Debian 13 or Ubuntu 24.04 or 26.04
-  --result-file FILE         write what this run did there: outcome=fresh, unchanged, upgraded, reinstalled,
-                             restored, failed-before-change or failed-after-change, and snapshot=the backup it took
+  --result-file FILE         write what this run did there: outcome=fresh, unchanged, upgraded, switched,
+                             reinstalled, restored, failed-before-change or failed-after-change, and snapshot=the
+                             backup it took
 EOF
 }
 
@@ -150,6 +168,7 @@ while (($#)); do
   --version) version=$2; shift 2 ;;
   --token-file) token_file=$2; shift 2 ;;
   --local-binary) local_binary=$2; shift 2 ;;
+  --local-image) local_image=$2; shift 2 ;;
   --release-json) release_json=$2; shift 2 ;;
   --checksums) checksums=$2; shift 2 ;;
   --restore) restore=$2; shift 2 ;;
@@ -179,19 +198,35 @@ while (($#)); do
   --antigravity) install_antigravity=true; shift ;;
   --mode) mode=$2; shift 2 ;;
   --containers) containers=yes; shift ;;
+  --max-people) max_people=$2; shift 2 ;;
+  --drain-wait) drain_wait=$2; shift 2 ;;
   --no-containers) containers=no; shift ;;
   -h | --help) usage; exit 0 ;;
   *) usage >&2; fail "unknown option $1" ;;
   esac
 done
 
+# a later run keeps the install's mode, and finishes a switch to multi-user a run cut short started; only root reads the
+# state, and main refuses a switch back once it is root
+if [[ -r "$state" && -n "$(sed -n 's/^switch=//p' "$state" | tail -n 1)" ]]; then
+  [[ -z "$mode" || "$mode" == multi ]] || fail "a switch to multi-user didn't finish: run the script again with --mode multi"
+  mode=multi
+elif [[ -z "$mode" && -r "$state" ]]; then
+  mode=$(sed -n 's/^mode=//p' "$state" | tail -n 1)
+fi
 case "$mode" in
 "" | single) mode=single ;;
-multi) fail "multi-user isn't ready yet: install single-user now, and switch once it is" ;;
+multi) ;;
 *) fail "--mode is single or multi" ;;
 esac
 
 if [[ "$purge" == true && "$uninstall" == false ]]; then fail "--purge goes with --uninstall"; fi
+if [[ -n "$local_image" && ( -z "$local_binary" || "$mode" != multi ) ]]; then fail "--local-image goes with --local-binary and --mode multi"; fi
+if [[ ! "$drain_wait" =~ ^[0-9]+$ ]] || ((drain_wait > 1440)); then fail "--drain-wait is a number of minutes from 0 to 1440"; fi
+if [[ -n "$max_people" ]]; then
+  [[ "$mode" == multi ]] || fail "--max-people goes with --mode multi"
+  if [[ ! "$max_people" =~ ^[1-9][0-9]*$ ]] || ((max_people > 256)); then fail "--max-people is a number from 1 to 256"; fi
+fi
 if [[ "$uninstall" == true ]]; then
   for a in ${args[@]+"${args[@]}"}; do
     case "$a" in
@@ -218,6 +253,7 @@ work=$(mktemp -d /var/tmp/anorak-install.XXXXXX)
 finish() {
   if [[ -n "$result_file" ]]; then printf 'outcome=%s\nsnapshot=%s\n' "$outcome" "$snapshot" >"$result_file"; fi
   rm -rf "$work"
+  if [[ -n "$staging" ]]; then rm -rf -- "$staging"; fi
 }
 trap finish EXIT
 
@@ -553,6 +589,10 @@ as_session() {
     XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@")
 }
 
+# volume_export writes a volume's tarball to standard output through a pipe of the account's: podman reopens
+# /dev/stdout, which the account can't do for root's file or root's pipe
+volume_export() { as_session bash -c 'set -o pipefail; podman volume export "$1" | cat' _ "$1"; }
+
 install_podman() {
   local missing=() pkg have
   for pkg in podman uidmap dbus-user-session slirp4netns passt; do
@@ -568,17 +608,20 @@ install_podman() {
     fail "Podman $have is older than $min_podman, the oldest Anorak's containers were checked with"
 }
 
-# ensure_subids gives the account the subordinate IDs a rootless container maps, 65536 after every range in use
+# ensure_subids gives the account the subordinate IDs its rootless containers map: 65536 for a container without a map,
+# and in multi-user 2048 more for each person's slot (services/anorak/runners), added after every range in use
 ensure_subids() {
-  local file start
+  local file need=65536 have start
+  if [[ "$mode" == multi ]]; then need=$((65536 + max_people * 2048)); fi
   for file in /etc/subuid /etc/subgid; do
     [[ -f "$file" ]] || install -m 0644 /dev/null "$file"
-    awk -F: -v u="$user" -v i="$uid" '$1 == u || $1 == i { found = 1 } END { exit !found }' "$file" && continue
+    have=$(awk -F: -v u="$user" -v i="$uid" '$1 == u || $1 == i { n += $3 } END { print n + 0 }' "$file")
+    ((have < need)) || continue
     start=$(awk -F: 'BEGIN { m = 100000 } $2 + $3 > m { m = $2 + $3 } END { print m }' "$file")
     if [[ "$file" == /etc/subuid ]]; then
-      usermod --add-subuids "$start-$((start + 65535))" "$user"
+      usermod --add-subuids "$start-$((start + need - have - 1))" "$user"
     else
-      usermod --add-subgids "$start-$((start + 65535))" "$user"
+      usermod --add-subgids "$start-$((start + need - have - 1))" "$user"
     fi
   done
 }
@@ -616,9 +659,10 @@ setup_containers() {
     out=$(as_session systemctl --user enable --now docker.service 2>&1) || fail "$user's rootless Docker doesn't start: $out"
   else
     engine=podman engine_socket=/run/user/$uid/podman/podman.sock
-    # Podman keeps the IDs a namespace started with until it migrates, also after a run cut short
-    want=$(awk -F: -v u="$user" -v i="$uid" 'FNR == 1 { done = 0 } !done && ($1 == u || $1 == i) { print $2; done = 1 }' /etc/subuid /etc/subgid | paste -sd ' ')
-    have=$(as_session podman unshare cat /proc/self/uid_map /proc/self/gid_map 2>/dev/null | awk '$1 == 1 { print $2 }' | paste -sd ' ') || have=''
+    # Podman keeps the IDs a namespace started with until it migrates, also after a run cut short: the first range's
+    # start and the count of every range, for uids and gids. Migrating stops the account's containers, which restart.
+    want=$(awk -F: -v u="$user" -v i="$uid" 'FNR == 1 { if (NR > 1) print s, n; s = ""; n = 0 } ($1 == u || $1 == i) { if (s == "") s = $2; n += $3 } END { print s, n }' /etc/subuid /etc/subgid | paste -sd ' ')
+    have=$(for f in uid_map gid_map; do as_session podman unshare cat "/proc/self/$f" | awk '$1 == 1 { s = $2 } $1 != 0 { n += $3 } END { print s, n }'; done 2>/dev/null | paste -sd ' ') || have=''
     if [[ "$have" != "$want" ]]; then
       out=$(as_session podman system migrate 2>&1) || fail "Podman doesn't take $user's subordinate IDs: $out"
     fi
@@ -634,6 +678,8 @@ check_containers() {
   controllers=$(cat "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers" 2>/dev/null || true)
   for c in memory pids cpu; do
     if [[ " $controllers " != *" $c "* ]]; then
+      # people's containers are capped, so no one person starves the rest
+      [[ "$mode" != multi ]] || fail "multi-user caps each person's container, and $user's containers can't be limited in $c, as systemd doesn't hand it to the user session"
       say "warning: $user's containers can't be limited in $c, as systemd doesn't hand it to the user session"
       continue
     fi
@@ -655,13 +701,178 @@ check_containers() {
 # The server reads it on each request, so no restart is needed.
 write_containers_conf() {
   if [[ "$containers" == yes && "$engine" == podman ]]; then
-    jq -n --arg mode "$mode" '{mode: $mode, engine: "podman"}' >"$containers_conf.new"
+    # multi-user records the image each person's container starts from, which only a finished install changes, and
+    # people's count and caps, keeping the caps an admin changed in the file
+    jq -n --arg mode "$mode" --arg image "$image_id" --arg contract "$image_contract" --arg max "$max_people" --argjson old "$(old_containers_conf)" \
+      --argjson keep "$(if [[ -n "$image_id" ]]; then kept_images; else echo '[]'; fi)" \
+      '{mode: $mode, engine: "podman"} + if $image == "" then {} else {agent_host_image: $image, agent_host_image_contract: ($contract | tonumber),
+        max_people: ($max | tonumber), person_limits: ({memory: "4g", cpus: 2, pids: 4096} + ($old.person_limits // {})),
+        keep_agent_host_images: $keep} end' \
+      >"$containers_conf.new"
     chmod 0644 "$containers_conf.new"
     mv "$containers_conf.new" "$containers_conf"
   elif [[ -f "$containers_conf" ]]; then
     rm -f "$containers_conf"
     say "containers are off: runners added on the Actions runners page keep running until deleted there"
   fi
+}
+
+# old_containers_conf is containers.json as it is, {} when it is missing or isn't JSON
+old_containers_conf() { jq -c 'if type == "object" then . else {} end' "$containers_conf" 2>/dev/null || echo '{}'; }
+
+# backup_image is the agent host image a backup's people's containers ran, empty for none
+backup_image() { tar -xzOf "$1" --occurrence=1 etc/anorak/containers.json 2>/dev/null | jq -r '.agent_host_image // empty' 2>/dev/null || true; }
+
+# kept_images lists, as JSON, the agent host images a restore may want again, which the server never prunes: the one
+# recorded before this run and the one of each upgrade backup kept
+kept_images() {
+  local f ids=()
+  ids+=("$(old_containers_conf | jq -r '.agent_host_image // empty')")
+  for f in "$backups"/upgrades/*.tar.gz; do
+    if [[ -f "$f" ]]; then ids+=("$(backup_image "$f")"); fi
+  done
+  printf '%s\n' "${ids[@]}" | jq -R . | jq -sc --arg now "$image_id" 'map(select(test("^sha256:[0-9a-f]{64}$") and . != $now)) | unique'
+}
+
+# people_running lists the units of people's containers that run (multi-user)
+people_running() { as_session systemctl --user list-units --state=active --plain --no-legend 'anorak-person-*.service' 2>/dev/null | awk '{ print $1 }'; }
+
+# stop_people stops every person's container before an upgrade or a restore changes anything; the server starts them
+# again, making each on the release's image. It says what still runs when that fails.
+stop_people() {
+  local out left
+  session_bus || { say "$user's user session doesn't start: sudo systemctl restart user@$uid.service, then run this again"; return 1; }
+  out=$(as_session timeout 180 systemctl --user stop 'anorak-person-*.service' 2>&1) || { say "people's containers don't stop: $out"; return 1; }
+  left=$(people_running)
+  [[ -z "$left" ]] || { say "people's containers still run: $(tr '\n' ' ' <<<"$left")"; return 1; }
+}
+
+# people_note lists the people's containers an upgrade restarts, before it asks
+people_note() {
+  local list
+  list=$(as_user admin agents containers --running 2>/dev/null) || return 0 # a release before it lists nothing
+  (($(wc -l <<<"$list") > 1)) || return 0
+  say "people's containers running, which restart on $version once their turns end (waiting up to $drain_wait minutes):"
+  sed 's/^/  /' <<<"$list"
+}
+
+# drain_people holds new turns off people's agents and waits for theirs to end, up to --drain-wait; whatever is left
+# stops with its container and carries on after the restart
+drain_people() {
+  say "holding new turns off people's agents, waiting up to $drain_wait minutes for theirs to end"
+  as_user admin agents drain --wait "${drain_wait}m" ||
+    say "warning: people's turns couldn't be waited for, so their containers stop as they are"
+}
+
+# remove_person_secrets takes every person's host credentials away, so the next server to start gives each host a new
+# token: a restored database holds older tokens' hashes than the secrets
+remove_person_secrets() {
+  local names n
+  names=$(as_session podman secret ls --format '{{.Name}}') || fail "Podman can't list $user's secrets: $names"
+  for n in $names; do
+    if [[ "$n" =~ ^anorak-host-[1-9][0-9]*$ ]]; then as_session podman secret rm "$n" >/dev/null || fail "can't remove the secret $n"; fi
+  done
+}
+
+# volume_bytes is the disk a volume of the account's uses, its files as the account's namespace sees them
+volume_bytes() {
+  local mp
+  mp=$(as_session podman volume inspect --format '{{.Mountpoint}}' "$1") || return 1
+  as_session podman unshare du -s -B1 -- "$mp" 2>/dev/null | awk -v p="$mp" '$2 == p { print $1 }'
+}
+
+# person_volumes lists people's volumes, by the name and label the server gives them
+person_volumes() {
+  local names n
+  names=$(as_session podman volume ls --quiet --filter label=sh.anorak.person) || return 1
+  for n in $names; do
+    if [[ "$n" =~ ^anorak-home-[1-9][0-9]*$ ]]; then echo "$n"; fi
+  done
+}
+
+# export_volumes writes each person's volume, as the account's Podman exports it, into the folder's anorak-volumes,
+# with their person and slot labels in volumes.json, every file root's and 0600 from the start; it fails when one can't
+# be exported or read back, or they wouldn't fit twice (the export, and the backup holding it)
+export_volumes() {
+  local dir=$1/anorak-volumes names n size need=0 labels list='[]'
+  (umask 077 && mkdir -p "$dir") || return 1
+  names=$(person_volumes) || { say "Podman can't list $user's volumes"; return 1; }
+  for n in $names; do
+    size=$(volume_bytes "$n") && [[ "$size" =~ ^[0-9]+$ ]] || { say "can't measure the volume $n"; return 1; }
+    need=$((need + 2 * size))
+  done
+  (($(free_bytes "$1") >= need)) || { say "people's volumes need $((need / 1024 / 1024)) MiB free in $backups to be backed up, and it has $(($(free_bytes "$1") / 1024 / 1024)) MiB"; return 1; }
+  for n in $names; do
+    labels=$(as_session podman volume inspect --format '{{index .Labels "sh.anorak.person"}} {{index .Labels "sh.anorak.slot"}}' "$n") || return 1
+    say "backing up $n"
+    if ! (umask 077 && volume_export "$n" >"$dir/$n.tar") || ! tar -tf "$dir/$n.tar" >/dev/null; then
+      say "can't export the volume $n"
+      return 1
+    fi
+    list=$(jq -c --arg n "$n" --arg l "$labels" '. + [{name: $n, person: ($l | split(" ")[0]), slot: ($l | split(" ")[1])}]' <<<"$list")
+  done
+  (umask 077 && echo "$list" >"$dir/volumes.json")
+}
+
+# memory_note warns when every person's container at its memory cap wouldn't fit in the machine's memory and swap
+memory_note() {
+  local cap bytes have
+  cap=$(old_containers_conf | jq -r '.person_limits.memory // "4g"')
+  case $cap in
+  *g) bytes=$((${cap%g} * 1024 * 1024 * 1024)) ;;
+  *m) bytes=$((${cap%m} * 1024 * 1024)) ;;
+  *) return 0 ;;
+  esac
+  have=$(awk '$1 == "MemTotal:" || $1 == "SwapTotal:" { k += $2 } END { print k * 1024 }' /proc/meminfo)
+  ((max_people * bytes > have)) || return 0
+  say "warning: $max_people people's containers at $cap each would need $((max_people * bytes / 1024 / 1024 / 1024)) GiB, and this machine has $((have / 1024 / 1024 / 1024)) GiB of memory and swap: fewer people (--max-people) or a lower person_limits.memory in $containers_conf"
+}
+
+# multi_preflight stops a multi-user install that can't run people's containers, before anything changes
+multi_preflight() {
+  [[ -n "$max_people" ]] || max_people=$(state_get max_people)
+  [[ -n "$max_people" ]] || max_people=16
+  [[ "$macos" == false ]] || fail "multi-user runs on Linux only: install single-user on a Mac"
+  [[ ! -f "$home/.config/systemd/user/docker.service" ]] ||
+    fail "multi-user runs each person's agents in rootless Podman, and $user runs a rootless Docker: install single-user, or as an account without one"
+  local url=$root_url host # as write_config picks it
+  if [[ -f "$conf" ]]; then url=$(sed -n 's/^ROOT_URL *= *//p' "$conf" | head -n 1)
+  elif [[ -n "$url" ]]; then :
+  elif [[ -n "$domain" ]]; then url=https://$domain/
+  elif [[ "$wsl" == true ]]; then url=http://localhost:$http_port/
+  fi
+  host=$(sed -E 's#^[a-z]+://(\[[^]]*\]|[^/:]*).*#\1#' <<<"$url")
+  case "$host" in
+  localhost | 127.* | '[::1]')
+    local fix="give --root-url"
+    [[ ! -f "$conf" ]] || fix="set ROOT_URL, DOMAIN and SSH_DOMAIN in $conf"
+    [[ "$wsl" == false ]] || fix+=" with Windows' own address, WSL in mirrored mode (Install on Windows: Change the address)"
+    fail "multi-user's containers, and the people using it, can't reach Anorak at $url, this machine's loopback: $fix, then run this again" ;;
+  esac
+}
+
+# free_bytes is what the filesystem holding the folder has free
+free_bytes() { df -B1 --output=avail "$1" | tail -n 1 | tr -d ' '; }
+
+# load_image loads multi-user's agent host image into the account's Podman, once: an image with its ID already there
+# is kept. A failure leaves Anorak as it was; the image goes into containers.json only once the install finishes.
+load_image() {
+  local id=${image_id#sha256:} out root need
+  if ! as_session podman image exists "$id"; then
+    root=$(as_session podman info --format '{{.Store.GraphRoot}}') || fail "Podman doesn't run as $user: $root"
+    need=$((image_unpacked * 11 / 10))
+    (($(free_bytes "$root") >= need)) ||
+      fail "the agent host image needs $((need / 1024 / 1024)) MiB free in $root, $user's container storage, and it has $(($(free_bytes "$root") / 1024 / 1024)) MiB"
+    need=$(file_size "$work/$image_asset")
+    (($(free_bytes /var/tmp) >= need)) ||
+      fail "loading the agent host image needs $((need / 1024 / 1024)) MiB free in /var/tmp, and it has $(($(free_bytes /var/tmp) / 1024 / 1024)) MiB"
+    say "loading the agent host image into $user's Podman"
+    out=$(as_session podman load -q <"$work/$image_asset" 2>&1) || fail "Podman can't load the agent host image as $user, so Anorak stays as it was: $out"
+    as_session podman image exists "$id" || fail "the agent host image Podman loaded isn't $image_id: $out"
+  fi
+  out=$(as_session podman image inspect --format '{{index .Labels "sh.anorak.agent-host.contract"}}' "$id") &&
+    [[ "$out" == "$image_contract" ]] || fail "the agent host image $image_id has contract $out, not $image_contract"
+  as_session podman tag "$id" "localhost/anorak-agent-host:$version" >/dev/null || fail "can't tag the agent host image $image_id"
 }
 
 # at_least succeeds when the version, its letters dropped (tmux's 3.5a), is the minimum given or later
@@ -760,6 +971,11 @@ stage() {
     [[ -n "$release_json" && -n "$checksums" ]] || fail "--local-binary needs --release-json and --checksums"
     cp -- "$local_binary" "$work/" && cp -- "$release_json" "$work/release.json" && cp -- "$checksums" "$work/SHA256SUMS"
     asset=$(basename -- "$local_binary")
+    if [[ "$mode" == multi ]]; then
+      [[ -n "$local_image" ]] || fail "--mode multi with --local-binary needs --local-image, the agent host image built with it"
+      cp -- "$local_image" "$work/"
+      image_asset=$(basename -- "$local_image")
+    fi
     local given=$version
     version=$(jq -r .version "$work/release.json")
     [[ -z "$given" || "$given" == "v$version" ]] || fail "--version $given isn't the binary's release, v$version"
@@ -780,8 +996,14 @@ stage() {
   jq -e '.draft == false' "$work/release-api.json" >/dev/null || fail "release $version isn't published"
   version=${version#v}
   asset=anorak-$version-$goos-$arch
-  local name id
-  for name in "$asset" release.json SHA256SUMS; do
+  local name id names=("$asset" release.json SHA256SUMS)
+  if [[ "$mode" == multi ]]; then
+    image_asset=anorak-agent-host-$version-linux-$arch.oci.tar
+    jq -e --arg n "$image_asset" 'any(.assets[]; .name == $n)' "$work/release-api.json" >/dev/null ||
+      fail "Anorak v$version has no agent host image for $arch, which multi-user runs each person's agents in: it needs an amd64 machine for now ($install_docs)"
+    names+=("$image_asset")
+  fi
+  for name in "${names[@]}"; do
     id=$(jq -r --arg n "$name" '[.assets[] | select(.name == $n) | .id] | if length == 1 then .[0] else empty end' "$work/release-api.json")
     if [[ -z "$id" && "$name" == "$asset" && "$macos" == true ]] && ! jq -e --arg n "$name" 'any(.assets[]; .name == $n)' "$work/release-api.json" >/dev/null; then
       fail "Anorak v$version has no macOS build: a Mac installs a release that has one ($install_docs#install-on-macos)"
@@ -794,19 +1016,39 @@ stage() {
   rm -f "$work/auth"
 }
 
+# listed fails unless SHA256SUMS lists the file in $work once, with its digest
+listed() {
+  local want
+  want=$(awk -v n="$1" 'substr($0, 67) == n { print substr($0, 1, 64) }' "$work/SHA256SUMS")
+  [[ -n "$want" ]] || fail "SHA256SUMS doesn't list $1"
+  [[ "$(sha256 "$work/$1")" == "$want" ]] || fail "$1 doesn't match SHA256SUMS"
+}
+
+# verify_image accepts multi-user's agent host image only as verify does the binary, and when release.json's images
+# describe it once for this machine, and reads its ID, contract and unpacked size from there
+verify_image() {
+  [[ "$image_asset" == "anorak-agent-host-$version-linux-$arch.oci.tar" ]] ||
+    fail "$image_asset isn't the agent host image of $version for linux-$arch, which multi-user runs each person's agents in (amd64 only for now)"
+  listed "$image_asset"
+  local described
+  described=$(jq -r --arg n "$image_asset" --arg a "$arch" --arg d "$(sha256 "$work/$image_asset")" \
+    --argjson s "$(file_size "$work/$image_asset")" \
+    '[.images[]? | select(.name == $n)] | if length == 1 then .[0] else empty end |
+      select(.os == "linux" and .arch == $a and .sha256 == $d and .size == $s) | "\(.id) \(.contract) \(.unpacked_size)"' \
+    "$work/release.json")
+  read -r image_id image_contract image_unpacked <<<"$described"
+  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ && "$image_contract" =~ ^[1-9][0-9]*$ && "$image_unpacked" =~ ^[1-9][0-9]*$ ]] ||
+    fail "release.json doesn't describe $image_asset"
+}
+
 # verify accepts the binary only when SHA256SUMS lists it, and release.json, exactly once each with matching digests,
 # and release.json names it with that digest and size for this version
 verify() {
   [[ "$asset" == "anorak-$version-$goos-$arch" ]] || fail "$asset isn't the binary of $version for $goos-$arch"
   if grep -Evq '^[0-9a-f]{64}  [^/ ][^/]*$' "$work/SHA256SUMS"; then fail "SHA256SUMS is malformed"; fi
   if cut -c67- "$work/SHA256SUMS" | sort | uniq -d | grep -q .; then fail "SHA256SUMS lists a file twice"; fi
-  local name want got
-  for name in "$asset" release.json; do
-    want=$(awk -v n="$name" 'substr($0, 67) == n { print substr($0, 1, 64) }' "$work/SHA256SUMS")
-    [[ -n "$want" ]] || fail "SHA256SUMS doesn't list $name"
-    got=$(sha256 "$work/$name")
-    [[ "$got" == "$want" ]] || fail "$name doesn't match SHA256SUMS"
-  done
+  local name
+  for name in "$asset" release.json; do listed "$name"; done
   digest=$(sha256 "$work/$asset")
   jq -e --arg v "$version" --arg n "$asset" --arg d "$digest" --argjson s "$(file_size "$work/$asset")" \
     '.version == $v and ([.assets[] | select(.name == $n and .sha256 == $d and .size == $s)] | length == 1)' \
@@ -1113,10 +1355,7 @@ find_engine() { # program, name, install, the installer's command[, the folder i
   [[ "$path" == /* ]] || path=$home/$dir/$program
   if [[ ! -x "$path" && "$install" == true ]]; then
     say "installing $name for $user with its official installer"
-    if ! clean_env 600 HOME="$home" USER="$user" LOGNAME="$user" SHELL="$login_shell" PATH=/usr/local/bin:/usr/bin:/bin \
-      bash -o pipefail -c "$installer" </dev/null >"$log" 2>&1; then
-      say "installing $name failed, so agents can't use it yet: $(tail -n 3 "$log" | tr '\n' ' ')"
-    fi
+    run_installer "$name" "$installer" "$log"
   fi
   [[ -x "$path" ]] || return 0
   if ! clean_env 60 HOME="$home" USER="$user" LOGNAME="$user" PATH="$(dirname "$path"):$needs$home/.local/bin:/usr/local/bin:/usr/bin:/bin" \
@@ -1125,6 +1364,14 @@ find_engine() { # program, name, install, the installer's command[, the folder i
     return 0
   fi
   found=$path found_dir=$(dirname "$path")
+}
+
+# run_installer runs an engine's installer command as the account and says so when it fails
+run_installer() { # name, the installer's command, its log
+  if ! clean_env 600 HOME="$home" USER="$user" LOGNAME="$user" SHELL="$login_shell" PATH=/usr/local/bin:/usr/bin:/bin \
+    bash -o pipefail -c "$2" </dev/null >"$3" 2>&1; then
+    say "installing $1 failed, so agents can't use it yet: $(tail -n 3 "$3" | tr '\n' ' ')"
+  fi
 }
 
 # login_path is where the account's login shell finds a program from a clean environment, as its terminal does
@@ -1190,8 +1437,8 @@ install_tea() {
 }
 
 # antigravity_installer prints the command that installs Antigravity CLI's checked release into ~/.local/bin/agy from
-# Google's own versioned download, checked against its SHA-512; Google's installer always takes the newest
-# release and runs `agy install`, which changes the shell's profile.
+# Google's own versioned download, checked against its SHA-512, and removes the copies its own updates kept beside it;
+# Google's installer always takes the newest release and runs `agy install`, which changes the shell's profile.
 antigravity_installer() {
   local file sum check='sha512sum -c --quiet'
   case "$goos-$(uname -m)" in
@@ -1200,16 +1447,28 @@ antigravity_installer() {
   linux-aarch64 | linux-arm64) file=linux-arm/cli_linux_arm64.tar.gz sum=a3fd0c0844122e9c49471dca97064a34767291243466465be87ade0a258c2f3f36b206b3d0b3c4d281464a8541f56f8675c179952bb258b75d018b95e4d2bf23 ;;
   *) echo "echo 'Antigravity CLI has no build for $(uname -m)'; exit 1"; return ;;
   esac
-  printf '%s' "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && curl -fsSL -o \"\$d/agy.tgz\" $antigravity_url/$file && echo \"$sum  \$d/agy.tgz\" | $check && tar xzf \"\$d/agy.tgz\" -C \"\$d\" antigravity && mkdir -p \"\$HOME/.local/bin\" && install -m 755 \"\$d/antigravity\" \"\$HOME/.local/bin/agy\""
+  printf '%s' "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && curl -fsSL -o \"\$d/agy.tgz\" $antigravity_url/$file && echo \"$sum  \$d/agy.tgz\" | $check && tar xzf \"\$d/agy.tgz\" -C \"\$d\" antigravity && mkdir -p \"\$HOME/.local/bin\" && install -m 755 \"\$d/antigravity\" \"\$HOME/.local/bin/agy\" && for f in \"\$HOME\"/.local/bin/agy.*.old; do if [[ \"\${f##*/}\" =~ ^agy\\.[0-9]{19}\\.old\$ ]]; then rm -f \"\$f\"; fi; done"
 }
 
 # find_antigravity finds Antigravity CLI as find_engine does, or installs it with --antigravity, and says so plainly
-# on a processor without PCLMUL, which its build needs.
+# on a processor without PCLMUL, which its build needs. With --antigravity, one of another version where it installs
+# it, as Antigravity's own updates leave it, gets the checked release back.
 find_antigravity() {
+  local path have
   if [[ "$(uname -m)" == x86_64 ]] && ! grep -qw pclmulqdq /proc/cpuinfo; then
     if [[ "$install_antigravity" == true ]]; then say "this machine's processor lacks PCLMUL, which Antigravity CLI needs (on a VM, pick a CPU type that passes it on), so agents can't use it"; fi
     antigravity='' antigravity_dir=''
     return 0
+  fi
+  path=$(login_path agy)
+  [[ "$path" == /* ]] || path=$home/.local/bin/agy
+  if [[ "$install_antigravity" == true && "$path" == "$home/.local/bin/agy" && -x "$path" ]]; then
+    have=$(clean_env 60 HOME="$home" USER="$user" LOGNAME="$user" PATH=/usr/local/bin:/usr/bin:/bin AGY_CLI_DISABLE_AUTO_UPDATE=true \
+      "$path" --version </dev/null 2>/dev/null | head -n 1) || have=''
+    if [[ "$have" != "$antigravity_version" ]]; then
+      say "putting back Antigravity CLI $antigravity_version, the release Anorak was checked with, in place of ${have:-one that gives no version} in $home/.local/bin"
+      run_installer "Antigravity CLI" "$(antigravity_installer)" "$work/agy-install.log"
+    fi
   fi
   find_engine agy "Antigravity CLI" "$install_antigravity" "$(antigravity_installer)"
   antigravity=$found antigravity_dir=$found_dir
@@ -1388,7 +1647,7 @@ User=$user
 Group=$group
 WorkingDirectory=$hostdir
 ExecStart=$bin agent-runner run --runner-config $hostdir/runner.json --sandbox-config $sandbox_conf
-Restart=always
+Restart=$([[ "$mode" == multi ]] && echo on-failure || echo always)
 RestartSec=5
 TimeoutStopSec=60
 Environment=USER=$user HOME=$home
@@ -1433,7 +1692,7 @@ ensure_admin() {
 # state, data and database, and the binary they ran with; --full-backup adds repositories and the home folder. The
 # backup's kind is in its name. It returns non-zero, leaving nothing, when the backup can't be made and read back.
 backup() {
-  local kind=data paths=(etc/anorak var/lib/anorak/data) current
+  local kind=data paths=(etc/anorak var/lib/anorak/data) current volumes=()
   current=$(readlink -f "$bin")
   if [[ -d "$hostdir" ]]; then paths+=("${hostdir#/}"); fi
   if [[ "$full_backup" == true ]]; then
@@ -1441,12 +1700,24 @@ backup() {
     if [[ -d "$home/.anorak" ]]; then paths+=("${home#/}/.anorak"); fi # the agents' folders, never the whole home
   fi
   paths+=("${current#/}")
+  if [[ "$full_backup" == true && "$mode" == multi ]]; then # people's homes, which hold their sign-ins too
+    rm -rf -- "$backups"/.staging-* # a run cut short; the install's lock keeps out any other
+    staging=$backups/.staging-$$
+    if ! export_volumes "$staging"; then
+      rm -rf -- "$staging"
+      snapshot=''
+      return 1
+    fi
+    volumes=(-C "$staging" anorak-volumes)
+  fi
   snapshot=$backups/upgrades/$(date -u +%Y%m%dT%H%M%SZ)-$(state_get version)-$kind.tar.gz
-  if ! tar -C / -czf "$snapshot.part" "${paths[@]}" || ! tar -tzf "$snapshot.part" >/dev/null; then
+  if ! (umask 077 && tar -czf "$snapshot.part" -C / "${paths[@]}" ${volumes[@]+"${volumes[@]}"}) || ! tar -tzf "$snapshot.part" >/dev/null; then
     rm -f "$snapshot.part"
+    if [[ -n "$staging" ]]; then rm -rf -- "$staging"; fi
     snapshot=''
     return 1
   fi
+  if [[ -n "$staging" ]]; then rm -rf -- "$staging"; fi
   chmod 0600 "$snapshot.part"
   mv "$snapshot.part" "$snapshot"
 }
@@ -1477,7 +1748,7 @@ fresh_install() {
   outcome='failed-after-change'
   # who it runs as first, so a run cut short carries on as the same account, as a first install still
   install -d -o root -g "$rootgroup" -m 0755 "$etc"
-  state_set "user=$user" "uid=$uid" "phase=installing" "mode=$mode" "containers=$containers" "engine=$engine" "engine_socket=$engine_socket"
+  state_set "user=$user" "uid=$uid" "phase=installing" "mode=$mode" "containers=$containers" "engine=$engine" "engine_socket=$engine_socket" "max_people=$max_people"
   if [[ "$macos" == true ]]; then state_set "os=macos"; fi # a backup goes back only on its own system; none is Linux
   if [[ -e /usr/local/bin/tea && -z "$(state_get tea)" ]]; then state_set "tea=theirs"; fi
   set_aside_old_home
@@ -1486,56 +1757,100 @@ fresh_install() {
   write_config
   as_user migrate
   ensure_admin
-  # upgrades keep what the admin chose
-  as_user admin agents owner --username "$admin_user"
+  # upgrades keep what the admin chose; multi-user lets whoever can write to a repo use agents, each in their container
+  as_user admin agents owner --username "$admin_user" --policy "$([[ "$mode" == multi ]] && echo writers || echo owner)"
   as_user admin agents enable
   write_units
   svc_start anorak
   healthy "$version" "$digest" || fail "Anorak doesn't answer healthy: $(logs_of anorak)"
-  setup_host
-  start_host
+  if [[ "$mode" == single ]]; then # multi-user runs each person's agents in their own container instead
+    setup_host
+    start_host
+  fi
   state_set "version=$version" "digest=$digest" "binary=$(readlink -f "$bin")" "phase=installed"
   outcome=fresh
   say "fresh install done: $(sed -n 's/^ROOT_URL *= *//p' "$conf")"
 }
 
 upgrade() {
-  local installed was_healthy=false
+  local installed was_healthy=false what
   installed=$(state_get version)
   ensure_dirs
   write_units
-  if [[ "$(state_get digest)" == "$digest" ]]; then
+  if [[ "$switching" == false && "$(state_get digest)" == "$digest" ]]; then
     svc_active anorak || svc_start anorak
     healthy "$version" "$digest" || fail "Anorak $version doesn't answer healthy: $(logs_of anorak)"
     ensure_admin
-    setup_host
-    if [[ "$host_changed" == true ]] || ! svc_active anorak-agent-host; then start_host; fi
+    if [[ "$mode" == single ]]; then
+      setup_host
+      if [[ "$host_changed" == true ]] || ! svc_active anorak-agent-host; then start_host; fi
+    else
+      builtin_host_followup || true # it said why
+    fi
     outcome=unchanged
     say "Anorak $version is installed already"
     return
   fi
-  if [[ "$allow_restart" == false ]]; then
-    [[ "$(ask "Restart Anorak $installed to upgrade it to $version? [y/N]")" == [yY]* ]] || fail "not upgraded"
+  what="to upgrade it to $version"
+  if [[ "$switching" == true ]]; then
+    # the way back this switch recorded must still be there before anything stops
+    snapshot=$(state_get switch_backup)
+    if [[ -n "$snapshot" && ! -f "$snapshot" ]]; then
+      fail "the backup this switch took before it changed anything, $snapshot, is gone: put it back to carry on, or restore another backup from before the switch"
+    fi
+    switch_note
+    what="to switch it to multi-user"
+    if [[ "$(state_get digest)" != "$digest" ]]; then what+=" and upgrade it to $version"; fi
+  elif [[ "$mode" == multi ]]; then
+    people_note
   fi
-  say "upgrading Anorak $installed to $version"
+  if [[ "$allow_restart" == false ]]; then
+    [[ "$(ask "Restart Anorak $installed $what? [y/N]")" == [yY]* ]] || fail "not $([[ "$switching" == true ]] && echo switched || echo upgraded)"
+  fi
+  if [[ "$switching" == true ]]; then
+    say "switching Anorak $installed to multi-user"
+    # from here a rerun carries on as this switch, with this release; a restore of its backup clears it
+    if [[ -z "$(state_get switch)" ]]; then
+      state_set "switch=started" "switch_version=$version" "switch_digest=$digest" "switch_policy=$switch_policy"
+    fi
+  else
+    say "upgrading Anorak $installed to $version"
+  fi
   healthy "$installed" "$(state_get digest)" && was_healthy=true
+  # people's turns end only through a server that answers; its stop then keeps any grant or reconcile from starting more
+  if [[ "$mode" == multi && "$switching" == false && "$was_healthy" == true ]]; then drain_people; fi
   local host_ran=false
   if svc_active anorak-agent-host; then host_ran=true; fi
   svc_stop anorak-agent-host 2>/dev/null || true
   svc_stop anorak # its git over SSH runs inside it, so its graceful stop lets those finish first
-  if ! backup; then
+  if [[ "$mode" == multi ]] && ! stop_people; then
+    svc_start anorak
+    fail "people's containers didn't stop, so nothing changed: Anorak $installed runs again"
+  fi
+  # a switch a run cut short started keeps the backup from before it, the single-user install to go back to
+  snapshot=$(state_get switch_backup)
+  if [[ "$switching" == false || -z "$snapshot" ]] && ! backup; then
+    if [[ "$(state_get switch)" == started ]]; then switch_forget; fi
     svc_start anorak
     if [[ "$host_ran" == true ]]; then svc_start anorak-agent-host || true; fi
     fail "backing up failed, so nothing changed: Anorak $installed runs again"
   fi
   outcome='failed-after-change'
   if [[ "$was_healthy" == true ]]; then state_set "last_good_backup=$snapshot"; fi
+  if [[ "$switching" == true ]]; then state_set "switch=backed-up" "switch_backup=$snapshot"; fi
   state_set "previous_binary=$(readlink -f "$bin")"
   rotate "$backups/upgrades" 3
   install_binary
   if ! as_user migrate; then
     recovery_hint "$snapshot"
     fail "migrating the database to $version failed"
+  fi
+  # before the server starts, so its first reconcile makes each person's container again on the new image, once; a
+  # restore of the backup puts the old file back
+  if [[ "$mode" == multi ]]; then write_containers_conf; fi
+  if [[ "$switching" == true ]] && ! switch_server; then
+    recovery_hint "$snapshot"
+    fail "switching the instance to multi-user failed"
   fi
   svc_start anorak
   if ! healthy "$version" "$digest"; then
@@ -1544,13 +1859,166 @@ upgrade() {
     fail "Anorak $version doesn't answer healthy: $(logs_of anorak)"
   fi
   ensure_admin
-  setup_host
-  start_host
+  if [[ "$mode" == single ]]; then
+    setup_host
+    start_host
+  elif ! builtin_host_followup && [[ "$switching" == true ]]; then
+    fail "the switch can't tell whether the built-in agent host retires: run the script again with --mode multi"
+  fi
   state_set "version=$version" "digest=$digest" "binary=$(readlink -f "$bin")"
   # binaries only, as anorak-<version>-<digest>, which leaves macOS's anorak-dump
   find "$libdir" -mindepth 1 -maxdepth 1 -name 'anorak-[0-9]*' ! -path "$(readlink -f "$bin")" ! -path "$(state_get previous_binary)" -exec rm -f -- {} +
+  if [[ "$switching" == true ]]; then
+    switch_forget
+    outcome=switched
+    say "switched to multi-user: sign in again in Settings > Agents (Sign in to Claude / Codex), which makes your own container; people you invite do the same"
+    say "the backup from before the switch is $snapshot: sudo bash install.sh --restore $snapshot puts the single-user install back"
+    return
+  fi
   outcome=upgraded
   say "upgraded to $version"
+  if [[ "$mode" == multi ]]; then
+    say "the server makes people's containers again on $version, each with a new token: GET /api/v1/admin/agents/containers lists them"
+  fi
+}
+
+# switch_forget clears a switch's journal: it finished, or was undone
+switch_forget() { state_set "switch=" "switch_backup=" "switch_version=" "switch_digest=" "switch_policy="; }
+
+# switch_note says what a switch to multi-user does, before it asks
+switch_note() {
+  say "switching to multi-user: each person's agents, yours too, run in their own container on this server, where each signs in to Claude and Codex again; repos on the built-in agent host move to each person's own container, and the built-in host saves the work it holds and retires; $([[ "$switch_policy" == writers ]] && echo "whoever can write to a repo can use agents" || echo "who uses agents stays as saved"); there's no way back to single-user but restoring the backup taken now"
+}
+
+# switch_server switches the instance to multi-user, with the server stopped: the server's reconcile then writes the
+# stops of the built-in host's turns. The install is multi-user from here, with the built-in host retiring.
+switch_server() {
+  local out
+  out=$(as_user admin agents switch-multi --policy "$(state_get switch_policy)") || { say "$out"; return 1; }
+  state_set "mode=multi" "containers=$containers" "engine=$engine" "engine_socket=$engine_socket" "max_people=$max_people" "switch=switched"
+  # its runner ends once its retirement finishes, and must then stay ended
+  if [[ -f "$units/anorak-agent-host.service" ]]; then linux_host_unit; fi
+}
+
+# builtin_host_followup looks after the built-in host a switch to multi-user retired: its service runs until the server
+# deleted the host, which then signs its config off, and only then is the service removed. It fails when the server
+# can't say where the host stands.
+builtin_host_followup() {
+  local st
+  [[ -f "$units/anorak-agent-host.service" || -f "$hostdir/runner.json" ]] || return 0
+  st=$(as_user admin agents builtin-status) || { say "warning: the built-in agent host's retirement can't be read: $st"; return 1; }
+  if [[ "$(jq -r .state <<<"$st")" == retiring ]]; then
+    start_retiring_host
+    st=$(as_user admin agents builtin-status) || { say "warning: the built-in agent host's retirement can't be read: $st"; return 1; }
+  fi
+  case $(jq -r .state <<<"$st") in
+  retiring)
+    say "the built-in agent host is retiring: it saves or removes the work it holds, then the server deletes it (waiting for: $(jq -r '(.waiting_for // []) | join(", ")' <<<"$st")); Site Administration > Agents shows it, and the next run of this script removes its service"
+    ;;
+  none)
+    svc_stop anorak-agent-host 2>/dev/null || true
+    if [[ -f "$hostdir/runner.json" ]] && ! as_account "$bin" agent-runner unregister --runner-config "$hostdir/runner.json" >/dev/null 2>&1; then
+      mv -f -- "$hostdir/runner.json" "$hostdir/runner.json.forgotten" # kept, and not signed off again
+      say "the built-in agent host was forgotten before its retirement finished: $hostdir keeps what it held, for you to look through and remove"
+    fi
+    if [[ -f "$units/anorak-agent-host.service" ]]; then
+      systemctl disable -q anorak-agent-host.service 2>/dev/null || true
+      rm -f -- "$units/anorak-agent-host.service"
+      systemctl daemon-reload
+      say "the built-in agent host retired: its service is removed"
+    fi
+    ;;
+  *) say "warning: the built-in agent host still serves this multi-user instance: $st" ;;
+  esac
+}
+
+# start_retiring_host starts the retiring built-in host, which may finish at once and end: then the server deleted it
+start_retiring_host() {
+  svc_active anorak-agent-host || svc_start anorak-agent-host
+  sleep 3
+  svc_active anorak-agent-host && return 0
+  [[ "$(as_user admin agents builtin-status | jq -r .state)" != none ]] || return 0
+  fail "the retiring built-in agent host doesn't run, so it can't save the work it holds: $(logs_of anorak-agent-host)"
+}
+
+# check_backup_volumes refuses, before anything changes, a full backup whose people's volumes don't add up: each listed
+# once, named for its person, in a slot of its own below max_people, its archive in the backup
+check_backup_volumes() {
+  local file=$1 max
+  tar -C "$work" -xzf "$file" --occurrence=1 anorak-volumes/volumes.json || fail "$file holds no list of people's volumes"
+  max=$(tar -xzOf "$file" --occurrence=1 etc/anorak/containers.json 2>/dev/null | jq -r '.max_people // 16') || max=16
+  jq -e --argjson max "$max" 'type == "array" and all(.[]; (.name | test("^anorak-home-[1-9][0-9]*$")) and .person == (.name | ltrimstr("anorak-home-"))
+    and (.slot | test("^[0-9]+$")) and (.slot | tonumber) < $max) and (map(.name) | unique | length) == length and (map(.slot) | unique | length) == length' \
+    "$work/anorak-volumes/volumes.json" >/dev/null || fail "$file's list of people's volumes doesn't add up, so it can't be put back"
+  for n in $(jq -r '.[].name' "$work/anorak-volumes/volumes.json"); do
+    grep -qxF "anorak-volumes/$n.tar" "$work/listing" || fail "$file lists the volume $n but doesn't hold it"
+    tar -xzOf "$file" --occurrence=1 "anorak-volumes/$n.tar" | tar -tf - >/dev/null || fail "$file's copy of the volume $n can't be read"
+  done
+  local slot
+  for n in $(person_volumes); do # the ones it doesn't name stay, and F1's adoption lists one in a taken slot as a conflict
+    if jq -e --arg n "$n" 'any(.[]; .name == $n)' "$work/anorak-volumes/volumes.json" >/dev/null; then continue; fi
+    slot=$(as_session podman volume inspect --format '{{index .Labels "sh.anorak.slot"}}' "$n") || continue
+    if jq -e --arg s "$slot" 'any(.[]; .slot == $s)' "$work/anorak-volumes/volumes.json" >/dev/null; then
+      say "warning: $n isn't in the backup and stays, but the backup gives its slot $slot to another person: its person's container waits until one of the two volumes is removed (anorak admin agents containers lists both)"
+    fi
+  done
+  if [[ -f "$volumes_journal" ]]; then return 0; fi # the restore cut short set them aside already
+  local size need=0
+  for n in $(jq -r '.[].name' "$work/anorak-volumes/volumes.json"); do
+    if as_session podman volume exists "$n"; then
+      size=$(volume_bytes "$n") && [[ "$size" =~ ^[0-9]+$ ]] || fail "can't measure the volume $n"
+      need=$((need + size))
+    fi
+  done
+  (($(free_bytes "$backups") >= need)) || fail "setting people's volumes aside needs $((need / 1024 / 1024)) MiB free in $backups, and it has $(($(free_bytes "$backups") / 1024 / 1024)) MiB"
+}
+
+# check_backup_members refuses a backup holding names a backup of this script never does, as it goes back as root into
+# /: only Anorak's settings and data, the binary it ran with, the account's agents' folders and people's volumes
+check_backup_members() {
+  local bad
+  bad=$(awk -v b="${2#/}" -v h="${3:+${3#/}/.anorak/}" '/(^|\/)\.\.(\/|$)/ || /^\// { print; next }
+    index($0, "etc/anorak/") == 1 || index($0, "var/lib/anorak/") == 1 || index($0, "anorak-volumes/") == 1 || $0 == b { next }
+    h != "" && (index($0, h) == 1 || $0 == substr(h, 1, length(h) - 1)) { next }
+    { print }' "$work/listing" | head -n 3)
+  [[ -z "$bad" ]] || fail "$1 holds files outside what an Anorak backup holds, so it isn't put back: ${bad//$'\n'/, }"
+}
+
+# restore_volumes puts a full backup's people's volumes back, journaled in $volumes_journal so a run cut short is
+# finished by running it again: first every current one the backup names is exported into $volumes_journal.d and read
+# back, and only then is each removed, made again with the backup's labels and imported, one by one. Volumes the backup
+# doesn't name stay. What they held before ends up in the folder given.
+restore_volumes() {
+  local file=$1 failed=$2 keep=$volumes_journal.d n person slot
+  if [[ ! -f "$volumes_journal" ]]; then
+    rm -rf -- "${keep:?}"
+    (umask 077 && mkdir -p "$keep" && echo "file=$file" >"$volumes_journal")
+  fi
+  if ! grep -qx set-aside "$volumes_journal"; then # nothing is removed before this, so it runs again whole
+    for n in $(jq -r '.[].name' "$work/anorak-volumes/volumes.json"); do
+      if as_session podman volume exists "$n"; then
+        say "setting $n aside"
+        if ! (umask 077 && volume_export "$n" >"$keep/$n.tar") || ! tar -tf "$keep/$n.tar" >/dev/null; then
+          fail "can't set the volume $n aside, so people's volumes stay as they were: run the restore again once that's fixed"
+        fi
+      fi
+    done
+    echo set-aside >>"$volumes_journal"
+  fi
+  for n in $(jq -r '.[].name' "$work/anorak-volumes/volumes.json"); do
+    if grep -qx "done=$n" "$volumes_journal"; then continue; fi
+    person=$(jq -r --arg n "$n" '.[] | select(.name == $n) | .person' "$work/anorak-volumes/volumes.json")
+    slot=$(jq -r --arg n "$n" '.[] | select(.name == $n) | .slot' "$work/anorak-volumes/volumes.json")
+    say "putting $n back"
+    if as_session podman volume exists "$n" && ! as_session podman volume rm --force "$n" >/dev/null ||
+      ! as_session podman volume create --label "sh.anorak.person=$person" --label "sh.anorak.slot=$slot" "$n" >/dev/null ||
+      ! tar -xzOf "$file" --occurrence=1 "anorak-volumes/$n.tar" | as_session podman volume import "$n" -; then
+      fail "putting the volume $n back failed; what it held before is in $keep: run sudo bash install.sh --restore $file again"
+    fi
+    echo "done=$n" >>"$volumes_journal"
+  done
+  if [[ -d "$keep" ]]; then mv "$keep" "$failed/volumes"; fi # a run cut short after it moved them finishes here
+  rm -f -- "$volumes_journal"
 }
 
 # restore_backup puts back a backup an upgrade took. It first checks the backup holds the install state and that the
@@ -1576,22 +2044,9 @@ restore_backup() {
   if [[ "${taken_on:-linux}" != "$([[ "$macos" == true ]] && echo macos || echo linux)" ]]; then
     fail "$file was taken on ${taken_on:-Linux}, and an upgrade backup goes back only on the system that took it: move Anorak with a nightly dump instead"
   fi
-  if [[ -z "$binary" ]] || { ! grep -qxF "${binary#/}" "$work/listing" && [[ ! -x "$binary" ]]; }; then
+  [[ "$binary" =~ ^$libdir/anorak-[0-9A-Za-z.+-]+-[0-9a-f]{12}$ ]] || fail "$file names ${binary:-no binary} as its binary, which isn't one this script installs"
+  if ! grep -qxF "${binary#/}" "$work/listing" && [[ ! -x "$binary" ]]; then
     fail "the binary $file ran with is in neither the backup nor $libdir"
-  fi
-  svc_stop anorak-agent-host 2>/dev/null || true
-  svc_stop anorak 2>/dev/null || true
-  outcome='failed-after-change'
-  # outside /etc/anorak, which moves aside next: a restore after an uninstall cut short is finished by running it again
-  if [[ "$gone" == true ]]; then echo "$file" >"$restore_pending"; fi
-  failed=$backups/failed/$(date -u +%Y%m%dT%H%M%SZ)
-  install -d -m 0700 "$failed"
-  if [[ -d "$etc" ]]; then mv "$etc" "$failed/etc"; fi
-  if [[ "$kind" == full && -d "$data" ]]; then
-    mv "$data" "$failed/data"
-  else
-    if [[ -d "$data/data" ]]; then mv "$data/data" "$failed/data-data"; fi
-    if [[ -d "$hostdir" ]]; then mv "$hostdir" "$failed/agent-host"; fi
   fi
   # a full backup holds the agents' folders of the account it ran as, which come back as they were
   local account_home account
@@ -1601,15 +2056,92 @@ restore_backup() {
   else
     account_home=$(xargs -r getent passwd <<<"$account" | cut -d: -f6)
   fi
+  check_backup_members "$file" "$binary" "$account_home"
+  # multi-user: people's containers stop first, and every host gets a new token from the restored server, as the
+  # backup's database holds older tokens' hashes than their secrets; a full backup puts their volumes back too
+  local multi=false image has_volumes=false
+  if [[ "$(sed -n 's/^mode=//p' "$work/etc/anorak/install.state" | tail -n 1)" == multi ]]; then
+    multi=true
+    # shellcheck disable=SC2034 # gid: the passwd fields in order
+    IFS=: read -r user _ uid gid _ home _ <<<"$(getent passwd "$(sed -n 's/^user=//p' "$work/etc/anorak/install.state" | tail -n 1)")"
+    [[ -n "$home" ]] || fail "the account $file's install ran as is gone"
+    session_bus || fail "$user's user session doesn't start: sudo systemctl restart user@$uid.service, then run this again"
+    image=$(backup_image "$file")
+    if [[ -n "$image" ]] && ! as_session podman image exists "${image#sha256:}"; then
+      fail "the agent host image people's containers ran with then, $image, isn't in $user's Podman any more: load it again from that release's anorak-agent-host-$was-linux-amd64.oci.tar (as $user: podman load -i FILE), then run this again"
+    fi
+    if [[ -f "$volumes_journal" && "$(sed -n 's/^file=//p' "$volumes_journal")" != "$file" ]]; then
+      fail "a restore of people's volumes from $(sed -n 's/^file=//p' "$volumes_journal") didn't finish: run sudo bash install.sh --restore $(sed -n 's/^file=//p' "$volumes_journal") again"
+    fi
+    if [[ "$kind" == full ]]; then # every multi-user full backup lists people's volumes, none or more
+      has_volumes=true
+      check_backup_volumes "$file"
+    fi
+  fi
+  # a backup from before a switch to multi-user, put back over it: nothing serves people's containers then, so they
+  # stop and their unit files go aside; their volumes stay, for a later switch to find again
+  # a single-user backup over a multi-user install, or one a switch started on: its built-in host is set up again
+  # outside /etc/anorak, which the backup replaces, until the host runs, so a restore run again still knows
+  local rollback=false
+  if [[ "$multi" == false && ( -f "$rollback_pending" || "$(state_get mode)" == multi || -n "$(state_get switch)" ) ]]; then
+    rollback=true
+    touch "$rollback_pending"
+  fi
+  local people_units=() people=false
+  if [[ "$multi" == false && "$macos" == false && -n "$account_home" ]]; then
+    people_units=("$account_home"/.config/containers/systemd/anorak-person-*.container)
+    [[ -f "${people_units[0]}" ]] || people_units=()
+    # shellcheck disable=SC2034 # gid: the passwd fields in order
+    IFS=: read -r user _ uid gid _ home _ <<<"$(getent passwd "$account")"
+    if ((${#people_units[@]} > 0)); then
+      people=true
+    elif [[ -f "/var/lib/systemd/linger/$account" ]] && command -v podman >/dev/null; then
+      local secrets
+      session_bus || fail "$user's user session doesn't start, so people's containers can't be looked for: sudo systemctl restart user@$uid.service, then run this again"
+      secrets=$(as_session podman secret ls --format '{{.Name}}') || fail "Podman can't list $user's secrets, so people's containers can't be looked for: $secrets"
+      if grep -qE '^anorak-host-[1-9][0-9]*$' <<<"$secrets"; then people=true; fi # a container's setup cut short before its unit file
+    fi
+  fi
+  if [[ "$people" == true ]]; then
+    session_bus || fail "$user's user session doesn't start: sudo systemctl restart user@$uid.service, then run this again"
+  fi
+  svc_stop anorak-agent-host 2>/dev/null || true
+  svc_stop anorak 2>/dev/null || true
+  if [[ "$multi" == true || "$people" == true ]]; then # once the server is down, so neither a grant nor its reconcile starts one again
+    if ! stop_people; then
+      svc_start anorak || true
+      fail "people's containers didn't stop, so nothing changed"
+    fi
+    remove_person_secrets
+  fi
+  outcome='failed-after-change'
+  # outside /etc/anorak, which moves aside next: a restore after an uninstall cut short is finished by running it again
+  if [[ "$gone" == true ]]; then echo "$file" >"$restore_pending"; fi
+  failed=$backups/failed/$(date -u +%Y%m%dT%H%M%SZ)
+  install -d -m 0700 "$failed"
+  if ((${#people_units[@]} > 0)); then # last, as their files are how a restore run again finds them
+    install -d -m 0700 "$failed/people-units"
+    mv -- "${people_units[@]}" "$failed/people-units/"
+    as_session systemctl --user daemon-reload
+  fi
+  if [[ -d "$etc" ]]; then mv "$etc" "$failed/etc"; fi
+  if [[ "$kind" == full && -d "$data" ]]; then
+    mv "$data" "$failed/data"
+  else
+    if [[ -d "$data/data" ]]; then mv "$data/data" "$failed/data-data"; fi
+    if [[ -d "$hostdir" ]]; then mv "$hostdir" "$failed/agent-host"; fi
+  fi
   if [[ "$kind" == full && -n "$account_home" && -d "$account_home/.anorak" ]] && grep -qx "${account_home#/}/.anorak/" "$work/listing"; then
     mv "$account_home/.anorak" "$failed/home-anorak"
   fi
   if [[ "$macos" == true ]]; then # bsdtar won't extract through /etc and /var, links into /private: the names go there
     tar -C / -xzf "$file" -s '#^etc/#private/etc/#S' -s '#^var/#private/var/#S'
   else
-    tar -C / -xzf "$file"
+    tar -C / --anchored --exclude=anorak-volumes -xzf "$file" # people's volumes go back into Podman, below
   fi
   link_bin "$binary"
+  switch_forget # a switch's own backup holds its journal: putting it back undoes the switch
+  if [[ "$has_volumes" == true ]]; then restore_volumes "$file" "$failed"; fi
   rotate "$backups/failed" 2
   # after an uninstall, or with a backup the uninstall took, the services and parked runners come back first
   if [[ "$(state_get phase)" == uninstall* ]]; then gone=true; fi
@@ -1621,7 +2153,13 @@ restore_backup() {
   fi
   svc_start anorak
   healthy "$was" "$(sha256 "$binary")" || fail "the restored Anorak $was doesn't answer healthy: $(logs_of anorak)"
-  if [[ -f "$host_job" ]]; then
+  if [[ "$rollback" == true ]]; then # a unit as a switch left it, or none once it retired
+    mode=single
+    resolve_user
+    setup_host
+    start_host
+    rm -f -- "${rollback_pending:?}"
+  elif [[ -f "$host_job" ]]; then
     start_host
   elif [[ "$gone" == true ]]; then
     setup_host
@@ -1631,6 +2169,7 @@ restore_backup() {
     state_set "phase=installed" "uninstall_backup="
     rm -f -- "${restore_pending:?}"
   fi
+  if [[ "$multi" == true ]]; then rm -f -- "${rollback_pending:?}"; fi # a multi-user install again, with no built-in host to set up
   outcome=restored
   say "restored Anorak $was from $file; what was there is in $failed"
 }
@@ -1778,8 +2317,8 @@ set_aside_old_home() {
 # runner_key says whether a name is one of the runner containers the server adds to the account's Podman, by the exact
 # names services/anorak/runners gives them
 runner_key() {
-  local one='^anorak-(container|trial)-[0-9a-f]{12}$' fleet='^anorak-fleet-[a-z][a-z0-9-]{0,30}-[0-9]{1,2}-[0-9a-f]{8}$'
-  [[ "$1" =~ $one || "$1" =~ $fleet ]]
+  local one='^anorak-(container|trial)-[0-9a-f]{12}$' fleet='^anorak-fleet-[a-z][a-z0-9-]{0,30}-[0-9]{1,2}-[0-9a-f]{8}$' person='^anorak-person-[1-9][0-9]*$'
+  [[ "$1" =~ $one || "$1" =~ $fleet || "$1" =~ $person ]] # people's own agent hosts, multi-user's, park and go the same way
 }
 
 runner_units() { echo "$home/.config/containers/systemd"; }
@@ -2042,9 +2581,21 @@ purge_runners() {
     for n in $names; do
       if { [[ "$n" == *-docker ]] && runner_key "${n%-docker}"; } ||
         { [[ "$n" =~ ^anorak-cache-[a-z][a-z0-9-]{0,30}-[0-9a-f]{32}$ ]] &&
-          [[ -n "$(as_session podman volume inspect --format '{{index .Labels "anorak.fleet-cache"}}' "$n" 2>/dev/null)" ]]; }; then
+          [[ -n "$(as_session podman volume inspect --format '{{index .Labels "anorak.fleet-cache"}}' "$n" 2>/dev/null)" ]]; } ||
+        { [[ "$n" =~ ^anorak-home-[1-9][0-9]*$ ]] &&
+          [[ -n "$(as_session podman volume inspect --format '{{index .Labels "sh.anorak.person"}}' "$n" 2>/dev/null)" ]]; }; then
         as_session podman volume rm --force "$n" >/dev/null || fail "can't remove the volume $n"
       fi
+    done
+    names=$(as_session podman secret ls --format '{{.Name}}') || fail "Podman can't list $user's secrets: $names"
+    for n in $names; do
+      if [[ "$n" =~ ^anorak-host-[1-9][0-9]*$ ]]; then as_session podman secret rm "$n" >/dev/null || fail "can't remove the secret $n"; fi
+    done
+    # multi-user's agent host images, by the name the release and the install give them; one a container still uses stays
+    names=$(as_session podman image ls --filter reference='localhost/anorak-agent-host:*' --filter label=sh.anorak.agent-host.contract --format '{{.Repository}}:{{.Tag}}') ||
+      fail "Podman can't list $user's images: $names"
+    for n in $names; do
+      as_session podman image rm "$n" >/dev/null 2>&1 || say "kept the agent host image $n, which a container still uses"
     done
   fi
   remove_tree "$home/.local/share/anorak"
@@ -2123,6 +2674,7 @@ main() {
   flock -w 1800 9 || fail "another install or the nightly dump holds $lock"
   if [[ "$(state_get phase)" == purging ]]; then fail "a purge didn't finish: run sudo bash install.sh --uninstall --purge again, then install"; fi
   if [[ -f "$restore_pending" && -z "$restore" ]]; then fail "a restore didn't finish: run sudo bash install.sh --restore $(cat "$restore_pending") again"; fi
+  if [[ -f "$volumes_journal" && -z "$restore" ]]; then fail "a restore of people's volumes didn't finish: run sudo bash install.sh --restore $(sed -n 's/^file=//p' "$volumes_journal") again"; fi
   if [[ -n "$restore" ]]; then
     restore_backup
     exit 0
@@ -2132,20 +2684,39 @@ main() {
   fi
   resolve_user
   chown "$user:$gid" "$lock"
+  if [[ -f "$state" ]]; then # one started, also one cut short, finishes in its mode; one from before modes is single
+    local saved
+    saved=$(state_get mode)
+    if [[ "$mode" != "${saved:-single}" ]]; then
+      [[ "$mode" == multi ]] ||
+        fail "this install is multi-user, which doesn't go back to single-user: run the script with --mode multi, or remove it first with --uninstall --purge"
+      [[ "$(state_get phase)" == installed ]] || fail "only a finished single-user install switches to multi-user: run the script with --mode single first"
+      switching=true
+    fi
+    if [[ -n "$(state_get switch)" ]]; then switching=true; fi
+  fi
+  if [[ "$mode" == multi ]]; then multi_preflight; fi
   stage
   verify
+  if [[ "$mode" == multi ]]; then verify_image; fi
+  if [[ "$switching" == true && -n "$(state_get switch_digest)" && "$(state_get switch_digest)" != "$digest" ]]; then
+    fail "a switch to multi-user with Anorak $(state_get switch_version) didn't finish: run that release's install.sh again with --mode multi"
+  fi
   first=false
   if legacy || [[ ! -f "$state" || "$(state_get phase)" == installing ]]; then first=true; fi
   if [[ "$first" == true ]]; then fresh_inputs; fi
   containers_inputs "$first"
+  if [[ "$mode" == multi ]]; then containers=yes; fi # each person's agents run in a container
   if [[ "$wsl" == true && "$containers" == yes && "$(state_get containers)" != yes ]]; then wsl_memory_note; fi
   if [[ "$macos" == true && "$containers" == yes ]]; then
     say "runner containers aren't supported on macOS, which lacks the systemd and rootless Podman they need, so they stay off"
     containers=no
   fi
   if [[ "$containers" == yes ]]; then setup_containers; fi
-  # a first install saves them with its first state, as a state without an account reads as an install from before
-  if [[ "$first" == false ]]; then state_set "mode=$mode" "containers=$containers" "engine=$engine" "engine_socket=$engine_socket"; fi
+  if [[ "$mode" == multi ]]; then load_image; fi
+  # a first install saves them with its first state, as a state without an account reads as an install from before; a
+  # switch once the server is multi-user, so its backup holds the single-user state
+  if [[ "$first" == false && "$switching" == false ]]; then state_set "mode=$mode" "containers=$containers" "engine=$engine" "engine_socket=$engine_socket" "max_people=$max_people"; fi
   if legacy; then reset_legacy_install; fi
   if [[ "$first" == true ]]; then
     fresh_install
@@ -2155,6 +2726,10 @@ main() {
     upgrade
   fi
   write_containers_conf
+  if [[ "$mode" == multi ]]; then
+    as_user admin agents mode multi >/dev/null || fail "saving the instance as multi-user failed"
+    memory_note
+  fi
   if [[ "$wsl" == true ]]; then wsl_notes; fi
   if [[ "$macos" == true && "$outcome" == fresh ]]; then mac_notes; fi
 }

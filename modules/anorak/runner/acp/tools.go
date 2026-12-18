@@ -244,7 +244,7 @@ func (s *session) askTool(ctx context.Context, callID, tool string, a runner.Ask
 		s.asked, s.askedCtx, s.askedTool, s.askedInput, s.offered, s.answer, s.abort = id, ctx, tool, nil, options, wait, abort
 		s.emit(agent.KindApprovalRequested, agent.ApprovalRequested{
 			RequestID: id, CallID: callID, Tool: tool, Summary: conversation.Cut(a.Summary, 1024), Options: options,
-			Permission: a.Permission, PermissionPin: a.PermissionPin, Pin: a.Pin, Seal: a.Seal,
+			Permission: a.Permission, PermissionPin: a.PermissionPin, Pin: a.Pin, Seal: a.Seal, Edit: a.Edit,
 		})
 	})
 	switch {
@@ -276,11 +276,22 @@ func (s *session) anorakTool(title string) string {
 	return ""
 }
 
+// reported is the runner's tool an agent's report of a call names, by its title or as bridgeAsk, and the input it
+// reports for it; "" when none.
+func (s *session) reported(u *SessionUpdate) (string, json.Value) {
+	if name := s.anorakTool(u.Title); name != "" {
+		return name, u.RawInput
+	}
+	return s.bridgeAsk(u)
+}
+
 // matchHeld is the first held agent report of a call of tool with input, or with no input yet; "" when none.
 func (s *session) matchHeld(tool string, input json.Value) string {
 	for _, id := range s.heldOrder {
-		if h := s.held[id]; h != nil && s.anorakTool(h.Title) == tool && sameInput(h.RawInput, input) {
-			return id
+		if h := s.held[id]; h != nil {
+			if name, in := s.reported(h); name == tool && sameInput(in, input) {
+				return id
+			}
 		}
 	}
 	return ""
@@ -288,9 +299,9 @@ func (s *session) matchHeld(tool string, input json.Value) string {
 
 // matchBridged takes the first bridge call the held report matches, and reports whether there was one.
 func (s *session) matchBridged(h *SessionUpdate) bool {
-	tool := s.anorakTool(h.Title)
+	tool, input := s.reported(h)
 	for i, b := range s.bridged {
-		if b.tool == tool && sameInput(h.RawInput, b.input) {
+		if b.tool == tool && sameInput(input, b.input) {
 			s.bridged = slices.Delete(s.bridged, i, i+1)
 			return true
 		}
@@ -320,7 +331,7 @@ func (s *session) hold(id string, u *SessionUpdate) (*SessionUpdate, bool) {
 	}
 	h := s.held[id]
 	if h == nil {
-		if s.called[id] || s.own[id] || s.anorakTool(u.Title) == "" {
+		if tool, _ := s.reported(u); s.called[id] || s.own[id] || tool == "" {
 			return u, false
 		}
 		h = &SessionUpdate{SessionUpdate: u.SessionUpdate, ToolCallID: u.ToolCallID}

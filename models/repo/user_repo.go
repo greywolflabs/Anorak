@@ -7,6 +7,7 @@ import (
 	"context"
 	"strings"
 
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
@@ -24,8 +25,8 @@ type StarredReposOptions struct {
 	IncludePrivate bool
 	// Actor is the user the private repositories are gated on: a private repo is only
 	// returned when Actor still has access to it, even if it was starred while access was granted.
-	Actor         *user_model.User
-	HideOwnStores bool // as lists people see do
+	Actor           *user_model.User
+	HideHiddenRepos bool // as lists people see do
 }
 
 func (opts *StarredReposOptions) ToOrders() string {
@@ -54,7 +55,7 @@ func (opts *StarredReposOptions) ToConds() builder.Cond {
 		// a public repo under a limited/private owner is not publicly reachable, so exclude it too
 		cond = cond.And(PublicRepoUnderPublicOwnerCond())
 	}
-	if opts.HideOwnStores {
+	if opts.HideHiddenRepos {
 		cond = cond.And(NotHiddenRepoCond())
 	}
 	return cond
@@ -81,8 +82,8 @@ type WatchedReposOptions struct {
 	IncludePrivate bool
 	// Actor is the user the private repositories are gated on: a private repo is only
 	// returned when Actor still has access to it, even if it was watched while access was granted.
-	Actor         *user_model.User
-	HideOwnStores bool // as lists people see do
+	Actor           *user_model.User
+	HideHiddenRepos bool // as lists people see do
 }
 
 func (opts *WatchedReposOptions) ToOrders() string {
@@ -111,7 +112,7 @@ func (opts *WatchedReposOptions) ToConds() builder.Cond {
 		// a public repo under a limited/private owner is not publicly reachable, so exclude it too
 		cond = cond.And(PublicRepoUnderPublicOwnerCond())
 	}
-	if opts.HideOwnStores {
+	if opts.HideHiddenRepos {
 		cond = cond.And(NotHiddenRepoCond())
 	}
 	return cond.And(builder.Neq{
@@ -136,10 +137,8 @@ func GetWatchedRepos(ctx context.Context, opts *WatchedReposOptions) ([]*Reposit
 // GetRepoAssignees returns all users that have write access and can be assigned to issues or pull-requests of the repository,
 func GetRepoAssignees(ctx context.Context, repo *Repository) (_ []*user_model.User, err error) {
 	units := []unit.Type{unit.TypeIssues, unit.TypePullRequests}
-	if code, err := StoreCodeRepoOr(ctx, repo); err != nil {
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending { // its own rows count for nothing
 		return nil, err
-	} else if code != repo {
-		repo, units = code, []unit.Type{unit.TypeCode}
 	}
 	if err = repo.LoadOwner(ctx); err != nil {
 		return nil, err

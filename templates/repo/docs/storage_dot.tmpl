@@ -1,0 +1,2 @@
+{{/* a DriveStorageView's state as a dot: green answers, amber copying, red can't be read */}}
+<span class="docs-share-dot {{if or (eq .State "unreachable") (eq .State "login_refused")}}docs-share-bad{{else if eq .State "ok"}}docs-share-ok{{else}}docs-share-warn{{end}}"></span>

@@ -16,6 +16,7 @@ export default defineConfig({
       description: 'Docs for Anorak: self-hosted Git with AI agents that code, review and fix their own work. Open source, built on Gitea.',
       logo: {src: './src/assets/logo.svg'},
       customCss: ['./src/styles/theme.css'],
+      components: {SocialIcons: './src/components/SocialIcons.astro'}, // adds the link back to anorak.sh
       head: [
         {tag: 'meta', attrs: {property: 'og:image', content: og}},
         {tag: 'meta', attrs: {property: 'og:image:alt', content: 'Anorak. Self-hosted Git with AI agents that code, review and fix their own work.'}},
@@ -31,7 +32,7 @@ export default defineConfig({
           items: [
             {
               label: 'AI workspace',
-              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/sharing'}, {slug: 'ai-workspace/memory'}, {slug: 'ai-workspace/activity'}],
+              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/repos'}, {slug: 'ai-workspace/sharing'}, {slug: 'ai-workspace/memory'}, {slug: 'ai-workspace/activity'}],
             },
             {slug: 'agent-permissions'},
             {slug: 'agent-hosts'},
@@ -40,7 +41,7 @@ export default defineConfig({
         },
         {
           label: 'Drive',
-          items: [{slug: 'drive'}, {slug: 'drive/agents'}, {slug: 'drive/outside-sources'}, {slug: 'drive/mount'}, {slug: 'drive/more'}],
+          items: [{slug: 'drive'}, {slug: 'drive/agents'}, {slug: 'drive/outside-sources'}, {slug: 'drive/mount'}, {slug: 'drive/shares'}, {slug: 'drive/more'}],
         },
         {
           label: 'Pipelines',

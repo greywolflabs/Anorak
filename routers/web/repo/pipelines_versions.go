@@ -47,10 +47,6 @@ func storeCloneOf(ctx *context.Context, repo *repo_model.Repository) *storeClone
 
 // PipelinesVersions is History: production's versions, newest first, all or one pipeline's, with Clone and Export.
 func PipelinesVersions(ctx *context.Context) {
-	if code, ok := ctx.Data["AnorakStoreOf"].(*repo_model.Repository); ok {
-		redirectToStoreCode(ctx, code, "history")
-		return
-	}
 	site := pipelineSiteOf(ctx)
 	if isCI, _ := ctx.Data["IsAnorakPipelineRepo"].(bool); !isCI {
 		code, _, ok := codePipelineSite(ctx)
@@ -69,6 +65,9 @@ func PipelinesVersions(ctx *context.Context) {
 	}
 	ctx.Data["Title"] = ctx.Tr("repo.pipelines_sub_history")
 	ctx.Data["StoreClone"] = storeCloneOf(ctx, site.Repo)
+	if site.Code != nil && !setHistoryRepos(ctx, site) {
+		return
+	}
 	if site.Repo.IsEmpty {
 		ctx.HTML(http.StatusOK, tplPipelineVersions)
 		return
@@ -113,6 +112,31 @@ func PipelinesVersions(ctx *context.Context) {
 	}
 	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(int64(total)).PerPageLimit(anorak_service.VersionsPageSize).CurPage(page).Build()
 	ctx.HTML(http.StatusOK, tplPipelineVersions)
+}
+
+// historyRepo is a linked pipeline repo whose History a code repo's History offers when it links several.
+type historyRepo struct {
+	Name string
+	Link string
+	On   bool
+}
+
+// setHistoryRepos fills History of a code repo linking several pipeline repos the doer can read: which one it shows.
+func setHistoryRepos(ctx *context.Context, site *pipelineSite) bool {
+	links, _, err := codeLinks(ctx)
+	if err != nil {
+		ctx.ServerError("codeLinks", err)
+		return false
+	}
+	if len(links) < 2 {
+		return true
+	}
+	repos := make([]historyRepo, len(links))
+	for i, l := range links {
+		repos[i] = historyRepo{Name: l.Repo.FullName(), Link: site.Link + "/history?ci=" + url.QueryEscape(l.Repo.FullName()), On: l.Repo.ID == site.Repo.ID}
+	}
+	ctx.Data["HistoryRepos"] = repos
+	return true
 }
 
 // versionsRestore is what History's Restore buttons need: the doer saves drafts here, so may restore or ask to.
@@ -183,7 +207,7 @@ func PipelineRestorePost(ctx *context.Context) {
 		var c *anorak_service.ProposalCheck
 		if c, err = anorak_service.CheckRestore(ctx, ctx.Doer, site.Perm, site.Repo, req.Version, req.File); err == nil {
 			for _, f := range c.Files {
-				labelStartsOn(ctx, f.StartsOn)
+				labelStarts(ctx, f)
 			}
 		}
 		out = c

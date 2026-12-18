@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
@@ -211,8 +211,8 @@ type SearchRepoOptions struct {
 	// - Don't show forks, when opts.Fork is OptionalBoolNone.
 	// - Do not display repositories that don't have a description, an icon and topics.
 	OnlyShowRelevant bool
-	// HideOwnStores leaves out repositories that are another repository's own pipeline store, as lists people see do
-	HideOwnStores bool
+	// HideHiddenRepos leaves out the repositories Anorak keeps out of lists (hiddenrepo), as lists people see do
+	HideHiddenRepos bool
 }
 
 func (opts *SearchRepoOptions) ApplyPublicOnly(publicOnly bool) {
@@ -288,7 +288,7 @@ func UserAccessRepoCond(idStr string, userID int64) builder.Cond {
 				builder.Gt{"`access`.mode": int(perm.AccessModeNone)},
 			))
 	}
-	return ownstore.Follow(idStr, rows(), rows())
+	return putlive.In(idStr, rows())
 }
 
 // userCollaborationRepoCond returns a condition for selecting all repositories a user is collaborator in
@@ -300,12 +300,12 @@ func UserCollaborationRepoCond(idStr string, userID int64) builder.Cond {
 				builder.Eq{"`collaboration`.user_id": userID},
 			))
 	}
-	return ownstore.Follow(idStr, rows(), rows())
+	return putlive.In(idStr, rows())
 }
 
 // UserOrgTeamRepoCond selects repos that the given user has access to through team membership
 func UserOrgTeamRepoCond(idStr string, userID int64) builder.Cond {
-	return ownstore.Follow(idStr, userOrgTeamRepoBuilder(userID), userOrgTeamRepoBuilder(userID))
+	return putlive.In(idStr, userOrgTeamRepoBuilder(userID))
 }
 
 // userOrgTeamRepoBuilder returns repo ids where user's teams can access.
@@ -329,7 +329,7 @@ func userOrgTeamUnitRepoBuilder(userID int64, unitType unit.Type) *builder.Build
 
 // userOrgTeamUnitRepoCond returns a condition to select repo ids where user's teams can access the special unit.
 func userOrgTeamUnitRepoCond(idStr string, userID int64, unitType unit.Type) builder.Cond {
-	return ownstore.Follow(idStr, userOrgTeamUnitRepoBuilder(userID, unitType), userOrgTeamUnitRepoBuilder(userID, unit.TypeCode))
+	return putlive.In(idStr, userOrgTeamUnitRepoBuilder(userID, unitType))
 }
 
 // UserOrgUnitRepoCond selects repos that the given user has access to through org and the special unit
@@ -337,7 +337,7 @@ func UserOrgUnitRepoCond(idStr string, userID, orgID int64, unitType unit.Type) 
 	rows := func(unitType unit.Type) *builder.Builder {
 		return userOrgTeamUnitRepoBuilder(userID, unitType).And(builder.Eq{"`team`.org_id": orgID})
 	}
-	return ownstore.Follow(idStr, rows(unitType), rows(unit.TypeCode))
+	return putlive.In(idStr, rows(unitType))
 }
 
 // userOrgPublicRepoCond returns the condition that one user could access all public repositories in organizations
@@ -562,7 +562,7 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 		cond = cond.And(subQueryCond)
 	}
 
-	if opts.HideOwnStores {
+	if opts.HideHiddenRepos {
 		cond = cond.And(NotHiddenRepoCond())
 	}
 
@@ -828,7 +828,7 @@ func GetUserRepositories(ctx context.Context, opts SearchRepoOptions) (Repositor
 	if len(opts.LowerNames) > 0 {
 		cond = cond.And(builder.In("lower_name", opts.LowerNames))
 	}
-	if opts.HideOwnStores {
+	if opts.HideHiddenRepos {
 		cond = cond.And(NotHiddenRepoCond())
 	}
 

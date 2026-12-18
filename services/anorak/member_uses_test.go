@@ -65,10 +65,9 @@ func TestMemberPipelineRepos(t *testing.T) {
 	assert.False(t, ok)
 	assert.Equal(t, anorak_model.UseOffNoTeamRead, reason)
 	require.NoError(t, anorak_model.InsertTrigger(ctx, &anorak_model.Trigger{OwnerID: 2, RepoID: 1, Name: "build", CIRepoID: 3, Enabled: true, CreatedBy: 2}))
-	linkTriggerCIRepo(ctx, admin, repo(1), 3)
-	linked, err := anorak_model.IsCILinked(ctx, 1, 3)
+	reach, err := anorak_model.ListReachableCIRepos(ctx, 1)
 	require.NoError(t, err)
-	assert.True(t, linked, "a member's use links its pipeline repo")
+	assert.Equal(t, []int64{3}, repoIDs(reach), "a member's use reaches its pipeline repo")
 }
 
 func TestCheckMemberUses(t *testing.T) {

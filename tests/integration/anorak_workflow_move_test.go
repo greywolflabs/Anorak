@@ -65,8 +65,8 @@ func TestAnorakWorkflowMove(t *testing.T) {
 		repo := newRepo("move-linked")
 		require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, repo, user4, perm_model.AccessModeWrite))
 		base := "/" + repo.FullName()
-		ci, _, err := anorak_service.EnsureOwnStore(ctx, user2, repo)
-		require.NoError(t, err)
+		ci := linkedPipelineRepo(t, user2, repo)
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, ci, user4, perm_model.AccessModeWrite))
 
 		t.Run("Card", func(t *testing.T) {
 			doc := page(owner, base+"/pipelines")
@@ -77,12 +77,14 @@ func TestAnorakWorkflowMove(t *testing.T) {
 
 			assert.Zero(t, page(writer, base+"/pipelines").Find("#move-workflows").Length(), "admins only: moving adds start rules")
 			assert.NotContains(t, writer.MakeRequest(t, NewRequest(t, "GET", base+"/pipelines?workflow=ci.yml"), http.StatusOK).Body.String(), "move=1")
-			assert.Equal(t, base+"/pipelines", owner.MakeRequest(t, NewRequest(t, "GET", "/"+ci.FullName()+"/pipelines"), http.StatusFound).Header().Get("Location"), "a store's own tab is its repo's")
+			owner.MakeRequest(t, NewRequest(t, "GET", "/"+ci.FullName()+"/pipelines"), http.StatusOK) // its own tab
 		})
 
 		connectAnorakEngine(t, repo.ID, user2.ID)
 		t.Run("Start", func(t *testing.T) {
-			assert.Zero(t, page(owner, base+"/pipelines").Find(`#move-workflows select, #move-workflows input[name=ci_repo]`).Length(), "it always moves into the store")
+			doc := page(owner, base+"/pipelines?move=1")
+			assert.Zero(t, doc.Find(`#move-workflows select`).Length(), "one linked pipeline repository: no picker")
+			assert.Equal(t, 1, doc.Find(`#move-workflows button[data-move-into="`+ci.FullName()+`"]`).Length(), "the button names it")
 			loc := start(repo, map[string]string{})
 			index, err := strconv.ParseInt(strings.TrimPrefix(loc, base+"/agents/"), 10, 64)
 			require.NoError(t, err, loc)
@@ -162,20 +164,47 @@ func TestAnorakWorkflowMove(t *testing.T) {
 			assert.False(t, has, "and not the workflow it replaced")
 		})
 
-		t.Run("NewStore", func(t *testing.T) {
+		t.Run("PickLinked", func(t *testing.T) {
 			fresh := newRepo("move-new")
 			host, err := anorak_service.RepoAgentHost(ctx, repo)
 			require.NoError(t, err)
 			require.NoError(t, anorak_service.SetRepoAgentHost(ctx, fresh, host.ID))
-			doc := page(owner, "/"+fresh.FullName()+"/pipelines")
-			assert.Contains(t, doc.Find("[data-pipelines-welcome] #move-workflows").Text(), "Move them to pipelines", "the first-pipeline page offers the move")
-			assert.Zero(t, doc.Find(`#move-workflows input[name=ci_name]`).Length(), "no picker: the move goes to the store")
-			loc := start(fresh, map[string]string{})
-			assert.True(t, strings.HasPrefix(loc, "/"+fresh.FullName()+"/agents/"), loc)
-			links, err := anorak_model.ListCILinks(ctx, fresh.ID)
+			fbase := "/" + fresh.FullName()
+			assert.Contains(t, page(owner, fbase+"/pipelines").Find("[data-pipelines-empty] a[href='?move=1#move-workflows']").Text(), "Move them to a pipeline repository")
+			doc := page(owner, fbase+"/pipelines?move=1")
+			assert.Contains(t, doc.Find("#move-workflows [data-move-none]").Text(), "Moving needs a pipeline repository linked to this one", "nothing linked: Make one or Link one")
+			assert.Equal(t, 1, doc.Find(`#move-workflows a[href*="/repo/create?"][href*="repo_type=pipeline"]`).Length())
+			assert.Equal(t, fbase+"/pipelines", start(fresh, map[string]string{}), "nothing starts")
+			move, err := anorak_model.GetWorkflowMove(ctx, fresh.ID)
 			require.NoError(t, err)
-			require.Len(t, links, 1)
-			assert.Equal(t, "move-new-ci", links[0].Name)
+			assert.Zero(t, move.TaskIndex)
+			unittest.AssertNotExistsBean(t, &repo_model.Repository{OwnerID: user2.ID, LowerName: "move-new-ci"}) // no store is made
+
+			pipelineRepo := func(name string) *repo_model.Repository {
+				r, err := repo_service.CreateRepositoryDirectly(ctx, user2, user2, repo_service.CreateRepoOptions{Name: name, AutoInit: true, Readme: "Default", DefaultBranch: "main"}, true)
+				require.NoError(t, err)
+				require.NoError(t, anorak_model.MarkPipelineRepo(ctx, r))
+				_, err = anorak_model.AddCILink(ctx, fresh.ID, r.ID, user2.ID)
+				require.NoError(t, err)
+				return r
+			}
+			teamCI, appCI := pipelineRepo("team-ci"), pipelineRepo("app-ci")
+			_, err = anorak_model.AddCILink(ctx, repo.ID, teamCI.ID, user2.ID)
+			require.NoError(t, err)
+			options := page(owner, fbase+"/pipelines?move=1").Find("#move-workflows select[name=ci_repo] option")
+			require.Equal(t, 2, options.Length(), "two linked: the person picks")
+			assert.Contains(t, options.Text(), "user2/team-ci · linked to 1 more", "a pipeline repository others link says so")
+			assert.Equal(t, fbase+"/pipelines", start(fresh, map[string]string{}), "none picked")
+			assert.Equal(t, fbase+"/pipelines", start(fresh, map[string]string{"ci_repo": strconv.FormatInt(ci.ID, 10)}), "only a linked one")
+			loc := start(fresh, map[string]string{"ci_repo": strconv.FormatInt(appCI.ID, 10)})
+			index, err := strconv.ParseInt(strings.TrimPrefix(loc, fbase+"/agents/"), 10, 64)
+			require.NoError(t, err, loc)
+			prompt, err := anorak_service.WorkflowMovePrompt(ctx, fresh, appCI)
+			require.NoError(t, err)
+			assert.Contains(t, prompt, "Move this repository's workflows to pipelines in user2/app-ci.")
+			task, _, err := anorak_model.GetAgentTask(ctx, fresh.ID, index)
+			require.NoError(t, err)
+			assert.Equal(t, "Move workflows to pipelines", task.Title)
 		})
 	})
 }

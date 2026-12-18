@@ -44,8 +44,11 @@ func AntigravityAgent(name string, node bool) ([]byte, error) {
 	return fmt.Appendf(nil, "---\nname: %s\ndescription: An Anorak turn\n%smainAgent: true\nsubagent: false\n---\n%s The task's instructions come in the prompt.\n", name, tools, what), nil
 }
 
-// antigravityEnv is Antigravity CLI's environment beyond the sandbox's: its own updates off, as the host installs it
-// pinned.
+// AntigravityNoUpdate turns Antigravity CLI's own updates off, as the host installs it pinned: without it its sign-in
+// check, `agy usage --json`, replaces the program with Google's newest release. 1.5.27 takes only "true".
+const AntigravityNoUpdate = "AGY_CLI_DISABLE_AUTO_UPDATE=true"
+
+// antigravityEnv is Antigravity CLI's environment beyond the sandbox's.
 func antigravityEnv(string, bool) []string {
-	return []string{"AGY_CLI_DISABLE_AUTO_UPDATE=1"}
+	return []string{AntigravityNoUpdate}
 }

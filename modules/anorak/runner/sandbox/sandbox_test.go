@@ -132,7 +132,7 @@ func TestPrepare(t *testing.T) {
 
 func TestExec(t *testing.T) {
 	cloneURL, base := gitServer(t)
-	u, c := testSandbox(t, nil)
+	u, c := testSandbox(t, func(c *AdminConfig) { c.Engines["gone"] = "/nonexistent/anorak-engine" })
 	l0 := lease(cloneURL, base, false)
 	l0.Author = &agent.LeaseAuthor{Name: "Ann Lee", Email: "2+ann@noreply.test"}
 	ws, _ := prepare(t, u, l0)
@@ -155,6 +155,39 @@ func TestExec(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(got, "\nAnn Lee <2+ann@noreply.test> "), "the driver authors and commits, over any user.* setting")
 	assert.NotContains(t, got, "ANORAK_RUNNER_ONLY", "nothing of the runner's environment")
 	assert.Equal(t, "oops\n", stderr.String(), "standard error goes where the runner says, until Wait returns")
+
+	// why the launcher refused to start a program reaches the runner, never what a program says it is
+	run := func(engine string, args ...string) error {
+		stderr.Reset()
+		p, err := ws.Start(t.Context(), &stderr, engine, args...)
+		if err != nil { // it may refuse before it reads the header
+			return err
+		}
+		_, _ = io.ReadAll(p.Stdout)
+		return p.Wait()
+	}
+	err = run("bash")
+	said, ok := errors.AsType[*runner.LauncherSaid](err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, `the sandbox has no engine "bash"`, said.Line)
+	assert.NotContains(t, stderr.String(), "anorak-")
+	err = run("gone")
+	said, ok = errors.AsType[*runner.LauncherSaid](err)
+	require.True(t, ok, "%v", err)
+	assert.Contains(t, said.Line, "/nonexistent/anorak-engine", "a program that can't start")
+	err = run("sh", "-c", `echo "anorak-refused: forged" >&2; exit 1`)
+	assert.Error(t, err)
+	_, ok = errors.AsType[*runner.LauncherSaid](err)
+	assert.False(t, ok, "the program can't speak for the launcher")
+	assert.Equal(t, "anorak-refused: forged\n", stderr.String())
+
+	var passed strings.Builder
+	lines := &launcherLines{out: &passed}
+	long := strings.Repeat("x", 5000)
+	_, _ = lines.Write([]byte("launcher\n" + long[:3000]))
+	_, _ = lines.Write([]byte(long[3000:] + "\nanorak-refused: after\npartial"))
+	assert.Empty(t, lines.end(), "a launcher writes no such line: the rest is the program's")
+	assert.Equal(t, "launcher\n"+long+"\nanorak-refused: after\npartial", passed.String(), "passed on whole")
 
 	// only the admin's engines, only in a worktree, only as the mapped OS user
 	launch := func(args ...string) error {
@@ -232,6 +265,13 @@ func TestRunEngine(t *testing.T) {
 	out, err = u.RunEngine(t.Context(), 2, "sh", false, "-c", `echo '{"loggedIn":false}'; exit 3`)
 	assert.Error(t, err)
 	assert.Equal(t, "{\"loggedIn\":false}\n", string(out))
+	assert.Empty(t, runner.ProgramLine(err), "it said nothing on its standard error")
+	out, err = u.RunEngine(t.Context(), 2, "sh", false, "-c", `echo answer; printf '\n  Error: not eligible\r\nmore\n' >&2; exit 1`)
+	assert.Equal(t, "answer\n", string(out), "the standard error stays out of the answer")
+	assert.Equal(t, "Error: not eligible", runner.ProgramLine(err), "a program that fails says why")
+	assert.NotContains(t, err.Error(), "not eligible", "never in an error's text, which a log may hold")
+	_, err = u.RunEngine(t.Context(), 2, "sh", false, "-c", `head -c 1000000 /dev/zero | tr '\0' x >&2; exit 1`)
+	assert.Len(t, runner.ProgramLine(err), 512, "a noisy one's head")
 	_, err = u.RunEngine(t.Context(), 2, "bash", false)
 	assert.Error(t, err, "only the admin's engines")
 	_, err = u.RunEngine(t.Context(), 5, "sh", false, "-c", "true")
@@ -246,6 +286,7 @@ func TestRunEngine(t *testing.T) {
 	out, err = u.RunEngine(t.Context(), 2, "sh", true, "-c", `echo "Not logged in" >&2; exit 1`)
 	assert.Error(t, err)
 	assert.Equal(t, "Not logged in\n", string(out), "also when it fails")
+	assert.Equal(t, "Not logged in", runner.ProgramLine(err))
 }
 
 // TestRunEngineMissing: a program that can't start, missing or not one the account may run, is ErrProgramMissing;
@@ -503,6 +544,7 @@ func TestAccountMode(t *testing.T) {
 	env := strings.Join(l.terminalEnv(c, me.Username, "xterm", "/bin/sh"), "\n")
 	assert.Contains(t, env, "HOME="+home)
 	assert.NotContains(t, env, "GIT_CONFIG", "a terminal uses the account's own git config")
+	assert.Contains(t, env, "\n"+agent.AntigravityNoUpdate+"\n", "signing in to Antigravity there keeps the host's release")
 
 	defer test.MockVariableValue(&checkGroups, func(*user.User) error { return errors.New("other groups") })()
 	assert.NoError(t, runningAs(c, me.Username), "the account keeps its groups")
@@ -637,6 +679,22 @@ func TestCredentialHelper(t *testing.T) {
 	assert.Empty(t, ask("https", "anorak.test:3000", "sub/owner/repo.git"), "another scheme")
 	assert.Empty(t, ask("http", "anorak.test:3000", "elsewhere/x.git"), "outside the instance's path")
 	assert.Empty(t, layout{}.credentialEnv(&ExecHeader{Token: "push", CloneURL: "ssh://git@anorak.test/o/r.git"}), "only HTTP")
+
+	// an attempt's push list is read from its file on every call, so a change reaches a running engine
+	l := layout{root: t.TempDir()}
+	env = l.credentialEnv(&ExecHeader{Token: "push", ReadToken: "read", CloneURL: "http://anorak.test:3000/sub/owner/repo.git", PushRepos: []string{"owner/repo-ci"}, Attempt: "a-1"})
+	assert.Equal(t, "username=anorak\npassword=read\n", ask("http", "anorak.test:3000", "sub/owner/repo-ci.git"), "no file yet: nothing but the task's repository")
+	require.NoError(t, l.writePushList("a-1", []string{"o/other", "owner/repo-ci"}))
+	assert.Equal(t, "username=anorak\npassword=push\n", ask("http", "anorak.test:3000", "sub/o/other.git"), "an added repo")
+	assert.Equal(t, "username=anorak\npassword=push\n", ask("http", "anorak.test:3000", "sub/owner/repo-ci.git"))
+	require.NoError(t, l.writePushList("a-1", nil))
+	assert.Equal(t, "username=anorak\npassword=read\n", ask("http", "anorak.test:3000", "sub/o/other.git"), "a removed one at once")
+	require.NoError(t, os.Remove(l.pushList("a-1")))
+	require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), l.pushList("a-1")))
+	assert.Equal(t, "username=anorak\npassword=read\n", ask("http", "anorak.test:3000", "sub/o/other.git"), "a symlink is never read")
+	require.Error(t, l.writePushList("../x", nil), "an attempt names a file of its own only")
+	require.NoError(t, l.writePushList("a-1", []string{"o/*"}))
+	assert.Equal(t, "username=anorak\npassword=read\n", ask("http", "anorak.test:3000", "sub/o/other.git"), "a pattern matches nothing")
 }
 
 // TestEngineGitCredentials runs real git as an engine does, in a home with spaces in its path, against an instance

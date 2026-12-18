@@ -8,7 +8,7 @@
 	{{end}}
 	<a class="{{if eq .PipelinesSub "runs"}}on{{end}}" href="{{.RepoLink}}/pipelines/runs"{{if eq .PipelinesSub "runs"}} aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.pipelines_sub_runs"}}</a>
 	{{if and $code .PipelinesHasHistory}}
-		<a class="{{if eq .PipelinesSub "history"}}on{{end}}" href="{{.RepoLink}}/pipelines/history"{{if eq .PipelinesSub "history"}} aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.pipelines_sub_history"}}</a>
+		<a class="{{if eq .PipelinesSub "history"}}on{{end}}" href="{{.RepoLink}}/pipelines/history{{with .PipelineSite}}{{with .CI}}?ci={{QueryEscape .}}{{end}}{{end}}"{{if eq .PipelinesSub "history"}} aria-current="page"{{end}}>{{ctx.Locale.Tr "repo.pipelines_sub_history"}}</a>
 	{{end}}
 	<span class="tw-flex-1"></span>
 	{{if and (eq .PipelinesSub "history") .StoreClone}}

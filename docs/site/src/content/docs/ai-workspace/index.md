@@ -13,8 +13,8 @@ repository it works in.
 **AI** in the top bar of every page opens Home, with your tasks of every repository; from inside a repository it opens
 Home with that repository picked. Repositories have no AI tab: they open on their code.
 
-On a single-user install, only the owner starts tasks: the built-in agent host runs only the owner's agents (see
-[Agent hosts and connections](/agent-hosts/)). Everyone who can read a repository's code can read its tasks.
+Out of the box, only the owner starts tasks: the built-in agent host runs only the owner's agents (see
+[Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team)). Everyone who can read a repository's code can read its tasks.
 
 ## AI pages
 
@@ -46,7 +46,7 @@ you can run its agents, carrying over the branch, file, pipeline or issue it nam
 The list on the left of every AI page, and of Home, is the same everywhere: your tasks of every repository where you can
 run agents, then your repositories.
 
-![The task list: two pinned tasks, one of them saying your turn, Needs you counting three with it, one to review and one running, each naming its repository after a small square of its colour, then the repositories, each with its colour and icon (notes still grey), with webapp open on its links, ending in a +, and latest tasks, among them a failed task that no longer needs you](../../../assets/task-list.png)
+![The task list: two pinned tasks, one of them saying your turn, Needs you counting three with it, one to review and one running, each naming its repository after a small square of its colour, then the repositories, each with its colour and icon (notes still grey), with webapp open on its latest tasks, among them a failed task that no longer needs you, then its links, ending in a +](../../../assets/task-list.png)
 
 - On top are **Pinned** (the ones you [pinned](#pin-a-task), also other people's), **Needs you** with how many (the
   same tasks as Home's **Needs you**: the agent asked you something, wants a plan approved or a tool allowed, its
@@ -58,7 +58,7 @@ run agents, then your repositories.
   then those where you have saved work or a [memory](/ai-workspace/memory/) note but can no longer run agents
   (archived, agents switched off, or you lost write access). Those show only the links you can still open, such as
   **Code**, **Saved work** and **Memory**, no tasks and no **Terminal**, and can't be picked for a new task.
-  Click one to open it: links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (the shared one and yours), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open (you can [pick other links](#set-up-a-repository)), its latest tasks and
+  Click one to open it: its latest tasks, then links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (the shared one and yours), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open (you can [pick other links](#set-up-a-repository)), and
   **All tasks in <repository> →**. The repository of the page you're on is open already (on Home, none is). Anorak remembers which ones
   you opened or closed until you sign out. Under the list are **New repository**, **Import** and **Git dashboard**.
 - A task that needs you shows both on top and under its repository, so your next job is always first and a
@@ -85,7 +85,7 @@ run agents, then your repositories.
 Each repository you open in the list ends its links with a **+** (dashed edge). Click it, or the repository's icon
 in the list, to give that repository a colour and an icon and choose which links it shows, for you alone.
 
-![The setup popup of webapp, open next to the + at the end of its links in the task list: Color with eight round swatches, blue picked, and Icon with twelve icons, the rocket picked, above Links with Code, Issues, Pulls, Pipelines, Drive, Memory and Terminal ticked, then Projects, Releases, Packages, Activity and Settings unticked, and Copy links to all and Reset at the bottom](../../../assets/repo-setup.png)
+![The setup popup of webapp, open under its icon in the task list: Color with eight round swatches, blue picked, and Icon with twelve icons, the rocket picked, above Links with Code, Issues, Pulls, Pipelines, Drive, Memory and Terminal ticked, then Projects, Releases, Packages, Activity and Settings unticked, and Copy links to all and Reset at the bottom](../../../assets/repo-setup.png)
 
 - **Color** offers eight colours and **Icon** twelve icons. A click saves at once and everything on the page that
   shows the repository changes with it: its tile in the list, the small square before its name on each task, in
@@ -242,7 +242,12 @@ do** ([What agents may do](/agent-permissions/)); each task keeps the answers it
 ### Reply or stop the agent
 
 When the agent finishes a turn, the task shows **Your turn**. Reply in the box (**Reply to Anorak**); Enter sends and
-Shift+Enter makes a new line. The paperclip attaches files, and you can also drop or paste them into the box. When
+Shift+Enter makes a new line. The paperclip attaches files, and you can also drop or paste them into the box. The
+agent sees an attached image (up to 5 MiB each, 16 MiB per message) and reads a text file (up to 256 KiB), and it
+also gets the file itself, kept beside the task's folder outside the checkout, so it can copy your logo or screenshot
+into the repository as it is; files from earlier messages are kept too, up to 64 MiB each. When a file can't be kept,
+for example because it didn't download in time, the agent still sees or reads it within those limits but has no copy
+to use, and a larger one reaches it by name only: attach it again if the agent says it can't find it. When
 the agent suggests replies, they show as buttons above the box: click one, or press its number while the box is
 empty, to send it.
 

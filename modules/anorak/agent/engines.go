@@ -74,8 +74,9 @@ type ACP struct {
 }
 
 // SignInStatus is a command of the program's own that says whether the person is signed in, and how to read its
-// answer: the first rule that matches it decides, a sign-in only when the command succeeded, and an answer none
-// matches is a failed check, never a sign-out.
+// answer: the first rule that matches it decides, and an answer none matches is a failed check, never a sign-out. A
+// command that failed is read by the rules without a Login alone, on its answer and on the line it wrote on its
+// standard error.
 type SignInStatus struct {
 	Args   []string
 	Stderr bool // it answers on its standard error
@@ -96,10 +97,11 @@ const (
 )
 
 // SignInRule is a regular expression on a status answer, with its colours taken out, and what a match means: signed in
-// with Login, or signed out when Login is empty.
+// with Login, signed out when Login is empty, or with Unusable signed in to an account the program won't run for.
 type SignInRule struct {
-	Match string
-	Login Login
+	Match    string
+	Login    Login
+	Unusable bool
 }
 
 // Home is a variable naming a folder of the engine's, and the folder in the person's home it names there, empty for the
@@ -177,10 +179,12 @@ var engines = []Engine{
 			Args: []string{"acp"}, Efforts: []string{"low", "medium", "high"}, EffortVersions: []string{"1.5.27"},
 			PlanVersions: []string{"1.5.27"}, PlanMode: "plan", ResumeVersions: []string{"1.5.27"},
 			VersionArgs: []string{"--version"}, MinVersion: "1.5.27",
-			// signed out it says "Please sign in" on its standard error and exits 1, a failed check here, which leaves the
-			// person not connected; its signed-in answer, a JSON object, is narrowed once a real sign-in is seen (#1034)
+			// signed out it says "Please sign in" on its standard error and exits 1, and an account Google doesn't let
+			// use it "Eligibility check failed", as for an age not verified; its signed-in answer, a JSON object, is
+			// narrowed once a real sign-in is seen (#1034)
 			Status: SignInStatus{Args: []string{"usage", "--json"}, Rules: []SignInRule{
 				{Match: `Please sign in`},
+				{Match: `Eligibility check failed`, Unusable: true},
 				{Match: `^\s*\{[\s\S]*\}\s*$`, Login: LoginSubscription},
 			}},
 			Env: antigravityEnv, Logout: true, BridgeAsks: true,

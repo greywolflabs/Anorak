@@ -25,3 +25,17 @@ func (c *Client) CreateIssue(ctx context.Context, attempt string, gen int64, in 
 	_, err := c.do(ctx, http.MethodPost, "/leases/"+url.PathEscape(attempt)+"/issues?gen="+strconv.FormatInt(gen, 10), in, &answer)
 	return &answer, err
 }
+
+// SetMergeOrder sends a set_merge_order call, and answers the task's merge order as it stands.
+func (c *Client) SetMergeOrder(ctx context.Context, attempt string, gen int64, in *agent.MergeOrderSet) (*agent.MergeOrderSet, error) {
+	var answer agent.MergeOrderSet
+	_, err := c.do(ctx, http.MethodPost, "/leases/"+url.PathEscape(attempt)+"/merge-order?gen="+strconv.FormatInt(gen, 10), in, &answer)
+	return &answer, err
+}
+
+// LeaseRepos answers the attempt's added repos as the server holds them, with those the agent added in its turn.
+func (c *Client) LeaseRepos(ctx context.Context, attempt string, gen int64) ([]agent.LeaseAddedRepo, error) {
+	var answer []agent.LeaseAddedRepo
+	_, err := c.do(ctx, http.MethodGet, "/leases/"+url.PathEscape(attempt)+"/repos?gen="+strconv.FormatInt(gen, 10), nil, &answer)
+	return answer, err
+}

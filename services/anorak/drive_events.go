@@ -220,6 +220,7 @@ type driveEventFile struct {
 	MediaType string `json:"media_type"`
 	Size      int64  `json:"size"`
 	Revision  int    `json:"revision,omitempty"`
+	OnShare   bool   `json:"on_share,omitempty"` // found on the Drive's share, not written through Anorak
 
 	taskID  int64
 	doers   []int64 // who changed it, in order
@@ -262,6 +263,7 @@ func foldDriveChanges(changes []*anorak_model.DriveChange) []*driveEventFile {
 		}
 		f := s.file
 		f.Path, f.lastRow = c.Path, c.ID
+		f.OnShare = f.OnShare || c.OnShare
 		f.doers = append(f.doers, c.DoerID)
 		if c.CauseRunID != 0 {
 			f.causes = append(f.causes, c.CauseRunID)
@@ -317,6 +319,9 @@ func matchDriveChanges(ctx context.Context, repoID int64, changes []*anorak_mode
 	}
 	isPipelineRepo, err := anorak_model.IsPipelineRepo(ctx, repo.ID)
 	if err != nil {
+		return err
+	}
+	if changes, err = keepShareChanges(ctx, repo, changes); err != nil {
 		return err
 	}
 	files := foldDriveChanges(changes)
@@ -399,6 +404,63 @@ func matchDriveChanges(ctx context.Context, repoID int64, changes []*anorak_mode
 		executeRun(ctx, req)
 	}
 	return nil
+}
+
+// shareConnectorWrites reports whether the person who connected a share may still write the repo's Drive, and if not,
+// the trigger_paused text that says so.
+func shareConnectorWrites(ctx context.Context, repo *repo_model.Repository, userID int64) (bool, string, error) {
+	u, err := user_model.GetUserByID(ctx, userID)
+	if err != nil && !user_model.IsErrUserNotExist(err) {
+		return false, "", err
+	}
+	if u != nil && u.IsActive && !u.ProhibitLogin {
+		perm, err := access_model.GetDoerRepoPermission(ctx, repo, u)
+		if err != nil {
+			return false, "", err
+		} else if CanWriteDocs(perm, repo) {
+			return true, "", nil
+		}
+	}
+	name := "The person who connected the share"
+	if u != nil {
+		name = u.GetDisplayName()
+	}
+	return false, "Pipelines don't start for changes on the share: " + name + " no longer has write access. Reconnect as yourself in Storage.", nil
+}
+
+// keepShareChanges drops the changes found on the Drive's share whose doer, the person who connected it, is gone or may
+// no longer write the repository's code, and pauses the share's triggers saying so; a change that passes resumes them.
+func keepShareChanges(ctx context.Context, repo *repo_model.Repository, changes []*anorak_model.DriveChange) ([]*anorak_model.DriveChange, error) {
+	allowed := map[int64]bool{}
+	kept := make([]*anorak_model.DriveChange, 0, len(changes))
+	paused, sent := "", false
+	for _, c := range changes {
+		if !c.OnShare {
+			kept = append(kept, c)
+			continue
+		}
+		ok, seen := allowed[c.DoerID]
+		if !seen {
+			var why string
+			var err error
+			if ok, why, err = shareConnectorWrites(ctx, repo, c.DoerID); err != nil {
+				return nil, err
+			}
+			allowed[c.DoerID] = ok
+			if !ok {
+				paused = why
+			}
+		}
+		if ok {
+			kept, sent = append(kept, c), true
+		}
+	}
+	if paused != "" || sent {
+		if err := anorak_model.SetDriveStorageTriggerPaused(ctx, anorak_model.RepoDocScope(repo.ID), paused); err != nil {
+			return nil, err
+		}
+	}
+	return kept, nil
 }
 
 // fillDriveTasks sets each artifact's task number.

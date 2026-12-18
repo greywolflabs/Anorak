@@ -9,7 +9,13 @@ A release is an annotated tag on `develop`: `vMAJOR.MINOR.PATCH`, or a pre-relea
 `-rc.N` after it, like `v0.1.0-rc.1`. Nothing else is a release tag: no build metadata, no other suffix, no leading
 zeros. The version is the tag without its `v`, and the binary's `--version` reports exactly it. A pre-release is
 never the latest release, so an install takes one only when asked for it by name. There is no rolling release of
-`develop`; builds of branches and pull requests stay CI artifacts.
+`develop`; builds of branches and pull requests stay in CI.
+
+A run's jobs hand their build to each other through TJ's NAS, not GitHub's artifact storage, which is metered and
+once blocked every upload for the rest of a billing month: `tools/nas.sh` keeps them in the NAS's S3 bucket
+`anorak-ci`, reached through the repository secrets `NAS_S3_URL`, `NAS_S3_KEY` and `NAS_S3_SECRET`. A job passes the
+next one the object's key and SHA-256, which the next job checks before unpacking. `actions-cleanup` removes them
+after two days, and CI's tested markers after seven.
 
 A published release never changes: a fix is a new version. That is how Anorak releases, not something GitHub
 enforces: an admin could still edit a release's assets by hand.
@@ -23,7 +29,8 @@ Each release holds:
 | `anorak-<version>-linux-amd64` | The binary for 64-bit x86, built for the baseline CPU level (`GOAMD64=v1`), so it also runs on virtual CPUs without AVX |
 | `anorak-<version>-linux-arm64` | The binary for 64-bit ARM, baseline level (`GOARM64=v8.0`) |
 | `anorak-<version>-darwin-arm64` | The binary for Macs with Apple silicon, baseline level (`GOARM64=v8.0`), signed ad hoc by Go's linker, as macOS requires of every program on Apple silicon. Intel Macs have none |
-| `release.json` | How the release was built: tag, version, commit, CI run, Go and Node versions, build tags, and each binary's platform, CPU level, size and SHA-256 |
+| `anorak-agent-host-<version>-linux-amd64.oci.tar` | The agent host image a multi-user install runs each person's agents in (`docker/agent-host`, docs/anorak/agents.md, A person's container), for 64-bit x86 only for now: an OCI image layout archive, which `podman load` reads, holding one image whose layers are zstd-compressed (about 260 MB; about 1.4 GB loaded) |
+| `release.json` | How the release was built: tag, version, commit, CI run, Go and Node versions, build tags, each binary's platform, CPU level, size and SHA-256, and in `images` each agent host image's platform, size, SHA-256, `id` (its config's digest, the image ID Podman gives it), `unpacked_size` (its layers' bytes once loaded) and `contract` (its start contract's version, the `sh.anorak.agent-host.contract` label). Its `schema` 1 only ever gains fields |
 | `install.sh` | The install script (docs/anorak/install.md) with the release's tag written in: it installs this release, and refuses any other |
 | `SHA256SUMS` | The SHA-256 of every other asset |
 
@@ -32,6 +39,10 @@ through modernc), so the Linux ones are statically linked and the macOS one link
 with the frontend, templates, options and migrations embedded (`bindata`). It needs git on the machine, and nothing
 else of the build. Nothing may change a binary after the build: on macOS that breaks its signature, and macOS won't
 run it.
+
+The agent host image holds no `anorak` binary (a person's container gets the server's own, read-only) and no engines.
+It is built for each release from Debian's packages of that day, without a build cache, on the image's base pinned by
+digest, so two builds of one release differ: the one a release publishes is the one its checksums name.
 
 `SHA256SUMS` is in `sha256sum`'s format: one line per asset, sorted by name, with the lowercase hex digest, two spaces
 and the asset's name, so `sha256sum -c --ignore-missing SHA256SUMS` checks a download. An install accepts a binary only
@@ -50,13 +61,20 @@ amd64 binary runs on a self-hosted runner without AVX, the arm64 one under a pin
 core (Cortex-A53), so neither may need more than its baseline CPU level. No runner runs macOS, so CI checks the
 darwin-arm64 binary without running it: a Mach-O arm64 executable with a code signature, and the size and digest
 `release.json` gives. The by-hand macOS check runs it
-([release-checks.md](release-checks.md#macos)).
+([release-checks.md](release-checks.md#macos)). The agent host image is checked whole (below), then loaded into the
+runner's Docker and run: `agent` is uid 1000, tmux, git, tea and tini run, and its start, given nothing, refuses with
+its one line about the server's binary. Building it adds about two minutes to the job, mostly Debian's packages and the
+zstd compression. A pull request's deploy to the test node is single-user, so the image isn't sent there.
 
-`make release-anorak ANORAK_RELEASE_TAG=v0.1.0` builds the frontend, generates the embedded files and builds every
-asset into `dist/anorak`, which it empties first, writing the tag into a copy of `tools/install.sh` in place of its one
+`make release-anorak ANORAK_RELEASE_TAG=v0.1.0` builds the frontend, generates the embedded files, builds the agent
+host image with `tools/release-agent-host.sh` (Docker through a throwaway BuildKit builder, or Podman, as
+`CONTAINER_RUNTIME` says; one of them is needed) and builds every other asset into `dist/anorak`, which it empties first, writing the tag into a copy of `tools/install.sh` in place of its one
 `release_tag=''` line; `go run build/anorak-release.go -verify dist/anorak` checks a
 directory against its `SHA256SUMS`, and that `release.json` names one binary for each platform, there with its size and
-digest and built for that platform (ELF for Linux, signed Mach-O for macOS). The tool refuses a tag that isn't a
+digest and built for that platform (ELF for Linux, signed Mach-O for macOS), and one agent host image for each of its
+platforms, there with its size and digest: an OCI layout of exactly one image for that platform, every blob matching
+its digest and size with none left over, zstd layers that unpack to the config's `diff_ids`, the release's version
+and a contract in its labels, and the `id`, `unpacked_size` and `contract` `release.json` gives. The tool refuses a tag that isn't a
 release tag and a directory that isn't empty, and `SHA256SUMS` lists exactly the assets it built.
 
 ## Cutting a release
@@ -87,8 +105,8 @@ pushed or asked for the release is an admin, so a release needs an admin either 
    it, and releases publish one at a time.
 
 Only the publish job may write to the repo, and it checks again that whoever started it is an admin, also when it
-alone runs again. A failed run is started again from the workflow's page, or with
-`workflow_dispatch` and the tag: a draft left by an earlier try gets the new try's assets, and a published release is
+alone runs again; its build's assets are kept for two days, so later re-run all jobs. A failed run is started again
+from the workflow's page, or with `workflow_dispatch` and the tag: a draft left by an earlier try gets the new try's assets, and a published release is
 never changed, only checked to be complete.
 
 ## Checks on Windows and macOS
@@ -112,7 +130,9 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
    in the name of the admin who started the run, as are the commits of the two sites in step 6.
 4. **Builds** the release's assets again from the copy, since the binary and `install.sh` name the repository they come
    from, tries them out as CI does, builds the docs site from the copy, checking its links as CI does, checks that each
-   page of the homepage in `website/` has every file it links to, and scans all three the same way. It then works out what step 6
+   page of the homepage in `website/` has every file it links to, and scans all three the same way, the agent host
+   image's layers unpacked one by one, as they are compressed (a match there names the layer). Production's agent host
+   image is this build, with its own checksums, not a copy of the one this repository's release holds. It then works out what step 6
    would do to both sites, which also checks the token reaches both sites' repositories, and the run's summary says it.
    A dry run stops here.
 5. **Publishes**, unless it's a dry run: it pushes the commit to `main`, never forcing it, tags it and publishes the
@@ -125,7 +145,8 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
    [greywolflabs/anorak-website](https://github.com/greywolflabs/anorak-website), with a `CNAME` holding `anorak.sh` and the release's `install.sh` as `install`, so
    `wget -qO- https://anorak.sh/install | sudo bash` installs the latest release.
 
-A failed run is started again with the same tag: what an earlier try already put in production is checked and kept, a
+A failed run is started again with the same tag (re-running only its publish job works for two days, while the build's
+copy is kept): what an earlier try already put in production is checked and kept, a
 tag already in production must hold the same files, and production's `main` moving during a run fails it rather than
 overwriting anything. Promoting production's latest release again puts that release's own docs back over any
 [published between releases](#publishing-docs-between-releases).
@@ -151,8 +172,8 @@ production's latest release pushes its docs to that old `gh-pages`, not to greyw
 docs with `promote-docs`, which runs `develop`'s. Like
 production, both repositories must exist before a promotion, empty at first and using the SHA-1 hash
 algorithm, GitHub's default: promote's pushes fail on a SHA-256 repository. This repository's CI builds the docs and
-checks their links, and publishes develop's docs as a preview on its own GitHub Pages address, which isn't the public
-site.
+checks their links, and, while the repository variable `DOCS_PREVIEW` is `on`, publishes develop's docs as a preview
+on its own GitHub Pages address, which isn't the public site: Pages takes only GitHub's metered artifact storage.
 
 ## Publishing docs between releases
 
@@ -161,7 +182,8 @@ workflow (`.github/workflows/promote-docs.yml`, `tools/promote.sh docs-check` an
 from the workflow's page on `develop`; **Dry run** is on by default and changes nothing in production. It:
 
 1. **checks** (`docs-check`) that each change merged to `develop` since production's latest release that touched
-   `docs/site` touched only docs (anything under `docs/` and Markdown files at the root), and refuses otherwise, since
+   `docs/site` touched only docs (anything under `docs/` and Markdown files at the root) and the homepage (`website/`,
+   which still goes out only with a release), and refuses otherwise, since
    a pull request that changes code and its docs together describes code that release doesn't have: those docs go out
    with the next release. The install page's `version=` line must name that release. Each change is one commit on
    `develop`'s first-parent history, a whole pull request for a merge commit, and a renamed file counts under both

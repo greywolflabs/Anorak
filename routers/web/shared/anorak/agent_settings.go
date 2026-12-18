@@ -24,6 +24,8 @@ func renderAgentSettings(ctx *context.Context) error {
 	ctx.Data["AgentsSetInINI"] = anorak_model.AgentsINI.Has()
 	ctx.Data["AgentsBlocked"] = anorak_model.AgentsBlocked
 	ctx.Data["AgentPolicy"] = instance.Policy
+	ctx.Data["AgentsMulti"] = instance.Multi()
+	ctx.Data["AgentsRunsPersonal"] = instance.Multi() && instance.RunsIn == anorak_model.RunsInPersonal
 	owner, err := agentOwnerName(ctx, instance)
 	ctx.Data["AgentOwnerName"] = owner
 	return err

@@ -66,7 +66,7 @@ func TestAntigravity(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(out, "-rw-------\n"+string(agent.AntigravitySettings())), out)
 	assert.NotContains(t, out, "mainAgent", "a build turn runs Antigravity's own agent")
-	assert.Contains(t, out, "\nAGY_CLI_DISABLE_AUTO_UPDATE=1\n")
+	assert.Contains(t, out, "\nAGY_CLI_DISABLE_AUTO_UPDATE=true\n")
 	assert.Empty(t, left(), "the turn's settings go with it")
 
 	planLease := lease(cloneURL, base, false)

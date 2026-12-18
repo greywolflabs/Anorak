@@ -67,6 +67,12 @@ func GetBinDoc(ctx context.Context, d Drive, id int64) (*anorak_model.Doc, error
 // for where they were, else the doc's new path, or for a group the new path of the folder deleted with them. A path a
 // doc has, or that clashes with a folder, refuses it all (ErrDocExists, ErrDocFolderClash): nothing is replaced.
 func RestoreFromBin(ctx context.Context, d Drive, w DocWriter, id int64, to string, group bool) ([]*anorak_model.Doc, error) {
+	if s, err := driveWriteTarget(ctx, d); err != nil {
+		return nil, err
+	} else if s != nil {
+		defer s.Close()
+		return restoreShareBin(ctx, d, w, s, id, to, group)
+	}
 	var restored []*anorak_model.Doc
 	scope, signaled := d.Scope(), false
 	err := globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
@@ -82,45 +88,16 @@ func RestoreFromBin(ctx context.Context, d Drive, w DocWriter, id int64, to stri
 			if err := checkDocWriter(ctx, saved, w, docs.KindDoc, nil, false); err != nil {
 				return err
 			}
-			restored = []*anorak_model.Doc{doc}
-			if group {
-				if restored, err = anorak_model.ListBinGroup(ctx, scope, doc.DeleteGroup); err != nil {
-					return err
-				}
-			}
-			from := doc.DeletedFolder
-			if !group {
-				from = ""
-			}
-			targets := make([]string, 0, len(restored))
-			paths := make([]docs.Path, 0, len(restored))
-			for _, r := range restored {
-				p, err := binTarget(r, from, to)
-				if err != nil {
-					return err
-				}
-				paths, targets = append(paths, p), append(targets, p.Lower())
-			}
-			root := targets[0] // every target is at or under it: a doc's own path, or the folder a group goes back to
-			if from != "" {
-				f, err := docs.NormalizePath(cmp.Or(to, from))
-				if err != nil {
-					return err
-				}
-				root = f.Lower()
-			}
-			if err := checkDocPaths(ctx, scope, docs.KindDoc, 0, root, targets, nil); err != nil {
+			if err := checkDriveOnServer(ctx, scope); err != nil {
 				return err
 			}
-			changes := make([]*anorak_model.DriveChange, 0, len(restored))
-			for i, r := range restored {
-				r.Kind, r.Folder, r.Name, r.LowerPath = docs.KindDoc, paths[i].Folder, paths[i].Name, paths[i].Lower()
-				r.DeletedUnix, r.DeleterID, r.DeleterTaskID, r.DeleteGroup, r.DeletedFolder = 0, 0, 0, 0, ""
-				if _, err := db.GetEngine(ctx).ID(r.ID).NoAutoTime().
-					Cols("kind", "folder", "name", "lower_path", "deleted_unix", "deleter_id", "deleter_task_id", "delete_group", "deleted_folder").Update(r); err != nil {
-					return err
-				}
-				changes = append(changes, driveChange(r, "uploaded"))
+			var paths []docs.Path
+			if restored, paths, err = binRestoreTargets(ctx, scope, doc, to, group); err != nil {
+				return err
+			}
+			changes, err := restoreBinRows(ctx, restored, paths, nil)
+			if err != nil {
+				return err
 			}
 			if signaled, err = recordDriveChanges(ctx, saved, w, changes...); err != nil {
 				return err
@@ -136,6 +113,60 @@ func RestoreFromBin(ctx context.Context, d Drive, w DocWriter, id int64, to stri
 		noteDriveChange(d.Repo.ID)
 	}
 	return restored, nil
+}
+
+// binRestoreTargets is the docs a restore puts back, doc alone or with group every doc of its delete still there, and
+// the path each goes to. A path a doc has, or that clashes with a folder, refuses it all.
+func binRestoreTargets(ctx context.Context, scope anorak_model.DocScope, doc *anorak_model.Doc, to string, group bool) ([]*anorak_model.Doc, []docs.Path, error) {
+	restored := []*anorak_model.Doc{doc}
+	if group {
+		var err error
+		if restored, err = anorak_model.ListBinGroup(ctx, scope, doc.DeleteGroup); err != nil {
+			return nil, nil, err
+		}
+	}
+	from := doc.DeletedFolder
+	if !group {
+		from = ""
+	}
+	targets := make([]string, 0, len(restored))
+	paths := make([]docs.Path, 0, len(restored))
+	for _, r := range restored {
+		p, err := binTarget(r, from, to)
+		if err != nil {
+			return nil, nil, err
+		}
+		paths, targets = append(paths, p), append(targets, p.Lower())
+	}
+	root := targets[0] // every target is at or under it: a doc's own path, or the folder a group goes back to
+	if from != "" {
+		f, err := docs.NormalizePath(cmp.Or(to, from))
+		if err != nil {
+			return nil, nil, err
+		}
+		root = f.Lower()
+	}
+	return restored, paths, checkDocPaths(ctx, scope, docs.KindDoc, 0, root, targets, nil)
+}
+
+// restoreBinRows puts docs back at their paths, in the caller's transaction; on a share with the version each has
+// there now. It answers the Drive events.
+func restoreBinRows(ctx context.Context, restored []*anorak_model.Doc, paths []docs.Path, tokens []string) ([]*anorak_model.DriveChange, error) {
+	changes := make([]*anorak_model.DriveChange, 0, len(restored))
+	for i, r := range restored {
+		r.Kind, r.Folder, r.Name, r.LowerPath = docs.KindDoc, paths[i].Folder, paths[i].Name, paths[i].Lower()
+		r.DeletedUnix, r.DeleterID, r.DeleterTaskID, r.DeleteGroup, r.DeletedFolder = 0, 0, 0, 0, ""
+		cols := []string{"kind", "folder", "name", "lower_path", "deleted_unix", "deleter_id", "deleter_task_id", "delete_group", "deleted_folder"}
+		if tokens != nil {
+			r.ShareToken, r.Outside, r.DeletedOnShare = tokens[i], anorak_model.DocOutsideNone, false
+			cols = append(cols, "share_token", "outside", "deleted_on_share")
+		}
+		if _, err := db.GetEngine(ctx).ID(r.ID).NoAutoTime().Cols(cols...).Update(r); err != nil {
+			return nil, err
+		}
+		changes = append(changes, driveChange(r, "uploaded"))
+	}
+	return changes, nil
 }
 
 // binTarget is where a doc in Deleted files goes back to: its own path when to is "", else to, or with from (the folder

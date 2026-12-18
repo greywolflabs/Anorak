@@ -24,6 +24,7 @@ import {ChatModel, agentName, askedMode, failedLine as failedLineOf, chatRows, f
 import {findRows, findWords, highlightRanges} from '../features/agents/chat-find.ts';
 import {TaskFeed, type AgentEngine, type AgentUser, type EventsPage, type FeedConnection, type TaskState, type TaskAgent} from '../features/agents/task-feed.ts';
 import {TaskGitFeed, checkStateIcon, gitKinds, type TaskGit, type UpstreamPreview} from '../features/agents/task-git.ts';
+import type {EventRepo} from '../features/agents/added-repos.ts';
 import {contextTurns, type ContextTurn} from '../features/agents/context-model.ts';
 import {latestTurnAI, percent, tokens, type LiveContext, type TurnAI} from '../features/agents/turn-ai.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
@@ -69,6 +70,7 @@ const model = new ChatModel();
 const items = shallowRef<ChatItem[]>([]);
 const html: Record<string, string> = reactive({});
 const eventIssues: Record<string, {ref: string, title: string, url: string}> = reactive({}); // the issues link lines name, those the reader reads
+const eventRepos: Record<string, EventRepo> = reactive({}); // the repos added-repo lines name, links only to those the reader reads
 const users: Record<string, AgentUser> = reactive({...props.state.users});
 const state = shallowRef<TaskState>(props.state);
 const connection = shallowRef<FeedConnection>('connecting');
@@ -151,7 +153,7 @@ const modelGroups = computed<PickGroup[]>(() => {
   const agents = [...codingAgents.value];
   if (taskAgentID.value && !agents.some((a) => a.id === taskAgentID.value)) agents.push(task.value.agent); // deleted, or off your list
   if (!agents.length) return groups;
-  const options = agents.map((a) => ({value: `agent:${a.id}`, label: a.deleted ? format(props.texts.agent_deleted, a.name) : a.name, model: a.model, tile: a.engine, hint: agentHint(a)}));
+  const options = agents.map((a) => ({value: `agent:${a.id}`, label: a.deleted ? format(props.texts.agent_deleted, a.name) : a.name, model: a.model, tile: a.engine, onServer: Boolean(a.model_server), hint: agentHint(a)}));
   return [{label: props.texts.ai_my_models, options}, ...groups];
 });
 const queuedKeeps = computed(() => {
@@ -216,6 +218,8 @@ const setIssueCloses = (id: number, closes: boolean) => act('issues', '/issues',
 // the epic card's buttons, on the epic's issue
 const setEpicPilot = (on: boolean) => act('epic', '/epic/autopilot', {on});
 const makeEpicSingle = () => act('epic', '/epic/single', {});
+const eventRepoName = (id: number) => eventRepos[id]?.name ?? props.texts.repos_line_unknown;
+const eventPullUrl = (d: any) => (eventRepos[d.repo_id]?.url && d.index ? `${eventRepos[d.repo_id].url}/pulls/${d.index}` : '');
 const issueName = (id: number) => {
   const i = eventIssues[id];
   return i ? `${i.ref} ${i.title}` : `#${id}`;
@@ -296,6 +300,7 @@ const feed = new TaskFeed({
   onEvents: (page: EventsPage) => {
     Object.assign(html, page.html);
     Object.assign(eventIssues, page.issues);
+    Object.assign(eventRepos, page.repos);
     Object.assign(users, page.users);
     if (!page.next || !page.events.length) historyEnd = true;
     update(() => model.addEvents(page.events) || historyEnd !== historyIn.value);
@@ -319,7 +324,7 @@ const feed = new TaskFeed({
   },
 });
 
-const failedLine = (d: {reason?: string, blocker?: string}) => failedLineOf(props.texts, d);
+const failedLine = (d: {reason?: string, blocker?: string, detail?: string}) => failedLineOf(props.texts, d);
 const blockedHost = computed(() => state.value.blocked_host);
 
 function systemText(item: Extract<ChatItem, {type: 'system'}>): string {
@@ -372,6 +377,24 @@ function systemText(item: Extract<ChatItem, {type: 'system'}>): string {
       return format(props.texts.issue_unlinked_line, userName(item.userId), issueName(d.issue_id));
     case 'pr.opened':
       return format(props.texts.pr_opened, d.index ?? '');
+    case 'repo.added':
+      return format(props.texts.repos_line_added, userName(item.userId), eventRepoName(d.repo_id));
+    case 'repo.removed':
+      return format(props.texts.repos_line_removed, eventRepoName(d.repo_id));
+    case 'merge.ordered': {
+      const names = (d.repos ?? []).map(eventRepoName).join(' → ');
+      return item.userId ? format(props.texts.repos_line_ordered_by, userName(item.userId), names) : format(props.texts.repos_line_ordered, names);
+    }
+    case 'repo_pr.opened':
+      return format(props.texts.repos_line_pr_opened, eventRepoName(d.repo_id));
+    case 'repo_pr.merged':
+      return format(props.texts.repos_line_pr_merged, eventRepoName(d.repo_id));
+    case 'merge_all.started':
+      return format(props.texts.repos_line_merge_started, userName(item.userId));
+    case 'merge_all.stopped':
+      return format(props.texts[`repos_line_stopped_${d.reason}`] ?? props.texts.repos_line_merge_stopped, eventRepoName(d.repo_id));
+    case 'merge_all.finished':
+      return props.texts.repos_line_merge_finished;
     case 'ci_pull.merged':
       return d.fleet ? props.texts.fleet_pull_merged : props.texts.ci_pull_merged;
     case 'review.requested':
@@ -654,8 +677,16 @@ const errorTexts: Record<string, string> = {
   unknown: 'git_blocker_unknown', upstream: 'git_blocker_upstream', pull_exists: 'git_blocker_pull_exists',
   not_offered: 'epic_card_err_not_offered', steps_started: 'epic_card_err_steps_started',
 };
+// the Repos card's refusals, some of whose codes other commands use for other things
+const reposErrorTexts: Record<string, string> = {
+  ...errorTexts, name_needed: 'repos_err_name_needed', name_changed: 'repos_err_name_changed', exists: 'repos_err_exists',
+  too_many: 'repos_err_too_many', added_repo_private: 'repos_err_private', refused: 'repos_err_refused', collision: 'repos_err_collision',
+  project_mode: 'repos_blocked_project_mode', pipeline_task: 'repos_blocked_pipeline_task', not_available: 'repos_blocked_not_available',
+  merge_running: 'repos_err_merge_running', moved: 'repos_err_moved', incomplete: 'repos_err_incomplete', has_pull: 'repos_err_has_pull',
+  no_permission: 'repos_wait_hidden', nothing_to_merge: 'repos_err_moved', no_checkpoint: 'repos_err_no_checkpoint', not_missing: 'repos_err_moved',
+};
 
-async function act(name: string, path: string, body: Record<string, any>, done?: () => void) {
+async function act(name: string, path: string, body: Record<string, any>, done?: () => void, errors = errorTexts) {
   if (busy.value) return;
   busy.value = name;
   notice.value = '';
@@ -665,7 +696,7 @@ async function act(name: string, path: string, body: Record<string, any>, done?:
     if (result.seq) lastSeq = Math.max(lastSeq, result.seq); // a send upstream answers its preview, no seq
     done?.();
   }
-  else notice.value = props.texts[errorTexts[result.error] ?? 'err_failed'];
+  else notice.value = props.texts[errors[result.error] ?? 'err_failed'];
   feed.refresh({state: true}); // the answer, and whatever moved meanwhile, show without a reload; its receipt may have hidden delete
 }
 
@@ -778,8 +809,25 @@ const saveEdit = () => {
 const answer = (requestId: string, decision: string) => act(`answer_${decision}`, `/approvals/${encodeURIComponent(requestId)}`, {decision}, () => {
   nextTick(() => composerInput.value?.focus()); // the card goes, and focus with it
 });
+// an add_repo card's public name is changed by denying the card and telling the agent the name, which it asks with again
+const editName = (requestId: string, name: string) => act('answer_deny', `/approvals/${encodeURIComponent(requestId)}`, {decision: 'deny'}, () => {
+  const ask = format(props.texts.approval_edit_name_text, name);
+  draft.value = draft.value.trim() ? `${draft.value.trimEnd()}\n${ask}` : ask; // never drops what the driver was writing
+  nextTick(() => composerInput.value?.focus());
+});
 const stop = () => act('stop', '/stop', {});
 const openPull = () => act('pull', '/pull', {});
+
+// the Repos card's commands (docs/anorak/agents.md, "Added repos")
+const setMergeOrder = (order: number[]) => act('merge_order', '/merge-order', {order}, undefined, reposErrorTexts);
+const mergeAllRepos = () => act('merge_all', '/merge-all', git.value!.merge_all!.next!, undefined, reposErrorTexts);
+const addRepo = (body: {repo: string, name?: string, expect?: string}) => act('add_repo', '/repos', body, undefined, reposErrorTexts);
+const removeRepo = (repo: string) => act('remove_repo', '/repos/remove', {repo}, undefined, reposErrorTexts);
+const restoreRepo = (repo: string) => act('restore_repo', '/repos/restore', {repo}, undefined, reposErrorTexts);
+function askFix(text: string) {
+  draft.value = draft.value.trim() ? `${draft.value.trimEnd()}\n${text}` : text;
+  nextTick(() => composerInput.value?.focus());
+}
 
 const upstreamCount = (u: UpstreamPreview) => `${u.commits.length}${u.more ? '+' : ''}`;
 async function sendUpstream() {
@@ -806,6 +854,7 @@ const dismissMerged = () => {
 };
 // the merged pull request the close bar is about: the repo's own, while no work followed it, or the one upstream
 const mergedPull = computed(() => {
+  if (git.value?.repos_merged === false) return null; // an added repo's pull request isn't merged yet
   if (git.value?.pull?.state === 'merged' && git.value.branch?.state === 'merged') return {key: `${git.value.pull.index}`, name: `#${git.value.pull.index}`};
   const u = upstream.value;
   return u?.pr_state === 'merged' ? {key: `upstream:${u.pr_number}`, name: `${u.upstream}#${u.pr_number}`} : null;
@@ -1092,7 +1141,9 @@ onBeforeUnmount(() => {
         <AgentTaskGit
           :git="git" :failed="gitFailed" :texts="texts" :task-url="taskUrl" :upstream="upstream"
           :sending="busy === 'upstream'" :opening="busy === 'pull'" :expanded="expanded"
+          :home-id="repoId" :home-name="repoName" :task-index="task.index" :drives="may.drive" :busy="busy"
           @send="sendUpstream" @open-pull="openPull" @expand="expanded = !expanded"
+          @order="setMergeOrder" @merge-all="mergeAllRepos" @add-repo="addRepo" @remove-repo="removeRepo" @restore-repo="restoreRepo" @ask-fix="askFix"
         />
         <AgentTaskPipelineRuns v-if="state.pipeline_runs" :runs="state.pipeline_runs" :texts="texts"/>
         <AgentTaskContext :turns="contexts" :texts="texts" :task-url="taskUrl" :issues="eventIssues" @show-event="showEvent"/>
@@ -1275,6 +1326,7 @@ onBeforeUnmount(() => {
               <div class="tw-text-text-light tw-mt-2">
                 <div v-if="may.drive" class="flex-text-block">
                   <button v-for="option in item.options" :key="option" class="ui small button" type="button" :class="[option === 'allow_once' ? 'primary' : 'basic', {loading: busy === `answer_${option}`}]" :title="texts[`answer_${option}_title`]" :disabled="Boolean(busy) && busy !== `answer_${option}`" @click="answer(item.requestId, option)">{{ texts[`answer_${option}`] ?? option }}</button>
+                  <button v-if="item.edit" class="ui small basic button" type="button" :title="texts.approval_edit_name_title" :disabled="Boolean(busy)" @click="editName(item.requestId, item.edit)">{{ texts.approval_edit_name }}</button>
                 </div>
                 <template v-else>{{ texts.approval_waiting }}</template>
               </div>
@@ -1296,7 +1348,7 @@ onBeforeUnmount(() => {
               </ul>
             </div>
 
-            <AgentTaskPipelineDraftCard v-else-if="item.type === 'pipeline_draft'" :item="item" :draft="git?.ci_branches?.find((b) => b.repo === item.repo)?.draft ?? null" :texts="texts" @changed="gitFeed.poke()"/>
+            <AgentTaskPipelineDraftCard v-else-if="item.type === 'pipeline_draft'" :item="item" :draft="git?.ci_branches?.find((b) => b.repo === item.repo)?.draft ?? null" :agent="engineName(task.engine)" :texts="texts" @changed="gitFeed.poke()"/>
             <AgentTaskFleetDraftCard v-else-if="item.type === 'fleet_draft'" :item="item" :draft="git?.fleet_draft ?? null" :texts="texts" @changed="gitFeed.poke()"/>
             <AgentTaskArtifactCard v-else-if="item.type === 'artifact'" :item="item" :base="taskArtifactsUrl" :deleted-by="item.deletedBy ? userName(item.deletedBy) : ''" :texts="texts"/>
 
@@ -1329,6 +1381,7 @@ onBeforeUnmount(() => {
               {{ systemText(item) }}
               <a v-if="item.kind === 'workspace.saved'" :href="savedUrl">{{ texts.saved_work }}</a>
               <a v-if="item.kind === 'pr.opened'" :href="`${pullsUrl}/${item.data.index}`">#{{ item.data.index }}</a>
+              <a v-if="(item.kind === 'repo_pr.opened' || item.kind === 'repo_pr.merged') && eventPullUrl(item.data)" :href="eventPullUrl(item.data)">#{{ item.data.index }}</a>
               <a v-if="item.kind === 'ci_pull.merged' && (item.data.url?.startsWith('https://') || item.data.url?.startsWith('http://'))" :href="item.data.url">{{ item.data.repo }}#{{ item.data.index }}</a>
               <a v-if="item.kind === 'upstream.sent' && item.data.url?.startsWith('https://')" :href="item.data.url" target="_blank" rel="noopener noreferrer">{{ texts.upstream_open }}</a>
             </div>
@@ -1892,6 +1945,7 @@ onBeforeUnmount(() => {
 .agent-approval-summary {
   display: inline-block;
   margin-top: 6px;
+  white-space: pre-wrap; /* a card's lines and a command's, as written */
 }
 
 .agent-divider {

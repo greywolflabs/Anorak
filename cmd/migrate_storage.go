@@ -205,7 +205,7 @@ func migrateAnorakSavedWork(ctx context.Context, dstStorage storage.ObjectStorag
 }
 
 func migrateAnorakDocs(ctx context.Context, dstStorage storage.ObjectStorage) error {
-	return db.Iterate(ctx, nil, func(ctx context.Context, rev *anorak_model.DocRevision) error {
+	return db.Iterate(ctx, builder.Neq{"content": anorak_model.DocContentOnShare}, func(ctx context.Context, rev *anorak_model.DocRevision) error { // a share's version has no blob
 		_, err := storage.Copy(dstStorage, rev.StoragePath, storage.AnorakDocs, rev.StoragePath)
 		if errors.Is(err, fs.ErrNotExist) {
 			if kept, errKept := anorak_model.DocRevisionAt(ctx, rev.StoragePath); errKept != nil || !kept { // pruned meanwhile

@@ -27,7 +27,8 @@ type DriveChange struct {
 	Size        int64              `xorm:"NOT NULL DEFAULT 0"`
 	Revision    int                `xorm:"NOT NULL DEFAULT 0"`
 	DoerID      int64              `xorm:"NOT NULL DEFAULT 0"`
-	CauseRunID  int64              `xorm:"NOT NULL DEFAULT 0"` // the run whose agent node wrote it, for the loop guard
+	CauseRunID  int64              `xorm:"NOT NULL DEFAULT 0"`     // the run whose agent node wrote it, for the loop guard
+	OnShare     bool               `xorm:"NOT NULL DEFAULT false"` // found on the Drive's share; DoerID is who connected it
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
 }
 

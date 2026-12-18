@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
 	"gitea.dev/models/organization"
@@ -39,17 +39,17 @@ type Permission struct {
 
 	orgRepoTeams []*organization.Team
 
-	onlyOwnDrafts bool // a code writer on a store who may not promote
+	onlyOwnDrafts bool // a code writer on a pipeline repository where only admins put changes live
 }
 
-// OnlyOwnDrafts reports whether the code write is only for the person's own drafts in a pipeline store: their draft
-// branch and their own agent tasks' branches, never another ref, a tag or a merge (CanWriteRef).
+// OnlyOwnDrafts reports whether the code write is only for the person's own drafts in a pipeline repository where only
+// admins put changes live: their own branches, never another ref, a tag or a merge (CanWriteRef).
 func (p *Permission) OnlyOwnDrafts() bool {
 	return p.onlyOwnDrafts
 }
 
 // CanWriteRef reports whether the permission, on repo repoID, lets doer write ref: code write, and where they may only
-// save their own drafts, only a branch of theirs (ownstore.IsOwnBranch), never a tag.
+// save their own drafts, only a branch of theirs (putlive.IsOwnBranch), never a tag.
 func (p *Permission) CanWriteRef(ctx context.Context, repoID int64, doer *user_model.User, ref git.RefName) (bool, error) {
 	if !p.CanWrite(unit.TypeCode) {
 		return false, nil
@@ -60,32 +60,25 @@ func (p *Permission) CanWriteRef(ctx context.Context, repoID int64, doer *user_m
 	if doer == nil || !ref.IsBranch() {
 		return false, nil
 	}
-	return ownstore.IsOwnBranch(ctx, repoID, doer.ID, ref.BranchName())
+	return putlive.IsOwnBranch(ctx, repoID, doer.ID, ref.BranchName())
 }
 
 // CanPromote reports whether the permission lets its holder change a pipeline repository's production: code write,
-// and in a store, being allowed to promote.
+// and where only admins put changes live, being an admin.
 func (p *Permission) CanPromote() bool {
 	return p.CanWrite(unit.TypeCode) && !p.onlyOwnDrafts
 }
 
-// TeamCanPromote reports whether a team's members may change repo's production by their team: code write, and on a
-// store, admin on its code repo or write where the code repo lets writers promote.
+// TeamCanPromote reports whether a team's members may change repo's production by their team: code write, and admin
+// where only admins put changes live. A store not converted yet: none.
 func TeamCanPromote(ctx context.Context, team *organization.Team, repo *repo_model.Repository) (bool, error) {
-	codeID, writersPromote, err := ownstore.Of(ctx, repo.ID)
-	if err != nil {
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending {
 		return false, err
 	}
-	if codeID == 0 {
-		return team.UnitAccessMode(ctx, unit.TypeCode) >= perm_model.AccessModeWrite, nil
+	if adminsOnly, err := putlive.AdminsPutLive(ctx, repo.ID); err != nil || adminsOnly {
+		return err == nil && team.AccessMode >= perm_model.AccessModeAdmin && organization.HasTeamRepo(ctx, team.OrgID, team.ID, repo.ID), err
 	}
-	if !organization.HasTeamRepo(ctx, team.OrgID, team.ID, codeID) {
-		return false, nil
-	}
-	if team.AccessMode >= perm_model.AccessModeAdmin {
-		return true, nil
-	}
-	return writersPromote && team.UnitAccessMode(ctx, unit.TypeCode) >= perm_model.AccessModeWrite, nil
+	return team.UnitAccessMode(ctx, unit.TypeCode) >= perm_model.AccessModeWrite, nil
 }
 
 // IsOwner returns true if current user is the owner of repository.
@@ -351,6 +344,9 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 	if actionsUser.ID != user_model.ActionsUserID {
 		return perm, errors.New("api GetActionsUserRepoPermission can only be called by the actions user")
 	}
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending {
+		return perm, err
+	}
 	task, err := actions_model.GetTaskByID(ctx, taskID)
 	if err != nil {
 		return perm, err
@@ -457,6 +453,9 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 // getDeployKeyRepoPermission returns the permissions that a deploy key grants on a repository.
 // A key only ever reaches the git data of the one repository it was added to, at its own access mode.
 func getDeployKeyRepoPermission(ctx context.Context, repo *repo_model.Repository, keyID int64) (perm Permission, err error) {
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending {
+		return perm, err
+	}
 	key, err := deploykey_model.GetDeployKeyByID(ctx, repo.ID, keyID)
 	if err != nil {
 		if deploykey_model.IsErrDeployKeyNotExist(err) {
@@ -494,52 +493,35 @@ func GetDoerRepoPermission(ctx context.Context, repo *repo_model.Repository, use
 // In most request paths, callers should use GetDoerRepoPermission instead.
 // Unlike GetDoerRepoPermission, this helper does not resolve Actions task users.
 func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repository, user *user_model.User) (Permission, error) {
-	codeID, writersPromote, err := ownstore.Of(ctx, repo.ID)
-	if err != nil || codeID == 0 {
-		if err != nil {
-			return Permission{}, err
-		}
-		return individualUserRepoPermission(ctx, repo, user)
-	}
-	code, err := repo_model.GetRepositoryByID(ctx, codeID)
+	perm, err := individualUserRepoPermission(ctx, repo, user)
 	if err != nil {
-		return Permission{}, err
-	}
-	codePerm, err := individualUserRepoPermission(ctx, code, user)
-	if err != nil {
-		return Permission{}, err
-	}
-	return storePermission(ctx, repo, codePerm, writersPromote)
-}
-
-// storePermission is a person's permission on a code repo's own pipeline store, from theirs on the code repo
-// (docs/anorak/design.md, "Access to a store follows its code repo"): code readers read every unit, code writers write the code only
-// to save their own drafts (OnlyOwnDrafts) unless the code repo lets them promote, admins and owners keep their mode.
-func storePermission(ctx context.Context, store *repo_model.Repository, codePerm Permission, writersPromote bool) (perm Permission, err error) {
-	if err = store.LoadUnits(ctx); err != nil {
 		return perm, err
 	}
-	perm.units = store.Units
-	perm.orgRepoTeams = codePerm.orgRepoTeams
-	if codePerm.IsAdmin() {
-		perm.AccessMode = codePerm.AccessMode
-		return perm, nil
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending && !perm.IsOwner() {
+		return Permission{}, err
 	}
-	m := min(codePerm.UnitAccessMode(unit.TypeCode), perm_model.AccessModeWrite)
-	perm.AccessMode = min(m, perm_model.AccessModeRead)
-	perm.unitsMode = make(map[unit.Type]perm_model.AccessMode, len(store.Units))
-	for _, u := range store.Units {
-		perm.unitsMode[u.Type] = perm.AccessMode
+	adminsOnly, err := putlive.AdminsPutLive(ctx, repo.ID)
+	if adminsOnly {
+		onlyAdminsPutLive(&perm)
 	}
-	if m == perm_model.AccessModeWrite {
-		perm.onlyOwnDrafts = !writersPromote
-		for _, t := range util.Iif(writersPromote, []unit.Type{unit.TypeCode, unit.TypePullRequests}, []unit.Type{unit.TypeCode}) {
-			if _, has := perm.unitsMode[t]; has { // a unit the store has turned off stays off
-				perm.unitsMode[t] = m
-			}
-		}
+	return perm, err
+}
+
+// onlyAdminsPutLive keeps a non-admin who can change the code of a pipeline repository where only admins put changes
+// live to their own branches, with pull requests at most read.
+func onlyAdminsPutLive(perm *Permission) {
+	if perm.IsAdmin() || !perm.CanWrite(unit.TypeCode) {
+		return
 	}
-	return perm, nil
+	modes := make(map[unit.Type]perm_model.AccessMode, len(perm.units))
+	for _, u := range perm.units {
+		modes[u.Type] = perm.UnitAccessMode(u.Type)
+	}
+	if m, has := modes[unit.TypePullRequests]; has {
+		modes[unit.TypePullRequests] = min(m, perm_model.AccessModeRead)
+	}
+	perm.unitsMode, perm.onlyOwnDrafts = modes, true
+	perm.AccessMode = min(perm.AccessMode, perm_model.AccessModeRead) // the units say what they may write
 }
 
 func individualUserRepoPermission(ctx context.Context, repo *repo_model.Repository, user *user_model.User) (perm Permission, err error) {
@@ -666,16 +648,12 @@ func IsUserRealRepoAdmin(ctx context.Context, repo *repo_model.Repository, user 
 	if user == nil || repo == nil {
 		return false
 	}
-	code, err := repo_model.StoreCodeRepoOr(ctx, repo)
-	if err != nil {
-		log.Error("StoreCodeRepoOr(%d): %v", repo.ID, err)
-		return false
-	}
-	repo = code
-
 	mode, err := modeByOwnerAndAccess(ctx, user, repo)
 	if err != nil {
 		return false
+	}
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending { // only its owners, never its own rows
+		return err == nil && mode >= perm_model.AccessModeOwner
 	}
 	if mode >= perm_model.AccessModeAdmin {
 		return true
@@ -764,12 +742,10 @@ func GetUsersWithAnyUnitAccess(ctx context.Context, repo *repo_model.Repository,
 }
 
 func GetUserIDsWithAnyUnitAccess(ctx context.Context, repo *repo_model.Repository, mode perm_model.AccessMode, unitType unit.Type, moreUnitTypes ...unit.Type) (container.Set[int64], error) {
-	if code, err := repo_model.StoreCodeRepoOr(ctx, repo); err != nil {
-		return nil, err
-	} else if code != repo {
-		repo, unitType, moreUnitTypes = code, unit.TypeCode, nil
-	}
 	userIDs := container.Set[int64]{}
+	if pending, err := putlive.Pending(ctx, repo.ID); err != nil || pending {
+		return userIDs, err
+	}
 	e := db.GetEngine(ctx)
 	accesses := make([]*Access, 0, 10)
 	if err := e.Where("repo_id = ? AND mode >= ?", repo.ID, mode).Find(&accesses); err != nil {

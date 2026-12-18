@@ -78,6 +78,13 @@ func TestAnorakPipelineFileOps(t *testing.T) {
 		assert.Contains(t, refused, "only a renamed file has a from")
 		_, refused = op(http.StatusBadRequest, map[string]any{"op": "copy", "path": "y.yaml", "source": "lone.yaml", "drafts": map[string]any{"lone.yaml": map[string]any{"op": "delete", "content": "x"}}})
 		assert.Contains(t, refused, "lone.yaml is removed in your changes")
+		kept, _ := op(http.StatusOK, map[string]any{"op": "keep", "path": "nodes/check-browser-copy.yaml", "content": "kind: tool\n", "drafts": map[string]any{"lone.yaml": map[string]any{"op": "delete", "content": ""}}})
+		assert.Equal(t, "create", kept.Entries["nodes/check-browser-copy.yaml"].Op, "Keep both: a node file, beside a file the changes delete")
+		assert.NotNil(t, kept.Entries["nodes/check-browser-copy.yaml"].Node)
+		_, refused = op(http.StatusBadRequest, map[string]any{"op": "keep", "path": "lone.yaml", "content": "x", "drafts": map[string]any{}})
+		assert.Contains(t, refused, "lone.yaml exists: pick another name")
+		_, refused = op(http.StatusBadRequest, map[string]any{"op": "keep", "path": "runners/x.yaml", "content": "x", "drafts": map[string]any{}})
+		assert.Contains(t, refused, "isn't a pipeline, node or MCP server file's path")
 
 		files := []map[string]any{
 			{"path": "ops/deploy.yaml", "op": "rename", "from": "deploy.yaml", "content": moved.Content, "blob": moved.Blob},

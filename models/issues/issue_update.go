@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
@@ -618,10 +618,10 @@ func ResolveIssueMentionsByVisibility(ctx context.Context, issue *Issue, doer *u
 
 	if issue.Repo.Owner.IsOrganization() && len(mentionTeams) > 0 {
 		teamRepoID, unittype := issue.Repo.ID, util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues)
-		if codeID, err := ownstore.CodeRepoID(ctx, issue.Repo.ID); err != nil {
+		if pending, err := putlive.Pending(ctx, issue.Repo.ID); err != nil {
 			return nil, err
-		} else if codeID != 0 { // a store's teams are its code repo's
-			teamRepoID, unittype = codeID, unit.TypeCode
+		} else if pending { // its own teams count for nothing
+			teamRepoID = 0
 		}
 		teams := make([]*organization.Team, 0, len(mentionTeams))
 		if err := db.GetEngine(ctx).

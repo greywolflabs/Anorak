@@ -4,9 +4,11 @@
 package integration
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,14 +19,13 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/json"
-	anorak_service "gitea.dev/services/anorak"
 	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestAnorakPipelineStartsOn opens the Starts on page of a pipeline of user2/son's own store.
+// TestAnorakPipelineStartsOn opens the Starts on page of a pipeline of user2/son-ci, which user2/son links.
 func TestAnorakPipelineStartsOn(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		ctx := t.Context()
@@ -35,14 +36,16 @@ func TestAnorakPipelineStartsOn(t *testing.T) {
 		if !code.UnitEnabled(ctx, unit_model.TypeActions) {
 			require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: code.ID, Type: unit_model.TypeActions, Config: &repo_model.ActionsConfig{}}))
 		}
-		store, _, err := anorak_service.EnsureOwnStore(ctx, user2, code)
-		require.NoError(t, err)
+		store := linkedPipelineRepo(t, user2, code)
 		const job = "jobs:\n  build:\n    runs-on: x\n    steps:\n      - run: make\n"
 		require.NoError(t, createOrReplaceFileInBranch(user2, store, "build.yaml", "main", "on:\n  push:\n    branches: [main]\n  pull_request:\nanorak:\n  cancel-older: true\n"+job))
 		require.NoError(t, createOrReplaceFileInBranch(user2, store, "lib.yaml", "main", "on: workflow_call\n"+job))
 		rows, err := anorak_model.ListFileTriggers(ctx, code.ID, store.ID)
 		require.NoError(t, err)
-		require.Len(t, rows, 1)
+		require.Len(t, rows, 2, "lib.yaml gets a row too, for ▶ Run now")
+		slices.SortFunc(rows, func(a, b *anorak_model.Trigger) int { return cmp.Compare(a.File, b.File) })
+		assert.Equal(t, "lib.yaml", rows[1].File)
+		assert.Equal(t, "workflow_dispatch", rows[1].Events[0].Type)
 
 		page := owner.MakeRequest(t, NewRequest(t, "GET", "/"+code.FullName()+"/pipelines/build.yaml/~on"), http.StatusOK)
 		raw, ok := NewHTMLParser(t, page.Body).Find("#pb-starts-on").Attr("data-editor")
@@ -67,18 +70,16 @@ func TestAnorakPipelineStartsOn(t *testing.T) {
 		assert.True(t, editor.Switch.On)
 		assert.True(t, editor.Switch.Can)
 		assert.Contains(t, fmt.Sprint(editor.Events), "drive", "every event a pipeline can start on")
+		assert.NotContains(t, fmt.Sprint(editor.Events), "workflow_dispatch", "▶ Run now runs every pipeline: no Run by hand to add")
 
 		list := owner.MakeRequest(t, NewRequest(t, "GET", "/"+code.FullName()+"/pipelines?file=build.yaml"), http.StatusOK).Body.String()
 		assert.Contains(t, list, "Push: main · Pull request", "the list says what starts it")
-		assert.Contains(t, list, "not started", "lib.yaml starts nothing")
+		assert.Contains(t, list, "Only ▶ Run now", "lib.yaml starts on nothing but ▶ Run now")
 		assert.Contains(t, list, "build.yaml/~on", "the graph's first card opens the page")
 
-		assert.Equal(t, "/"+code.FullName()+"/pipelines/build.yaml/~on",
-			owner.MakeRequest(t, NewRequest(t, "GET", "/"+store.FullName()+"/pipelines/build.yaml/~on"), http.StatusFound).Header().Get("Location"), "the store's own address opens its repository's")
-		shared := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: store.ID})
-		_, err = anorak_model.AddCILink(ctx, 1, shared.ID, 2) // user2/repo1 links the store as a shared pipeline repo: not its own
+		_, err = anorak_model.AddCILink(ctx, 1, store.ID, 2) // user2/repo1 links it too
 		require.NoError(t, err)
-		owner.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pipelines/build.yaml/~on?ci="+url.QueryEscape(store.FullName())), http.StatusFound) // another repo's store: its own tab
+		owner.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pipelines/build.yaml/~on?ci="+url.QueryEscape(store.FullName())), http.StatusOK)
 
 		reader := loginUser(t, "user4") // reads the public repository, can't flip the switch
 		readerPage := reader.MakeRequest(t, NewRequest(t, "GET", "/"+code.FullName()+"/pipelines/build.yaml/~on"), http.StatusOK)

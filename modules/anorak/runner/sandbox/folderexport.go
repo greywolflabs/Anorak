@@ -106,7 +106,11 @@ func (l layout) exportFolder(ctx context.Context, env []string, mirror string, u
 		return nil, fmt.Sprintf("%s can't be read: %v", path, cause(err)), nil
 	}
 	defer root.Close()
-	files, failed := walkTree(root, path, "files", true)
+	var skip []string
+	if usesAdded(mirror) {
+		skip = append(skip, agent.AddedReposDir) // another repo's work is never home's
+	}
+	files, failed := walkTree(root, path, "files", true, skip...)
 	if failed != "" {
 		return nil, failed, nil
 	}
@@ -159,8 +163,11 @@ func (l layout) exportFolder(ctx context.Context, env []string, mirror string, u
 // checked to be the one its parent listed, and again after its entries are looked at, so a directory swapped meanwhile
 // fails the walk instead of being walked in its place. A FIFO, socket or device in a folder, or anything that can't be
 // read, answers why: git can't hold it, so nothing is saved. Other kinds in an admin directory, the host's, are left out.
-func walkTree(root *os.Root, base, prefix string, folder bool) ([]treeEntry, string) {
-	w := &treeWalk{root: root, base: base, prefix: prefix, folder: folder}
+func walkTree(root *os.Root, base, prefix string, folder bool, skip ...string) ([]treeEntry, string) {
+	if !folder {
+		skip = append(skip, adminSkipped...)
+	}
+	w := &treeWalk{root: root, base: base, prefix: prefix, folder: folder, skip: skip}
 	info, err := root.Lstat(".")
 	if err != nil {
 		return nil, w.unreadable(".", err)
@@ -174,7 +181,8 @@ func walkTree(root *os.Root, base, prefix string, folder bool) ([]treeEntry, str
 type treeWalk struct {
 	root         *os.Root
 	base, prefix string
-	folder       bool
+	folder       bool     // a folder's own files, not its admin directory: what git can't hold fails it
+	skip         []string // names left out at the top
 	entries      []treeEntry
 }
 
@@ -207,7 +215,7 @@ func (w *treeWalk) dir(rel string, want fs.FileInfo) string {
 	}
 	children := make([]child, 0, len(names))
 	for _, n := range names {
-		if rel == "." && !w.folder && slices.Contains(adminSkipped, n) {
+		if rel == "." && slices.Contains(w.skip, n) {
 			continue
 		}
 		c := filepath.Join(rel, n)

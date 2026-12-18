@@ -26,3 +26,39 @@
 		</div>
 	</form>
 </div>
+{{$cfg := .SystemConfig.AnorakDrive}}
+<h4 class="ui top attached header">
+	{{ctx.Locale.Tr "admin.config.drive_shares"}}
+</h4>
+<div class="ui attached segment">
+	<div class="flex-divided-list items-with-main">
+		<div class="item tw-items-center">
+			<div class="item-leading">
+				<div class="ui toggle checkbox">
+					<input type="checkbox" aria-label="{{ctx.Locale.Tr "admin.config.drive_shares_smb"}}" data-config-dyn-key="{{$cfg.SharesSMB.DynKey}}" data-config-value-type="boolean" {{if $cfg.SharesSMB.Value ctx}}checked{{end}}><label></label>
+				</div>
+			</div>
+			<div class="item-main tw-gap-0">
+				<div class="item-title tw-text-14">{{ctx.Locale.Tr "admin.config.drive_shares_smb"}}</div>
+				<div class="item-body tw-text-13">{{ctx.Locale.Tr "admin.config.drive_shares_smb_help"}}</div>
+			</div>
+		</div>
+		<div class="item tw-items-center">
+			<div class="item-leading">
+				<div class="ui toggle checkbox">
+					<input type="checkbox" aria-label="{{ctx.Locale.Tr "admin.config.drive_shares_folder"}}" data-config-dyn-key="{{$cfg.SharesFolder.DynKey}}" data-config-value-type="boolean" {{if $cfg.SharesFolder.Value ctx}}checked{{end}}><label></label>
+				</div>
+			</div>
+			<div class="item-main tw-gap-0">
+				<div class="item-title tw-text-14">{{ctx.Locale.Tr "admin.config.drive_shares_folder"}}</div>
+				<div class="item-body tw-text-13">{{ctx.Locale.Tr "admin.config.drive_shares_folder_help"}}</div>
+			</div>
+		</div>
+		<div class="item">
+			<div class="item-main tw-gap-0">
+				<div class="item-title tw-text-14">{{ctx.Locale.Tr "admin.config.drive_shares_hosts"}}</div>
+				<div class="item-body tw-text-13 tw-block">{{ctx.Locale.Tr "admin.config.drive_shares_hosts_help"}}</div>
+			</div>
+		</div>
+	</div>
+</div>

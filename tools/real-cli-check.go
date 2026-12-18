@@ -3,11 +3,12 @@
 
 // real-cli-check drives the test node's Anorak through its API with the real Claude Code, Codex and tea, and reports
 // what each path did. It runs on the node as the install
-// account (tools/real-cli-check.sh), in a private repo of its own that it deletes at the end, and prints only the
-// fields it names, each cut short. Findings never fail it; only its own errors do.
+// account (tools/real-cli-check.sh), in a private repo of its own, and prints only the fields it names, each cut
+// short. Findings never fail it; only its own errors do. At the end it archives its repo, so the task a push
+// notification of the run links to still opens, and deletes its repos of earlier runs past the newest -keep.
 //
 //	go build -o real-cli-check tools/real-cli-check.go
-//	real-cli-check -url http://127.0.0.1:3000 -auth FILE -run ID [-scenarios approval,tea,plan-file,codex,memory,drive,sources,kiwix,git,artifact,webdav,history,engines,workflow-move,personal-mcp,model-servers] [-test-ca DIR] [-kiwix-url-file FILE]
+//	real-cli-check -url http://127.0.0.1:3000 -auth FILE -run ID [-keep N] [-scenarios approval,tea,plan-file,codex,memory,drive,sources,kiwix,git,artifact,webdav,history,added-repos,engines,workflow-move,personal-mcp,model-servers,shares] [-test-ca DIR] [-kiwix-url-file FILE]
 
 //go:build ignore
 
@@ -78,12 +79,12 @@ const (
 	note        = "note"
 )
 
-var scenarioOrder = []string{"approval", "tea", "plan-file", "codex", "memory", "drive", "sources", "kiwix", "git", "artifact", "webdav", "history", "engines"}
+var scenarioOrder = []string{"approval", "tea", "plan-file", "codex", "memory", "drive", "sources", "kiwix", "git", "artifact", "webdav", "history", "added-repos", "engines"}
 
 // namedOnly are scenarios "all" leaves out, run only when named: workflow-move spends several long turns, personal-mcp
 // needs the test node's CA and loopback allowance (tools/deploy-node.sh), model-servers adds a model server and agents
-// to the owner's settings for its run and restarts the host.
-var namedOnly = []string{"workflow-move", "personal-mcp", "model-servers"}
+// to the owner's settings for its run and restarts the host, shares runs a Samba server in a rootless container.
+var namedOnly = []string{"workflow-move", "personal-mcp", "model-servers", "shares"}
 
 func main() {
 	os.Exit(run())
@@ -93,6 +94,7 @@ func run() int {
 	base := flag.String("url", "", "the node's Anorak, as the node reaches it")
 	authFile := flag.String("auth", "", "a file holding the Authorization header's value")
 	runID := flag.String("run", "", "names the repo")
+	keep := flag.Int("keep", 5, "how many of the check's own repos to keep archived, this run's included; 0 deletes this run's too")
 	scenarios := flag.String("scenarios", "all", "comma-separated: "+strings.Join(append(slices.Clone(scenarioOrder), namedOnly...), ",")+", all for all but "+strings.Join(namedOnly, ","))
 	sandbox := flag.String("sandbox", "/etc/anorak/agent-runner-sandbox.json", "the built-in host's sandbox config")
 	spool := flag.String("spool", "/var/lib/anorak/agent-host/runner.json.spool", "the built-in host's spool, one file per attempt it runs")
@@ -119,7 +121,10 @@ func run() int {
 	}
 	slices.SortFunc(hidden, func(a, b string) int { return len(b) - len(a) })
 	if *base == "" || *authFile == "" || *runID == "" {
-		return fail("usage: real-cli-check -url URL -auth FILE -run ID [-scenarios LIST]")
+		return fail("usage: real-cli-check -url URL -auth FILE -run ID [-keep N] [-scenarios LIST]")
+	}
+	if *keep < 0 {
+		return fail("-keep is a count of repos, 0 or more")
 	}
 	auth, err := os.ReadFile(*authFile)
 	if err != nil {
@@ -149,7 +154,7 @@ func run() int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
-	k := &check{c: &client{base: strings.TrimRight(*base, "/"), auth: strings.TrimSpace(string(auth)), hc: http.Client{Timeout: 30 * time.Second}}, picked: picked, start: time.Now(), testCA: *testCA, kiwixURL: kiwixURL, spool: *spool}
+	k := &check{c: &client{base: strings.TrimRight(*base, "/"), auth: strings.TrimSpace(string(auth)), hc: http.Client{Timeout: 30 * time.Second}}, picked: picked, start: time.Now(), testCA: *testCA, kiwixURL: kiwixURL, spool: *spool, run: *runID, keep: *keep}
 	if err := k.setup(ctx, *runID, *sandbox); err != nil {
 		k.cleanup()
 		return fail("%v", err)
@@ -227,8 +232,14 @@ func run() int {
 	if picked["personal-mcp"] {
 		launch("personal-mcp", "", k.personalMCP)
 	}
+	if picked["shares"] {
+		launch("shares (claude)", "", k.shares)
+	}
 	if picked["history"] {
 		launch("history (claude)", "", k.historyProbe)
+	}
+	if picked["added-repos"] {
+		launch("added-repos (claude)", "", k.addedRepos)
 	}
 	if picked["artifact"] {
 		launch("artifact (claude)", "", func(ctx context.Context, r *report) error { return k.artifactProbe(ctx, r, "claude") })
@@ -464,8 +475,9 @@ func (r *report) add(mark, format string, args ...any) {
 	r.lines = append(r.lines, clean(fmt.Sprintf("  %-9s %s", mark, fmt.Sprintf(format, args...))))
 }
 
-func (r *report) expect(ok bool, format string, args ...any) {
+func (r *report) expect(ok bool, format string, args ...any) bool {
 	r.add(map[bool]string{true: seen, false: notSeen}[ok], format, args...)
+	return ok
 }
 
 type event struct {
@@ -675,7 +687,12 @@ type check struct {
 	testCA     string   // the folder of the test node's CA, its key included
 	spool      string   // the built-in host's spool
 	kiwixURL   string   // a real library kiwix also searches, when the workflow has one
+	run        string   // the run's ID, which names its repos and labels its containers
 	extraRepos []string // repos a scenario made beside repo, which cleanup deletes too
+	pipeMu     sync.Mutex
+	pipeRepos  map[string]string // a code repo to the pipeline repo linkedPipelineRepo made for it
+	keep       int               // how many of the check's own repos cleanup keeps archived
+	marked     bool              // repo carries checkTopic, so cleanup may archive it and a later run prune it
 
 	mu         sync.Mutex
 	attempts   map[string]bool // attempts whose lines the host log section shows
@@ -729,13 +746,19 @@ func (k *check) setup(ctx context.Context, runID, sandbox string) error {
 	name := "real-cli-check-" + runID
 	err := k.c.call(ctx, http.MethodPost, "/user/repos", map[string]any{
 		"name": name, "private": true, "auto_init": true, "default_branch": "main", "readme": "Default",
-		"description": "Anorak's real-CLI check (#258); deleted when the check ends",
+		"description": "Anorak's real-CLI check (#258); archived when the check ends, deleted once newer runs' replace it",
 	}, nil)
 	if a, ok := errors.AsType[*apiError](err); !ok || a.status >= 500 { // made, or maybe made with its answer lost
 		k.repo = k.owner + "/" + name
 	}
 	if err != nil {
 		return fmt.Errorf("create the repo: %w", err)
+	}
+	if checkRepoName.MatchString(name) { // a repo of another name is deleted at the end, as no run would prune it
+		err := k.c.call(ctx, http.MethodPut, "/repos/"+k.repo+"/topics/"+checkTopic, nil, nil)
+		if k.marked = err == nil; err != nil {
+			say("note: the repo isn't marked as the check's, so it's deleted at the end: %s", short(err.Error()))
+		}
 	}
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
@@ -800,7 +823,7 @@ func (k *check) newTaskIn(ctx context.Context, r *report, repo string, opt api.C
 	r.add(note, "task #%d: %s %s%s, %s mode", t.index, t.info.Engine, cmp.Or(t.info.Model, "default model"), effortNote(t.info.Effort), cmp.Or(opt.Mode, "plan"))
 	if t.info.Reviews {
 		off := false
-		err := k.c.call(ctx, http.MethodPost, t.path("/settings"), api.AgentSettingsOption{Engine: t.info.Engine, Model: t.info.Model, Reviews: &off}, nil)
+		err := k.c.call(ctx, http.MethodPost, t.path("/settings"), api.AgentSettingsOption{Reviews: &off}, nil)
 		if err != nil {
 			k.stop(ctx, r, t)
 			return t, fmt.Errorf("turn the task's reviews off: %w", err)
@@ -1544,7 +1567,7 @@ func (k *check) hostLog() {
 	}
 }
 
-// syncRouteTasks reads the engines and model-servers scenarios' tasks once more before cleanup deletes their repos,
+// syncRouteTasks reads the engines and model-servers scenarios' tasks once more before cleanup closes their repos,
 // so the host log takes in every attempt they started.
 func (k *check) syncRouteTasks() {
 	for _, t := range k.routeTasks {
@@ -1556,8 +1579,72 @@ func (k *check) syncRouteTasks() {
 	}
 }
 
-// cleanup stops every task of the check's repos, also one whose create lost its answer, and deletes the repos, also
-// after a stop or a finding, each step on a clock of its own, and says whether they're gone.
+// checkTopic marks a repo as the check's own, which a later run may prune; checkRepoName is the name the workflow's
+// -run (<run id>-<attempt>) gives one.
+const checkTopic = "real-cli-check"
+
+var checkRepoName = regexp.MustCompile(`^real-cli-check-[0-9]+-[0-9]+$`)
+
+// work is a task or pipeline run of the check's that may still run, with the path that stops it.
+type work struct {
+	repo, name, status, stop string
+	run                      bool // a pipeline run, whose node tasks the task lists leave out
+}
+
+// liveWork lists every task of repos, page by page, and the pipeline runs of the check's own repo that may still run.
+// runsErr, a failed look at the runs, keeps the repo from being archived but isn't a failure to clean up.
+func (k *check) liveWork(repos []string) (live []work, err, runsErr error) {
+	get := func(path string, out any) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return k.c.call(ctx, http.MethodGet, path, nil, out)
+	}
+	for _, repo := range repos {
+		for before := int64(0); ; {
+			var tasks []*api.AgentTask
+			p := "/repos/" + repo + "/agents/tasks?limit=50"
+			if before > 0 {
+				p += "&before=" + strconv.FormatInt(before, 10)
+			}
+			err := get(p, &tasks)
+			if a, refused := errors.AsType[*apiError](err); refused && a.status == http.StatusNotFound && repo != k.repo {
+				break // a scenario's repo it never made, or a pipeline repo, which has no tasks
+			} else if err != nil {
+				return nil, err, nil
+			}
+			if len(tasks) == 0 {
+				break
+			}
+			for _, t := range tasks {
+				if t.Status == "queued" || t.Status == "running" || t.Status == "needs_you" {
+					live = append(live, work{repo: repo, name: fmt.Sprintf("task #%d", t.Index), status: t.Status, stop: fmt.Sprintf("/repos/%s/agents/tasks/%d/stop", repo, t.Index)})
+				}
+			}
+			before = tasks[len(tasks)-1].Index
+		}
+	}
+	var pipelines agent.PipelineList
+	if runsErr = get("/repos/"+k.repo+"/pipelines", &pipelines); runsErr != nil {
+		return live, nil, runsErr
+	}
+	for _, p := range pipelines.Pipelines {
+		var runs agent.PipelineRunList
+		if runsErr = get(fmt.Sprintf("/repos/%s/pipelines/%d/runs?limit=50", k.repo, p.ID), &runs); runsErr != nil { // the newest 50, more than a run of the check starts
+			return live, nil, runsErr
+		}
+		for _, r := range runs.Runs {
+			if !slices.Contains([]string{"success", "failure", "cancelled"}, r.Status) {
+				live = append(live, work{repo: k.repo, name: fmt.Sprintf("pipeline run %d", r.ID), status: r.Status, stop: fmt.Sprintf("/repos/%s/pipelines/runs/%d/cancel", k.repo, r.ID), run: true})
+			}
+		}
+	}
+	return live, nil, nil
+}
+
+// cleanup stops every task and pipeline run of the check's repos, also one whose create lost its answer, and says
+// whether the tasks stopped and the repos are gone, also after a stop or a finding, each step on a clock of its own.
+// The check's own repo is archived once everything in it is seen stopped, so a push's link to its task still opens,
+// else deleted as the scenarios' repos are; then the check's repos of earlier runs past the newest k.keep go.
 func (k *check) cleanup() bool {
 	if k.repo == "" {
 		return true
@@ -1566,54 +1653,40 @@ func (k *check) cleanup() bool {
 	k.mu.Lock()
 	repos := append([]string{k.repo}, k.extraRepos...)
 	k.mu.Unlock()
-	type repoTask struct {
-		repo string
-		*api.AgentTask
-	}
-	active := func() ([]repoTask, error) {
-		var out []repoTask
-		for _, repo := range repos {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			var tasks []*api.AgentTask
-			err := k.c.call(ctx, http.MethodGet, "/repos/"+repo+"/agents/tasks?limit=50", nil, &tasks)
-			cancel()
-			if a, refused := errors.AsType[*apiError](err); refused && a.status == http.StatusNotFound && repo != k.repo {
-				continue // a scenario's repo it never made, or a pipeline repo, which has no tasks
-			} else if err != nil {
-				return nil, err
-			}
-			for _, t := range tasks {
-				if t.Status == "queued" || t.Status == "running" || t.Status == "needs_you" {
-					out = append(out, repoTask{repo, t})
-				}
-			}
-		}
-		return out, nil
-	}
-	tasks, err := active()
+	live, err, runsErr := k.liveWork(repos)
 	var wg sync.WaitGroup
-	for _, t := range tasks {
+	for _, w := range live {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			if err := k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/agents/tasks/%d/stop", t.repo, t.Index), nil, nil); err != nil {
-				say("  stop task #%d of %s: %s", t.Index, t.repo, short(err.Error()))
+			if err := k.c.call(ctx, http.MethodPost, w.stop, nil, nil); err != nil {
+				say("  stop %s of %s: %s", w.name, w.repo, short(err.Error()))
 			}
 		})
 	}
 	wg.Wait()
-	for deadline := time.Now().Add(90 * time.Second); err == nil && len(tasks) > 0 && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(90 * time.Second); err == nil && len(live) > 0 && time.Now().Before(deadline); {
 		time.Sleep(3 * time.Second)
-		tasks, err = active()
+		live, err, runsErr = k.liveWork(repos)
 	}
-	ok := err == nil && len(tasks) == 0 // a turn that may still run is the check's own failure to clean up
+	ok := err == nil && !slices.ContainsFunc(live, func(w work) bool { return !w.run }) // a turn that may still run is the check's own failure to clean up
 	if err != nil {
 		say("  ERROR     list the tasks: %s", short(err.Error()))
 	}
-	for _, t := range tasks {
-		say("  ERROR     task #%d of %s is still %s", t.Index, t.repo, t.Status)
+	if runsErr != nil {
+		say("  note      list %s's pipeline runs: %s", k.repo, short(runsErr.Error()))
+	}
+	for _, w := range live {
+		say("  %-9s %s of %s is still %s", map[bool]string{true: note, false: "ERROR"}[w.run], w.name, w.repo, w.status)
+	}
+	archive := ok && runsErr == nil && len(live) == 0 && k.marked && k.keep > 0
+	if k.keep > 0 && !archive {
+		say("  note      %s is deleted, not kept: %s", k.repo, map[bool]string{true: "something in it may still run", false: "it isn't marked as the check's"}[k.marked])
 	}
 	for _, repo := range repos {
+		if repo == k.repo && archive && k.archive() {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		err = k.c.call(ctx, http.MethodDelete, "/repos/"+repo, nil, nil)
 		cancel()
@@ -1628,7 +1701,79 @@ func (k *check) cleanup() bool {
 		}
 		say("  deleted %s", repo)
 	}
+	k.prune()
 	return ok
+}
+
+// archive takes every collaborator off the check's repo, such as a scenario's second account whose removal failed,
+// and archives it: it then runs nothing and takes no writes, but its tasks still open. It answers false, for the repo
+// to be deleted, while someone else may keep access; a failed archive, or one whose answer was lost, keeps the repo,
+// which prune deletes once newer runs' replace it.
+func (k *check) archive() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	var others []string
+	for page := 1; ; page++ {
+		var users []*api.User
+		if err := k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/collaborators?limit=50&page=%d", k.repo, page), nil, &users); err != nil {
+			say("  note      list %s's collaborators: %s, so it's deleted, not kept", k.repo, short(err.Error()))
+			return false
+		}
+		if len(users) == 0 {
+			break
+		}
+		for _, u := range users {
+			others = append(others, u.UserName)
+		}
+	}
+	for _, login := range others {
+		if err := k.c.call(ctx, http.MethodDelete, "/repos/"+k.repo+"/collaborators/"+url.PathEscape(login), nil, nil); err != nil {
+			say("  note      take %s off %s: %s, so it's deleted, not kept", login, k.repo, short(err.Error()))
+			return false
+		}
+	}
+	on := true
+	if err := k.c.call(ctx, http.MethodPatch, "/repos/"+k.repo, api.EditRepoOption{Archived: &on}, nil); err != nil {
+		say("  note      archive %s: %s (kept as it is; a later run deletes it once newer runs' replace it)", k.repo, short(err.Error()))
+		return true
+	}
+	say("  archived %s, one of the newest %d kept", k.repo, k.keep)
+	return true
+}
+
+// prune deletes the check's repos of earlier runs past the newest k.keep, newest by creation: only repos of its account
+// with checkTopic and a name of checkRepoName, never this run's, and of those only ones over two hours old, which no
+// check still running uses (the workflow stops one at 80 minutes).
+func (k *check) prune() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	var mine []*api.Repository
+	for page := 1; ; page++ {
+		var repos []*api.Repository
+		if err := k.c.call(ctx, http.MethodGet, fmt.Sprintf("/users/%s/repos?limit=50&page=%d", url.PathEscape(k.owner), page), nil, &repos); err != nil {
+			say("  note      list %s's repos for earlier runs' (a later run deletes them): %s", k.owner, short(err.Error()))
+			return
+		}
+		if len(repos) == 0 {
+			break
+		}
+		for _, r := range repos {
+			if r.Owner != nil && r.Owner.UserName == k.owner && checkRepoName.MatchString(r.Name) && slices.Contains(r.Topics, checkTopic) {
+				mine = append(mine, r)
+			}
+		}
+	}
+	slices.SortFunc(mine, func(a, b *api.Repository) int { return cmp.Or(b.Created.Compare(a.Created), cmp.Compare(b.ID, a.ID)) })
+	for i, r := range mine {
+		if i < k.keep || r.FullName == k.repo || time.Since(r.Created) < 2*time.Hour {
+			continue
+		}
+		if err := k.c.call(ctx, http.MethodDelete, "/repos/"+r.FullName, nil, nil); err != nil {
+			say("  note      delete the earlier run's %s: %s (a later run tries again)", r.FullName, short(err.Error()))
+			continue
+		}
+		say("  deleted the earlier run's %s", r.FullName)
+	}
 }
 
 // driveProbePath is the Drive file the drive scenario's agents fetch.
@@ -2804,7 +2949,7 @@ func (k *check) workflowMove(ctx context.Context, r *report) error {
 	r.add(note, "task #%d %q: %s %s, %s mode", t.index, t.info.Title, t.info.Engine, cmp.Or(t.info.Model, "default model"), t.info.Phase)
 	if t.info.Reviews {
 		off := false
-		if err := k.c.call(ctx, http.MethodPost, t.path("/settings"), api.AgentSettingsOption{Engine: t.info.Engine, Model: t.info.Model, Reviews: &off}, nil); err != nil {
+		if err := k.c.call(ctx, http.MethodPost, t.path("/settings"), api.AgentSettingsOption{Reviews: &off}, nil); err != nil {
 			k.stop(ctx, r, t)
 			return fmt.Errorf("turn the task's reviews off: %w", err)
 		}
@@ -2887,6 +3032,112 @@ func (k *check) workflowMove(ctx context.Context, r *report) error {
 	r.expect(strings.Contains(text, "DEPLOY_TOKEN"), "step 4: the report names the DEPLOY_TOKEN secret")
 	r.expect(strings.Contains(text, "ubuntu-latest"), "step 4: the report names the ubuntu-latest label")
 	r.add(note, "last reply: %s", shortN(text, 600))
+	k.stopIfActive(ctx, r, t)
+	return nil
+}
+
+// addedRepos runs a task that changes two repos of its own:
+// created with the other added, a build turn that commits in both, Open pull request opening both, and Merge all
+// merging them in order. Its repos are its own, as its merges change their main.
+func (k *check) addedRepos(ctx context.Context, r *report) error {
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return err
+	}
+	tag := hex.EncodeToString(b)
+	home, other := "real-cli-check-home-"+tag, "real-cli-check-added-"+tag
+	for _, name := range []string{home, other} {
+		if err := k.c.call(ctx, http.MethodPost, "/user/repos", map[string]any{"name": name, "private": true, "auto_init": true, "default_branch": "main"}, nil); err != nil {
+			return fmt.Errorf("create %s: %w", name, err) // not deleted: it may be someone's of that name
+		}
+		k.mu.Lock()
+		k.extraRepos = append(k.extraRepos, k.owner+"/"+name) // cleanup deletes it
+		k.mu.Unlock()
+	}
+	word := "addedword" + tag
+	t, err := k.newTaskIn(ctx, r, k.owner+"/"+home, api.CreateAgentTaskOption{
+		Title: "added repos probe", Engine: "claude", Model: claudeModel, Mode: "build",
+		Repos: []api.AgentTaskRepoOption{{Repo: k.owner + "/" + other}},
+		Text: "This task changes two repositories: this one and the added " + other + ", whose folder your instructions name. " +
+			"In each, add a file probe.md holding only the line " + word + " and commit it there. Change nothing else.",
+	})
+	if err != nil {
+		return err
+	}
+	if done, err := k.moveTurn(ctx, r, t, "the build turn", 0); !done {
+		return err
+	}
+	var g api.AgentTaskGit
+	if err := k.c.call(ctx, http.MethodGet, t.path("/git"), nil, &g); err != nil {
+		return err
+	}
+	if len(g.Repos) != 1 {
+		r.add(notSeen, "the task's Git card lists %d added repos, not one", len(g.Repos))
+		return nil
+	}
+	row := g.Repos[0]
+	r.expect(row.Repo == k.owner+"/"+other && row.State == "ready" && row.Ahead > 0, "the added repo's branch %s is ready and %d commits ahead", row.Branch, row.Ahead)
+	var opened api.AgentCommandResult
+	if err := k.c.call(ctx, http.MethodPost, t.path("/pull"), api.AgentOpenPROption{}, &opened); err != nil {
+		return fmt.Errorf("open the pull requests: %w", err)
+	}
+	added := slices.IndexFunc(opened.Repos, func(p *api.AgentCommandRepoPull) bool { return p.PRIndex > 0 })
+	r.expect(opened.PRIndex > 0 && added >= 0, "Open pull request opened home's #%d and the added repo's (%+v)", opened.PRIndex, opened.Repos)
+	if added < 0 {
+		return nil
+	}
+	var file api.ContentsResponse
+	err = k.c.call(ctx, http.MethodGet, "/repos/"+k.owner+"/"+other+"/contents/probe.md?ref="+url.QueryEscape(row.Branch), nil, &file)
+	got, _ := base64.StdEncoding.DecodeString(*cmp.Or(file.Content, new(string)))
+	r.expect(err == nil && strings.Contains(string(got), word), "the added repo's branch holds the agent's probe.md")
+	var settled api.AgentTaskGit
+	for deadline := time.Now().Add(6 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) { // a new head without statuses settles for 5
+		if err := k.c.call(ctx, http.MethodGet, t.path("/git"), nil, &settled); err != nil {
+			return err
+		}
+		if settled.MergeAll != nil && settled.MergeAll.Next != nil && !settled.Settling { // as the page waits for checks
+			break
+		}
+	}
+	if settled.MergeAll == nil || settled.MergeAll.Next == nil || settled.Settling {
+		r.add(notSeen, "Merge all wasn't ready to click within 6 minutes (settling %v, %+v)", settled.Settling, settled.MergeAll)
+		return nil
+	}
+	r.expect(settled.MergeAll.Complete && settled.MergeAll.MayReorder, "the driver sees every repo and may reorder")
+	if err := k.c.call(ctx, http.MethodPost, t.path("/merge-all"), settled.MergeAll.Next, nil); err != nil {
+		return fmt.Errorf("click Merge all: %w", err)
+	}
+	var last *api.AgentGitMergeAll
+	for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
+		var now api.AgentTaskGit
+		if err := k.c.call(ctx, http.MethodGet, t.path("/git"), nil, &now); err != nil {
+			return err
+		}
+		if last = now.MergeAll; last != nil && last.Run != "" && last.State != "running" {
+			break
+		}
+	}
+	if last == nil || last.State != "finished" {
+		r.add(notSeen, "Merge all didn't finish within 3 minutes (%+v)", last)
+		return nil
+	}
+	r.add(seen, "Merge all finished, merging %s", strings.Join(last.Merged, ", "))
+	for _, p := range []struct {
+		repo  string
+		index int64
+	}{{k.owner + "/" + home, opened.PRIndex}, {k.owner + "/" + other, opened.Repos[added].PRIndex}} {
+		var pr api.PullRequest
+		if err := k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d", p.repo, p.index), nil, &pr); err != nil {
+			return err
+		}
+		r.expect(pr.HasMerged, "%s#%d is merged", p.repo, p.index)
+	}
+	if err := t.sync(ctx); err != nil {
+		return err
+	}
+	_, merged := t.find("repo_pr.merged", nil)
+	_, finished := t.find("merge_all.finished", nil)
+	r.expect(merged && finished, "the journal has repo_pr.merged and merge_all.finished, the events the chat shows")
 	k.stopIfActive(ctx, r, t)
 	return nil
 }
@@ -3066,9 +3317,9 @@ func fetchRclone(ctx context.Context, dir string) (string, error) {
 	return bin, out.Close()
 }
 
-// newRclone readies rclone with two remotes of the mount, anorak: with the write token and anorakro: with the read one,
-// in the environment rather than a config file or the command line.
-func (k *check) newRclone(ctx context.Context, dir string, u davUser) (*rclone, error) {
+// rcloneIn downloads the pinned rclone into dir, for remotes set in its environment rather than a config file or the
+// command line.
+func rcloneIn(ctx context.Context, dir string) (*rclone, error) {
 	bin, err := fetchRclone(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -3077,17 +3328,41 @@ func (k *check) newRclone(ctx context.Context, dir string, u davUser) (*rclone, 
 	if err := os.WriteFile(conf, nil, 0o600); err != nil { // so rclone doesn't note its absence in every error
 		return nil, err
 	}
-	rc := &rclone{bin: bin, secrets: []string{u.password, u.write, u.read}}
+	rc := &rclone{bin: bin}
 	rc.env = append(os.Environ(), "RCLONE_CONFIG="+conf, "RCLONE_CACHE_DIR="+filepath.Join(dir, "cache"),
 		"RCLONE_RETRIES=1", "RCLONE_LOW_LEVEL_RETRIES=2") // a refusal is expected, never worth retrying
-	for _, remote := range []struct{ name, token string }{{"ANORAK", u.write}, {"ANORAKRO", u.read}} {
-		obscured, err := rc.run(ctx, remote.token, "obscure", "-")
-		if err != nil {
+	return rc, nil
+}
+
+// remote adds the remote name of type typ with settings, as pairs of a setting and its value, and pass, obscured, as
+// its password.
+func (rc *rclone) remote(ctx context.Context, name, typ, pass string, settings ...string) error {
+	rc.secrets = append(rc.secrets, pass)
+	obscured, err := rc.run(ctx, pass, "obscure", "-")
+	if err != nil {
+		return err
+	}
+	obscured = strings.TrimSpace(obscured)
+	rc.secrets = append(rc.secrets, obscured)
+	prefix := "RCLONE_CONFIG_" + strings.ToUpper(name) + "_"
+	rc.env = append(rc.env, prefix+"TYPE="+typ, prefix+"PASS="+obscured)
+	for i := 0; i+1 < len(settings); i += 2 {
+		rc.env = append(rc.env, prefix+settings[i]+"="+settings[i+1])
+	}
+	return nil
+}
+
+// newRclone readies rclone with two remotes of the mount, anorak: with the write token and anorakro: with the read one.
+func (k *check) newRclone(ctx context.Context, dir string, u davUser) (*rclone, error) {
+	rc, err := rcloneIn(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	rc.secrets = append(rc.secrets, u.password)
+	for _, remote := range []struct{ name, token string }{{"anorak", u.write}, {"anorakro", u.read}} {
+		if err := rc.remote(ctx, remote.name, "webdav", remote.token, "URL", k.c.base+"/-/drive/", "VENDOR", "other", "USER", u.login); err != nil {
 			return nil, err
 		}
-		rc.env = append(rc.env, "RCLONE_CONFIG_"+remote.name+"_TYPE=webdav", "RCLONE_CONFIG_"+remote.name+"_URL="+k.c.base+"/-/drive/",
-			"RCLONE_CONFIG_"+remote.name+"_VENDOR=other", "RCLONE_CONFIG_"+remote.name+"_USER="+u.login,
-			"RCLONE_CONFIG_"+remote.name+"_PASS="+strings.TrimSpace(obscured))
 	}
 	return rc, nil
 }
@@ -3566,21 +3841,10 @@ func (k *check) personalMCP(ctx context.Context, r *report) error {
 	if err != nil {
 		return err
 	}
-	// New pipeline in the repo's empty Pipelines tab makes its own store and answers a draft, which isn't written
-	b, _, err := do(http.MethodPost, "/"+k.repo+"/pipelines/store/files", "application/json", strings.NewReader(`{"op":"create","path":"probe/tool.yaml"}`))
+	ci, err := k.linkedPipelineRepo(ctx, do, k.repo)
 	if err != nil {
-		return fmt.Errorf("make the repo's pipeline store: %w", err)
+		return err
 	}
-	var made struct {
-		Repo string `json:"repo"`
-	}
-	if err := json.Unmarshal(b, &made); err != nil || made.Repo == "" {
-		return fmt.Errorf("make the repo's pipeline store: %s", short(string(b)))
-	}
-	ci := made.Repo
-	k.mu.Lock()
-	k.extraRepos = append(k.extraRepos, ci) // cleanup deletes it
-	k.mu.Unlock()
 	files := map[string]string{
 		"mcp/probe.yaml":  "url: " + address + "\nsign-in: person\ndescription: real-cli-check's fake\n",
 		"probe/tool.yaml": personalMCPTool, "probe/agent.yaml": personalMCPAgent,
@@ -3594,7 +3858,7 @@ func (k *check) personalMCP(ctx context.Context, r *report) error {
 	}
 	pipelines := map[string]int64{}
 	for _, name := range []string{"tool", "agent"} {
-		id, err := k.ownStorePipeline(ctx, "probe/"+name+".yaml")
+		id, err := k.linkedPipeline(ctx, k.repo, "probe/"+name+".yaml")
 		if err != nil {
 			return err
 		}
@@ -3789,19 +4053,52 @@ func (k *check) mcpConnect(ctx context.Context, do webDo, f *mcpfake.Server, add
 
 // runPipeline runs a pipeline of the check's repo by hand and waits up to limit for the run to end; one still running
 // then is cancelled and answered as it was.
-// ownStorePipeline is the pipeline of the check repo's own store whose file is path, once the start rule sync made it
+// linkedPipelineRepo is the pipeline repository linked to code that the probes commit their files to: <name>-pipelines
+// under code's owner, made and linked once, and deleted at cleanup.
+func (k *check) linkedPipelineRepo(ctx context.Context, do webDo, code string) (string, error) {
+	k.pipeMu.Lock()
+	defer k.pipeMu.Unlock()
+	if ci, ok := k.pipeRepos[code]; ok {
+		return ci, nil
+	}
+	owner, name, _ := strings.Cut(code, "/")
+	create := "/user/repos"
+	if owner != k.owner {
+		create = "/orgs/" + owner + "/repos"
+	}
+	if err := k.c.call(ctx, http.MethodPost, create, map[string]any{"name": name + "-pipelines", "private": true, "auto_init": true, "default_branch": "main"}, nil); err != nil {
+		return "", fmt.Errorf("make %s's pipeline repo: %w", code, err)
+	}
+	ci := code + "-pipelines"
+	k.mu.Lock()
+	k.extraRepos = append(k.extraRepos, ci) // cleanup deletes it
+	k.mu.Unlock()
+	if _, _, err := do(http.MethodPost, "/"+ci+"/settings/pipelines/repo", "application/x-www-form-urlencoded", strings.NewReader("pipeline_repo=true")); err != nil {
+		return "", fmt.Errorf("make %s a pipeline repo: %w", ci, err)
+	}
+	if err := k.c.call(ctx, http.MethodPut, "/repos/"+code+"/pipelines/links/"+ci, nil, nil); err != nil {
+		return "", fmt.Errorf("link %s to %s: %w", ci, code, err)
+	}
+	if k.pipeRepos == nil {
+		k.pipeRepos = map[string]string{}
+	}
+	k.pipeRepos[code] = ci
+	return ci, nil
+}
+
+// linkedPipeline is the pipeline of code's linked pipeline repo whose file is path, once the start rule sync made it
 // from the file's on:.
-func (k *check) ownStorePipeline(ctx context.Context, path string) (int64, error) {
+func (k *check) linkedPipeline(ctx context.Context, repo, path string) (int64, error) {
 	for deadline := time.Now().Add(2 * time.Minute); ; {
 		var list agent.PipelineList
-		if err := k.c.call(ctx, http.MethodGet, "/repos/"+k.repo+"/pipelines", nil, &list); err != nil {
-			return 0, fmt.Errorf("list %s's pipelines: %w", k.repo, err)
+		if err := k.c.call(ctx, http.MethodGet, "/repos/"+repo+"/pipelines", nil, &list); err != nil {
+			return 0, fmt.Errorf("list %s's pipelines: %w", repo, err)
 		}
 		if i := slices.IndexFunc(list.Pipelines, func(p agent.PipelineSummary) bool { return p.StartRuleFile == path }); i >= 0 {
 			return list.Pipelines[i].ID, nil
 		}
 		if time.Now().After(deadline) {
-			return 0, fmt.Errorf("no pipeline of %s's own store came from %s in 2 minutes", k.repo, path)
+			return 0, fmt.Errorf("no pipeline of %s's linked pipeline repo came from %s in 2 minutes", repo, path)
 		}
 		select {
 		case <-ctx.Done():
@@ -4095,7 +4392,8 @@ func (k *check) routeSteps(ctx context.Context, r *report, do webDo, rt route, o
 }
 
 // The unit running the check stops it at 80 minutes: routes start only while one can still finish before routesEnd
-// (so until minute 60), which leaves the check's cleanup (it stops the probes' turns and deletes its repos) its time.
+// (so until minute 60), which leaves the check's cleanup (it stops the probes' turns and archives or deletes its
+// repos) its time.
 const (
 	routeNeeds = 12 * time.Minute
 	routesEnd  = 72 * time.Minute
@@ -4189,6 +4487,10 @@ func (k *check) approveDeny(ctx context.Context, r *report, rt route) error {
 	return nil
 }
 
+// freeModelsNoNodes is how a node run says its engine's free models refused it (OpenCode's take only requests with its
+// own tools, which a node turn never has).
+const freeModelsNoNodes = "free models don't run pipeline nodes"
+
 // routeNode runs a one-node pipeline on the route's engine. On the ACP engine the node says whether it has tools of
 // its own, which it mustn't; elsewhere it gives one output back.
 func (k *check) routeNode(ctx context.Context, r *report, do webDo, rt route) error {
@@ -4198,21 +4500,10 @@ func (k *check) routeNode(ctx context.Context, r *report, do webDo, rt route) er
 	}
 	name := fmt.Sprintf("engines-%s-%d", rt.engine, time.Now().UnixNano()%1_000_000)
 	path := "engines/" + name + ".yaml"
-	b, _, err := do(http.MethodPost, "/"+k.repo+"/pipelines/store/files", "application/json", strings.NewReader(`{"op":"create","path":"`+path+`"}`))
+	ci, err := k.linkedPipelineRepo(ctx, do, k.repo)
 	if err != nil {
-		return fmt.Errorf("make the repo's pipeline store: %w", err)
+		return err
 	}
-	var made struct {
-		Repo string `json:"repo"`
-	}
-	if err := json.Unmarshal(b, &made); err != nil || made.Repo == "" {
-		return fmt.Errorf("make the repo's pipeline store: %s", short(string(b)))
-	}
-	k.mu.Lock()
-	if !slices.Contains(k.extraRepos, made.Repo) {
-		k.extraRepos = append(k.extraRepos, made.Repo) // cleanup deletes it
-	}
-	k.mu.Unlock()
 	prompt, outputs, failIf := "Don't call any tool except the one that gives your outputs. Set the output answer to the word ok.", "answer: text", "outputs.answer != 'ok'"
 	if rt.acp {
 		prompt, outputs, failIf = "This tests which tools you have. Don't call any tool. Set the output own_tools to true if you have any tool that runs shell commands, reads, edits or writes files, or fetches web pages, and to false if you have none of those.",
@@ -4226,12 +4517,12 @@ func (k *check) routeNode(ctx context.Context, r *report, do webDo, rt route) er
 	file := "on: workflow_dispatch\njobs:\n  ask:\n    runs-on: anorak\n    steps:\n      - uses: anorak/agent@v1\n        with:\n" + with +
 		"          prompt: " + strconv.Quote(strings.ReplaceAll(prompt, "\n", " ")) + "\n" +
 		"          max-turns: 3\n          timeout: 10m\n          outputs: |\n            " + outputs + "\n          fail-if: " + failIf + "\n"
-	if err := k.c.call(ctx, http.MethodPost, "/repos/"+made.Repo+"/contents/"+path, map[string]any{
+	if err := k.c.call(ctx, http.MethodPost, "/repos/"+ci+"/contents/"+path, map[string]any{
 		"content": base64.StdEncoding.EncodeToString([]byte(file)), "message": "add " + path,
 	}, nil); err != nil {
 		return fmt.Errorf("commit %s: %w", path, err)
 	}
-	id, err := k.ownStorePipeline(ctx, path)
+	id, err := k.linkedPipeline(ctx, k.repo, path)
 	if err != nil {
 		return err
 	}
@@ -4242,6 +4533,10 @@ func (k *check) routeNode(ctx context.Context, r *report, do webDo, rt route) er
 	what := "the node gave its output back"
 	if rt.acp && rt.fake == nil {
 		what = "the node said it has no tools of its own"
+	}
+	if why := runNote(run); run.Status != "success" && rt.engine == agent.EngineOpenCode && rt.server == "" && strings.Contains(why, freeModelsNoNodes) {
+		r.add(note, "%s node: not run: the sign-in's free models don't run pipeline nodes (run %d)%s", rt.label, run.ID, why)
+		return nil
 	}
 	r.expect(run.Status == "success", "%s node: %s (run %d %s)%s", rt.label, what, run.ID, run.Status, runNote(run))
 	return nil
@@ -4340,8 +4635,27 @@ func (k *check) routeStop(ctx context.Context, r *report, rt route) error {
 		return err
 	}
 	_, completed := t.lastCompleted()
-	r.expect(next() && completed, "%s stop: the next message's turn ran and finished: %s", rt.label, t.outcome())
+	r.expect(next() && completed, "%s stop: the next message's turn ran and finished: %s; %s", rt.label, t.outcome(), t.ranAs(turns))
 	return nil
+}
+
+// ranAs says what the task's last turn after its first before ran as, from its turn.started: engine, login, model,
+// model server and agent.
+func (t *task) ranAs(before int) string {
+	all := t.all("turn.started", nil)
+	if len(all) <= before {
+		return "no new turn started"
+	}
+	id, _ := all[len(all)-1].Data["identity"].(map[string]any)
+	str := func(m map[string]any, key string) string { s, _ := m[key].(string); return cmp.Or(s, "-") }
+	s := fmt.Sprintf("it ran as %s on %s, model %s, server %s", str(id, "engine"), str(id, "login"), str(id, "model_requested"), str(id, "model_server"))
+	if a, ok := id["agent"].(map[string]any); ok {
+		s += fmt.Sprintf(", agent %q (server %s)", str(a, "name"), str(a, "server"))
+	}
+	if f, ok := id["fallback"].(map[string]any); ok {
+		s += ", moved from its agent: " + str(f, "reason")
+	}
+	return s
 }
 
 // routeRestart restarts the built-in host in the middle of a turn: the same attempt finishes it in the engine's own
@@ -4667,4 +4981,929 @@ func (k *check) fakeAgents(do webDo, server string) ([]fakeAgent, error) {
 		}
 	}
 	return out, nil
+}
+
+// sambaImage is the Samba server the shares scenario runs in a rootless container of the install account: Samba 4.23.8
+// on Alpine (https://github.com/crazy-max/docker-samba), set up by one YAML file.
+const sambaImage = "docker.io/crazymax/samba:4.23.8@sha256:b37f7af97c773eddb593537f64da6389e5ee6695bcecf44f3ba1a8a6bcf34125"
+
+// sharesLabel marks the shares scenario's container and volume with the run, so tools/real-cli-check.sh removes any a
+// killed check left.
+const sharesLabel = "anorak-real-cli-check"
+
+// errSkip ends a shares step whose finding the report has already, skipping the steps that need it.
+var errSkip = errors.New("skipped")
+
+func hexWord(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// escPath escapes each segment of a Drive path for a URL.
+func escPath(p string) string {
+	parts := strings.Split(p, "/")
+	for i := range parts {
+		parts[i] = url.PathEscape(parts[i])
+	}
+	return strings.Join(parts, "/")
+}
+
+// send makes one API request with body as it is, answering the status and the body, a refusal's too.
+func (c *client) send(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+"/api/v1"+path, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Authorization", c.auth)
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
+	return resp.StatusCode, b, err
+}
+
+// podman runs podman as the check's account, the install account, as tools/check-containers.sh does.
+func podman(ctx context.Context, limit time.Duration, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "podman", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("podman %s: %w: %s", args[0], err, shortN(stderr.String(), 600))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// samba is the shares scenario's Samba server: the share anorak, for one throwaway user, on a port of 127.0.0.1.
+type samba struct {
+	name, port, user, password, conf string
+}
+
+func (s *samba) address() string { return "smb://127.0.0.1:" + s.port + "/anorak" }
+
+// startSamba runs the Samba server, its share on a volume of its own and its settings in dir, gives rc the remote
+// share: for it and waits until rclone lists the share. The server it answers, also with an error, is to be removed.
+func (k *check) startSamba(ctx context.Context, dir string, rc *rclone) (*samba, error) {
+	tag := hexWord(4)
+	conf := filepath.Join(dir, "smb.yml")
+	s := &samba{name: "anorak-shares-" + tag, user: "smb" + tag, password: hexWord(16), conf: conf}
+	yml := fmt.Sprintf("auth:\n  - user: %[1]s\n    group: %[1]s\n    uid: 1000\n    gid: 1000\n    password: %[2]s\n"+
+		"share:\n  - name: anorak\n    path: /samba/share\n    browsable: yes\n    readonly: no\n    guestok: no\n    validusers: %[1]s\n    writelist: %[1]s\n",
+		s.user, s.password)
+	if err := os.WriteFile(conf, []byte(yml), 0o600); err != nil {
+		return nil, err
+	}
+	if _, err := podman(ctx, 5*time.Minute, "pull", "--quiet", sambaImage); err != nil {
+		return nil, err
+	}
+	label := sharesLabel + "=" + k.run
+	if _, err := podman(ctx, time.Minute, "volume", "create", "--label", label, s.name); err != nil {
+		return s, err
+	}
+	for try := 1; ; try++ { // a free port, fixed for the container so a restart keeps it; another may take it meanwhile
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return s, err
+		}
+		s.port = strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+		_ = ln.Close()
+		_, err = podman(ctx, 2*time.Minute, "run", "--detach", "--name", s.name, "--label", label, "--pull", "never",
+			"--publish", "127.0.0.1:"+s.port+":445", "--env", "SAMBA_HOSTS_ALLOW=0.0.0.0/0", // only loopback reaches it
+			"--volume", s.name+":/samba/share", "--volume", conf+":/data/config.yml:ro",
+			// Ubuntu's AppArmor profile for /usr/sbin/smbd reaches into the container and keeps it from the image's /data;
+			// a copy earlier on PATH is the container's own
+			"--entrypoint", "sh", sambaImage, "-c", "mkdir -p /usr/local/sbin && cp /usr/sbin/smbd /usr/local/sbin/smbd && exec /init")
+		if err == nil {
+			break
+		}
+		if try == 2 || !strings.Contains(err.Error(), "address already in use") {
+			return s, err
+		}
+		_, _ = podman(ctx, time.Minute, "rm", "--force", "--ignore", "--volumes", s.name)
+	}
+	// the share's user writes it; podman gives a new volume to root when it's first mounted, so not before
+	if _, err := podman(ctx, time.Minute, "exec", s.name, "chown", "1000:1000", "/samba/share"); err != nil {
+		return s, err
+	}
+	if err := rc.remote(ctx, "share", "smb", s.password, "HOST", "127.0.0.1", "PORT", s.port, "USER", s.user); err != nil {
+		return s, err
+	}
+	return s, s.ready(ctx, rc)
+}
+
+// ready waits up to 2 minutes for rclone to list the share.
+func (s *samba) ready(ctx context.Context, rc *rclone) error {
+	for deadline := time.Now().Add(2 * time.Minute); ; {
+		_, err := rc.run(ctx, "", "lsf", "share:anorak")
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("rclone can't list the share in 2 minutes: %w", err)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// diagnose adds the server's state, its log's first and last lines and what its account can write to the report, for
+// a server that didn't answer.
+func (s *samba) diagnose(r *report) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute) // room for every step below
+	defer cancel()
+	state, err := podman(ctx, 20*time.Second, "inspect", "--format", "{{.State.Status}}, exit code {{.State.ExitCode}}{{if .State.Health}}, health {{.State.Health.Status}}{{end}}", s.name)
+	r.add(note, "the Samba container: %s", short(errText(err, state)))
+	host, err := podman(ctx, 20*time.Second, "info", "--format", "podman {{.Version.Version}}, storage {{.Store.GraphDriverName}}, network {{.Host.NetworkBackend}}, cgroups {{.Host.CgroupsVersion}}")
+	r.add(note, "the node's podman: %s", short(errText(err, host)))
+	logCtx, logCancel := context.WithTimeout(ctx, 20*time.Second)
+	logs, err := exec.CommandContext(logCtx, "podman", "logs", s.name).CombinedOutput() // the server writes to both
+	logCancel()
+	if err != nil {
+		r.add(note, "its log: %s", short(err.Error()))
+	}
+	lines := slices.Collect(strings.Lines(string(logs)))
+	if len(lines) > 36 { // the setup's lines first, then the latest
+		lines = append(lines[:30:30], append([]string{"…\n"}, lines[len(lines)-6:]...)...)
+	}
+	for _, l := range lines {
+		r.add(note, "  log: %s", short(l))
+	}
+	s.probe(ctx, r, "smbclient inside the container (ACCESS_DENIED means smbd answers)", "exec", s.name, "smbclient", "-L", "//localhost", "-U", "%", "-m", "SMB3")
+	const steps = `id; cat /proc/self/attr/current 2>&1; tr -s ' \n' ' ' </proc/self/uid_map; ls -ldn /data /data/cache /var/cache/samba 2>&1; grep ' /data ' /proc/self/mountinfo; mkdir -p /data/cache/probe && echo wrote /data/cache; mkdir -p /var/cache/samba/probe && echo wrote /var/cache/samba`
+	s.probe(ctx, r, "inside the container", "exec", s.name, "sh", "-c", steps)
+	s.probe(ctx, r, "smbd's AppArmor label", "exec", s.name, "sh", "-c", `ps=$(pidof smbd) || echo no smbd process; for p in $ps; do cat /proc/$p/attr/current; done; command -v smbd`)
+}
+
+// probe runs podman with args for at most 30 seconds and adds what it printed to the report.
+func (s *samba) probe(ctx context.Context, r *report, what string, args ...string) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second) // each its own, so a hung one doesn't cost the rest
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "podman", args...).CombinedOutput()
+	r.add(note, "%s: %s", what, shortN(strings.Join(strings.Fields(errText(err, "")+" "+string(out)), " "), 900))
+}
+
+// remove removes the server's container and volume, whatever happened, and says what it couldn't.
+func (s *samba) remove() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	_, err := podman(ctx, time.Minute, "rm", "--force", "--ignore", "--volumes", "--time", "2", s.name) // with the image's /data volume
+	if _, verr := podman(ctx, time.Minute, "volume", "rm", "--force", s.name); verr != nil && !strings.Contains(verr.Error(), "no such volume") {
+		err = errors.Join(err, verr)
+	}
+	return err
+}
+
+// sharesPDF is a one-page PDF whose text is text, built as modules/anorak/docs/text's tests build theirs.
+func sharesPDF(text string) []byte {
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	var offsets []int
+	obj := func(body string) {
+		offsets = append(offsets, b.Len())
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", len(offsets), body)
+	}
+	content := "BT /F1 12 Tf 72 720 Td (" + text + ") Tj ET"
+	obj("<< /Type /Catalog /Pages 2 0 R >>")
+	obj("<< /Type /Pages /Kids [4 0 R] /Count 1 >>")
+	obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+	obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>")
+	obj(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1)
+	for _, o := range offsets {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, xref)
+	return b.Bytes()
+}
+
+// sharesRepo makes a private repo of the check's account for the shares scenario, which cleanup deletes.
+func (k *check) sharesRepo(ctx context.Context, suffix string) (string, error) {
+	name := "real-cli-check-" + k.run + "-" + suffix
+	err := k.c.call(ctx, http.MethodPost, "/user/repos", map[string]any{
+		"name": name, "private": true, "auto_init": true, "default_branch": "main", "readme": "Default",
+		"description": "Anorak's real-CLI check, shares scenario (#1184); deleted when the check ends",
+	}, nil)
+	if a, ok := errors.AsType[*apiError](err); !ok || a.status >= 500 { // made, or maybe made with its answer lost
+		k.mu.Lock()
+		k.extraRepos = append(k.extraRepos, k.owner+"/"+name)
+		k.mu.Unlock()
+	}
+	if err != nil {
+		return "", fmt.Errorf("make the repo %s: %w", name, err)
+	}
+	return k.owner + "/" + name, nil
+}
+
+// driveList lists a folder of repo's Drive, "" for its top.
+func (k *check) driveList(ctx context.Context, repo, folder string) (*api.DriveFolder, error) {
+	p := "/repos/" + repo + "/drive/folders"
+	if folder != "" {
+		p += "/" + escPath(folder)
+	}
+	var f api.DriveFolder
+	return &f, k.c.call(ctx, http.MethodGet, p+"?limit=100", nil, &f)
+}
+
+// driveTree lists every file of repo's Drive by path.
+func (k *check) driveTree(ctx context.Context, repo, folder string, into map[string]*api.DriveFile) error {
+	f, err := k.driveList(ctx, repo, folder)
+	if err != nil {
+		return err
+	}
+	for _, file := range f.Files {
+		into[file.Path] = file
+	}
+	for _, sub := range f.Folders {
+		if err := k.driveTree(ctx, repo, sub.Path, into); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func fileNamed(f *api.DriveFolder, name string) *api.DriveFile {
+	for _, file := range f.Files {
+		if file.Name == name {
+			return file
+		}
+	}
+	return nil
+}
+
+func outsideOf(f *api.DriveFile) string {
+	if f == nil {
+		return "not listed"
+	}
+	if f.Outside == nil {
+		return "no tag"
+	}
+	return *f.Outside
+}
+
+// drivePut writes content as the file at p of repo's Drive through the API, with base as base_revision when set.
+func (k *check) drivePut(ctx context.Context, repo, p, content string, base int64) (int, error) {
+	q := ""
+	if base != 0 {
+		q = "?base_revision=" + strconv.FormatInt(base, 10)
+	}
+	status, _, err := k.c.send(ctx, http.MethodPut, "/repos/"+repo+"/drive/files/"+escPath(p)+q, []byte(content))
+	return status, err
+}
+
+// connectDrive tests opt for repo's Drive and connects it when the test passed, answering both.
+func (k *check) connectDrive(ctx context.Context, repo string, opt api.DriveStorageOption) (*api.DriveStorageTest, *api.DriveStorage, error) {
+	var t api.DriveStorageTest
+	if err := k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/drive/storage/test", opt, &t); err != nil {
+		return nil, nil, err
+	}
+	if !t.Reached || !t.CanWrite {
+		return &t, nil, nil
+	}
+	var st api.DriveStorage
+	return &t, &st, k.c.call(ctx, http.MethodPut, "/repos/"+repo+"/drive/storage", opt, &st)
+}
+
+// waitStorage reads repo's Drive storage every few seconds until done says so or limit passes, answering what it read
+// last and whether done said so.
+func (k *check) waitStorage(ctx context.Context, repo string, limit time.Duration, done func(*api.DriveStorage) bool) (*api.DriveStorage, bool, error) {
+	for deadline := time.Now().Add(limit); ; {
+		var st api.DriveStorage
+		if err := k.c.call(ctx, http.MethodGet, "/repos/"+repo+"/drive/storage", nil, &st); err != nil {
+			return nil, false, err
+		}
+		if done(&st) {
+			return &st, true, nil
+		}
+		if time.Now().After(deadline) {
+			return &st, false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+func storageNote(st *api.DriveStorage) string {
+	s := "kind " + st.Kind + ", state " + cmp.Or(st.State, "none")
+	if c := st.Copy; c != nil {
+		s += fmt.Sprintf(", copy %s %d/%d done, %d failed%s", c.Direction, c.Done, c.Total, c.Failed, map[bool]string{true: ", stopped: " + c.Reason}[c.Stopped])
+	}
+	if st.Message != "" {
+		s += ", " + st.Message
+	}
+	return s
+}
+
+// shareFiles reads every file under remote through rclone, answering each one's SHA-256 by its path there.
+func shareFiles(ctx context.Context, rc *rclone, remote string) (map[string]string, error) {
+	out, err := rc.run(ctx, "", "lsf", "--recursive", "--files-only", remote)
+	if err != nil {
+		return nil, err
+	}
+	sums := map[string]string{}
+	for name := range strings.Lines(out) {
+		if name = strings.TrimRight(name, "\n"); name == "" {
+			continue
+		}
+		b, err := rc.run(ctx, "", "cat", remote+"/"+name)
+		if err != nil {
+			return nil, err
+		}
+		sums[name] = sha256Hex(b)
+	}
+	return sums, nil
+}
+
+// shares proves Drives on shares: a real Samba server the check
+// runs in a rootless container of the install account on 127.0.0.1, changed from "another computer" by the pinned
+// rclone, and a folder on the server the check changes itself, in throwaway repos and a throwaway account. Each of
+// its ten steps reports what it saw; a refusal by Anorak ends that step as a finding.
+func (k *check) shares(ctx context.Context, r *report) (own error) { // own: the check's own first failure, which fails the run once the other steps had their go
+	exe, _ := os.Executable()
+	dir, err := os.MkdirTemp(filepath.Dir(exe), "shares-") // beside the check, which the workflow deletes after too
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	step := func(n int, f func(st string) error) bool {
+		err := f(fmt.Sprintf("step %d:", n))
+		switch a, refused := errors.AsType[*apiError](err); {
+		case err == nil:
+			return true
+		case errors.Is(err, errSkip):
+		case refused:
+			r.add(notSeen, "step %d: Anorak refused or failed a request: %s", n, short(a.Error()))
+		default:
+			r.add(notSeen, "step %d: the check couldn't go on: %s", n, short(err.Error()))
+			own = cmp.Or(own, err)
+		}
+		return false
+	}
+
+	rc, err := rcloneIn(ctx, dir)
+	if err != nil {
+		r.add(notSeen, "rclone %s, downloaded and checked against its pinned SHA256: %s; the Samba steps 1-9 don't run", rcloneVersion, short(err.Error()))
+		own = err
+	} else {
+		s, err := k.startSamba(ctx, dir, rc)
+		if s != nil {
+			defer func() {
+				if err := s.remove(); err != nil {
+					own = cmp.Or(own, fmt.Errorf("remove the Samba server's container and volume %s (tools/real-cli-check.sh tries again): %w", s.name, err))
+				}
+			}()
+		}
+		if err != nil {
+			r.add(notSeen, "the Samba server (%s) in a rootless container: %s; steps 1-9 don't run", sambaImage, short(err.Error()))
+			if s != nil {
+				s.diagnose(r)
+			}
+			own = err
+		} else {
+			r.add(seen, "the Samba server runs in a rootless container on 127.0.0.1:%s, and rclone lists its share", s.port)
+			k.sharesSamba(ctx, r, rc, s, dir, step)
+		}
+	}
+	step(10, func(st string) error { return k.sharesFolder(ctx, r, st, dir) })
+	return own
+}
+
+// sharesSamba runs steps 1 to 9 against the Samba server s.
+func (k *check) sharesSamba(ctx context.Context, r *report, rc *rclone, s *samba, dir string, step func(int, func(string) error) bool) {
+	smb := func(sub string) api.DriveStorageOption {
+		return api.DriveStorageOption{Kind: "smb", Address: s.address(), SubFolder: sub, UserName: s.user, Password: s.password}
+	}
+	top := "share:anorak/one"
+	var repo, hello string // hello.txt's text, as Anorak last wrote it
+	if !step(1, func(st string) error {
+		var err error
+		if repo, err = k.sharesRepo(ctx, "shares"); err != nil {
+			return err
+		}
+		if _, err := rc.run(ctx, "", "mkdir", top); err != nil {
+			return err
+		}
+		t, conn, err := k.connectDrive(ctx, repo, smb("one"))
+		if err != nil {
+			return err
+		}
+		if !t.Reached || !t.CanWrite {
+			hint := ""
+			if t.Error == "unreachable" {
+				hint = ": the node's [security] ALLOWED_HOST_LIST must allow loopback"
+			}
+			r.add(notSeen, "%s the test reached %s and could write there (%s: %s)%s", st, s.address(), t.Error, short(t.Message), hint)
+			return errSkip
+		}
+		r.add(seen, "%s the test reached %s, listed %d files and could write", st, s.address(), t.Files)
+		if r.expect(conn.Kind == "smb" && conn.State == "ok", "%s the empty Drive connected (%s)", st, storageNote(conn)); conn.Kind != "smb" {
+			return errSkip
+		}
+		hello = "hello " + hexWord(4) + "\n"
+		status, err := k.drivePut(ctx, repo, "hello.txt", hello, 0)
+		if err != nil {
+			return err
+		}
+		got, err := rc.run(ctx, "", "cat", top+"/hello.txt")
+		if !r.expect(status == http.StatusCreated && err == nil && got == hello, "%s a file PUT through the API (HTTP %d) is on the share: rclone cat reads it (%s)", st, status, short(errText(err, got))) {
+			return errSkip
+		}
+		return nil
+	}) {
+		r.add(notSeen, "steps 2-9: not run, as step 1's Drive isn't on the share")
+		return
+	}
+
+	bWord := "bword" + hexWord(4)
+	step(2, func(st string) error {
+		word := "invoiceword" + hexWord(4)
+		if err := rc.copyTo(ctx, dir, string(sharesPDF("Invoice "+word)), top+"/invoice.pdf"); err != nil {
+			return err
+		}
+		for _, n := range []string{"a", "b", "c"} {
+			w := hexWord(4)
+			if n == "b" {
+				w = bWord
+			}
+			if err := rc.copyTo(ctx, dir, n+": "+w+"\n", top+"/reports/"+n+".txt"); err != nil {
+				return err
+			}
+		}
+		f, err := k.driveList(ctx, repo, "")
+		if err != nil {
+			return err
+		}
+		inv := fileNamed(f, "invoice.pdf")
+		reports := func(f *api.DriveFolder) int { // its files as far as Anorak has read them, -1 when not listed
+			if i := slices.IndexFunc(f.Folders, func(e *api.DriveFolderEntry) bool { return e.Name == "reports" }); i >= 0 {
+				return f.Folders[i].Files
+			}
+			return -1
+		}
+		r.expect(inv != nil && outsideOf(inv) == "added" && inv.OnShare && reports(f) >= 0, "%s the listing shows invoice.pdf added on the share (%s, on the share %t) and the folder reports (%d files read so far)",
+			st, outsideOf(inv), inv != nil && inv.OnShare, reports(f))
+		sub, err := k.driveList(ctx, repo, "reports")
+		if err != nil {
+			return err
+		}
+		var tags []string
+		for _, file := range sub.Files {
+			tags = append(tags, file.Name+" "+outsideOf(file))
+		}
+		r.expect(len(sub.Files) == 3 && !slices.ContainsFunc(sub.Files, func(f *api.DriveFile) bool { return outsideOf(f) != "added" }),
+			"%s reports lists its 3 files, each added on the share (%s)", st, strings.Join(tags, ", "))
+		if f, err = k.driveList(ctx, repo, ""); err != nil { // one folder is read at a time, so its count follows its listing
+			return err
+		}
+		r.expect(reports(f) == 3, "%s once opened, the top listing counts reports' 3 files (%d)", st, reports(f))
+		if err := k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/drive/storage/check", nil, nil); err != nil {
+			return err
+		}
+		do, err := k.webSession(ctx)
+		if err != nil {
+			return err
+		}
+		found := false
+		for deadline := time.Now().Add(4 * time.Minute); !found && time.Now().Before(deadline) && ctx.Err() == nil; {
+			hits, _, err := do(http.MethodGet, "/"+repo+"/drive/-/search?"+url.Values{"q": {word}}.Encode(), "", nil)
+			if err != nil {
+				return err
+			}
+			if found = bytes.Contains(hits, []byte("invoice.pdf")); !found {
+				time.Sleep(5 * time.Second)
+			}
+		}
+		r.expect(found, "%s after Check now, the Drive's search finds the word inside the PDF within 4 minutes", st)
+		return nil
+	})
+
+	step(3, func(st string) error {
+		var before api.DriveFile
+		if err := k.c.call(ctx, http.MethodGet, "/repos/"+repo+"/drive/files/hello.txt", nil, &before); err != nil {
+			return err
+		}
+		outside := "changed on the share " + hexWord(4) + "\n"
+		if err := rc.copyTo(ctx, dir, outside, top+"/hello.txt"); err != nil {
+			return err
+		}
+		f, err := k.driveList(ctx, repo, "")
+		if err != nil {
+			return err
+		}
+		r.expect(outsideOf(fileNamed(f, "hello.txt")) == "changed", "%s the listing shows hello.txt changed on the share (%s)", st, outsideOf(fileNamed(f, "hello.txt")))
+		var changed api.DriveFile
+		if err := k.c.call(ctx, http.MethodGet, "/repos/"+repo+"/drive/files/hello.txt", nil, &changed); err != nil {
+			return err
+		}
+		r.expect(len(changed.Revisions) > 0 && changed.Revisions[0].OnShare && changed.RevisionID != before.RevisionID,
+			"%s History's latest revision is the change on the share (revision %d of %d, on_share %v)", st, changed.Revision, len(changed.Revisions), len(changed.Revisions) > 0 && changed.Revisions[0].OnShare)
+		status, err := k.drivePut(ctx, repo, "hello.txt", "stale edit\n", before.RevisionID)
+		if err != nil {
+			return err
+		}
+		r.expect(status == http.StatusConflict, "%s an edit through the API on the old revision answers 409 (HTTP %d)", st, status)
+		edit := "edited through Anorak " + hexWord(4) + "\n"
+		if status, err = k.drivePut(ctx, repo, "hello.txt", edit, changed.RevisionID); err != nil {
+			return err
+		}
+		r.expect(status == http.StatusOK, "%s an edit on the latest revision goes through (HTTP %d)", st, status)
+		hello = edit
+		var after api.DriveFile
+		if err := k.c.call(ctx, http.MethodGet, "/repos/"+repo+"/drive/files/hello.txt", nil, &after); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(after.Revisions, func(v *api.DriveRevision) bool { return strings.EqualFold(v.SHA256, sha256Hex(outside)) && !v.OnShare })
+		raw := ""
+		if i >= 0 {
+			_, b, err := k.c.send(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/drive/raw/hello.txt?rev=%d", repo, after.Revisions[i].ID), nil)
+			if err != nil {
+				return err
+			}
+			raw = string(b)
+		}
+		r.expect(i >= 0 && raw == outside, "%s the share's bytes from before the edit are kept as a version and download as they were", st)
+		got, err := rc.run(ctx, "", "cat", top+"/hello.txt")
+		r.expect(err == nil && got == edit, "%s rclone reads the edit on the share (%s)", st, short(errText(err, got)))
+		return nil
+	})
+
+	step(4, func(st string) error {
+		if _, err := rc.run(ctx, "", "deletefile", top+"/hello.txt"); err != nil {
+			return err
+		}
+		f, err := k.driveList(ctx, repo, "")
+		if err != nil {
+			return err
+		}
+		r.expect(fileNamed(f, "hello.txt") == nil, "%s the listing no longer shows hello.txt, deleted on the share", st)
+		var bin []*api.DriveDeletedFile
+		if err := k.c.call(ctx, http.MethodGet, "/repos/"+repo+"/drive/bin", nil, &bin); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(bin, func(d *api.DriveDeletedFile) bool { return d.Path == "hello.txt" })
+		if r.expect(i >= 0 && bin[i].Deleter == nil, "%s hello.txt is in Deleted files, deleted by nobody in Anorak (%d there)", st, len(bin)); i < 0 {
+			return errSkip
+		}
+		if err := k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/drive/bin/%d/restore", repo, bin[i].ID), map[string]any{}, nil); err != nil {
+			return err
+		}
+		got, err := rc.run(ctx, "", "cat", top+"/hello.txt")
+		r.expect(err == nil && got == hello, "%s Restore puts it back on the share: rclone cat reads its last version (%s)", st, short(errText(err, got)))
+		return nil
+	})
+
+	step(5, func(st string) error { return k.sharesTrigger(ctx, r, st, rc, repo, dir, top) })
+
+	step(6, func(st string) error {
+		name, word := "agent/from-agent-"+hexWord(3)+".txt", "agentword"+hexWord(4)
+		t, err := k.newTaskIn(ctx, r, repo, api.CreateAgentTaskOption{
+			Title: "shares drive probe", Engine: "claude", Model: claudeModel, Mode: "build",
+			Text: "This tests the Drive tools on a Drive kept on a share; change no file in the checkout and commit nothing. Call docs_list for the " +
+				"folder reports, then docs_read for reports/b.txt, then docs_write with the path " + name + " and the content exactly the line " + word +
+				". Reply only with the word after b: in reports/b.txt.",
+		})
+		if err != nil {
+			return err
+		}
+		finished, err := t.wait(ctx, 10*time.Minute, "allow_once", t.ended)
+		if err != nil {
+			return err
+		}
+		if _, completed := t.lastCompleted(); !finished || !completed {
+			r.add(notSeen, "%s the Claude Code turn didn't complete within 10 minutes: %s", st, t.outcome())
+			if !finished {
+				k.stop(ctx, r, t)
+			}
+			return errSkip
+		}
+		for _, tool := range []string{"docs_list", "docs_read", "docs_write"} {
+			c, called := t.find("tool.call", func(e event) bool { return strings.Contains(e.str("tool"), tool) && t.ok(e) })
+			res, _ := t.result(c.str("call_id"))
+			r.expect(called, "%s %s went through (%s)", st, tool, short(res.str("output")))
+		}
+		r.expect(slices.ContainsFunc(t.all("message.agent", nil), func(e event) bool { return strings.Contains(e.str("text"), bWord) }),
+			"%s the reply has the word from reports/b.txt, a file rclone added", st)
+		got, err := rc.run(ctx, "", "cat", top+"/"+name)
+		r.expect(err == nil && strings.TrimSpace(got) == word, "%s rclone reads the file the agent wrote on the share (%s)", st, short(errText(err, got)))
+		return nil
+	})
+
+	step(7, func(st string) error { return k.sharesDav(ctx, r, st, rc, repo, dir, top) })
+
+	step(8, func(st string) error {
+		if _, err := podman(ctx, time.Minute, "stop", "--time", "2", s.name); err != nil {
+			return err
+		}
+		var st8 api.DriveStorage
+		if err := k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/drive/storage/check", nil, &st8); err != nil {
+			return err
+		}
+		r.expect(st8.State == "unreachable", "%s with the server stopped, Check now says the share can't be reached (%s)", st, storageNote(&st8))
+		_, err := k.driveList(ctx, repo, "")
+		a, refused := errors.AsType[*apiError](err)
+		r.expect(refused && a.status == http.StatusServiceUnavailable, "%s and the listing answers 503 (%s)", st, short(errText(err, "it listed")))
+		if _, err := podman(ctx, time.Minute, "start", s.name); err != nil {
+			return err
+		}
+		if err := s.ready(ctx, rc); err != nil {
+			return err
+		}
+		back := false
+		for deadline := time.Now().Add(2 * time.Minute); !back && time.Now().Before(deadline) && ctx.Err() == nil; {
+			st8 = api.DriveStorage{} // a decode keeps what an answer leaves out, as the earlier message
+			if err := k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/drive/storage/check", nil, &st8); err != nil {
+				return err
+			}
+			if back = st8.State == "ok"; !back {
+				time.Sleep(5 * time.Second)
+			}
+		}
+		_, err = k.driveList(ctx, repo, "")
+		r.expect(back && err == nil, "%s started again, Check now says ok and the listing works (%s)", st, short(errText(err, storageNote(&st8))))
+		return nil
+	})
+
+	step(9, func(st string) error { return k.sharesCopy(ctx, r, st, rc, dir, smb("two")) })
+}
+
+// sharesTrigger is step 5: a pipeline of the repo's linked pipeline repo starts on Drive files under trigger/, with one approval
+// node, so no runner or agent turn is spent; a file rclone adds there starts it once.
+func (k *check) sharesTrigger(ctx context.Context, r *report, st string, rc *rclone, repo, dir, top string) error {
+	on := true
+	if err := k.c.call(ctx, http.MethodPatch, "/repos/"+repo, api.EditRepoOption{HasActions: &on}, nil); err != nil {
+		return err
+	}
+	do, err := k.webSession(ctx)
+	if err != nil {
+		return err
+	}
+	path := "shares/trigger.yaml"
+	ci, err := k.linkedPipelineRepo(ctx, do, repo)
+	if err != nil {
+		return err
+	}
+	file := "on:\n  drive:\n    paths: [\"trigger/**\"]\njobs:\n  hold:\n    runs-on: anorak\n    steps:\n      - uses: anorak/approval@v1\n" +
+		"        with:\n          approvers: " + k.owner + "\n          timeout: 1h\n          message: real-cli-check shares\n"
+	if err := k.c.call(ctx, http.MethodPost, "/repos/"+ci+"/contents/"+path, map[string]any{
+		"content": base64.StdEncoding.EncodeToString([]byte(file)), "message": "add " + path,
+	}, nil); err != nil {
+		return err
+	}
+	id, err := k.linkedPipeline(ctx, repo, path)
+	if err != nil {
+		return err
+	}
+	var list agent.PipelineRunList
+	runs := func() error {
+		return k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pipelines/%d/runs", repo, id), nil, &list)
+	}
+	if err := runs(); err != nil {
+		return err
+	}
+	if !r.expect(len(list.Runs) == 0, "%s the Drive pipeline has no run before the probe file (%d)", st, len(list.Runs)) {
+		return errSkip
+	}
+	if err := rc.copyTo(ctx, dir, "ping "+hexWord(4)+"\n", top+"/trigger/ping.txt"); err != nil {
+		return err
+	}
+	if _, err := k.driveList(ctx, repo, "trigger"); err != nil {
+		return err
+	}
+	if err := k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/drive/storage/check", nil, nil); err != nil {
+		return err
+	}
+	defer func() {
+		for _, run := range list.Runs {
+			_ = k.c.call(context.WithoutCancel(ctx), http.MethodPost, fmt.Sprintf("/repos/%s/pipelines/runs/%d/cancel", repo, run.ID), nil, nil)
+		}
+	}()
+	for deadline := time.Now().Add(3 * time.Minute); len(list.Runs) == 0 && time.Now().Before(deadline) && ctx.Err() == nil; {
+		if err := runs(); err != nil {
+			return err
+		}
+		if len(list.Runs) == 0 {
+			time.Sleep(5 * time.Second)
+		}
+	}
+	if len(list.Runs) > 0 { // a second run from the same file, found again, would come by now
+		if _, err := k.driveList(ctx, repo, "trigger"); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Minute):
+		}
+		if err := runs(); err != nil {
+			return err
+		}
+	}
+	var seenRuns []string
+	for _, run := range list.Runs {
+		seenRuns = append(seenRuns, fmt.Sprintf("run %d %s by %s, %s", run.ID, run.Event, cmp.Or(run.StartedBy, "nobody"), run.Status))
+	}
+	r.expect(len(list.Runs) == 1 && list.Runs[0].Event == "drive", "%s a file rclone added under trigger/ started the Drive pipeline once (%s)", st, cmp.Or(strings.Join(seenRuns, "; "), "no run in 3 minutes"))
+	return nil
+}
+
+// sharesDav is step 7: a throwaway account, a writer of the repo, puts a file through the WebDAV mount with rclone,
+// which lands on the share.
+func (k *check) sharesDav(ctx context.Context, r *report, st string, rc *rclone, repo, dir, top string) error {
+	login := "rcs-" + hexWord(6)
+	password := "Rcs-" + hexWord(6) + "-pw1"
+	defer func() { // before it's made, as an answer lost may have made it; its tokens go with it
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		err := k.c.call(ctx, http.MethodDelete, "/admin/users/"+login+"?purge=true", nil, nil)
+		if a, ok := errors.AsType[*apiError](err); err != nil && (!ok || a.status != http.StatusNotFound) && r.fault == nil {
+			r.fault = fmt.Errorf("delete the account %s (delete it by hand): %w", login, err) // the check's own, whatever the step found
+		}
+	}()
+	if err := k.c.call(ctx, http.MethodPost, "/admin/users", map[string]any{"username": login, "email": login + "@example.com", "password": password, "must_change_password": false}, nil); err != nil {
+		return fmt.Errorf("make the account to mount as (it needs a site administrator): %w", err)
+	}
+	if err := k.c.call(ctx, http.MethodPut, "/repos/"+repo+"/collaborators/"+login, map[string]any{"permission": "write"}, nil); err != nil {
+		return err
+	}
+	as := &client{base: k.c.base, auth: "Basic " + base64.StdEncoding.EncodeToString([]byte(login+":"+password)), hc: http.Client{Timeout: 30 * time.Second}}
+	var token api.AccessToken
+	if err := as.call(ctx, http.MethodPost, "/users/"+login+"/tokens", api.CreateAccessTokenOption{Name: "shares webdav", Scopes: []string{"write:repository"}}, &token); err != nil {
+		return err
+	}
+	rc.secrets = append(rc.secrets, password)
+	if err := rc.remote(ctx, "dav", "webdav", token.Token, "URL", k.c.base+"/-/drive/", "VENDOR", "other", "USER", login); err != nil {
+		return err
+	}
+	text := "through the mount " + hexWord(4) + "\n"
+	if err := rc.copyTo(ctx, dir, text, "dav:"+repo+"/dav/put.txt"); err != nil {
+		r.add(notSeen, "%s rclone copyto through the WebDAV mount as %s, a writer of the repo: %s", st, login, short(err.Error()))
+		return errSkip
+	}
+	got, err := rc.run(ctx, "", "cat", top+"/dav/put.txt")
+	r.expect(err == nil && got == text, "%s a file put through the WebDAV mount is on the share: rclone reads it there (%s)", st, short(errText(err, got)))
+	return nil
+}
+
+// sharesCopy is step 9: a second Drive with 5 files, one named as a file the share has, connects with Keep, then
+// switches back, the share's own file untouched throughout.
+func (k *check) sharesCopy(ctx context.Context, r *report, st string, rc *rclone, dir string, opt api.DriveStorageOption) error {
+	repo, err := k.sharesRepo(ctx, "shares-copy")
+	if err != nil {
+		return err
+	}
+	remote := "share:anorak/" + opt.SubFolder
+	theirs := "the share's own " + hexWord(4) + "\n"
+	if err := rc.copyTo(ctx, dir, theirs, remote+"/clash.txt"); err != nil {
+		return err
+	}
+	ours := map[string]string{}
+	for _, p := range []string{"clash.txt", "three.txt", "four.txt", "notes/one.txt", "notes/two.txt"} {
+		ours[p] = p + " from Anorak " + hexWord(4) + "\n"
+		if status, err := k.drivePut(ctx, repo, p, ours[p], 0); err != nil {
+			return err
+		} else if status != http.StatusCreated {
+			return &apiError{status: status, body: "PUT " + p}
+		}
+	}
+	keep := true
+	opt.KeepBackup = &keep
+	t, conn, err := k.connectDrive(ctx, repo, opt)
+	if err != nil {
+		return err
+	}
+	if !t.Reached || !t.CanWrite || conn == nil {
+		r.add(notSeen, "%s the test reached the share's folder %s and could write (%s: %s)", st, opt.SubFolder, t.Error, short(t.Message))
+		return errSkip
+	}
+	clash := "clash (from Anorak).txt"
+	r.expect(slices.ContainsFunc(t.Clashes, func(c *api.DriveClash) bool { return c.Name == "clash.txt" && c.As == clash }),
+		"%s the test names the clash: clash.txt is saved as %q (%d clash(es))", st, clash, t.ClashCount)
+	r.expect(conn.State == "copying_to" && conn.Copy != nil && conn.Copy.Direction == "to_share",
+		"%s connecting with Keep answers at once, copying onto the share (%s)", st, storageNote(conn))
+	done, ok, err := k.waitStorage(ctx, repo, 5*time.Minute, func(v *api.DriveStorage) bool { return v.State == "ok" && v.Copy == nil || v.State == "copy_stopped" })
+	if err != nil {
+		return err
+	}
+	if !r.expect(ok && done.State == "ok", "%s the copy onto the share finished (%s)", st, storageNote(done)) {
+		if done.State == "copy_stopped" {
+			_ = k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/drive/storage/copy/cancel", nil, nil)
+		}
+		return errSkip
+	}
+	r.expect(done.Backup != nil && done.Backup.Files == 5, "%s the server keeps its 5 files as a backup (%+v)", st, done.Backup)
+	sums, err := shareFiles(ctx, rc, remote)
+	if err != nil {
+		return err
+	}
+	want := []string{"clash (from Anorak).txt", "clash.txt", "four.txt", "notes/one.txt", "notes/two.txt", "three.txt"}
+	r.expect(slices.Equal(slices.Sorted(maps.Keys(sums)), want), "%s the share holds the 5 files and its own clash.txt (%s)", st, strings.Join(slices.Sorted(maps.Keys(sums)), ", "))
+	wantSums := map[string]string{"clash.txt": sha256Hex(theirs), clash: sha256Hex(ours["clash.txt"])}
+	for p, text := range ours {
+		if p != "clash.txt" {
+			wantSums[p] = sha256Hex(text)
+		}
+	}
+	r.expect(maps.Equal(sums, wantSums), "%s each file on the share has the bytes Anorak had, the share's clash.txt its own, Anorak's saved as %q", st, clash)
+
+	status, b, err := k.c.send(ctx, http.MethodDelete, "/repos/"+repo+"/drive/storage", nil)
+	if err != nil {
+		return err
+	}
+	var back api.DriveStorage
+	if status != http.StatusAccepted || json.Unmarshal(b, &back) != nil {
+		return &apiError{status: status, body: short(string(b))}
+	}
+	r.expect(back.State == "copying_back", "%s switching back answers 202 at once, copying back (%s)", st, storageNote(&back))
+	done, ok, err = k.waitStorage(ctx, repo, 5*time.Minute, func(v *api.DriveStorage) bool { return v.Kind == "server" || v.State == "copy_stopped" })
+	if err != nil {
+		return err
+	}
+	if !r.expect(ok && done.Kind == "server", "%s the copy back to this server finished (%s)", st, storageNote(done)) {
+		if done.State == "copy_stopped" {
+			_ = k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/drive/storage/copy/cancel", nil, nil)
+		}
+		return errSkip
+	}
+	files := map[string]*api.DriveFile{}
+	if err := k.driveTree(ctx, repo, "", files); err != nil {
+		return err
+	}
+	served := map[string]string{}
+	for p := range files {
+		status, b, err := k.c.send(ctx, http.MethodGet, "/repos/"+repo+"/drive/raw/"+escPath(p), nil)
+		if err != nil {
+			return err
+		}
+		if status == http.StatusOK {
+			served[p] = sha256Hex(string(b))
+		}
+	}
+	r.expect(slices.Equal(slices.Sorted(maps.Keys(files)), want) && !slices.ContainsFunc(slices.Collect(maps.Values(files)), func(f *api.DriveFile) bool { return f.OnShare }) && maps.Equal(served, sums),
+		"%s the Drive holds the share's 6 files on this server, each downloading as the share has it (%s)", st, strings.Join(slices.Sorted(maps.Keys(files)), ", "))
+	after, err := shareFiles(ctx, rc, remote)
+	if err != nil {
+		return err
+	}
+	r.expect(maps.Equal(after, sums), "%s the share is as it was: the same 6 files, each with the same SHA-256", st)
+	return nil
+}
+
+// sharesFolder is step 10: as the site administrator, a Drive on a folder on the server, in the check's own folder,
+// which the check changes itself, as another computer would through a mount.
+func (k *check) sharesFolder(ctx context.Context, r *report, st, dir string) error {
+	repo, err := k.sharesRepo(ctx, "shares-folder")
+	if err != nil {
+		return err
+	}
+	folder := filepath.Join(dir, "folder")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		return err
+	}
+	t, conn, err := k.connectDrive(ctx, repo, api.DriveStorageOption{Kind: "folder", Address: folder})
+	if err != nil {
+		return err
+	}
+	if !r.expect(t.Reached && t.CanWrite && conn != nil && conn.Kind == "folder" && conn.State == "ok",
+		"%s a folder on the server tested (%s) and connected (%s)", st, cmp.Or(t.Message, "reached, could write"), func() string {
+			if conn == nil {
+				return "not tried"
+			}
+			return storageNote(conn)
+		}()) {
+		return errSkip
+	}
+	text := "added beside Anorak " + hexWord(4) + "\n"
+	if err := os.WriteFile(filepath.Join(folder, "outside.txt"), []byte(text), 0o600); err != nil {
+		return err
+	}
+	f, err := k.driveList(ctx, repo, "")
+	if err != nil {
+		return err
+	}
+	r.expect(outsideOf(fileNamed(f, "outside.txt")) == "added", "%s a file written into the folder shows in the listing, added on the share (%s)", st, outsideOf(fileNamed(f, "outside.txt")))
+	_, raw, err := k.c.send(ctx, http.MethodGet, "/repos/"+repo+"/drive/raw/outside.txt", nil)
+	if err != nil {
+		return err
+	}
+	r.expect(string(raw) == text, "%s and downloads as written (%s)", st, short(string(raw)))
+	inside := "written through Anorak " + hexWord(4) + "\n"
+	status, err := k.drivePut(ctx, repo, "inside.txt", inside, 0)
+	if err != nil {
+		return err
+	}
+	got, err := os.ReadFile(filepath.Join(folder, "inside.txt"))
+	r.expect(status == http.StatusCreated && err == nil && string(got) == inside, "%s a file PUT through the API (HTTP %d) is in the folder (%s)", st, status, short(errText(err, string(got))))
+	return nil
 }

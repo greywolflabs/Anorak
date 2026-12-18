@@ -69,7 +69,7 @@ export function initRepoNew() {
   };
   inputGitIgnores.addEventListener('change', updateUiAutoInit);
   inputLicense.addEventListener('change', updateUiAutoInit);
-  updateUiAutoInit();
+  if (!inputAutoInit.checked) updateUiAutoInit(); // Make one asks for it ticked
 
   const inputRepoName = form.querySelector<HTMLInputElement>('input[name="repo_name"]')!;
   const inputPrivate = form.querySelector<HTMLInputElement>('input[name="private"]')!;

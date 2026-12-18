@@ -53,7 +53,7 @@ func PipelineTriggerHistory(ctx *context.Context) {
 	for _, r := range ciRepos {
 		visible[r.FullName()] = true
 	}
-	canRun := ctx.IsSigned && !ctx.Repo.Repository.IsArchived && anorak_service.CanRunTrigger(ctx.Repo.Permission, t)
+	canRun := ctx.IsSigned && !ctx.Repo.Repository.IsArchived && anorak_service.CanRunTrigger(ctx.Repo.Permission)
 	seeParams := canRun || ctx.IsSigned && anorak_service.CanEditTriggers(ctx.Repo.Permission, ctx.Repo.Repository)
 
 	var runIDs []int64

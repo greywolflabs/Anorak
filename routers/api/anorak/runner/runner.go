@@ -95,6 +95,9 @@ func Routes() *web.Router {
 			m.Post("/docs/change", leaseDriveChange)
 			m.Post("/artifacts", leasePublishArtifact)
 			m.Post("/issues", leaseCreateIssue)
+			m.Post("/merge-order", leaseSetMergeOrder)
+			m.Post("/repos", leaseAddRepo)
+			m.Get("/repos", leaseRepos)
 			m.Get("/pipelines", leasePipelines)
 			m.Get("/pipelines/{id}", leasePipeline)
 			m.Get("/pipelines/{id}/runs", leasePipelineRuns)
@@ -123,6 +126,12 @@ func Routes() *web.Router {
 			m.Post("/mcp-test", leaseTestMCPServer)
 			m.Get("/pipeline-links", leasePipelineLinks)
 			m.Post("/pipeline-links", leaseLinkPipelineRepo)
+			m.Get("/unsaved", leaseListUnsaved)
+			m.Get("/unsaved/file", leaseReadUnsaved)
+			m.Post("/unsaved/check", leaseCheckUnsaved)
+			for _, p := range []string{"/unsaved/file", "/unsaved/discard", "/unsaved/try", "/unsaved/save", "/unsaved/ask", "/unsaved/undo"} {
+				m.Post(p, leaseUnsavedWrite)
+			}
 			m.Patch("/pipelines/{id}", leaseUpdatePipeline)
 			m.Post("/pipelines/{id}/triggers", leaseAddPipelineTrigger)
 			m.Patch("/pipelines/{id}/triggers/{type}", leaseUpdatePipelineTrigger)
@@ -697,6 +706,59 @@ func leaseCreateIssue(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	answer, err := anorak_service.AgentLeaseCreateIssue(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, in)
+	if err != nil {
+		writeError(w, req, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// leaseSetMergeOrder sets the task's merge order, for the agent's set_merge_order.
+func leaseSetMergeOrder(w http.ResponseWriter, req *http.Request) {
+	gen, ok := queryInt(req.URL.Query(), "gen", true)
+	if !ok {
+		writeInvalidQuery(w)
+		return
+	}
+	var in agent.MergeOrderSet
+	if !decodeUpTo(w, req, &in, 16*1024) {
+		return
+	}
+	answer, err := anorak_service.AgentLeaseSetMergeOrder(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, in)
+	if err != nil {
+		writeError(w, req, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// leaseAddRepo adds a repo to the task, for the agent's add_repo the driver allowed on its card.
+func leaseAddRepo(w http.ResponseWriter, req *http.Request) {
+	gen, ok := queryInt(req.URL.Query(), "gen", true)
+	if !ok {
+		writeInvalidQuery(w)
+		return
+	}
+	var in agent.AddRepoCall
+	if !decodeUpTo(w, req, &in, 16*1024) {
+		return
+	}
+	answer, err := anorak_service.AgentLeaseAddRepo(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, in)
+	if err != nil {
+		writeError(w, req, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// leaseRepos answers the attempt's added repos as the server holds them, for a host resuming it.
+func leaseRepos(w http.ResponseWriter, req *http.Request) {
+	gen, ok := queryInt(req.URL.Query(), "gen", true)
+	if !ok {
+		writeInvalidQuery(w)
+		return
+	}
+	answer, err := anorak_service.AgentLeaseRepos(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen)
 	if err != nil {
 		writeError(w, req, err)
 		return

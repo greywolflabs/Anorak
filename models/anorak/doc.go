@@ -53,7 +53,23 @@ type Doc struct {
 	DeleterTaskID int64              `xorm:"NOT NULL DEFAULT 0"`
 	DeleteGroup   int64              `xorm:"NOT NULL DEFAULT 0"`               // shared by the docs of one delete: its first doc's ID
 	DeletedFolder string             `xorm:"VARCHAR(512) NOT NULL DEFAULT ''"` // the folder deleted with it, "" for a file deleted alone
+
+	// a file of a Drive on a share: the share's version of it,
+	// set while the file is on the share (its latest revision's bytes may also be kept here)
+	ShareToken     string `xorm:"TEXT"`
+	Outside        int    `xorm:"NOT NULL DEFAULT 0"` // DocOutside*: what happened to it on the share since anyone opened it
+	DeletedOnShare bool   `xorm:"NOT NULL DEFAULT false"`
 }
+
+// What a share's file went through since anyone opened it or Anorak wrote it.
+const (
+	DocOutsideNone    = 0
+	DocOutsideAdded   = 1
+	DocOutsideChanged = 2
+)
+
+// OnShare reports whether the doc's latest bytes are on its Drive's share.
+func (d *Doc) OnShare() bool { return d.ShareToken != "" }
 
 func (*Doc) TableName() string { return "anorak_doc" }
 
@@ -122,10 +138,25 @@ type DocRevision struct {
 	SHA256      string             `xorm:"sha256 VARCHAR(64) NOT NULL"`
 	MediaType   string             `xorm:"VARCHAR(255) NOT NULL"`
 	StoragePath string             `xorm:"VARCHAR(255) UNIQUE NOT NULL"`
+	Content     string             `xorm:"VARCHAR(8) NOT NULL DEFAULT 'stored'"` // DocContent*
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
 }
 
 func (*DocRevision) TableName() string { return "anorak_doc_revision" }
+
+// Where a revision's bytes are.
+const (
+	DocContentStored  = "stored"   // the blob at StoragePath in storage.AnorakDocs
+	DocContentOnShare = "on_share" // none kept: the share's version at the time; StoragePath only names it
+)
+
+// Stored reports whether the revision keeps its bytes in storage.AnorakDocs.
+func (r *DocRevision) Stored() bool { return r.Content != DocContentOnShare }
+
+// ShareRevisionPath names an on_share revision, which nothing ever opens: storage_path stays unique and not null.
+func ShareRevisionPath(docID int64, number int) string {
+	return "share/" + strconv.FormatInt(docID, 10) + "/" + strconv.Itoa(number)
+}
 
 func init() {
 	db.RegisterModel(new(Doc))
@@ -239,6 +270,29 @@ func ListDocsAround(ctx context.Context, scope DocScope, kind docs.Kind, taskID 
 	return list, nil
 }
 
+// ListDocsInFolder lists the docs of one kind and task right in a lowercase folder, "" for the top, not in its
+// subfolders. LIKE and a case-insensitive collation may match more, so it filters again here.
+func ListDocsInFolder(ctx context.Context, scope DocScope, kind docs.Kind, taskID int64, lowerFolder string) ([]*Doc, error) {
+	prefix := ""
+	if lowerFolder != "" {
+		prefix = lowerFolder + "/"
+	}
+	cond := scope.Cond("").And(builder.Eq{"kind": kind, "task_id": taskID},
+		builder.Expr("lower_path LIKE ? ESCAPE '!'", likeEscaper.Replace(prefix)+"%"),
+		builder.Expr("lower_path NOT LIKE ? ESCAPE '!'", likeEscaper.Replace(prefix)+"%/%"))
+	var found []*Doc
+	if err := db.GetEngine(ctx).Where(cond).Asc("lower_path").Find(&found); err != nil {
+		return nil, err
+	}
+	list := found[:0]
+	for _, d := range found {
+		if rest, ok := strings.CutPrefix(d.LowerPath, prefix); ok && rest != "" && !strings.Contains(rest, "/") {
+			list = append(list, d)
+		}
+	}
+	return list, nil
+}
+
 // ListDocRevisions lists a doc's kept revisions, newest first.
 func ListDocRevisions(ctx context.Context, docID int64) ([]*DocRevision, error) {
 	list := make([]*DocRevision, 0, 4)
@@ -268,8 +322,8 @@ func DocRevisionAt(ctx context.Context, path string) (bool, error) {
 	return db.GetEngine(ctx).Where(builder.Eq{"storage_path": path}).Exist(new(DocRevision))
 }
 
-// SumDocRevisionSizes is what the kept revisions of one kind of doc in a Drive take up, the quota counts. A Drive's docs
-// count the ones in its Deleted files too, until they go.
+// SumDocRevisionSizes is what the kept revisions of one kind of doc in a Drive take up, the quota counts: a share's
+// versions kept nowhere here don't. A Drive's docs count the ones in its Deleted files too, until they go.
 func SumDocRevisionSizes(ctx context.Context, scope DocScope, kind docs.Kind) (int64, error) {
 	kinds := []docs.Kind{kind}
 	if kind == docs.KindDoc {
@@ -277,7 +331,7 @@ func SumDocRevisionSizes(ctx context.Context, scope DocScope, kind docs.Kind) (i
 	}
 	return db.GetEngine(ctx).Table("anorak_doc_revision").
 		Join("INNER", "anorak_doc", "anorak_doc.id = anorak_doc_revision.doc_id").
-		Where(scope.Cond("anorak_doc").And(builder.In("anorak_doc.kind", kinds))).
+		Where(scope.Cond("anorak_doc").And(builder.In("anorak_doc.kind", kinds), builder.Neq{"anorak_doc_revision.content": DocContentOnShare})).
 		SumInt(new(struct{ Size int64 }), "anorak_doc_revision.size")
 }
 
@@ -306,15 +360,19 @@ func ListExpiredBinDocs(ctx context.Context, before timeutil.TimeStamp, limit in
 		Asc("deleted_unix", "id").Limit(limit).Find(&list)
 }
 
-// DeleteDocRevisions deletes revisions' rows, answering their blobs to remove once that commits.
+// DeleteDocRevisions deletes revisions' rows, answering their blobs to remove once that commits; an on_share revision
+// has none.
 func DeleteDocRevisions(ctx context.Context, revisions []*DocRevision) ([]string, error) {
 	if len(revisions) == 0 {
 		return nil, nil
 	}
 	ids := make([]int64, len(revisions))
-	paths := make([]string, len(revisions))
+	paths := make([]string, 0, len(revisions))
 	for i, r := range revisions {
-		ids[i], paths[i] = r.ID, r.StoragePath
+		ids[i] = r.ID
+		if r.Stored() {
+			paths = append(paths, r.StoragePath)
+		}
 	}
 	if err := deleteDocTexts(ctx, builder.In("revision_id", ids)); err != nil {
 		return nil, err
@@ -421,6 +479,12 @@ func DeleteDocRowsByRepo(ctx context.Context, repoID int64) error {
 	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(&DriveLimit{}); err != nil {
 		return err
 	}
+	if err := deleteDriveCopiesOf(ctx, RepoDocScope(repoID)); err != nil {
+		return err
+	}
+	if _, err := db.GetEngine(ctx).Where(RepoDocScope(repoID).Cond("")).Delete(new(DriveStorage)); err != nil { // never anything on the share
+		return err
+	}
 	return deleteDocRows(ctx, RepoDocScope(repoID))
 }
 
@@ -431,6 +495,12 @@ func DeleteDocRowsByOwner(ctx context.Context, userID int64) error {
 		return err
 	}
 	if _, err := db.GetEngine(ctx).Where("user_id = ?", userID).Delete(&DriveLimit{}); err != nil {
+		return err
+	}
+	if err := deleteDriveCopiesOf(ctx, PersonDocScope(userID)); err != nil {
+		return err
+	}
+	if _, err := db.GetEngine(ctx).Where(PersonDocScope(userID).Cond("")).Delete(new(DriveStorage)); err != nil {
 		return err
 	}
 	return deleteDocRows(ctx, PersonDocScope(userID))
@@ -480,7 +550,7 @@ func RemoveDocBlobs(ctx context.Context, scope DocScope) {
 // MoveDocRowsToOwner gives a transferred repo's docs and artifacts its new owner, in the transfer's transaction.
 func MoveDocRowsToOwner(ctx context.Context, repoID, ownerID int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		for _, table := range []any{new(Doc), new(DocRevision)} {
+		for _, table := range []any{new(Doc), new(DocRevision), new(DriveStorage)} {
 			if _, err := db.GetEngine(ctx).Table(table).Where("repo_id = ?", repoID).Update(map[string]any{"owner_id": ownerID}); err != nil {
 				return err
 			}

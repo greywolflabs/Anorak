@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/anorak/putlive"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
@@ -20,10 +21,10 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// linkedCIRepo is the pipeline repository code links that doer reads, by full name; the first one they read when
-// name is "".
+// linkedCIRepo is the pipeline repository code links or uses that doer reads, by full name; the first one they read
+// when name is "".
 func linkedCIRepo(ctx context.Context, doer *user_model.User, code *repo_model.Repository, name string) (*repo_model.Repository, error) {
-	links, err := anorak_model.ListCILinks(ctx, code.ID)
+	links, err := anorak_model.ListReachableCIRepos(ctx, code.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -96,10 +97,6 @@ func ListPipelineLinks(ctx context.Context, doer *user_model.User, code *repo_mo
 	} else if isCI {
 		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "%s is a pipeline repository: code repositories link to it", code.FullName())
 	}
-	store, err := anorak_model.OwnStoreOf(ctx, code.ID)
-	if err != nil {
-		return nil, err
-	}
 	links, err := anorak_model.ListCILinks(ctx, code.ID)
 	if err != nil {
 		return nil, err
@@ -111,7 +108,7 @@ func ListPipelineLinks(ctx context.Context, doer *user_model.User, code *repo_mo
 			return nil, err
 		}
 		if perm.CanRead(unit_model.TypeCode) {
-			out.Linked = append(out.Linked, agent.PipelineLink{FullName: ci.FullName(), OwnStore: store != nil && store.ID == ci.ID})
+			out.Linked = append(out.Linked, agent.PipelineLink{FullName: ci.FullName()})
 		}
 	}
 	linkable, err := LinkableCIRepos(ctx, doer, code)
@@ -124,4 +121,75 @@ func ListPipelineLinks(ctx context.Context, doer *user_model.User, code *repo_mo
 		}
 	}
 	return out, nil
+}
+
+func pipelineRepoOnly(ctx context.Context, repo *repo_model.Repository) error {
+	is, err := anorak_model.IsPipelineRepo(ctx, repo.ID)
+	if err == nil && !is {
+		return agentErr(http.StatusNotFound, "not_found", "%s is not a pipeline repository", repo.FullName())
+	}
+	return err
+}
+
+// ReadPipelineRepoSettings answers repo's settings, as its Settings › Pipelines shows them.
+func ReadPipelineRepoSettings(ctx context.Context, repo *repo_model.Repository) (*agent.PipelineRepoSettings, error) {
+	if err := pipelineRepoOnly(ctx, repo); err != nil {
+		return nil, err
+	}
+	out := &agent.PipelineRepoSettings{}
+	var err error
+	if out.AdminsPutLive, err = putlive.AdminsPutLive(ctx, repo.ID); err != nil {
+		return nil, err
+	}
+	rule, err := ReadReviewRule(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	if out.ReviewCustom = rule.Custom; !rule.Custom {
+		out.ReviewApprovals = new(rule.Approvals)
+	}
+	if err := repo.LoadOwner(ctx); err != nil {
+		return nil, err
+	}
+	if repo.Owner.IsOrganization() {
+		setting, err := anorak_model.GetPipelineSetting(ctx, repo.ID)
+		if err != nil {
+			return nil, err
+		}
+		out.MembersOwnRepos = new(setting.MembersOwnRepos)
+	}
+	return out, nil
+}
+
+// EditPipelineRepoSettings changes repo's settings as Settings › Pipelines does, checking every value before saving any.
+// Members' sharing goes last: turning it off can still fail after it's saved, while it turns the members' uses off.
+func EditPipelineRepoSettings(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, opt agent.EditPipelineRepoSettingsOption) (*agent.PipelineRepoSettings, error) {
+	if err := pipelineRepoOnly(ctx, repo); err != nil {
+		return nil, err
+	}
+	if n := opt.ReviewApprovals; n != nil && (*n < 0 || *n > maxReviewApprovals) {
+		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "review_approvals is 0, 1 or 2")
+	}
+	if err := repo.LoadOwner(ctx); err != nil {
+		return nil, err
+	}
+	if opt.MembersOwnRepos != nil && !repo.Owner.IsOrganization() {
+		return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "only an organization's pipeline repository can share with members' own repositories")
+	}
+	if opt.AdminsPutLive != nil {
+		if err := SetAdminsPutLive(ctx, doer, repo, *opt.AdminsPutLive); err != nil {
+			return nil, err
+		}
+	}
+	if opt.ReviewApprovals != nil {
+		if err := SetReviewRule(ctx, doer, repo, *opt.ReviewApprovals); err != nil {
+			return nil, err
+		}
+	}
+	if opt.MembersOwnRepos != nil {
+		if err := SetMembersOwnRepos(ctx, doer, repo, *opt.MembersOwnRepos); err != nil {
+			return nil, err
+		}
+	}
+	return ReadPipelineRepoSettings(ctx, repo)
 }

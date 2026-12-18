@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
@@ -352,7 +352,7 @@ func promoteStyle(cfg *repo_model.PullRequestsConfig) repo_model.MergeStyle {
 	return buttonMergeStyle(cfg)
 }
 
-// dropMergedDraft removes a draft's (a person's or an agent task's) or a Restore's branch, in a pipeline repository or
+// dropMergedDraft removes a draft's (a person's or an agent task's), a Restore's or a Save and ask's branch, in a pipeline repository or
 // the fleet's, once its pull request into production is merged some other way than Promote or Restore (on the pull
 // request's page, or by auto-merge), unless the person saved again meanwhile.
 func dropMergedDraft(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
@@ -377,8 +377,10 @@ func dropMergedDraft(ctx context.Context, doer *user_model.User, pr *issues_mode
 	}
 	var release globallock.ReleaseFunc
 	var err error
-	if owner := ownstore.RestoreOwnerID(pr.HeadBranch); owner != 0 { // a Restore set to merge by itself, which leaves its branch behind the same way
+	if owner := putlive.RestoreOwnerID(pr.HeadBranch); owner != 0 { // a Restore set to merge by itself, which leaves its branch behind the same way
 		release, err = restoreLock(ctx, repo.ID, owner)
+	} else if putlive.AskOwnerID(pr.HeadBranch) != 0 { // a Save and ask
+		release, err = draftLock(ctx, repo.ID, pr.HeadBranch)
 	} else if _, ok, rerr := ResolveDraft(ctx, repo, pr.HeadBranch); rerr != nil || !ok {
 		return // no draft's: a feature branch stays
 	} else {

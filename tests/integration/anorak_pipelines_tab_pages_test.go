@@ -76,7 +76,7 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			base := "/" + repo.FullName()
 
 			doc := page(owner, base+"/pipelines")
-			assert.Equal(t, 1, doc.Find("[data-pipelines-welcome]").Length(), "with no pipelines, the first-pipeline page opens")
+			assert.Equal(t, 1, doc.Find("[data-pipelines-empty]").Length(), "linking none, the tab says where Anorak pipelines live")
 			assert.Zero(t, doc.Find(".pb-wf-list .pb-f.on").Length())
 			doc = page(owner, base+"/pipelines?workflow=build.yml")
 			assert.Equal(t, []string{"build.yml", "nightly.yml", "zz-broken.yml"}, doc.Find(".pb-wf-list .pb-f").Map(func(_ int, s *goquery.Selection) string { return s.AttrOr("data-workflow", "") }))
@@ -85,17 +85,19 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			assert.Equal(t, 1, doc.Find(`.pb-f[data-workflow="zz-broken.yml"] small.pb-broken`).Length())
 			assert.Contains(t, doc.Find("pre.pb-yaml").Text(), "workflow_dispatch")
 			assert.Equal(t, fmt.Sprintf("#%d", run.Index), doc.Find(fmt.Sprintf(`.pb-hchips a[href="%s/actions/runs/%d"]`, base, run.ID)).Text())
-			assert.Equal(t, base+"/_edit/main/.gitea/workflows/build.yml", doc.Find(".pb-bar a.pb-btn").AttrOr("href", ""))
+			assert.Equal(t, base+"/_edit/main/.gitea/workflows/build.yml", doc.Find(".pb-bar a.pb-btn:not(#pb-view-latest-run)").AttrOr("href", ""))
+			assert.Equal(t, fmt.Sprintf("%s/actions/runs/%d", base, run.ID), doc.Find("#pb-view-latest-run").AttrOr("href", ""), "View latest run opens the finished run")
 			assert.Equal(t, 1, doc.Find(".pb-bar button.pb-bp.show-modal").Length(), "Run opens the dispatch form")
 			assert.Contains(t, doc.Find("#runWorkflowDispatchForm").AttrOr("action", ""), base+"/actions/run?workflow=build.yml")
 			assert.Contains(t, doc.Find("#runWorkflowDispatchForm").AttrOr("action", ""), "from=pipelines")
 			assert.Equal(t, base+"/actions/disable?workflow=build.yml&from=pipelines", doc.Find(".pb-more-btn a.link-action").AttrOr("data-url", ""))
 			assert.Equal(t, base+"/_new/main/?filename=.gitea%2Fworkflows%2F", doc.Find(".pb-wf-list ~ a.pb-addl").AttrOr("href", ""))
-			assert.Equal(t, 1, doc.Find(".pb-files button[data-pb-new-file]").Length(), "+ New pipeline under None yet")
+			assert.Zero(t, doc.Find(".pb-files [data-pb-new-file]").Length(), "no + New pipeline before a pipeline repository is linked")
 
 			doc = page(emptyTestSession(t), base+"/pipelines?workflow=build.yml")
 			assert.Equal(t, 1, doc.Find(`.pb-f[data-workflow="build.yml"] .pb-dot.d-ok`).Length(), "a public repo's runs are anyone's to read")
-			assert.Zero(t, doc.Find(".pb-bar a.pb-btn, .pb-bar button.pb-bp, .pb-more-btn a.link-action, a.pb-addl, #runWorkflowDispatchModal").Length(), "no edit, run or toggle for a visitor")
+			assert.Zero(t, doc.Find(".pb-bar a.pb-btn:not(#pb-view-latest-run), .pb-bar button.pb-bp, .pb-more-btn a.link-action, a.pb-addl, #runWorkflowDispatchModal").Length(), "no edit, run or toggle for a visitor")
+			assert.Equal(t, 1, doc.Find("#pb-view-latest-run").Length(), "who reads the runs can open the latest")
 			assert.Equal(t, 1, doc.Find(".pb-more-btn .item.show-modal").Length(), "the status badge is anyone's, as on the Actions list")
 
 			redirect := DecodeJSON(t, owner.MakeRequest(t, NewRequest(t, "POST", base+"/actions/disable?workflow=nightly.yml&from=pipelines"), http.StatusOK), map[string]any{})
@@ -333,6 +335,11 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			polled = map[string]any{}
 			require.NoError(t, json.Unmarshal(owner.MakeRequest(t, NewRequest(t, "GET", live), http.StatusOK).Body.Bytes(), &polled))
 			assert.Equal(t, true, polled["done"], "the poll ends with the run")
+			finished := page(owner, base+"/pipelines?workflow=ci.yml")
+			assert.Zero(t, finished.Find("#pb-trace-toggle").Length(), "a finished last run isn't drawn on the file")
+			viewLatest := finished.Find("#pb-view-latest-run").AttrOr("href", "")
+			assert.Contains(t, viewLatest, base+"/actions/runs/")
+			assert.Equal(t, finished.Find(".pb-hchip a").First().AttrOr("href", ""), viewLatest, "View latest run opens the last run's page")
 
 			// an older attempt draws its own jobs: finished while the latest runs
 			againIndex, err := db.GetNextResourceIndex(ctx, "action_run_index", repo.ID)
@@ -367,6 +374,93 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			assert.NotContains(t, graph.AttrOr("data-editor", ""), "./p.yaml", "workflow files don't call pipeline files")
 		})
 
+		t.Run("WorkflowsSaveToBranch", func(t *testing.T) {
+			repo := newRepo("tab-wf-save", false, true)
+			wf := ".gitea/workflows/ci.yml"
+			testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "main"}, map[string]string{wf: "on: push\n" + job})
+			require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, repo, user4, perm_model.AccessModeRead))
+			link := "/" + repo.FullName() + "/pipelines/propose"
+			n, sent := 0, ""
+			headOf := func(branch string) string {
+				head, err := git.GetBranchCommitID(ctx, repo, branch)
+				require.NoError(t, err)
+				return head
+			}
+			files := func(branch string) []any { // a change each time: a file left as it is is refused
+				blob, err := anorak_service.PipelineFileBlobID(ctx, repo, headOf(branch), wf)
+				require.NoError(t, err)
+				n++
+				sent = "on: push\n" + strings.Replace(job, "run: make", fmt.Sprintf("run: make %d", n), 1)
+				return []any{map[string]any{"path": wf, "op": "update", "content": sent, "blob": blob}}
+			}
+			check := func(branch string) anorak_service.ProposalCheck {
+				var c anorak_service.ProposalCheck
+				require.NoError(t, json.Unmarshal(owner.MakeRequest(t, NewRequestWithJSON(t, "POST", link, map[string]any{"branch": branch, "files": files(branch), "check": true}), http.StatusOK).Body.Bytes(), &c))
+				return c
+			}
+			save := func(sess *TestSession, status int, branch string) map[string]any {
+				out := map[string]any{}
+				body := map[string]any{"branch": branch, "files": files(branch), "save": true, "title": "ci: make all"}
+				_ = json.Unmarshal(sess.MakeRequest(t, NewRequestWithJSON(t, "POST", link, body), status).Body.Bytes(), &out)
+				return out
+			}
+
+			c := check("main")
+			require.NotNil(t, c.Save)
+			assert.True(t, c.Save.CanSave, c.Save.Why)
+
+			// a rule asking for reviews keeps it from main even for someone who may push, and so does one they can't push past
+			rule := &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "main", CanPush: true, RequiredApprovals: 1}
+			require.NoError(t, git_model.UpdateProtectBranch(ctx, repo, rule, git_model.WhitelistOptions{}))
+			c = check("main")
+			assert.False(t, c.Save.CanSave)
+			assert.Contains(t, c.Save.Why, "reviews or checks")
+			assert.Equal(t, "save", save(owner, http.StatusUnprocessableEntity, "main")["field"], "a forced Save is refused too")
+			rule.CanPush, rule.RequiredApprovals = false, 0
+			require.NoError(t, git_model.UpdateProtectBranch(ctx, repo, rule, git_model.WhitelistOptions{}))
+			assert.Contains(t, check("main").Save.Why, "protected branch")
+			assert.Equal(t, "save", save(owner, http.StatusUnprocessableEntity, "main")["field"])
+			require.NoError(t, git_model.DeleteProtectedBranch(ctx, repo, rule.ID))
+
+			before := headOf("main")
+			forced := reader.MakeRequest(t, NewRequestWithJSON(t, "POST", link, map[string]any{"branch": "main", "files": files("main"), "save": true, "title": "ci: x"}), NoExpectedStatus)
+			assert.NotEqual(t, http.StatusOK, forced.Code, "a reader's changes go through a fork")
+			assert.Equal(t, before, headOf("main"))
+			saved := save(owner, http.StatusOK, "main")
+			after := headOf("main")
+			assert.NotEqual(t, before, after)
+			assert.Equal(t, true, saved["saved"])
+			assert.Equal(t, after, saved["commit"])
+			assert.Equal(t, repo.HTMLURL()+"/commit/"+after, saved["url"])
+			content, err := anorak_service.ReadPipelineSource(ctx, repo, after, wf)
+			require.NoError(t, err)
+			assert.Equal(t, sent, string(content))
+
+			// a branch heading an open pull request takes the changes with Add to #N instead
+			testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "main", NewBranch: "feature"}, map[string]string{"x.txt": "x"})
+			opened := map[string]any{}
+			require.NoError(t, json.Unmarshal(owner.MakeRequest(t, NewRequestWithJSON(t, "POST", link, map[string]any{"branch": "feature", "files": files("feature"), "new_branch": "feature-2", "title": "ci: x"}), http.StatusOK).Body.Bytes(), &opened))
+			c = check("feature-2")
+			assert.Nil(t, c.Save)
+			assert.NotNil(t, c.Pull)
+			assert.Equal(t, "save", save(owner, http.StatusUnprocessableEntity, "feature-2")["field"])
+
+			// pull requests off: Propose changes opens with Save alone
+			require.NoError(t, repo_service.UpdateRepositoryUnits(ctx, repo, nil, []unit.Type{unit.TypePullRequests}))
+			assert.Contains(t, page(owner, "/"+repo.FullName()+"/pipelines?workflow=ci.yml").Find("#pipeline-graph").AttrOr("data-editor", ""), `"propose_link":"`+link+`"`)
+			assert.True(t, check("main").PullsOff)
+			owner.MakeRequest(t, NewRequestWithJSON(t, "POST", link, map[string]any{"branch": "main", "files": files("main"), "new_branch": "feature-3", "title": "ci: x"}), http.StatusForbidden)
+
+			// a pipeline repo's own workflows go live through its own Save
+			_, ci, _ := newAnorakRepos(t, user2, "tab-wf-save-ci", map[string]string{".gitea/workflows/self-lint.yml": "on: push\n" + job, "p.yaml": "on: workflow_call\n" + job})
+			ciHead, err := git.GetBranchCommitID(ctx, ci, "main")
+			require.NoError(t, err)
+			blob, err := anorak_service.PipelineFileBlobID(ctx, ci, ciHead, ".gitea/workflows/self-lint.yml")
+			require.NoError(t, err)
+			ciBody := map[string]any{"branch": "main", "files": []any{map[string]any{"path": ".gitea/workflows/self-lint.yml", "op": "update", "content": "on: push\n" + job + "  more:\n    runs-on: x\n    steps: [{run: make}]\n", "blob": blob}}, "save": true, "title": "ci: x"}
+			assert.Contains(t, owner.MakeRequest(t, NewRequestWithJSON(t, "POST", "/"+ci.FullName()+"/pipelines/propose", ciBody), http.StatusUnprocessableEntity).Body.String(), `"field":"save"`)
+		})
+
 		t.Run("NodePagesList", func(t *testing.T) {
 			code, ci, _ := newAnorakRepos(t, user2, "tab-node-list", map[string]string{
 				"build.yaml": "on: workflow_call\n" + job, "nodes/review.yaml": "name: review\n", "mcp/docs.yaml": "url: https://example.com/mcp\n",
@@ -374,8 +468,6 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			testCreateFileInBranch(t, user2, ci, createFileInBranchOptions{OldBranch: "main", NewBranch: "next"}, map[string]string{"next.yaml": "on: workflow_call\n" + job})
 			testCreateFileInBranch(t, user2, code, createFileInBranchOptions{OldBranch: "main", NewBranch: "wf"}, map[string]string{".gitea/workflows/ci.yml": "on: push\n" + job})
 			_, err := anorak_model.AddCILink(ctx, code.ID, ci.ID, user2.ID)
-			require.NoError(t, err)
-			_, err = db.GetEngine(ctx).Where("repo_id = ?", ci.ID).Cols("created_for_repo_id").Update(&anorak_model.PipelineRepo{CreatedFor: code.ID}) // its own store
 			require.NoError(t, err)
 			base := "/" + code.FullName() + "/pipelines"
 			refs := "?ci=" + url.QueryEscape(ci.FullName()) + "&ref_type=branch&ref=next&wf_ref_type=branch&wf_ref=wf"
@@ -396,13 +488,16 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			require.NoError(t, anorak_model.MarkPipelineRepo(ctx, blank))
 			_, err = anorak_model.AddCILink(ctx, code.ID, blank.ID, user2.ID)
 			require.NoError(t, err)
-			away := owner.MakeRequest(t, NewRequest(t, "GET", base+"?ci="+url.QueryEscape(blank.FullName())+"&wf_ref_type=branch&wf_ref=wf"), http.StatusFound).Header().Get("Location")
-			assert.Equal(t, "/"+blank.FullName()+"/pipelines?wf_ref=wf&wf_ref_type=branch", away, "another linked pipeline repo opens on its own tab")
+			here := page(owner, base+"?ci="+url.QueryEscape(blank.FullName())+"&wf_ref_type=branch&wf_ref=wf")
+			assert.Equal(t, 1, here.Find(`.pb-sh[data-pb-group="`+blank.FullName()+`"]`).Length(), "another linked pipeline repo opens here, under its group")
+			assert.Equal(t, 1, here.Find(`.pb-wf-list .pb-f[data-workflow="ci.yml"]`).Length(), "beside the workflows at their own ref")
+			withBlank := page(owner, base+"?ci="+url.QueryEscape(ci.FullName()))
+			assert.Zero(t, withBlank.Find(`a.pb-addl[href*="`+url.QueryEscape(blank.FullName())+`"]`).Length(), "an empty linked repo takes no new pipeline before its first commit")
 
 			doc = page(owner, base+"/.gitea/workflows/ci.yml/build"+refs)
 			assert.Equal(t, "ci.yml", on(doc, "data-workflow"), "a workflow node page highlights its workflow")
 			assert.Equal(t, 1, doc.Find(`.pb-file-list .pb-f[data-path="next.yaml"]`).Length(), "beside the pipeline repo at its own ref")
-			assert.Equal(t, "/"+ci.FullName(), doc.Find(".pb-stored a").AttrOr("href", ""))
+			assert.Equal(t, 1, doc.Find(`.pb-stored a[href="/`+ci.FullName()+`"]`).Length(), "named among the linked pipeline repos")
 
 			assert.Equal(t, "nodes/review.yaml", on(page(owner, base+"/nodes/review.yaml"+refs), "data-node-path"))
 			assert.Equal(t, "mcp/docs.yaml", on(page(owner, base+"/mcp/docs.yaml"+refs), "data-mcp-path"))
@@ -416,7 +511,7 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			require.NoError(t, err)
 			doc = page(reader, "/"+lone.FullName()+"/pipelines/.gitea/workflows/ci.yml/build")
 			assert.Equal(t, "ci.yml", on(doc, "data-workflow"))
-			assert.Zero(t, doc.Find("[data-pipelines-link]").Length(), "a linked pipeline repo that isn't its store isn't named in the list")
+			assert.Zero(t, doc.Find("[data-pipelines-link]").Length(), "a linked pipeline repo the reader can't read isn't named in the list")
 			assert.Zero(t, doc.Find(".pb-file-list").Length())
 		})
 

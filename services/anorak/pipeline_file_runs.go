@@ -68,7 +68,7 @@ func ListPipelineFileRuns(ctx context.Context, doer *user_model.User, ciRepo, co
 		if !ok {
 			continue
 		}
-		ft := &PipelineFileTrigger{Repo: repo, Trigger: t, CanRun: canRun && !repo.IsArchived && CanRunTrigger(perms[t.RepoID], t)}
+		ft := &PipelineFileTrigger{Repo: repo, Trigger: t, CanRun: canRun && !repo.IsArchived && CanRunTrigger(perms[t.RepoID])}
 		for _, ev := range t.Events {
 			if et := GetEventType(ev.Type); et != nil && !slices.Contains(ft.Events, et) {
 				ft.Events = append(ft.Events, et)

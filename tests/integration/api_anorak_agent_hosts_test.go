@@ -320,10 +320,6 @@ func TestAnorakAgentRunnerDispatch(t *testing.T) {
 	stored := unittest.AssertExistsAndLoadBean(t, &anorak_model.Trigger{ID: trigger.ID})
 	assert.Len(t, stored.Events, 2)
 	assert.False(t, stored.CancelOlder)
-	// without the Manual trigger, nobody runs it through the tools
-	refused := MakeRequest(t, asRunner(NewRequest(t, "GET", fmt.Sprintf("%s/run-preview?gen=%d&ref=master", pipeline, lease.Gen))), http.StatusForbidden)
-	assert.Contains(t, DecodeJSON(t, refused, &agent.ProtocolError{}).Message, "ci has no Manual trigger (workflow_dispatch)")
-	MakeRequest(t, asRunner(NewRequestWithJSON(t, "POST", fmt.Sprintf("%s/runs?gen=%d", pipeline, lease.Gen), agent.PipelineRunRequest{Ref: "master", ExpectedSHA: "a", ExpectedCISHA: "b"})), http.StatusForbidden)
 	MakeRequest(t, asRunner(NewRequest(t, "GET", pipeline+"/run-preview?gen=x")), http.StatusUnprocessableEntity)
 	setMode(agent.PhasePlan)
 

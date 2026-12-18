@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/httplib"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	shared_user "gitea.dev/routers/web/shared/user"
@@ -121,25 +123,64 @@ func hostRows(ctx *context.Context, hosts []*anorak_model.AgentRunner, people ma
 	return rows, nil
 }
 
-// renderPersonHosts lists every person's own host on the server, for Site Administration.
-func renderPersonHosts(ctx *context.Context, link string) error {
-	hosts, err := anorak_service.PersonAgentHosts(ctx)
-	if err != nil || len(hosts) == 0 {
+// renderPersonHosts lists, on a multi-user instance, every person's own agent host on the server with their container,
+// for Site Administration. Podman's or the install's trouble shows in the table's place rather than failing the page.
+func renderPersonHosts(ctx *context.Context) error {
+	instance, err := anorak_model.GetAgentInstance(ctx)
+	if err != nil || !instance.Multi() {
 		return err
 	}
-	people, err := anorak_service.AgentHostPeople(ctx, hosts)
+	people, err := anorak_service.ListPeopleHosts(ctx)
 	if err != nil {
 		return err
 	}
-	ownerIDs := make([]int64, 0, len(hosts))
-	for _, h := range hosts {
-		ownerIDs = append(ownerIDs, h.OwnerID)
+	if err := people.Unread; err != nil {
+		log.Warn("Listing people's containers: %v", err)
+		msg := err.Error()
+		if ae, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+			msg = ae.Msg
+		}
+		ctx.Data["PeopleHostsError"] = msg
 	}
-	if ctx.Data["PersonHostOwners"], err = user_model.GetUsersMapByIDs(ctx, ownerIDs); err != nil {
-		return err
+	ctx.Data["PeopleHosts"] = people
+	ctx.Data["PeopleLimits"] = ctx.Locale.TrString("agents.people.limits", memoryText(people.Limits.Memory), strconv.FormatFloat(people.Limits.CPUs, 'f', -1, 64), people.Limits.Pids)
+	return nil
+}
+
+// memoryText is a container's memory cap as people read it: 4g is 4 GB.
+func memoryText(s string) string {
+	if n, ok := strings.CutSuffix(s, "g"); ok {
+		return n + " GB"
 	}
-	ctx.Data["PersonAgentHosts"], err = hostRows(ctx, hosts, people, link)
-	return err
+	if n, ok := strings.CutSuffix(s, "m"); ok {
+		return n + " MB"
+	}
+	return s
+}
+
+// PersonContainerDeletePost deletes the files of a person without an agent host, their volume, which frees their place.
+// It is checked again under the person's lock: one who signed in again since the page showed keeps everything.
+func PersonContainerDeletePost(ctx *context.Context) {
+	link := setting.AppSubURL + "/-/admin/agents"
+	userID := ctx.PathParamInt64("user_id")
+	name := "#" + strconv.FormatInt(userID, 10)
+	if u, err := user_model.GetUserByID(ctx, userID); err == nil {
+		name = u.Name
+	} else if !user_model.IsErrUserNotExist(err) {
+		ctx.ServerError("GetUserByID", err)
+		return
+	}
+	if err := anorak_service.RemovePersonContainer(ctx, ctx.Doer, userID, true); err != nil {
+		if ae, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+			ctx.Flash.Error(ae.Msg)
+			ctx.JSONRedirect(link)
+			return
+		}
+		ctx.ServerError("RemovePersonContainer", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("agents.people.deleted", name))
+	ctx.JSONRedirect(link)
 }
 
 func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
@@ -194,7 +235,7 @@ func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
 			ctx.ServerError("hostRows", err)
 			return
 		}
-		if err := renderPersonHosts(ctx, page.link); err != nil {
+		if err := renderPersonHosts(ctx); err != nil {
 			ctx.ServerError("renderPersonHosts", err)
 			return
 		}

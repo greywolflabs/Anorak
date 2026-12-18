@@ -11,7 +11,11 @@ type TryCheck = {
 
 // Try draft's dialog: which pipeline, where and on what to run the saved draft, and its inputs; Try opens the page that
 // draws the run
-const props = defineProps<{link: string; page: string; branch: string; texts: Record<string, string>}>();
+const props = defineProps<{
+  link: string; page: string; branch: string; texts: Record<string, string>;
+  rows?: () => {path: string; version: number}[]; // Try first: the person's unsaved changes, read when each request goes
+}>();
+const picks = () => props.rows ? {rows: props.rows()} : {};
 const emit = defineEmits<{close: []}>();
 const t = props.texts;
 
@@ -29,7 +33,7 @@ const name = (p: string) => p.split('/').pop()!.replace(/\.ya?ml$/, '');
 async function ask(file = '', repoID = 0): Promise<void> {
   busy.value = true;
   try {
-    const resp = await POST(props.link, {data: {check: true, page: props.page, file, repo_id: repoID, branch: props.branch}});
+    const resp = await POST(props.link, {data: {check: true, page: props.page, file, repo_id: repoID, branch: props.branch, ...picks()}});
     const json = await resp.json();
     if (!resp.ok) {
       error.value = json.errorMessage ?? resp.statusText;
@@ -69,7 +73,7 @@ async function go() {
   fields.value = {};
   try {
     const params = Object.fromEntries(Object.entries(values.value).filter(([, v]) => v !== ''));
-    const resp = await POST(props.link, {data: {file: c.file, repo_id: c.repo_id, ref: on.value, params, head: c.head, branch: props.branch}});
+    const resp = await POST(props.link, {data: {file: c.file, repo_id: c.repo_id, ref: on.value, params, head: c.head, branch: props.branch, ...picks()}});
     const json = await resp.json();
     if (resp.ok) {
       leavePage(json.link); // the page draws the run, live

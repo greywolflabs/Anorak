@@ -22,6 +22,10 @@ func applyGroups(tools []Tool, perms agent.Permissions) []Tool {
 		}
 		switch perms[group] {
 		case agent.PermissionDo:
+			if agent.AlwaysAsks[t.Name] {
+				tools[i].Asks = true
+				continue
+			}
 			tools[i].Asks = false
 			if t.Card != nil { // the call sends what its card would have, with no card shown
 				call, card := t.Call, t.Card

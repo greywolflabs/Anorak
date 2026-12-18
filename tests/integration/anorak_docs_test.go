@@ -441,6 +441,13 @@ func TestAnorakDriveLimits(t *testing.T) {
 	assert.Zero(t, unittest.GetCount(t, &anorak_model.DriveLimit{}))
 
 	post(admin, "/-/admin/config", map[string]string{"key": "anorak_drive.max_file_size", "value": "0"}, http.StatusBadRequest)
+	post(admin, "/-/admin/config", map[string]string{"key": "anorak_drive.shares_smb", "value": "false"}, http.StatusOK)
+	assert.False(t, setting.Config().AnorakDrive.SharesSMB.Value(t.Context()), "the shares switches save from the generic form")
+	shares := NewHTMLParser(t, admin.MakeRequest(t, NewRequest(t, "GET", "/-/admin/config/settings"), http.StatusOK).Body)
+	assert.False(t, shares.Find(`input[data-config-dyn-key="anorak_drive.shares_smb"]`).Is(":checked"))
+	assert.True(t, shares.Find(`input[data-config-dyn-key="anorak_drive.shares_folder"]`).Is(":checked"))
+	assert.NotContains(t, shares.Find(".help").Text(), "Coming soon", "Drives on shares are on")
+	post(admin, "/-/admin/config", map[string]string{"key": "anorak_drive.shares_smb", "value": "true"}, http.StatusOK)
 	page := NewHTMLParser(t, admin.MakeRequest(t, NewRequestWithValues(t, "POST", "/-/admin/config/drive", map[string]string{"file": "2 KiB", "space": "lots"}), http.StatusOK).Body)
 	assert.Contains(t, page.Find(".flash-error").Text(), "lots is not a size")
 	assert.Equal(t, "2 KiB", page.Find("#drive-file").AttrOr("value", ""), "what was typed stays")

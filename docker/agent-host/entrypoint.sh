@@ -100,7 +100,21 @@ install -d -o root -g root -m 0700 "$logdir"
 # to agent only once nothing it started is left
 (umask 077 && jq --arg spool "$hostdir/spool" --arg acp "$hostdir/acp-agents" \
   '{url, uuid, token, name: (.name // "Agent host"), spool_dir: $spool, acp_agents_dir: $acp}' "$secret" >"$rundir/runner.json")
-as_agent 30 /usr/bin/mkdir -p -m 0700 "$hostdir" "$hostdir/spool" "$hostdir/acp-agents"
+as_agent 30 /usr/bin/mkdir -p -m 0700 "$hostdir" "$hostdir/acp-agents"
+# the spool is one host's, named in spool.uuid: signing in again after Remove makes a new host, which mustn't take the
+# old one's finished retirement for its own, so another host's spool is set aside as spool.<its uuid>. One from before
+# spool.uuid is this host's, unless its retirement finished, which ends a host for good.
+as_agent 30 /bin/bash -c 'cd "$1" || exit 1
+  if ! old=$(cat spool.uuid 2>/dev/null); then
+    old=$2 id=$(cat spool/retirement 2>/dev/null) || id=""
+    if [[ "$id" =~ ^[0-9a-f-]{36}$ ]] && jq -e ".finalized == true" "spool/retirements/$id/state.json" >/dev/null 2>&1; then old=finished-$(date +%s); fi
+  fi
+  if [[ "$old" != "$2" && -d spool ]]; then
+    [[ "$old" =~ ^([0-9a-f-]{36}|finished-[0-9]+)$ ]] || old=unknown-$(date +%s)
+    mv -T spool "spool.$old" || exit 1
+  fi
+  mkdir -p -m 0700 spool && { [[ "$old" == "$2" && -f spool.uuid ]] || printf "%s\n" "$2" >spool.uuid; }' _ "$hostdir" "$uuid" ||
+  fail "can't ready the host's spool in $hostdir"
 
 find_engine claude "Claude Code" "$(wants claude)" 'curl -fsSL https://claude.ai/install.sh | bash -s stable'
 claude=$found

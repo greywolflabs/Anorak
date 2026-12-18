@@ -40,8 +40,9 @@ import (
 const drivePartBatch = 32
 
 var (
-	driveListPage  = 100                  // entries a list page holds at most
-	driveAnswerMax = agent.DriveAnswerMax // tests lower it
+	driveListPage   = 100                  // entries a list page holds at most
+	driveSkippedMax = 20                   // names on the share a list page says it doesn't show, the rest counted
+	driveAnswerMax  = agent.DriveAnswerMax // tests lower it
 )
 
 var (
@@ -134,13 +135,43 @@ func leaseDriveDoc(ctx context.Context, d *leaseDriver, drive Drive, task int64,
 		}
 		kind, taskID, missing = docs.KindArtifact, t.ID, errNoSuchArtifact
 	}
-	doc, err := GetDocByPath(ctx, drive, kind, taskID, filePath)
+	var doc *anorak_model.Doc
+	var err error
+	if kind == docs.KindDoc {
+		doc, err = GetDriveFile(ctx, drive, filePath)
+	} else {
+		doc, err = GetDocByPath(ctx, drive, kind, taskID, filePath)
+	}
 	if errors.Is(err, ErrDocNotExist) {
 		return nil, missing
 	} else if errors.Is(err, docs.ErrPath) {
 		return nil, driveInvalid(err)
 	}
-	return doc, err
+	return doc, agentShareErr(err)
+}
+
+// agentShareErr is what an agent reading the Drive is told when its share can't be read; other errors pass.
+func agentShareErr(err error) error {
+	if shareErr, ok := errors.AsType[*ShareError](err); ok {
+		return agentErr(http.StatusServiceUnavailable, "share_unreachable", "%s", shareErr.AgentMessage())
+	}
+	switch {
+	case errors.Is(err, ErrDocShareChanged), errors.Is(err, ErrDocNoContent):
+		return agentErr(http.StatusConflict, "share_changed", "%s", err.Error())
+	}
+	return err
+}
+
+// docOutsideName says how a share file's latest version came: added or changed on the share, and nobody opened it
+// since; "" otherwise.
+func docOutsideName(doc *anorak_model.Doc) string {
+	switch doc.Outside {
+	case anorak_model.DocOutsideAdded:
+		return "added"
+	case anorak_model.DocOutsideChanged:
+		return "changed"
+	}
+	return ""
 }
 
 func driveInvalid(err error) error {
@@ -196,6 +227,7 @@ func AgentLeaseDriveList(ctx context.Context, runner *anorak_model.AgentRunner, 
 		return nil, errDriveCursor
 	}
 	var list []*anorak_model.Doc
+	var listed *DriveFolderList
 	if task != 0 { // a task's artifacts, by their own folders
 		t, err := leaseArtifactTask(ctx, d, task)
 		if err != nil {
@@ -210,8 +242,10 @@ func AgentLeaseDriveList(ctx context.Context, runner *anorak_model.AgentRunner, 
 				list = append(list, doc)
 			}
 		}
-	} else if list, err = ListDocsUnder(ctx, drive, lower); err != nil {
-		return nil, err
+	} else if listed, err = ListDriveFolder(ctx, drive, folderPath); err != nil {
+		return nil, agentShareErr(err)
+	} else {
+		list = listed.Docs
 	}
 	depth := util.Iif(folderPath == "", 0, strings.Count(folderPath, "/")+1)
 	if len(list) > 0 && depth > 0 { // as stored, whatever case the agent asked in
@@ -231,10 +265,23 @@ func AgentLeaseDriveList(ctx context.Context, runner *anorak_model.AgentRunner, 
 		}
 		folders[key].Files++
 	}
+	if listed != nil {
+		for _, p := range listed.Folders { // the share's, empty ones too
+			if name := path.Base(p); folders[strings.ToLower(name)] == nil {
+				folders[strings.ToLower(name)] = &agent.DriveFolder{Path: path.Join(folderPath, name)}
+			}
+		}
+	}
 	folderKeys := slices.Sorted(maps.Keys(folders))
 	slices.SortFunc(files, func(a, b *anorak_model.Doc) int { return strings.Compare(a.LowerPath, b.LowerPath) })
 
-	page := &agent.DriveList{Folder: folderPath, Task: task, Folders: []agent.DriveFolder{}, Files: []agent.DriveFile{}}
+	page := &agent.DriveList{Folder: folderPath, Task: task, Folders: []agent.DriveFolder{}, Files: []agent.DriveFile{}, OnShare: listed != nil && listed.Share}
+	if listed != nil && after == "" {
+		for _, s := range listed.Skipped[:min(len(listed.Skipped), driveSkippedMax)] {
+			page.Skipped = append(page.Skipped, agent.DriveSkipped{Path: s.Path, Reason: s.Reason})
+		}
+		page.SkippedMore = len(listed.Skipped) - len(page.Skipped)
+	}
 	if sources && folderPath == "" && after == "" {
 		if page.Sources, err = leaseSourceEntries(ctx, drive); err != nil {
 			return nil, err
@@ -390,7 +437,10 @@ func AgentLeaseDriveText(ctx context.Context, runner *anorak_model.AgentRunner, 
 	} else if rev == nil {
 		return nil, errNoSuchDriveFile // deleted meanwhile
 	}
-	answer := &agent.DriveText{Path: doc.Path().String(), Task: task, MediaType: doc.MediaType, Revision: rev.ID, Parts: []agent.DriveTextPart{}}
+	answer := &agent.DriveText{
+		Path: doc.Path().String(), Task: task, MediaType: doc.MediaType, Revision: rev.ID, Parts: []agent.DriveTextPart{},
+		OnShare: doc.OnShare(), Outside: docOutsideName(doc), ShareVersion: ShareVersion(doc),
+	}
 	if cursor.revision != 0 && cursor.revision != rev.ID {
 		answer.Changed, cursor = true, driveCursor{}
 	}
@@ -402,7 +452,7 @@ func AgentLeaseDriveText(ctx context.Context, runner *anorak_model.AgentRunner, 
 		if t, err = readDriveTextNow(ctx, doc); errors.Is(err, errDocTextLater) {
 			t = nil
 		} else if err != nil {
-			return nil, err
+			return nil, agentShareErr(err)
 		}
 	}
 	answer.Text, answer.Reason, answer.Cut = driveTextState(doc, t)
@@ -507,7 +557,7 @@ func OpenAgentLeaseDriveFile(ctx context.Context, runner *anorak_model.AgentRunn
 	if errors.Is(err, ErrDocNotExist) || errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil, errNoSuchDriveFile // deleted meanwhile
 	} else if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, agentShareErr(err)
 	}
 	return doc, rev, f, nil
 }

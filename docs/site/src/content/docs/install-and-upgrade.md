@@ -72,7 +72,7 @@ To read the script before running it, or to install another release, download it
 and check it. Each release carries its own `install.sh`, which installs only that release:
 
 ```bash
-version=v0.2.0-beta.16   # the release to install
+version=v0.2.0-beta.18   # the release to install
 mkdir -p ~/anorak-"$version" && cd ~/anorak-"$version"
 wget -q https://github.com/greywolflabs/Anorak/releases/download/"$version"/{install.sh,SHA256SUMS}
 grep '  install.sh$' SHA256SUMS | sha256sum -c -
@@ -300,10 +300,12 @@ Anorak keeps its files in the same places on every system:
 | `--http-port N` | the web port, 3000 by default (first install only) |
 | `--ssh-port N` | the port for Git over SSH, 2222 by default (first install only) |
 | `--install-user NAME` | the account Anorak runs as, by default whoever ran `sudo` (first install only) |
+| `--mode multi` | give everyone who can write to a repository their own agent host, or switch a single-user install (see [Using Anorak with a team](#using-anorak-with-a-team)) |
+| `--max-people N` | how many people can have an agent host on a multi-user install, 16 by default |
 | `--containers`, `--no-containers` | set up containers for Actions runners, or stop using them |
 | `--opencode` | install OpenCode 2.5.0, the version Anorak was checked with, in `~/.opencode/bin`, when your account has none |
 | `--gemini` | install Gemini CLI 0.73.0, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin` with npm, when your account has none, and write Anorak's settings for it (see [Gemini CLI](#gemini-cli)) |
-| `--antigravity` | install Antigravity CLI 1.5.27, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin`, when your account has none (see [Antigravity](#antigravity)) |
+| `--antigravity` | install Antigravity CLI 1.5.27, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin`, when your account has none or has another version there (see [Antigravity](#antigravity)) |
 | `--admin-user`, `--admin-email`, `--admin-password-file` | the owner account, without being asked |
 | `--non-interactive` | never ask; fail instead |
 | `--allow-restart` | restart a running Anorak for an upgrade without asking |
@@ -337,7 +339,10 @@ CLI. [What Gemini CLI may do](/agent-hosts/#what-gemini-cli-may-do) has what the
 Antigravity (Google's Antigravity CLI) is for everyone with a personal Google account. `--antigravity` installs its
 release 1.5.27 as `~/.local/bin/agy`, from Google's own download for that release, checked against its SHA-512. It
 doesn't run Google's installer or `agy install`, which take the newest release and change your shell's profile.
-Anorak turns Antigravity's own updates off, so a newer one arrives with the Anorak upgrade that was checked with it.
+Anorak turns Antigravity's own updates off, in its agents and in the host's terminal, so a newer one arrives with the
+Anorak upgrade that was checked with it. If it was updated anyway, for example by running `agy` yourself outside
+Anorak, running the script again with `--antigravity` puts the checked release back and removes the old copies
+Antigravity kept beside it. An `agy` you installed somewhere else than `~/.local/bin` is left as it is.
 On Linux, Antigravity needs a processor with PCLMUL: on a virtual machine whose CPU type doesn't pass it on, the
 script says so and installs the rest, and Antigravity doesn't show on the agents page. Change the VM's CPU type (for
 example to `host`) and run the script again. [What Antigravity may do](/agent-hosts/#what-antigravity-may-do) has how
@@ -397,10 +402,51 @@ The person opens the link, enters their email (filled in when the link is locked
 to take the one made from the email or types another, and sets a password.
 A link makes one account. You can revoke a link that hasn't been used.
 
-Anorak installs in single-user mode for now. People you invite use Git, issues, pull requests and comments, and can
-read the tasks of repositories whose code they can read, but they can't start tasks: the built-in agent host runs only
-the owner's agents. A multi-user mode, with agents for each person, is planned
-(#351).
+What the people you invite can do with agents is in [Using Anorak with a team](#using-anorak-with-a-team).
+
+## Using Anorak with a team
+
+People you invite use Git, issues, pull requests and comments, and can read the tasks of repositories whose code they
+can read. Whether they run agents too depends on the install:
+
+- **Single-user**, the default: only the owner, the account you made during the install, runs agents, on the built-in
+  agent host. To let other people run agents, [switch to multi-user](#switch-to-multi-user), or set it up by hand: a
+  site administrator sets **Who uses agents** to **Anyone who can write to a repository** under
+  **Site Administration → Agents** and [adds another agent host](/agent-hosts/#add-another-agent-host) on a Linux
+  machine, with an OS user for each person. A repository admin then picks that host under the repository's
+  **Settings → Agents**, and each person signs in on it with their own account
+  ([Accounts and terms](/agent-hosts/#accounts-and-terms)).
+- **Multi-user**, on Linux and Windows (WSL2), amd64 only for now: everyone who can write to a repository runs agents,
+  each in an agent host of their own, a container on the server that keeps their sign-ins and work while they're away.
+  Each person starts theirs from **Settings → AI → Agents**
+  ([Your agent host](/agent-hosts/#your-agent-host-on-a-multi-user-install)), and **Site Administration → Agents** lists
+  them. Install it with `--mode multi`:
+
+  ```bash
+  wget -qO- https://anorak.sh/install | sudo bash -s -- --mode multi
+  ```
+
+Each person's container can use up to 4 GB of memory and 2 CPUs, and takes about 1 GB of disk besides their files.
+Up to 16 people get one (`--max-people N` changes that); the install warns when that many could need more memory than
+the machine has. macOS can't run multi-user. Anorak needs an address the containers and other people reach, so the
+install stops on `localhost`: on Windows, first [change the address](#change-the-address) to Windows' own, in mirrored
+mode, or give `--root-url` on a new install.
+
+### Switch to multi-user
+
+Run the install with `--mode multi` on a single-user install to switch it. Later runs keep it multi-user, with or
+without `--mode`. It asks before restarting Anorak and takes a backup first, as an upgrade does. Then:
+
+1. Everyone who can write to a repository may use agents, and repositories that used the built-in agent host run their
+   agents in each person's own container.
+2. The built-in host takes no more work. The turns it was running stop, and what their folders held that wasn't pushed
+   is saved. Once that's done, the server removes the host, and the next run of the install removes its service.
+3. You, the owner, sign in again under **Settings → AI → Agents**, which makes your own container: your sign-ins on
+   the built-in host aren't copied.
+
+A switch cut short, by a lost connection or a reboot, carries on when you run the install again. There's no switch
+back: the only way to single-user is to [put back](#put-a-backup-back) the backup the switch took, which also undoes
+everything done since.
 
 ## Upgrade
 
@@ -416,6 +462,42 @@ Run the one-line install again, which installs the latest release, or a newer re
 
 If the backup fails, nothing changes and the old version starts again. If the new version fails to start, Anorak stays
 stopped and the script names the backup to put back.
+
+### Pipeline stores become pipeline repositories
+
+Earlier releases kept each repository's [Anorak pipelines](/pipelines/anorak/) in a hidden **pipeline store**,
+`<repository>-ci`. The first start after upgrading turns each store into an ordinary
+[pipeline repository](/pipelines/anorak/#pipeline-repositories-you-link), still linked to its repository, with the same
+name and address:
+
+- Everyone keeps the access they had: the repository's collaborators and teams are added to it with matching rights,
+  and its deploy keys stay.
+- Where only the repository's admins could put pipeline changes live, the pipeline repository's **Who can put changes
+  live** is set to *Repository admins*, so that stays the same too (see
+  [Who can do what](/pipelines/build/#who-can-do-what)).
+- It shows in repository lists and search, and counts toward the owner's repository limit from now on, also when the
+  limit is already reached.
+- It's renamed, moved to another owner, made private or public, archived and deleted on its own from now on, not with
+  its repository. A store whose repository was archived can be changed again: archive it too to keep it read-only.
+- Its pipelines that say `runs-here: true` start off, since a store never ran them: turn each on with its **On**
+  switch (see [Run a pipeline in its own repository](/pipelines/repositories/#run-a-pipeline-in-its-own-repository)).
+- Other repositories that used it keep using it.
+
+Where ordinary collaborators and teams can't give exactly the store's access, the store still becomes a pipeline
+repository, and nobody gets more than the store gave. **Site Administration → System Notices** names it and lists what
+changed:
+
+- A feature besides Code and Pull requests that was turned on in the store is turned off. Its data stays, and an admin
+  can turn it on again.
+- A store that was public while its repository is private is made private.
+- Where the repository has **Code** turned off, the store gave access only to its admins, and so does the pipeline
+  repository: its writers and readers aren't added, and its teams are left off. A public one is made private.
+- A team with other rights on Pull requests than on Code is left off, and its people are added one by one with the
+  store's access. People who join that team later don't get it: add them, or give the team matching rights and add it
+  back.
+
+Until a store is converted, only its owners can reach it. One that can't be converted, for an error the log names,
+stays that way and Anorak tries again at the next start.
 
 ### Put a backup back
 
@@ -490,7 +572,8 @@ Backups hold secrets, so only root and your account can read them.
 What each backup holds of the [Drive storage](#drive-storage):
 
 - The nightly `anorak dump` holds the Drive and agent artifacts under `data/anorak_docs` in the zip, whatever the storage
-  type. `anorak dump --skip-anorak-docs` leaves them out.
+  type. `anorak dump --skip-anorak-docs` leaves them out. The files of a Drive kept on a share are never in it: back
+  up the share itself.
 - The upgrade backup holds them only when they are in a local folder under `/var/lib/anorak/data`, as by default. It
   doesn't hold object storage, or a local folder outside `data`.
 - To restore a dump, copy the files in its `data/anorak_docs` to where `[storage.anorak_docs]` keeps them: the
@@ -521,6 +604,8 @@ The `[anorak.docs]` section sets the limits:
 | `INDEXER_PATH` | `/var/lib/anorak/data/indexers/anorak_docs.bleve` | the folder of the Drive search index |
 | `MAX_SOURCE_PAGES` | `5000` | the highest page cap an [outside source](/drive/outside-sources/) may set, at most `100000`, `0` to turn outside sources off |
 | `MAX_SOURCES` | `20` | the outside sources each person may add, `0` to turn outside sources off |
+| `SHARE_CHECK_INTERVAL` | `5m` | how often Anorak reads a [Drive kept on a share](/drive/shares/) again to find what changed there |
+| `SHARE_MAX_FILES` | `100000` | the most files of a Drive on a share that one check reads, at most `10000000` |
 | `WEBDAV` | `true` | people can mount the Drive as a network drive at `/-/drive/` (see [Mount the Drive](/drive/mount/)); `false` turns that off |
 
 A site administrator can change the Drive limits without editing `app.ini` or restarting Anorak:
@@ -531,6 +616,12 @@ A site administrator can change the Drive limits without editing `app.ini` or re
 - **A repository's Settings → Drive limits** (at the bottom, only site administrators see it) sets that repository's own
   largest file and Drive space.
 - **Site Administration → User Accounts → Edit → Drive** sets the same two for that person's own Drive.
+
+The same page's **Drives on shares** box has two switches, both on by default: **Let Drives use a Samba share** (repository
+admins connect their repository's Drive, and people their own) and **Let site admins pick a folder on the server** (for
+NFS or any share the server mounts). Turning one off keeps connected Drives working, but nobody can connect a new one.
+Share addresses follow `ALLOWED_HOST_LIST` in `[security]`: a share on your own network needs its IP listed, with
+`:445` under `EGRESS_MODE = strict`. See [Keep a Drive on a share](/drive/shares/).
 
 A repository's or person's own limit wins over the site's, and an empty field takes the site's. Sizes read like
 `500 MiB` or `2 GiB`, and `-1` means no limit on space (the largest file always needs a size). A repository's largest

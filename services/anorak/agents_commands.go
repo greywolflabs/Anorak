@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 
@@ -54,6 +55,10 @@ const (
 	OpRename      = "rename"
 	OpLinkIssue   = "link_issue"
 	OpUnlinkIssue = "unlink_issue"
+	OpAddRepo     = "add_repo"
+	OpRemoveRepo  = "remove_repo"
+	OpMergeOrder  = "merge_order"
+	OpMergeAll    = "merge_all"
 )
 
 // AgentCommand is one user operation and the values it acted on.
@@ -91,6 +96,11 @@ type AgentCommand struct {
 	TitleFromIssue bool                   `json:"title_from_issue,omitzero"` // create: the one issue linked names the task when every task reader reads it
 	Autopilot      bool                   `json:"autopilot,omitzero"`        // create: an epic's auto pilot starts it, never a person's request
 	PublicOnly     bool                   `json:"-"`                         // a public-only token's request, which reaches no private issue
+	Repos          []TaskRepoPick         `json:"repos,omitzero"`            // create and add: the repos the task changes besides its own
+	Repo           string                 `json:"repo,omitzero"`             // remove: the added repo's full name
+	MergeOrder     []int64                `json:"merge_order,omitzero"`      // merge order: every repo by ID, home included; Merge all: the open pull requests' repos seen
+	MergePRs       map[int64]MergePick    `json:"merge_prs,omitzero"`        // Merge all: each of those pull requests as seen
+	ByAgent        *AgentAdd              `json:"by_agent,omitzero"`         // add: the agent's add_repo the driver allowed, never a person's request
 }
 
 // pipelineTaskRefusal refuses a person's command on a node task, which only its pipeline run drives.
@@ -112,6 +122,10 @@ type AgentCommandResult struct {
 	Replayed bool         `json:"replayed,omitzero"`
 	PRIndex  int64        `json:"pr_index,omitzero"` // the pull request Open pull request opened or recorded
 	Title    string       `json:"title,omitzero"`    // the title a rename left, as the journal keeps it
+	Run      string       `json:"run,omitzero"`      // the Merge all run a click started
+	// Open pull request across repos, built per caller each time and never stored: why home got none, and each repo's
+	Reason string         `json:"-"`
+	Repos  []TaskRepoPull `json:"-"`
 }
 
 // receiptClaim is how long a running receipt belongs to its claimant before a retry may take it over.
@@ -120,6 +134,7 @@ const receiptClaim = 60 * time.Second
 var (
 	errInProgress = agentErr(http.StatusConflict, "in_progress", "the first request with this key is still running")
 	errKeyReused  = agentErr(http.StatusConflict, "idempotency_key_reused", "the key was used for a different request")
+	errRelock     = errors.New("the command needs more added repos' locks")
 )
 
 // RunAgentCommand runs a user operation once per Idempotency-Key, through a command receipt and the write path.
@@ -185,8 +200,8 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 	}
 	result := &AgentCommandResult{Index: receipt.TaskIndex}
 	client := &agent.ClientRef{Key: key, Request: request}
-	hadBranch := false
-	written, err := appendAgentTask(ctx, repo, receipt.TaskIndex, func(task *anorak_model.AgentTask) (*writePlan, error) {
+	hadBranch, startedRun := false, ""
+	planWrite := func(task *anorak_model.AgentTask) (*writePlan, error) {
 		hadBranch = task != nil && task.Branch != ""
 		if task != nil {
 			replay, err := commandInJournal(ctx, repo, nil, task, key, request)
@@ -212,8 +227,41 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 			}
 		}
 		events[0].Client = client
+		if cmd.Op == OpMergeAll {
+			var d agent.MergeAllStarted
+			_ = json.Unmarshal(events[0].Data, &d)
+			startedRun = d.Run
+		}
 		return &writePlan{events: events}, nil
-	})
+	}
+	var written *writeResult
+	for try := 1; ; try++ {
+		var lockKeys []string
+		if lockKeys, err = commandRepoLocks(ctx, repo, receipt.TaskIndex, cmd); err != nil {
+			return nil, err
+		}
+		var release func()
+		if release, err = lockAll(ctx, lockKeys); err != nil { // added repos' locks, taken before home's
+			return nil, err
+		}
+		written, err = appendAgentTask(ctx, repo, receipt.TaskIndex, func(task *anorak_model.AgentTask) (*writePlan, error) {
+			need, err := commandRepoLocks(ctx, repo, receipt.TaskIndex, cmd)
+			if err != nil {
+				return nil, err
+			}
+			if slices.ContainsFunc(need, func(k string) bool { return !slices.Contains(lockKeys, k) }) {
+				return nil, errRelock // a repo added since needs its naming lock too
+			}
+			return planWrite(task)
+		})
+		release()
+		if !errors.Is(err, errRelock) {
+			break
+		} else if try == 3 {
+			err = errAgentsBusy
+			break
+		}
+	}
 	if err != nil {
 		var refused *AgentError
 		if errors.As(err, &refused) && (refused.Status < http.StatusInternalServerError || refused == errAgentsBusy) {
@@ -225,6 +273,12 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 	}
 	if cmd.Op == OpOpenPR && written.task != nil {
 		result.PRIndex = written.task.PRIndex
+	}
+	if cmd.Op == OpMergeAll && written.task != nil {
+		if !result.Replayed {
+			result.Run = startedRun
+		}
+		pushMergeAll(written.task.ID) // also on a replay, which reconciliation would otherwise wait for
 	}
 	if cmd.Op == OpRename && result.Replayed && written.task != nil { // found under the lock, written by a claimant since
 		if result.Title, err = renamedTitle(ctx, repo, written.task, result.Seq, cmd.Title); err != nil {
@@ -245,6 +299,9 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 		}
 		if !hadBranch && written.task != nil && written.task.Branch != "" { // this command assigned it
 			logAgentError("task branch", repo, written.task.Index, ensureTaskBranch(ctx, repo, written.task.Index))
+		}
+		if addedReposOn() && written.task != nil && written.task.Branch != "" && (len(cmd.Repos) > 0 || !hadBranch) { // after home's lock is let go
+			logAgentError("added repo branches", repo, written.task.Index, ensureTaskRepoBranches(ctx, repo, written.task.Index))
 		}
 	}
 	if written.task != nil && needsPullLines(written.task) {
@@ -686,6 +743,23 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 				return nil, err
 			}
 		}
+		issueIDs := make([]int64, 0, len(cmd.Issues))
+		for _, l := range cmd.Issues {
+			issueIDs = append(issueIDs, l.IssueID)
+		}
+		named := *task
+		named.Branch = created.Branch
+		sanitizer, err := newTaskSanitizer(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		if (cmd.Node != nil || cmd.Autopilot) && len(cmd.Repos) > 0 {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "only a person's task changes other repositories")
+		}
+		repoEvents, err := planAddedRepos(ctx, doer, repo, &named, sanitizer.String(cmd.Title), issueIDs, cmd.Repos)
+		if err != nil {
+			return nil, err
+		}
 		if cmd.Node != nil {
 			started := turnStart(first, doer.ID)
 			created.Origin = &cmd.Node.Origin
@@ -695,7 +769,11 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			started.Data, _ = json.Marshal(d)
 			return startsTurn(ev(agent.KindTaskCreated, user, created), started), nil
 		}
-		return queueTurn(ev(agent.KindTaskCreated, user, created), first, doer.ID)
+		batch, err := queueTurn(ev(agent.KindTaskCreated, user, created), first, doer.ID)
+		if err != nil {
+			return nil, err
+		}
+		return slices.Insert(batch, 1, repoEvents...), nil // after task.created, before the turn's events
 	}
 	if task == nil {
 		return nil, errAgentsNotFound
@@ -745,6 +823,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		message := agent.MessageUser{Text: cmd.Text, Mode: cmd.Mode, Attachments: attachments}
 		if cmd.Mode == agent.PhaseBuild && task.Branch == "" {
 			if message.Branch, message.BranchSHA, err = newTaskBranch(ctx, repo, task); err != nil {
+				return nil, err
+			}
+			if message.RepoBranches, err = planRepoBranches(ctx, repo, task); err != nil {
 				return nil, err
 			}
 		}
@@ -797,6 +878,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		approved := agent.PlanApproved{RevisionID: latest.RevisionID, Number: latest.Number}
 		if task.Branch == "" {
 			if approved.Branch, approved.BranchSHA, err = newTaskBranch(ctx, repo, task); err != nil {
+				return nil, err
+			}
+			if approved.RepoBranches, err = planRepoBranches(ctx, repo, task); err != nil {
 				return nil, err
 			}
 		}
@@ -1006,12 +1090,17 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		}
 		index := cmd.PRIndex
 		if cmd.Open {
-			standing, has, err := taskPull(ctx, repo, task)
-			if err != nil {
-				return nil, err
-			}
-			if !has || !pullStands(standing) {
-				return nil, refuse("not_ready", "the task has no pull request to record")
+			standing, has, err := homeTaskPull(ctx, repo, task)
+			if err != nil || !has || !pullStands(standing) {
+				if added, aerr := addedPullStands(ctx, task); aerr != nil {
+					return nil, aerr
+				} else if added { // the change has a pull request in an added repo, recorded there
+					if err != nil {
+						log.Error("open pull request of task %d in repo %d: %v", task.Index, repo.ID, err)
+					}
+					return noop(), nil
+				}
+				return nil, cmp.Or(err, error(errNoPullToRecord))
 			}
 			index = standing.Index
 		}
@@ -1039,6 +1128,61 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			}
 		}
 		return []agent.Envelope{ev(agent.KindPROpened, user, agent.PROpened{Index: pr.Index})}, nil
+
+	case OpAddRepo, OpRemoveRepo:
+		if err := isDriver(); err != nil {
+			return nil, err
+		}
+		if cmd.Op == OpRemoveRepo {
+			if task.MergeState == agent.MergeRunning {
+				return nil, errMergeRunning
+			}
+			e, err := planRemoveRepo(ctx, task, cmd.Repo)
+			if err != nil {
+				return nil, err
+			}
+			e.Actor = user
+			return []agent.Envelope{*e}, nil
+		}
+		if len(cmd.Repos) != 1 {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "add one repository at a time")
+		}
+		if cmd.ByAgent != nil {
+			return planAgentAddCommand(ctx, doer, repo, task, cmd.ByAgent)
+		}
+		links, err := anorak_model.AgentIssueLinks(ctx, task.ID)
+		if err != nil {
+			return nil, err
+		}
+		issueIDs := make([]int64, 0, len(links))
+		for _, l := range links {
+			issueIDs = append(issueIDs, l.IssueID)
+		}
+		return planAddedRepos(ctx, doer, repo, task, task.Title, issueIDs, cmd.Repos)
+
+	case OpMergeOrder:
+		if err := isDriver(); err != nil {
+			return nil, err
+		}
+		d, err := planMergeOrder(ctx, task, cmd.MergeOrder)
+		if err != nil || d == nil {
+			return util.Iif(err == nil, noop(), nil), err
+		}
+		return []agent.Envelope{ev(agent.KindMergeOrdered, user, d)}, nil
+
+	case OpMergeAll:
+		if err := canRun(); err != nil {
+			return nil, err
+		}
+		picks := make(map[int64]agent.MergePR, len(cmd.MergePRs))
+		for id, p := range cmd.MergePRs {
+			picks[id] = agent.MergePR{PRID: p.PRID, Head: p.Head}
+		}
+		d, err := planMergeAll(ctx, doer, repo, task, cmd.MergeOrder, picks)
+		if err != nil {
+			return nil, err
+		}
+		return []agent.Envelope{ev(agent.KindMergeAllStarted, user, d)}, nil
 
 	case OpMakeSingle:
 		return planMakeSingle(ctx, doer, perm, task, cmd.IssueID, func(kind agent.Kind, data any) agent.Envelope { return ev(kind, user, data) }, noop)

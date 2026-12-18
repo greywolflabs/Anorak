@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
@@ -69,10 +71,11 @@ type pilotFactsOf struct {
 	status  agent.Status
 	pr      int64
 	stalled string
+	merge   string
 }
 
 func pilotFacts(task *anorak_model.AgentTask) pilotFactsOf {
-	return pilotFactsOf{task.Status, task.PRIndex, task.ReviewStalled}
+	return pilotFactsOf{task.Status, task.PRIndex, task.ReviewStalled, task.MergeState}
 }
 
 // notePilotTask runs in a commit's projection: a task auto pilot started becomes its epic's pilot_task in the create's
@@ -184,6 +187,9 @@ func (p *pilotPass) run(ctx context.Context) error {
 		return p.stop(ctx, anorak_model.PilotAccessLost, why)
 	}
 	if p.perm, err = access_model.GetDoerRepoPermission(ctx, p.repo, p.pilot); err != nil { // read afresh on every pass
+		return err
+	}
+	if held, err := p.heldByMerge(ctx); err != nil || held {
 		return err
 	}
 	step, stepIssue, err := currentPilotStep(ctx, p.epic)
@@ -316,6 +322,11 @@ func (p *pilotPass) drive(ctx context.Context, task *anorak_model.AgentTask) err
 		return unschedulePilotPull(ctx, p.epic, p.pilot)
 	case task.RepoID != p.repo.ID:
 		return nil // its pull request merges elsewhere: auto pilot waits for the step to close
+	}
+	if rows, err := taskRowsOf(ctx, task); err != nil {
+		return err
+	} else if len(rows) > 0 {
+		return p.driveAcross(ctx, task, own)
 	}
 	pr, has, err := taskPull(ctx, p.repo, task)
 	if err != nil {
@@ -482,6 +493,133 @@ func notePilotStopped(ctx context.Context, epic *anorak_model.AgentEpic, reason 
 	})
 	if errors.Is(err, errAgentsDamaged) {
 		return nil
+	}
+	return err
+}
+
+// heldByMerge keeps auto pilot on the task it follows while that task's change across repos is merged only in part, as
+// home's merge alone closes the step: a Merge all run under way is waited for, anything else stops auto pilot.
+func (p *pilotPass) heldByMerge(ctx context.Context) (bool, error) {
+	if p.epic.PilotTask == 0 || !addedReposOn() {
+		return false, nil
+	}
+	task, has, err := anorak_model.GetAgentTaskByID(ctx, p.epic.PilotTask)
+	if err != nil || !has || task.RepoID != p.repo.ID {
+		return false, err
+	}
+	rows, err := taskRowsOf(ctx, task)
+	if err != nil || len(rows) == 0 {
+		return false, err
+	}
+	if task.MergeState == agent.MergeRunning {
+		return true, nil
+	}
+	if home, err := homeMember(ctx, p.repo, task); err != nil || home == nil || !home.HasMerged {
+		return false, err
+	}
+	for _, row := range rows {
+		if merged, err := rowMerged(ctx, row); err != nil {
+			return false, err
+		} else if !merged {
+			why := "its pull requests in other repositories aren't all merged"
+			if task.MergeState == agent.MergeStopped {
+				why = "Merge all stopped: " + task.MergeReason
+			}
+			return true, p.stop(ctx, anorak_model.PilotMergeBlocked, why)
+		}
+	}
+	return false, nil
+}
+
+// stoppedOnSame reports whether the task's last Merge all run, the pilot's, stopped with the open pull requests still as
+// it pinned them, merged ones aside, so another run would stop as it did.
+func stoppedOnSame(task *anorak_model.AgentTask, pilotID int64, open map[int64]agent.MergePR) bool {
+	if task.MergeState != agent.MergeStopped || task.MergeBy != pilotID {
+		return false
+	}
+	for id, pr := range open {
+		if pin, ok := task.MergePins[id]; !ok || pin.PRID != pr.PRID || pin.Head != pr.Head {
+			return false
+		}
+	}
+	return true
+}
+
+// driveAcross moves on an idle task that changes several repos: its pull requests are opened (auto pilot's own task)
+// and merged in order through a Merge all run as the pilot, once every open one's checks pass and the pilot may merge
+// each; otherwise it waits, as for steps in other repos. A run of the pilot's that stopped on the same pull requests
+// stops auto pilot.
+func (p *pilotPass) driveAcross(ctx context.Context, task *anorak_model.AgentTask, own bool) error {
+	if task.MergeState == agent.MergeRunning {
+		return nil
+	}
+	set, err := mergeSet(ctx, p.repo, task)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(set, func(m *mergeMember) bool { return leftOut(ctx, task, m) }) {
+		if !own {
+			return nil // a person's task: theirs to open
+		}
+		if _, err := p.openPull(ctx, task); err != nil {
+			return err
+		}
+		if task, err = GetAgentTask(ctx, p.repo, task.Index); err != nil {
+			return err
+		}
+		if set, err = mergeSet(ctx, p.repo, task); err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(set, func(m *mergeMember) bool { return leftOut(ctx, task, m) }); i >= 0 {
+			return p.stop(ctx, anorak_model.PilotMergeBlocked, set[i].repo.FullName()+" has work without a pull request")
+		}
+	}
+	order, prs, err := mergeNext(ctx, set)
+	if err != nil || len(order) == 0 {
+		return err // all merged: the step closes
+	}
+	if stoppedOnSame(task, p.pilot.ID, prs) {
+		return p.stop(ctx, anorak_model.PilotMergeBlocked, "Merge all stopped: "+task.MergeReason)
+	}
+	for _, m := range set {
+		if !m.open() {
+			continue
+		}
+		perm, err := access_model.GetDoerRepoPermission(ctx, m.repo, p.pilot)
+		if err != nil {
+			return err
+		}
+		if allowed, err := pull_service.IsUserAllowedToMerge(ctx, m.pr, perm, p.pilot); err != nil || !allowed {
+			return err
+		}
+		if pass, err := pull_service.IsPullCommitStatusPass(ctx, m.pr); err != nil {
+			return err
+		} else if !pass {
+			state, err := pull_service.GetPullRequestCommitStatusState(ctx, m.pr)
+			if err != nil {
+				return err
+			}
+			if state.IsFailure() || state.IsError() {
+				return p.stop(ctx, anorak_model.PilotChecksFailed, "")
+			}
+			return nil // pending
+		}
+	}
+	parts := make([]string, 0, 2*len(order))
+	picks := make(map[int64]MergePick, len(order))
+	for _, id := range order {
+		parts = append(parts, strconv.FormatInt(prs[id].PRID, 10), prs[id].Head)
+		picks[id] = MergePick{PRID: prs[id].PRID, Head: prs[id].Head}
+	}
+	_, err = RunAgentCommand(ctx, p.pilot, p.perm, p.repo, task.Index, AgentCommand{
+		Op: OpMergeAll, IdempotencyKey: fmt.Sprintf("autopilot-merge:%d:%d:%s", p.epic.ID, task.ID, serverDigest(parts...)), MergeOrder: order, MergePRs: picks,
+	})
+	if refused, ok := errors.AsType[*AgentError](err); ok && refused.Status < http.StatusInternalServerError {
+		switch refused.Code {
+		case "in_progress", "merge_running", "moved":
+			return errPilotWait
+		}
+		return p.stop(ctx, anorak_model.PilotMergeBlocked, refused.Msg)
 	}
 	return err
 }

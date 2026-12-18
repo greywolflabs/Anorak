@@ -54,17 +54,19 @@ func PipelineTryPost(ctx *context.Context) {
 	answerTry(ctx, out, err)
 }
 
-// tryRunPage is the builder page that draws a draft run: the code repo's Pipelines for its own store, else the
-// pipeline repository's own, on the draft at branch, or with no ref on the doer's own draft.
+// tryRunPage is the builder page that draws a draft run: the Pipelines tab of the code repo it was tried from (code=,
+// linking it), else the pipeline repository's own, on the draft at branch, or with no ref on the
+// doer's own draft.
 func tryRunPage(ctx *context.Context, site *pipelineSite, run *anorak_model.Run, branch string) (string, error) {
 	base := site.Repo.Link()
-	code, err := anorak_model.StoreCodeRepo(ctx, site.Repo.ID)
+	q := url.Values{"file": {run.PipelinePath}, "run": {strconv.FormatInt(run.ID, 10)}}
+	code, err := linkingCodeRepo(ctx, ctx.FormString("code"))
 	if err != nil {
 		return "", err
 	} else if code != nil {
 		base = code.Link()
+		q.Set("ci", site.Repo.FullName())
 	}
-	q := url.Values{"file": {run.PipelinePath}, "run": {strconv.FormatInt(run.ID, 10)}}
 	if branch != "" {
 		q.Set("ref_type", "branch")
 		q.Set("ref", branch)

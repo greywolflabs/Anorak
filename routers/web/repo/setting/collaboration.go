@@ -25,14 +25,6 @@ import (
 func Collaboration(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("repo.settings.collaboration")
 	ctx.Data["PageIsSettingsCollaboration"] = true
-	if code, err := repo_model.StoreCodeRepoOr(ctx, ctx.Repo.Repository); err != nil {
-		ctx.ServerError("StoreCodeRepoOr", err)
-		return
-	} else if code != ctx.Repo.Repository {
-		ctx.Data["AccessFollows"] = code
-		ctx.HTML(http.StatusOK, tplCollaboration)
-		return
-	}
 
 	users, _, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{RepoID: ctx.Repo.Repository.ID})
 	if err != nil {
@@ -58,9 +50,6 @@ func Collaboration(ctx *context.Context) {
 
 // CollaborationPost response for actions for a collaboration of a repository
 func CollaborationPost(ctx *context.Context) {
-	if accessFollows(ctx) {
-		return
-	}
 	name := strings.ToLower(ctx.FormString("collaborator"))
 	if len(name) == 0 || ctx.Repo.Owner.LowerName == name {
 		ctx.Redirect(setting.AppSubURL + ctx.Req.URL.EscapedPath())
@@ -130,9 +119,6 @@ func CollaborationPost(ctx *context.Context) {
 
 // ChangeCollaborationAccessMode response for changing access of a collaboration
 func ChangeCollaborationAccessMode(ctx *context.Context) {
-	if accessFollows(ctx) {
-		return
-	}
 	// the frontend initRepoSettingsCollaboration logic: it only checks "resp.ok"
 	u, err := user_model.GetUserByID(ctx, ctx.FormInt64("uid"))
 	if err != nil {
@@ -170,9 +156,6 @@ func DeleteCollaboration(ctx *context.Context) {
 
 // AddTeamPost response for adding a team to a repository
 func AddTeamPost(ctx *context.Context) {
-	if accessFollows(ctx) {
-		return
-	}
 	if !canManageRepoCollaboratorTeam(ctx) {
 		return
 	}
@@ -243,18 +226,4 @@ func canManageRepoCollaboratorTeam(ctx *context.Context) bool {
 		ctx.Redirect(ctx.Repo.RepoLink + "/settings/collaboration")
 	}
 	return canChange
-}
-
-// accessFollows refuses giving access on a pipeline store, whose access follows its code repo, and says so.
-func accessFollows(ctx *context.Context) bool {
-	err := repo_model.CheckAccessNotFollowed(ctx, ctx.Repo.Repository)
-	if follows, ok := errors.AsType[repo_model.ErrAccessFollowsCode](err); ok {
-		ctx.Flash.Error(ctx.Tr("repo.settings.access_follows", follows.Code))
-		ctx.Redirect(ctx.Repo.RepoLink + "/settings/collaboration")
-		return true
-	} else if err != nil {
-		ctx.ServerError("CheckAccessNotFollowed", err)
-		return true
-	}
-	return false
 }

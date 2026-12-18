@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
-	"gitea.dev/models/anorak/ownstore"
+	"gitea.dev/models/anorak/putlive"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
@@ -148,12 +148,12 @@ func (r DraftRef) staleMessage() string {
 
 // OwnDraft is a person's own draft.
 func OwnDraft(userID int64) DraftRef {
-	return DraftRef{Branch: ownstore.DraftBranch(userID), OwnerID: userID}
+	return DraftRef{Branch: putlive.DraftBranch(userID), OwnerID: userID}
 }
 
 // ResolveDraft answers whose draft branch is in repo; false when it is nobody's.
 func ResolveDraft(ctx context.Context, repo *repo_model.Repository, branch string) (DraftRef, bool, error) {
-	if id := ownstore.DraftOwnerID(branch); id != 0 {
+	if id := putlive.DraftOwnerID(branch); id != 0 {
 		return OwnDraft(id), true, nil
 	}
 	row, has, err := anorak_model.GetReadyAgentCIBranchByName(ctx, repo.ID, branch)
@@ -201,17 +201,13 @@ func TaskDrafts(ctx context.Context, repo *repo_model.Repository, userID int64) 
 	return out, nil
 }
 
-// draftPageLink is the Pipelines page on a draft branch of pipeline repository ci: its code repository's for its own
-// store, else its own.
-func draftPageLink(ctx context.Context, ci *repo_model.Repository, branch string) string {
-	return pipelinesPageOf(ctx, ci) + "?" + url.Values{"ref_type": {"branch"}, "ref": {branch}}.Encode()
+// draftPageLink is the Pipelines page on a draft branch of pipeline repository ci.
+func draftPageLink(ci *repo_model.Repository, branch string) string {
+	return pipelinesPageOf(ci) + "?" + url.Values{"ref_type": {"branch"}, "ref": {branch}}.Encode()
 }
 
-// pipelinesPageOf is the Pipelines page of pipeline repository ci: its code repository's for its own store.
-func pipelinesPageOf(ctx context.Context, ci *repo_model.Repository) string {
-	if code, err := anorak_model.StoreCodeRepo(ctx, ci.ID); err == nil && code != nil {
-		return code.Link() + "/pipelines"
-	}
+// pipelinesPageOf is the Pipelines page of pipeline repository ci.
+func pipelinesPageOf(ci *repo_model.Repository) string {
 	return ci.Link() + "/pipelines"
 }
 
@@ -457,13 +453,13 @@ func prepareDraftProposal(ctx context.Context, in *ProposalInput) (*proposal, er
 	if err := validateChangeset(ctx, in.CIRepo, d.Base, p.files); err != nil {
 		return nil, err
 	}
-	startsOn, findings, err := draftStartRules(ctx, in.Doer, in.CIRepo, d)
+	starts, findings, err := draftStartRules(ctx, in.Doer, in.CIRepo, d)
 	if err != nil {
 		return nil, err
 	} else if len(findings) > 0 {
 		return nil, &ProposalInvalid{Findings: findings}
 	}
-	p.startsOn = startsOn
+	p.starts = starts
 	in.Files = p.files
 	return p, nil
 }

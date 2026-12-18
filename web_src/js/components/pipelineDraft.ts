@@ -1,8 +1,9 @@
 import {computed, reactive, ref, type Ref} from 'vue';
 import {POST} from '../modules/fetch.ts';
 import {
-  applied, changeCount, changesetKey, lineDiff, loadChangeset, saveChangeset, settled, withFile, type Changeset, type DiffRow, type FileDraft,
+  applied, changeCount, changesetKey, lineDiff, loadChangeset, saveChangeset, settled, withEntries, withFile, type Changeset, type DiffRow, type FileDraft,
 } from './PipelineNodeEditor.utils.ts';
+import {changesetOfRows, copyPath, migrateStored, readLiveData, useLiveSync, type LiveData, type OlderCopy} from './pipelineLive.ts';
 
 // DraftBar is a draft saver's bar on production or their draft: their draft branch, its head ('' with none), and production
 export type DraftBar = {
@@ -21,7 +22,7 @@ export type DraftSource = {
   repo: string; branch?: string; file: string; content: string; blob: string; propose_link?: string; draft_only?: boolean;
   fork?: string; fork_new?: boolean; // the viewer can't write the repo, so Propose goes through this fork of theirs
   draft?: DraftBar;
-  switch_link?: string; // production's page editing into the draft: the draft's page, opened once an edit lands
+  live?: boolean; // production's page for a person whose Save puts changes live: the page's live data holds the bar
 };
 // DraftReview is where the draft's open pull request stands: names are who's still asked, or who asked for changes
 export type DraftReview = {state: 'waiting' | 'changes' | 'blocked' | 'approved'; names: string[]; why?: string; auto?: boolean};
@@ -32,25 +33,34 @@ export type ProposalFile = {
   path: string; op: string; from?: string; rows: DiffRow[] | null; triggers: ProposalTrigger[]; triggers_more: number; changed: string[];
   used_by?: {file: string; node: string}[]; // a node or server file's users, whose triggers are triggers; node is '' for a node file
   starts_on?: StartsOnChange; // a repository's own pipeline that has a start rule, before or after the promote
+  starts_in?: StartsInChange; // a pipeline starting in code repositories linking its repository that the person can read
 };
 // StartsOnChange is what a promote changes in what starts a pipeline: event names added, removed and changed, and the rule after it
 export type StartsOnChange = {added: string[]; removed: string[]; changed: string[]; summary: string; next_push?: string; runs_here?: 'on' | 'off'};
+// StartsInChange is what a promote changes in what starts a pipeline in the code repositories linking it: the same events in each, on or off per repository
+export type StartsInChange = {
+  repos: {repo: string; on: boolean; next_push?: string}[]; added: string[]; removed: string[]; changed: string[]; summary: string;
+  stops?: boolean; // deleted or moved away: repos are where it starts now
+};
 // ProposalPull is the open pull request the page's branch heads, which can take the changes as one more commit
 export type ProposalPull = {number: number; title: string; url: string; can_push: boolean; why?: string};
 // ProposalFork is the viewer's fork the pull request comes from, made by Propose when it doesn't exist
 export type ProposalFork = {repo: string; exists: boolean};
+// ProposalSave is Save to the branch, one commit straight onto it, offered for a code repository's workflow files
+export type ProposalSave = {can_save: boolean; why?: string};
 export type Proposal = {
   snap: Changeset; branch: string; base: string; title: string; files: ProposalFile[]; oks: number;
-  pull: ProposalPull | null; fork: ProposalFork | null;
+  pull: ProposalPull | null; fork: ProposalFork | null; save: ProposalSave | null;
+  pullsOff: boolean; // pull requests are off in the repository: only save takes the changes
   draftBranch: string; draftLink: string; // the person only saves their own drafts here: the one new branch, and its page once made
-  mode: 'add' | 'new' | ''; // add puts the changes on the branch of pull; '' once adding was refused, until the person picks
+  mode: 'add' | 'save' | 'new' | ''; // add puts the changes on the branch of pull, save straight on the page's branch; '' once either was refused, until the person picks
   fromDraft: boolean; // the person's saved draft goes out as it is
   promote: boolean; head: string; // Promote puts the saved draft at head live; the title is then the optional note
   review: {approvals: number; candidates: ReviewCandidate[]} | null; asked: ReviewCandidate[]; // production asks for approvals first
   ask: boolean; // the person may not promote: the dialog asks people who can
   error: string; fields: Record<string, string>; sending: boolean;
 };
-export type Opened = {number: number; url: string; added?: boolean; fork?: string};
+export type Opened = {number: number; url: string; added?: boolean; fork?: string; saved?: string; warn?: string}; // saved: the branch a save went to, url its commit
 
 // an added commit reloads the page, which then still says so
 const addedKey = (key: string) => `pb-added:${key}`;
@@ -69,14 +79,31 @@ function keepAdded(key: string, o: Opened) {
   } catch {} // the page then just doesn't say it after the reload
 }
 
+type QueueTask = (live: () => boolean, failed: () => void) => Promise<void>;
+
 let leaving = false;
 let guarded = false;
 const changesets = new Map<string, ReturnType<typeof newChangeset>>();
-// leavePage goes to url, or reloads, without the unsaved-changes warning: the page saved or dropped them, or keeps them
-export function leavePage(url?: string) {
+// leavePage goes to url, or reloads, without the unsaved-changes warning: the page saved or dropped them, or keeps them.
+// It goes once queued edits have answered and changes kept on the server have been written; one not kept, or waiting
+// for a pick, keeps the page, which says so.
+export async function leavePage(url?: string) {
   leaving = true;
-  if (url) window.location.assign(url);
-  else window.location.reload();
+  const all = Array.from(changesets.values());
+  const failedBefore = all.map((c) => c.failed());
+  let go = false;
+  try {
+    const kept = await Promise.all(all.map((c) => c.drain())); // queued edits first, then their writes
+    go = kept.every(Boolean) && all.every((c, i) => c.failed() === failedBefore[i]); // a failed edit stays, showing why
+  } finally {
+    if (!go) leaving = false;
+  }
+  if (!go) return;
+  if (url) {
+    window.location.assign(url);
+  } else {
+    window.location.reload();
+  }
 }
 // guardUnload warns before the tab closes or leaves the builder with unsaved changes; the builder's own pages share
 // them, so going to one of those doesn't warn
@@ -87,82 +114,159 @@ function guardUnload() {
   document.addEventListener('click', (e) => {
     const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
     const root = window.location.pathname.replace(/(\/pipelines)(\/.*)?$/, '$1');
-    inSite = a?.origin === window.location.origin && root.endsWith('/pipelines') && (a.pathname === root || a.pathname.startsWith(`${root}/`));
+    const samePage = a?.pathname === window.location.pathname && a.search === window.location.search && a.hash !== ''; // no unload
+    inSite = a?.origin === window.location.origin && !samePage && !a.hasAttribute('download') && root.endsWith('/pipelines') && (a.pathname === root || a.pathname.startsWith(`${root}/`));
+    if (inSite) setTimeout(() => inSite = false, 0); // a link's navigation asks before this; one that didn't leave warns again
   }, {capture: true});
+  document.addEventListener('click', (e) => { // a link here waits for the server to keep what was typed, or stays
+    const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!inSite || !a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (a.target && a.target !== '_self')) {
+      inSite = false; // this click doesn't leave the page: a later reload or close still warns
+      return;
+    }
+    if (Array.from(changesets.values()).every((c) => !c.unkept() && c.busy.value === 0)) return;
+    e.preventDefault(); // Firefox asks beforeunload only after inSite is reset, so the page goes itself, with leaving set
+    inSite = false;
+    leavePage(a.href);
+  });
   window.addEventListener('beforeunload', (e) => {
     const quiet = leaving || inSite;
     inSite = false;
     setTimeout(() => leaving = false, 0); // after every handler has asked: a page that stays warns again
-    if (!quiet && Array.from(changesets.values()).some((c) => c.total.value > 0)) e.preventDefault();
+    if (!quiet && Array.from(changesets.values()).some((c) => c.unkept())) e.preventDefault();
   });
 }
 
-// useChangeset is a branch's unsaved changes: every pipeline file's draft, stored per repo and branch so the branch's
-// pages share them, changed by requests that run one after another. Every app on the page gets the same one.
+// useChangeset is a branch's unsaved changes: every pipeline file's draft, changed by requests that run one after
+// another. Every app on the page gets the same one. On production for a person whose Save puts changes live they're
+// kept on the server as the person's unsaved changes; else in the browser per repo and branch, so the branch's pages
+// share them.
 export function useChangeset(repo: string, branch: string) {
   const key = changesetKey(repo, branch);
-  if (!changesets.has(key)) changesets.set(key, newChangeset(key));
+  if (!changesets.has(key)) {
+    const live = readLiveData();
+    changesets.set(key, newChangeset(key, live?.repo === repo && live.branch === branch ? live : null));
+  }
   return changesets.get(key)!;
 }
 
-function newChangeset(key: string) {
+function newChangeset(key: string, live: LiveData | null) {
   guardUnload();
-  const files = ref<Changeset>(loadChangeset(key));
-  let switchTo = ''; // production's page editing into the draft opens the draft's page once a change lands
+  const opened = live ? changesetOfRows(live.rows) : null;
+  const moved = live ? migrateStored(live.repo, [live.branch, live.draft_branch], opened!.files) : null; // edits the browser kept from before
+  const files = ref<Changeset>(moved?.files ?? loadChangeset(key));
+  const older = ref<OlderCopy[]>(moved?.older ?? []); // the browser's copies of files the page shows other changes to
+  const copying: Record<string, OlderCopy> = {}; // a kept-both copy's new path → its browser copy, dropped once written
+  const sync = live ? useLiveSync(live, () => files.value, opened!) : null;
+  sync?.written((_, paths) => {
+    for (const p of paths) {
+      moved!.forget(p);
+      if (copying[p]) moved!.dropOlder(copying[p]);
+      delete copying[p];
+    }
+  });
+  sync?.schedule();
   const storable = ref(true);
   const busy = ref(0);
+  let failures = 0; // queued requests that failed or threw
   const copyOf = ref<string | null>(null); // a page's Make a copy asks the file list's dialog to open on this file
   let chain = Promise.resolve();
   let generation = 0; // a discard starts a new one, dropping queued requests and late answers
 
-  // queue runs a request once the ones before it have answered; live says whether a discard dropped it meanwhile
-  function queue(task: (live: () => boolean) => Promise<void>): Promise<void> {
+  // queue runs a request once the ones before it have answered; live says whether a discard dropped it meanwhile, and
+  // the task calls failed when its request didn't apply. A task that throws doesn't hold up the ones after it.
+  function queue(task: QueueTask): Promise<void> {
     busy.value++;
     const mine = generation;
     const before = chain;
+    const run = (async () => {
+      await before;
+      if (mine === generation) await task(() => mine === generation, () => failures++);
+    })();
     chain = (async () => {
       try {
-        await before;
-        if (mine === generation) await task(() => mine === generation);
+        await run;
+      } catch {
+        failures++;
       } finally {
         busy.value--;
       }
     })();
-    return chain;
+    return (async () => {
+      await chain;
+      return run; // still rejects for the caller
+    })();
   }
-  async function drain() {
+  // drain waits for every queued edit and, live, every write to the server; true when nothing is left unkept
+  async function drain(): Promise<boolean> {
     while (busy.value > 0) await chain;
+    return sync ? sync.drain() : true;
   }
   function set(next: Changeset) {
+    const gone = Object.keys(files.value).filter((p) => !next[p]);
     files.value = next;
-    storable.value = saveChangeset(key, next);
-    if (switchTo && Object.keys(next).length) switchWhenDrained();
-  }
-  // once nothing is in flight, so no editor warns; a page another action opens goes first
-  async function switchWhenDrained() {
-    await drain();
-    if (!leaving) leavePage(switchTo);
-  }
-  function switchOnEdit(link: string) {
-    switchTo = link;
+    if (sync) {
+      for (const p of gone) moved!.forget(p); // dropped here, so not to be moved again
+      sync.schedule();
+    } else {
+      storable.value = saveChangeset(key, next);
+    }
   }
   function put(path: string, d: FileDraft | null) {
     set(withFile(files.value, path, d));
   }
   function discard() {
     generation++;
+    for (const o of [...older.value, ...Object.values(copying)]) dropOlder(o);
+    for (const p of Object.keys(copying)) delete copying[p];
     set({});
+  }
+  function dropOlder(o: OlderCopy) {
+    older.value = older.value.filter((x) => x !== o);
+    moved!.dropOlder(o);
+  }
+  // keepBoth adds the browser's older copy as a new file beside the one shown, at the first name the server finds free;
+  // the browser keeps it until that file is written. It answers why it couldn't, '' once added.
+  async function keepBoth(o: OlderCopy): Promise<string> {
+    let why = `${copyPath(o.path, 10)} exists: pick another name`; // until a name is free
+    await queue(async (current) => {
+      const drafts = Object.fromEntries(Object.entries(files.value).map(([p, f]) => [p, {op: f.op, from: f.from, content: f.content}]));
+      for (let n = 1; n <= 10; n++) {
+        const path = copyPath(o.path, n);
+        if (files.value[path]) continue;
+        const resp = await POST(live!.files_link, {data: {branch: live!.branch, op: 'keep', path, content: o.file.content, drafts}});
+        const json = await resp.json();
+        if (!current()) return;
+        if (resp.ok) {
+          why = '';
+          copying[path] = o;
+          moved!.keptAs(o, path);
+          older.value = older.value.filter((x) => x !== o);
+          set(withEntries(files.value, json.entries));
+          return;
+        }
+        why = json.errorMessage ?? resp.statusText;
+        if (!why.endsWith(' exists: pick another name')) return; // only a taken name is worth another try
+      }
+    });
+    return why;
+  }
+  // pick keeps one row's version of a file two rows change
+  function pick(file: string, row: string) {
+    set(sync!.pick(file, row, files.value));
   }
   const total = computed(() => changeCount(files.value));
   const fileCount = computed(() => Object.keys(files.value).length);
-  return {files, storable, busy, copyOf, queue, drain, set, put, discard, switchOnEdit, total, fileCount};
+  // unkept says whether leaving the page would lose changes
+  const unkept = () => (sync ? busy.value > 0 || sync.pending.value || !sync.settledNow() : total.value > 0);
+  const failed = () => failures;
+  return {files, older, storable, busy, copyOf, queue, drain, set, put, discard, pick, keepBoth, dropOlder, total, fileCount, unkept, failed, live, sync};
 }
 
 // usePipelineDraft is a page's draft of its own file within the branch's changeset, and the changeset's proposal as
 // one snapshot. onReset runs when the page's file goes back to the branch's version.
 export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: () => void = () => {}) {
   const cs = useChangeset(src.repo, src.branch ?? '');
-  if (src.switch_link && editable) cs.switchOnEdit(src.switch_link);
   const bar = src.draft ? reactive({...src.draft}) : null; // the draft saver's bar, which a proposal updates
   const fresh = (): FileDraft => ({op: 'update', original: src.content, content: src.content, count: 0, blob: src.blob});
   const draft = computed(() => cs.files.value[src.file] ?? fresh()) as Readonly<Ref<FileDraft>>;
@@ -170,7 +274,7 @@ export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: (
   const staleFile = ref(src.file);
   const staleText = ref('');
 
-  function queue(task: (live: () => boolean) => Promise<void>): Promise<void> {
+  function queue(task: QueueTask): Promise<void> {
     return editable ? cs.queue(task) : Promise.resolve();
   }
 
@@ -182,7 +286,8 @@ export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: (
   // restore takes the page's stored draft, if any; one that started from another blob is stale
   function restore(): FileDraft | null {
     const stored = editable ? cs.files.value[src.file] ?? null : null;
-    if (stored) stale.value = stored.op === 'rename' ? src.blob !== '' : stored.blob !== src.blob; // a rename's blob is its old path's
+    // a rename's blob is its old path's; live, production moving on is for Save to answer
+    if (stored && !cs.live) stale.value = stored.op === 'rename' ? src.blob !== '' : stored.blob !== src.blob;
     return stored;
   }
 
@@ -249,9 +354,11 @@ export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: (
         return {...f, rows: lineDiff(s.original, s.op === 'delete' ? '' : s.content)};
       });
       const pull: ProposalPull | null = json.pull ?? null;
+      const save: ProposalSave | null = json.save ?? null;
       proposal.value = {
         snap, branch: json.branch, base: src.branch ?? '', title: json.title, files, oks: json.others_oks, pull, fork: json.fork ?? null,
-        draftBranch: json.draft_branch ?? '', draftLink: json.draft_link ?? '', mode: pull?.can_push ? 'add' : 'new', fromDraft: false,
+        save, pullsOff: Boolean(json.pulls_off), draftBranch: json.draft_branch ?? '', draftLink: json.draft_link ?? '', fromDraft: false,
+        mode: pull?.can_push ? 'add' : save?.can_save ? 'save' : 'new',
         promote: false, head: '', review: null, asked: [], ask: false, error: '', fields: {}, sending: false,
       };
       return true;
@@ -363,7 +470,7 @@ export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: (
         ...f, rows: lineDiff(original ?? '', f.op === 'delete' ? '' : content ?? ''),
       }));
       proposal.value = {
-        snap: {}, branch: json.branch, base: json.base ?? '', title: '', files, oks: json.others_oks, pull: null, fork: null,
+        snap: {}, branch: json.branch, base: json.base ?? '', title: '', files, oks: json.others_oks, pull: null, fork: null, save: null, pullsOff: false,
         draftBranch: json.draft_branch ?? '', draftLink: '', mode: 'new', fromDraft: true, promote: true, head: json.head ?? '',
         review: json.review ?? null, asked: [], ask: Boolean(json.ask), error: '', fields: {}, sending: false,
       };
@@ -414,8 +521,8 @@ export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: (
     return false;
   }
 
-  // send opens the pull request, or adds the commit to the branch's; true when the dialog is done with. An added commit
-  // is remembered for the reload the page then needs, its branch having moved.
+  // send opens the pull request, adds the commit to the branch's, or saves it straight onto the branch; true when the
+  // dialog is done with. An added or saved commit is remembered for the reload the page then needs, its branch having moved.
   async function send(): Promise<boolean> {
     const p = proposal.value!;
     const add = p.mode === 'add';
@@ -424,7 +531,8 @@ export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: (
     p.error = '';
     p.fields = {};
     try {
-      const target = p.fromDraft ? {draft: true} : add ? {add_to_pull: p.pull!.number, files: sent(p.snap)} : {new_branch: p.branch, files: sent(p.snap)};
+      const files = sent(p.snap);
+      const target = p.fromDraft ? {draft: true} : add ? {add_to_pull: p.pull!.number, files} : p.mode === 'save' ? {save: true, files} : {new_branch: p.branch, files};
       const resp = await POST(src.propose_link!, {data: {branch: src.branch, title: p.title, ...target}});
       const json = await resp.json();
       if (resp.status === 409 && json.stale) {
@@ -435,6 +543,9 @@ export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: (
         return true;
       } else if (!resp.ok && json.field === 'pull') {
         p.pull = {...p.pull!, can_push: false, why: json.errorMessage};
+        p.mode = '';
+      } else if (!resp.ok && json.field === 'save') {
+        p.save = {can_save: false, why: json.errorMessage};
         p.mode = '';
       } else if (!resp.ok && json.field && json.field !== 'content') {
         p.fields = {[json.field]: json.errorMessage};
@@ -449,8 +560,8 @@ export function usePipelineDraft(src: DraftSource, editable: boolean, onReset: (
         cs.set(settled(cs.files.value, p.snap));
         if (mine && !cs.files.value[src.file]) onReset();
         findings.value = [];
-        opened.value = {number: json.number, url: json.url, added: json.added, fork: json.fork};
-        if (json.added) keepAdded(changesetKey(src.repo, src.branch ?? ''), opened.value);
+        opened.value = {number: json.number, url: json.url, added: json.added, fork: json.fork, saved: json.saved ? src.branch : undefined, warn: json.warn};
+        if (json.added || json.saved) keepAdded(changesetKey(src.repo, src.branch ?? ''), opened.value);
         return true;
       }
     } catch (err) {

@@ -61,13 +61,10 @@ func TestNormalizeOwnStores(t *testing.T) {
 	for repoID, createdFor := range map[int64]int64{2: 0, 16: 1, 3: 0, 4: 0} {
 		assert.Equal(t, createdFor, unittest.AssertExistsAndLoadBean(t, &PipelineRepo{RepoID: repoID}).CreatedFor, "repo %d", repoID)
 	}
-	store, err := OwnStoreOf(ctx, 1)
+	store, err := UnconvertedStoreOf(ctx, 1)
 	require.NoError(t, err)
 	assert.EqualValues(t, 16, store.ID)
-	code, err := StoreCodeRepo(ctx, 16)
+	codeID, err := CreatedFor(ctx, 16)
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, code.ID)
-	code, err = StoreCodeRepo(ctx, 2)
-	require.NoError(t, err)
-	assert.Nil(t, code)
+	assert.EqualValues(t, 1, codeID)
 }

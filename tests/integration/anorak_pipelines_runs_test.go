@@ -144,8 +144,7 @@ func TestAnorakPipelinesRuns(t *testing.T) {
 		})
 
 		t.Run("ShowOnGraph", func(t *testing.T) {
-			follow := func(link string, status int) *HTMLDoc { // a code repo's older ?ci= address of a shared pipeline repo
-				link = owner.MakeRequest(t, NewRequest(t, "GET", link), http.StatusFound).Header().Get("Location")
+			follow := func(link string, status int) *HTMLDoc { // a linked pipeline repo opens on the code repo's tab
 				return NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", link), status).Body)
 			}
 			link := fmt.Sprintf("/%s/pipelines?ci=%s&file=build.yaml&run=%d", code.FullName(), url.QueryEscape(ci.FullName()), single.ID)
@@ -153,7 +152,7 @@ func TestAnorakPipelinesRuns(t *testing.T) {
 			assert.Equal(t, 1, doc.Find("#pb-trace-toggle[data-open]").Length(), "the run's trace opens with the page")
 			follow(strings.Replace(link, "build.yaml", "deploy.yaml", 1), http.StatusNotFound)
 			owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/pipelines?file=build.yaml&run=%d", ci.FullName(), other.ID+1000)), http.StatusNotFound) // missing, as hidden below
-			follow(fmt.Sprintf("/%s/pipelines?ci=%s&file=build.yaml&run=%d", code.FullName(), url.QueryEscape(ci.FullName()), other.ID), http.StatusOK)
+			follow(fmt.Sprintf("/%s/pipelines?ci=%s&file=build.yaml&run=%d", code.FullName(), url.QueryEscape(ci.FullName()), other.ID), http.StatusNotFound)  // another repo's run: on the pipeline repo's tab
 			owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/pipelines?file=build.yaml&run=%d", ci.FullName(), other.ID)), http.StatusOK)
 			reader.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/pipelines?file=build.yaml&run=%d", ci.FullName(), other.ID)), http.StatusNotFound)
 		})
@@ -220,7 +219,7 @@ func TestAnorakPipelinesRuns(t *testing.T) {
 			require.NoError(t, db.Insert(ctx, &actions_model.ActionRunJob{RunID: ar.ID, RepoID: code.ID, OwnerID: code.OwnerID, CommitSHA: ar.CommitSHA, Name: "build", JobID: "build", Status: actions_model.StatusRunning, Started: now - 41}))
 			live := triggerRun(code, "tr live", now, anorak_model.Run{Status: anorak_model.RunRunning, PipelinePath: "build.yaml"}, ar)
 			files := fmt.Sprintf("/%s/pipelines?ci=%s&file=build.yaml", code.FullName(), url.QueryEscape(ci.FullName()))
-			assert.Equal(t, "/"+ci.FullName()+"/pipelines?file=build.yaml", owner.MakeRequest(t, NewRequest(t, "GET", files), http.StatusFound).Header().Get("Location"), "a shared pipeline repo's file opens on its own tab")
+			assert.Contains(t, NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", files), http.StatusOK).Body).Find("#pb-trace-toggle").AttrOr("data-live", ""), "ci="+url.QueryEscape(ci.FullName()), "a linked pipeline repo's file opens on the code repo's tab, its live run followed there")
 			link := fmt.Sprintf("/%s/pipelines/trace?file=build.yaml&run=%d", ci.FullName(), live.ID)
 
 			doc = NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/"+ci.FullName()+"/pipelines?file=build.yaml"), http.StatusOK).Body)
@@ -247,7 +246,7 @@ func TestAnorakPipelinesRuns(t *testing.T) {
 
 			owner.MakeRequest(t, NewRequest(t, "GET", strings.Replace(link, "build.yaml", "deploy.yaml", 1)), http.StatusNotFound)
 			owner.MakeRequest(t, NewRequest(t, "GET", strings.Replace(link, "file=build.yaml", "file=../build.yaml", 1)), http.StatusNotFound)
-			owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/pipelines/trace?ci=%s&file=build.yaml&run=%d", code.FullName(), url.QueryEscape(ci.FullName()), other.ID)), http.StatusFound)       // to the pipeline repo's own trace, which checks the run
+			owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/pipelines/trace?ci=%s&file=build.yaml&run=%d", code.FullName(), url.QueryEscape(ci.FullName()), other.ID)), http.StatusNotFound)    // another repo's run: the pipeline repo's own trace has it
 			owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/pipelines/trace?ci=%s&file=build.yaml&run=%d", code.FullName(), url.QueryEscape(hidden.FullName()), live.ID)), http.StatusNotFound) // not a linked pipeline repo
 			owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/pipelines/trace?file=build.yaml&run=%d", ci.FullName(), other.ID+1000)), http.StatusNotFound)
 			owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/pipelines/trace?file=build.yaml&run=%d", ci.FullName(), other.ID)), http.StatusOK)

@@ -461,6 +461,9 @@ func AgentTaskGit(ctx *context.Context) {
 func draftEventsSummary(ctx *context.Context, events []api.AgentGitDraftEvent) string {
 	parts := make([]string, 0, len(events))
 	for _, ev := range events {
+		if ev.Type == "workflow_dispatch" {
+			continue // as eventsSummary
+		}
 		label := eventLabel(ctx, ev.Type)
 		if len(ev.Detail) > 0 {
 			label += ": " + strings.Join(ev.Detail, ", ")
@@ -468,7 +471,7 @@ func draftEventsSummary(ctx *context.Context, events []api.AgentGitDraftEvent) s
 		parts = append(parts, label)
 	}
 	if len(parts) == 0 {
-		return ctx.Locale.TrString("repo.pipelines_starts_on_none")
+		return ctx.Locale.TrString("repo.pipelines_files_starts_on_manual") // every pipeline file has a row
 	}
 	return strings.Join(parts, " · ")
 }
@@ -607,7 +610,7 @@ func AgentTaskEvents(ctx *context.Context) {
 		agentWebFailed(ctx, err)
 		return
 	}
-	hider, err := anorak_service.NewMemoryHider(ctx, ctx.Repo.Repository.ID, ctx.Doer)
+	hider, err := anorak_service.NewReaderHider(ctx, ctx.Repo.Repository.ID, ctx.Doer)
 	if err == nil {
 		err = hider.Events(ctx, events)
 	}
@@ -617,6 +620,10 @@ func AgentTaskEvents(ctx *context.Context) {
 	}
 	if err == nil {
 		err = markGoneArtifacts(ctx, events)
+	}
+	var repos map[int64]agentEventRepo
+	if err == nil {
+		repos, err = agentEventRepos(ctx, index, events)
 	}
 	if err != nil {
 		agentInternalError(ctx, err)
@@ -628,7 +635,8 @@ func AgentTaskEvents(ctx *context.Context) {
 		HTML   map[string]string         `json:"html"`
 		Users  map[int64]agentUser       `json:"users"`
 		Issues map[int64]agentEventIssue `json:"issues"`
-	}{Events: make([]json.Value, 0, len(events)), Next: next, HTML: map[string]string{}, Issues: issues}
+		Repos  map[int64]agentEventRepo  `json:"repos"`
+	}{Events: make([]json.Value, 0, len(events)), Next: next, HTML: map[string]string{}, Issues: issues, Repos: repos}
 	var people []int64
 	rendered := 0
 	for _, e := range events {
@@ -985,6 +993,18 @@ var (
 	AgentTaskTakeOver = agentWebOp(func(_ *context.Context, o *api.AgentTakeoverOption) anorak_service.AgentCommand {
 		return anorak_service.AgentCommand{Op: anorak_service.OpTakeover, DriverID: o.DriverID}
 	})
+	AgentTaskAddRepo = agentWebOp(func(_ *context.Context, o *api.AgentTaskRepoOption) anorak_service.AgentCommand {
+		return anorak_service.AgentCommand{Op: anorak_service.OpAddRepo, Repos: common.FromAPITaskRepos([]api.AgentTaskRepoOption{*o})}
+	})
+	AgentTaskRemoveRepo = agentWebOp(func(_ *context.Context, o *api.AgentTaskRepoNameOption) anorak_service.AgentCommand {
+		return anorak_service.AgentCommand{Op: anorak_service.OpRemoveRepo, Repo: o.Repo}
+	})
+	AgentTaskMergeOrder = agentWebOp(func(_ *context.Context, o *api.AgentMergeOrderOption) anorak_service.AgentCommand {
+		return anorak_service.AgentCommand{Op: anorak_service.OpMergeOrder, MergeOrder: o.Order}
+	})
+	AgentTaskMergeAll = agentWebOp(func(_ *context.Context, o *api.AgentMergeAllOption) anorak_service.AgentCommand {
+		return anorak_service.AgentCommand{Op: anorak_service.OpMergeAll, MergeOrder: o.Order, MergePRs: common.FromAPIMergePicks(o.PRs)}
+	})
 )
 
 // AgentTaskCreate starts a task as the API's create does. The composers ask no title: the instruction names the task,
@@ -997,6 +1017,7 @@ func AgentTaskCreate(ctx *context.Context) {
 	cmd := anorak_service.AgentCommand{
 		Op: anorak_service.OpCreate, Title: strings.TrimSpace(o.Title), BaseBranch: o.BaseBranch, Agent: o.Agent, Engine: o.Engine, Model: o.Model, Text: o.Text,
 		Mode: agent.Phase(o.Mode), Attachments: o.Attachments, Reviewers: common.FromAPIReviewerIDs(o.Reviewers), Issues: common.FromAPIIssueLinks(o.Issues),
+		Repos: common.FromAPITaskRepos(o.Repos),
 	}
 	if cmd.Title == "" {
 		cmd.Title, cmd.AutoTitle, cmd.TitleFromIssue = agent.TitleFromText(o.Text, ctx.Locale.TrString("agents.new.untitled")), true, true
@@ -1011,6 +1032,23 @@ func AgentTaskCreate(ctx *context.Context) {
 		return
 	}
 	common.AgentCommandResult(ctx.Base, cmd.Op, result)
+}
+
+// AgentTaskRestoreRepo recreates a deleted added repo's branch at its last checkpoint.
+func AgentTaskRestoreRepo(ctx *context.Context) {
+	o, ok := common.DecodeAgentBody[api.AgentTaskRepoNameOption](ctx.Base)
+	if !ok {
+		return
+	}
+	index, ok := agentWebIndex(ctx)
+	if !ok {
+		return
+	}
+	if err := anorak_service.RestoreTaskRepo(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, index, o.Repo); err != nil {
+		agentWebFailed(ctx, err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
 }
 
 // AgentTaskUnlinkIssue removes an issue's link from the task.
