@@ -95,7 +95,9 @@ func TestAgentReviewTurns(t *testing.T) {
 	assertAgentErr(t, ingest(runnerEvent(agent.KindReviewCompleted, turn, agent.ReviewCompleted{Verdict: "maybe", Summary: "Fine."})), "invalid")
 	assertAgentErr(t, ingest(runnerEvent(agent.KindReviewCompleted, turn, agent.ReviewCompleted{Verdict: agent.VerdictSignOff})), "invalid") // no summary
 	answer := agent.ReviewCompleted{Verdict: agent.VerdictChangesNeeded, Summary: "One bug.", Findings: []agent.ReviewFinding{{Severity: "high", File: "a.go", Line: 3, Text: "nil map"}}}
-	require.NoError(t, ingest(runnerEvent(agent.KindReviewCompleted, turn, answer)))
+	sent := answer // a task's review keeps no pull request fields, even malformed ones
+	sent.Findings, sent.StillOpen = []agent.ReviewFinding{{Severity: "high", File: "a.go", Line: 3, EndLine: 900, Suggestion: new("x"), Text: "nil map"}}, []string{}
+	require.NoError(t, ingest(runnerEvent(agent.KindReviewCompleted, turn, sent)))
 	assertAgentErr(t, ingest(runnerEvent(agent.KindReviewCompleted, turn, answer)), "invalid") // once
 	require.NoError(t, ingest(runnerEvent(agent.KindTurnCompleted, turn, agent.TurnCompleted{})))
 	got := f.task(index)

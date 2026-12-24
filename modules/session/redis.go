@@ -80,7 +80,16 @@ func (s *RedisStore) Release() error {
 		return err
 	}
 
-	return s.c.Set(graceful.GetManager().HammerContext(), s.prefix+s.sid, string(data), s.duration).Err()
+	// XX: reading made the key, so without it another process signed the session out meanwhile
+	return s.c.SetXX(graceful.GetManager().HammerContext(), s.prefix+s.sid, string(data), s.duration).Err()
+}
+
+// Touch keeps the session from expiring without saving its data.
+func (s *RedisStore) Touch() error {
+	if len(s.data) == 0 {
+		return nil
+	}
+	return s.c.Expire(graceful.GetManager().HammerContext(), s.prefix+s.sid, s.duration).Err()
 }
 
 // Flush deletes all session data.

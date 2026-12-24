@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import {computed, shallowRef, watch} from 'vue';
 import SvgIcon from './SvgIcon.vue';
-import {counted, reference, splitContext, type ContextGroup, type ContextRow, type ContextTurn} from '../features/agents/context-model.ts';
+import {engineName} from '../features/agents/agent-profiles.ts';
+import {counted, reference, sessionDetail, sessionLabel, splitContext, type ContextGroup, type ContextRow, type ContextTurn} from '../features/agents/context-model.ts';
 
 // The task page's Context used card, folded to a line: what a turn's engine had in its context, the latest turn's unless
 // one is picked, with what it only had at hand folded again.
@@ -22,8 +23,13 @@ const parts = computed(() => split.value ? [{key: 'main', fold: false, rows: spl
 // another task of the repo, beside this one's URL
 const otherTask = (index: number) => props.taskUrl.replace(/\/\d+$/, `/${index}`);
 
+const sessionRow = (row: ContextRow) => row.kind === 'session' || row.kind === 'compaction';
+
 function label(row: ContextRow): string {
   switch (row.kind) {
+    case 'session':
+    case 'compaction':
+      return sessionLabel(row, props.texts);
     case 'tasks_snapshot':
       if (!row.count) return props.texts.context_tasks_snapshot;
       return row.leftOut ? format(props.texts.context_tasks_snapshot_more, row.count, row.leftOut) : format(props.texts.context_tasks_snapshot_count, row.count);
@@ -39,7 +45,15 @@ function label(row: ContextRow): string {
   return counted(row) ? format(props.texts.context_more, row.count) : row.path || row.name;
 }
 
+// detail is what follows a row's words: why the engine loaded a file, or how the session started
+function detail(row: ContextRow): string {
+  if (sessionRow(row)) return sessionDetail(row, shown.value!, props.texts, engineName);
+  if (!row.reason || row.reason === 'session_start' || row.reason === 'kept') return '';
+  return props.texts[`context_reason_${row.reason}`] ?? row.reason;
+}
+
 function state(row: ContextRow): string {
+  if (row.reason === 'kept') return props.texts.context_kept;
   if (row.kind === 'mcp' && row.status && row.status !== 'connected') return row.status;
   if (counted(row) || reference(row)) return '';
   return row.loaded ? props.texts.context_loaded : props.texts.context_available;
@@ -49,7 +63,7 @@ function state(row: ContextRow): string {
 <template>
   <aside v-if="shown && split" class="agent-ctx" :aria-label="texts.context_title">
     <details class="agent-ctx-card">
-      <summary class="agent-ctx-top">
+      <summary class="agent-ctx-top agent-side-handle">
         <span class="agent-ctx-head"><SvgIcon name="octicon-book" :size="14"/> {{ texts.context_title }}</span>
         <span class="agent-ctx-faint">{{ format(texts.context_turn, shown.number) }} · {{ format(texts.context_loaded_count, split.loaded) }}</span>
         <span class="tw-flex-1"/>
@@ -74,7 +88,7 @@ function state(row: ContextRow): string {
                   <a v-else-if="row.kind === 'issue' && issues[row.issue]" :href="issues[row.issue].url" class="agent-ctx-label">{{ issues[row.issue].ref }} {{ issues[row.issue].title }}</a>
                   <span v-else :class="{'tw-font-mono': row.path || row.name}" class="agent-ctx-label">{{ label(row) }}</span>
                   <span v-if="row.scope" class="ui mini basic label">{{ texts[`context_scope_${row.scope}`] ?? row.scope }}</span>
-                  <span v-if="row.reason && row.reason !== 'session_start'" class="agent-ctx-faint">{{ texts[`context_reason_${row.reason}`] ?? row.reason }}</span>
+                  <span v-if="detail(row)" class="agent-ctx-faint">{{ detail(row) }}</span>
                   <span class="tw-flex-1"/>
                   <span v-if="state(row)" class="agent-ctx-faint">{{ state(row) }}</span>
                 </li>
@@ -89,10 +103,6 @@ function state(row: ContextRow): string {
 </template>
 
 <style scoped>
-.agent-ctx {
-  margin-top: 12px;
-}
-
 .agent-ctx-card {
   padding: 10px 12px;
   border: 1px solid var(--color-secondary);

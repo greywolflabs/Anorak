@@ -98,7 +98,7 @@ function create() {
 
 // the server-rendered list shows the branch's files: new and renamed ones go in among them, each under its folder, a
 // renamed file's old row hides and a deleted file's is struck through
-const list = props.page.querySelector<HTMLElement>('.pb-file-list');
+const list = props.page.querySelector<HTMLElement>('.pb-file-list[data-pb-own]');
 function tag(cls: string, text: string): HTMLElement {
   const el = document.createElement('span');
   el.className = `pb-ftag ${cls}`;

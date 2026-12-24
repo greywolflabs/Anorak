@@ -11,6 +11,11 @@ export default defineConfig({
     globals: true,
     watch: false,
     maxWorkers: '50%',
+    coverage: { // on with --coverage.enabled, which CI's Sonar scan reads (docs/development.md); v8 needs chromium
+      provider: 'v8',
+      reporter: ['lcov'],
+      include: ['web_src/js/**/*.{ts,vue}', 'tools/**/*.ts'],
+    },
     projects: [
       {
         test: {

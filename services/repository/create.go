@@ -52,14 +52,25 @@ type CreateRepoOptions struct {
 	TrustModel       repo_model.TrustModelType
 	MirrorInterval   string
 	ObjectFormatName string
-	AnorakStore      bool // a repository Anorak makes and keeps out of lists (the fleet repo): no limit, and its creator isn't made its admin
+	AnorakStore      bool            // a repository Anorak makes and keeps out of lists (the fleet repo): no limit, and its creator isn't made its admin
+	Project          *ProjectOptions // a repository Anorak makes as a project
 }
 
-func prepareRepoCommit(ctx context.Context, repo *repo_model.Repository, tmpDir string, opts CreateRepoOptions) error {
-	// README
+// ProjectOptions is what a project's repository has in place of the instance's defaults.
+type ProjectOptions struct {
+	Units  []unit.Type
+	Readme string                                                       // README.md's text
+	Mark   func(ctx context.Context, repo *repo_model.Repository) error // runs in the transaction that makes the repository
+}
+
+// repoReadme is the README.md of a new repository's first commit.
+func repoReadme(ctx context.Context, repo *repo_model.Repository, opts CreateRepoOptions) (string, error) {
+	if opts.Project != nil {
+		return opts.Project.Readme, nil
+	}
 	data, err := options.Readme(opts.Readme)
 	if err != nil {
-		return fmt.Errorf("GetRepoInitFile[%s]: %w", opts.Readme, err)
+		return "", fmt.Errorf("GetRepoInitFile[%s]: %w", opts.Readme, err)
 	}
 
 	cloneLink := repo.CloneLinkGeneral(ctx)
@@ -75,6 +86,14 @@ func prepareRepoCommit(ctx context.Context, repo *repo_model.Repository, tmpDir 
 		// here we could just log the error and continue the rendering
 		log.Error("unable to expand template vars for repo README: %s, err: %v", opts.Readme, err)
 	}
+	return res, nil
+}
+
+func prepareRepoCommit(ctx context.Context, repo *repo_model.Repository, tmpDir string, opts CreateRepoOptions) error {
+	res, err := repoReadme(ctx, repo, opts)
+	if err != nil {
+		return err
+	}
 	if err = os.WriteFile(filepath.Join(tmpDir, "README.md"), []byte(res), 0o644); err != nil {
 		return fmt.Errorf("write README.md: %w", err)
 	}
@@ -84,7 +103,7 @@ func prepareRepoCommit(ctx context.Context, repo *repo_model.Repository, tmpDir 
 		var buf bytes.Buffer
 		names := strings.SplitSeq(opts.Gitignores, ",")
 		for name := range names {
-			data, err = options.Gitignore(name)
+			data, err := options.Gitignore(name)
 			if err != nil {
 				return fmt.Errorf("GetRepoInitFile[%s]: %w", name, err)
 			}
@@ -102,7 +121,7 @@ func prepareRepoCommit(ctx context.Context, repo *repo_model.Repository, tmpDir 
 
 	// LICENSE
 	if len(opts.License) > 0 {
-		data, err = repo_module.GetLicense(opts.License, &repo_module.LicenseValues{
+		data, err := repo_module.GetLicense(opts.License, &repo_module.LicenseValues{
 			Owner: repo.OwnerName,
 			Email: repo.Owner.GetEmail(),
 			Repo:  repo.Name,
@@ -238,7 +257,21 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 
 	// 1 - create the repository database operations first
 	err := db.WithTx(ctx, func(ctx context.Context) error {
-		return createRepositoryInDB(ctx, doer, owner, repo, false, !opts.AnorakStore)
+		if err := createRepositoryInDB(ctx, doer, owner, repo, false, !opts.AnorakStore, opts.Project); err != nil || opts.IsMirror {
+			return err
+		}
+		// 2 - check whether the repository with the same storage exists, before anything is saved: the cleanup below
+		// would delete files that were there already
+		isExist, err := git.IsRepositoryExist(ctx, repo)
+		if err != nil {
+			log.Error("Unable to check if %s exists. Error: %v", repo.FullName(), err)
+			return err
+		}
+		if isExist {
+			log.Error("Files already exist in %s and we are not going to adopt or delete.", repo.FullName())
+			return repo_model.ErrRepoFilesAlreadyExist{Uname: repo.OwnerName, Name: repo.Name}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -256,23 +289,6 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 	// No need for init mirror.
 	if opts.IsMirror {
 		return repo, nil
-	}
-
-	// 2 - check whether the repository with the same storage exists
-	var isExist bool
-	isExist, err = git.IsRepositoryExist(ctx, repo)
-	if err != nil {
-		log.Error("Unable to check if %s exists. Error: %v", repo.FullName(), err)
-		return nil, err
-	}
-	if isExist {
-		log.Error("Files already exist in %s and we are not going to adopt or delete.", repo.FullName())
-		// Don't return directly, we need err in defer to cleanupRepository
-		err = repo_model.ErrRepoFilesAlreadyExist{
-			Uname: repo.OwnerName,
-			Name:  repo.Name,
-		}
-		return nil, err
 	}
 
 	// 3 - init git repository in storage
@@ -319,7 +335,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 }
 
 // createRepositoryInDB creates a repository for the user/organization.
-func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository, isFork, creatorAdmin bool) (err error) {
+func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository, isFork, creatorAdmin bool, project *ProjectOptions) (err error) {
 	if err = repo_model.IsUsableRepoName(repo.Name); err != nil {
 		return err
 	}
@@ -344,6 +360,8 @@ func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *r
 	// insert units for repo
 	defaultUnits := unit.DefaultRepoUnits
 	switch {
+	case project != nil:
+		defaultUnits = project.Units
 	case isFork:
 		defaultUnits = unit.DefaultForkRepoUnits
 	case repo.IsMirror:
@@ -351,43 +369,21 @@ func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *r
 	case repo.IsTemplate:
 		defaultUnits = unit.DefaultTemplateRepoUnits
 	}
-	units := make([]repo_model.RepoUnit, 0, len(defaultUnits))
-	for _, tp := range defaultUnits {
-		switch tp {
-		case unit.TypeIssues:
-			units = append(units, repo_model.RepoUnit{
-				RepoID: repo.ID,
-				Type:   tp,
-				Config: &repo_model.IssuesConfig{
-					EnableTimetracker:                setting.Service.DefaultEnableTimetracking,
-					AllowOnlyContributorsToTrackTime: setting.Service.DefaultAllowOnlyContributorsToTrackTime,
-					EnableDependencies:               setting.Service.DefaultEnableDependencies,
-				},
-			})
-		case unit.TypePullRequests:
-			units = append(units, repo_model.DefaultPullRequestsUnit(repo.ID))
-		case unit.TypeProjects:
-			units = append(units, repo_model.RepoUnit{
-				RepoID: repo.ID,
-				Type:   tp,
-				Config: &repo_model.ProjectsConfig{ProjectsMode: repo_model.ProjectsModeAll},
-			})
-		default:
-			units = append(units, repo_model.RepoUnit{
-				RepoID: repo.ID,
-				Type:   tp,
-			})
-		}
-	}
-
+	units := NewRepoUnits(repo.ID, defaultUnits)
 	if err = db.Insert(ctx, units); err != nil {
 		return err
 	}
 
-	// Remember visibility preference.
-	u.LastRepoVisibility = repo.IsPrivate
-	if err = user_model.UpdateUserCols(ctx, u, "last_repo_visibility"); err != nil {
-		return fmt.Errorf("UpdateUserCols: %w", err)
+	if project != nil { // always private, so its visibility is no preference to remember
+		if err = project.Mark(ctx, repo); err != nil {
+			return fmt.Errorf("mark the project: %w", err)
+		}
+	} else {
+		// Remember visibility preference.
+		u.LastRepoVisibility = repo.IsPrivate
+		if err = user_model.UpdateUserCols(ctx, u, "last_repo_visibility"); err != nil {
+			return fmt.Errorf("UpdateUserCols: %w", err)
+		}
 	}
 
 	if err = user_model.IncrUserRepoNum(ctx, u.ID); err != nil {
@@ -454,4 +450,34 @@ func updateGitRepoAfterCreate(ctx context.Context, repo *repo_model.Repository) 
 		return fmt.Errorf("CreateRepository(git update-server-info): %w", err)
 	}
 	return nil
+}
+
+// NewRepoUnits are the repo's units of those types, configured as a new repository's are.
+func NewRepoUnits(repoID int64, types []unit.Type) []repo_model.RepoUnit {
+	units := make([]repo_model.RepoUnit, 0, len(types))
+	for _, tp := range types {
+		switch tp {
+		case unit.TypeIssues:
+			units = append(units, repo_model.RepoUnit{
+				RepoID: repoID,
+				Type:   tp,
+				Config: &repo_model.IssuesConfig{
+					EnableTimetracker:                setting.Service.DefaultEnableTimetracking,
+					AllowOnlyContributorsToTrackTime: setting.Service.DefaultAllowOnlyContributorsToTrackTime,
+					EnableDependencies:               setting.Service.DefaultEnableDependencies,
+				},
+			})
+		case unit.TypePullRequests:
+			units = append(units, repo_model.DefaultPullRequestsUnit(repoID))
+		case unit.TypeProjects:
+			units = append(units, repo_model.RepoUnit{
+				RepoID: repoID,
+				Type:   tp,
+				Config: &repo_model.ProjectsConfig{ProjectsMode: repo_model.ProjectsModeAll},
+			})
+		default:
+			units = append(units, repo_model.RepoUnit{RepoID: repoID, Type: tp})
+		}
+	}
+	return units
 }

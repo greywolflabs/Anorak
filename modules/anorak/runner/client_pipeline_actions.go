@@ -39,3 +39,17 @@ func (c *Client) LeaseRepos(ctx context.Context, attempt string, gen int64) ([]a
 	_, err := c.do(ctx, http.MethodGet, "/leases/"+url.PathEscape(attempt)+"/repos?gen="+strconv.FormatInt(gen, 10), nil, &answer)
 	return answer, err
 }
+
+// ReportApp tells the server how a run start_app made stands on the host, and answers the stop it wants, if any.
+func (c *Client) ReportApp(ctx context.Context, attempt string, gen int64, run string, rep agent.AppReport) (*agent.AppReportAnswer, error) {
+	var answer agent.AppReportAnswer
+	_, err := c.do(ctx, http.MethodPost, "/leases/"+url.PathEscape(attempt)+"/apps/"+url.PathEscape(run)+"?gen="+strconv.FormatInt(gen, 10), rep, &answer)
+	return &answer, err
+}
+
+// AppStatus answers the task's app run as the server has it.
+func (c *Client) AppStatus(ctx context.Context, attempt string, gen int64) (*agent.AppStatusAnswer, error) {
+	var answer agent.AppStatusAnswer
+	_, err := c.do(ctx, http.MethodGet, "/leases/"+url.PathEscape(attempt)+"/apps?gen="+strconv.FormatInt(gen, 10), nil, &answer)
+	return &answer, err
+}

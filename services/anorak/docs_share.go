@@ -33,6 +33,7 @@ import (
 	"gitea.dev/services/anorak/driveplace"
 
 	"golang.org/x/sync/singleflight"
+	"golang.org/x/text/unicode/norm"
 )
 
 // A Drive on a share (issue 1179, docs/anorak/design.md "Docs and
@@ -198,16 +199,61 @@ func shareTokenJSON(t driveplace.Token) string {
 	return string(b)
 }
 
-// shareEntry is a file or folder on the share the Drive shows, with its path as the Drive names it: the share's
-// spelling.
+// shareEntry is a file or folder on the share the Drive shows: path is the Drive's, in NFC with the share's case, and
+// spelled the share's own.
 type shareEntry struct {
 	driveplace.Entry
-	path docs.Path
+	path    docs.Path
+	spelled string
 }
 
-// classifyShareFolder sorts a folder's names by bytes into the files and folders the Drive shows and the ones it
-// skips; client clutter and Anorak's own temp files are left out without a word. Of two names that differ only by
-// case, the later one is skipped.
+// newShareEntry is the share's entry at the path spelled.
+func newShareEntry(e driveplace.Entry, spelled string) (shareEntry, error) {
+	p, err := docs.NormalizePath(spelled)
+	e.Name = path.Base(spelled)
+	return shareEntry{Entry: e, path: p, spelled: spelled}, err
+}
+
+// shareKey is how the Drive tells a name or path of the share from another: NFC and lowercase, as its lower paths.
+func shareKey(s string) string { return strings.ToLower(norm.NFC.String(s)) }
+
+// spelledCol is what share_spelled keeps for the Drive's path p spelled so on the share: "" when it is p itself.
+func spelledCol(p docs.Path, spelled string) string {
+	return util.Iif(spelled == p.String(), "", spelled)
+}
+
+// setDocSharePath points a doc at the share's file at spelled, its Drive path being that in NFC. Its columns are
+// docSharePathCols.
+func setDocSharePath(doc *anorak_model.Doc, spelled string) error {
+	p, err := docs.NormalizePath(spelled)
+	if err != nil {
+		return err
+	}
+	doc.Folder, doc.Name, doc.LowerPath, doc.ShareSpelled = p.Folder, p.Name, p.Lower(), spelledCol(p, spelled)
+	return nil
+}
+
+var docSharePathCols = []string{"folder", "name", "lower_path", "share_spelled"}
+
+// spelledFolder is the folder of a Drive path (as many segments) as the share's path spelled spells it.
+func spelledFolder(spelled, folder string) string {
+	return strings.Join(strings.Split(spelled, "/")[:strings.Count(folder, "/")+1], "/")
+}
+
+// twinBy says how two names the Drive takes as one differ.
+func twinBy(a, b string) string {
+	switch {
+	case norm.NFC.String(a) == norm.NFC.String(b):
+		return "its Unicode form" // é as one character or as e and an accent, which macOS writes
+	case strings.EqualFold(a, b):
+		return "case"
+	}
+	return "case and Unicode form"
+}
+
+// classifyShareFolder sorts a folder's names, folder as the share spells it, by bytes into the files and folders the
+// Drive shows and the ones it skips; client clutter and Anorak's own temp files are left out without a word. Of two
+// names that differ only by case or Unicode form, the later one is skipped.
 func classifyShareFolder(folder string, list []driveplace.Entry) (files, dirs []shareEntry, skipped []ShareSkip) {
 	slices.SortFunc(list, func(a, b driveplace.Entry) int { return strings.Compare(a.Name, b.Name) })
 	seen := map[string]string{}
@@ -229,21 +275,19 @@ func classifyShareFolder(folder string, list []driveplace.Entry) (files, dirs []
 			var err error
 			if p, err = docs.NormalizePath(full); err != nil {
 				reason = "the Drive can't take its name: " + strings.TrimPrefix(err.Error(), docs.ErrPath.Error()+": ")
-			} else if p.Name != e.Name {
-				reason = "its name's Unicode form isn't NFC"
-			} else if other, ok := seen[strings.ToLower(e.Name)]; ok {
-				reason = "its name differs from " + other + " only by case"
+			} else if other, ok := seen[shareKey(e.Name)]; ok {
+				reason = "its name differs from " + other + " only by " + twinBy(other, e.Name)
 			}
 		}
 		if reason != "" {
 			skipped = append(skipped, ShareSkip{Path: strings.ToValidUTF8(full, "�"), Reason: reason})
 			continue
 		}
-		seen[strings.ToLower(e.Name)] = e.Name
+		seen[shareKey(e.Name)] = e.Name
 		if e.Kind == driveplace.KindDir {
-			dirs = append(dirs, shareEntry{Entry: e, path: p})
+			dirs = append(dirs, shareEntry{Entry: e, path: p, spelled: full})
 		} else {
-			files = append(files, shareEntry{Entry: e, path: p})
+			files = append(files, shareEntry{Entry: e, path: p, spelled: full})
 		}
 	}
 	return files, dirs, skipped
@@ -251,7 +295,7 @@ func classifyShareFolder(folder string, list []driveplace.Entry) (files, dirs []
 
 // shareListing is one folder of a share as a reconcile read it.
 type shareListing struct {
-	folder   string   // as the share spells it
+	folder   string   // as the share spells it, which in NFC is the Drive's
 	folders  []string // the folders right in it, as the share spells them, empty ones too
 	files    int      // the files it showed
 	skipped  []ShareSkip
@@ -262,6 +306,12 @@ type shareListing struct {
 // answering what it found; nil for a Drive on this server. limit caps the files it compares (-1 for all): a capped
 // listing removes nothing. Calls for the same folder at once share one run, which goes on when a caller gives up.
 func reconcileShareFolder(ctx context.Context, d Drive, folder string, limit int) (*shareListing, error) {
+	return reconcileShareFolderAt(ctx, d, folder, false, limit)
+}
+
+// reconcileShareFolderAt is reconcileShareFolder for a folder as the Drive names it, or with spelled as a listing of
+// its parent spelled it.
+func reconcileShareFolderAt(ctx context.Context, d Drive, folder string, spelled bool, limit int) (*shareListing, error) {
 	lower, err := lowerFolder(folder)
 	if err != nil {
 		return nil, err
@@ -270,7 +320,7 @@ func reconcileShareFolder(ctx context.Context, d Drive, folder string, limit int
 	if err != nil || !row.FilesOnShare() || row.Copying() && !isCopyWalk(ctx) { // a copy leaves the rows as they are
 		return nil, err
 	}
-	key := fmt.Sprintf("%d:%d:%s", row.ID, limit, lower)
+	key := fmt.Sprintf("%d:%d:%t:%s", row.ID, limit, spelled, lower)
 	ch := shareFlight.DoChan(key, func() (any, error) {
 		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shareFlightTimeout)
 		defer cancel()
@@ -281,7 +331,7 @@ func reconcileShareFolder(ctx context.Context, d Drive, folder string, limit int
 			return nil, ErrDocNotExist // switched back meanwhile
 		}
 		defer s.Close()
-		return reconcileShareFolderNow(runCtx, d, s, folder, limit)
+		return reconcileShareFolderNow(runCtx, d, s, folder, spelled, limit)
 	})
 	select {
 	case res := <-ch:
@@ -303,35 +353,49 @@ func lowerFolder(folder string) (string, error) {
 	return p.Lower(), err
 }
 
-// resolveShareFolder lists a folder of the share as the Drive names it, finding its spelling there case-insensitively
-// when the path as given isn't one.
-func resolveShareFolder(ctx context.Context, s *share, folder string) (string, []driveplace.Entry, error) {
-	var p docs.Path
-	if strings.Trim(folder, "/") != "" {
-		var err error
-		if p, err = docs.NormalizePath(folder); err != nil {
-			return "", nil, err
+// spellShareFolder is a Drive folder as the share spells it: each segment the folder a listing of its parent shows
+// for it, so never a twin the listings skip. Segments the share doesn't have keep the Drive's spelling (NFC), and missing
+// counts them; a file in the way is ErrDocFolderClash.
+func spellShareFolder(ctx context.Context, place driveplace.Place, folder string) (spelled string, missing int, err error) {
+	segs := strings.Split(folder, "/")
+	for i, seg := range segs {
+		entries, err := place.List(ctx, spelled)
+		if err != nil && (i == 0 || driveplace.Kind(err) != driveplace.ErrNotFound) { // not found: removed since its parent was read
+			return "", 0, err
 		}
+		files, dirs, _ := classifyShareFolder(spelled, entries)
+		same := func(e shareEntry) bool { return shareKey(e.Name) == shareKey(seg) }
+		if k := slices.IndexFunc(dirs, same); k >= 0 {
+			spelled = dirs[k].spelled
+			continue
+		} else if slices.ContainsFunc(files, same) {
+			return "", 0, ErrDocFolderClash
+		}
+		return path.Join(spelled, norm.NFC.String(strings.Join(segs[i:], "/"))), len(segs) - i, nil
 	}
-	list, err := s.place.List(ctx, p.String())
-	if err == nil || driveplace.Kind(err) != driveplace.ErrNotFound || p.String() == "" {
-		return p.String(), list, err
-	}
-	spelled := ""
-	for seg := range strings.SplitSeq(p.String(), "/") {
-		entries, err := s.place.List(ctx, spelled)
+	return spelled, 0, nil
+}
+
+// resolveShareFolder lists a folder of the share, answering the share's spelling of it. spelled says the folder is
+// already that, from a listing of its parent; a Drive path is found segment by segment (spellShareFolder).
+func resolveShareFolder(ctx context.Context, s *share, folder string, spelled bool) (string, []driveplace.Entry, error) {
+	dir := strings.Trim(folder, "/")
+	if dir != "" {
+		p, err := docs.NormalizePath(dir)
 		if err != nil {
 			return "", nil, err
 		}
-		_, dirs, _ := classifyShareFolder(spelled, entries)
-		i := slices.IndexFunc(dirs, func(e shareEntry) bool { return strings.EqualFold(e.Name, seg) })
-		if i < 0 {
-			return "", nil, driveplace.NewError(driveplace.ErrNotFound, "no folder "+p.String())
+		if !spelled {
+			var missing int
+			if dir, missing, err = spellShareFolder(ctx, s.place, p.String()); errors.Is(err, ErrDocFolderClash) || missing > 0 {
+				return "", nil, driveplace.NewError(driveplace.ErrNotFound, "no folder "+p.String())
+			} else if err != nil {
+				return "", nil, err
+			}
 		}
-		spelled = dirs[i].path.String()
 	}
-	list, err = s.place.List(ctx, spelled)
-	return spelled, list, err
+	list, err := s.place.List(ctx, dir)
+	return dir, list, err
 }
 
 // shareGone is a row a listing didn't have, checked once more on the share: path is the file, or the folder the
@@ -341,9 +405,19 @@ type shareGone struct {
 	path string
 }
 
-func reconcileShareFolderNow(ctx context.Context, d Drive, s *share, folder string, limit int) (*shareListing, error) {
+func reconcileShareFolderNow(ctx context.Context, d Drive, s *share, folder string, spelled bool, limit int) (*shareListing, error) {
 	scope := d.Scope()
-	before, err := anorak_model.ListDocsInFolder(ctx, scope, docs.KindDoc, 0, strings.ToLower(folder))
+	// Anorak's changes from here on name paths this listing may have read halfway, which it leaves to the next one; the
+	// run's deadline (shareFlightTimeout, lock wait included) keeps it within the journal's 10 minutes
+	last, pendingThen, err := anorak_model.DriveShareChangeMark(ctx, s.row.ID)
+	if err != nil {
+		return nil, err
+	}
+	lower, err := lowerFolder(folder)
+	if err != nil {
+		return nil, err
+	}
+	before, err := anorak_model.ListDocsInFolder(ctx, scope, docs.KindDoc, 0, lower)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +425,7 @@ func reconcileShareFolderNow(ctx context.Context, d Drive, s *share, folder stri
 	for _, doc := range before {
 		seen[doc.LowerPath] = doc.LatestRevisionID
 	}
-	dir, list, err := resolveShareFolder(ctx, s, folder)
+	dir, list, err := resolveShareFolder(ctx, s, folder, spelled)
 	if err != nil {
 		return nil, noteShareError(ctx, s.row, err)
 	}
@@ -366,17 +440,22 @@ func reconcileShareFolderNow(ctx context.Context, d Drive, s *share, folder stri
 		listing.folders = append(listing.folders, e.Name)
 	}
 
-	lower := strings.ToLower(dir)
 	var gone []shareGone
 	if listing.complete { // what the listing lacks is checked on the share before anything goes, outside the lock
-		if gone, err = shareGoneRows(ctx, s, scope, lower, files, dirs); err != nil {
+		if gone, err = shareGoneRows(ctx, s, scope, lower, dir, files, dirs); err != nil {
 			return nil, err
 		}
 	}
 	var changed []*anorak_model.Doc
 	var blobs []string
 	signaled := false
+	op := &shareOp{d: d, s: s}
 	err = globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
+		never, err := op.settle(ctx)
+		if err != nil {
+			return err
+		}
+		pendingThen = slices.DeleteFunc(pendingThen, func(id int64) bool { return never.Contains(id) }) // never made: what this listing read there stands
 		return db.WithTx(ctx, func(ctx context.Context) error {
 			row, err := anorak_model.GetDriveStorage(ctx, scope)
 			if err != nil {
@@ -388,8 +467,16 @@ func reconcileShareFolderNow(ctx context.Context, d Drive, s *share, folder stri
 			if err != nil {
 				return err
 			}
+			since, err := anorak_model.ListDriveShareChangesSince(ctx, row.ID, last, pendingThen)
+			if err != nil {
+				return err
+			}
+			touched := newShareTouched(since)
 			var changes []*anorak_model.DriveChange
 			for _, g := range gone {
+				if touched.has(g.doc.LowerPath) {
+					continue
+				}
 				doc, change, paths, err := removeShareDoc(ctx, scope, g.doc)
 				if err != nil {
 					return err
@@ -407,12 +494,12 @@ func reconcileShareFolderNow(ctx context.Context, d Drive, s *share, folder stri
 			}
 			for _, f := range files {
 				was := byLower[f.path.Lower()]
-				if latestRevisionID(was) != seen[f.path.Lower()] {
-					continue // recorded meanwhile from a later look at the share, which this listing may predate
+				if latestRevisionID(was) != seen[f.path.Lower()] || touched.has(f.path.Lower()) {
+					continue // recorded meanwhile from a later look at the share, or changed by Anorak, which this listing may predate
 				}
 				doc, change, pruned, err := applyShareFile(ctx, d, was, f)
 				if errors.Is(err, ErrDocExists) || errors.Is(err, ErrDocFolderClash) {
-					listing.skipped = append(listing.skipped, ShareSkip{Path: f.path.String(), Reason: "a file or folder in the Drive has the same path"})
+					listing.skipped = append(listing.skipped, ShareSkip{Path: f.spelled, Reason: "a file or folder in the Drive has the same path"})
 					continue
 				} else if err != nil {
 					return err
@@ -431,6 +518,7 @@ func reconcileShareFolderNow(ctx context.Context, d Drive, s *share, folder stri
 			return saveShareSkipped(ctx, row, lower, dirs, listing.skipped)
 		})
 	})
+	op.finish(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -449,10 +537,12 @@ func latestRevisionID(doc *anorak_model.Doc) int64 {
 	return doc.LatestRevisionID
 }
 
-// shareGoneRows finds the rows right in a folder that its complete listing doesn't have, and the rows under its
-// subfolders that the listing no longer has, each checked once more with a Stat, as a listing can drop names without
-// an error: only a path the share says isn't there, or is no longer a file (a folder), counts as gone.
-func shareGoneRows(ctx context.Context, s *share, scope anorak_model.DocScope, lower string, files, dirs []shareEntry) ([]shareGone, error) {
+// shareGoneRows finds the rows right in a folder (dir, as the share spells it) that its complete listing doesn't have,
+// and the rows under its subfolders that the listing no longer has, each checked once more with a Stat, as a listing
+// can drop names without an error: only a path the share says isn't there, or is no longer a file (a folder), counts
+// as gone. A row the share spells under another folder than dir is gone without one when that folder is a twin of
+// dir the listings skip, not dir itself by another spelling (sameShareFolder).
+func shareGoneRows(ctx context.Context, s *share, scope anorak_model.DocScope, lower, dir string, files, dirs []shareEntry) ([]shareGone, error) {
 	have, folders := map[string]bool{}, map[string]bool{}
 	for _, f := range files {
 		have[f.path.Lower()] = true
@@ -473,18 +563,30 @@ func shareGoneRows(ctx context.Context, s *share, scope anorak_model.DocScope, l
 	prefix := util.Iif(lower == "", "", lower+"/")
 	var gone []shareGone
 	checked := map[string]bool{} // a missing folder's answer, by its lowercase path
+	twins := map[string]bool{}   // by a row's spelling of dir: another folder the listings skip
 	for _, doc := range under {
 		rest, ok := strings.CutPrefix(doc.LowerPath, prefix)
 		if !ok || rest == "" {
 			continue
+		}
+		if dir != "" && !strings.HasPrefix(doc.SharePath(), dir+"/") {
+			at := spelledFolder(doc.SharePath(), dir)
+			if _, ok := twins[at]; !ok {
+				same, err := sameShareFolder(ctx, s, dir, at)
+				twins[at] = err == nil && !same // unsure: the Stat below decides
+			}
+			if twins[at] {
+				gone = append(gone, shareGone{doc: doc, path: doc.SharePath()})
+				continue
+			}
 		}
 		top, _, inFolder := strings.Cut(rest, "/")
 		if !inFolder {
 			if have[doc.LowerPath] {
 				continue
 			}
-			if goneOnShare(ctx, s, doc.Path().String(), false) {
-				gone = append(gone, shareGone{doc: doc, path: doc.Path().String()})
+			if goneOnShare(ctx, s, doc.SharePath(), false) {
+				gone = append(gone, shareGone{doc: doc, path: doc.SharePath()})
 			}
 			continue
 		}
@@ -493,14 +595,34 @@ func shareGoneRows(ctx context.Context, s *share, scope anorak_model.DocScope, l
 			continue
 		}
 		if _, ok := checked[sub]; !ok {
-			spelled := strings.Join(strings.Split(doc.Path().String(), "/")[:strings.Count(sub, "/")+1], "/")
-			checked[sub] = goneOnShare(ctx, s, spelled, true)
+			checked[sub] = goneOnShare(ctx, s, spelledFolder(doc.SharePath(), sub), true)
 		}
 		if checked[sub] {
 			gone = append(gone, shareGone{doc: doc, path: sub})
 		}
 	}
 	return gone, nil
+}
+
+// errShareFolderUnsure is two spellings of a folder the share can't tell apart from twins: it gives no file IDs.
+var errShareFolderUnsure = errors.New("the share gives no file IDs to tell the folders apart")
+
+// sameShareFolder reports whether the share's paths a and b are one folder, as on a share ignoring case, by their
+// file IDs. Two folders, or b not one, are false; an error, or a share without file IDs, says nothing.
+func sameShareFolder(ctx context.Context, s *share, a, b string) (bool, error) {
+	ea, err := s.place.Stat(ctx, a)
+	if err != nil {
+		return false, err
+	}
+	eb, err := s.place.Stat(ctx, b)
+	if err != nil {
+		return false, err
+	} else if !ea.Dir || !eb.Dir {
+		return false, nil
+	} else if ea.Token.FileID == "" || eb.Token.FileID == "" {
+		return false, errShareFolderUnsure
+	}
+	return ea.Token.FileID == eb.Token.FileID, nil
 }
 
 // goneOnShare reports whether the share says a file (or with dir a folder) isn't at p: an error other than not found
@@ -556,8 +678,9 @@ func removeShareDoc(ctx context.Context, scope anorak_model.DocScope, was *anora
 	doc.LatestRevisionID, doc.Revisions, doc.Size, doc.MediaType = latest.ID, latest.Number, latest.Size, latest.MediaType
 	doc.Kind, doc.LowerPath, doc.DeletedUnix, doc.DeleterID, doc.DeleterTaskID = docs.KindBin, doc.BinPath(), timeutil.TimeStampNow(), 0, 0
 	doc.DeleteGroup, doc.DeletedFolder, doc.DeletedOnShare, doc.ShareToken, doc.Outside = doc.ID, "", true, "", anorak_model.DocOutsideNone
+	doc.ShareSpelled = ""
 	if _, err := db.GetEngine(ctx).ID(doc.ID).NoAutoTime().Cols("latest_revision_id", "revisions", "size", "media_type", "kind", "lower_path",
-		"deleted_unix", "deleter_id", "deleter_task_id", "delete_group", "deleted_folder", "deleted_on_share", "share_token", "outside").Update(doc); err != nil {
+		"deleted_unix", "deleter_id", "deleter_task_id", "delete_group", "deleted_folder", "deleted_on_share", "share_token", "outside", "share_spelled").Update(doc); err != nil {
 		return nil, nil, nil, err
 	}
 	return doc, change, paths, anorak_model.MarkDocSearchDeleted(ctx, doc.ID)
@@ -575,7 +698,7 @@ func applyShareFile(ctx context.Context, d Drive, doc *anorak_model.Doc, f share
 		}
 		doc = &anorak_model.Doc{
 			OwnerID: d.ownerID(), RepoID: d.repoID(), Kind: docs.KindDoc, Folder: f.path.Folder, Name: f.path.Name, LowerPath: lower,
-			MediaType: docs.TypeFromName(f.Name), Outside: anorak_model.DocOutsideAdded,
+			MediaType: docs.TypeFromName(f.Name), Outside: anorak_model.DocOutsideAdded, ShareSpelled: spelledCol(f.path, f.spelled),
 		}
 		if err := db.Insert(ctx, doc); err != nil {
 			return nil, nil, nil, err
@@ -586,12 +709,14 @@ func applyShareFile(ctx context.Context, d Drive, doc *anorak_model.Doc, f share
 		return doc, driveChange(doc, "uploaded"), nil, nil
 	}
 	var change *anorak_model.DriveChange
-	if doc.Folder != f.path.Folder || doc.Name != f.path.Name { // renamed by case on the share
-		change = driveChange(doc, "moved")
-		change.OldPath = doc.Path().String()
-		doc.Folder, doc.Name = f.path.Folder, f.path.Name
-		change.Path = doc.Path().String()
-		if _, err := db.GetEngine(ctx).ID(doc.ID).Cols("folder", "name").Update(doc); err != nil {
+	if doc.SharePath() != f.spelled { // renamed on the share by case, or written in another Unicode form
+		if doc.Path() != f.path {
+			change = driveChange(doc, "moved")
+			change.OldPath = doc.Path().String()
+			change.Path = f.path.String()
+		}
+		doc.Folder, doc.Name, doc.ShareSpelled = f.path.Folder, f.path.Name, spelledCol(f.path, f.spelled)
+		if _, err := db.GetEngine(ctx).ID(doc.ID).Cols("folder", "name", "share_spelled").Update(doc); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -658,15 +783,12 @@ func saveShareSkipped(ctx context.Context, row *anorak_model.DriveStorage, lower
 	was := DriveShareSkipped(row)
 	list := make([]ShareSkip, 0, len(was)+len(found))
 	for _, s := range was {
-		parent := strings.ToLower(path.Dir(s.Path))
-		if parent == "." {
-			parent = ""
-		}
+		parent := skippedParent(s)
 		switch {
 		case parent == lower:
 			continue
-		case lower == "" || strings.HasPrefix(strings.ToLower(s.Path), lower+"/"):
-			rest := strings.TrimPrefix(strings.ToLower(s.Path), util.Iif(lower == "", "", lower+"/"))
+		case lower == "" || strings.HasPrefix(parent, lower+"/"):
+			rest := strings.TrimPrefix(parent, util.Iif(lower == "", "", lower+"/"))
 			top, _, _ := strings.Cut(rest, "/")
 			if !folders[path.Join(lower, top)] {
 				continue // under a folder that's gone
@@ -693,12 +815,20 @@ func saveShareSkipped(ctx context.Context, row *anorak_model.DriveStorage, lower
 	return err
 }
 
+// skippedParent is the lowercase Drive path of the folder a skipped name is in, a folder the listing showed.
+func skippedParent(s ShareSkip) string {
+	if parent := path.Dir(s.Path); parent != "." {
+		return lowerSharePath(parent)
+	}
+	return ""
+}
+
 // DriveFolderList is one folder of a Drive as a listing shows it.
 type DriveFolderList struct {
 	Docs    []*anorak_model.Doc // the Drive's files under the folder, at any depth
 	Share   bool                // the Drive is on a share
 	Listed  bool                // the share has the folder, and it was read now
-	Folders []string            // on a share, the folders right in it as the share spells them, empty ones too
+	Folders []string            // on a share, the folders right in it, empty ones too
 	Skipped []ShareSkip         // on a share, the names right in it the Drive doesn't show
 }
 
@@ -716,12 +846,12 @@ func ListDriveFolder(ctx context.Context, d Drive, folder string) (*DriveFolderL
 	}
 	out := &DriveFolderList{Share: listing != nil || isShareErr, Listed: listing != nil}
 	if listing != nil {
-		lowerSpelled := strings.ToLower(listing.folder)
+		here := lowerSharePath(listing.folder)
 		for _, name := range listing.folders {
-			out.Folders = append(out.Folders, path.Join(listing.folder, name))
+			out.Folders = append(out.Folders, norm.NFC.String(path.Join(listing.folder, name)))
 		}
 		for _, s := range listing.skipped {
-			if p := strings.ToLower(path.Dir(s.Path)); p == lowerSpelled || p == "." && lowerSpelled == "" {
+			if skippedParent(s) == here {
 				out.Skipped = append(out.Skipped, s)
 			}
 		}
@@ -739,6 +869,53 @@ func ListDriveFolder(ctx context.Context, d Drive, folder string) (*DriveFolderL
 		return out, shareErr
 	}
 	return out, nil
+}
+
+// ReadDriveFolder is what deleting a folder takes now: its files, those in the folders under it too, as a count and
+// their DocFolderPrint. On a share it reads the folder and every folder under it first, so files nobody opened yet
+// count too; capped says it stopped at SHARE_MAX_FILES, and the files past it stay on the share. seen is the folders
+// under it that were read, relative to it, for DeleteDriveFolderAt.
+func ReadDriveFolder(ctx context.Context, d Drive, folder string) (files int, folderPrint string, seen []string, capped bool, err error) {
+	f, err := docs.NormalizePath(folder)
+	if err != nil {
+		return 0, "", nil, false, err
+	}
+	left := setting.AnorakDocs.ShareMaxFiles
+	seen = []string{}
+	err = readShareTree(ctx, d, f.String(), false, "", &left, &seen)
+	if capped = errors.Is(err, errWalkCapped); err != nil && !capped {
+		return 0, "", nil, false, err
+	}
+	around, err := anorak_model.ListDocsAround(ctx, d.Scope(), docs.KindDoc, 0, f.Lower())
+	if err != nil {
+		return 0, "", nil, false, err
+	}
+	under := docsUnder(around, f.Lower())
+	return len(under), DocFolderPrint(under), seen, capped, nil
+}
+
+// readShareTree reads a folder of the Drive's share and the folders under it as listings do, comparing at most *left
+// files, and adds each folder below the first it read to *seen as rel. A Drive on this server has nothing to read.
+func readShareTree(ctx context.Context, d Drive, folder string, spelled bool, rel string, left *int, seen *[]string) error {
+	listing, err := reconcileShareFolderAt(ctx, d, folder, spelled, *left)
+	if errors.Is(err, ErrDocNotExist) || err == nil && listing == nil {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if rel != "" {
+		*seen = append(*seen, rel)
+	}
+	*left -= listing.files
+	if !listing.complete {
+		return errWalkCapped
+	}
+	for _, name := range listing.folders {
+		if err := readShareTree(ctx, d, path.Join(listing.folder, name), true, path.Join(rel, name), left, seen); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GetDriveFile is the Drive's file at a path, as GetDocByPath, after asking the share about it on a Drive on one: a
@@ -765,7 +942,7 @@ func GetDriveFile(ctx context.Context, d Drive, filePath string) (*anorak_model.
 	}
 	sharePath := p.String()
 	if doc != nil {
-		sharePath = doc.Path().String()
+		sharePath = doc.SharePath()
 	}
 	e, err := s.place.Stat(ctx, sharePath)
 	switch {
@@ -841,8 +1018,11 @@ func reconcileShareDoc(ctx context.Context, d Drive, s *share, was *anorak_model
 			if err != nil {
 				return err
 			}
-			e.Name = doc.Name
-			changed, change, gone, err := applyShareFile(ctx, d, doc, shareEntry{Entry: e, path: doc.Path()})
+			f, err := newShareEntry(e, doc.SharePath())
+			if err != nil {
+				return err
+			}
+			changed, change, gone, err := applyShareFile(ctx, d, doc, f)
 			if err != nil || change == nil {
 				return err
 			}
@@ -885,13 +1065,13 @@ func openShareContent(ctx context.Context, doc *anorak_model.Doc) (*shareObject,
 	} else if s == nil {
 		return nil, ErrDocNoContent
 	}
-	f, e, err := s.place.Open(ctx, doc.Path().String())
+	f, e, err := s.place.Open(ctx, doc.SharePath())
 	if err != nil {
 		s.Close()
 		return nil, noteShareError(ctx, s.row, err)
 	}
 	noteShareOK(ctx, s.row)
-	o := &shareObject{ctx: ctx, f: f, entry: e, s: s, path: doc.Path().String(), revID: doc.LatestRevisionID}
+	o := &shareObject{ctx: ctx, f: f, entry: e, s: s, path: doc.SharePath(), revID: doc.LatestRevisionID}
 	if token := shareTokenJSON(e.Token); token != doc.ShareToken && s.row.Copying() {
 		o.revID = -1 // a copy back owns the rows: served as it is, recorded by nobody
 	} else if token != doc.ShareToken {

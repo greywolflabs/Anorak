@@ -72,7 +72,7 @@ To read the script before running it, or to install another release, download it
 and check it. Each release carries its own `install.sh`, which installs only that release:
 
 ```bash
-version=v0.2.0-beta.18   # the release to install
+version=v0.3.0-beta.3   # the release to install
 mkdir -p ~/anorak-"$version" && cd ~/anorak-"$version"
 wget -q https://github.com/greywolflabs/Anorak/releases/download/"$version"/{install.sh,SHA256SUMS}
 grep '  install.sh$' SHA256SUMS | sha256sum -c -
@@ -241,7 +241,8 @@ The same `launchctl` commands take `sh.anorak.agent-host` for the agent host. Th
   than Apple's.
 - **Runner containers aren't available on macOS**: they need systemd and rootless Podman, which macOS doesn't have.
   **Add runners** shows greyed out with the reason; register runners on a Linux machine instead.
-- **Gemini CLI** needs Node.js on your login `PATH`, such as Homebrew's (`brew install node`), and its settings are in
+- **Gemini CLI** runs on the Node.js on your login `PATH`, such as Homebrew's (`brew install node`), or on the one
+  `--gemini` brings when you have none, and its settings are in
   `/Library/Application Support/GeminiCli/settings.json` (see [Gemini CLI](#gemini-cli)).
 - **The macOS firewall**, when you've turned it on, may keep other devices from reaching Anorak until you allow
   `anorak` under **System Settings → Network → Firewall → Options**. An upgrade installs a new program, which you allow
@@ -271,8 +272,9 @@ The install also:
 
 - starts the built-in agent host, which runs your agents, and connects it to Anorak
 - installs Claude Code and Codex for your account with their official installers, unless your account already has
-  them (`--no-claude` and `--no-codex` skip that), and OpenCode, Gemini CLI and Antigravity only when you
-  ask with `--opencode`, `--gemini` and `--antigravity` (or your account already has them). It never signs in to them: you do that in Anorak.
+  them (`--no-claude` and `--no-codex` skip that), and OpenCode and Gemini CLI only when you ask with `--opencode` and
+  `--gemini` (or your account already has them). Antigravity the agent host installs the first time someone connects
+  it, or the script does ahead of time with `--antigravity`. It never signs in to them: you do that in Anorak.
 - installs `tea`, Gitea's command-line tool, which agents use for pull requests and issues
 - turns sign-up off. People join with an [invite link](#invite-people).
 - runs Git over SSH through Anorak's own SSH server on port 2222, as `git@<your machine>:2222`, and leaves the
@@ -304,8 +306,8 @@ Anorak keeps its files in the same places on every system:
 | `--max-people N` | how many people can have an agent host on a multi-user install, 16 by default |
 | `--containers`, `--no-containers` | set up containers for Actions runners, or stop using them |
 | `--opencode` | install OpenCode 2.5.0, the version Anorak was checked with, in `~/.opencode/bin`, when your account has none |
-| `--gemini` | install Gemini CLI 0.73.0, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin` with npm, when your account has none, and write Anorak's settings for it (see [Gemini CLI](#gemini-cli)) |
-| `--antigravity` | install Antigravity CLI 1.5.27, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin`, when your account has none or has another version there (see [Antigravity](#antigravity)) |
+| `--gemini` | install Gemini CLI 0.73.0, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin` with npm, when your account has none, bringing its own Node.js when your account has none at 20 or later, and write Anorak's settings for it (see [Gemini CLI](#gemini-cli)) |
+| `--antigravity` | install Antigravity CLI 1.5.27, the version Anorak was checked with (not yet checked on a Mac), in `~/.local/bin` ahead of time, when your account has none or has another version there; without it, the agent host installs it the first time someone connects it (see [Antigravity](#antigravity)) |
 | `--admin-user`, `--admin-email`, `--admin-password-file` | the owner account, without being asked |
 | `--non-interactive` | never ask; fail instead |
 | `--allow-restart` | restart a running Anorak for an upgrade without asking |
@@ -320,15 +322,27 @@ doesn't need to reach its own public address. On an HTTPS install it uses `ROOT_
 To [mount the Drive](/drive/mount/), the proxy must also pass the WebDAV methods (`PROPFIND`,
 `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`) and the `Host` header unchanged, and allow request bodies and
 timeouts for files up to `MAX_FILE_SIZE`.
+For the [Preview](/ai-workspace/preview/), the proxy must also serve the preview ports, or you set a preview domain:
+see [Preview](#preview).
 
 ### Gemini CLI
 
 Gemini CLI is for Gemini Code Assist Standard or Enterprise and Code Assist for GitHub. Personal Google accounts use
 [Antigravity](#antigravity) instead.
 
-`--gemini` needs Node.js 20 or later, found on your account's login `PATH`; without it, the script says so and
-installs the rest. It installs Gemini CLI 0.73.0 with `npm install -g --prefix ~/.local`, so the program is
-`~/.local/bin/gemini`. It then runs `anorak agent-runner gemini-setup` as root, which writes Anorak's settings where
+Gemini CLI runs on Node.js 20 or later. `--gemini` uses the one on your account's login `PATH`. When there is none,
+the script brings Anorak's own into `~/.local/share/anorak-node` in your home: Node.js 26 from nodejs.org, the
+download agent hosts use for [agents from the list](/agent-hosts/#on-each-host), checked against the checksum Anorak
+pins for it. Your agents and the terminal you sign in with find it by themselves, and so does a later upgrade; to run
+`gemini` in your own terminal too, add `~/.local/share/anorak-node/current/bin` to your `PATH`. When the download
+fails or doesn't match its checksum, the script says so, leaves Gemini CLI out and installs the rest.
+
+The script installs Gemini CLI 0.73.0 with `npm install -g --prefix ~/.local`, so the program is
+`~/.local/bin/gemini`. On Anorak's own Node.js it adds `--ignore-scripts`, so no package runs an install step of its
+own, as with agents from the list. Gemini CLI's keychain helper is then not set up, and Gemini CLI keeps what it would
+put in the system keychain in an encrypted file of its own, as it does on a machine without a keychain.
+
+The script then runs `anorak agent-runner gemini-setup` as root, which writes Anorak's settings where
 Gemini CLI reads them: `/etc/gemini-cli/settings.json`, or `/Library/Application Support/GeminiCli/settings.json` on
 macOS. That file applies to every Gemini CLI on the machine, including your own use of it outside Anorak. If the
 machine has a Gemini CLI policy in the `policies` folder beside it, the setup refuses and the agents don't get Gemini
@@ -336,7 +350,12 @@ CLI. [What Gemini CLI may do](/agent-hosts/#what-gemini-cli-may-do) has what the
 
 ### Antigravity
 
-Antigravity (Google's Antigravity CLI) is for everyone with a personal Google account. `--antigravity` installs its
+Antigravity (Google's Antigravity CLI) is for everyone with a personal Google account. You don't need to install it:
+the first time someone clicks **Connect** next to it in **Settings → AI → Agents**, the agent host downloads release
+1.5.27 from Google, checks it against the checksum Anorak carries, installs it with the agents from the ACP list, and
+opens the sign-in. Each person's own agent host does the same on a multi-user server.
+
+To install it ahead of time instead, `--antigravity` installs its
 release 1.5.27 as `~/.local/bin/agy`, from Google's own download for that release, checked against its SHA-512. It
 doesn't run Google's installer or `agy install`, which take the newest release and change your shell's profile.
 Anorak turns Antigravity's own updates off, in its agents and in the host's terminal, so a newer one arrives with the
@@ -552,7 +571,9 @@ containers, their volumes and caches, and `~/.local/share/anorak`. Copy what you
 The script leaves Homebrew, Claude Code, Codex, the other agents' programs and their sign-ins, Podman and its packages,
 and your account's lingering and subordinate IDs as they are. Gemini CLI's `/etc/gemini-cli/settings.json` (on macOS
 `/Library/Application Support/GeminiCli/settings.json`) stays too: remove it if you used `--gemini` and no longer want
-Anorak's settings for every Gemini CLI on the machine. A run cut short carries on when you run it again. Afterwards no
+Anorak's settings for every Gemini CLI on the machine. The Node.js `--gemini` brought stays in
+`~/.local/share/anorak-node`, with `--purge` too, as Gemini CLI stays and runs on it: remove the folder when you
+remove Gemini CLI. A run cut short carries on when you run it again. Afterwards no
 Anorak program runs: on macOS, `ps -A -E -ww | grep '[A]NORAK_SUPERVISED'` lists nothing.
 
 A first install that finds a `~/.anorak` but no `/var/lib/anorak`, as after removing Anorak by hand, moves the folder to
@@ -680,6 +701,63 @@ Turn on agents**, or on the server with the [`anorak` command](#the-anorak-comma
 they're back on.
 
 `ENABLED` in the `[anorak.agents]` section of `app.ini`, when it's there, decides instead of the switch.
+
+## The starter project
+
+Everyone who may make repositories gets one [project](/ai-workspace/projects/#your-first-project), **General
+questions**, the first time they open Home, so they can ask an agent something before making anything. It counts
+toward their repository limit, and nobody gets it twice. For an instance where people shouldn't get a repository they
+didn't ask for, set `STARTER_PROJECT = false` in the `[anorak.agents]` section of `app.ini` and restart Anorak: from
+then on nobody gets one, and those already made stay.
+
+## Preview
+
+A task's [Preview](/ai-workspace/preview/) shows the web app its agent runs, on a web address of its own, apart from
+Anorak's, so the app's scripts can't act on Anorak as the person looking. Preview is on after the install and after an
+upgrade. A site administrator switches it under **Site Administration → Agents → Previews**, which also shows where
+previews are served; `PREVIEWS` (`true` or `false`) in the `[anorak.agents]` section of `app.ini`, when it's there,
+decides instead. A repository's admins can switch it off for their repository under **Settings → Agents**.
+
+### Preview ports
+
+By default each preview gets a port of Anorak's own address, from the range `PREVIEW_PORTS` (`47100-47131`, in
+`[anorak.agents]`): the address people use with that port instead of Anorak's, such as `http://192.168.1.20:47100`.
+On one machine that people reach directly, this needs nothing more:
+
+- **Linux**: people reach the ports as they reach Anorak's. With a firewall on (such as `ufw`), open them too:
+  `sudo ufw allow 47100:47131/tcp`.
+- **Windows (WSL2)**: on the PC itself `localhost` works as for Anorak. From other devices, let the ports in as you let
+  Anorak's in under [Change the address](#change-the-address): add `47100-47131` to `-LocalPorts`.
+- **macOS**: the firewall, when it's on, lets them in once `anorak` is allowed, as for Anorak itself.
+- **`--domain`**: Anorak serves the ports with HTTPS and its own certificate too.
+
+Behind your own reverse proxy, the proxy has to serve each port of the range on the public name, with HTTPS when Anorak
+is on HTTPS, and pass it to the same port on Anorak's machine with the `Host` header unchanged and WebSocket upgrades
+forwarded (apps' live reload uses them). Or set a preview domain instead. Keep these ports for previews only: something
+else served on them earlier could have left a service worker in people's browsers that would see the previews on that
+port.
+
+### A preview domain
+
+`PREVIEW_DOMAIN` in `[anorak.agents]`, such as `preview.example.net`, gives each app a name of its own under it, such
+as `k3vq2x7a.preview.example.net`, instead of a port. It needs:
+
+- a wildcard DNS record, `*.preview.example.net`, pointing at the machine or proxy that serves Anorak;
+- a wildcard certificate for it (from Let's Encrypt only with a DNS check, which the install's `--domain` doesn't do),
+  so serve it from your own reverse proxy, passed to Anorak's web port with the `Host` header unchanged and WebSocket
+  upgrades forwarded;
+- HTTPS. The name can't be Anorak's own or one above it.
+
+A domain is recommended for a server on the internet. On ports, every preview shares Anorak's address and so its
+cookies: an app the person runs could sign them out of Anorak, or with some work into another account (whose name then
+shows), and what an app keeps in the browser stays with its port for the next app shown there. A domain outside Anorak's
+own keeps apps and Anorak apart entirely, and each app gets a fresh name. A domain under Anorak's own, such as
+`preview.git.example.com`, works but keeps the port mode's sharing.
+
+### How long apps run
+
+An app nobody looks at stops after two hours: set `PREVIEW_IDLE` in `[anorak.agents]` (from `15m` to `24h`) to change
+that. How many apps run, and where, is in [Preview on an agent host](/agent-hosts/#preview-on-an-agent-host).
 
 ## The anorak command
 

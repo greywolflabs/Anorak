@@ -58,14 +58,14 @@ Then, in this order:
 1. Update "Last merged upstream tag" above and re-derive the file tables below.
 2. Run the checks in [After each merge](#after-each-merge).
 3. Push only the branch: `git push -u origin upstream-merge/vX.Y.Z`.
-4. Open a PR to `develop`. CI runs `build`, `lint-go`, `lint-go-windows`, `lint-go-darwin` and `test` on it. Merge it with a merge commit.
+4. Open a PR to `develop`. CI runs `release-build`, `lint-go`, `lint-go-windows-macos`, `test` and `test-integration` on it. Merge it with a merge commit.
 
 ## Conflict policy
 
 - Anorak packages win: `services/anorak`, `models/anorak`, `modules/anorak`. They contain only Anorak files, so merges do not conflict there. If an upstream API change breaks them, fix the Anorak code. Do not patch upstream code to suit Anorak.
 - Upstream files keep upstream behavior plus Anorak's wiring lines. On a conflict in a file listed below, take upstream's version and re-apply only the Anorak lines listed for that file.
 - Do not add Anorak logic to upstream files. If a new wiring line is unavoidable, add it to the table in the same PR.
-- `go.mod` or `go.sum` conflicts: take upstream's, then `make tidy`.
+- `go.mod` or `go.sum` conflicts: take upstream's, then `make tidy`. Keep Anorak's `replace` of `github.com/cloudsoda/go-smb2` and `./third_party` in the `ignore` block: `third_party/go-smb2` is a copy Anorak carries (its README.md).
 
 ## Upstream files Anorak edits
 
@@ -76,7 +76,7 @@ Derived with `git diff` against `v28.1.0` on the branch for #15: 10 files, 96 in
 | `models/user/user.go` | `NewGunterUser` added to the `userFuncs` list, and its name `gunter` to `reservedUsernames`. |
 | `models/user/user_system.go` | `GunterUserID = -6` and `NewGunterUser()`. |
 | `models/audit/action.go` | A block of `repository:anorak:*` audit actions at the end of the file, since `define` is private to the package, with the `system:anorak:*` ones such as the fleet repository's. |
-| `options/locale/locale_en-US.json` | Strings for the pipelines settings page, the Triggers tab, the trigger event registry, the Agents unit, the agent host pages and the agents cron tasks, in one block; the runner container strings (`actions.runners.add_container*`, `actions.runners.container*`) after `actions.runners.delete_runner_notice`; `actions.workflow.self_only` after `actions.workflow.disabled`; `actions.runs.no_workflows.anorak_*` after `actions.runs.no_workflows.documentation`. Branding: `based_on` after `powered_by`, the `startpage.*` texts, and "Gitea" changed to "Anorak" in about 40 strings where it means this app. On a conflict, take upstream's line and re-apply the name. |
+| `options/locale/locale_en-US.json` | Strings for the pipelines settings page, the Triggers tab, the trigger event registry, the Agents unit, the agent host pages and the agents cron tasks, in one block; the runner container strings (`actions.runners.add_container*`, `actions.runners.container*`) after `actions.runners.delete_runner_notice`; `actions.workflow.self_only` after `actions.workflow.disabled`; `actions.runs.no_workflows.anorak_*` after `actions.runs.no_workflows.documentation`. Branding: `based_on` after `powered_by`, the `startpage.*` texts, and "Gitea" changed to "Anorak" in about 40 strings where it means this app. Gitea's issue boards, its "Projects", are named "Boards" in about 50 strings (issue 1385: `repo.projects*`, `repo.issues.*project*`, `repo.settings.projects_*`, `projects.*display_name`, `user.projects` and a few more), with "Unknown Board" in `templates/repo/issue/view_content/comments.tmpl`, the "read boards" error in `routers/web/repo/issue_new.go` and "Create Board" in `tests/e2e/utils.ts` and `tests/e2e/issue-project.test.ts`; "project" in any other sense stays. On a conflict, take upstream's line and re-apply the name. |
 | `assets/logo.svg`, `assets/favicon.svg`, `public/assets/img/{logo,favicon}.{svg,png}`, `public/assets/img/{avatar_default,apple-touch-icon,loading}.png` | Anorak artwork. Keep ours. `web_src/js/modules/favicon-status.test.ts` checks the favicon's own viewBox and markup rather than Gitea's. |
 | `README.md` | Anorak's own README. Keep ours. |
 | `SECURITY.md` | Anorak's own security policy and contact. Keep ours. |
@@ -86,9 +86,10 @@ Derived with `git diff` against `v28.1.0` on the branch for #15: 10 files, 96 in
 | `CODE_OF_CONDUCT.md` | The Contributor Covenant with Anorak's contact. Keep ours. |
 | `.github/ISSUE_TEMPLATE/config.yml`, `bug-report.yaml`, `feature-request.yaml` | Anorak's links, version and labels. Keep ours. |
 | `.github/ISSUE_TEMPLATE/release.yaml`, `.github/FUNDING.yml`, `MAINTAINERS`, `DCO`, `docs/community-governance.md`, `docs/release-management.md`, `README.zh-cn.md`, `README.zh-tw.md` | Removed: Gitea's own release checklist, funding, maintainers, sign-off, governance and READMEs. On a conflict, keep them removed. |
+| `Dockerfile`, `Dockerfile.rootless`, `.dockerignore`, `docker/` (all but `docker/agent-host/`), `.github/actions/docker-dryrun/`, the `Dockerfile.*` line in `.gitattributes` | Removed: Gitea's container images, which Anorak doesn't build or ship. On a conflict, keep them removed. |
 | `tools/lint-go-all.go` | The header check accepts `GreyWolf Labs` for Anorak files instead of `The Anorak Authors`. |
 | `docs/build-setup.md`, `docs/build-source.md`, `docs/development.md`, `docs/testing.md` | Clone and fork Anorak's public repository, its `main` and tags, CI in the development repository, help through issues; no local run of Gitea's `pull-db-tests.yml`. |
-| `modules/setting/server.go`, `custom/conf/app.example.ini`, `docker/rootless/usr/local/bin/docker-setup.sh`, `docker/root/etc/s6/gitea/setup` | `APP_NAME` defaults to `Anorak`. |
+| `modules/setting/server.go`, `custom/conf/app.example.ini` | `APP_NAME` defaults to `Anorak`. |
 | `modules/setting/ui.go`, `custom/conf/app.example.ini` | `[ui.meta]` author, description and keywords defaults. `DEFAULT_THEME` defaults to `gitea-dark`. |
 | `tests/integration/markup_external_test.go` | The external render page's stylesheet is the default theme's, not `theme-gitea-auto.css`. |
 | `modules/setting/security.go` | `loadPasswordRulesFrom`, the password rules moved out of `loadSecurityFrom`, and `LoadPasswordRules`, which `anorak check-new-user` uses without a config. |
@@ -133,7 +134,8 @@ Derived with `git diff` against `v28.1.0` on the branch for #15: 10 files, 96 in
 | `web_src/js/index.ts` | Import and init of `initRepoPipelineTriggerForm`, `initRepoPipelineRunView` and `initRepoAgentTerminal`. |
 | `package.json`, `pnpm-lock.yaml` | `@xterm/xterm` and `@xterm/addon-fit`, for the terminal page. |
 | `Makefile` | The `release-anorak` target, which builds the release assets (docs/anorak/releases.md). |
-| `Makefile`, `modules/setting/testenv.go`, `.gitignore`, `.dockerignore`, `Dockerfile`, `Dockerfile.rootless`, `.air.toml`, `contrib/development/vscode/tasks.json`, `docs/build-source.md` | The built binary is `anorak` (`anorak.exe` on Windows): `EXECUTABLE` and `generate-manpage` in the Makefile, the tests' `AppPath`, the ignore lines (keeping `/gitea`), the Dockerfiles' build output path (the image keeps `/app/gitea/gitea`), air's and VS Code's build and run, and the commands in the build docs. `clean` and the source tarball also drop a `gitea` binary left from before the rename. |
+| `Makefile`, `.golangci.yml` | `security-check` also looks up the base version of the go-smb2 copy in `third_party/go-smb2` by name, since govulncheck can't tell a module replaced by a folder; the formatters skip `third_party/`. |
+| `Makefile`, `modules/setting/testenv.go`, `.gitignore`, `.air.toml`, `contrib/development/vscode/tasks.json`, `docs/build-source.md` | The built binary is `anorak` (`anorak.exe` on Windows): `EXECUTABLE` and `generate-manpage` in the Makefile, the tests' `AppPath`, the ignore lines (keeping `/gitea`), air's and VS Code's build and run, and the commands in the build docs. `clean` and the source tarball also drop a `gitea` binary left from before the rename. |
 | `tests/gitea-repositories-meta/*/*.git/hooks/*.d/gitea` | The fixture repos' hooks run `$GITEA_ROOT/anorak`. Fixture repos added by an upstream merge need the same change. |
 | `Makefile`, `tools/test-e2e.sh`, `.gitignore` | The `anorak-e2e-host` target, a prerequisite of `test-e2e` on Linux, which passes its path as `ANORAK_E2E_TERMINAL_HOST`; `test-e2e.sh` then adds `[anorak.agents] ENABLED = true` to the server's config. The binary is ignored. |
 | `docs/testing.md` | `ANORAK_E2E_TERMINAL_REQUIRED` and the terminal test's host, under end-to-end tests; the end-to-end tests CI runs, under continuous integration. |
@@ -171,7 +173,8 @@ Derived with `git diff` against `v28.1.0` on the branch for #15: 10 files, 96 in
 | `routers/web/auth/auth.go` | `checkNewPassword` (the password checks) and `renderCreateUserError` (the `CreateUser` error messages), moved out of `SignUpPost` and `createUserInContext` unchanged, so the invite page (`anorak_invite.go`) uses them too. |
 | `modules/web/routing/logger.go`, `services/context/access_log.go` | Request URIs go through `httplib.RedactURI`, which hides an invite link's token; the access log gets a copy of the request with its path and Referer redacted. |
 | `templates/admin/user/list.tmpl` | An Invite links button beside Create User Account. |
-| `modules/session/virtual.go` | `VirtualSession` is registered with `RegisterFn`, which records the newest provider, and `Exists` asks it whether a session ID still exists, for the agents live socket. |
+| `modules/session/virtual.go` | `VirtualSession` is registered with `RegisterFn`, which records the newest provider, and `Exists` asks it whether a session ID still exists, for the agents live socket. `VirtualStore` also wraps every stored session but memory's: `Release` saves only the keys the request changed, into the session as it is by then, and never brings back a session removed meanwhile; the provider locks by session ID instead of all sessions at once. |
+| `modules/session/db.go`, `modules/session/redis.go`, `models/auth/session.go` | `Touch` and `TouchSession`, which push out a session's expiry without writing its data, for a request that changed nothing. Redis saves with `XX`, so another process's sign-out isn't undone. |
 | `services/pubsub/broker.go`, `services/pubsub/memory.go`, `services/pubsub/redis.go`, their tests | `SubscribeStrict` on `Broker` and both backends: a strict subscriber is closed instead of dropping a message, through `removeLocked`; the Redis `subscribe` serves both, after upstream's SUBSCRIBE acknowledgement wait, and returns its error, which `SubscribeStrict` passes on. The memory backend keeps subscribers as `memorySub` with a close guard. |
 | `templates/swagger/v1-swagger.generated.json`, `templates/swagger/v1-openapi3.generated.json` | Generated from the agents API's annotations; regenerate with `make generate-swagger` after a merge. |
 | `services/user/delete.go` | Import of `models/anorak`. `anorak_model.FenceAgentUser`, `DeleteAgentHosts` for the user's retired personal hosts and `RetireAgentHostsInTx` for their host on the server before `DeleteBeans`, and the user's `AgentConnection`, `AgentRunnerToken`, `AgentHostUser` and `AgentProfile` rows in its list. |
@@ -289,14 +292,14 @@ Since #14, `modelmigration/migrations.go` and `modelmigration/v29/` have no Anor
 
 ## After each merge
 
-Run from the merge branch. CI runs the same checks on the PR (`build`, `lint-go`, `lint-go-windows`, `lint-go-darwin`, `test` in `.github/workflows/ci.yml`).
+Run from the merge branch. CI runs the same checks on the PR (`release-build`, `lint-go`, `lint-go-windows-macos`, `test`, `test-integration` in `.github/workflows/ci.yml`).
 
 ```sh
 make deps-frontend
-TAGS="bindata" make build                      # CI job: build
+TAGS="bindata" make build                      # CI job: release-build builds the same binary
 make deps-backend
-CI=1 TAGS="bindata" make generate-go lint-go   # CI jobs: lint-go, lint-go-windows
-GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 golangci-lint run --build-tags=darwin,bindata   # CI job: lint-go-darwin
+CI=1 TAGS="bindata" make generate-go lint-go   # CI jobs: lint-go, lint-go-windows-macos
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 golangci-lint run --build-tags=darwin,bindata   # CI job: lint-go-windows-macos
 go test -tags 'sqlite sqlite_unlock_notify' ./services/anorak/... ./models/anorak/... ./modules/anorak/...   # CI job: test
 ```
 

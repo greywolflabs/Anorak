@@ -43,7 +43,7 @@ func (c cardCalls) card(name string, content func(ctx context.Context, input jso
 			return Asked{}, "", cardError(err)
 		}
 		from, err := json.Marshal(card.Request)
-		return Asked{Summary: card.Summary, Pin: card.Pin, Seal: card.Seal, Edit: card.Edit}, string(from), err
+		return Asked{Summary: card.Summary, Pin: card.Pin, Seal: card.Seal, Edit: card.Edit, Granted: card.Granted && agent.ServerGranted[name]}, string(from), err
 	}
 }
 

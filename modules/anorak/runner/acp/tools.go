@@ -227,7 +227,7 @@ func (s *session) askTool(ctx context.Context, callID, tool string, a runner.Ask
 	var wait chan agent.ApprovalDecision
 	var abort chan struct{}
 	over := false
-	options := []agent.ApprovalDecision{agent.AllowOnce, agent.Deny}
+	options := agent.ToolOptions(tool)
 	s.inOrder(ctx, func() {
 		s.closeText()
 		s.mu.Lock() // to the card, as request does

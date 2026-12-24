@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -60,11 +61,18 @@ type session struct {
 
 	// the server takes one approval at a time: a request holds the slot until the person answers it, also after the
 	// CLI cancelled it unless the server takes its withdrawal, since it waits for the answer all the same
-	slot  chan struct{}
-	state interface{ Save(json.Value) error } // the attempt's spool
-	id    string                              // the CLI's session
-	own   map[string]runner.Tool              // the runner's tools, as the CLI names them
-	calls *callIDs                            // the IDs of their calls the gate let through
+	slot    chan struct{}
+	state   interface{ Save(json.Value) error } // the attempt's spool
+	stMu    sync.Mutex                          // guards st
+	st      state                               // what the spool holds of the CLI's session
+	log     *slog.Logger                        // the attempt's, nil for none
+	keep    bool                                // the session may be kept for the folder's next turn
+	records bool                                // the server takes the record of a turn's session, which a compaction goes in
+	had     []string                            // the reference blocks a continued session already has, which its turn didn't send again
+	base    float64                             // the session's running total as the attempt started
+	baseBy  map[string]tokens                   // its totals by model then
+	own     map[string]runner.Tool              // the runner's tools, as the CLI names them
+	calls   *callIDs                            // the IDs of their calls the gate let through
 
 	mu          sync.Mutex
 	asked       string          // the approval the server waits for an answer to
@@ -84,7 +92,12 @@ type session struct {
 	published    bool               // a plan revision or an approval went out, which a resumed session can't account for
 	blocks       map[int]agent.Kind // stream block index → the delta kind it streams
 	model        string
-	contextUsed  int64 // the input of the main chain's latest request, cache included
+	contextUsed  int64     // the input of the main chain's latest request, cache included
+	cache        string    // the kind of the main chain's cache writes, as cacheKind keeps it
+	at           time.Time // when the main chain's latest request that said its size was answered
+	unsized      bool      // the main chain's latest request didn't say its size
+	requestCount int       // the main chain's requests in the turn
+	lastRequest  string    // the latest one's message ID, which each of its content blocks' lines repeats
 	planNumber   int
 	planID       string
 	planRevision string
@@ -92,6 +105,11 @@ type session struct {
 	planDraft    string
 	exit         *time.Timer
 	context      *contextState // nil unless the lease says context_items
+	sub          *subAgents
+	waiting      *Result           // the main agent's result, while the turn waits for its sub-agents
+	used         Usage             // the turn's results', summed
+	total        float64           // the session's running total, as the last result that said one says
+	totals       map[string]tokens // the session's totals by model, as the last result that said them says
 }
 
 func (s *session) Output() <-chan runner.Output { return s.out }
@@ -143,7 +161,23 @@ func (s *session) Interrupt(ctx context.Context) error {
 	s.mu.Lock()
 	s.interrupted = true
 	s.mu.Unlock()
-	return s.conn.Interrupt(ctx)
+	if err := s.conn.Interrupt(ctx); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	select { // the CLI may have no turn of its own to end while the turn waits for sub-agents
+	case s.requests <- func() {
+		if s.waiting != nil && s.exit == nil {
+			s.endTurn(s.waiting)
+		}
+		close(done)
+	}:
+		<-done
+	case <-s.loopDone:
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	return nil
 }
 
 func (s *session) Stop() error {
@@ -222,12 +256,25 @@ func (s *session) inOrder(ctx context.Context, f func()) error {
 }
 
 func (s *session) handle(m *Message) {
+	if s.exit != nil { // the turn ended while the CLI went on, as an interrupt's while it waited for sub-agents
+		return
+	}
 	switch m.Type {
 	case TypeSystem:
+		if t, err := m.TaskStarted(); err == nil {
+			s.taskStarted(t)
+		}
+		if n, err := m.TaskNotification(); err == nil {
+			s.taskEnded(n)
+		}
+		if c, err := m.Compacted(); err == nil && c.ParentToolUseID == "" {
+			s.compacted(c)
+		}
 		if init, err := m.SystemInit(); err == nil {
 			if init.Model != "" {
 				s.model = init.Model
 			}
+			s.adopt(init.SessionID)
 			if s.context != nil && !s.context.sent {
 				s.emitContext(s.context.startItems(init))
 			}
@@ -291,9 +338,14 @@ func (s *session) assistant(m *Message) {
 	if err != nil {
 		return
 	}
-	sub := a.ParentToolUseID != ""
+	parent := a.ParentToolUseID
+	sub := parent != ""
 	for _, b := range a.Message.Content {
 		switch {
+		case b.Type == "text" && sub && strings.TrimSpace(b.Text) != "":
+			if sa := s.subs().byCall[parent]; sa != nil {
+				sa.lastText = b.Text // a background one's answer; never sent as a message
+			}
 		case b.Type == "text" && !sub && strings.TrimSpace(b.Text) != "":
 			s.emit(agent.KindMessageAgent, agent.MessageAgent{Text: b.Text})
 		case b.Type == "thinking" && !sub && strings.TrimSpace(b.Thinking) != "":
@@ -303,7 +355,16 @@ func (s *session) assistant(m *Message) {
 			if t, own := s.own[b.Name]; own {
 				input = t.JournalInput(input)
 			}
-			s.emit(agent.KindToolCall, agent.ToolCall{CallID: safeName(b.ID), Tool: safeName(b.Name), Title: toolTitle(b.Name, input), Input: object(input)})
+			call := agent.ToolCall{CallID: safeName(b.ID), Tool: safeName(b.Name), Title: toolTitle(b.Name, input), Input: object(input)}
+			if sub {
+				call.Parent = safeName(parent)
+			}
+			if subAgentTools[b.Name] && call.Input != nil {
+				call.SubAgent, call.Input = subAgentCall(call.Input)
+				s.holdCall(parent, b.ID, call)
+			} else {
+				s.emitUnder(parent, "", agent.KindToolCall, call)
+			}
 			if b.Name == "Skill" && !sub && s.context != nil && s.context.sent {
 				s.emitContext(s.context.skillCall(b.Input))
 			}
@@ -315,11 +376,61 @@ func (s *session) assistant(m *Message) {
 	if a.Message.Model != "" {
 		s.model = a.Message.Model
 	}
-	u := a.Message.Usage
-	if used := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens; used > 0 && used != s.contextUsed {
-		s.contextUsed = used
-		s.send(runner.Output{Context: &agent.ContextWindow{UsedTokens: used}})
+	if id := a.Message.ID; id == "" || id != s.lastRequest {
+		s.lastRequest = id
+		s.requestCount++
 	}
+	u := a.Message.Usage
+	s.cache = cacheKind(s.cache, u.CacheCreation)
+	used := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
+	if s.unsized = used <= 0; used > 0 {
+		s.at = time.Now()
+		if used != s.contextUsed {
+			s.contextUsed = used
+			s.send(runner.Output{Context: &agent.ContextWindow{UsedTokens: used}})
+		}
+	}
+}
+
+// tokens are what a session used of one model, or a turn of all.
+type tokens struct {
+	Input      int64 `json:"input,omitzero"`
+	CacheWrite int64 `json:"cache_write,omitzero"`
+	CacheRead  int64 `json:"cache_read,omitzero"`
+	Output     int64 `json:"output,omitzero"`
+}
+
+func (t tokens) add(u tokens, sign int64) tokens {
+	return tokens{Input: t.Input + sign*u.Input, CacheWrite: t.CacheWrite + sign*u.CacheWrite, CacheRead: t.CacheRead + sign*u.CacheRead, Output: t.Output + sign*u.Output}
+}
+
+func byModel(usage map[string]ModelUsage) map[string]tokens {
+	by := make(map[string]tokens, len(usage))
+	for name, u := range usage {
+		by[name] = tokens{Input: u.InputTokens, CacheWrite: u.CacheCreationInputTokens, CacheRead: u.CacheReadInputTokens, Output: u.OutputTokens}
+	}
+	return by
+}
+
+// turnTokens is what a turn used: what it added to the session's totals by model, which count the requests that write
+// no message, such as a compaction's. It is the turn's results' usage summed when no result said the totals, or when
+// they add less than that, as after a CLI killed before it kept them, which a resume carries on from.
+func turnTokens(base, totals map[string]tokens, used Usage) tokens {
+	fromUsage := tokens{Input: used.InputTokens, CacheWrite: used.CacheCreationInputTokens, CacheRead: used.CacheReadInputTokens, Output: used.OutputTokens}
+	if totals == nil {
+		return fromUsage
+	}
+	var t tokens
+	for _, now := range totals {
+		t = t.add(now, 1)
+	}
+	for _, was := range base {
+		t = t.add(was, -1)
+	}
+	if t.Input < fromUsage.Input || t.CacheWrite < fromUsage.CacheWrite || t.CacheRead < fromUsage.CacheRead || t.Output < fromUsage.Output {
+		return fromUsage
+	}
+	return t
 }
 
 // mainWindow is the context window of the turn's main model in a result's usage by model: its own entry, the one entry
@@ -342,6 +453,65 @@ func mainWindow(usage map[string]ModelUsage, model string) int64 {
 	return found
 }
 
+// cacheKind is the kind of the cache writes so far after a request wrote c: "5m" once any was the 5-minute kind, as
+// a read refreshes an entry for its own life, else "1h" once one was the 1-hour kind.
+func cacheKind(kind string, c CacheCreation) string {
+	switch {
+	case c.Ephemeral5m > 0:
+		return "5m"
+	case c.Ephemeral1h > 0 && kind == "":
+		return "1h"
+	}
+	return kind
+}
+
+// keepRequest keeps in st the main chain's latest request: when it was answered and its context, none when it didn't
+// say (so the session starts new), and the session's cache kind. A turn that made none keeps the kept session's.
+func (s *session) keepRequest(st *state) {
+	st.Cache = shorterCache(st.Cache, s.cache)
+	switch {
+	case s.unsized:
+		st.Context = 0
+	case !s.at.IsZero():
+		st.At, st.Context = s.at, s.contextUsed
+	}
+}
+
+// shorterCache is the kind of the two whose writes live the shorter time, as cacheKind keeps a session's.
+func shorterCache(a, b string) string {
+	if a == "5m" || b == "5m" {
+		return "5m"
+	}
+	return cmp.Or(a, b)
+}
+
+// compacted notes that the CLI compacted the session: the summary it goes on with may lack what Anorak told it, so a
+// session that may be kept starts new at the folder's next turn. Kept at once, for a resume after a restart.
+func (s *session) compacted(c *Compacted) {
+	if s.log != nil {
+		s.log.Info("the engine compacted the session", "trigger", c.Metadata.Trigger, "before", c.Metadata.Pre, "after", c.Metadata.Post)
+	}
+	item := agent.ContextItem{Kind: agent.ContextCompaction, Trigger: c.Metadata.Trigger, BeforeTokens: c.Metadata.Pre, AfterTokens: c.Metadata.Post}
+	if !item.Valid() {
+		item.Trigger = "" // a word the server wouldn't take is left out
+	}
+	if s.records && item.Valid() { // whatever the switch: it explains the context figure's drop
+		s.emit(agent.KindContextLoaded, agent.ContextLoaded{Items: []agent.ContextItem{item}})
+	}
+	if !s.keep {
+		return
+	}
+	s.stMu.Lock()
+	s.st.Compacted = true // also when this save fails, so the turn's end keeps it
+	s.stMu.Unlock()
+	if err := s.saveState(nil); err != nil && s.log != nil {
+		s.log.Warn("keep that the session compacted", "err", err)
+	}
+}
+
+// KeptBlocks are the reference blocks a continued session has as they are, which its turn didn't give again.
+func (s *session) KeptBlocks() []string { return s.had }
+
 // syntheticModel names the messages the CLI writes itself, which report no request.
 const syntheticModel = "<synthetic>"
 
@@ -353,6 +523,16 @@ func (s *session) user(m *Message) {
 	blocks, err := u.Blocks()
 	if err != nil {
 		return
+	}
+	use := agentResult(u.ToolUseResult)
+	results := 0
+	for _, b := range blocks {
+		if b.Type == "tool_result" {
+			results++
+		}
+	}
+	if results != 1 { // the CLI's account is of a message's one result
+		use = nil
 	}
 	for _, b := range blocks {
 		if b.Type != "tool_result" {
@@ -368,7 +548,9 @@ func (s *session) user(m *Message) {
 		case b.IsError:
 			status = agent.ToolError
 		}
-		s.emit(agent.KindToolResult, agent.ToolResult{CallID: safeName(b.ToolUseID), Status: status, Output: resultText(b.Content)})
+		if !s.subAgentEnd(u.ParentToolUseID, &b, status, use) {
+			s.emitUnder(u.ParentToolUseID, "", agent.KindToolResult, agent.ToolResult{CallID: safeName(b.ToolUseID), Status: status, Output: resultText(b.Content)})
+		}
 		for _, t := range s.own {
 			if t.Asks {
 				t.Ended(b.ToolUseID) // an allowed call the CLI dropped approves nothing more
@@ -384,6 +566,28 @@ func (s *session) result(m *Message) {
 		return
 	}
 	s.givenUp() // the cancel came before the result
+	s.used.InputTokens += r.Usage.InputTokens
+	s.used.OutputTokens += r.Usage.OutputTokens
+	s.used.CacheReadInputTokens += r.Usage.CacheReadInputTokens
+	s.used.CacheCreationInputTokens += r.Usage.CacheCreationInputTokens
+	s.total = max(s.total, r.TotalCostUSD) // the session's running total, unlike usage: a result without one leaves it
+	if len(r.ModelUsage) > 0 {
+		s.totals = byModel(r.ModelUsage)
+	}
+	s.mu.Lock()
+	interrupted, unanswered := s.interrupted, s.asked != ""
+	s.mu.Unlock()
+	if !interrupted && !unanswered && !r.IsError && s.runningSubAgents() > 0 {
+		s.waiting = r // the CLI passes each sub-agent's answer on in a turn of its own, which is this turn's
+		return
+	}
+	s.endTurn(r)
+}
+
+// endTurn ends the turn with its last result, on the loop.
+func (s *session) endTurn(r *Result) {
+	s.waiting = nil
+	s.flushSubAgents()
 	s.mu.Lock()
 	interrupted, unanswered := s.interrupted, s.asked != ""
 	s.mu.Unlock()
@@ -403,9 +607,28 @@ func (s *session) result(m *Message) {
 		for name := range r.ModelUsage {
 			model = cmp.Or(model, name)
 		}
-		usage := &agent.Usage{InputTokens: r.Usage.InputTokens + r.Usage.CacheCreationInputTokens, OutputTokens: r.Usage.OutputTokens, CacheReadTokens: r.Usage.CacheReadInputTokens}
-		if r.TotalCostUSD > 0 {
-			usage.CostUSD = &r.TotalCostUSD
+		used := turnTokens(s.baseBy, s.totals, s.used)
+		usage := &agent.Usage{InputTokens: used.Input + used.CacheWrite, OutputTokens: used.Output, CacheReadTokens: used.CacheRead}
+		if cost := s.total - s.base; cost > 0 { // none when the CLI carried on from less than the session had
+			usage.CostUSD = &cost
+		}
+		if s.log != nil { // the journal's input adds the cache's writes, which a kept session's trial reads apart
+			attrs := []any{"input", used.Input, "cache_write", used.CacheWrite, "cache_read", used.CacheRead, "output", used.Output, "requests", s.requestCount, "session_cost", s.total}
+			if s.cache != "" {
+				attrs = append(attrs, "cache", s.cache)
+			}
+			s.log.Info("the turn's tokens", attrs...)
+		}
+		if s.keep {
+			if err := s.saveState(func(st *state) {
+				st.Cost, st.Ended = s.total, true
+				if s.totals != nil {
+					st.Tokens = s.totals
+				}
+				s.keepRequest(st)
+			}); err != nil && s.log != nil {
+				s.log.Warn("keep the session's running cost; the folder's next turn starts a new session", "err", err)
+			}
 		}
 		claims := &agent.RunnerClaims{ModelReported: model, EngineVersion: s.version, Usage: usage}
 		if s.contextUsed > 0 {
@@ -524,16 +747,44 @@ func (s *session) markPublished() bool {
 	if s.published {
 		return true
 	}
-	raw, err := json.Marshal(state{SessionID: s.id, Published: true})
-	if err == nil {
-		err = s.state.Save(raw)
-	}
-	if err != nil {
+	if err := s.saveState(func(st *state) { st.Published = true }); err != nil {
 		_ = s.Stop()
 		return false
 	}
 	s.published = true
 	return true
+}
+
+// saveState keeps the session's state in the attempt's spool, after change when one is given.
+func (s *session) saveState(change func(*state)) error {
+	s.stMu.Lock()
+	defer s.stMu.Unlock()
+	st := s.st
+	if change != nil {
+		change(&st)
+	}
+	raw, err := json.Marshal(st)
+	if err == nil {
+		err = s.state.Save(raw)
+	}
+	if err == nil {
+		s.st = st
+	}
+	return err
+}
+
+// adopt keeps the session ID the CLI says it runs when it isn't the one it was started with, as a resume that forked
+// the session: the next turn must not continue one that lacks this turn. On the loop.
+func (s *session) adopt(id string) {
+	s.stMu.Lock()
+	same := id == s.st.SessionID
+	s.stMu.Unlock()
+	if _, err := uuid.Parse(id); same || err != nil {
+		return
+	}
+	if s.saveState(func(st *state) { st.SessionID = id }) != nil {
+		_ = s.Stop()
+	}
 }
 
 func (s *session) deny(callID string) {
@@ -646,7 +897,7 @@ func (s *session) canUseTool(ctx context.Context, req *CanUseTool) (*PermissionR
 	switch {
 	case own.Asks: // offered in build turns only
 		allowed, err := own.Ask(ctx, req.ToolUseID, req.Input, func(a runner.Asked) (string, bool, error) {
-			return s.request(ctx, req, a, []agent.ApprovalDecision{agent.AllowOnce, agent.Deny})
+			return s.request(ctx, req, a, agent.ToolOptions(req.ToolName))
 		})
 		if err != nil || !allowed {
 			s.deny(req.ToolUseID)
@@ -708,8 +959,9 @@ func (s *session) request(ctx context.Context, req *CanUseTool, a runner.Asked, 
 		s.mu.Lock()
 		s.asked, s.askedCtx, s.askedReq, s.offered, s.answer = id, ctx, req, options, wait
 		s.mu.Unlock()
+		s.release(req.ToolUseID) // a sub-agent's call goes out before what asks about it
 		s.emit(agent.KindApprovalRequested, agent.ApprovalRequested{
-			RequestID: id, CallID: safeName(req.ToolUseID), Tool: safeName(req.ToolName), Summary: conversation.Cut(a.Summary, 1024),
+			RequestID: id, CallID: safeName(req.ToolUseID), Tool: safeName(req.ToolName), Summary: conversation.Cut(a.Summary, 1024), Parent: s.parentOf(req.AgentID),
 			Options: options, Permission: a.Permission, PermissionPin: a.PermissionPin, Pin: a.Pin, Seal: a.Seal, Edit: a.Edit,
 		})
 	})

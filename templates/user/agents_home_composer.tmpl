@@ -2,9 +2,9 @@
 <div id="agents-home-composer"{{if not .HomeStartRepos}} class="tw-hidden"{{end}} data-live-keep data-repos="{{JsonUtils.EncodeToString .HomeStartRepos}}">
 {{if .HomeStartTexts}}
 <form class="agent-task-form agents-home-compose" data-action="{{if .HomeStartRepo}}{{.HomeStartRepo.Link}}/agents{{end}}" data-task-url="{{if .HomeStartRepo}}{{.HomeStartRepo.Link}}/agents/{{end}}"
-	data-texts="{{JsonUtils.EncodeToString .HomeStartTexts}}" data-start="{{JsonUtils.EncodeToString .HomeStart}}"{{if .HomeStartRepo}} data-repo-id="{{.HomeStartRepo.ID}}" data-repo="{{.HomeStartRepo.Name}}"{{end}}>
-	{{template "shared/anorak/task_prompt" (dict "ID" "agents-home-text" "Label" (ctx.Locale.Tr "agents.home.start_label") "Placeholder" (ctx.Locale.Tr "agents.home.start_placeholder") "Issues" .HomeStartIssues "Repo" .HomeStartRepo "Repos" .HomeStartRepos "Branch" .HomeStartBranch "Branches" .HomeStartBranches "Prefill" .HomeStartPrefill "Plan" .HomeStartPrefill "Autofocus" .HomeStartPrefill)}}{{/* a prefill asks a question, so it plans; without one the page keeps j and k for the inbox */}}
-	<p class="agent-start-under">{{svg "octicon-lock" 12}} {{ctx.Locale.Tr "agents.workspace.visibility"}}</p>
+	data-texts="{{JsonUtils.EncodeToString .HomeStartTexts}}" data-start="{{JsonUtils.EncodeToString .HomeStart}}"{{if .HomeStartRepo}} data-repo-id="{{.HomeStartRepo.ID}}" data-repo="{{.HomeStartRepo.Name}}"{{if .HomeStartRepo.Project}} data-project{{end}}{{end}}>
+	{{template "shared/anorak/task_prompt" (dict "ID" "agents-home-text" "Label" (ctx.Locale.Tr "agents.home.start_label") "Placeholder" (ctx.Locale.Tr "agents.home.start_placeholder") "Issues" .HomeStartIssues "Repo" .HomeStartRepo "Repos" .HomeStartRepos "NewProject" .HomeNewProject "Branch" .HomeStartBranch "Branches" .HomeStartBranches "Prefill" .HomeStartPrefill "Plan" .HomeStartPrefill "Autofocus" .HomeStartPrefill)}}{{/* a prefill asks a question, so it plans and takes the focus */}}
+	<p class="agent-start-under">{{svg "octicon-lock" 12}} <span class="agents-home-seen">{{if and .HomeStartRepo .HomeStartRepo.Project}}{{ctx.Locale.Tr (print "agents.project.seen_" .HomeStartRepo.Seen)}}{{else}}{{ctx.Locale.Tr "agents.workspace.visibility"}}{{end}}</span></p>
 	<div class="agent-repo-notes"></div>
 	<div class="agents-home-block agents-home-start-state tw-hidden" role="status"></div>
 	<div class="agent-task-new-error agents-home-block tw-hidden" role="alert"></div>

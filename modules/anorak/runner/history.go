@@ -43,6 +43,10 @@ type HistoryRules interface {
 	// ReplayItems are the context items of what the turn's replay gives in place of earlier turns: the history_summary
 	// item of its summary, and history_left_out items of the turns it leaves out without one.
 	ReplayItems(conv []agent.Envelope) []agent.ContextItem
+	// Unfit names what in the conversation keeps turn from continuing the session that ended the turn kept, or, with
+	// none kept, the last turn of mode, by the journal's codes of agent.SessionReasons; nil when what happened in
+	// between can be told as text.
+	Unfit(conv []agent.Envelope, mode agent.Phase, kept, turn string) []string
 }
 
 // WithHistory gives the runner the rules of its engines' replays, so it writes history summaries.

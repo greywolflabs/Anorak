@@ -17,7 +17,6 @@ import (
 	"gitea.dev/modules/validation"
 	"gitea.dev/modules/zstd"
 
-	"github.com/blakesmith/ar"
 	"github.com/ulikunitz/xz"
 )
 
@@ -90,10 +89,10 @@ func IsValidDistributionOrComponent(s string) bool {
 // ParsePackage parses the Debian package file
 // https://manpages.debian.org/bullseye/dpkg-dev/deb.5.en.html
 func ParsePackage(r io.Reader) (*Package, error) {
-	arr := ar.NewReader(r)
+	arr := newArReader(r)
 
 	for {
-		hd, err := arr.Next()
+		name, err := arr.Next()
 		if err == io.EOF {
 			break
 		}
@@ -101,11 +100,11 @@ func ParsePackage(r io.Reader) (*Package, error) {
 			return nil, err
 		}
 
-		if strings.HasPrefix(hd.Name, controlTar) {
+		if strings.HasPrefix(name, controlTar) {
 			var inner io.Reader
 			// https://man7.org/linux/man-pages/man5/deb-split.5.html#FORMAT
 			// The file names might contain a trailing slash (since dpkg 1.15.6).
-			switch strings.TrimSuffix(hd.Name[len(controlTar):], "/") {
+			switch strings.TrimSuffix(name[len(controlTar):], "/") {
 			case "":
 				inner = arr
 			case ".gz":

@@ -1,5 +1,5 @@
-{{$site := .PipelineSite}}
-{{$ref := .PipelineRef}}
+{{$site := or .DetailsSite .PipelineSite}}{{/* a use's own page draws its pipeline repository's file beside the code repository's list */}}
+{{$ref := or .DetailsRef .PipelineRef}}
 {{$nodes := .CanvasEditable}}
 <aside class="pb-right" id="pb-side" {{if $nodes}}aria-label="{{ctx.Locale.Tr "repo.pipelines_side_label"}}"{{else}}aria-labelledby="pb-side-h"{{end}}{{if .TracePicked}} data-pb-run-picked{{end}}>
 	<div class="pb-rtop">
@@ -40,6 +40,7 @@
 					<div class="pb-rnone">{{ctx.Locale.Tr "repo.pipelines_details_no_trigger"}}</div>
 				{{end}}
 			{{end}}
+			{{with .SharedUse}}{{if .UsedBy}}<div class="pb-rfaint" data-testid="used-by">{{ctx.Locale.TrN .UsedBy "repo.pipelines_shared_used_by_1" "repo.pipelines_shared_used_by_n" .UsedBy}}</div>{{end}}{{end}}
 		</section>
 		<section class="pb-rcard" aria-labelledby="pb-details-run" data-testid="details-run">
 			<h3 id="pb-details-run">{{svg "octicon-play" 13}} {{if .DraftRunsPage}}{{ctx.Locale.Tr "repo.pipelines_details_draft_runs"}}{{else if .TracePicked}}{{ctx.Locale.Tr "repo.pipelines_builder_run_picked"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}{{end}}</h3>

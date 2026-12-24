@@ -64,6 +64,8 @@ func Routes() *web.Router {
 	m.Group("", func() {
 		m.Get(agent.TerminalControlPath, routing.MarkLongPolling(), terminalControl)
 		m.Get(agent.TerminalStreamPath+"{attachment}", routing.MarkLongPolling(), terminalStream)
+		m.Get(agent.PreviewStreamPath+"{conn}", routing.MarkLongPolling(), previewStream)
+		m.Get(agent.PreviewOutputPath+"{conn}", routing.MarkLongPolling(), previewStream)
 		m.Post("/poll", poll)
 		m.Post("/titles/{id}", titleResult)
 		m.Post("/model-servers/checks/{id}", modelServerCheckResult)
@@ -75,6 +77,7 @@ func Routes() *web.Router {
 		m.Group("/leases/{attempt}", func() {
 			m.Post("/renew", renew)
 			m.Post("/events", events)
+			m.Post(agent.LeaseSavePath, leaseSaveTurn)
 			m.Post("/deltas", deltas)
 			m.Get("/conversation", conversation)
 			m.Get("/branch", leaseBranch)
@@ -94,6 +97,9 @@ func Routes() *web.Router {
 			m.Get("/docs/deleted", leaseDriveDeleted)
 			m.Post("/docs/change", leaseDriveChange)
 			m.Post("/artifacts", leasePublishArtifact)
+			m.Post("/apps", leaseStartApp)
+			m.Get("/apps", leaseAppStatus)
+			m.Post("/apps/{run}", leaseReportApp)
 			m.Post("/issues", leaseCreateIssue)
 			m.Post("/merge-order", leaseSetMergeOrder)
 			m.Post("/repos", leaseAddRepo)
@@ -146,14 +152,17 @@ func Routes() *web.Router {
 }
 
 // authenticateCleanup is authenticate for the calls a retiring host still makes: while agents are off, they exist only
-// for a retiring host, and answer 404 to anyone else, as the whole API does.
+// for a retiring host, and answer 404 to anyone else, as the whole API does, but for the heartbeat of a host that
+// runs apps, which hears what to stop.
 func authenticateCleanup(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		token, _ := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
 		runner, err := anorak_service.AuthenticateRunner(req.Context(), req.Header.Get(agent.RunnerUUIDHeader), token)
 		if (err != nil || runner.Active()) && !anorak_service.AgentsOn(req.Context()) {
-			http.NotFound(w, req)
-			return
+			if err != nil || req.Method != http.MethodPost || !strings.HasSuffix(req.URL.Path, "/heartbeat") || !anorak_service.HostRunsApps(runner) {
+				http.NotFound(w, req)
+				return
+			}
 		}
 		if err != nil {
 			writeError(w, req, err)
@@ -177,10 +186,10 @@ func activeHost(next http.Handler) http.Handler {
 // check of the tool's group.
 func leaseApproval(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if id := req.Header.Get(agent.ApprovalHeader); id != "" {
-			prefix := "/leases/" + url.PathEscape(chi.URLParam(req, "attempt"))
-			_, path, ok := strings.Cut(req.URL.EscapedPath(), prefix)
-			if !ok {
+		prefix := "/leases/" + url.PathEscape(chi.URLParam(req, "attempt"))
+		_, path, cut := strings.Cut(req.URL.EscapedPath(), prefix)
+		if id := req.Header.Get(agent.ApprovalHeader); id != "" || grantRoutes[req.Method+" "+path] {
+			if !cut {
 				writeJSON(w, http.StatusUnprocessableEntity, agent.ProtocolError{Code: "invalid", Message: "the lease path is malformed"})
 				return
 			}
@@ -189,11 +198,18 @@ func leaseApproval(next http.Handler) http.Handler {
 				writeError(w, req, err)
 				return
 			}
-			req = pinned.WithContext(anorak_service.WithLeaseApproval(pinned.Context(), id))
+			req = pinned
+			if id != "" {
+				req = req.WithContext(anorak_service.WithLeaseApproval(req.Context(), id))
+			}
 		}
 		next.ServeHTTP(w, req)
 	})
 }
+
+// grantRoutes are the lease routes a driver's Always for this task may let through without a card, by the pin of
+// their request.
+var grantRoutes = map[string]bool{"POST /apps": true}
 
 func agentsOn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -1581,4 +1597,57 @@ func retirementRemoved(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, progress)
+}
+
+// leaseStartApp makes the run of the agent's start_app, which the host then starts.
+func leaseStartApp(w http.ResponseWriter, req *http.Request) {
+	gen, ok := queryInt(req.URL.Query(), "gen", true)
+	if !ok {
+		writeInvalidQuery(w)
+		return
+	}
+	var in agent.AppStartRequest
+	if !decodeUpTo(w, req, &in, 4*agent.MaxAppCommand) { // room for the command's JSON escapes
+		return
+	}
+	answer, err := anorak_service.AgentLeaseStartApp(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, in)
+	if err != nil {
+		writeError(w, req, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// leaseReportApp takes the host's word on a run start_app made: how it stands, or how it ended.
+func leaseReportApp(w http.ResponseWriter, req *http.Request) {
+	gen, ok := queryInt(req.URL.Query(), "gen", true)
+	if !ok {
+		writeInvalidQuery(w)
+		return
+	}
+	var in agent.AppReport
+	if !decodeUpTo(w, req, &in, 4*1024) {
+		return
+	}
+	answer, err := anorak_service.AgentLeaseReportApp(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen, chi.URLParam(req, "run"), in)
+	if err != nil {
+		writeError(w, req, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// leaseAppStatus answers the task's app run as the server has it, for app_status.
+func leaseAppStatus(w http.ResponseWriter, req *http.Request) {
+	gen, ok := queryInt(req.URL.Query(), "gen", true)
+	if !ok {
+		writeInvalidQuery(w)
+		return
+	}
+	answer, err := anorak_service.AgentLeaseAppStatus(req.Context(), runnerOf(req), chi.URLParam(req, "attempt"), gen)
+	if err != nil {
+		writeError(w, req, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, answer)
 }

@@ -136,6 +136,12 @@ func appendAgentTask(ctx context.Context, repo *repo_model.Repository, index int
 
 // appendAgentTaskLocked is appendAgentTask for a caller that holds the repo's agent lock already.
 func appendAgentTaskLocked(ctx context.Context, repo *repo_model.Repository, index int64, plan func(task *anorak_model.AgentTask) (*writePlan, error)) (*writeResult, error) {
+	return appendAgentTaskAs(ctx, repo, index, "", plan)
+}
+
+// appendAgentTaskAs is appendAgentTaskLocked for a write of the project operation own, which every other write settles
+// before it plans.
+func appendAgentTaskAs(ctx context.Context, repo *repo_model.Repository, index int64, own string, plan func(task *anorak_model.AgentTask) (*writePlan, error)) (*writeResult, error) {
 	fresh, err := repo_model.GetRepositoryByID(ctx, repo.ID)
 	if err != nil {
 		return nil, err
@@ -155,6 +161,13 @@ func appendAgentTaskLocked(ctx context.Context, repo *repo_model.Repository, ind
 		}
 		if task != nil && task.Damaged {
 			return nil, errAgentsDamaged
+		}
+		if task != nil { // after the head was read: a row of an event written since makes this pass lose the append
+			if wrote, err := settleProjectOp(ctx, repo, task, own); err != nil {
+				return nil, err
+			} else if wrote {
+				continue
+			}
 		}
 		p, err := plan(task)
 		if err != nil {

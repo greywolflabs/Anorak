@@ -63,7 +63,8 @@ share. The test also looks for names the share already has, and says what Anorak
 
 **The share's files are never changed or removed.** When a name is taken, Anorak's copy is saved as
 `budget (from Anorak).xlsx`, then `budget (from Anorak 2).xlsx` and so on. A name that differs only by upper and lower
-case counts as taken, so the Drive never ends up with two names it can't tell apart.
+case, or only in how its accents are stored, counts as taken, so the Drive never ends up with two names it can't tell
+apart.
 
 Under **After the copy, the N files on this server**, pick:
 
@@ -121,16 +122,20 @@ While a copy runs or is stopped, Storage can't change: cancel the copy first.
 | History | Kept for changes made through Anorak (upload, edit, agents), in Anorak's own store. A change made directly on the share has no earlier version: History shows **Changed on the share**, without View or Restore. |
 | Rename or move on the share | Shows as a new file. Its Anorak history and links to it don't follow. |
 | Deleted files | Deletes made through Anorak land there as on the server. A file deleted on the share lands there too, as **deleted on the share**, when Anorak kept a version of it, and Restore puts it back on the share. Otherwise it's gone. |
-| Folders | Empty folders on the share show in the Drive. **New folder** makes the folder on the share right away. |
+| Folders | Empty folders on the share show in the Drive. **New folder** makes the folder on the share right away. Folders show no file count, as files can be added there from another computer any time. **Delete** reads the folder and the folders in it first, then says how many files go. A file or folder added on the share after that stays there, or, once Anorak has read the file, Delete asks you to open it again and count anew. In a folder with more than `SHARE_MAX_FILES` files, only the ones Anorak read go, and it says so. |
 | Limits | The Drive's space limit doesn't apply, because the share's free space is the limit. The per-upload limit still applies. |
 | `anorak dump` | Skips the files of Drives on shares. Back up the share where it lives. |
 | Linux, macOS, Windows (WSL2) | Samba is built in and the same everywhere. A folder on the server is mounted by the admin with each system's own tools. |
 
 ### Skipped items
 
+Names with accents show like the rest, however the share stores them: macOS writes `é` as an `e` plus an accent mark,
+and Windows and Linux as one character. The Drive shows and links them one way, and Anorak keeps the share's own name
+when it reads or writes the file. A new file or folder made from Anorak gets the one-character form.
+
 Some names on a share can't be in a Drive: links, devices and other special files, names that aren't valid text, paths
-longer than the Drive allows, and a second name that differs from another only by upper and lower case (a Drive's paths
-ignore case; NFS doesn't). The files your system writes for itself (`.DS_Store`, `Thumbs.db`, `desktop.ini`, Office's
+longer than the Drive allows, and a second name that differs from another only by upper and lower case, or only in how
+its accents are stored (a Drive's paths ignore both; NFS doesn't). The files your system writes for itself (`.DS_Store`, `Thumbs.db`, `desktop.ini`, Office's
 `~$*` files) are left out without a word. The Drive tab's footer says how many items aren't shown, such as "2 items on
 the share aren't shown"; click it for each path and why. The Storage form lists them too. Above 100,000 files
 (`SHARE_MAX_FILES`), the background check reads the first ones by path, and the Storage form says only those are

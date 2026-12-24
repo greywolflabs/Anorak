@@ -124,11 +124,17 @@ FILE_EXTENSIONS = .external
 RENDER_COMMAND = cat
 IS_INPUT_FILE = false
 RENDER_CONTENT_MODE = iframe
+
+[anorak.agents]
+; the Home tests count the projects and repositories they set up
+STARTER_PROJECT = false
 EOF
 
-# the terminal page's test runs an agent host against this server
+# the agents' tests run an agent host against this server, whose task app Preview serves on a free port
 if [ -n "${ANORAK_E2E_TERMINAL_HOST:-}" ]; then
-  printf '\n[anorak.agents]\nENABLED = true\n' >> "$WORK_DIR/custom/conf/app.ini"
+  PREVIEW_PORT=$(free_port)
+  while [ "$PREVIEW_PORT" = "$FREE_PORT" ] || [ "$PREVIEW_PORT" = "${PLAYWRIGHT_SERVER_PORT:-}" ]; do PREVIEW_PORT=$(free_port); done
+  printf 'ENABLED = true\nPREVIEW_PORTS = %s-%s\n' "$PREVIEW_PORT" "$PREVIEW_PORT" >> "$WORK_DIR/custom/conf/app.ini" # under [anorak.agents], the last section
 fi
 
 export GITEA_WORK_DIR="$WORK_DIR"

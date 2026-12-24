@@ -3,7 +3,7 @@ import {newIdempotencyKey} from './idempotency.ts';
 
 // The chat's operations, through the routes of routers/web/repo/agents_tasks.go, which answer as the API does.
 
-export type CommandResult = {ok: true, seq?: number, status: string, title?: string} | {ok: false, error: string, current?: Record<string, any>};
+export type CommandResult = {ok: true, seq?: number, status: string, title?: string} | {ok: false, error: string, message?: string, current?: Record<string, any>};
 
 const tries = 3;
 
@@ -22,7 +22,7 @@ export async function runCommand(url: string, body: Record<string, any>, {wait =
       } catch {} // a refusal the web layer answered before the route
       if (resp.ok) return {ok: true, seq: answer.seq, status: answer.status, title: answer.title};
       error = answer.error ?? 'failed';
-      if (resp.status < 500 && error !== 'in_progress') return {ok: false, error, current: answer.current};
+      if (resp.status < 500 && error !== 'in_progress') return {ok: false, error, message: answer.message, current: answer.current};
     } catch {} // the network: try again
     if (attempt >= tries) return {ok: false, error};
     await wait(500 * 2 ** attempt);

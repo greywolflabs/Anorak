@@ -1,14 +1,13 @@
 {{/* the Files list, beside Files and the node, node file and MCP server pages: ListSite is the pipeline repo it shows, none
    for a code repo with no readable one; ListFile, ListWorkflow, ListNodeFile and ListMCP the row that's open */}}
 {{$site := .ListSite}}
-{{$query := .ListQuery}}
 {{$newFile := and $site .FilesEditor (not .PipelineCIEmpty)}}
 <aside class="pb-files" id="pb-list" aria-label="{{ctx.Locale.Tr "repo.pipelines_list_label"}}">
 	{{template "repo/pipelines/list_top" (dict "New" $newFile "Places" .NewPipelinePlaces)}}
 	{{if not $site}}
-	{{template "repo/pipelines/shared_group" .}}
+	{{template "repo/pipelines/use_groups" .}}
 	{{template "repo/pipelines/workflows_group" .}}
-	{{if .CIUnreadable}}{{template "repo/pipelines/linked_foot" .}}{{end}}
+	{{template "repo/pipelines/linked_foot" .}}
 	{{else}}
 	{{$refPicker := ""}}
 	{{if not .PipelineCIEmpty}}{{$refPicker = dict
@@ -20,30 +19,26 @@
 		"CurrentRefShortName" .ListRef.Name
 		"RefLinkTemplate" (print $site.Link "/ref/{RefType}/{RefShortName}" (Iif $site.CI (print "?ci=" (QueryEscape $site.CI) (Iif .ListWorkflowQuery (print "&" .ListWorkflowQuery) "")) ""))
 	}}{{end}}
-	{{$rows := dict "Folders" .PipelineFolders "Runs" .FileRuns "Tags" .FileTags "Subtitles" .FileSubtitles "Href" (print $site.Link "?" $query "&file=") "On" .ListFile}}
 	{{if $site.Code}}
 		{{range .PipelineGroups}}
 			<div class="pb-sh" data-pb-group="{{.Repo.FullName}}">
 				<span title="{{.Repo.FullName}}">{{ctx.Locale.Tr "repo.pipelines_list_from" .Repo.FullName}}</span>
 				{{if and .Selected (not $.PipelineCIEmpty)}}{{template "repo/branch_dropdown" $refPicker}}{{end}}
 			</div>
+			{{if and .Selected (not $.PipelineCIEmpty)}}
+				{{template "repo/pipelines/file_rows" dict "Folders" .Rows "On" $.ListFile "Use" $.ListUse "Own" true}}
+			{{else if .Rows}}
+				{{template "repo/pipelines/file_rows" dict "Folders" .Rows "Use" $.ListUse}}
+			{{else}}<div class="pb-f pb-none"><small>{{ctx.Locale.Tr "repo.pipelines_none_yet"}}</small></div>
+			{{end}}
+			{{if .More}}<div class="pb-more">{{ctx.Locale.Tr "repo.pipelines_builder_more" .More}}</div>{{end}}
 			{{if .Selected}}
-				{{if $.PipelineCIEmpty}}<div class="pb-f pb-none"><small>{{ctx.Locale.Tr "repo.pipelines_none_yet"}}</small></div>
-				{{else}}
-					{{template "repo/pipelines/file_rows" $rows}}
-					{{if $.PipelineFiles.More}}<div class="pb-more">{{ctx.Locale.Tr "repo.pipelines_builder_more" $.PipelineFiles.More}}</div>{{end}}
-				{{end}}
 				{{if $newFile}}<button class="pb-addl" type="button" data-pb-new-file disabled>{{ctx.Locale.Tr "repo.pipelines_new_pipeline"}}</button>{{end}}
 			{{else}}
-				{{if or .Empty (not .Folders)}}<div class="pb-f pb-none"><small>{{ctx.Locale.Tr "repo.pipelines_none_yet"}}</small></div>
-				{{else}}
-					{{template "repo/pipelines/file_rows" dict "Folders" .Folders "Runs" .Files.Runs "Tags" .Files.Tags "Subtitles" .Files.Subtitles "Href" .FileLink}}
-					{{if .More}}<div class="pb-more">{{ctx.Locale.Tr "repo.pipelines_builder_more" .More}}</div>{{end}}
-				{{end}}
 				{{with .NewLink}}<a class="pb-addl" href="{{.}}">{{ctx.Locale.Tr "repo.pipelines_new_pipeline"}}</a>{{end}}
 			{{end}}
 		{{end}}
-		{{template "repo/pipelines/shared_group" .}}
+		{{template "repo/pipelines/use_groups" .}}
 		{{template "repo/pipelines/workflows_group" .}}
 	{{end}}
 	{{if not .PipelineCIEmpty}}
@@ -52,7 +47,7 @@
 		<span>{{ctx.Locale.Tr "repo.pipelines_builder_files"}}</span>
 		{{template "repo/branch_dropdown" $refPicker}}
 	</div>
-	{{template "repo/pipelines/file_rows" $rows}}
+	{{template "repo/pipelines/file_rows" dict "Folders" .ListRows "On" .ListFile "Own" true}}
 	{{if .PipelineFiles.More}}<div class="pb-more">{{ctx.Locale.Tr "repo.pipelines_builder_more" .PipelineFiles.More}}</div>{{end}}
 	{{end}}
 	{{$several := and .PipelineGroups (gt (len .PipelineGroups) 1)}}

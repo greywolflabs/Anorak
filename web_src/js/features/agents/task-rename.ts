@@ -1,6 +1,8 @@
+import {leaveBody} from './project-leave.ts';
 import {runCommand} from './task-commands.ts';
 import {deleteTaskAt} from './task-delete.ts';
 import {initTaskMenu, type TaskMenuItem} from './task-menu.ts';
+import type {TaskPinned} from './task-actions.ts';
 import {confirmModal} from '../comp/ConfirmModal.ts';
 import {showErrorToast} from '../../modules/toast.ts';
 
@@ -74,10 +76,11 @@ export function startRename(row: HTMLElement, {titleEl, url, current, texts, onS
   input.addEventListener('blur', () => finish(true, false));
 }
 
-type TaskActionHandlers = {deleted: (row: HTMLElement) => unknown, closed?: (row: HTMLElement) => unknown, pinned: () => unknown}; // callers may hand async ones, nothing awaits them
+type TaskActionHandlers = {deleted: (row: HTMLElement) => unknown, closed?: (row: HTMLElement) => unknown, pinned: (task: TaskPinned) => unknown}; // callers may hand async ones, nothing awaits them
 
 // initTaskActions gives the rows of container a menu: Pin or Unpin for those that carry data-pin-url or data-unpin-url,
-// calling pinned once it's saved, Rename for those that carry data-rename-url, also with F2, Complete and Archive for
+// calling pinned with the task's page and its pin once it's saved, Rename for those that carry data-rename-url, also with F2,
+// Stop for those that carry data-stop-url, Ask agent to fix for those that carry data-fix-url, Complete and Archive for
 // those that carry data-close-url and data-archive-url, calling closed (else deleted) once the task has left the open
 // list, and Delete for those that carry data-delete-url, calling deleted once the task is gone.
 export function initTaskActions(container: HTMLElement, rowSelector: string, titleOf: (row: HTMLElement) => HTMLElement, texts: RenameTexts, {deleted: onDeleted, closed: onClosed = onDeleted, pinned: onPinned}: TaskActionHandlers) {
@@ -85,12 +88,22 @@ export function initTaskActions(container: HTMLElement, rowSelector: string, tit
     const titleEl = titleOf(row);
     startRename(row, {titleEl, url: row.getAttribute('data-rename-url')!, current: titleEl.textContent.trim(), texts});
   };
+  const asking = new WeakSet<HTMLElement>(); // rows whose question is up or on its way, so a second pick asks nothing
+  const once = async (row: HTMLElement, run: () => Promise<void>) => {
+    if (asking.has(row)) return;
+    asking.add(row);
+    try {
+      await run();
+    } finally {
+      asking.delete(row);
+    }
+  };
   const remove = async (row: HTMLElement) => {
     if (await deleteTaskAt(row, row.getAttribute('data-delete-url')!)) onDeleted(row);
   };
   const close = async (row: HTMLElement, attr: 'data-close-url' | 'data-archive-url') => {
     const holder = row.closest<HTMLElement>('[data-complete-header]')!;
-    if (attr === 'data-close-url' && !await confirmModal({header: holder.getAttribute('data-complete-header')!, content: holder.getAttribute('data-complete-body')!})) return;
+    if (attr === 'data-close-url' && !await confirmModal({header: holder.getAttribute('data-complete-header')!, content: await leaveBody(row, holder, 'complete')})) return;
     const result = await runCommand(row.getAttribute(attr)!, {});
     if (!result.ok) {
       showErrorToast(holder.getAttribute('data-command-failed')!);
@@ -99,12 +112,17 @@ export function initTaskActions(container: HTMLElement, rowSelector: string, tit
     onClosed(row);
   };
   const pin = async (row: HTMLElement, attr: 'data-pin-url' | 'data-unpin-url') => {
-    const result = await runCommand(row.getAttribute(attr)!, {});
+    const url = row.getAttribute(attr)!; // the row may be another task's by the answer
+    const result = await runCommand(url, {});
     if (!result.ok) {
       showErrorToast(row.closest('[data-command-failed]')!.getAttribute('data-command-failed')!);
       return;
     }
-    onPinned(); // the row moves to or from Pinned, or shows its pin, with the list's refresh
+    onPinned({url: url.slice(0, url.lastIndexOf('/')), pinned: attr === 'data-pin-url'}); // the row moves to or from Pinned, or shows its pin, with the list's refresh
+  };
+  const command = async (row: HTMLElement, url: string, body: Record<string, any>) => { // its refresh comes with the task's event
+    const result = await runCommand(url, body);
+    if (!result.ok) showErrorToast(row.closest('[data-command-failed]')!.getAttribute(result.error === 'stale' ? 'data-reply-failed' : 'data-command-failed')!);
   };
   initTaskMenu(container, rowSelector, (row) => {
     const items: TaskMenuItem[] = [];
@@ -112,9 +130,15 @@ export function initTaskActions(container: HTMLElement, rowSelector: string, tit
     if (row.hasAttribute('data-pin-url')) items.push({label: label('data-pin'), icon: 'octicon-pin', run: () => { pin(row, 'data-pin-url') }});
     if (row.hasAttribute('data-unpin-url')) items.push({label: label('data-unpin'), icon: 'octicon-pin-slash', run: () => { pin(row, 'data-unpin-url') }});
     if (row.hasAttribute('data-rename-url')) items.push({label: texts.rename, icon: 'octicon-pencil', run: () => rename(row)});
-    if (row.hasAttribute('data-close-url')) items.push({label: label('data-complete'), icon: 'octicon-check', run: () => { close(row, 'data-close-url') }});
+    if (row.hasAttribute('data-stop-url')) items.push({label: label('data-stop'), icon: 'octicon-square-fill', run: () => { once(row, () => command(row, row.getAttribute('data-stop-url')!, {})) }});
+    if (row.hasAttribute('data-fix-url')) {
+      items.push({label: label('data-fix'), icon: 'octicon-tools', run: () => {
+        once(row, () => command(row, row.getAttribute('data-fix-url')!, {text: row.getAttribute('data-fix-text'), mode: 'build', when: 'queue', after_seq: Number(row.getAttribute('data-head'))}));
+      }});
+    }
+    if (row.hasAttribute('data-close-url')) items.push({label: label('data-complete'), icon: 'octicon-check', run: () => { once(row, () => close(row, 'data-close-url')) }});
     if (row.hasAttribute('data-archive-url')) items.push({label: label('data-archive'), icon: 'octicon-archive', run: () => { close(row, 'data-archive-url') }});
-    if (row.hasAttribute('data-delete-url')) items.push({label: label('data-delete'), icon: 'octicon-trash', run: () => { remove(row) }});
+    if (row.hasAttribute('data-delete-url')) items.push({label: label('data-delete'), icon: 'octicon-trash', run: () => { once(row, () => remove(row)) }});
     return items;
   });
   container.addEventListener('keydown', (e) => {

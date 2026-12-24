@@ -144,7 +144,7 @@ steps, and **Runs as**:
 - **Edit in YAML** shows just this node's YAML. Change it and go back to **Visual**: the form keeps your changes, and
   anything the form doesn't show stays as YAML. Renaming the node there isn't possible: rename it on the canvas.
 
-Each change shows the bar at the top, under the node's name: *N unsaved changes* (*in M files* once more than one file changed),
+Each change shows in the Pipelines bar at the top of the page, on the right: *N unsaved changes* (*in M files* once more than one file changed),
 **Discard** and, in a pipeline repository you can change, **Save** (see [Save your changes](#save-your-changes)); on
 other branches and for workflow files, **Propose changes**. Changes touch only the lines they're about; comments and the
 order of the file stay. They follow you across the files and nodes until you save, discard or propose them: in a
@@ -161,13 +161,14 @@ the pipeline's graph, as the file name at the top left does; the **Starts on** p
 In a pipeline repository whose code you can change, each change goes into your unsaved changes as you make it. They're kept on the server, for you alone, so they survive a
 closed tab and wait for you on another device. Nothing goes live until you **Save**.
 
-![A pipeline with unsaved changes: two nodes marked unsaved, and the bar under the graph with 2 unsaved changes, Discard and Save](../../../assets/pipelines-unsaved.png)
+![A pipeline with unsaved changes: two nodes marked unsaved, and the Pipelines bar with 2 unsaved changes, Discard and Save](../../../assets/pipelines-unsaved.png)
 
-- **The bar** under the graph (under the name on a node's page) has three states:
-  - while you edit: *2 unsaved changes* (*in 2 files* once more than one file changed, which lists them, each linking to
-    its page) with **Discard** and **Save**. [**▶ Try first**](#try-first) is in **▶ Run ▾**;
-  - just after a save: *Saved. Live now as version 8.*, then which push runs it next, when the pipeline's start rule
-    runs it on pushes to a default branch: *The next push to main in acme/app runs it.* for each code repository
+- **The bar** has three states:
+  - while you edit, in the Pipelines bar at the top of the page: *2 unsaved changes* (*in 2 files* once
+    more than one file changed, which lists them, each linking to its page) with **Discard** and **Save**. Problems
+    Save finds show just under it. [**▶ Try first**](#try-first) is in **▶ Run ▾**;
+  - just after a save, under the graph (under the name on a node's page): *Saved. Live now as version 8.*, then
+    which push runs it next, when the pipeline's start rule runs it on pushes to a default branch: *The next push to main in acme/app runs it.* for each code repository
     linking the pipeline repository that you can read (*The next push to main runs it.* when it runs in the pipeline
     repository itself), and **Undo** *(goes back to version 7)*;
   - with nothing unsaved: *Live · version 8 · saved 2 hours ago by* whoever last changed production (*by you* when
@@ -177,7 +178,9 @@ closed tab and wait for you on another device. Nothing goes live until you **Sav
   show on their fields and are listed with links, and nothing goes live until they're fixed (a new pipeline needs at
   least one node; a start rule that can't be read, or whose status another pipeline of the repository already posts, is
   a problem too, and so is one that wouldn't start in a code repository linking the pipeline repository: see
-  [What starts it where](#what-starts-it-where)). Branch protection and push rules apply, and what starts the pipelines follows at once. Your own
+  [What starts it where](#what-starts-it-where)). A start rule your changes leave as it was, such as in a file where
+  you only moved cards, keeps a problem it already had without holding Save up; its
+  [Starts in](/pipelines/starts/#starts-in) card still shows it. Branch protection and push rules apply, and what starts the pipelines follows at once. Your own
   [Run as OKs](/pipelines/nodes/#who-an-agent-node-runs-as) move to the new version and other people's clear.
 - **Someone saved the same file since you started:** Save lists those files instead, each with **Keep mine** (your
   change goes on top of the live version) or **Take the live one** (yours is dropped), and saves once you've picked.
@@ -454,7 +457,7 @@ branch.
 
 ## The list and the graph
 
-**Pipelines** on a code repository lists the pipelines of the pipeline repositories it links, then **Shared** and **Workflows in the code**
+**Pipelines** on a code repository lists the pipelines of the pipeline repositories it links, the files it uses from other ones, and **Workflows in the code**
 (see [The Pipelines tab](/pipelines/#the-pipelines-tab)); on a pipeline repository it lists its own pipeline
 files. Pipelines are listed by folder, with the files at the top first. YAML without
 `jobs:`, such as a config file, isn't listed. The graph shows the live version with your unsaved changes (see
@@ -469,7 +472,8 @@ pipeline file of the pipeline repository, or a file in its `.gitea/workflows/`, 
 in pipeline files. On a shared pipeline repository, **Started by** in Details lists the repositories that use a file, each as
 `owner/repo › name` with its events, linking to its page there. Under each file's name the list says what starts it: on
 a code repository its start rule, such as *Push: main · Pull request*, *not started*, or *called by 2* when other
-pipelines call it, and *running* or *waiting* while its last run is going; on a pipeline repository *runs here* and what
+pipelines call it, and *running* or *waiting* while its last run is going (where the repository
+[uses the file with its own settings](/pipelines/shared/), the row says what starts it there instead); on a pipeline repository *runs here* and what
 starts it, how many repositories use it, or *not used yet*.
 Point at a file to see its description. **Last run** in Details
 shows the file's newest run (*No runs yet.* before the first), with each node's status and time, and **Open run** opens
@@ -480,6 +484,13 @@ version it's read from, with **History** (on the live version the pipeline's
 [**▶ Run now**](/pipelines/starts/#run-now) when you can change the code of a repository it runs in (one per
 repository and pipeline when it runs in several) and the Try item while you have changes. **YAML** shows the file itself, and clicking a card opens that job on its own
 page.
+
+On a computer the page fills the window and doesn't scroll itself: the list, the right side, and in the middle the
+graph (or, on a node's page, its form) each scroll by themselves, so the title with its buttons and the save bar never
+move out of reach. The graph is drawn as large as its room allows, a little smaller when that keeps it whole, and
+scrolls when it's longer than that, with **Snap to grid** and its other buttons kept at the bottom of what shows. The
+list and the right side show no scroll bar; the wheel, a finger and the keys scroll them. On a phone, and in a window
+less than 760 pixels tall, the whole page scrolls.
 
 **Show last run** draws that run on the graph, as the file was at the run's own commit: each card gets its status
 badge, and under its name how long it took, *running · 0:41*, or *not started*. **Hide run** goes back. Where you can
@@ -505,7 +516,7 @@ by itself every 2 seconds, with *running for 1m12s* in its head (*Starting…* u
 you picked and following the end of the log. It leaves an approval card you're filling in alone, and stops once the node
 is done.
 
-![A job's page while a run goes: the Last run tab, next to Job, with running for 2m20s, its Input, and The log updates by itself while the node runs](../../../assets/pipelines-node-live.png)
+![A job's page while a run goes: the Last run tab, next to Job, with running for 2m40s, its Input, and The log updates by itself while the node runs](../../../assets/pipelines-node-live.png)
 
 Uses and runs come only from code repositories you can read, so the page never shows names, counts or statuses
 from one you can't. On a code repository's tab they come only from that repository: **Last run**, the dots and

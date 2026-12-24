@@ -36,6 +36,10 @@ const (
 	FilterTriggers        EventFilter = "triggers"
 	FilterResults         EventFilter = "results"
 	FilterEventTypes      EventFilter = "event_types"
+
+	// not filters of one type, but what every event with something to read takes: see TakesFilter
+	FilterIf     EventFilter = "if"
+	FilterInputs EventFilter = "inputs"
 )
 
 // RunResults are what the results filter takes: how a run ended.
@@ -242,11 +246,14 @@ func normalizeEvents(events []*anorak_model.EventConfig) pipeline.FieldErrors {
 			FilterActivityTypes: ev.ActivityTypes, FilterLabels: ev.Labels, FilterCron: ev.Cron, FilterReviewStates: ev.ReviewStates,
 			FilterPackageTypes: ev.PackageTypes, FilterPackageNames: ev.PackageNames, FilterPackageVersions: ev.PackageVersions,
 			FilterMediaTypes: ev.MediaTypes, FilterDriveKinds: ev.DriveKinds, FilterCommands: ev.Commands,
-			FilterTriggers: ev.Triggers, FilterResults: ev.Results, FilterEventTypes: ev.EventTypes,
+			FilterTriggers: ev.Triggers, FilterResults: ev.Results, FilterEventTypes: ev.EventTypes, FilterInputs: ev.Inputs,
+		}
+		if ev.If != "" {
+			set[FilterIf] = []string{ev.If}
 		}
 		for _, filter := range eventFilters {
 			values, filterField := set[filter], field+"."+string(filter)
-			if !slices.Contains(et.Filters, filter) {
+			if !et.TakesFilter(filter) {
 				if len(values) > 0 {
 					errs = append(errs, pipeline.FieldError{Field: filterField, Message: "is not allowed for " + et.Name})
 				}
@@ -254,9 +261,16 @@ func normalizeEvents(events []*anorak_model.EventConfig) pipeline.FieldErrors {
 			}
 			for j, v := range values {
 				if err := checkFilterValue(et, filter, v); err != nil {
-					errs = append(errs, pipeline.FieldError{Field: fmt.Sprintf("%s[%d]", filterField, j), Message: err.Error()})
+					at := fmt.Sprintf("%s[%d]", filterField, j)
+					if filter == FilterIf { // there is only one
+						at = filterField
+					}
+					errs = append(errs, pipeline.FieldError{Field: at, Message: err.Error()})
 				}
 			}
+		}
+		if err := checkEventInputNames(ev.Inputs); err != nil {
+			errs = append(errs, pipeline.FieldError{Field: field + ".inputs", Message: err.Error()})
 		}
 		if et.Name == "schedule" && len(ev.Cron) == 0 {
 			errs = append(errs, pipeline.FieldError{Field: field + ".cron", Message: "at least one cron expression is required"})
@@ -290,7 +304,7 @@ func normalizeEvents(events []*anorak_model.EventConfig) pipeline.FieldErrors {
 var eventFilters = []EventFilter{
 	FilterBranches, FilterTags, FilterPaths, FilterActivityTypes, FilterLabels, FilterCron, FilterReviewStates,
 	FilterPackageTypes, FilterPackageNames, FilterPackageVersions, FilterMediaTypes, FilterDriveKinds, FilterCommands,
-	FilterTriggers, FilterResults, FilterEventTypes,
+	FilterTriggers, FilterResults, FilterEventTypes, FilterIf, FilterInputs,
 }
 
 var errCronTooOften = errors.New("runs more often than every 5 minutes")
@@ -338,6 +352,11 @@ func checkFilterValue(et *EventType, filter EventFilter, v string) error {
 		if !slices.Contains(RunResults, v) {
 			return fmt.Errorf("unknown result %q, one of %s", v, strings.Join(RunResults, ", "))
 		}
+	case FilterIf:
+		return checkEventCond(v)
+	case FilterInputs:
+		_, _, err := ParseEventInput(v)
+		return err
 	case FilterEventTypes:
 		if v == "" || len(v) > maxEventTypeLen || strings.ContainsFunc(v, unicode.IsSpace) {
 			return fmt.Errorf("%q is not an event type: 1 to %d characters, no spaces", v, maxEventTypeLen)

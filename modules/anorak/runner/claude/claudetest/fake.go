@@ -44,8 +44,24 @@ type Fake struct {
 	ContextUsage map[string]any
 	// Init has more of the system message that opens each turn, such as mcp_servers and plugins.
 	Init map[string]any
+	// Costs are the sessions' running totals by ID, which a resume carries on from: each result adds 0.0024 to its
+	// session's and reports the sum as total_cost_usd, as the CLI does.
+	Costs map[string]float64
+	// Totals are the sessions' running token totals by ID and model, which a resume carries on from as Costs: each
+	// result adds its usage to the session model's, a compaction and a SideRequest their own request's, and the result
+	// reports them all as modelUsage, as the CLI does. NoTotals leaves modelUsage out, as an older CLI.
+	Totals   map[string]map[string]claude.ModelUsage
+	NoTotals bool
+	// Cache is the kind the main agent's requests write to the prompt cache, "1h" or "5m", which their usage's
+	// cache_creation names; empty writes none, as a model server or an older CLI.
+	Cache string
+	// Gone makes a --resume find no session, as Claude Code 2.1.345 answers one it removed: a result saying so, then
+	// its output ends, before it answers initialize.
+	Gone bool
 
 	mu       sync.Mutex
+	session  string // the session it was started with or resumes
+	resumed  bool
 	mode     string   // the permission mode it was started with
 	servers  []string // the in-process MCP servers it was started with
 	mcpTools []string // the tools those servers listed, as the CLI names them
@@ -63,6 +79,8 @@ func (f *Fake) Start(args []string) {
 	defer f.mu.Unlock()
 	for i := 0; i+1 < len(args); i++ {
 		switch args[i] {
+		case "--session-id", "--resume":
+			f.session, f.resumed = args[i+1], args[i] == "--resume"
 		case "--permission-mode":
 			f.mode = args[i+1]
 		case "--mcp-config":
@@ -116,6 +134,13 @@ func (f *Fake) Prompts() int {
 	return f.prompts
 }
 
+// Cost is a session's running total.
+func (f *Fake) Cost(session string) float64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Costs[session]
+}
+
 // UserTexts are the user messages' texts, in order.
 func (f *Fake) UserTexts() []string {
 	f.mu.Lock()
@@ -141,6 +166,15 @@ func (f *Fake) Pipe() (stdin io.WriteCloser, stdout io.ReadCloser, wait func() e
 // Serve speaks the protocol over in and out until in ends, after the turns it queued.
 func (f *Fake) Serve(in io.Reader, out io.Writer) error {
 	s := &server{f: f, out: out, pending: map[string]chan json.Value{}, queue: make(chan string, 64), gone: make(chan struct{})}
+	f.mu.Lock()
+	gone := f.Gone && f.resumed
+	f.mu.Unlock()
+	if gone {
+		return s.write(map[string]any{
+			"type": "result", "subtype": claude.ResultErrorDuring, "is_error": true, "num_turns": 0, "session_id": f.session,
+			"errors": []string{"No conversation found with session ID: " + f.session}, "startup_failure_reason": "resume_target_not_found",
+		})
+	}
 	turns := make(chan struct{})
 	go func() {
 		defer close(turns)
@@ -396,13 +430,51 @@ func (s *server) play(text string) {
 		t.Write(map[string]any{"type": "result", "subtype": claude.ResultErrorDuring, "is_error": true, "terminal_reason": "aborted_streaming", "errors": []string{"interrupted"}, "session_id": s.f.SessionID, "num_turns": t.steps})
 		return
 	}
-	t.Write(map[string]any{
+	t.result(nil)
+	for _, f := range t.later { // background sub-agents ending after the turn: the CLI passes each answer on in a turn of its own
+		f(t)
+		if t.Interrupted() {
+			return
+		}
+		t.Init()
+		t.Text("passed on")
+		t.result(map[string]any{"kind": "task-notification"})
+	}
+}
+
+func (t *Turn) result(origin map[string]any) {
+	f := t.s.f
+	f.mu.Lock()
+	if f.Costs == nil {
+		f.Costs = map[string]float64{}
+	}
+	f.Costs[f.session] += 0.0024
+	total := f.Costs[f.session]
+	f.mu.Unlock()
+	t.SideRequest(f.Model, claude.ModelUsage{InputTokens: 4, OutputTokens: 88, CacheReadInputTokens: 33340, CacheCreationInputTokens: 9572})
+	r := map[string]any{
 		"type": "result", "subtype": claude.ResultSuccess, "is_error": false, "result": t.last, "stop_reason": "end_turn",
-		"terminal_reason": "completed", "session_id": s.f.SessionID, "num_turns": t.steps, "total_cost_usd": 0.0024,
+		"terminal_reason": "completed", "session_id": t.s.f.SessionID, "num_turns": t.steps, "total_cost_usd": total,
 		"usage":              map[string]any{"input_tokens": 4, "output_tokens": 88, "cache_read_input_tokens": 33340, "cache_creation_input_tokens": 9572},
-		"modelUsage":         map[string]any{s.f.Model: map[string]any{"inputTokens": 1199, "outputTokens": 108, "costUSD": 0.0024, "contextWindow": 200000}},
 		"permission_denials": t.denials,
-	})
+	}
+	f.mu.Lock()
+	if !f.NoTotals {
+		byModel := map[string]claude.ModelUsage{}
+		for name, u := range f.Totals[f.session] {
+			u.ContextWindow = 200000
+			if name == f.Model {
+				u.CostUSD = total
+			}
+			byModel[name] = u
+		}
+		r["modelUsage"] = byModel
+	}
+	f.mu.Unlock()
+	if origin != nil {
+		r["origin"] = origin
+	}
+	t.Write(r)
 }
 
 // Turn is a turn the fake plays.
@@ -415,8 +487,14 @@ type Turn struct {
 	mu      sync.Mutex // tool calls may run at once, as parallel ones do
 	steps   int
 	last    string
+	context int // the main agent's requests' size; 0 is 12,502
 	denials []map[string]any
+	later   []func(*Turn)
 }
+
+// Later runs f after the turn's result, as a background sub-agent ends after it; the fake then plays the turn the CLI
+// starts by itself to pass the answer on, unless an interrupt came.
+func (t *Turn) Later(f func(*Turn)) { t.later = append(t.later, f) }
 
 // step numbers the turn's next message.
 func (t *Turn) step() string {
@@ -495,8 +573,66 @@ func (t *Turn) event(ev map[string]any) {
 	t.Write(map[string]any{"type": "stream_event", "event": ev, "parent_tool_use_id": nil, "session_id": t.s.f.SessionID})
 }
 
-func (t *Turn) assistant(id string, blocks ...any) {
-	t.Write(map[string]any{"type": "assistant", "message": map[string]any{"model": t.s.f.Model, "id": id, "type": "message", "role": "assistant", "content": blocks, "usage": map[string]any{"input_tokens": 2, "cache_read_input_tokens": 12000, "cache_creation_input_tokens": 500, "output_tokens": 16}}, "parent_tool_use_id": nil, "session_id": t.s.f.SessionID})
+func (t *Turn) assistant(id string, blocks ...any) { t.assistantIn(nil, id, blocks...) }
+
+// assistantIn writes an assistant message of the main agent (parent nil) or of the sub-agent of the call parent.
+func (t *Turn) assistantIn(parent *SubAgent, id string, blocks ...any) {
+	usage := map[string]any{"input_tokens": 2, "cache_read_input_tokens": 12000, "cache_creation_input_tokens": 500, "output_tokens": 16}
+	t.mu.Lock()
+	if t.context > 0 && parent == nil {
+		usage["cache_read_input_tokens"] = t.context - 502
+	}
+	t.mu.Unlock()
+	t.s.f.mu.Lock()
+	if kind := t.s.f.Cache; kind != "" && parent == nil {
+		usage["cache_creation"] = map[string]any{"ephemeral_5m_input_tokens": map[bool]int{true: 500}[kind == "5m"], "ephemeral_1h_input_tokens": map[bool]int{true: 500}[kind == "1h"]}
+	}
+	t.s.f.mu.Unlock()
+	m := map[string]any{"type": "assistant", "message": map[string]any{"model": t.s.f.Model, "id": id, "type": "message", "role": "assistant", "content": blocks, "usage": usage}, "parent_tool_use_id": nil, "session_id": t.s.f.SessionID}
+	if parent != nil {
+		m["parent_tool_use_id"], m["agent_id"], m["subagent_type"] = parent.ID, parent.AgentID, parent.Type
+	}
+	t.Write(m)
+}
+
+// SideRequest counts a request of the model's that writes no message, such as the CLI's own for a title, in the
+// session's totals.
+func (t *Turn) SideRequest(model string, u claude.ModelUsage) {
+	f := t.s.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Totals == nil {
+		f.Totals = map[string]map[string]claude.ModelUsage{}
+	}
+	if f.Totals[f.session] == nil {
+		f.Totals[f.session] = map[string]claude.ModelUsage{}
+	}
+	was := f.Totals[f.session][model]
+	f.Totals[f.session][model] = claude.ModelUsage{
+		InputTokens: was.InputTokens + u.InputTokens, OutputTokens: was.OutputTokens + u.OutputTokens,
+		CacheReadInputTokens: was.CacheReadInputTokens + u.CacheReadInputTokens, CacheCreationInputTokens: was.CacheCreationInputTokens + u.CacheCreationInputTokens,
+	}
+}
+
+// Size makes the main agent's next requests report a context of n tokens, as a session's grow.
+func (t *Turn) Size(n int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.context = n
+}
+
+// Compact compacts the session as Claude Code 2.1.345 does by itself during a turn: its status, the boundary with the
+// compaction's numbers, then the summary it goes on with as a user message of its own. Its own request, which reads
+// the session and writes the summary, writes no message.
+func (t *Turn) Compact(pre, post int) {
+	id := t.s.f.SessionID
+	t.SideRequest(t.s.f.Model, claude.ModelUsage{CacheReadInputTokens: int64(pre), OutputTokens: int64(post)})
+	t.Write(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "compact_output_chars": 0, "session_id": id})
+	t.Write(map[string]any{"type": "system", "subtype": "status", "status": nil, "compact_result": "success", "session_id": id})
+	t.Write(map[string]any{"type": "system", "subtype": claude.SubtypeCompacted, "session_id": id, "compact_metadata": map[string]any{
+		"trigger": "auto", "pre_tokens": pre, "post_tokens": post, "cumulative_dropped_tokens": pre - post, "duration_ms": 6593,
+	}})
+	t.Write(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary:\n1. Primary Request and Intent: fake"}}}, "parent_tool_use_id": nil, "session_id": id, "isSynthetic": true})
 }
 
 // Text streams a text reply in chunks, then writes the whole message, as partial messages do. An interrupt between
@@ -540,14 +676,35 @@ func (t *Turn) ToolUse(id, name string, input any) Decision {
 
 // ToolUseUntil is ToolUse that gives its requests up, cancelling them, once giveUp closes.
 func (t *Turn) ToolUseUntil(giveUp <-chan struct{}, id, name string, input any) Decision {
+	return t.toolUse(giveUp, nil, id, name, input, false)
+}
+
+// toolUse writes a call of the main agent's (in nil) or of a sub-agent's, and asks the host about it; askFirst asks
+// before the message holding the call, as the CLI may for a sub-agent's.
+func (t *Turn) toolUse(giveUp <-chan struct{}, in *SubAgent, id, name string, input any, askFirst bool) Decision {
 	raw, _ := json.Marshal(input)
-	t.assistant(t.step(), map[string]any{"type": "tool_use", "id": id, "name": name, "input": json.Value(raw)})
+	write := func() {
+		t.assistantIn(in, t.step(), map[string]any{"type": "tool_use", "id": id, "name": name, "input": json.Value(raw)})
+	}
+	if askFirst {
+		defer write()
+	} else {
+		write()
+	}
 	d := Decision{Input: raw}
+	agentID := ""
+	if in != nil {
+		agentID = in.AgentID
+	}
 	if cb := t.s.f.callback(name); cb != "" {
-		resp, ok := t.s.ask(t, giveUp, map[string]any{"subtype": "hook_callback", "callback_id": cb, "tool_use_id": id, "input": map[string]any{
+		hook := map[string]any{
 			"session_id": t.s.f.SessionID, "transcript_path": "/fake/config/projects/cwd/s.jsonl", "cwd": "/fake/cwd", "permission_mode": "default",
 			"hook_event_name": "PreToolUse", "tool_name": name, "tool_input": json.Value(raw), "tool_use_id": id,
-		}})
+		}
+		if in != nil {
+			hook["agent_id"], hook["agent_type"] = in.AgentID, in.Type
+		}
+		resp, ok := t.s.ask(t, giveUp, map[string]any{"subtype": "hook_callback", "callback_id": cb, "tool_use_id": id, "input": hook})
 		if !ok {
 			return Decision{Interrupted: true}
 		}
@@ -566,7 +723,11 @@ func (t *Turn) ToolUseUntil(giveUp <-chan struct{}, id, name string, input any) 
 		d.Behavior = claude.Allow
 		return d
 	}
-	resp, ok := t.s.ask(t, giveUp, map[string]any{"subtype": "can_use_tool", "tool_name": name, "display_name": name, "input": json.Value(raw), "tool_use_id": id, "description": "fake " + name, "decision_reason": d.Message})
+	req := map[string]any{"subtype": "can_use_tool", "tool_name": name, "display_name": name, "input": json.Value(raw), "tool_use_id": id, "description": "fake " + name, "decision_reason": d.Message}
+	if agentID != "" {
+		req["agent_id"] = agentID
+	}
+	resp, ok := t.s.ask(t, giveUp, req)
 	if !ok {
 		return Decision{Interrupted: true}
 	}
@@ -635,7 +796,124 @@ func (t *Turn) deny(d Decision, id, name string) {
 
 // ToolResult writes a tool's result, as the user message the CLI echoes.
 func (t *Turn) ToolResult(id, content string, isError bool) {
-	t.Write(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"tool_use_id": id, "type": "tool_result", "content": content, "is_error": isError}}}, "parent_tool_use_id": nil, "session_id": t.s.f.SessionID})
+	t.toolResult(nil, id, content, isError, nil)
+}
+
+// toolResult writes a result of the main agent's call (in nil) or of a sub-agent's, with the CLI's tool_use_result.
+func (t *Turn) toolResult(in *SubAgent, id string, content any, isError bool, useResult any) {
+	m := map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"tool_use_id": id, "type": "tool_result", "content": content, "is_error": isError}}}, "parent_tool_use_id": nil, "session_id": t.s.f.SessionID}
+	if in != nil {
+		m["parent_tool_use_id"], m["agent_id"] = in.ID, in.AgentID
+	}
+	if useResult != nil {
+		m["tool_use_result"] = useResult
+	}
+	t.Write(m)
+}
+
+// SubAgent is a sub-agent the fake plays, as Claude Code 2.1.345 reports one (docs/anorak/agents.md, "What the engines
+// send"): its call, task_started, its steps in messages naming its call, its end as task_notification and its call's
+// result.
+type SubAgent struct {
+	t          *Turn
+	in         *SubAgent // the sub-agent that started it, nil for the main agent's
+	ID         string    // its call's
+	AgentID    string
+	Type       string
+	Model      string // the model that runs it
+	Background bool
+	last       string
+	steps      int
+}
+
+// SubAgent starts a sub-agent of the main agent's as the CLI does: the Agent call, asked about as any call, then its
+// task_started, and in the background the launch's result right after. It answers nil when the call was denied, after
+// writing the denied result.
+func (t *Turn) SubAgent(id string, input map[string]any, background bool) *SubAgent {
+	return t.startSubAgent(nil, id, input, background)
+}
+
+// SubAgent starts a sub-agent of this sub-agent's, whose own steps the CLI doesn't report.
+func (a *SubAgent) SubAgent(id string, input map[string]any, background bool) *SubAgent {
+	return a.t.startSubAgent(a, id, input, background)
+}
+
+func (t *Turn) startSubAgent(in *SubAgent, id string, input map[string]any, background bool) *SubAgent {
+	d := t.toolUse(nil, in, id, "Agent", input, false)
+	if d.Behavior != claude.Allow {
+		t.toolResult(in, id, "The person denied this.", true, "Error: denied")
+		return nil
+	}
+	typ, _ := input["subagent_type"].(string)
+	a := &SubAgent{t: t, in: in, ID: id, AgentID: "agent" + strings.TrimPrefix(id, "toolu"), Type: typ, Model: "claude-sonnet-5-5", Background: background}
+	depth := 1
+	if in != nil {
+		depth = 2
+	}
+	desc, _ := input["description"].(string)
+	prompt, _ := input["prompt"].(string)
+	t.Write(map[string]any{"type": "system", "subtype": claude.SubtypeTaskStart, "task_id": a.AgentID, "tool_use_id": id, "description": desc, "subagent_type": typ, "is_backgrounded": background, "spawn_depth": depth, "task_type": "local_agent", "prompt": prompt, "session_id": t.s.f.SessionID})
+	if background {
+		t.toolResult(in, id, "Async agent launched successfully.", false, map[string]any{"isAsync": true, "status": "async_launched", "agentId": a.AgentID, "resolvedModel": a.Model, "outputFile": "/fake/out"})
+	}
+	return a
+}
+
+// Step writes a call of the sub-agent's and asks the host about it as the CLI does, naming the sub-agent.
+func (a *SubAgent) Step(id, name string, input any) Decision {
+	a.steps++
+	return a.t.toolUse(nil, a, id, name, input, false)
+}
+
+// StepAskFirst is Step whose requests come before the message holding the call.
+func (a *SubAgent) StepAskFirst(id, name string, input any) Decision {
+	a.steps++
+	return a.t.toolUse(nil, a, id, name, input, true)
+}
+
+// StepResult writes the result of a call of the sub-agent's.
+func (a *SubAgent) StepResult(id, content string, isError bool) {
+	a.t.toolResult(a, id, content, isError, nil)
+}
+
+// Text writes a message of the sub-agent's, which the CLI never streams.
+func (a *SubAgent) Text(text string) {
+	a.t.assistantIn(a, a.t.step(), map[string]any{"type": "text", "text": text})
+	a.last = text
+}
+
+func (a *SubAgent) usage() map[string]any {
+	return map[string]any{"total_tokens": 5100, "tool_uses": a.steps, "duration_ms": 7300}
+}
+
+func (a *SubAgent) notify(status string) {
+	a.t.Write(map[string]any{"type": "system", "subtype": "task_updated", "task_id": a.AgentID, "patch": map[string]any{"status": status, "end_time": 1}, "session_id": a.t.s.f.SessionID})
+	a.t.Write(map[string]any{"type": "system", "subtype": claude.SubtypeTaskNotify, "task_id": a.AgentID, "tool_use_id": a.ID, "status": status, "summary": "fake summary", "usage": a.usage(), "output_file": "/fake/out", "session_id": a.t.s.f.SessionID})
+}
+
+// End ends the sub-agent with its answer: in the foreground its notification, then its call's result carrying the
+// CLI's tool_use_result (none for one a sub-agent started); in the background its notification only.
+func (a *SubAgent) End(answer string) {
+	a.notify("completed")
+	if a.Background {
+		return
+	}
+	var useResult any
+	if a.in == nil {
+		useResult = map[string]any{
+			"status": "completed", "agentId": a.AgentID, "agentType": a.Type, "resolvedModel": a.Model, "totalTokens": 5100, "totalDurationMs": 7300,
+			"totalToolUseCount": a.steps, "content": []any{map[string]any{"type": "text", "text": answer}},
+		}
+	}
+	a.t.toolResult(a.in, a.ID, []any{map[string]any{"type": "text", "text": answer}, map[string]any{"type": "text", "text": "agentId: " + a.AgentID + " (a note the CLI adds)"}}, false, useResult)
+}
+
+// Stopped ends the sub-agent as an interrupt does: in the foreground its call's error result, then its notification.
+func (a *SubAgent) Stopped() {
+	if !a.Background {
+		a.t.toolResult(a.in, a.ID, "[Request interrupted by user for tool use]", true, "Error: [Request interrupted by user for tool use]")
+	}
+	a.notify("stopped")
 }
 
 func (f *Fake) callback(tool string) string {

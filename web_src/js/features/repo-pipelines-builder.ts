@@ -35,9 +35,9 @@ export async function initRepoPipelinesBuilder() {
     createApp(PipelineStartsOn, {data: JSON.parse(startsOn.getAttribute('data-editor')!), page}).mount(startsOn);
   }
   const shared = page.querySelector<HTMLElement>('#pb-shared-card');
-  if (shared) { // a shared pipeline's page: what starts it here, saved at once
+  if (shared) { // the This repo tab of a pipeline the repository uses
     const {default: PipelineSharedUse} = await import('../components/PipelineSharedUse.vue');
-    createApp(PipelineSharedUse, {data: JSON.parse(shared.getAttribute('data-card')!), title: shared.getAttribute('data-title')!}).mount(shared);
+    createApp(PipelineSharedUse, {data: JSON.parse(shared.getAttribute('data-card')!)}).mount(shared);
   }
   initStoreClone(page);
   // Make one comes back with ?link=: its Link confirm opens, so the admin reads the warning and links it
@@ -52,6 +52,15 @@ export async function initRepoPipelinesBuilder() {
   }
   const viewTabs = editor || startsOn ? [] : Array.from(page.querySelectorAll<HTMLElement>('[data-pb-view]'));
   const selectView = initTabs(viewTabs);
+  const repoTab = viewTabs.find((tab) => tab.getAttribute('data-pb-view') === 'repo');
+  if (repoTab) { // the graph's Starts on card and the head's Update chip lead to This repo
+    page.addEventListener('click', (e) => {
+      if (!(e.target as Element).closest('a[href="#pb-pane-repo"]')) return;
+      e.preventDefault();
+      selectView(repoTab);
+      repoTab.focus(); // the card it came from is hidden now
+    });
+  }
   page.addEventListener('click', (e) => { // delegated, so a refreshed side panel's tabs work too
     const tab = (e.target as Element).closest<HTMLButtonElement>('[data-pb-side]');
     if (tab) selectSideTab(page, tab.getAttribute('data-pb-side')!);
@@ -109,7 +118,10 @@ export async function initRepoPipelinesBuilder() {
     }
     toggle?.classList.toggle('on', on);
   };
-  toggle?.addEventListener('click', () => setTrace(!traceOn.value));
+  toggle?.addEventListener('click', () => {
+    setTrace(!traceOn.value);
+    if (traceOn.value && viewTabs.length) selectView(viewTabs[0]); // the run shows on the graph
+  });
   showOnGraph?.addEventListener('click', () => {
     setTrace(!traceOn.value);
     if (viewTabs.length) selectView(viewTabs[0]); // the graph, not the YAML

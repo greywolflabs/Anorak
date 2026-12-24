@@ -1,0 +1,3 @@
+{{- /* a task's status mark in the lists: a dot of its status's colour, a tick once it is done */ -}}
+<span class="agent-dot agent-dot-{{.}}" aria-hidden="true">{{if eq . "done"}}{{svg "octicon-check" 11}}{{end}}</span>
+{{- /* end */ -}}

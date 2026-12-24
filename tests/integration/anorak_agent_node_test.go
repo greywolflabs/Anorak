@@ -166,7 +166,7 @@ func TestAnorakNodeTurn(t *testing.T) {
 			} `json:"node"`
 		}
 		DecodeJSON(t, sess.MakeRequest(t, NewRequest(t, "GET", pageURL+"/state"), http.StatusOK), &state)
-		for _, may := range []string{"drive", "rename", "take_over", "manage", "comment", "delete"} {
+		for _, may := range []string{"drive", "rename", "take_over", "manage", "comment", "delete", "terminal", "terminal_theirs"} {
 			assert.False(t, state.May[may], "a node task offers its driver no %s", may)
 		}
 		assert.False(t, state.Node.Ended)

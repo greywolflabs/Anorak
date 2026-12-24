@@ -194,6 +194,11 @@ func LiveAgents(ctx context.Context, tasks ...*anorak_model.AgentTask) (containe
 			}
 		}
 	}
+	return liveAgentIDs(ctx, ids)
+}
+
+// liveAgentIDs are which of the agents ids names still exist.
+func liveAgentIDs(ctx context.Context, ids container.Set[int64]) (container.Set[int64], error) {
 	live := container.Set[int64]{}
 	if len(ids) == 0 {
 		return live, nil

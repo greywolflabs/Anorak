@@ -20,6 +20,9 @@ func renderAgentMemory(ctx *context.Context) {
 	ctx.Data["MemoryAction"] = ctx.Repo.RepoLink + "/agents/memory"
 	ctx.Data["SharedMemoryLink"] = ctx.Repo.RepoLink + "/settings/agents/memories"
 	if agentsNav(ctx) {
+		if ctx.Repo.Project != nil { // under the project's heading and tabs alone, as its Drive
+			ctx.Data["ShowAgentWorkspace"], ctx.Data["ShowAgentsNav"] = false, false
+		}
 		ctx.HTML(http.StatusOK, tplAgentMemory)
 	}
 }

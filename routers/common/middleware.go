@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/web/routing"
+	"gitea.dev/services/anorak/preview"
 	"gitea.dev/services/context"
 
 	"gitea.com/go-chi/session"
@@ -28,7 +29,9 @@ func ProtocolMiddlewares() (handlers []any) {
 	// the order is important
 	handlers = append(handlers, ChiRoutePathHandler())   // make sure chi has correct paths
 	handlers = append(handlers, RequestContextHandler()) //	prepare the context and panic recovery
+	handlers = append(handlers, preview.ServeDomain)     // a preview's name never reaches Anorak's routes
 	handlers = append(handlers, SecurityHeadersHandler())
+	handlers = append(handlers, OriginGate())
 
 	if setting.ReverseProxyLimit > 0 && len(setting.ReverseProxyTrustedProxies) > 0 {
 		handlers = append(handlers, ForwardedHeadersHandler(setting.ReverseProxyLimit, setting.ReverseProxyTrustedProxies))

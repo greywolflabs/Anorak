@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"gitea.dev/modules/anorak/agent"
@@ -105,4 +106,64 @@ func TestInstallOpenSweep(t *testing.T) {
 	noProgram.Downloads = map[string]agent.ACPDownload{"linux-x86_64": d}
 	_, err = Install(t.Context(), srv.Client(), root, noProgram, "linux-x86_64", DefaultLimits)
 	require.ErrorContains(t, err, "no program")
+}
+
+func TestEnsureCurrentRuntime(t *testing.T) {
+	archives := map[string][]byte{}
+	for _, version := range []string{"1.0.0", "2.0.0"} {
+		b, err := os.ReadFile(tarGz(t, tarEntry{name: "node-v" + version + "/bin/node", mode: 0o755, body: "#!/bin/sh\necho v" + version + "\n"}))
+		require.NoError(t, err)
+		archives["/"+version+".tar.gz"] = b
+	}
+	var hits atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write(archives[r.URL.Path])
+	}))
+	defer srv.Close()
+	root := filepath.Join(t.TempDir(), "node")
+	ensure := func(version, archive, platform string) error {
+		rt := Runtime{Name: "node", Version: version, Files: map[string]RuntimeFile{
+			"linux-x86_64": {URL: srv.URL + "/" + version + ".tar.gz", SHA256: sum(archives["/"+archive+".tar.gz"]), Dir: "node-v" + version},
+		}}
+		dir, err := EnsureCurrentRuntime(t.Context(), srv.Client(), root, rt, platform, DefaultLimits)
+		if err == nil {
+			assert.Equal(t, filepath.Join(root, "current"), dir)
+		}
+		return err
+	}
+	current := func() string {
+		b, _ := os.ReadFile(filepath.Join(root, "current", "bin", "node"))
+		return string(b)
+	}
+
+	require.ErrorIs(t, ensure("1.0.0", "1.0.0", "linux-x86_64-musl"), ErrNoDownload)
+	assert.NoDirExists(t, root, "nothing is made for a machine without a build")
+	require.ErrorIs(t, ensure("1.0.0", "2.0.0", "linux-x86_64"), ErrMismatch)
+	assert.Empty(t, current())
+
+	require.NoError(t, ensure("1.0.0", "1.0.0", "linux-x86_64"))
+	assert.Contains(t, current(), "echo v1.0.0")
+	added := filepath.Join(root, "current", "bin", "added")
+	require.NoError(t, os.WriteFile(added, nil, 0o600))
+	hits.Store(0)
+	require.NoError(t, ensure("1.0.0", "1.0.0", "linux-x86_64"))
+	assert.Zero(t, hits.Load(), "a whole install is left as it is")
+	assert.FileExists(t, added, "with what its owner added")
+
+	require.ErrorIs(t, ensure("2.0.0", "1.0.0", "linux-x86_64"), ErrMismatch)
+	assert.Contains(t, current(), "echo v1.0.0", "a version that can't be installed leaves the one there was")
+
+	old := filepath.Join(root, ".runtimes", "node-1.0.0")
+	release, err := lockShared(filepath.Join(old, LockFile))
+	require.NoError(t, err)
+	require.NoError(t, ensure("2.0.0", "2.0.0", "linux-x86_64"))
+	assert.Contains(t, current(), "echo v2.0.0")
+	assert.DirExists(t, old, "held, so it stays")
+	release()
+	notes := filepath.Join(root, ".runtimes", "node-notes")
+	require.NoError(t, os.WriteFile(notes, nil, 0o600))
+	require.NoError(t, ensure("2.0.0", "2.0.0", "linux-x86_64"))
+	assert.NoDirExists(t, old)
+	assert.FileExists(t, notes, "only a version's folder is removed")
 }

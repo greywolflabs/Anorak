@@ -6,6 +6,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +32,13 @@ type superviseOpts struct {
 	// stop, when set, is the launcher's own channel of stop signals, notified since before it held anything and until
 	// it let go of it, which the caller stops.
 	stop chan os.Signal
+	// grace is how long a stopped program gets to end before it is killed, stopGrace when zero.
+	grace time.Duration
+	// termTree sends a stop's SIGTERM to every process of the tree, not only the program's group, and gives them the
+	// same grace before they're killed.
+	termTree bool
+	// watch is called once the program started, with its tree, which it may read until superviseWith returns.
+	watch func(*tree)
 }
 
 // startError is a program that didn't start.
@@ -68,21 +76,34 @@ func superviseWith(cmd *exec.Cmd, runnerPID int, opts superviseOpts) (int, error
 	if opts.started != nil {
 		opts.started()
 	}
+	if opts.watch != nil {
+		opts.watch(t)
+	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	childGrace := opts.childGrace
 	select {
 	case err = <-done:
 	case <-stop:
+		deadline := time.Now().Add(cmp.Or(opts.grace, stopGrace))
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		if opts.termTree {
+			for _, pid := range t.pids() {
+				_ = syscall.Kill(pid, syscall.SIGTERM)
+			}
+		}
 		select {
 		case err = <-done:
-		case <-time.After(stopGrace):
+		case <-time.After(time.Until(deadline)):
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			err = <-done
 		}
+		if opts.termTree {
+			childGrace = max(childGrace, time.Until(deadline))
+		}
 	}
-	if opts.childGrace > 0 {
-		t.settle(opts.childGrace)
+	if childGrace > 0 {
+		t.settle(childGrace)
 	}
 	t.end()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {

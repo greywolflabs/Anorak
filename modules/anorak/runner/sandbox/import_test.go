@@ -181,7 +181,7 @@ func TestImportRefused(t *testing.T) {
 	uid, err := strconv.Atoi(me.Uid)
 	require.NoError(t, err)
 	_, err = run(u.historical(t.Context(), me.Username, uid, "import"), importInput(t, 7, meta, bundle))
-	assert.ErrorContains(t, err, "only for probe, settle, export, remove, added, inventory, terminal-close and processes", "never for an OS user a record names")
+	assert.ErrorContains(t, err, "only for probe, settle, export, remove, added, inventory, terminal-close, processes, app-forget and app-output", "never for an OS user a record names")
 	assert.NotContains(t, sh(t, mirror, "git", "--git-dir="+mirror, "for-each-ref"), "server/43")
 }
 

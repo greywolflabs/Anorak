@@ -50,11 +50,11 @@ alike. Its sub-menu has:
 
 - **Pipelines**. On a code repository it's one list: a group **From owner/name** for each
   [linked pipeline repository](/pipelines/shared/#links) you can read, with its pipelines (*None yet* while it has
-  none); **Shared**, the pipelines it [uses](/pipelines/shared/) one at a time, each tagged *shared* with where it comes
-  from and what starts it (hidden while there are none); and **Workflows in the code**, its
-  [traditional pipelines](/pipelines/workflows/). **+ Use a shared pipeline** under the list adds a shared one. The foot
-  says *Linked:* with the linked repositories, how many more you can't read, and, for an admin, **Link another**. On a
-  pipeline repository it lists its own pipeline files.
+  none); a group for each other pipeline repository it [uses a file of](/pipelines/shared/), with only those files; and
+  **Workflows in the code**, its [traditional pipelines](/pipelines/workflows/). Each row is a file, under its file
+  name, and says what starts it in this repository. The foot says *Linked:* with the linked repositories and how many
+  more you can't read (*Nothing linked* with none), and, for an admin, **Link another** and **Use one file**, which
+  uses one pipeline of a repository it doesn't link. On a pipeline repository it lists its own pipeline files.
 - **Used by**, on a pipeline repository: the repositories that link it or use its files (see
   [Used by](/pipelines/repositories/#used-by)).
 - **Runs**: one list of the repository's runs, newest first (see [Runs](/pipelines/runs/)).

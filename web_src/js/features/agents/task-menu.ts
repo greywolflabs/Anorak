@@ -11,10 +11,10 @@ const swallowMs = 400;
 // initTaskMenu gives the rows of container that carry an action's data-*-url a menu of items: on a right-click, the
 // ContextMenu key or Shift+F10, and a long press on a touch screen. The other rows keep the browser's menu.
 export function initTaskMenu(container: HTMLElement, rowSelector: string, items: (row: HTMLElement) => TaskMenuItem[]) {
-  const selector = `${rowSelector}:is([data-pin-url], [data-unpin-url], [data-rename-url], [data-close-url], [data-archive-url], [data-delete-url])`;
+  const selector = `${rowSelector}:is([data-pin-url], [data-unpin-url], [data-rename-url], [data-stop-url], [data-fix-url], [data-close-url], [data-archive-url], [data-delete-url], [data-dismiss-url])`;
   let menu: {tippy: Instance, row: HTMLElement, abort: AbortController} | null = null;
   let press: {row: HTMLElement, x: number, y: number, timer: ReturnType<typeof setTimeout>} | null = null;
-  let swallow: {row: HTMLElement, until: number} | null = null; // the click that ends a long press, lest the link opens
+  let swallowUntil = 0; // the click that ends a long press, lest the link opens
 
   const close = (refocus: boolean) => {
     if (!menu) return;
@@ -99,7 +99,7 @@ export function initTaskMenu(container: HTMLElement, rowSelector: string, items:
     const {row, x, y} = press!;
     cancelPress();
     if (!row.isConnected) return; // refreshed away meanwhile
-    swallow = {row, until: Infinity}; // counted from when the finger lifts
+    swallowUntil = Infinity; // counted from when the finger lifts
     open(row, {x, y});
   };
 
@@ -128,18 +128,18 @@ export function initTaskMenu(container: HTMLElement, rowSelector: string, items:
   });
   const lift = () => {
     cancelPress();
-    if (swallow?.until === Infinity) swallow.until = Date.now() + swallowMs;
+    if (swallowUntil === Infinity) swallowUntil = Date.now() + swallowMs;
   };
-  container.addEventListener('pointerup', lift);
-  container.addEventListener('pointercancel', lift);
+  document.addEventListener('pointerup', lift, {capture: true});
+  document.addEventListener('pointercancel', lift, {capture: true});
   document.addEventListener('scroll', cancelPress, {capture: true, passive: true});
-  container.addEventListener('click', (e) => {
-    if (!swallow) return;
-    const {row, until} = swallow;
-    swallow = null;
-    if (Date.now() <= until && row.contains(e.target as Node)) {
+  document.addEventListener('pointerdown', () => { swallowUntil = 0 }, {capture: true}); // the next press has its own click
+  document.addEventListener('click', (e) => { // also one beside the menu now under the finger, which would close the phone's drawer
+    if (e.detail === 0) return; // the keyboard's, or a script's
+    if (Date.now() <= swallowUntil) {
       e.preventDefault();
       e.stopPropagation();
     }
+    swallowUntil = 0;
   }, {capture: true});
 }

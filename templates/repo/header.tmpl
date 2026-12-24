@@ -3,6 +3,14 @@
 	<div class="ui container">
 		<div class="repo-header flex-left-right">
 			{{/* left part */}}
+			{{if $.AnorakProject}}
+			<div class="flex-text-block project-header">
+				{{template "shared/anorak/repo_tile" (dict "Mark" $.RepoMark "Fallback" "octicon-comment" "Big" true)}}
+				<a class="muted tw-text-18 tw-font-semibold" href="{{$.RepoLink}}" data-tooltip-content="{{.FullName}}">{{$.AnorakProject.Name}}</a>
+				<span class="ui basic label tw-rounded-full">{{if .IsPrivate}}{{ctx.Locale.Tr "agents.project.label_private"}}{{else}}{{ctx.Locale.Tr "agents.project.label_public"}}{{end}}</span>
+				{{if .IsArchived}}<span class="ui basic label">{{ctx.Locale.Tr "repo.desc.archived"}}</span>{{end}}
+			</div>
+			{{else}}
 			<div class="flex-text-block">
 				{{template "repo/header_icon" (dict "Repo" . "Mark" $.RepoMark)}}
 				<div class="flex-text-block tw-flex-wrap tw-text-18">
@@ -50,6 +58,7 @@
 					{{end}}
 				</div>
 			</div>
+			{{end}}
 			{{if not (or .IsBeingCreated .IsBroken)}}
 				{{/* right part */}}
 				<div class="flex-text-block tw-flex-wrap">
@@ -65,6 +74,11 @@
 							<button type="button" class="ui compact small basic red button" disabled>{{ctx.Locale.Tr "repo.transfer.is_transferring"}}</button>
 						</div>
 					{{end}}
+					{{if $.AnorakProject}}
+						{{if $.CanRunAgents}}
+						<a class="ui compact small primary button" href="{{AppSubUrl}}/?repo={{PathEscapeSegments .FullName}}">{{svg "octicon-plus" 14}} {{ctx.Locale.Tr "agents.project.new_task_here"}}</a>
+						{{end}}
+					{{else}}
 					{{if $.EnableFeed}}
 					{{/* An extra div-element is not necessary here, as this button does not secretly contain two buttons. */}}
 					<a class="ui compact small basic button" href="{{$.RepoLink}}.rss" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
@@ -77,6 +91,7 @@
 					{{end}}
 					{{if and (not .IsEmpty) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
 						{{template "repo/header/fork" $}}
+					{{end}}
 					{{end}}
 				</div>
 			{{end}}
@@ -98,8 +113,30 @@
 	{{if .IsSigned}}{{template "repo/watch_options_modal"}}{{end}}
 
 	<div class="ui container">
-		<overflow-menu class="ui secondary pointing menu">
-			{{if not (or .Repository.IsBeingCreated .Repository.IsBroken)}}
+		<overflow-menu class="ui secondary pointing menu{{if .AnorakProject}} project-tabs{{end}}">
+			{{if and .AnorakProject (not (or .Repository.IsBeingCreated .Repository.IsBroken))}}
+				<div class="overflow-menu-items">
+					{{if .Permission.CanRead ctx.Consts.RepoUnitTypeCode}}
+					<a class="{{if .PageIsProjectFiles}}active {{end}}item" href="{{.RepoLink}}">
+						{{svg "octicon-file"}} {{ctx.Locale.Tr "agents.project.files"}}
+					</a>
+					<a class="{{if .PageIsDocs}}active {{end}}item" href="{{.RepoLink}}/drive">
+						{{svg "octicon-file-directory"}} {{ctx.Locale.Tr "repo.docs"}}
+					</a>
+					{{if and .IsSigned .CanReadAgents}}
+					<a class="{{if .PageIsAgentMemory}}active {{end}}item" href="{{.RepoLink}}/agents/memory">
+						{{svg "octicon-book"}} {{ctx.Locale.Tr "agents.memory.title"}}
+					</a>
+					{{end}}
+					{{end}}
+					{{if .Permission.IsAdmin}}
+						<span class="item-flex-space"></span>
+						<a class="{{if .PageIsRepoSettings}}active {{end}} item" href="{{.RepoLink}}/settings" data-overflow-keep>
+							{{svg "octicon-tools"}} {{ctx.Locale.Tr "repo.settings"}}
+						</a>
+					{{end}}
+				</div>
+			{{else if not (or .Repository.IsBeingCreated .Repository.IsBroken)}}
 				<div class="overflow-menu-items">
 					{{if .Permission.CanRead ctx.Consts.RepoUnitTypeCode}}
 					<a class="{{if .PageIsViewCode}}active {{end}}item" href="{{.RepoLink}}{{if and .RefTypeNameSubURL (ne .BranchName .Repository.DefaultBranch) (not $.PageIsWiki)}}/src/{{.RefTypeNameSubURL}}{{end}}">

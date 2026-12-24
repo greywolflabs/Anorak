@@ -1,0 +1,3 @@
+{{- /* a repo's owner/name in the jump box (routers/web/shared/anorak.JumpRepo), the typed letters marked */ -}}
+<span class="jump-owner">{{range .Owner}}{{if .Mark}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>{{range .Name}}{{if .Mark}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}
+{{- /* end */ -}}

@@ -66,6 +66,12 @@ type Repository struct {
 	Private     bool   `json:"private"`
 	Fork        bool   `json:"fork"`
 	Template    bool   `json:"template"`
+	// Project is whether Anorak made the repository as a project, from a name; left out of a fork's parent
+	Project *bool `json:"project,omitempty"`
+	// ProjectName is a project's name as typed; its address is Name
+	ProjectName string `json:"project_name,omitempty"`
+	// SeenBy is who can see a project's chats: only_you or others; left out where the answer isn't one person's (webhooks)
+	SeenBy string `json:"seen_by,omitempty"`
 	// the original repository if this repository is a fork, otherwise null
 	Parent              *Repository `json:"parent,omitempty"`
 	Mirror              bool        `json:"mirror"`

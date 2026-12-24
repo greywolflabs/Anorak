@@ -5,6 +5,7 @@ package repo
 
 import (
 	"net/http"
+	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
@@ -76,7 +77,7 @@ func PipelineTriggerHistory(ctx *context.Context) {
 		}
 		row := &pipelineHistoryRow{Entry: e, Doer: users[e.DoerID]}
 		for _, c := range e.Changes {
-			hidden := c.Field == "params" && !seeParams ||
+			hidden := !seeParams && (c.Field == "params" || c.Field == "events" && strings.Contains(c.Before+c.After, `"inputs":[`)) ||
 				c.Field == "ci_repo" && (c.Before != "" && !visible[c.Before] || c.After != "" && !visible[c.After])
 			row.Changes = append(row.Changes, pipelineHistoryChange{TriggerFieldChange: c, Hidden: hidden})
 		}

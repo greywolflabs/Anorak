@@ -24,7 +24,7 @@ tasks you start or take over after you save it, not to ones already running.
 | Kind of work | Starts at | What it covers |
 |---|---|---|
 | Run commands and edit files in the task's copy | Ask me | Building, testing, installing packages and changing files on the task's branch. Was **Allow every tool in my tasks**. |
-| Everyday work | Do it | Issues, pull requests and their merges, comments, reviews, labels and label templates, milestones, projects, time estimates, branches (restoring deleted ones too), tags, files, releases, new repositories and forks, how you watch a repository. |
+| Everyday work | Do it | Issues, pull requests and their merges, comments, reviews, labels and label templates, milestones, boards, time estimates, branches (restoring deleted ones too), tags, files, releases, new repositories and forks, how you watch a repository. |
 | Pipelines and Actions | Ask me | Making, changing and running pipelines, trying and applying an agent's pipeline change, re-running, cancelling or approving Actions runs (every waiting run of a commit at once too), deciding approval nodes, commit statuses, putting the task's draft of the fleet up for promotion. |
 | Drive and artifacts | Do it | Writing and moving Drive files and folders (your own Drive's too, in your own tasks), deleting them to Deleted files and restoring them from there, the wiki, copying artifacts into the Drive, publishing the task's artifacts. |
 | Your connected services (risky) | Ask me | Sending, posting or changing something through the MCP servers you connected, as you, in your chat tasks (a Slack message, a Linear issue); looking things up never asks. **Do it** also lets an instruction hidden in an issue or a file send something without asking you. See [In your chat tasks](/agent-hosts/#in-your-chat-tasks). |
@@ -37,8 +37,16 @@ tasks you start or take over after you save it, not to ones already running.
 **Run commands and edit files** works a little differently, since the engine itself asks about its tools: with Ask me
 you answer the engine's own card (**Allow once**, **Always for this task**, **Allow all tools**, **Deny**); with Do it
 every tool runs without asking; with Never the agent can still read the code (Claude Code's Read, Grep and Glob,
-Codex's read-only commands) but runs no other command and changes no file. With Claude Code, the MCP servers in your
+Codex's read-only commands) but runs no other command and changes no file. Sub-agents the agent starts follow the
+same answers. With Claude Code, the MCP servers in your
 own settings keep the rules your settings give them.
+
+Starting an app for the [Preview](/ai-workspace/preview/) is **Run commands and edit files** too: the agent's
+`start_app` tool runs a program that keeps running after the turn. With Ask me its card, written by Anorak, says
+"Start the app", with the command, the task's folder, your account and the agent host, and offers **Allow once**,
+**Always for this task**, which lets that exact command (same arguments, folder, port and page) start again in this
+task without asking, and **Deny**. **Allow all tools** from another card doesn't cover it. Seeing how the app runs and
+stopping the task's own app never ask.
 
 The agent's own tools follow the same rows. Creating, changing and running pipelines, making its pipeline change
 ready to apply (`propose_pipeline_change`), trying it (`run_pipeline` with a draft) and applying it

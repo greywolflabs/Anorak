@@ -6,6 +6,7 @@
 package sandbox
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/json"
 
 	"golang.org/x/sys/unix"
 )
@@ -141,9 +143,11 @@ func checkTmux(ctx context.Context, tmux string) error {
 }
 
 // terminalServer runs the person's tmux server in the foreground, alone: it holds the server lock for as long as it
-// runs, so a socket it finds is a dead server's. It writes "ready" once the server takes connections, and ends it,
-// with every shell in it, when told to stop, when its parent goes, or when the runner does.
-func (l layout) terminalServer(ctx context.Context, c *AdminConfig, osUser string, runnerPID int, stdout io.Writer) error {
+// runs, so a socket it finds is a dead server's. It writes "ready" once the server takes connections, then, when the
+// admin lets the host run apps, the ports its windows' processes listen on as they change and the answers to the
+// proofs its input asks for, and ends it, with every shell in it, when told to stop, when its parent goes, or when the
+// runner does.
+func (l layout) terminalServer(ctx context.Context, c *AdminConfig, osUser string, runnerPID int, in *bufio.Reader, stdout io.Writer) error {
 	if c.Tmux == "" {
 		return errNoTmux
 	}
@@ -185,6 +189,15 @@ func (l layout) terminalServer(ctx context.Context, c *AdminConfig, osUser strin
 				if conn, err := net.Dial("unix", sock); err == nil {
 					_ = conn.Close()
 					_, _ = io.WriteString(stdout, "ready\n")
+					if c.Previews {
+						out := &lockedWriter{w: stdout}
+						go serveProofs(in, func(req *proofRequest) []int { return l.windowPids(ctx, c, osUser, req.Window) }, func(a proofAnswer) {
+							if b, err := json.Marshal(terminalPortsLine{Proof: &a}); err == nil {
+								_, _ = out.Write(append(b, '\n'))
+							}
+						})
+						l.scanTerminalPorts(ctx, c, osUser, out)
+					}
 					return
 				}
 			}

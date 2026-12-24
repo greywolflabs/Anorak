@@ -17,6 +17,6 @@
 <label class="agent-setup-row{{if not .On}} off{{end}}">{{svg .Icon 12}}<span class="tw-flex-1">{{ctx.Locale.Tr .Text}}</span><input type="checkbox" name="link" value="{{.Key}}"{{if .On}} checked{{end}}></label>
 {{end}}
 <div class="agent-setup-sep"></div>
-<div class="agent-setup-foot">{{ctx.Locale.Tr "agents.sidebar.setup_only"}}</div>
+<div class="agent-setup-foot">{{if .Mark.Project}}{{ctx.Locale.Tr "agents.project.setup_only"}}{{else}}{{ctx.Locale.Tr "agents.sidebar.setup_only"}}{{end}}</div>
 <div class="agent-setup-foot"><button type="button" data-do="copy">{{ctx.Locale.Tr "agents.sidebar.setup_copy"}}</button><button type="button" data-do="reset">{{ctx.Locale.Tr "agents.sidebar.setup_reset"}}</button></div>
 {{end}}

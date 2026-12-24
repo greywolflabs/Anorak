@@ -221,10 +221,27 @@ function attachDomEvents(dropdown: AriaDropdownElement, focusable: HTMLElement, 
   // when hiding, it has class: ".visible.animating.out"
   const isMenuVisible = () => (menu.classList.contains('visible') && !menu.classList.contains('out')) || menu.classList.contains('in');
 
+  // a filter in the menu has the focus while it's open, and its items can be one menu deeper and drawn later
+  const filter = menu.querySelector<HTMLInputElement>(':scope > .search > input');
+  const refreshAriaFilter = (filter: HTMLInputElement, menuVisible: boolean) => {
+    const item = menuVisible ? menu.querySelector<HTMLElement>(':is(:scope, :scope > .menu) > .item.selected:not(.filtered)') : null;
+    filter.setAttribute('role', 'combobox');
+    filter.setAttribute('aria-controls', menu.id);
+    filter.setAttribute('aria-expanded', String(menuVisible));
+    if (item) {
+      item.id ||= generateElemId('_aria_dropdown_item_');
+      item.setAttribute('role', dropdown[ariaPatchKey].listItemRole);
+      filter.setAttribute('aria-activedescendant', item.id);
+    } else {
+      filter.removeAttribute('aria-activedescendant');
+    }
+  };
+
   // update aria attributes according to current active/selected item
   const refreshAriaActiveItem = () => {
     const menuVisible = isMenuVisible();
     focusable.setAttribute('aria-expanded', menuVisible ? 'true' : 'false');
+    if (filter) refreshAriaFilter(filter, menuVisible);
 
     // if there is an active item, use it (the user is navigating between items)
     // otherwise use the "selected" for combobox (for the last selected item)
@@ -264,6 +281,7 @@ function attachDomEvents(dropdown: AriaDropdownElement, focusable: HTMLElement, 
   // without the delay for hiding, the UI will be somewhat laggy and sometimes may get stuck in the animation.
   const deferredRefreshAriaActiveItem = (delay = 0) => { setTimeout(refreshAriaActiveItem, delay) };
   dropdown.addEventListener('keyup', (e) => { if (e.key.startsWith('Arrow')) deferredRefreshAriaActiveItem(); });
+  filter?.addEventListener('input', () => deferredRefreshAriaActiveItem(100)); // once Fomantic has filtered
 
   // if the dropdown has been opened by focus, do not trigger the next click event again.
   // otherwise the dropdown will be closed immediately, especially on Android with TalkBack

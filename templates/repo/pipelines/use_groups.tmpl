@@ -1,0 +1,8 @@
+{{/* a code repo's list: the pipelines it uses from pipeline repos no group above lists, a group per repository, last the
+   ones of repositories it may no longer use, which nothing names */}}
+{{range .UseGroups}}
+	<div class="pb-sh" data-pb-use-group="{{.Repo}}">
+		<span{{if .Repo}} title="{{.Repo}}"{{end}}>{{if .Repo}}{{ctx.Locale.Tr "repo.pipelines_list_from" .Repo}}{{else}}{{ctx.Locale.Tr "repo.pipelines_list_gone"}}{{end}}</span>
+	</div>
+	{{template "repo/pipelines/file_rows" dict "Folders" .Folders "Use" $.ListUse}}
+{{end}}

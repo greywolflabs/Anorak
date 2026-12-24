@@ -131,8 +131,8 @@ type NodeView struct {
 	Needs    []string           `json:"needs"`
 	If       string             `json:"if,omitempty"`
 	IfRows   []pipeline.CondRow `json:"if_rows"`
-	IfRaw    bool               `json:"if_raw,omitempty"` // the rows can't show the if, so it stays YAML
-	MayNeed  []string           `json:"may_need"`         // nodes Runs after may add without a cycle
+	IfRaw    bool               `json:"if_raw,omitzero"` // the rows can't show the if, so it stays YAML
+	MayNeed  []string           `json:"may_need"`        // nodes Runs after may add without a cycle
 	Values   []NodeValue        `json:"values"`
 	Job      *NodeJobView       `json:"job,omitempty"`
 	Workflow *NodeWorkflowView  `json:"workflow,omitempty"`

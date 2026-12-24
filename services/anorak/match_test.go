@@ -401,6 +401,7 @@ func TestMatchPullRequestActivities(t *testing.T) {
 			assert.Equal(t, pr.GetGitHeadRefName(), r.Ref.String())
 			p, err := r.Payload()
 			require.NoError(t, err)
+			checkEventFields(t, p.TriggerEvent, p.JSON)
 			payload = string(p.HookEvent) + " " + p.JSON
 		}
 		return names, payload
@@ -479,6 +480,7 @@ func TestMatchRelease(t *testing.T) {
 		for _, r := range got {
 			payload, err := r.Payload()
 			require.NoError(t, err)
+			checkEventFields(t, payload.TriggerEvent, payload.JSON)
 			var fields struct {
 				Action string `json:"action"`
 			}
@@ -607,6 +609,7 @@ func TestMatchPackage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "registry_package", payload.TriggerEvent)
 	assert.Equal(t, "Package acme/app v1.2 published", payload.Title)
+	checkEventFields(t, payload.TriggerEvent, payload.JSON)
 	var fields struct {
 		Action  string `json:"action"`
 		Package struct {
@@ -724,6 +727,7 @@ func TestMatchPullRequestReview(t *testing.T) {
 		p, err := r.Payload()
 		require.NoError(t, err)
 		assert.Equal(t, "pull_request_review", p.TriggerEvent)
+		checkEventFields(t, p.TriggerEvent, p.JSON)
 		require.NoError(t, json.Unmarshal([]byte(p.JSON), &e))
 		return e
 	}
@@ -832,6 +836,7 @@ func TestMatchCreateDeleteRef(t *testing.T) {
 		p, err := r.Payload()
 		require.NoError(t, err)
 		require.NoError(t, json.Unmarshal([]byte(p.JSON), &fields))
+		checkEventFields(t, p.TriggerEvent, p.JSON)
 		return p, fields
 	}
 
@@ -966,6 +971,7 @@ func TestMatchIssues(t *testing.T) {
 			names = append(names, r.TriggerName)
 			p, err := r.Payload()
 			require.NoError(t, err)
+			checkEventFields(t, p.TriggerEvent, p.JSON)
 			payload = string(p.HookEvent) + " " + p.JSON
 		}
 		return names, payload
@@ -1074,6 +1080,7 @@ func TestMatchComments(t *testing.T) {
 			names = append(names, r.TriggerName)
 			p, err := r.Payload()
 			require.NoError(t, err)
+			checkEventFields(t, p.TriggerEvent, p.JSON)
 			payload = string(p.HookEvent) + " " + p.JSON
 		}
 		return names, payload

@@ -86,6 +86,7 @@ func TestWebhookRuns(t *testing.T) {
 		ep, err := req.Payload()
 		require.NoError(t, err)
 		assert.Equal(t, webhookEvent, ep.TriggerEvent)
+		checkEventFields(t, ep.TriggerEvent, ep.JSON)
 		require.NoError(t, json.Unmarshal([]byte(ep.JSON), &p))
 		return p
 	}
@@ -125,6 +126,39 @@ func TestWebhookRuns(t *testing.T) {
 		assert.Equal(t, map[string]any{"env": "prod"}, p.Webhook.Inputs)
 	})
 
+	t.Run("a condition and settings from the body", func(t *testing.T) {
+		defer func() { hook.If, hook.Inputs = "", nil }()
+		hook.If, hook.Inputs = "github.event.client_payload.deploy", []string{"env=${{ github.event.client_payload.env }}", "by=hook"}
+		target.events = []*anorak_model.EventConfig{hook}
+		res, req, err := call(`{"deploy": false}`)
+		require.NoError(t, err)
+		assert.Nil(t, req)
+		assert.Contains(t, res.Reason, "condition")
+		_, req, err = call(`{"deploy": true, "env": "test"}`)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"env": "test", "by": "hook"}, req.Params)
+		_, req, err = call(`{"deploy": true, "env": "test", "inputs": {"env": "prod"}}`)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"env": "prod", "by": "hook"}, req.Params, "the call's own inputs win")
+
+		// the first one the call's event_type, ref and data all fit starts it
+		target.events = []*anorak_model.EventConfig{
+			hook,
+			{Type: webhookEvent, EventTypes: []string{"release"}, Inputs: []string{"by=release"}},
+			{Type: webhookEvent, Branches: []string{"develop"}, Inputs: []string{"by=second"}},
+		}
+		_, req, err = call(`{"deploy": false}`)
+		require.NoError(t, err)
+		assert.Equal(t, "second", req.Params["by"])
+		_, req, err = call(`{"event_type": "release"}`)
+		require.NoError(t, err)
+		assert.Equal(t, "release", req.Params["by"])
+		_, req, err = call(`{"event_type": "release", "ref": "develop"}`)
+		require.NoError(t, err)
+		assert.Equal(t, "second", req.Params["by"])
+		target.events = target.events[:1]
+	})
+
 	t.Run("empty body", func(t *testing.T) {
 		_, req, err := call("")
 		require.NoError(t, err)
@@ -156,8 +190,8 @@ func TestWebhookRuns(t *testing.T) {
 	}
 
 	t.Run("event types", func(t *testing.T) {
-		target.event.EventTypes = []string{"deploy"}
-		defer func() { target.event.EventTypes = nil }()
+		target.events[0].EventTypes = []string{"deploy"}
+		defer func() { target.events[0].EventTypes = nil }()
 		res, req, err := call(`{"event_type": "rollback"}`)
 		require.NoError(t, err)
 		assert.Nil(t, req)

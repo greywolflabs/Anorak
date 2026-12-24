@@ -1,5 +1,6 @@
 import {reactive} from 'vue';
 import {GET} from '../modules/fetch.ts';
+import {setPageTitle} from '../modules/title-count.ts';
 import {pathEscapeSegments} from '../utils/url.ts';
 import {createElementFromHTML} from '../utils/dom.ts';
 import {html} from '../utils/html.ts';
@@ -14,6 +15,19 @@ export type FileTreeItem = {
   children?: Array<FileTreeItem>;
 };
 
+// addIconPool adds the file icons a tree answer's entries use to the page, once each
+export function addIconPool(pool: Record<string, string>) {
+  const poolSvgs = [];
+  for (const [svgId, svgContent] of Object.entries(pool)) {
+    if (!document.querySelector(`.global-svg-icon-pool #${svgId}`)) poolSvgs.push(svgContent);
+  }
+  if (poolSvgs.length) {
+    const svgContainer = createElementFromHTML(html`<div class="global-svg-icon-pool svg-icon-container"></div>`);
+    svgContainer.innerHTML = poolSvgs.join('');
+    document.body.append(svgContainer);
+  }
+}
+
 export function createViewFileTreeStore(props: {repoLink: string, treePath: string, currentRefNameSubURL: string}) {
   const store = reactive({
     rootFiles: [] as Array<FileTreeItem>,
@@ -25,15 +39,7 @@ export function createViewFileTreeStore(props: {repoLink: string, treePath: stri
 
       const response = await GET(`${props.repoLink}/tree-view/${props.currentRefNameSubURL}/${pathEscapeSegments(treePath)}?sub_path=${encodeURIComponent(subPath)}`);
       const json = await response.json();
-      const poolSvgs = [];
-      for (const [svgId, svgContent] of Object.entries(json.renderedIconPool ?? {})) {
-        if (!document.querySelector(`.global-svg-icon-pool #${svgId}`)) poolSvgs.push(svgContent);
-      }
-      if (poolSvgs.length) {
-        const svgContainer = createElementFromHTML(html`<div class="global-svg-icon-pool svg-icon-container"></div>`);
-        svgContainer.innerHTML = poolSvgs.join('');
-        document.body.append(svgContainer);
-      }
+      addIconPool(json.renderedIconPool ?? {});
       return json.fileTreeNodes ?? null;
     },
 
@@ -47,7 +53,7 @@ export function createViewFileTreeStore(props: {repoLink: string, treePath: stri
       if (!elViewContentData) return; // if error occurs, there is no such element
       const t1 = elViewContentData.getAttribute('data-document-title');
       const t2 = elViewContentData.getAttribute('data-document-title-common');
-      document.title = `${t1} - ${t2}`; // follow the format in head.tmpl: <head><title>...</title></head>
+      setPageTitle(`${t1} - ${t2}`); // follow the format in head.tmpl: <head><title>...</title></head>
     },
 
     async navigateTreeView(treePath: string) {

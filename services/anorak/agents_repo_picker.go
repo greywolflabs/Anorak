@@ -104,6 +104,8 @@ func PickRepos(ctx context.Context, doer *user_model.User, home *repo_model.Repo
 		out.Blocked = "pipeline_task"
 	case task.WorkspaceMode.OrDefault() == agent.WorkspaceProject:
 		out.Blocked = "project_mode"
+	case task.WorkspaceMode == agent.WorkspaceSameFiles:
+		out.Blocked = "same_files"
 	}
 	if out.Blocked != "" {
 		return out, nil

@@ -1,0 +1,540 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"><title>Anorak mockup: Home is just the prompt box</title>
+<style>
+body { margin: 0; }
+.wrap { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--foreground, inherit); font-size: 13px; line-height: 1.5; max-width: 1180px; }
+.lead { margin: 0 0 6px; color: var(--muted-foreground, #6d6e84); }
+.lead b, .note b { color: var(--foreground, inherit); font-weight: 600; }
+.cap { font-size: 14px; font-weight: 600; margin: 22px 0 8px; }
+.cap small { font-weight: 400; color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin-left: 6px; }
+.note { color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin: 8px 0 0; }
+.scaler { width: 100%; overflow-x: auto; }
+.legend { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; line-height: 1.5; display: grid; gap: 6px; }
+.legend li { display: flex; gap: 8px; align-items: baseline; }
+.legend b { font-weight: 600; }
+.choices { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.n { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: #ff5fa2; color: #14151b; font: 700 10px/1 system-ui, -apple-system, "Segoe UI", sans-serif; position: relative; top: -1px; letter-spacing: 0; }
+.n.pin { position: absolute; top: -8px; right: -8px; z-index: 6; }
+
+/* Anorak's dark theme, as the other mockups in docs/anorak/design/agents */
+.an {
+  --bg: #14151b; --box: #1b1c24; --hl: #22232d; --nav: #101117; --line: #2a2c3a; --line2: #353748;
+  --text: #e6e6ef; --t1: #c6c7d4; --t2: #9a9bb0; --t3: #888aa0; --deco: #6d6e84;
+  --primary: #4183c4; --psoft: rgba(65, 131, 196, .12); --purple: #b259d0; --ai: #925beb; --ai2: #bd96fa;
+  --green: #87ab63; --yellow: #cc9903; --red: #cc4848; --blue: #3a8ac6; --btn: #252630;
+  --amber: #e3b45d; --amberbg: #493b24; --ambertx: #edc77c;
+  box-sizing: border-box; position: relative; background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: var(--radius, 10px);
+  overflow: hidden; font-size: 12.5px; line-height: 1.4;
+}
+.an * { box-sizing: border-box; }
+.an svg.i { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.grow { flex: 1; }
+
+.top { display: flex; align-items: center; gap: 15px; height: 40px; padding: 0 14px; background: var(--nav); border-bottom: 1px solid var(--line); }
+.logo { font: 800 19px/1 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ai); letter-spacing: -1px; }
+.aib { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 6px; background: var(--btn); font-weight: 600; }
+.aib svg.i { color: var(--ai2); }
+.top a { color: var(--text); font-weight: 500; }
+.okpill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid var(--line2); border-radius: 99px; color: var(--t1); font-size: 11.5px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--yellow); }
+.dot.ok { background: var(--green); } .dot.idle { background: var(--deco); }
+.ava { width: 22px; height: 22px; border-radius: 4px; display: block; flex: none; background: linear-gradient(135deg, #5a5d75, #2c2e3d); }
+.cnt { padding: 0 6px; border-radius: 99px; background: var(--amberbg); color: var(--ambertx); font-size: 10px; font-weight: 600; letter-spacing: 0; }
+.cnt.plain { background: none; color: var(--deco); padding: 0; }
+
+.body { display: grid; grid-template-columns: 232px minmax(0, 1fr) 178px; }
+.body.two { grid-template-columns: 232px minmax(0, 1fr); min-height: 396px; }
+.side { position: relative; padding: 10px 10px 14px; border-right: 1px solid var(--line); min-width: 0; }
+.newrow { display: flex; gap: 8px; align-items: center; color: var(--t2); }
+.new { flex: 1; display: flex; align-items: center; gap: 7px; padding: 6px 9px; background: var(--btn); border-radius: 7px; font-weight: 600; color: var(--text); }
+.find { display: flex; align-items: center; gap: 7px; padding: 6px 2px 2px 9px; color: var(--t2); }
+.h { position: relative; display: flex; align-items: center; gap: 6px; margin: 12px 0 5px 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); }
+.repo { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px; color: var(--t2); white-space: nowrap; }
+.repo b { color: var(--text); font-weight: 500; }
+.repo .car { font-size: 8px; color: var(--deco); }
+.repo .c { margin-left: auto; color: var(--amber); font-weight: 600; font-size: 11px; }
+.repo .nm { overflow: hidden; text-overflow: ellipsis; }
+.tabs { position: relative; display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 6px 16px; }
+.tab { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid var(--line2); border-radius: 5px; color: var(--t1); font-size: 11px; }
+.tab svg.i { width: 11px; height: 11px; }
+.tab.add { color: var(--ai2); border-style: dashed; padding: 2px 5px; }
+.t { display: flex; gap: 8px; align-items: center; padding: 5px 6px; margin-left: 12px; border-radius: 6px; }
+.t.flat { margin-left: 0; padding: 4px; }
+.t .tx { flex: 1; min-width: 0; }
+.t .ti { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .me { font-size: 10px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .age { font-size: 10.5px; color: var(--t3); }
+.links { position: relative; margin: 5px 4px 0 16px; font-size: 11px; color: var(--ai2); line-height: 1.9; }
+.links.top0 { margin-left: 4px; }
+
+.rt { --c: #9a9bb0; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 17px; height: 17px; border-radius: 4px; background: color-mix(in srgb, var(--c) 24%, transparent); color: var(--c); }
+.an .rt svg.i { width: 11px; height: 11px; color: var(--c); }
+.rt.sm { width: 15px; height: 15px; }
+.sq { --c: #9a9bb0; display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: var(--c); margin-right: 4px; flex: none; }
+.c-blue { --c: #5b9cf5; } .c-green { --c: #6bbf59; } .c-orange { --c: #e8894a; }
+
+.main { padding: 12px 16px 16px; min-width: 0; }
+.main.blank { display: grid; place-items: center; color: var(--deco); font-size: 12px; }
+.ttl { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ttl h1 { margin: 0; font-size: 18px; font-weight: 700; }
+.ttl .a { color: var(--t1); font-weight: 500; }
+.composer { position: relative; border: 1px solid var(--line2); border-radius: 14px; background: var(--box); padding: 10px 12px 9px; box-shadow: 0 4px 16px rgba(10, 11, 15, .35); }
+.composer .ph { color: var(--t3); padding: 2px 2px 20px; }
+.crow { display: flex; align-items: center; gap: 6px; color: var(--t1); }
+.seg { flex: none; display: inline-flex; border: 1px solid var(--line2); border-radius: 999px; overflow: hidden; font-size: 11.5px; }
+.seg span { padding: 3px 10px; color: var(--t1); }
+.seg span.on { background: var(--line2); color: var(--text); }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; font-size: 11.5px; white-space: nowrap; color: var(--text); }
+.chip .car { font-size: 8px; color: var(--t3); }
+.chip.dash { border-style: dashed; color: var(--ai2); }
+.eng { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border-radius: 3px; background: #2f9e6b; color: #fff; font: 700 8.5px/1 system-ui, sans-serif; }
+.send { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; background: var(--ai); color: #fff; font-weight: 600; font-size: 12px; white-space: nowrap; }
+.send kbd { font: 500 9.5px/1 system-ui, sans-serif; padding: 2px 4px; border-radius: 3px; background: rgba(255, 255, 255, .18); color: #fff; }
+.under { display: flex; align-items: center; gap: 5px; margin: 7px 2px 0; font-size: 11px; color: var(--t1); }
+.ih { display: flex; align-items: baseline; margin: 16px 0 6px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.ih h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.g { display: flex; align-items: center; gap: 7px; margin: 10px 0 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--amber); }
+.g.dim { color: var(--t3); }
+.g .show { margin-left: auto; color: var(--ai2); text-transform: none; letter-spacing: 0; font-size: 11px; }
+.r { display: grid; grid-template-columns: 10px 170px 1fr 110px 26px; gap: 8px; align-items: center; padding: 5px 0; }
+.r .ti { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .q { color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .rp { color: var(--t3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .ag { color: var(--t3); font-size: 11px; text-align: right; }
+.lbl { font-size: 10.5px; padding: 0 5px; border: 1px solid var(--line2); border-radius: 4px; color: var(--t1); font-weight: 400; margin-left: 5px; }
+.pr { color: #c58be0; } .add { color: var(--green); }
+
+.rail { position: relative; padding: 12px 12px 14px 4px; min-width: 0; }
+.rail .h { margin-left: 0; font-size: 9.5px; letter-spacing: .05em; white-space: nowrap; }
+.f { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 11.5px; color: var(--t1); }
+.f .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f .ag { color: var(--t3); font-size: 11px; }
+.f .x { color: var(--red); } .f svg.i { color: var(--green); }
+.host { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--t1); }
+
+/* new in this mockup */
+.fbtn { position: relative; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 24px; padding: 0 5px; border-radius: 6px; color: var(--t2); }
+.fbtn.open, .fbtn.on { background: var(--btn); }
+.fbtn.on { box-shadow: 0 0 0 1px var(--line2); }
+.fbtn .car { font-size: 7px; color: var(--t3); }
+.else { position: relative; display: flex; align-items: center; gap: 6px; margin: 8px 0 0; padding: 5px 7px; border-radius: 6px; background: rgba(227, 180, 93, .09); color: var(--ambertx); font-size: 11.5px; }
+.else a { margin-left: auto; color: var(--ai2); white-space: nowrap; }
+.fchip { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 5px 0 4px; border: 1px solid var(--line2); border-radius: 6px; font-size: 11.5px; color: var(--text); }
+.fchip .x { color: var(--t3); font-size: 13px; line-height: 1; padding: 0 2px; }
+.popf { position: absolute; left: 96px; top: 76px; width: 292px; z-index: 5; padding: 8px; background: var(--box); border: 1px solid var(--line2); border-radius: 9px; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+.pfind { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border-bottom: 1px solid var(--primary); color: var(--t3); margin-bottom: 6px; }
+.ph2 { font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); margin: 9px 4px 3px; }
+.pi { position: relative; display: flex; align-items: center; gap: 7px; padding: 4px 6px; border-radius: 5px; color: var(--t1); white-space: nowrap; }
+.pi .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pi.on { background: var(--hl); color: var(--text); }
+.pi .ck { position: absolute; left: 15px; top: 12px; width: 11px; height: 11px; border-radius: 50%; background: var(--primary); display: grid; place-items: center; box-shadow: 0 0 0 2px var(--box); }
+.pi.on .ck { box-shadow: 0 0 0 2px var(--hl); }
+.an .pi .ck svg.i { width: 7px; height: 7px; color: #fff; stroke-width: 2.6; }
+.pi .c { color: var(--amber); font-weight: 600; font-size: 11px; }
+.pi .gear { color: var(--t2); display: inline-flex; }
+.pfoot { margin: 6px 0 0; padding: 7px 6px 1px; border-top: 1px solid var(--line); font-size: 11px; color: var(--t3); }
+.faded { opacity: .38; }
+</style>
+<style>
+.body.two { min-height: 0; }
+.main.mid { display: flex; flex-direction: column; justify-content: center; align-items: center; min-height: 520px; padding: 24px 40px 60px; }
+.main.mid > * { width: 100%; max-width: 720px; }
+.ask { margin: 0 0 18px; text-align: center; font-size: 26px; line-height: 32px; font-weight: 500; letter-spacing: -.01em; color: var(--text); }
+.need { position: relative; display: flex; align-items: center; gap: 7px; margin: 0 0 22px; padding: 6px 10px; border: 1px solid var(--amberbg); border-radius: 8px; background: rgba(227, 180, 93, .07); color: var(--ambertx); font-size: 11.5px; }
+.need a { margin-left: auto; color: var(--ai2); white-space: nowrap; }
+.need .ag { color: var(--t3); }
+.sugg { display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; padding: 3px 10px; border: 1px solid var(--line2); border-radius: 7px; font-size: 11.5px; color: var(--text); }
+.sugg span { color: var(--t3); }
+.after { display: flex; flex-direction: column; align-items: flex-start; }
+.t.on { background: var(--hl); }
+.narrow .main.mid { padding: 24px 18px 60px; }
+.narrow .eh { display: none; }
+.narrow .rail { border-left: 1px solid var(--line); padding-left: 12px; }
+</style>
+<style>
+.body.edged { grid-template-columns: 232px minmax(0, 1fr) 30px; }
+.edge { border-left: 1px solid var(--line); display: flex; justify-content: center; padding-top: 12px; }
+.etab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0; width: 24px; border-radius: 6px; background: var(--btn); color: var(--t1); height: max-content; }
+.etab .vt { writing-mode: vertical-rl; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.etab .cnt { padding: 0 5px; }
+.rh { position: relative; display: flex; align-items: center; margin: 0 0 6px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.rh b { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.rh .x2 { position: relative; margin-left: auto; display: inline-flex; padding: 3px; border-radius: 5px; background: var(--btn); color: var(--t1); }
+.rh .x2 .n.pin { top: -9px; right: -9px; }
+</style>
+<style>
+.alert { position: relative; display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 12px; background: rgba(248, 81, 73, .12); border: 1px solid rgba(248, 81, 73, .35); border-radius: 10px; color: #ffb3ad; font-size: 12px; }
+.alert b { color: #fff; font-weight: 600; } .alert a { color: var(--ai2); }
+.phones { display: flex; gap: 26px; align-items: flex-start; width: 712px; }
+.phone { width: 343px; flex: none; border-radius: 22px; }
+.pstat { height: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 10.5px; color: var(--t1); background: var(--nav); }
+.ptop { height: 40px; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: var(--nav); border-bottom: 1px solid var(--line); color: var(--t1); }
+.ptop .aib { padding: 4px 8px; }
+.pbody { padding: 10px 12px 14px; min-height: 560px; display: flex; flex-direction: column; }
+.prow { display: flex; align-items: center; justify-content: space-between; }
+.pb { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--line2); border-radius: 6px; color: var(--t1); font-size: 12px; background: var(--btn); }
+.pmid { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.pmid .ask { font-size: 20px; line-height: 26px; margin-bottom: 14px; }
+.pmid .need { margin-bottom: 18px; }
+.pmid .composer .ph { padding-bottom: 14px; }
+.pmid .crow { flex-wrap: wrap; row-gap: 6px; }
+.pback { position: relative; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; color: var(--primary); margin-bottom: 10px; font-size: 12px; }
+.pover .h { margin-left: 0; }
+.pover .f, .pover .host { font-size: 12px; padding: 4px 0; }
+</style>
+<style>
+.fwrap { position: relative; display: flex; justify-content: center; margin: 0 0 10px; }
+.fwrap .n.pin { position: static; margin-left: 6px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
+  <symbol id="i-repo" viewBox="0 0 16 16"><path d="M4 2.5h8.5v11H4a1.5 1.5 0 0 1 0-3h8.5M4 2.5A1.5 1.5 0 0 0 2.5 4v8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.5 13.8a1.6 1.6 0 0 0 3 0"/></symbol>
+  <symbol id="i-issue" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5" r="1.5"/><path d="M4.5 5v6M11.5 6.5c0 3-7 2-7 4.5"/></symbol>
+  <symbol id="i-pull" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="12.5" r="1.5"/><path d="M4 5v6M12 11V7a2 2 0 0 0-2-2H8.5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><path d="M2.5 3.5h4A1.5 1.5 0 0 1 8 5v8a1.5 1.5 0 0 0-1.5-1.5h-4zM13.5 3.5h-4A1.5 1.5 0 0 0 8 5v8a1.5 1.5 0 0 1 1.5-1.5h4z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.5L2.5 8l3 3.5M10.5 4.5l3 3.5-3 3.5"/></symbol>
+  <symbol id="i-pipe" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="4" rx="1"/><rect x="9" y="9.5" width="5" height="4" rx="1"/><path d="M4.5 6.5v3a2 2 0 0 0 2 2H9"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 16 16"><path d="M12.5 7.5 8 12a2.8 2.8 0 0 1-4-4l5-5a1.9 1.9 0 0 1 2.7 2.7L6.9 10.5a1 1 0 0 1-1.4-1.4L9.5 5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 1.5l1.6 4.9L14.5 8l-4.9 1.6L8 14.5l-1.6-4.9L1.5 8l4.9-1.6z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H7.5l-3 2.5v-2.5h-2z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 16 16"><path d="M8 1.8l5.5 3v6.4L8 14.2l-5.5-3V4.8zM2.5 4.8L8 7.8l5.5-3M8 7.8v6.4"/></symbol>
+  <symbol id="i-beaker" viewBox="0 0 16 16"><path d="M6 2h4M6.5 2v4l-3.5 6.5a1 1 0 0 0 .9 1.5h8.2a1 1 0 0 0 .9-1.500L9.500 6V2M5 10h6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
+  <symbol id="i-all" viewBox="0 0 16 16"><path d="M2.500 4.500h11M2.500 8h11M2.500 11.500h11"/></symbol>
+  <symbol id="i-focus" viewBox="0 0 16 16"><path d="M2.500 4h11l-4.200 4.800v3.700l-2.600 1v-4.700z"/></symbol>
+</svg>
+
+<div class="wrap">
+<p class="lead">Home with nothing but the prompt box, the way T3 Code and other chat apps start. The task list stays only in the sidebar. The right-hand column becomes <b>Overview</b>, a panel you open and close from a tab on the right edge. Not built yet.</p>
+
+<p class="cap">A · Overview closed <small>how Home starts for everyone (TJ picked 4a)</small></p>
+<div class="scaler" data-w="1180"><div class="an" style="width:1180px">
+  <div class="top">
+    <span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">2</span></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span>
+    <span class="okpill"><span class="dot ok"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body edged">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h" style="color:var(--amber)">Needs you <span class="cnt">2</span></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Pipeline failures visibility</div><div class="me"><span class="sq c-green"></span>pipeline-repo · 7d</div></div></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Go build and deploy template</div><div class="me"><span class="sq c-green"></span>pipeline-repo · 18d</div></div></div>
+      <div class="h">Ready to review</div>
+      <div class="t flat"><span class="dot idle"></span><div class="tx"><div class="ti">Create hello.txt</div><div class="me"><span class="sq c-orange"></span>example-go-app · PR #6 · 13d</div></div></div>
+      <div class="h">Projects</div>
+      <div class="repo"><span class="car">▶</span><span class="rt"><svg class="i"><use href="#i-chat"/></svg></span><b>General Questions</b></div>
+      <div class="links top0">+ New project</div>
+      <div class="h">Repositories</div>
+      <div class="repo"><span class="car">▶</span><span class="rt c-orange"><svg class="i"><use href="#i-box"/></svg></span><span>admin1/<b>example-go-app</b></span></div>
+      <div class="repo"><span class="car">▶</span><span class="rt c-blue"><svg class="i"><use href="#i-beaker"/></svg></span><span>admin1/<b>deploy-sentinel</b></span></div>
+      <div class="repo"><span class="car">▼</span><span class="rt c-green"><svg class="i"><use href="#i-pipe"/></svg></span><span>admin1/<b>pipeline-repo</b></span><span class="c">2</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Pipeline failures visibility</div><span class="age">7d</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Go build and deploy template</div><span class="age">18d</span></div>
+      <div class="t"><span class="age" style="width:7px">✓</span><div class="ti">Example pipeline names</div><span class="age">25d</span></div>
+      <div class="t"><span class="age" style="width:7px">✓</span><div class="ti">Hello world file script</div><span class="age">27d</span></div>
+      <div class="tabs">
+        <span class="tab"><svg class="i"><use href="#i-code"/></svg>Code</span><span class="tab"><svg class="i"><use href="#i-pipe"/></svg>Pipelines</span><span class="tab"><svg class="i"><use href="#i-folder"/></svg>Drive</span><span class="tab"><svg class="i"><use href="#i-book"/></svg>Memory</span><span class="tab add"><svg class="i"><use href="#i-plus"/></svg></span>
+      </div>
+      <div class="links top0" style="margin-top:12px">+ New repository &nbsp; Import &nbsp; Git dashboard</div>
+    </div>
+    <div class="main mid">
+      <div class="need"><span class="dot"></span><span>The <b>deploy</b> step in pipeline-repo waits for your approval <span class="ag">· 2h left</span></span><a>Open</a><span class="n pin">2</span></div>
+      <h1 class="ask">What should we build in pipeline-repo?</h1>
+      <div class="composer">
+        <div class="ph">Ask an agent to do something…  (/ to focus)</div>
+        <div class="crow">
+          <svg class="i"><use href="#i-plus"/></svg>
+          <span class="chip"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span>pipeline-repo <span class="car">▼</span></span>
+          <span class="chip dash"><svg class="i"><use href="#i-plus"/></svg>Add repo</span>
+          <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+          <span class="chip"><span class="eng">x</span>qwen4 <span class="eh" style="color:var(--t3)">Local-Basalt</span> <span class="car">▼</span></span>
+          <span class="grow"></span>
+          <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+          <span class="send">Start task <kbd>⏎</kbd></span>
+        </div>
+      </div>
+      <div class="after">
+        <div class="under"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see this repo's code can see this task</div>
+        <span class="sugg"><span>Ask</span>How is pipeline-repo put together?</span>
+      </div>
+    </div>
+    <div class="edge"><span class="etab"><svg class="i"><use href="#i-side"/></svg><span class="vt">Overview</span><span class="cnt">1</span><span class="n pin" style="right:auto;left:-12px">1</span></span></div>
+  </div>
+</div></div>
+
+<p class="cap">B · Overview open <small>after a click on the tab; stays open next time</small></p>
+<div class="scaler" data-w="1180"><div class="an" style="width:1180px">
+  <div class="top">
+    <span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">2</span></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span>
+    <span class="okpill"><span class="dot ok"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body narrow" style="grid-template-columns:232px minmax(0,1fr) 230px">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h" style="color:var(--amber)">Needs you <span class="cnt">2</span></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Pipeline failures visibility</div><div class="me"><span class="sq c-green"></span>pipeline-repo · 7d</div></div></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Go build and deploy template</div><div class="me"><span class="sq c-green"></span>pipeline-repo · 18d</div></div></div>
+      <div class="h">Ready to review</div>
+      <div class="t flat"><span class="dot idle"></span><div class="tx"><div class="ti">Create hello.txt</div><div class="me"><span class="sq c-orange"></span>example-go-app · PR #6 · 13d</div></div></div>
+      <div class="h">Projects</div>
+      <div class="repo"><span class="car">▶</span><span class="rt"><svg class="i"><use href="#i-chat"/></svg></span><b>General Questions</b></div>
+      <div class="links top0">+ New project</div>
+      <div class="h">Repositories</div>
+      <div class="repo"><span class="car">▶</span><span class="rt c-orange"><svg class="i"><use href="#i-box"/></svg></span><span>admin1/<b>example-go-app</b></span></div>
+      <div class="repo"><span class="car">▶</span><span class="rt c-blue"><svg class="i"><use href="#i-beaker"/></svg></span><span>admin1/<b>deploy-sentinel</b></span></div>
+      <div class="repo"><span class="car">▼</span><span class="rt c-green"><svg class="i"><use href="#i-pipe"/></svg></span><span>admin1/<b>pipeline-repo</b></span><span class="c">2</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Pipeline failures visibility</div><span class="age">7d</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Go build and deploy template</div><span class="age">18d</span></div>
+      <div class="t"><span class="age" style="width:7px">✓</span><div class="ti">Example pipeline names</div><span class="age">25d</span></div>
+      <div class="t"><span class="age" style="width:7px">✓</span><div class="ti">Hello world file script</div><span class="age">27d</span></div>
+      <div class="tabs">
+        <span class="tab"><svg class="i"><use href="#i-code"/></svg>Code</span><span class="tab"><svg class="i"><use href="#i-pipe"/></svg>Pipelines</span><span class="tab"><svg class="i"><use href="#i-folder"/></svg>Drive</span><span class="tab"><svg class="i"><use href="#i-book"/></svg>Memory</span><span class="tab add"><svg class="i"><use href="#i-plus"/></svg></span>
+      </div>
+      <div class="links top0" style="margin-top:12px">+ New repository &nbsp; Import &nbsp; Git dashboard</div>
+    </div>
+    <div class="main mid">
+      <h1 class="ask">What should we build in pipeline-repo?</h1>
+      <div class="composer">
+        <div class="ph">Ask an agent to do something…  (/ to focus)</div>
+        <div class="crow">
+          <svg class="i"><use href="#i-plus"/></svg>
+          <span class="chip"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span>pipeline-repo <span class="car">▼</span></span>
+          <span class="chip dash"><svg class="i"><use href="#i-plus"/></svg>Add repo</span>
+          <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+          <span class="chip"><span class="eng">x</span>qwen4 <span class="eh" style="color:var(--t3)">Local-Basalt</span> <span class="car">▼</span></span>
+          <span class="grow"></span>
+          <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+          <span class="send">Start task <kbd>⏎</kbd></span>
+        </div>
+      </div>
+      <div class="after">
+        <div class="under"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see this repo's code can see this task</div>
+        <span class="sugg"><span>Ask</span>How is pipeline-repo put together?</span>
+      </div>
+    </div>
+    <div class="rail">
+      
+      <div class="rh"><b>Overview</b><span class="x2"><svg class="i"><use href="#i-side"/></svg><span class="n pin">3</span></span></div>
+      <div class="h">Waiting for your approval</div>
+      <div class="f"><span class="dot"></span><span class="nm">pipeline-repo · deploy</span><span class="ag">2h</span></div>
+      <div class="h" style="margin-top:16px">Agent pull requests</div>
+      <div class="f"><svg class="i"><use href="#i-pull"/></svg><span class="nm">Create hello.txt</span><span class="ag">#6</span></div>
+      <div class="f"><svg class="i"><use href="#i-pull"/></svg><span class="nm">Go build and deploy template</span><span class="ag">#17</span></div>
+      <div class="h" style="margin-top:16px">Failing pipelines</div>
+      <div class="f"><span class="x">✕</span><span class="nm">build on main</span><span class="ag">5d</span></div>
+      <div class="f"><span class="x">✕</span><span class="nm">example-go-app on main</span><span class="ag">18d</span></div>
+      <div class="h" style="margin-top:16px">Agent hosts</div>
+      <div class="host"><span class="dot ok"></span>Built-in host · Claude, Codex</div>
+    </div>
+  </div>
+</div></div>
+
+<p class="cap">C · Phone <small>Overview opens full screen, like the task list does</small></p>
+<div class="scaler" data-w="712"><div class="phones">
+  <div class="phone an">
+    <div class="pstat"><span>8:40</span><span>▾ ▮</span></div>
+    <div class="ptop"><span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">2</span></span><span class="grow"></span><span class="dot ok"></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span></div>
+    <div class="pbody">
+      <div class="prow"><span class="pb"><svg class="i"><use href="#i-side"/></svg>Tasks <span class="cnt">2</span></span><span class="pb">Overview <span class="cnt">1</span><span class="n pin">5</span></span></div>
+      <div class="pmid">
+        <div class="need"><span class="dot"></span><span>The <b>deploy</b> step in pipeline-repo waits for your approval <span class="ag">· 2h left</span></span><a>Open</a></div>
+        <h1 class="ask">What should we build in pipeline-repo?</h1>
+        <div class="composer">
+          <div class="ph">Ask an agent to do something…</div>
+          <div class="crow">
+            <svg class="i"><use href="#i-plus"/></svg>
+            <span class="chip"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span>pipeline-repo <span class="car">▼</span></span>
+            <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+            <span class="chip"><span class="eng">x</span>qwen4 <span class="car">▼</span></span>
+            <span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="grow"></span>
+            <span class="send">Start task</span>
+          </div>
+        </div>
+        <div class="after">
+          <div class="under"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see this repo's code can see this task</div>
+          <span class="sugg"><span>Ask</span>How is pipeline-repo put together?</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="phone an">
+    <div class="pstat"><span>8:40</span><span>▾ ▮</span></div>
+    <div class="ptop"><span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">2</span></span><span class="grow"></span><span class="dot ok"></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span></div>
+    <div class="pbody pover">
+      <span class="pback">‹ Home<span class="n pin" style="right:-22px;top:-2px">6</span></span>
+      <div class="rh"><b>Overview</b></div>
+      <div class="h">Waiting for your approval</div>
+      <div class="f"><span class="dot"></span><span class="nm">pipeline-repo · deploy</span><span class="ag">2h</span></div>
+      <div class="h" style="margin-top:16px">Agent pull requests</div>
+      <div class="f"><svg class="i"><use href="#i-pull"/></svg><span class="nm">Create hello.txt</span><span class="ag">#6</span></div>
+      <div class="f"><svg class="i"><use href="#i-pull"/></svg><span class="nm">Go build and deploy template</span><span class="ag">#17</span></div>
+      <div class="h" style="margin-top:16px">Failing pipelines</div>
+      <div class="f"><span class="x">✕</span><span class="nm">build on main</span><span class="ag">5d</span></div>
+      <div class="f"><span class="x">✕</span><span class="nm">example-go-app on main</span><span class="ag">18d</span></div>
+      <div class="h" style="margin-top:16px">Agent hosts</div>
+      <div class="host"><span class="dot ok"></span>Built-in host · Claude, Codex</div>
+    </div>
+  </div>
+</div></div>
+
+<p class="cap">D · Something is broken <small>the red banner stays where it is today, above everything</small></p>
+<div class="scaler" data-w="1180"><div class="an" style="width:1180px">
+  <div class="top">
+    <span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">2</span></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span>
+    <span class="okpill"><span class="dot ok"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body edged">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h" style="color:var(--amber)">Needs you <span class="cnt">2</span></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Pipeline failures visibility</div><div class="me"><span class="sq c-green"></span>pipeline-repo · 7d</div></div></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Go build and deploy template</div><div class="me"><span class="sq c-green"></span>pipeline-repo · 18d</div></div></div>
+      <div class="h">Ready to review</div>
+      <div class="t flat"><span class="dot idle"></span><div class="tx"><div class="ti">Create hello.txt</div><div class="me"><span class="sq c-orange"></span>example-go-app · PR #6 · 13d</div></div></div>
+      <div class="h">Projects</div>
+      <div class="repo"><span class="car">▶</span><span class="rt"><svg class="i"><use href="#i-chat"/></svg></span><b>General Questions</b></div>
+      <div class="links top0">+ New project</div>
+      <div class="h">Repositories</div>
+      <div class="repo"><span class="car">▶</span><span class="rt c-orange"><svg class="i"><use href="#i-box"/></svg></span><span>admin1/<b>example-go-app</b></span></div>
+      <div class="repo"><span class="car">▶</span><span class="rt c-blue"><svg class="i"><use href="#i-beaker"/></svg></span><span>admin1/<b>deploy-sentinel</b></span></div>
+      <div class="repo"><span class="car">▼</span><span class="rt c-green"><svg class="i"><use href="#i-pipe"/></svg></span><span>admin1/<b>pipeline-repo</b></span><span class="c">2</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Pipeline failures visibility</div><span class="age">7d</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Go build and deploy template</div><span class="age">18d</span></div>
+      <div class="t"><span class="age" style="width:7px">✓</span><div class="ti">Example pipeline names</div><span class="age">25d</span></div>
+      <div class="t"><span class="age" style="width:7px">✓</span><div class="ti">Hello world file script</div><span class="age">27d</span></div>
+      <div class="tabs">
+        <span class="tab"><svg class="i"><use href="#i-code"/></svg>Code</span><span class="tab"><svg class="i"><use href="#i-pipe"/></svg>Pipelines</span><span class="tab"><svg class="i"><use href="#i-folder"/></svg>Drive</span><span class="tab"><svg class="i"><use href="#i-book"/></svg>Memory</span><span class="tab add"><svg class="i"><use href="#i-plus"/></svg></span>
+      </div>
+      <div class="links top0" style="margin-top:12px">+ New repository &nbsp; Import &nbsp; Git dashboard</div>
+    </div>
+    <div class="main mid">
+      <div class="alert"><span aria-hidden="true">●</span><span><b>Claude isn't signed in on Built-in host</b><br>Tasks on Claude can't start until it is · <a>Sign in</a></span><span class="n pin">4</span></div>
+      <div class="need"><span class="dot"></span><span>The <b>deploy</b> step in pipeline-repo waits for your approval <span class="ag">· 2h left</span></span><a>Open</a></div>
+      <h1 class="ask">What should we build in pipeline-repo?</h1>
+      <div class="composer">
+        <div class="ph">Ask an agent to do something…  (/ to focus)</div>
+        <div class="crow">
+          <svg class="i"><use href="#i-plus"/></svg>
+          <span class="chip"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span>pipeline-repo <span class="car">▼</span></span>
+          <span class="chip dash"><svg class="i"><use href="#i-plus"/></svg>Add repo</span>
+          <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+          <span class="chip"><span class="eng">x</span>qwen4 <span class="eh" style="color:var(--t3)">Local-Basalt</span> <span class="car">▼</span></span>
+          <span class="grow"></span>
+          <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+          <span class="send">Start task <kbd>⏎</kbd></span>
+        </div>
+      </div>
+      <div class="after">
+        <div class="under"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see this repo's code can see this task</div>
+        <span class="sugg"><span>Ask</span>How is pipeline-repo put together?</span>
+      </div>
+    </div>
+    <div class="edge"><span class="etab"><svg class="i"><use href="#i-side"/></svg><span class="vt">Overview</span><span class="cnt">1</span></span></div>
+  </div>
+</div></div>
+
+<p class="cap">E · With a focus <small>how this meets "Focus on a project or repository" (not built yet either)</small></p>
+<div class="scaler" data-w="1180"><div class="an" style="width:1180px">
+  <div class="top">
+    <span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">2</span></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span>
+    <span class="okpill"><span class="dot ok"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body narrow" style="grid-template-columns:232px minmax(0,1fr) 230px">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks
+        <span class="fbtn on"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="car">▼</span></span></div>
+      <div class="else"><span class="dot"></span>2 need you elsewhere<a>Show all</a></div>
+
+      <div class="h">Ready to review</div>
+      <div class="t flat"><span class="dot idle"></span><div class="tx"><div class="ti">Create hello.txt</div><div class="me">PR #6 · 12d</div></div></div>
+
+      <div class="h">Repositories </div>
+      <div class="repo"><span class="car">▼</span><span class="rt c-orange"><svg class="i"><use href="#i-box"/></svg></span><span>admin1/<b>example-go-app</b></span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Create hello.txt</div><span class="age">12d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Add a health check endpoint</div><span class="age">14d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Tidy the Makefile</div><span class="age">16d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Explain the build script</div><span class="age">19d</span></div>
+      <div class="tabs">
+        <span class="tab"><svg class="i"><use href="#i-code"/></svg>Code</span><span class="tab"><svg class="i"><use href="#i-issue"/></svg>Issues</span><span class="tab"><svg class="i"><use href="#i-pull"/></svg>Pulls</span>
+        <span class="tab"><svg class="i"><use href="#i-pipe"/></svg>Pipelines</span><span class="tab"><svg class="i"><use href="#i-folder"/></svg>Drive</span><span class="tab"><svg class="i"><use href="#i-book"/></svg>Memory</span>
+        <span class="tab"><svg class="i"><use href="#i-term"/></svg>Terminal</span><span class="tab add"><svg class="i"><use href="#i-plus"/></svg></span>
+      </div>
+      <div class="links">All tasks in example-go-app →</div>
+      <div class="links top0" style="margin-top:12px">+ New repository &nbsp; Import &nbsp; Git dashboard</div>
+    </div>
+    <div class="main mid">
+      <div class="fwrap"><span class="fchip"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span>example-go-app<span class="x">×</span></span><span class="n pin">7</span></div>
+      <h1 class="ask">What should we build in example-go-app?</h1>
+      <div class="composer">
+        <div class="ph">Ask an agent to do something…  (/ to focus)</div>
+        <div class="crow">
+          <svg class="i"><use href="#i-plus"/></svg>
+          <span class="chip"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span>example-go-app <span class="car">▼</span></span>
+          <span class="chip dash"><svg class="i"><use href="#i-plus"/></svg>Add repo</span>
+          <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+          <span class="chip"><span class="eng">x</span>qwen4 <span class="eh" style="color:var(--t3)">Local-Basalt</span> <span class="car">▼</span></span>
+          <span class="grow"></span>
+          <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+          <span class="send">Start task <kbd>⏎</kbd></span>
+        </div>
+      </div>
+      <div class="after">
+        <div class="under"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see this repo's code can see this task</div>
+        <span class="sugg"><span>Ask</span>How is example-go-app put together?</span>
+      </div>
+    </div>
+    <div class="rail">
+      
+      <div class="rh"><b>Overview</b><span class="x2"><svg class="i"><use href="#i-side"/></svg></span></div>
+      <div class="h">Waiting for your approval</div>
+      <div class="f"><span class="dot"></span><span class="nm">pipeline-repo · deploy</span><span class="ag">2h</span></div>
+      <div class="h" style="margin-top:16px">Agent pull requests <span class="n">8</span></div>
+      <div class="f"><svg class="i"><use href="#i-pull"/></svg><span class="nm">Create hello.txt</span><span class="ag">#6</span></div>
+      <div class="h" style="margin-top:16px">Failing pipelines</div>
+      <div class="f"><span class="x">✕</span><span class="nm">example-go-app on main</span><span class="ag">18d</span></div>
+      <div class="h" style="margin-top:16px">Agent hosts</div>
+      <div class="host"><span class="dot ok"></span>Built-in host · Claude, Codex</div>
+    </div>
+  </div>
+</div></div>
+
+<ul class="legend">
+  <li><span class="n">1</span><span><b>The tab on the right edge opens Overview.</b> Its amber number counts what waits for you there (approvals and sign-ins a pipeline needs); no number when nothing waits.</span></li>
+  <li><span class="n">2</span><span><b>While Overview is closed, a line above the question shows what waits for your yes,</b> so a deploy can't time out unseen. With Overview open, the line goes: it is in the panel.</span></li>
+  <li><span class="n">3</span><span><b>The button at the panel's top closes it,</b> the same icon as the button that folds the sidebar on the left. Open or closed is remembered in this browser, like the sidebar.</span></li>
+  <li><span class="n">4</span><span><b>A broken sign-in or an offline host keeps today's red banner,</b> on top of the page, open or closed. It is the one thing Home shows before the question, because no task can start until it's fixed.</span></li>
+  <li><span class="n">5</span><span><b>On a phone, Overview is a button beside Tasks</b> at the top, with the same amber number. The line above the question still shows.</span></li>
+  <li><span class="n">6</span><span><b>It opens full screen,</b> the way Tasks does; "‹ Home" goes back.</span></li>
+  <li><span class="n">7</span><span><b>With a focus, its chip sits above the question,</b> where "Home" used to carry it; its × ends the focus. The question and the prompt box name the focused repository.</span></li>
+  <li><span class="n">8</span><span><b>Overview narrows too:</b> Agent pull requests and Failing pipelines show only the focused repository. Approvals, sign-ins and Agent hosts stay whole, as the focus already says.</span></li>
+</ul>
+<p class="note">In every picture: no Agent inbox under the box, the sidebar is the task list, and "Home · 2 need you · 1 to review" became the question, which names the repository picked in the box.</p>
+<p class="note">Desktop frames copied from the dark theme at a 1180px-wide window, phones at 343px.</p>
+</div>
+<script>
+function fit() {
+  for (const s of document.querySelectorAll('.scaler')) {
+    s.firstElementChild.style.zoom = Math.min(1.5, Math.max(0.5, s.clientWidth / Number(s.dataset.w)));
+  }
+}
+fit();
+addEventListener('resize', fit);
+</script>
+</body>
+</html>

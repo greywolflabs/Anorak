@@ -155,7 +155,7 @@ func setSelectedWorkflow(ctx *context.Context, ref anorak_service.PipelineRef, f
 	}
 	sel.workflowFile = files[i]
 	site := workflowSiteOf(ctx)
-	view, ok := readPipelineFileView(ctx, site, ref, sel.Path, nil, 0)
+	view, ok := readPipelineFileView(ctx, site, ref, sel.Path, nil, 0, nil)
 	if !ok {
 		return false
 	}
@@ -207,23 +207,20 @@ func PipelinesFilesOnly(ctx *context.Context, unreadable []*repo_model.Repositor
 	if !shared_anorak.SetPipelinesPage(ctx, shared_anorak.PipelinesFiles) {
 		return
 	}
-	setFilesOnlyLine(ctx, unreadable)
-	if !setCodeWorkflowFiles(ctx, ctx.Repo.RepoLink+"/pipelines", "", url.Values{}, false) {
+	if !setFilesOnlyLine(ctx, unreadable) || !setCodeWorkflowFiles(ctx, ctx.Repo.RepoLink+"/pipelines", "", url.Values{}, false) {
 		return
 	}
-	if len(unreadable) == 0 && !setPipelinesEmpty(ctx) || len(unreadable) > 0 && !setLinkMenu(ctx) {
+	if len(unreadable) == 0 && !setPipelinesEmpty(ctx) {
 		return
 	}
 	ctx.HTML(http.StatusOK, tplPipelinesFiles)
 }
 
-// setFilesOnlyLine fills the line under a list with no pipeline repo to show: how many linked ones the viewer can't read,
-// never their names.
-func setFilesOnlyLine(ctx *context.Context, unreadable []*repo_model.Repository) {
-	ctx.Data["CIUnreadable"] = len(unreadable)
-	if len(unreadable) > 0 {
-		ctx.Data["LinkedFoot"] = map[string]any{"Unreadable": len(unreadable)}
-	}
+// setFilesOnlyLine fills the foot of a list with no pipeline repo to show: how many linked ones the viewer can't read,
+// never their names, or that nothing is linked.
+func setFilesOnlyLine(ctx *context.Context, unreadable []*repo_model.Repository) bool {
+	ctx.Data["LinkedFoot"] = map[string]any{"Unreadable": len(unreadable)}
+	return setLinkMenu(ctx)
 }
 
 // setCodeWorkflowFiles lists a code repo's workflows at its workflow ref, with the group's branch picker. Links go to
@@ -249,7 +246,7 @@ func setCodeWorkflowFiles(ctx *context.Context, link, ci string, keep url.Values
 		prefix += "&"
 	}
 	ctx.Data["WorkflowRefLinkTemplate"] = link + "?" + prefix + "wf_ref_type={RefType}&wf_ref={RefShortName}"
-	return setSharedRows(ctx) // every code repo list shows its workflows, and its shared pipelines above them
+	return setUseGroups(ctx) // every code repo list shows its workflows, and above them the pipelines it uses
 }
 
 const tplPipelinesUsedBy templates.TplName = "repo/pipelines/used_by"

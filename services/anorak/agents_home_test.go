@@ -62,4 +62,11 @@ func TestAgentTasksUserEvent(t *testing.T) {
 		assert.Fail(t, "the new driver hears of it")
 	}
 	assert.Equal(t, 1, events(), "and so does the previous one")
+
+	f.must(index, AgentCommand{Op: OpComment, Text: "a word from user2"})
+	select {
+	case <-other:
+	default:
+		assert.Fail(t, "someone else's comment marks the task unread for its driver")
+	}
 }

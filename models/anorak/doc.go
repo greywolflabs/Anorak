@@ -59,6 +59,7 @@ type Doc struct {
 	ShareToken     string `xorm:"TEXT"`
 	Outside        int    `xorm:"NOT NULL DEFAULT 0"` // DocOutside*: what happened to it on the share since anyone opened it
 	DeletedOnShare bool   `xorm:"NOT NULL DEFAULT false"`
+	ShareSpelled   string `xorm:"TEXT"` // the share's spelling of its path when not the Drive's, such as a macOS name in NFD
 }
 
 // What a share's file went through since anyone opened it or Anorak wrote it.
@@ -70,6 +71,14 @@ const (
 
 // OnShare reports whether the doc's latest bytes are on its Drive's share.
 func (d *Doc) OnShare() bool { return d.ShareToken != "" }
+
+// SharePath is the doc's path as its Drive's share spells it.
+func (d *Doc) SharePath() string {
+	if d.ShareSpelled != "" {
+		return d.ShareSpelled
+	}
+	return d.Path().String()
+}
 
 func (*Doc) TableName() string { return "anorak_doc" }
 
@@ -482,6 +491,9 @@ func DeleteDocRowsByRepo(ctx context.Context, repoID int64) error {
 	if err := deleteDriveCopiesOf(ctx, RepoDocScope(repoID)); err != nil {
 		return err
 	}
+	if err := deleteDriveShareChangesOf(ctx, RepoDocScope(repoID)); err != nil {
+		return err
+	}
 	if _, err := db.GetEngine(ctx).Where(RepoDocScope(repoID).Cond("")).Delete(new(DriveStorage)); err != nil { // never anything on the share
 		return err
 	}
@@ -498,6 +510,9 @@ func DeleteDocRowsByOwner(ctx context.Context, userID int64) error {
 		return err
 	}
 	if err := deleteDriveCopiesOf(ctx, PersonDocScope(userID)); err != nil {
+		return err
+	}
+	if err := deleteDriveShareChangesOf(ctx, PersonDocScope(userID)); err != nil {
 		return err
 	}
 	if _, err := db.GetEngine(ctx).Where(PersonDocScope(userID).Cond("")).Delete(new(DriveStorage)); err != nil {

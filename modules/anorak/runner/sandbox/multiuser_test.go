@@ -11,13 +11,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/json"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -43,6 +46,7 @@ func TestTwoOSUsers(t *testing.T) {
 	src, err := os.ReadFile(os.Args[0])
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(launcherBin, src, 0o755))
+	require.NoError(t, os.Symlink(launcherBin, filepath.Join(binDir, testAppName)))
 
 	root := filepath.Join("/var/tmp", "anorak-sandboxes-"+strconv.Itoa(os.Getpid()))
 	etc := filepath.Join("/etc", "anorak-sandbox-test-"+strconv.Itoa(os.Getpid()))
@@ -52,7 +56,7 @@ func TestTwoOSUsers(t *testing.T) {
 		sudo("install", "-d", "-o", u, "-m", "0700", filepath.Join(root, u))
 	}
 	tmux := findTmux(t)
-	b, err := json.Marshal(AdminConfig{Users: map[string]string{"2": users[0], "4": users[1]}, Root: root, Engines: map[string]string{"sh": "/bin/sh"}, Tmux: tmux})
+	b, err := json.Marshal(AdminConfig{Users: map[string]string{"2": users[0], "4": users[1]}, Root: root, Engines: map[string]string{"sh": "/bin/sh"}, Tmux: tmux, Previews: true, Path: binDir + ":/usr/bin:/bin"})
 	require.NoError(t, err)
 	draft := filepath.Join(t.TempDir(), "sandbox.json")
 	require.NoError(t, os.WriteFile(draft, b, 0o644))
@@ -118,6 +122,30 @@ func TestTwoOSUsers(t *testing.T) {
 	reports, err = u.Workspaces()
 	require.NoError(t, err)
 	assert.Empty(t, reports, "each removed as its own OS user")
+
+	// a task's app runs as its person, and a stop reaches it through sudo
+	u.StartApps(t.Context())
+	t.Cleanup(u.StopApps)
+	l := lease(cloneURL, base, true)
+	l.Task = 3
+	_, _, err = u.Prepare(t.Context(), l, false)
+	require.NoError(t, err)
+	run := uuid.Must(uuid.NewV7()).String()
+	require.NoError(t, u.StartApp(t.Context(), AppStart{Person: 2, Repo: 7, Kind: agent.WorkspaceBuild, Task: 3, Run: run, Command: []string{testAppName, "spawn"}, Dir: "."}))
+	app := func() agent.AppReport {
+		apps, err := u.AppReports(t.Context())
+		require.NoError(t, err)
+		i := slices.IndexFunc(apps, func(a agent.AppReport) bool { return a.Run == run })
+		require.GreaterOrEqual(t, i, 0)
+		return apps[i]
+	}
+	require.Eventually(t, func() bool { return len(app().Ports) == 2 }, 10*time.Second, 20*time.Millisecond, "both of its processes listen")
+	ports := app().Ports
+	require.NoError(t, u.StopAppRuns(t.Context(), []agent.AppStop{{Run: run, Reason: agent.AppStopDriver}}, nil))
+	require.Eventually(t, func() bool { return app().State == agent.AppStopped }, 20*time.Second, 50*time.Millisecond)
+	for _, port := range ports {
+		assert.False(t, listening(port), "every process of the app ended")
+	}
 
 	// each person's terminal server runs as their own OS user, which the other's can't reach
 	if tmux == "" {

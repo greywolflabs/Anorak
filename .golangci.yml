@@ -198,6 +198,7 @@ formatters:
       - ^node_modules/
       - ^\.venv/
       - ^public/
+      - ^third_party/ # upstream code Anorak carries unchanged
       - ^web_src/
 
 run:

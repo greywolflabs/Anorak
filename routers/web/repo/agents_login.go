@@ -73,5 +73,5 @@ func AgentsSignIn(ctx *context.Context) {
 		s.close(closeTerminalBadRequest, "bad request")
 		return
 	}
-	carryTerminal(s, req)
+	carryTerminal(s, req, nil)
 }

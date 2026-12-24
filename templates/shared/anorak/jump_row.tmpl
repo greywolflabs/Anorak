@@ -1,0 +1,9 @@
+{{- /* a row of the jump box (routers/web/shared/anorak.JumpRow), the task list's row on one line */ -}}
+<a class="jump-row" role="option" tabindex="-1" href="{{.Link}}{{if not .Update}}/agents/{{.Index}}{{end}}">
+	<span class="jump-icon">{{template "shared/anorak/task_dot" .Dot}}</span>
+	<span class="jump-title{{if .Update}} tw-font-mono{{end}}">{{range .Parts}}{{if .Mark}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>
+	<span class="jump-meta">{{template "shared/anorak/repo_square" (dict "Mark" .Mark "Name" .Where)}}{{.Where}}{{if .PR}} · PR #{{.PR}}{{end}} · {{.Age}}{{if .Word}} · <span class="jump-word{{if .Tone}} jump-{{.Tone}}{{end}}">{{.Word}}</span>{{end}}</span>
+	{{if .Pinned}}<span class="jump-pin" role="img" aria-label="{{ctx.Locale.Tr "agents.task.pinned"}}">{{svg "octicon-pin" 11}}</span>{{end}}
+	<kbd class="jump-enter" aria-hidden="true">⏎</kbd>
+</a>
+{{- /* end */ -}}

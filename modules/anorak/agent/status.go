@@ -18,22 +18,26 @@ const (
 	PhaseBuild Phase = "build"
 )
 
-// WorkspaceMode is where a repo's agents write code: a worktree per task, or one project folder per person.
+// WorkspaceMode is where a repo's agents write code: a worktree per task, or one project folder per person. A chat in
+// a project can also work on the project's same files, in a folder of its own with no branch, saved when a turn ends.
 type WorkspaceMode string
 
 const (
-	WorkspaceWorktree WorkspaceMode = "worktree"
-	WorkspaceProject  WorkspaceMode = "project"
+	WorkspaceWorktree  WorkspaceMode = "worktree"
+	WorkspaceProject   WorkspaceMode = "project"
+	WorkspaceSameFiles WorkspaceMode = "same_files" // a task's only, never a repo's setting
 )
 
-// OrDefault is the mode, or the worktree mode for a task or setting from before modes existed.
+// OrDefault is the mode, or the worktree mode for a task or setting from before modes existed. A host from before
+// same files reads that mode as a worktree too, which is why it is never handed such a turn.
 func (m WorkspaceMode) OrDefault() WorkspaceMode {
-	if m == WorkspaceProject {
+	if m == WorkspaceProject || m == WorkspaceSameFiles {
 		return m
 	}
 	return WorkspaceWorktree
 }
 
+// Valid reports whether a repo's setting may be the mode.
 func (m WorkspaceMode) Valid() bool { return m == WorkspaceWorktree || m == WorkspaceProject }
 
 // WorkspaceKind is which of a person's folders a turn uses: a task's own build folder, a task's planning copy, or the
@@ -116,6 +120,12 @@ const (
 	TriggerReopened          Trigger = "reopened"
 	TriggerReviewRequested   Trigger = "review_requested"
 	TriggerReviewFixes       Trigger = "review_fixes"
+
+	// a pull request's reviews (docs/anorak/agents.md, "Pull request reviews"): its task starts idle, and its rounds and
+	// replies queue it also after a stop or a failure
+	TriggerCreatedIdle         Trigger = "created_idle"
+	TriggerPullReviewRequested Trigger = "pull_review_requested"
+	TriggerPullReplyRequested  Trigger = "pull_reply_requested"
 )
 
 // MaxLeaseLosses is the number of lost leases in one turn that fails it instead of queueing it again.
@@ -147,6 +157,10 @@ var transitions = map[Trigger]struct {
 	TriggerClosed:            {[]Status{StatusQueued, StatusRunning, StatusNeedsYou, StatusPlanReady, StatusIdle, StatusStopped, StatusFailed}, new(StatusDone)},
 	TriggerArchived:          {AllStatuses, new(StatusDone)},          // a completed task too
 	TriggerReopened:          {[]Status{StatusDone}, new(StatusIdle)}, // whatever it was before it closed
+
+	TriggerCreatedIdle:         {[]Status{""}, new(StatusIdle)},
+	TriggerPullReviewRequested: {[]Status{StatusIdle, StatusStopped, StatusFailed}, new(StatusQueued)},
+	TriggerPullReplyRequested:  {[]Status{StatusIdle, StatusStopped, StatusFailed}, new(StatusQueued)},
 }
 
 type TransitionError struct {
@@ -185,7 +199,8 @@ func Next(from Status, trigger Trigger) (Status, error) {
 // in the same batch. A takeover of a waiting task only changes the driver.
 func (t Trigger) StartsTurn(from Status) bool {
 	switch t {
-	case TriggerCreated, TriggerMessage, TriggerPlanApproved, TriggerResumed, TriggerReviewRequested, TriggerReviewFixes:
+	case TriggerCreated, TriggerMessage, TriggerPlanApproved, TriggerResumed, TriggerReviewRequested, TriggerReviewFixes,
+		TriggerPullReviewRequested, TriggerPullReplyRequested:
 		return true
 	case TriggerTakeover:
 		return from.IsActive()

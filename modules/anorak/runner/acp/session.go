@@ -4,10 +4,13 @@
 package acp
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,7 +57,13 @@ type session struct {
 
 	stMu  sync.Mutex
 	st    state
+	saved []byte                              // st as the spool has it
 	store interface{ Save(json.Value) error } // the attempt's spool
+
+	keep    bool // the turn's session is kept at its end, on a version checked to continue
+	records bool // the turn sends the record of its session's context
+	log     *slog.Logger
+	had     []string // the reference blocks a continued session had, which its turn didn't give again
 
 	mu          sync.Mutex
 	sessionID   string
@@ -97,6 +106,10 @@ type session struct {
 	resulted     map[string]bool
 	outputs      map[string]*strings.Builder // tool calls' streamed output
 	usage        agent.Usage
+	cacheWrite   int64 // the prompts' cached input written, which agent.Usage doesn't carry
+	prompted     int   // the turn's prompts answered
+	prompting    bool  // the turn's prompt was sent: what the agent says before it, as at a resume, measures no drop
+	known        int64 // the context a drop is measured from: the kept session's, then the prompts' latest
 	context      agent.ContextWindow
 	planNumber   int
 	planID       string
@@ -117,6 +130,7 @@ func newSession(spec agent.Engine, turn *runner.Turn, h *conversation.History, p
 		denied: map[string]bool{}, kinds: map[string]string{}, called: map[string]bool{}, resulted: map[string]bool{}, outputs: map[string]*strings.Builder{},
 		planNumber: h.PlanNumber, planID: h.PlanID, slot: make(chan struct{}, 1), settled: map[string]bool{}, grants: h.Grants,
 		never: h.Never, decisions: turn.Lease.Decisions, withdraws: turn.Lease.WithdrawApprovals, modelServer: turn.Lease.ModelServer != nil,
+		records: turn.Lease.KeptSessions && !turn.MemoryReview, log: cmp.Or(turn.Log, slog.New(slog.DiscardHandler)),
 	}
 }
 
@@ -140,18 +154,24 @@ func (s *session) update(f func(*state)) error {
 	s.stMu.Lock()
 	defer s.stMu.Unlock()
 	next := s.st
+	next.Told = maps.Clone(s.st.Told)
 	f(&next)
-	if next == s.st {
-		return nil
-	}
 	raw, err := json.Marshal(next)
-	if err == nil {
-		err = s.store.Save(raw)
+	if err != nil || bytes.Equal(raw, s.saved) {
+		return err
 	}
-	if err == nil {
-		s.st = next
+	if err := s.store.Save(raw); err != nil {
+		return err
 	}
-	return err
+	s.st, s.saved = next, raw
+	return nil
+}
+
+// submitted reports whether the spool has that the agent took the turn's prompt.
+func (s *session) submitted() bool {
+	s.stMu.Lock()
+	defer s.stMu.Unlock()
+	return s.st.Submitted && s.saved != nil
 }
 
 func (s *session) Output() <-chan runner.Output { return s.out }
@@ -327,7 +347,7 @@ func (s *session) handle(n *jsonrpc.Notification) {
 	if replaying {
 		return
 	}
-	if err := s.update(func(st *state) { st.Submitted = true }); err != nil { // the agent took the prompt
+	if !s.submitted() && s.update(func(st *state) { st.Submitted = true }) != nil { // the agent took the prompt
 		_ = s.Stop()
 		return
 	}
@@ -342,6 +362,9 @@ func (s *session) handle(n *jsonrpc.Notification) {
 		s.toolCall(u)
 	case UpdateUsage:
 		if u.Used > 0 {
+			if s.prompting && s.spec.ACP.CompactionDrop && !s.spec.FromList {
+				s.shrank(u.Used)
+			}
 			s.context = agent.ContextWindow{UsedTokens: u.Used, WindowTokens: max(u.Size, 0)}
 			report := s.context
 			s.send(runner.Output{Context: &report})
@@ -350,8 +373,62 @@ func (s *session) handle(n *jsonrpc.Notification) {
 		if u.ConfigOptions != nil {
 			s.settings(&SessionResult{ConfigOptions: u.ConfigOptions})
 		}
+	case UpdateSessionInfo:
+		if trigger, ok := s.compaction(u.Meta); ok {
+			s.compacted(trigger, s.context.UsedTokens, 0)
+		}
 	}
 }
+
+// compaction is the trigger of a compaction the agent says it finished, in the _meta the engine list names.
+func (s *session) compaction(meta json.Value) (string, bool) {
+	key := s.spec.ACP.CompactionMeta
+	if key == "" || s.spec.FromList {
+		return "", false
+	}
+	var all map[string]json.Value
+	var c struct {
+		Status string `json:"status"`
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(meta, &all) != nil || json.Unmarshal(all[key], &c) != nil || c.Status != "completed" {
+		return "", false
+	}
+	return c.Reason, true
+}
+
+// shrank notes a compaction the agent doesn't announce: its context under half the latest one known.
+func (s *session) shrank(used int64) {
+	if used < s.known/2 {
+		s.compacted("", s.known, used)
+	}
+	s.known = used
+}
+
+// compacted notes that the agent compacted its session, which drops the first prompt with Anorak's instructions, so a
+// session that may be kept starts new at the folder's next turn. Kept at once, for a resume after a restart.
+func (s *session) compacted(trigger string, before, after int64) {
+	item := agent.ContextItem{Kind: agent.ContextCompaction, Trigger: trigger, BeforeTokens: before, AfterTokens: after} // from its usage_updates
+	if !item.Valid() {
+		item.Trigger = ""
+	}
+	s.log.Info("the engine compacted the session", "trigger", item.Trigger, "before", item.BeforeTokens)
+	if s.records { // whatever the switch: it explains the context figure's drop
+		s.emit(agent.KindContextLoaded, agent.ContextLoaded{Items: []agent.ContextItem{item}})
+	}
+	if !s.keep {
+		return
+	}
+	s.stMu.Lock()
+	s.st.Compacted = true // also when this save fails, so the turn's end keeps it
+	s.stMu.Unlock()
+	if err := s.update(func(*state) {}); err != nil {
+		s.log.Warn("keep that the session compacted", "err", err)
+	}
+}
+
+// KeptBlocks are the reference blocks the continued session had, which its turn didn't give again.
+func (s *session) KeptBlocks() []string { return s.had }
 
 // chunk streams a piece of a message or thought, closing a stream of the other kind first.
 func (s *session) chunk(kind agent.Kind, content json.Value) {
@@ -560,6 +637,11 @@ func rawText(raw json.Value) string {
 
 // prompts sends the turn's prompt, then each instruction queued meanwhile, and ends the turn after the last.
 func (s *session) prompts(first []ContentBlock) {
+	s.inOrder(context.Background(), func() {
+		s.stMu.Lock()
+		s.known, s.prompting = s.st.Context, true
+		s.stMu.Unlock()
+	})
 	blocks := first
 	for {
 		var res PromptResult
@@ -572,7 +654,9 @@ func (s *session) prompts(first []ContentBlock) {
 				s.usage.InputTokens += res.Usage.InputTokens
 				s.usage.OutputTokens += res.Usage.OutputTokens
 				s.usage.CacheReadTokens += res.Usage.CachedReadTokens
+				s.cacheWrite += res.Usage.CachedWriteTokens
 			}
+			s.prompted++
 			s.mu.Lock()
 			if err == nil && !s.interrupted && res.StopReason != StopCancelled && res.StopReason != StopRefusal && len(s.queued) > 0 {
 				next, s.queued = s.queued[0], s.queued[1:]
@@ -631,6 +715,13 @@ func (s *session) result(res *PromptResult, err error) {
 			return // the session stopped before the plan went out
 		}
 		usage := s.usage
+		s.log.Info("the turn's tokens", "input", usage.InputTokens, "cache_write", s.cacheWrite, "cache_read", usage.CacheReadTokens,
+			"output", usage.OutputTokens, "prompts", s.prompted)
+		if s.keep {
+			if err := s.update(func(st *state) { st.Ended, st.At, st.Context = true, time.Now(), s.context.UsedTokens }); err != nil {
+				s.log.Warn("keep the session's latest request; the folder's next turn starts a new session", "err", err)
+			}
+		}
 		claims := &agent.RunnerClaims{ModelReported: model, EngineVersion: s.version, Usage: &usage}
 		if agent.ValidEffort(effort) {
 			claims.EffortReported = effort

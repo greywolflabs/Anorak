@@ -83,6 +83,8 @@ func TestAgentRepoMarkNames(t *testing.T) {
 	assert.Equal(t, "repo", AgentRepoMark{Icon: "gone"}.IconName())
 	assert.Equal(t, "octicon-workflow", AgentRepoMark{}.Octicon("octicon-workflow"), "the place's own icon until picked")
 	assert.Equal(t, "octicon-zap", AgentRepoMark{Icon: "zap"}.Octicon("octicon-workflow"))
+	assert.Equal(t, "octicon-comment", AgentRepoMark{Project: true}.Octicon("octicon-workflow"), "a project's own, at every place")
+	assert.Equal(t, "octicon-zap", AgentRepoMark{Project: true, Icon: "zap"}.Octicon("octicon-workflow"))
 	assert.Equal(t, "octicon-repo-forked", AgentRepoMark{Icon: "gone"}.Octicon("octicon-repo-forked"))
 }
 

@@ -23,7 +23,7 @@ const reason = computed(() => (props.epic.stopped ? props.texts[`epic_pilot_reas
 
 <template>
   <section class="agent-epic" :aria-label="texts.epic_title">
-    <h3 class="agent-epic-head"><SvgIcon name="octicon-project-roadmap" :size="14"/> {{ texts.epic_title }}</h3>
+    <h3 class="agent-epic-head agent-side-handle"><SvgIcon name="octicon-project-roadmap" :size="14"/> {{ texts.epic_title }}</h3>
     <div class="flex-text-block tw-items-start">
       <span role="img" :aria-label="texts[`issues_state_${epic.issue.state}`]" :data-tooltip-content="texts[`issues_state_${epic.issue.state}`]">
         <SvgIcon :name="issueIcon(epic.issue.state).icon" :class="issueIcon(epic.issue.state).color" :size="14"/>
@@ -83,7 +83,6 @@ const reason = computed(() => (props.epic.stopped ? props.texts[`epic_pilot_reas
   border-radius: var(--border-radius);
   background: var(--color-box-body);
   font-size: 13px;
-  margin-bottom: 12px;
 }
 
 .agent-epic-head {

@@ -54,7 +54,7 @@ var (
 	errBusy            = errors.New("the mount is busy")
 	errLockCap         = errors.New("too many locks")
 	errBodyAborted     = errors.New("the request body ended early")
-	errShareFolderKept = util.NewAlreadyExistErrorf("Some files were added on the share and were kept.")
+	errShareFolderKept = util.NewAlreadyExistErrorf("Some files or folders were added on the share and were kept.")
 )
 
 // Access is who the mount serves and what their credential allows, from authenticated state only.

@@ -1,0 +1,75 @@
+{{/* the Keyboard shortcuts list (web_src/js/features/key-list.ts), beside the jump box and for the same people. Its rows live here
+alone, texts in agents.keys.*: a row is true for the page's code, and docs/site's ai-workspace/keyboard-shortcuts.md repeats it.
+data-mac is what a Mac shows. */}}
+<dialog id="key-list" class="key-list" aria-labelledby="key-list-title">
+	<div class="key-list-head">
+		<h2 id="key-list-title">{{ctx.Locale.Tr "agents.keys.title"}}</h2>
+		<button type="button" class="key-list-close" aria-label="{{ctx.Locale.Tr "agents.keys.close"}}"><kbd>Esc</kbd></button>
+	</div>
+	<div class="key-list-cols" tabindex="-1">
+		<div>
+			<h3>{{ctx.Locale.Tr "agents.keys.anywhere"}}</h3>
+			<dl>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.jump"}}</dt><dd><kbd data-mac="⌘K">Ctrl+K</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.show"}}</dt><dd><kbd>?</kbd></dd></div>
+			</dl>
+			<h3>{{ctx.Locale.Tr "agents.keys.jump_box"}}</h3>
+			<dl>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.jump_box_move"}}</dt><dd><kbd>↑</kbd><kbd>↓</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.jump_box_open"}}</dt><dd><kbd>⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.jump_box_new_tab"}}</dt><dd><kbd data-mac="⌘⏎">Ctrl+⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.jump_box_close"}}</dt><dd><kbd>Esc</kbd></dd></div>
+			</dl>
+			<h3>{{ctx.Locale.Tr "agents.keys.task_list"}}</h3>
+			<dl>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_list_rename"}}</dt><dd><kbd>F2</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_list_menu"}}</dt><dd><kbd>Shift+F10</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_list_move"}}</dt><dd><kbd>↑</kbd><kbd>↓</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_list_move_button"}}</dt><dd><kbd>←</kbd><kbd>→</kbd></dd></div>
+			</dl>
+			<h3>{{ctx.Locale.Tr "agents.keys.terminal"}}</h3>
+			<dl>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.terminal_toggle"}}</dt><dd><kbd>Ctrl+`</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.terminal_leave"}}</dt><dd><kbd>Shift+Esc</kbd></dd></div>
+			</dl>
+			<h3>{{ctx.Locale.Tr "agents.keys.code"}}</h3>
+			<dl>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.code_search"}}</dt><dd><kbd>s</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.code_file"}}</dt><dd><kbd>t</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.comment_send"}}</dt><dd><kbd data-mac="⌘⏎">Ctrl+⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.note_line"}}</dt><dd><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.note_lines"}}</dt><dd><kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.note_save"}}</dt><dd><kbd data-mac="⌘⏎">Ctrl+⏎</kbd></dd></div>
+			</dl>
+		</div>
+		<div>
+			<h3>{{ctx.Locale.Tr "agents.home.title"}}</h3>
+			<dl>
+				<div class="key-list-home"><dt>{{ctx.Locale.Tr "agents.keys.home_prompt"}}</dt><dd><kbd>/</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.home_start"}}</dt><dd><kbd>⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.new_line"}}</dt><dd><kbd>Shift+⏎</kbd></dd></div>
+			</dl>
+			<h3>{{ctx.Locale.Tr "agents.keys.task"}}</h3>
+			<dl>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_send"}}</dt><dd><kbd>⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.new_line"}}</dt><dd><kbd>Shift+⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_send_now"}}</dt><dd><kbd data-mac="⌘⏎">Ctrl+⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_suggested"}}</dt><dd><kbd>1</kbd>…<kbd>9</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_rename"}}</dt><dd><kbd>F2</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_find_next"}}</dt><dd><kbd>⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_find_prev"}}</dt><dd><kbd>Shift+⏎</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_card"}}</dt><dd><kbd>↑</kbd><kbd>↓</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.task_repo"}}</dt><dd><kbd>↑</kbd><kbd>↓</kbd></dd></div>
+			</dl>
+			<h3>{{ctx.Locale.Tr "agents.keys.canvas"}}</h3>
+			<dl>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.canvas_move"}}</dt><dd><kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dd></div>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.canvas_pixel"}}</dt><dd><kbd data-mac="Shift+⌥">Shift+Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dd></div>
+			</dl>
+			<h3>{{ctx.Locale.Tr "agents.keys.node"}}</h3>
+			<dl>
+				<div><dt>{{ctx.Locale.Tr "agents.keys.node_step"}}</dt><dd><kbd data-mac="⌥">Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd></dd></div>
+			</dl>
+		</div>
+	</div>
+</dialog>

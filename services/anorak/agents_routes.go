@@ -42,6 +42,18 @@ var errNeverList = agentErr(http.StatusForbidden, "refused", "agents never chang
 
 var agentRoutes = []agentRoute{
 	{methods: []string{"POST"}, paths: []string{"/markdown...", "/markup", "/repos/{o}/{r}/markdown...", "/repos/{o}/{r}/markup", "/repos/{o}/{r}/file-contents", "/repos/{o}/{r}/releases/generate-notes"}, group: routeRead},
+	{methods: []string{"POST"}, paths: []string{"/user/agents/projects"}, group: agent.GroupEveryday, words: []routeWords{
+		ws("POST", "/user/agents/projects", "Make project {body.name}", agent.UndoYes),
+	}},
+	{methods: []string{"PATCH"}, paths: []string{"/repos/{o}/{r}/agents/project"}, group: agent.GroupRepoSettings, words: []routeWords{
+		ws("PATCH", "/repos/{o}/{r}/agents/project", "Rename project {o}/{r} to {body.name}", agent.UndoYes),
+	}},
+	{methods: []string{"POST"}, paths: []string{"/repos/{o}/{r}/agents/project/code"}, group: agent.GroupRepoSettings, words: []routeWords{
+		ws("POST", "/repos/{o}/{r}/agents/project/code", "Add code pages to project {o}/{r}", agent.UndoNo),
+	}},
+	{methods: []string{"PUT"}, paths: []string{"/repos/{o}/{r}/agents/pull-reviews"}, group: agent.GroupRepoSettings, words: []routeWords{ // its handler refuses what only a person decides
+		ws("PUT", "/repos/{o}/{r}/agents/pull-reviews", "Change the pull request reviews of {o}/{r}", agent.UndoYes),
+	}},
 	{paths: []string{"/user/agents...", "/orgs/{org}/agents...", "/repos/{o}/{r}/agents...", "/admin/agents..."}, group: routeRefused, err: errAgentsWrite},
 	{paths: []string{"/user/emails...", "/user/keys...", "/user/gpg_keys...", "/user/gpg_key_verify", "/user/applications...", "/users/{username}/tokens...", "/token", "/admin/users/{driver}..."}, group: routeRefused, err: errNeverList},
 	{paths: []string{"/admin/actions/fleet..."}, group: routeRefused, err: errAgentFleetWrite}, // the fleet repository's own rule is agentFleetWriteRefused
@@ -423,17 +435,17 @@ var everydayWords = func() []routeWords {
 	for _, scope := range []struct{ prefix, of string }{{"/repos/{o}/{r}", "{repo}"}, {"/orgs/{org}", "organization {org}"}, {"/user", "your account"}} {
 		p, of := scope.prefix+"/projects", scope.of
 		words = append(words,
-			ws("POST", p, "Create project {body.title} in "+of, agent.UndoYes),
-			ws("PATCH", p+"/{id}", "Change project {id} of "+of, agent.UndoYes),
-			ws("DELETE", p+"/{id}", "Delete project {id} of "+of, agent.UndoNo),
-			ws("POST", p+"/{id}/columns", "Add column {body.title} to project {id} of "+of, agent.UndoYes),
-			ws("POST", p+"/{id}/columns/move", "Reorder the columns of project {id} of "+of, agent.UndoYes),
-			ws("PATCH", p+"/{id}/columns/{column}", "Change column {column} of project {id} of "+of, agent.UndoYes),
-			ws("DELETE", p+"/{id}/columns/{column}", "Delete column {column} of project {id} of "+of, agent.UndoNo),
-			ws("POST", p+"/{id}/columns/{column}/default", "Make column {column} the default of project {id} of "+of, agent.UndoYes),
-			ws("POST", p+"/{id}/columns/{column}/issues/{issue}", "Add issue {issue} to column {column} of project {id} of "+of, agent.UndoYes),
-			ws("DELETE", p+"/{id}/columns/{column}/issues/{issue}", "Remove issue {issue} from column {column} of project {id} of "+of, agent.UndoYes),
-			ws("POST", p+"/{id}/issues/{issue}/move", "Move issue {issue} in project {id} of "+of, agent.UndoYes),
+			ws("POST", p, "Create board {body.title} in "+of, agent.UndoYes),
+			ws("PATCH", p+"/{id}", "Change board {id} of "+of, agent.UndoYes),
+			ws("DELETE", p+"/{id}", "Delete board {id} of "+of, agent.UndoNo),
+			ws("POST", p+"/{id}/columns", "Add column {body.title} to board {id} of "+of, agent.UndoYes),
+			ws("POST", p+"/{id}/columns/move", "Reorder the columns of board {id} of "+of, agent.UndoYes),
+			ws("PATCH", p+"/{id}/columns/{column}", "Change column {column} of board {id} of "+of, agent.UndoYes),
+			ws("DELETE", p+"/{id}/columns/{column}", "Delete column {column} of board {id} of "+of, agent.UndoNo),
+			ws("POST", p+"/{id}/columns/{column}/default", "Make column {column} the default of board {id} of "+of, agent.UndoYes),
+			ws("POST", p+"/{id}/columns/{column}/issues/{issue}", "Add issue {issue} to column {column} of board {id} of "+of, agent.UndoYes),
+			ws("DELETE", p+"/{id}/columns/{column}/issues/{issue}", "Remove issue {issue} from column {column} of board {id} of "+of, agent.UndoYes),
+			ws("POST", p+"/{id}/issues/{issue}/move", "Move issue {issue} in board {id} of "+of, agent.UndoYes),
 		)
 	}
 	return words

@@ -228,7 +228,16 @@ type AgentRepoSetting struct {
 	RunsIn        string              `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
 	WorkspaceMode agent.WorkspaceMode `xorm:"VARCHAR(16) NOT NULL DEFAULT 'worktree'"`
 	AutoIssuesOff bool                `xorm:"NOT NULL DEFAULT false"` // Create issues for tasks turned off; on without a row
-	UpdatedUnix   timeutil.TimeStamp  `xorm:"updated"`
+	PreviewsOff   bool                `xorm:"NOT NULL DEFAULT false"` // drivers can't see their tasks' apps; on without a row
+	// Pull request reviews (docs/anorak/agents.md, "Pull request review settings"), off without a row
+	PullReviews         bool               `xorm:"NOT NULL DEFAULT false"`
+	PullReviewsSince    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"` // when they were last switched on
+	ReviewRunAs         int64              `xorm:"INDEX NOT NULL DEFAULT 0"`
+	ReviewReviewers     []int64            `xorm:"TEXT JSON"` // agent IDs of ReviewRunAs's
+	ReviewApproves      bool               `xorm:"NOT NULL DEFAULT false"`
+	ReviewDraftsOn      bool               `xorm:"NOT NULL DEFAULT false"`
+	ReviewNewCommitsOff bool               `xorm:"NOT NULL DEFAULT false"`
+	UpdatedUnix         timeutil.TimeStamp `xorm:"updated"`
 }
 
 func (*AgentRepoSetting) TableName() string { return "anorak_agent_repo" }
@@ -352,6 +361,22 @@ func SetAgentRepoWorkspaceMode(ctx context.Context, repoID int64, mode agent.Wor
 	})
 }
 
+// SetAgentRepoPreviews turns the repo's Previews on or off.
+func SetAgentRepoPreviews(ctx context.Context, repoID int64, on bool) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		s, err := GetAgentRepoSetting(ctx, repoID)
+		if err != nil {
+			return err
+		}
+		s.PreviewsOff = !on
+		if s.ID == 0 {
+			return db.Insert(ctx, s)
+		}
+		_, err = db.GetEngine(ctx).ID(s.ID).Cols("previews_off").Update(s)
+		return err
+	})
+}
+
 // SetAgentRepoAutoIssues turns the repo's Create issues for tasks on or off.
 func SetAgentRepoAutoIssues(ctx context.Context, repoID int64, on bool) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
@@ -366,6 +391,29 @@ func SetAgentRepoAutoIssues(ctx context.Context, repoID int64, on bool) error {
 		_, err = db.GetEngine(ctx).ID(s.ID).Cols("auto_issues_off").Update(s)
 		return err
 	})
+}
+
+// SaveAgentRepoSettingIf writes the settings row, only cols and only while the row meets cond when it exists, and
+// reports whether it wrote.
+func SaveAgentRepoSettingIf(ctx context.Context, s *AgentRepoSetting, cond builder.Cond, cols ...string) (bool, error) {
+	if s.ID == 0 {
+		return true, db.Insert(ctx, s)
+	}
+	n, err := db.GetEngine(ctx).ID(s.ID).Where(cond).Cols(cols...).Update(s)
+	return n == 1, err
+}
+
+// PullReviewRows are the settings rows whose reviews run as the person.
+func PullReviewRows(ctx context.Context, userID int64) ([]*AgentRepoSetting, error) {
+	var rows []*AgentRepoSetting
+	return rows, db.GetEngine(ctx).Where(builder.Eq{"review_run_as": userID}).Find(&rows)
+}
+
+// ClearPullReviewsOf switches reviews off where they run as the deleted person, forgetting their picks.
+func ClearPullReviewsOf(ctx context.Context, userID int64) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"review_run_as": userID}).Cols("pull_reviews", "review_run_as", "review_reviewers", "review_approves").
+		Update(&AgentRepoSetting{})
+	return err
 }
 
 // AgentHostWorkspace is the server's evidence that a host was given work for a person in a repo, and so may hold

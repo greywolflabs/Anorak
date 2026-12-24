@@ -439,9 +439,8 @@ func openFile(share *smb2.Share, sp string) (*smb2.File, Entry, error) {
 	return f, smbEntry(path.Base("/"+sp), fi), nil
 }
 
-// Write streams into a temp file and renames it over the target. go-smb2 can only rename with replace, so a
-// CreateOnly write first claims the name with an exclusive create and renames over the claim if it is still the
-// empty file it made (docs/anorak/design.md "Docs and artifacts").
+// Write streams into a temp file, then renames it onto the name with a rename the share refuses for a taken name
+// (CreateOnly), or over the target once it is still the expected version (Replace).
 func (p *smbPlace) Write(ctx context.Context, name string, r io.Reader, limit int64, mode WriteMode, expect *Token) (Entry, error) {
 	sp, err := p.smbPath(name)
 	if err != nil {
@@ -466,25 +465,9 @@ func (p *smbPlace) Write(ctx context.Context, name string, r io.Reader, limit in
 }
 
 func writeFile(share *smb2.Share, watch *watchdog, sp string, r io.Reader, limit int64, mode WriteMode, expect *Token) (Entry, error) {
-	var claim *Entry
-	if mode == CreateOnly {
-		c, err := createEmpty(share, sp)
-		if err != nil {
-			return Entry{}, err
-		}
-		claim = &c
-	}
-	unclaim := func() {
-		if claim != nil {
-			if now, err := stat(share, sp); err == nil && now.Token == claim.Token {
-				_ = share.Remove(sp)
-			}
-		}
-	}
 	tmp := tempName(sp)
 	f, err := share.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 	if err != nil {
-		unclaim()
 		return Entry{}, err
 	}
 	_, err = io.Copy(writerFunc(func(b []byte) (int, error) {
@@ -495,46 +478,23 @@ func writeFile(share *smb2.Share, watch *watchdog, sp string, r io.Reader, limit
 		err = e
 	}
 	if err == nil {
-		err = checkTarget(share, sp, claim, expect)
-	}
-	if err == nil {
-		err = share.Rename(tmp, sp)
+		if mode == CreateOnly {
+			err = share.RenameNoReplace(tmp, sp)
+		} else if err = checkTarget(share, sp, expect); err == nil {
+			err = share.Rename(tmp, sp)
+		}
 	}
 	if err != nil {
 		_ = share.Remove(tmp)
-		unclaim()
 		return Entry{}, err
 	}
 	return stat(share, sp)
 }
 
-// createEmpty makes an empty file under a name nobody has, as a claim on it.
-func createEmpty(share *smb2.Share, sp string) (Entry, error) {
-	f, err := share.OpenFile(sp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666) // read too: Samba refuses Stat on a write-only handle
-	if err != nil {
-		return Entry{}, err
-	}
-	fi, err := f.Stat()
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		return Entry{}, err
-	}
-	return smbEntry(path.Base("/"+sp), fi), nil
-}
-
-// checkTarget checks, right before the rename, that the target is still the claim, or the expected version.
-func checkTarget(share *smb2.Share, sp string, claim *Entry, expect *Token) error {
+// checkTarget checks, right before the rename, that the target is still the expected version.
+func checkTarget(share *smb2.Share, sp string, expect *Token) error {
 	now, err := stat(share, sp)
 	switch {
-	case claim != nil && err != nil:
-		return newError(ErrExists, sp+" was taken while the file was written")
-	case claim != nil:
-		if now.Token != claim.Token {
-			return newError(ErrExists, sp+" was taken while the file was written")
-		}
-		return nil
 	case errors.Is(err, fs.ErrNotExist):
 		return newError(ErrChanged, sp+" is no longer on the share")
 	case err != nil:
@@ -575,27 +535,7 @@ func (p *smbPlace) Rename(ctx context.Context, from, to string, mode WriteMode, 
 		if mode == Replace {
 			return share.Rename(sf, st)
 		}
-		if e.Dir { // a folder can't take a file's claim: refuse a taken name, leaving the instant between check and rename
-			if _, err := share.Lstat(st); err == nil {
-				return newError(ErrExists, st+" is already on the share")
-			} else if !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-			return share.Rename(sf, st)
-		}
-		claim, err := createEmpty(share, st)
-		if err != nil {
-			return err
-		}
-		if err = checkTarget(share, st, &claim, nil); err == nil {
-			err = share.Rename(sf, st)
-		}
-		if err != nil {
-			if now, e := stat(share, st); e == nil && now.Token == claim.Token {
-				_ = share.Remove(st)
-			}
-		}
-		return err
+		return share.RenameNoReplace(sf, st)
 	})
 }
 

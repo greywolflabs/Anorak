@@ -9,14 +9,17 @@ import {
 export type TerminalState =
   'connecting' | 'preparing' | 'connected' | 'reconnecting' | 'interrupted' | 'ended' | 'reset' | 'overflow' | 'failed' |
   'signed_out' | 'denied' | 'no_host' | 'no_own_host' | 'unsupported' | 'unmapped' | 'no_workspace' | 'offline' | 'busy' | 'timeout' | 'broken' |
-  'wrong_address';
+  'wrong_address' | 'installing';
 
 // now: at once the first time, then backing off; backoff: after a wait; never: only on Reconnect
 export type TerminalRetry = 'now' | 'backoff' | 'never';
 
 export type TerminalCloseOutcome = {state: TerminalState, retry: TerminalRetry, clear?: boolean};
 
-const needsChange: Record<string, TerminalState> = {no_host: 'no_host', no_own_host: 'no_own_host', unsupported: 'unsupported', unmapped: 'unmapped', no_workspace: 'no_workspace'};
+const needsChange: Record<string, TerminalState> = {
+  no_host: 'no_host', no_own_host: 'no_own_host', unsupported: 'unsupported', unmapped: 'unmapped', no_workspace: 'no_workspace',
+  installing: 'installing', // a sign-in that started the engine's install on the host instead
+};
 const unavailable: Record<string, TerminalState> = {offline: 'offline', busy: 'busy', timeout: 'timeout', error: 'failed'};
 
 // terminalCloseOutcome is what a socket's close means, given the reason of the closed frame before it, 0 for none:
@@ -62,7 +65,7 @@ const stableAfter = 10000;
 export type TerminalSocket = Pick<WebSocket, 'binaryType' | 'bufferedAmount' | 'send' | 'close' | 'addEventListener'>;
 
 export type TerminalConnectionOptions = {
-  url: (rows: number, cols: number) => string,
+  url: (rows: number, cols: number, again: boolean) => string, // again: attaching again by itself, not asked to
   onState: (state: TerminalState) => void,
   onAttach: () => void, // a new attachment's redraw follows: reset the display
   onClear: () => void, // access ended: show nothing of the terminal
@@ -94,6 +97,7 @@ export class TerminalConnection {
   private waitingOnline = false;
   private disposed = false;
   private ran = false;
+  private opened = false; // what connect last asked for has attached, so the next is attaching again
 
   constructor(opts: TerminalConnectionOptions) {
     this.opts = opts;
@@ -103,8 +107,15 @@ export class TerminalConnection {
     return this.attached;
   }
 
-  // connect closes the socket there is, cancels a wait and attaches again at once
-  connect() {
+  // connect opens the terminal: it closes the socket there is, cancels a wait and attaches at once; again is a page
+  // bringing back what it showed, which nobody asked for
+  connect(again = false) {
+    this.opened = again;
+    this.attach();
+  }
+
+  // attach is connect for what was asked for already
+  attach() {
     if (this.disposed || this.opts.once && this.ran) return;
     this.drop();
     this.waitingOnline = false;
@@ -119,7 +130,7 @@ export class TerminalConnection {
     this.queuedFrames = 0;
     this.sentRows = this.rows;
     this.sentCols = this.cols;
-    const socket = (this.opts.newSocket ?? ((url) => new WebSocket(url)))(this.opts.url(this.rows, this.cols));
+    const socket = (this.opts.newSocket ?? ((url) => new WebSocket(url)))(this.opts.url(this.rows, this.cols, this.opened));
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
     this.setState(this.attempts ? 'reconnecting' : 'connecting');
@@ -151,10 +162,10 @@ export class TerminalConnection {
 
   // online is the browser being back online, which retries at once if it was waiting for that
   online() {
-    if (this.waitingOnline) this.connect();
+    if (this.waitingOnline) this.attach();
   }
 
-  // pause closes the socket without a retry, as when the page goes away; connect resumes
+  // pause closes the socket without a retry, as when the page goes away; attach resumes
   pause() {
     this.drop();
   }
@@ -185,6 +196,7 @@ export class TerminalConnection {
         if (this.attached || this.closed) break;
         this.attached = true;
         this.ran = true;
+        this.opened = true;
         this.clearTimer('preparing');
         this.opts.onAttach();
         this.setState('connected');
@@ -243,7 +255,7 @@ export class TerminalConnection {
     this.attempts++;
     this.timers.retry = setTimeout(() => {
       this.timers.retry = null;
-      if (this.isOnline()) this.connect();
+      if (this.isOnline()) this.attach();
       else this.waitingOnline = true; // it went offline during the wait
     }, delay);
   }

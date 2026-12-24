@@ -103,9 +103,17 @@ const (
 	EngineInstallFailed = "install_failed" // its download failed; the host tries again
 	EngineNoDownload    = "no_download"    // the list has no download for this kind of machine
 	EngineBlocked       = "blocked"        // its download, or its installed files, didn't match what was pinned
+	// an engine of Anorak's own with an EnginePin, which the host installs when someone connects it
+	EngineNotInstalled = "not_installed"
 )
 
-var engineProblems = []string{EngineMissing, EngineTooOld, EngineNeedsSetup, EngineBadCPU, EngineInstalling, EngineInstallFailed, EngineNoDownload, EngineBlocked}
+// EngineOff reports whether an engine with that problem doesn't run on its host unless someone connects it, or can't
+// run there at all, so pickers leave that host's out; tasks for one installing still wait for it.
+func EngineOff(problem string) bool {
+	return problem == EngineNotInstalled || problem == EngineNoDownload || problem == EngineBadCPU
+}
+
+var engineProblems = []string{EngineMissing, EngineTooOld, EngineNeedsSetup, EngineBadCPU, EngineInstalling, EngineInstallFailed, EngineNoDownload, EngineBlocked, EngineNotInstalled}
 
 // MaxHostEngines bounds the engines a host reports: Anorak's own and MaxACPAgents from the list.
 const MaxHostEngines = 32
@@ -237,6 +245,15 @@ const ExtensionAgentInstructions = ExtensionCapabilityPrefix + "agent-instructio
 // would leave them out, so the server leases a task with added repos to no other host.
 const ExtensionAddedRepos = ExtensionCapabilityPrefix + "added-repos"
 
+// ExtensionSameFiles is a host that runs a project's same-files chats and saves their Work turns
+// (docs/anorak/agents.md, "Same files: the save"): an older one would run one as a task with no branch to push to, so
+// the server leases such a chat to no other host.
+const ExtensionSameFiles = ExtensionCapabilityPrefix + "same-files"
+
+// ExtensionKeepSessions is a host that keeps sessions as the lease's KeepSessions says when its own file doesn't
+//: an older one reads only its file.
+const ExtensionKeepSessions = ExtensionCapabilityPrefix + "keep-sessions"
+
 // Capabilities is what a runner reports when it registers, and again whenever it changes.
 type Capabilities struct {
 	Protocol    ProtocolRange `json:"protocol"`
@@ -245,6 +262,9 @@ type Capabilities struct {
 	MaxParallel int           `json:"max_parallel"`
 	Extensions  []string      `json:"extensions"`
 	Platform    string        `json:"platform,omitzero"` // the ACP list's name for its kind of machine, from a host with ExtensionACPAgents
+	// KeepSessions is the host's own file's keep_sessions, which wins over the host page's switch; absent when the file
+	// has none.
+	KeepSessions *bool `json:"keep_sessions,omitzero"`
 }
 
 // Supports reports whether the runner can run a turn on engine with login.
@@ -431,6 +451,10 @@ type HeartbeatRequest struct {
 	UsersUnknown bool `json:"users_unknown,omitzero"`
 	// Terminals are a host with terminals' windows, at most MaxTerminalWindows of them, in turns when it has more.
 	Terminals []TerminalWindowReport `json:"terminals,omitzero"`
+	// Apps are a host with ExtensionPreviews's app runs, at most MaxAppReports of them, in turns when it has more.
+	Apps []AppReport `json:"apps,omitzero"`
+	// AppsAll says Apps holds every app the host has: a terminal window missing from it listens on no port.
+	AppsAll bool `json:"apps_all,omitzero"`
 	// Connections are the engine sign-ins of the people the host maps, as it last checked them by asking each engine
 	// as each person, at most MaxConnectionReports of them. One missing says nothing.
 	Connections []ConnectionReport `json:"connections,omitzero"`
@@ -573,6 +597,9 @@ func ValidateReport(req *HeartbeatRequest) error {
 	if err := ValidateConnections(req.Connections); err != nil {
 		return err
 	}
+	if err := ValidateApps(req.Apps); err != nil {
+		return err
+	}
 	switch FormatOf(req.ReportFormat) {
 	case ReportFormat2:
 		if len(req.Inventory) > 0 || req.UsersUnknown {
@@ -680,6 +707,12 @@ type RunnerConfig struct {
 	// CloseTerminals are reported terminal windows the host must close: their person may no longer use the repo's
 	// agents on it.
 	CloseTerminals []TerminalWindowReport `json:"close_terminals,omitzero"`
+	// StopApps are reported app runs the host must stop, at most MaxAppReports. One the heartbeat it answers reported
+	// ended is confirmed: the host stops reporting it.
+	StopApps []AppStop `json:"stop_apps,omitzero"`
+	// ReservedPorts are the server's own ports (HTTP, SSH, previews), which a host never reports as an app's; at most
+	// MaxReservedPorts. Absent keeps what the host had.
+	ReservedPorts []int `json:"reserved_ports,omitzero"`
 	// Titles holds at most one title job, for a host that reported TitleRoom 1.
 	Titles []TitleJob `json:"titles,omitzero"`
 	// MCPJobs holds at most one MCP job, for a host that reported MCPRoom 1.
@@ -750,6 +783,14 @@ type Lease struct {
 	// ContextItems says the server takes context.loaded's name, scope, reason, order, status, transport, count and
 	// left_out, and the plugin kind; an older server drops the fields.
 	ContextItems bool `json:"context_items,omitzero"`
+	// KeptSessions says the server takes context.loaded's session and compaction items and the kept reason of its task
+	// and issue items; an older server refuses the batch with
+	// them.
+	KeptSessions bool `json:"kept_sessions,omitzero"`
+	// KeepSessions is the host page's kept sessions switch as the turn was leased
+	//: a host whose own file says keep_sessions follows the
+	// file, an older host ignores it, and an older server never says it.
+	KeepSessions bool `json:"keep_sessions,omitzero"`
 	// PipelineTools says the server answers the lease's pipeline calls, so the runner offers the pipeline tools.
 	PipelineTools bool `json:"pipeline_tools,omitzero"`
 	// PipelineRuns says the server also answers the pipeline run calls, which servers with only PipelineTools lack.
@@ -828,6 +869,10 @@ type Lease struct {
 	ArtifactsTools bool `json:"artifacts_tools,omitzero"`
 	// ArtifactMaxSize is the largest artifact the server takes, [anorak.docs] MAX_FILE_SIZE, set with ArtifactsTools.
 	ArtifactMaxSize int64 `json:"artifact_max_size,omitzero"`
+	// AppTools says the server takes the task's app (POST /leases/<attempt>/apps): a build turn of a person's task on a
+	// host listing ExtensionPreviews with every Preview switch on, so the runner offers start_app, app_status and
+	// stop_app.
+	AppTools bool `json:"app_tools,omitzero"`
 	// MCPAllowed is the digest of the repo's MCP servers the task's driver allowed (see ParseMCPConfig), empty for none:
 	// a Claude Code turn starts the repo's own only when they still have it. An older server sends none, so they stay
 	// off; an older host ignores it and starts them, as before.
@@ -947,6 +992,7 @@ type LeaseRepo struct {
 	CIRepo   bool     `json:"ci_repo,omitzero"`     // its pipeline files run for other repos' triggers
 	CILinks  []string `json:"ci_links,omitempty"`   // the pipeline repos a code repo's pipelines come from, by full name
 	CIUsedBy []string `json:"ci_used_by,omitempty"` // the public code repos linked to a pipeline repo, at most MaxCIUsedBy
+	Project  bool     `json:"project,omitzero"`     // its work comes in with Add to the project, not with a pull request
 }
 
 // MaxCIUsedBy is how many code repos a pipeline repo's lease names.

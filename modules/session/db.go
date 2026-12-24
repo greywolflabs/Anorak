@@ -80,6 +80,14 @@ func (s *DBStore) Release() error {
 	return auth.UpdateSession(dbContext(), s.sid, data)
 }
 
+// Touch keeps the session from expiring without saving its data. An expired one reads as empty and stays expired.
+func (s *DBStore) Touch() error {
+	if len(s.data) == 0 {
+		return nil
+	}
+	return auth.TouchSession(dbContext(), s.sid)
+}
+
 // Flush deletes all session data.
 func (s *DBStore) Flush() error {
 	s.lock.Lock()

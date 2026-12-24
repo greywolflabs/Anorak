@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 )
 
 // startRuleFile has every word Actions doesn't know: Anorak's filters, its events and its anorak: block.
@@ -94,6 +95,10 @@ func TestStartRuleOf(t *testing.T) {
 		{"bad status", "on: push\nanorak:\n  status: 'a b'\njobs: {}\n", 1, "can't be a status name", ""},
 		{"a required setting without a default", "on:\n  push:\n  workflow_call:\n    inputs:\n      env:\n        required: true\njobs: {}\n", 1, "give it a default", ""},
 		{"by hand asks for required settings", "on:\n  workflow_call:\n    inputs:\n      env:\n        required: true\n  workflow_dispatch:\njobs: {}\n", 1, "", ""},
+		{"a condition and settings", "on:\n  issue_comment:\n    if: github.event.is_pull\n    inputs:\n      env: ${{ github.event.command.args }}\n  workflow_call:\n    inputs:\n      env:\n        required: true\njobs: {}\n", 1, "", ""},
+		{"a condition that isn't one", "on:\n  push:\n    if: vars.X\njobs: {}\n", 0, "vars isn't known", ""},
+		{"an unknown setting", "on:\n  push:\n    inputs:\n      env: dev\njobs: {}\n", 1, "push.inputs[0]: the pipeline has no setting env", ""},
+		{"settings that aren't a mapping", "on:\n  push:\n    inputs: [env]\njobs: {}\n", 0, "must be a mapping", ""},
 		{"not YAML", "on: [\n", 0, "isn't valid YAML", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -117,6 +122,26 @@ func TestStartRuleOf(t *testing.T) {
 		})
 	}
 	assert.Equal(t, "deploy", StartRuleOf("ci/deploy.yml", []byte("on: push\njobs: {}\n")).Name)
+}
+
+// A workflow's own on: has no conditions or settings: Actions says so instead of starting it on everything.
+func TestWorkflowOnRefusesEventValues(t *testing.T) {
+	const values = "  push:\n    inputs:\n      env: dev\n"
+	_, err := jobparser.ValidateWorkflowStatic([]byte("on:\n" + values + "jobs:\n  a:\n    runs-on: x\n    steps: [{run: a}]\n"))
+	require.Error(t, err)
+	var on yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(values), &on))
+	events, notes := eventsFromOn(on.Content[0])
+	assert.Empty(t, events)
+	assert.Len(t, notes, 1)
+
+	sws, err := jobparser.Parse([]byte("on:\n" + values + "    if: github.ref_name == 'x'\njobs:\n  a:\n    runs-on: x\n    steps: [{run: a}]\n"))
+	require.NoError(t, err, "running a pipeline file takes them")
+	require.Len(t, sws, 1)
+	payload, err := sws[0].Marshal()
+	require.NoError(t, err)
+	_, err = model.ReadWorkflow(bytes.NewReader(payload))
+	require.NoError(t, err)
 }
 
 // Actions never starts a pipeline file, but runs it: the job parser and the runner must take Anorak's words.

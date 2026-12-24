@@ -297,6 +297,25 @@
 								</div>
 							</details>
 						{{end}}
+
+						{{if or $card.Config.If $card.Config.Inputs}}
+							<div class="field pipeline-event-values">
+								{{with $card.Config.If}}
+									<input type="hidden" name="{{$name}}.if" value="{{.}}">
+									<label>{{ctx.Locale.Tr "repo.settings.pipelines_event_if"}}</label>
+									<div class="gt-ellipsis tw-mb-2"><code>{{.}}</code></div>
+								{{end}}
+								{{with $card.Config.Inputs}}
+									<label>{{ctx.Locale.Tr "repo.settings.pipelines_event_inputs"}}</label>
+									{{range .}}
+										<input type="hidden" name="{{$name}}.inputs" value="{{.}}">
+										<div class="gt-ellipsis"><code>{{.}}</code></div>
+									{{end}}
+								{{end}}
+								{{with index $.FormErrors (printf "%s.if" $name)}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+								{{with index $.FormErrors (printf "%s.inputs" $name)}}<div class="ui basic red pointing prompt label">{{.}}</div>{{end}}
+							</div>
+						{{end}}
 					</div>
 				{{end}}
 

@@ -108,9 +108,13 @@ func RetryDriveCopies(ctx context.Context, storageID int64) error {
 	return err
 }
 
-// DocBlobRecorded reports whether a revision keeps the blob at path, or a copy back to this server staged it.
+// DocBlobRecorded reports whether a revision keeps the blob at path, a copy back to this server staged it, or a write
+// to a share waits to record it.
 func DocBlobRecorded(ctx context.Context, path string) (bool, error) {
 	if has, err := DocRevisionAt(ctx, path); err != nil || has {
+		return has, err
+	}
+	if has, err := DriveShareChangeHoldsBlob(ctx, path); err != nil || has {
 		return has, err
 	}
 	return db.GetEngine(ctx).Where(builder.Eq{"direction": DriveCopyBack, "target_path": path}).Exist(new(DriveCopy))

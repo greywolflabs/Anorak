@@ -6,11 +6,12 @@
 package sandbox
 
 import (
+	"bufio"
 	"context"
 	"io"
 )
 
-func (layout) terminalServer(context.Context, *AdminConfig, string, int, io.Writer) error {
+func (layout) terminalServer(context.Context, *AdminConfig, string, int, *bufio.Reader, io.Writer) error {
 	return errUnsupported
 }
 

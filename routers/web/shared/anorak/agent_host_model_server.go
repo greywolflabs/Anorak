@@ -68,8 +68,8 @@ func renderAdminModelServer(ctx *context.Context, page *hostsPage, host *anorak_
 	return nil
 }
 
-// modelServerHost is the page's host whose model server for everyone a request changes, nil after answering 404.
-func modelServerHost(ctx *context.Context) *anorak_model.AgentRunner {
+// pageHost is the page's host whose settings a request changes, nil after answering 404.
+func pageHost(ctx *context.Context) *anorak_model.AgentRunner {
 	page, err := getHostsPage(ctx)
 	if err != nil {
 		ctx.ServerError("getHostsPage", err)
@@ -105,7 +105,7 @@ func writeAdminModelServer(ctx *context.Context, host *anorak_model.AgentRunner,
 
 // AgentHostModelServerCheckPost queues a check of the host admin's form, run on the host as its own account.
 func AgentHostModelServerCheckPost(ctx *context.Context) {
-	host := modelServerHost(ctx)
+	host := pageHost(ctx)
 	if host == nil {
 		return
 	}
@@ -121,7 +121,7 @@ func AgentHostModelServerCheckPost(ctx *context.Context) {
 
 // AgentHostModelServerCheck is the doer's form check, which the form polls until it ends.
 func AgentHostModelServerCheck(ctx *context.Context) {
-	if modelServerHost(ctx) == nil {
+	if pageHost(ctx) == nil {
 		return
 	}
 	v, err := anorak_service.ModelServerFormCheck(ctx, ctx.Doer, ctx.PathParamInt64("id"))
@@ -136,7 +136,7 @@ func AgentHostModelServerCheck(ctx *context.Context) {
 
 // AgentHostModelServerPost adds or edits the host's model server for everyone on it.
 func AgentHostModelServerPost(ctx *context.Context) {
-	host := modelServerHost(ctx)
+	host := pageHost(ctx)
 	if host == nil {
 		return
 	}
@@ -146,7 +146,7 @@ func AgentHostModelServerPost(ctx *context.Context) {
 
 // AgentHostModelServerDeletePost removes the host's model server for everyone on it.
 func AgentHostModelServerDeletePost(ctx *context.Context) {
-	host := modelServerHost(ctx)
+	host := pageHost(ctx)
 	if host == nil {
 		return
 	}

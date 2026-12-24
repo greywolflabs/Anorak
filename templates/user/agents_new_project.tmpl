@@ -1,0 +1,16 @@
+{{$color := .Mark.ColorName}}{{$icon := .Mark.IconName}}
+<form class="new-project-form">
+	<h2 id="new-project-title">{{ctx.Locale.Tr "agents.project.new"}}</h2>
+	<label class="new-project-label" for="new-project-name">{{ctx.Locale.Tr "agents.project.name"}}</label>
+	<input class="new-project-name" id="new-project-name" name="name" type="text" required maxlength="100" autocomplete="off" aria-describedby="new-project-hint">
+	<p class="new-project-hint" id="new-project-hint" aria-live="polite"></p>
+	<div class="new-project-label">{{ctx.Locale.Tr "agents.project.mark"}}</div>
+	<div class="new-project-colors" role="radiogroup" aria-label="{{ctx.Locale.Tr "agents.sidebar.setup_color"}}">
+		{{range .Colors}}{{$name := ctx.Locale.Tr (print "agents.sidebar.color_" .)}}<label class="agent-setup-swatch repo-c-{{.}}" data-tooltip-content="{{$name}}"><input type="radio" name="color" value="{{.}}" aria-label="{{$name}}"{{if eq . $color}} checked{{end}}></label>{{end}}
+	</div>
+	<div class="new-project-icons repo-c-{{$color}}" role="radiogroup" aria-label="{{ctx.Locale.Tr "agents.sidebar.setup_icon"}}">
+		{{range .Icons}}{{$name := ctx.Locale.Tr (print "agents.sidebar.icon_" .)}}<label class="agent-setup-icon" data-tooltip-content="{{$name}}"><input type="radio" name="icon" value="{{.}}" aria-label="{{$name}}"{{if eq . $icon}} checked{{end}}>{{svg (print "octicon-" .) 13}}</label>{{end}}
+	</div>
+	<button class="new-project-create" type="submit" disabled>{{ctx.Locale.Tr "agents.project.create"}}</button>
+	<p class="new-project-alt">{{ctx.Locale.Tr "agents.project.have_code"}} <a href="{{AppSubUrl}}/repo/create">{{ctx.Locale.Tr "agents.home.new_repo"}}</a>{{if .Migrations}} {{ctx.Locale.Tr "agents.project.or"}} <a href="{{AppSubUrl}}/repo/migrate">{{ctx.Locale.Tr "agents.home.import"}}</a>{{end}}</p>
+</form>

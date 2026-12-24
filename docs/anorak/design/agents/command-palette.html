@@ -1,0 +1,623 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"><title>Anorak command palette mockup: Ctrl+K jumps to any task, repository or action</title>
+<style>
+.wrap {
+  --bg: #14151b; --box: #1b1c24; --nav: #101117; --line: #2a2c3a; --line2: #353748; --rowline: #262733;
+  --text: #e6e6ef; --t1: #c6c7d4; --t2: #9a9bb0; --t3: #888aa0; --deco: #6d6e84;
+  --purple: #925beb; --purple2: #bd96fa; --psurf: rgba(146, 91, 235, .14); --pline: rgba(146, 91, 235, .45);
+  --amber: #cc9903; --amberbg: rgba(204, 153, 3, .16); --green: #87ab63; --blue: #3a8ac6; --red: #cc4848; --chipbg: #25242e; --btn: #252630;
+  --mark: rgba(227, 180, 93, .28); --hover: #23242f;
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--foreground, inherit);
+}
+body { margin: 0; }
+.wrap * { box-sizing: border-box; }
+.cap { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.cap small { font-weight: 400; color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin-left: 6px; }
+.scaler { width: 100%; overflow-x: auto; }
+.legend { list-style: none; margin: 10px 0 28px; padding: 0; font-size: 13px; line-height: 1.5; display: grid; gap: 5px; }
+.legend li { display: flex; gap: 8px; align-items: baseline; }
+.legend b { font-weight: 600; }
+.legend .plain { color: var(--muted-foreground, #6d6e84); padding-left: 24px; }
+.n { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: #ff5fa2; color: #14151b; font: 700 10px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); letter-spacing: 0; position: relative; top: -1px; z-index: 3; }
+.pair { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-start; margin-bottom: 28px; }
+.pair .legend { margin: 0; flex: 1 1 200px; }
+.solo { position: relative; flex: none; color: var(--text); font-size: 12.5px; line-height: 1.35; }
+
+.app {
+  position: relative; width: 860px; background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: var(--radius, 10px);
+  overflow: hidden; font-size: 12.5px; line-height: 1.35;
+}
+.app.mid { width: 680px; }
+.wrap svg.i { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.wrap svg.i.fill { fill: currentColor; stroke: none; }
+.top { display: flex; align-items: center; gap: 16px; height: 38px; padding: 0 14px; background: var(--nav); border-bottom: 1px solid var(--rowline); }
+.logo { font: 800 19px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--purple); letter-spacing: -1px; }
+.top a { color: var(--text); font-weight: 500; }
+.top .sp { flex: 1; }
+.top a.ai { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; margin: 0 -6px; border-radius: 6px; font-weight: 600; background: var(--btn); }
+.top a.ai svg.i { color: var(--purple2); }
+.jump { position: relative; display: inline-flex; align-items: center; gap: 6px; width: 172px; height: 24px; padding: 0 5px 0 8px; border: 1px solid var(--line2); border-radius: 6px; background: var(--box); color: var(--t2); font-size: 11.5px; }
+.jump kbd { margin-left: auto; }
+.jump > .n { position: absolute; top: -8px; right: -8px; }
+.wrap kbd { font: 500 9.5px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); padding: 3px 5px; border-radius: 4px; background: rgba(255, 255, 255, .1); color: var(--t2); white-space: nowrap; }
+.okpill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid var(--line2); border-radius: 99px; color: var(--t1); font-size: 11.5px; white-space: nowrap; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--amber); }
+.dot.g { background: var(--green); } .dot.q { background: var(--t3); } .dot.b { background: var(--blue); } .dot.r { background: var(--red); }
+.ava { width: 20px; height: 20px; border-radius: 4px; flex: none; background: #2c2e3d url("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAoACgDASIAAhEBAxEB/8QAGwAAAgMAAwAAAAAAAAAAAAAAAAYEBQcCAwj/xAAvEAACAQIGAgAEBAcAAAAAAAABAgMEEQAFBhITMSFBIjJRcRRhgZEVFzNCUnKh/8QAFgEBAQEAAAAAAAAAAAAAAAAAAQIA/8QAGREBAQEAAwAAAAAAAAAAAAAAAAERAhIh/9oADAMBAAIRAxEAPwDyph60bpKj1Bp6qZqgQZiVqZIJJJAkYMEaSGM37Lqz26txj1fCNjTdAZWJcrhmFPW18MNYGmjjlkjipWtZHuGUcjWI78AA9CxYKUzpDNxKVNLJxiPm5dp2cdr7r/b136tfxi11rpSk09k1Hx1CTV6cJqXSQOjtLFybFt4HGNoPdy9+rYfxNlv8wpKVcvqzTCDdwCQ8v4r/AA3bvn3+N/ewXthS17lyx5ZNIYqyhRq1uOKSSSSKpew3yBtzAv8AL7NwSQTcALM2wYMGJLnDG80qRQozyOQqqouWJ6AGNe0DqLOdB1lRQKaaqozUxtJRy3VZXZGVtr2+FvAX0T/qSCl5DSU2XZZFmNZFHLNUMwjBbzCgsOS31vceehYjE3LY6munmhmlZqZqeYsD5JEaM4W/sbo17/LFzj4m31t7am07GWzJMiV9MCgFVFOXa71uwMIut3JyXB89eb28YzTXmo8719WpQTGnpYI5pTDSwrvWNggAXefmNyVv3fu4VQtQ+aUo0f8AgyZ/4jyBf6a7zCBe3J3tv42Xt/de1kxCzZanL54I4pnWmWmgKgeCA8auVv6G6RuvzPvDI1pIljeGV45UZJEJVlYWKkdgjBhpz+lp8wy2XMaSKOKanZVlCt5lU3G+31vYeO+zgxFmGXVZW5rHUUlPCqMvDGEXqw8eQB9D/wBxPyDPo6GNjPeS8U0e0Hz8cbKD+ha+DBh7VsRFr04miaX4fv3jv1FniZi0TQAxqkEEVr+bpGqE/upP64MGK7UYiUWbpT08sMkQkjlRlYfcWH7evpgwYMReWnH/2Q==") center / cover; }
+.cnt { padding: 1px 6px; border-radius: 99px; background: var(--amberbg); color: var(--amber); font-size: 10px; font-weight: 600; letter-spacing: 0; }
+.body { display: grid; }
+.body.home { grid-template-columns: 236px 1fr; }
+.body.task { grid-template-columns: 236px 1fr 172px; }
+.scrim { position: absolute; inset: 0; background: rgba(8, 8, 10, .62); z-index: 1; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
+
+/* the task list */
+.side { padding: 10px 10px 14px; border-right: 1px solid var(--rowline); min-width: 0; }
+.newrow { display: flex; gap: 8px; align-items: center; }
+.new { position: relative; flex: 1; display: flex; align-items: center; gap: 7px; padding: 6px 9px; background: var(--btn); border-radius: 7px; font-weight: 600; }
+.new > .n { position: absolute; top: -7px; right: -7px; }
+.find { display: flex; align-items: center; gap: 7px; padding: 8px 9px 4px; color: var(--t2); }
+.find.on { margin-top: 6px; padding: 5px 8px; border-radius: 7px; background: var(--hover); color: var(--text); }
+.find.on .x { margin-left: auto; color: var(--t3); font-size: 11px; }
+.h { display: flex; align-items: center; gap: 6px; margin: 12px 0 5px 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); }
+.h .plainc { letter-spacing: 0; font-weight: 400; }
+.t { display: flex; gap: 8px; align-items: flex-start; padding: 4px 4px; min-width: 0; border-radius: 6px; }
+.t > .dot { margin-top: 5px; }
+.t.active { background: #2b2c38; }
+.t .tx { min-width: 0; flex: 1; }
+.t .ti { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .me { font-size: 10.5px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .age { font-size: 10.5px; color: var(--t3); flex: none; }
+.t svg.pn { color: var(--t2); margin-top: 3px; }
+.y { color: var(--amber); } .bl { color: #62a6dc; } .rd { color: #e0736c; }
+.repo { display: flex; align-items: center; gap: 6px; padding: 4px 4px; color: var(--t2); font-size: 11.5px; white-space: nowrap; }
+.repo b { color: var(--text); font-weight: 500; }
+.repo .c { margin-left: auto; color: var(--amber); font-weight: 600; font-size: 11px; }
+.repo .car { width: 9px; font-size: 8px; color: var(--deco); }
+.sub { padding-left: 16px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 5px; }
+.tab { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--t1); font-size: 11px; }
+.tab svg.i { width: 11px; height: 11px; }
+.tab.add { padding: 2px 5px; color: var(--purple2); border-style: dashed; }
+.rt { --c: #9a9bb0; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 17px; height: 17px; border-radius: 4px; background: color-mix(in srgb, var(--c) 24%, transparent); color: var(--c); }
+.wrap .rt svg.i { width: 11px; height: 11px; color: var(--c); }
+.sq { --c: #9a9bb0; display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: var(--c); margin-right: 4px; flex: none; }
+.c-blue { --c: #5b9cf5; } .c-teal { --c: #3fb8af; } .c-pink { --c: #e667a3; }
+
+/* a conversation hit in the task list, as today */
+.hit { position: relative; display: flex; gap: 8px; align-items: flex-start; padding: 5px 5px 6px; border-radius: 6px; min-width: 0; }
+.hit .dot { margin-top: 5px; }
+.hit .tx { min-width: 0; flex: 1; }
+.hit .tr { display: flex; align-items: baseline; gap: 6px; }
+.hit .ti { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit .age { font-size: 10.5px; color: var(--t3); flex: none; }
+.hit .me { font-size: 10.5px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.hit .sn { margin-top: 3px; font-size: 11px; line-height: 1.4; color: var(--t1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hit .sn .who { color: var(--t3); font-weight: 600; margin-right: 3px; }
+
+/* Home */
+.main { padding: 12px 14px 18px; min-width: 0; }
+.ttl { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.ttl h1 { margin: 0; font-size: 18px; font-weight: 700; }
+.ttl .a { color: var(--amber); font-weight: 500; } .ttl .d { color: var(--t2); }
+.comp { position: relative; padding: 10px 11px 9px; background: var(--box); border: 1px solid var(--line2); border-radius: 11px; }
+.comp .ph { color: var(--t2); padding: 2px 2px 16px; font-size: 13px; }
+.crow { display: flex; align-items: center; gap: 5px; }
+.crow > * { flex: none; }
+.ic { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: var(--t2); }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border: 1px solid var(--line2); border-radius: 6px; background: var(--chipbg); color: var(--t1); font-size: 11.5px; white-space: nowrap; }
+.chip .car { font-size: 8px; color: var(--t3); }
+.eng { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border-radius: 3px; background: #d97757; color: #fff; font: 700 8.5px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); }
+.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; font-size: 11.5px; }
+.seg span { padding: 3px 9px; color: var(--t2); }
+.seg span.on { background: var(--btn); color: var(--text); font-weight: 600; }
+.send { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; background: var(--purple); color: #fff; font-weight: 600; font-size: 12px; white-space: nowrap; }
+.send kbd { background: rgba(255, 255, 255, .18); color: #fff; }
+.ih { display: flex; align-items: baseline; margin: 16px 0 6px; padding-bottom: 7px; border-bottom: 1px solid var(--rowline); }
+.ih h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.keys { margin-left: auto; color: var(--t3); font-size: 10.5px; }
+.g { display: flex; align-items: center; gap: 7px; margin: 10px 0 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--amber); }
+.g.dim { color: var(--t3); }
+.r { display: grid; grid-template-columns: 10px 190px 1fr 92px 30px; gap: 8px; align-items: center; padding: 5px 0; }
+.r .ti { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .q { color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .rp { color: var(--t3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .ag { color: var(--t3); font-size: 11px; text-align: right; }
+
+/* a task page */
+.tp { padding: 12px 14px 16px; min-width: 0; }
+.th { display: flex; align-items: center; gap: 8px; }
+.th h1 { margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge { padding: 1px 7px; border: 1px solid rgba(204, 153, 3, .6); border-radius: 5px; color: var(--amber); font-size: 11px; flex: none; }
+.th .sp { flex: 1; }
+.btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--line2); border-radius: 6px; color: var(--t1); font-size: 11.5px; flex: none; }
+.sub2 { display: flex; align-items: center; gap: 7px; margin: 7px 0 12px; font-size: 11px; color: var(--t2); white-space: nowrap; overflow: hidden; }
+.sub2 .rp { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px 1px 2px; border: 1px solid var(--pline); border-radius: 5px; color: var(--text); font-weight: 600; }
+.sub2 code, .card code { font: 10.5px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--t1); }
+.msg { display: flex; gap: 9px; margin: 0 0 10px; }
+.msg .av { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #1f2b44; color: #6ea2ff; }
+.msg .who, .me2 .who { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-weight: 600; }
+.tg { font-weight: 400; font-size: 10px; padding: 0 4px; border: 1px solid var(--line2); border-radius: 3px; color: var(--t1); }
+.msg .bd { color: var(--t1); line-height: 1.45; }
+.me2 { display: flex; flex-direction: column; align-items: flex-end; margin: 0 0 10px; }
+.me2 .bub { max-width: 80%; padding: 6px 11px; border-radius: 14px; background: #262733; color: var(--text); }
+.reply { margin-top: 16px; padding: 10px 11px 9px; background: var(--box); border: 1px solid var(--pline); border-radius: 11px; }
+.reply .ph { color: var(--t2); padding: 2px 2px 22px; font-size: 13px; }
+.tright { padding: 12px 12px 14px 0; min-width: 0; }
+.card { margin: 0 0 8px; padding: 8px 9px; border: 1px solid var(--line2); border-radius: 7px; background: var(--box); font-size: 11px; color: var(--t1); }
+.card .ch { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; font-size: 9.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--t2); }
+.card .go { margin-top: 7px; padding: 4px; border-radius: 5px; background: #2f6ca8; color: #fff; text-align: center; font-weight: 600; }
+
+/* the box */
+.pal { position: relative; width: 520px; background: var(--box); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 16px 44px rgba(0, 0, 0, .6); }
+.app > .pal { position: absolute; left: 50%; top: 60px; transform: translateX(-50%); z-index: 2; }
+.pin { position: relative; display: flex; align-items: center; gap: 9px; padding: 12px 13px; border-bottom: 1px solid var(--rowline); font-size: 14px; }
+.pin svg.i { width: 15px; height: 15px; color: var(--t2); }
+.pin .ph { color: var(--t3); }
+.pin .caret { display: inline-block; width: 1px; height: 16px; background: var(--text); margin-left: -8px; }
+.pin kbd { margin-left: auto; }
+.pin > .n { position: absolute; top: -8px; right: -8px; }
+.plist { padding: 6px 6px 7px; }
+.gh { display: flex; align-items: center; gap: 6px; padding: 9px 8px 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); }
+.gh .of { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 11px; color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rhd { display: flex; align-items: center; gap: 8px; padding: 7px 8px 5px; font-weight: 600; }
+.rhd .o { color: var(--t2); font-weight: 400; }
+.rhd .c { margin-left: auto; color: var(--amber); font-weight: 500; font-size: 10.5px; }
+.row { position: relative; display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; border-radius: 6px; min-width: 0; color: var(--text); }
+.row.sel { background: var(--hover); box-shadow: inset 2px 0 0 var(--purple); }
+.row .ico { display: inline-flex; align-items: center; justify-content: center; width: 14px; flex: none; color: var(--t2); }
+.row .ti { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .ti .dimq { color: var(--t2); }
+.row .meta { display: inline-flex; align-items: center; flex: none; font-size: 10.5px; color: var(--t3); white-space: nowrap; }
+.row svg.pn { color: var(--t2); width: 11px; height: 11px; }
+.row .hint { flex: none; font-size: 10.5px; color: var(--t3); }
+.row.red, .row.red .ico { color: #e0736c; }
+.row > .n { position: absolute; right: -15px; top: 6px; }
+.gh > .n { margin-left: 2px; }
+.psep { height: 1px; margin: 6px 2px; background: var(--rowline); }
+.pnone { padding: 8px 8px 6px; color: var(--t2); font-size: 11.5px; }
+.pfoot { position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 13px 8px; border-top: 1px solid var(--rowline); font-size: 10.5px; color: var(--t3); }
+.pfoot .sp { flex: 1; }
+.pfoot a { color: var(--t2); }
+.pfoot > .n { position: absolute; left: -8px; top: 6px; }
+.pfade { position: relative; }
+.pfade::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 26px; background: linear-gradient(transparent, var(--box)); }
+
+/* handing over */
+.flow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.then { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--t3); font-size: 18px; line-height: 1; }
+.app.snip { width: 250px; flex: none; }
+.app.snip .side { border-right: 0; }
+
+/* where you find it */
+.slice { height: 132px; }
+.slice::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: linear-gradient(transparent, var(--bg)); }
+.kd { position: relative; width: 640px; margin: 12px auto 0; background: var(--box); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); color: var(--text); font-size: 12.5px; line-height: 1.35; }
+.kd .kt { display: flex; align-items: center; padding: 11px 14px; border-bottom: 1px solid var(--rowline); font-size: 14px; font-weight: 600; }
+.kd .kt kbd { margin-left: auto; }
+.kd > .n { position: absolute; top: -8px; right: -8px; }
+.kcols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; padding: 2px 14px 12px; }
+.kg { font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); margin: 12px 0 4px; }
+.kr { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid var(--rowline); color: var(--t1); }
+.kr .ks { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; flex: none; color: var(--t3); font-size: 10.5px; }
+.newtag { font-size: 9px; padding: 0 4px; border: 1px solid var(--pline); border-radius: 3px; color: var(--purple2); }
+
+/* phones */
+.phones { display: flex; justify-content: center; padding: 14px; }
+.phone { position: relative; width: 316px; height: 486px; border: 1px solid var(--line2); border-radius: 18px; overflow: hidden; background: var(--bg); }
+.phone .top { gap: 10px; padding: 0 10px; }
+.phone .main { padding: 10px 10px 14px; }
+.phone .ttl h1 { font-size: 16px; }
+.pbtn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border-radius: 6px; background: var(--btn); color: var(--text); font-weight: 600; font-size: 11.5px; }
+.pbtn svg.i { color: var(--purple2); }
+.tbtn { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 9px; padding: 4px 9px; border: 1px solid var(--line2); border-radius: 6px; color: var(--t1); font-size: 11.5px; }
+.prow { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--rowline); }
+.prow .dot { margin-top: 5px; }
+.prow .ti { font-weight: 600; }
+.prow .me { color: var(--t3); font-size: 10.5px; }
+.prow .q { color: var(--t1); font-size: 11.5px; }
+.drawer { position: absolute; left: 0; top: 0; bottom: 0; width: 256px; z-index: 2; padding: 12px 10px; background: var(--bg); box-shadow: 0 0 24px rgba(0, 0, 0, .7); }
+.drawer > .n { position: absolute; top: 76px; right: -8px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-repo" viewBox="0 0 16 16"><path d="M4 2.5h8.5v11H4a1.5 1.5 0 0 1 0-3h8.5M4 2.5A1.5 1.5 0 0 0 2.5 4v8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-issue" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5" r="1.5"/><path d="M4.5 5v6M11.5 6.5c0 3-7 2-7 4.5"/></symbol>
+  <symbol id="i-pull" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="12.5" r="1.5"/><path d="M4 5v6M12 11V7a2 2 0 0 0-2-2H8.5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.5L2.5 8l3 3.5M10.5 4.5l3 3.5-3 3.5"/></symbol>
+  <symbol id="i-pipe" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="4" rx="1"/><rect x="9" y="9.5" width="5" height="4" rx="1"/><path d="M4.5 6.5v3a2 2 0 0 0 2 2H9"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><path d="M2.5 3.5h4A1.5 1.5 0 0 1 8 5v8a1.5 1.5 0 0 0-1.5-1.5h-4zM13.5 3.5h-4A1.5 1.5 0 0 0 8 5v8a1.5 1.5 0 0 1 1.5-1.5h4z"/></symbol>
+  <symbol id="i-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.5 13.8a1.6 1.6 0 0 0 3 0"/></symbol>
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></symbol>
+  <symbol id="i-bars" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M7 1.5l1.5 4 4 1.5-4 1.5L7 12.5 5.5 8.5l-4-1.5 4-1.5zM12.5 10l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 16 16"><path d="M2.5 5L8 2.5 13.5 5v6L8 13.5 2.5 11zM2.5 5L8 7.5 13.5 5M8 7.5v6"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 16 16"><path d="M8 1.5c2.5 1.5 3.5 4 3.5 6.5l-1.5 3H6L4.5 8c0-2.5 1-5 3.5-6.5zM6.5 11L6 14l2-1.5 2 1.5-.5-3"/><circle cx="8" cy="6.5" r="1.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c-2.5 2-2.5 9 0 11M8 2.5c2.5 2 2.5 9 0 11"/></symbol>
+  <symbol id="i-arch" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="3" rx=".8"/><path d="M3 6v7h10V6M6.5 9h3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><path d="M10 2l4 4-2 .6-2.6 2.6.3 3-1.2 1.2L2.6 7.5l1.2-1.2 3 .3L9.4 4zM5.5 10.5l-3 3"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M11 2.5l2.5 2.5-7.5 7.5-3 .5.5-3zM9.5 4l2.5 2.5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M6.8 7v3.5M9.2 7v3.5"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 6.8h.01M6.7 6.8h.01M9.3 6.8h.01M12 6.8h.01M5 9.5h6"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 16 16"><path d="M3 4.5h.01M3 8h.01M3 11.5h.01M6 4.5h7.5M6 8h7.5M6 11.5h7.5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5"/></symbol>
+</svg>
+
+<div class="wrap">
+
+<section id="open">
+<p class="cap">1 · Ctrl+K on Home <small>the box just opened, nothing typed yet</small></p>
+<div class="scaler"><div class="app" data-w="860" style="height:474px">
+  <div class="top">
+    <span class="logo">A</span>
+    <a class="ai"><svg class="i fill"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></a>
+    <a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="sp"></span>
+    <span class="jump"><svg class="i"><use href="#i-search"/></svg>Jump to…<kbd>Ctrl+K</kbd></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body home">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h">Pinned</div>
+      <div class="t"><span class="dot g"></span><div class="tx"><div class="ti">Example pipeline names</div><div class="me"><span class="sq c-blue"></span>webapp · 10d</div></div><svg class="i pn"><use href="#i-pin"/></svg></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Fix the redirect after signing in</div><div class="me"><span class="sq c-blue"></span>webapp · 1d · <span class="y">your turn</span></div></div><svg class="i pn"><use href="#i-pin"/></svg></div>
+      <div class="h">Needs you <span class="cnt">3</span></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Rate limit the login endpoint</div><div class="me"><span class="sq c-teal"></span>api · 3d</div></div></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Pipeline triggers for example builds</div><div class="me"><span class="sq c-pink"></span>docs-site · 8d</div></div></div>
+      <div class="h">Ready to review</div>
+      <div class="t"><span class="dot q"></span><div class="tx"><div class="ti">Move workflows to pipelines</div><div class="me"><span class="sq c-teal"></span>api · PR #1 · 23h</div></div></div>
+      <div class="h">Running</div>
+      <div class="t"><span class="dot b"></span><div class="tx"><div class="ti">Update the install guide</div><div class="me"><span class="sq c-pink"></span>docs-site · 5m</div></div></div>
+      <div class="h">Repositories</div>
+      <div class="repo"><span class="car">▶</span><span class="rt c-pink"><svg class="i"><use href="#i-globe"/></svg></span><span>alex/<b>docs-site</b></span><span class="c">1</span></div>
+      <div class="repo"><span class="car">▶</span><span class="rt c-teal"><svg class="i"><use href="#i-box"/></svg></span><span>alex/<b>api</b></span><span class="c">1</span></div>
+    </div>
+    <div class="main">
+      <div class="ttl"><h1>Home</h1><span class="a">3 need you</span><span class="d">· 1 to review · 1 running</span></div>
+      <div class="comp">
+        <div class="ph">Ask an agent to do something… (/ to focus)</div>
+        <div class="crow">
+          <span class="ic"><svg class="i"><use href="#i-issue"/></svg></span>
+          <span class="chip"><span class="rt c-blue" style="width:15px;height:15px"><svg class="i"><use href="#i-rocket"/></svg></span>webapp <span class="car">▼</span></span>
+          <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+          <span class="chip"><span class="eng">C</span>Go backend <span class="car">▼</span></span>
+          <span style="flex:1"></span>
+          <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+          <span class="send">Start task <kbd>⏎</kbd></span>
+        </div>
+      </div>
+      <div class="ih"><h2>Agent inbox</h2><span class="keys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>⏎</kbd> open · <kbd>e</kbd> done</span></div>
+      <div class="g dim">Running 1</div>
+      <div class="r"><span class="dot b"></span><div class="ti">Update the install guide</div><div class="q">Working…</div><div class="rp"><span class="sq c-pink"></span>docs-site</div><div class="ag">5m</div></div>
+      <div class="g">Needs you <span class="cnt">3</span></div>
+      <div class="r"><span class="dot"></span><div class="ti">Fix the redirect after signing in</div><div class="q">Asks: keep the old redirect for a week?</div><div class="rp"><span class="sq c-blue"></span>webapp</div><div class="ag">1d</div></div>
+      <div class="r"><span class="dot"></span><div class="ti">Rate limit the login endpoint</div><div class="q">Asks: show a wait time, or only "try again later"?</div><div class="rp"><span class="sq c-teal"></span>api</div><div class="ag">3d</div></div>
+      <div class="r"><span class="dot"></span><div class="ti">Pipeline triggers for example builds</div><div class="q">Waiting for your approval</div><div class="rp"><span class="sq c-pink"></span>docs-site</div><div class="ag">8d</div></div>
+      <div class="g dim">Ready to review 1</div>
+      <div class="r"><span class="dot q"></span><div class="ti">Move workflows to pipelines</div><div class="q">PR #1 · +1 −0</div><div class="rp"><span class="sq c-teal"></span>api</div><div class="ag">23h</div></div>
+    </div>
+  </div>
+  <div class="scrim"></div>
+  <div class="pal">
+    <div class="pin"><svg class="i"><use href="#i-search"/></svg><span class="caret"></span><span class="ph">Jump to a task, repository or action…</span><kbd>Esc</kbd><span class="n">1</span></div>
+    <div class="plist">
+      <div class="row sel"><span class="ico"><svg class="i"><use href="#i-plus"/></svg></span><span class="ti"><b>New task</b></span><kbd>⏎</kbd><span class="n">2</span></div>
+      <div class="gh">Needs you <span class="cnt">3</span><span class="n">3</span></div>
+      <div class="row"><span class="ico"><span class="dot"></span></span><span class="ti">Fix the redirect after signing in</span><span class="meta"><span class="sq c-blue"></span>webapp · 1d ·&nbsp;<span class="y">your turn</span></span><svg class="i pn"><use href="#i-pin"/></svg></div>
+      <div class="row"><span class="ico"><span class="dot"></span></span><span class="ti">Rate limit the login endpoint</span><span class="meta"><span class="sq c-teal"></span>api · 3d ·&nbsp;<span class="y">your turn</span></span></div>
+      <div class="row"><span class="ico"><span class="dot"></span></span><span class="ti">Pipeline triggers for example builds</span><span class="meta"><span class="sq c-pink"></span>docs-site · 8d ·&nbsp;<span class="y">approval</span></span></div>
+      <div class="gh">Recent</div>
+      <div class="row"><span class="ico"><span class="dot b"></span></span><span class="ti">Update the install guide</span><span class="meta"><span class="sq c-pink"></span>docs-site · 5m ·&nbsp;<span class="bl">Running</span></span></div>
+      <div class="row"><span class="ico"><span class="dot q"></span></span><span class="ti">Move workflows to pipelines</span><span class="meta"><span class="sq c-teal"></span>api · PR #1 · 23h</span></div>
+      <div class="row"><span class="ico"><span class="dot g"></span></span><span class="ti">Example pipeline names</span><span class="meta"><span class="sq c-blue"></span>webapp · 10d · Completed</span><svg class="i pn"><use href="#i-pin"/></svg></div>
+    </div>
+    <div class="pfoot"><span class="n">4</span><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>⏎</kbd> open</span><span><kbd>Esc</kbd> close</span><span class="sp"></span><a>Keyboard shortcuts</a><kbd>?</kbd></div>
+  </div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">1</span><span><b>One box that goes anywhere.</b> Ctrl+K (⌘K on a Mac) opens it on any page, and so does a click on "Jump to…" in the top bar. Type a few letters, or just pick from what it already shows.</span></li>
+  <li><span class="n">2</span><span><b>New task is the first row and already picked.</b> So Ctrl+K, then Enter, still starts a new task. That is one more key than today.</span></li>
+  <li><span class="n">3</span><span><b>Then what you most likely want:</b> the tasks that need you, then your latest ones. They look as they do in the task list: the same status dot, the repository's coloured square and name, how long ago, and its state in a word.</span></li>
+  <li><span class="n">4</span><span><b>The bottom line always shows the keys.</b> ↑ ↓ move, Enter opens, Esc closes the box and leaves the page as it was.</span></li>
+</ul>
+</section>
+
+<section id="task-name">
+<p class="cap">2 · Typing part of a task's name</p>
+<div class="pair">
+<div class="solo" data-w="456"><div class="pal" style="width:440px">
+  <div class="pin"><svg class="i"><use href="#i-search"/></svg><span>redir</span><span class="caret"></span><kbd>Esc</kbd></div>
+  <div class="plist">
+    <div class="gh">Tasks</div>
+    <div class="row sel"><span class="ico"><span class="dot"></span></span><span class="ti">Fix the <mark>redir</mark>ect after signing in</span><span class="meta"><span class="sq c-blue"></span>webapp · 1d ·&nbsp;<span class="y">your turn</span></span><svg class="i pn"><use href="#i-pin"/></svg><kbd>⏎</kbd><span class="n">5</span></div>
+    <div class="row"><span class="ico"><span class="dot r"></span></span><span class="ti">Login <mark>redir</mark>ect loops on Safari</span><span class="meta"><span class="sq c-blue"></span>webapp · 5d ·&nbsp;<span class="rd">Failed</span></span></div>
+    <div class="row"><span class="ico"><span class="dot g"></span></span><span class="ti"><mark>Redir</mark>ect the old docs links</span><span class="meta"><span class="sq c-pink"></span>docs-site · 12d · Completed</span></div>
+    <div class="psep"></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-chat"/></svg></span><span class="ti">Search conversations for <span class="dimq">“redir”</span></span><span class="n">6</span></div>
+  </div>
+  <div class="pfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>⏎</kbd> open</span><span><kbd>Esc</kbd> close</span><span class="sp"></span><a>Keyboard shortcuts</a><kbd>?</kbd></div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">5</span><span><b>Your tasks with those letters in the title,</b> the letters marked. Tasks that need you come first, then the newest. Each shows its status dot, its repository's square and name, how long ago, and its status in a word. Enter opens the picked one.</span></li>
+  <li><span class="n">6</span><span><b>Always the last row once you type:</b> look inside what was said in your tasks, for when the title isn't the part you remember.</span></li>
+</ul>
+</div>
+</section>
+
+<section id="repo-name">
+<p class="cap">3 · Typing a repository's name</p>
+<div class="pair">
+<div class="solo" data-w="456"><div class="pal" style="width:440px">
+  <div class="pin"><svg class="i"><use href="#i-search"/></svg><span>weba</span><span class="caret"></span><kbd>Esc</kbd></div>
+  <div class="plist">
+    <div class="rhd"><span class="rt c-blue"><svg class="i"><use href="#i-rocket"/></svg></span><span><span class="o">alex/</span><mark>weba</mark>pp</span><span class="c">1 needs you</span></div>
+    <div class="row sel"><span class="ico"><svg class="i"><use href="#i-plus"/></svg></span><span class="ti">New task in webapp</span><kbd>⏎</kbd><span class="n">7</span></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-code"/></svg></span><span class="ti">Code</span><span class="n">8</span></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-issue"/></svg></span><span class="ti">Issues</span></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-pull"/></svg></span><span class="ti">Pulls</span></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-pipe"/></svg></span><span class="ti">Pipelines</span></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-folder"/></svg></span><span class="ti">Drive</span></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-book"/></svg></span><span class="ti">Memory</span></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-term"/></svg></span><span class="ti">Terminal</span></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-arrow"/></svg></span><span class="ti">All tasks in webapp</span></div>
+    <div class="psep"></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="#i-chat"/></svg></span><span class="ti">Search conversations for <span class="dimq">“weba”</span></span></div>
+  </div>
+  <div class="pfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>⏎</kbd> open</span><span><kbd>Esc</kbd> close</span><span class="sp"></span><a>Keyboard shortcuts</a><kbd>?</kbd></div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">7</span><span><b>The repository, opened up.</b> Its coloured icon and name, how many of its tasks need you, then "New task in webapp": Home's prompt box with webapp already picked.</span></li>
+  <li><span class="n">8</span><span><b>Its links are the ones you picked for it in the task list,</b> in the same order: here Code, Issues, Pulls, Pipelines, Drive, Memory and Terminal. A few more letters go straight to one: "weba iss" leaves only Issues.</span></li>
+  <li class="plain">When two repositories match, the best match is opened up like this and the others are one row each.</li>
+</ul>
+</div>
+</section>
+
+<section id="on-task">
+<p class="cap">4 · Ctrl+K on a task page <small>nothing typed yet</small></p>
+<div class="scaler"><div class="app" data-w="860" style="height:546px">
+  <div class="top">
+    <span class="logo">A</span>
+    <a class="ai"><svg class="i fill"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></a>
+    <a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="sp"></span>
+    <span class="jump"><svg class="i"><use href="#i-search"/></svg>Jump to…<kbd>Ctrl+K</kbd></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body task">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h">Pinned</div>
+      <div class="t"><span class="dot g"></span><div class="tx"><div class="ti">Example pipeline names</div><div class="me"><span class="sq c-blue"></span>webapp · 10d</div></div><svg class="i pn"><use href="#i-pin"/></svg></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Fix the redirect after signing in</div><div class="me"><span class="sq c-blue"></span>webapp · 1d · <span class="y">your turn</span></div></div><svg class="i pn"><use href="#i-pin"/></svg></div>
+      <div class="h">Needs you <span class="cnt">3</span></div>
+      <div class="t active"><span class="dot"></span><div class="tx"><div class="ti">Rate limit the login endpoint</div><div class="me"><span class="sq c-teal"></span>api · 3d</div></div></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Pipeline triggers for example builds</div><div class="me"><span class="sq c-pink"></span>docs-site · 8d</div></div></div>
+      <div class="h">Ready to review</div>
+      <div class="t"><span class="dot q"></span><div class="tx"><div class="ti">Move workflows to pipelines</div><div class="me"><span class="sq c-teal"></span>api · PR #1 · 23h</div></div></div>
+      <div class="h">Running</div>
+      <div class="t"><span class="dot b"></span><div class="tx"><div class="ti">Update the install guide</div><div class="me"><span class="sq c-pink"></span>docs-site · 5m</div></div></div>
+      <div class="h">Repositories</div>
+      <div class="repo"><span class="car">▼</span><span class="rt c-teal"><svg class="i"><use href="#i-box"/></svg></span><span>alex/<b>api</b></span><span class="c">1</span></div>
+      <div class="sub">
+        <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Rate limit the login endpoint</div></div><span class="age">3d</span></div>
+        <div class="tabs"><span class="tab"><svg class="i"><use href="#i-code"/></svg>Code</span><span class="tab"><svg class="i"><use href="#i-issue"/></svg>Issues</span><span class="tab"><svg class="i"><use href="#i-pull"/></svg>Pulls</span></div>
+      </div>
+    </div>
+    <div class="tp">
+      <div class="th"><h1>Rate limit the login endpoint</h1><span class="badge">Needs you</span><span class="sp"></span><span class="btn"><svg class="i"><use href="#i-stop"/></svg>Stop</span><span class="btn"><svg class="i"><use href="#i-arch"/></svg>Archive</span><span class="btn"><svg class="i"><use href="#i-check"/></svg>Complete</span></div>
+      <div class="sub2"><span class="rp"><span class="rt c-teal" style="width:15px;height:15px"><svg class="i"><use href="#i-box"/></svg></span>alex/api</span><code>task/7-rate-limit-login ← main</code> · alex driving</div>
+      <div class="me2"><div class="who">alex <span class="tg">Work</span><span class="ava"></span></div><div class="bub">Limit sign-in tries to five a minute for each address.</div></div>
+      <div class="msg"><span class="av"><svg class="i fill" style="width:11px;height:11px"><use href="#i-spark"/></svg></span><div><div class="who">Anorak <span class="tg">Go backend</span></div><div class="bd">The limiter is in and its tests pass. Should a blocked address see a wait time, or only "try again later"?</div></div></div>
+      <div class="reply"><div class="ph">Reply to Anorak</div><div class="crow"><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="chip"><span class="eng">C</span>Go backend <span class="car">▼</span></span></div></div>
+    </div>
+    <div class="tright">
+      <div class="card"><div class="ch"><svg class="i"><use href="#i-branch"/></svg>Branch</div><code>task/7-rate-limit-login</code><br>2 ahead of main</div>
+      <div class="card"><div class="ch"><svg class="i"><use href="#i-pull"/></svg>Pull request</div>Merges cleanly into main<div class="go">Open pull request</div></div>
+    </div>
+  </div>
+  <div class="scrim"></div>
+  <div class="pal">
+    <div class="pin"><svg class="i"><use href="#i-search"/></svg><span class="caret"></span><span class="ph">Jump to a task, repository or action…</span><kbd>Esc</kbd></div>
+    <div class="plist pfade">
+      <div class="row sel"><span class="ico"><svg class="i"><use href="#i-plus"/></svg></span><span class="ti"><b>New task</b></span><kbd>⏎</kbd><span class="n">9</span></div>
+      <div class="gh">This task <span class="of">Rate limit the login endpoint</span><span class="n">10</span></div>
+      <div class="row"><span class="ico"><svg class="i"><use href="#i-stop"/></svg></span><span class="ti">Stop</span></div>
+      <div class="row"><span class="ico"><svg class="i"><use href="#i-check"/></svg></span><span class="ti">Complete</span></div>
+      <div class="row"><span class="ico"><svg class="i"><use href="#i-arch"/></svg></span><span class="ti">Archive</span></div>
+      <div class="row"><span class="ico"><svg class="i"><use href="#i-pin"/></svg></span><span class="ti">Pin</span></div>
+      <div class="row"><span class="ico"><svg class="i"><use href="#i-pencil"/></svg></span><span class="ti">Rename</span><kbd>F2</kbd><span class="n">11</span></div>
+      <div class="row"><span class="ico"><svg class="i"><use href="#i-pull"/></svg></span><span class="ti">Open pull request</span></div>
+      <div class="row"><span class="ico"><svg class="i"><use href="#i-list"/></svg></span><span class="ti">Switch to Plan</span><span class="hint">the reply box is on Work</span></div>
+      <div class="row red"><span class="ico"><svg class="i"><use href="#i-trash"/></svg></span><span class="ti">Delete…</span></div>
+      <div class="gh">Needs you <span class="cnt">3</span></div>
+      <div class="row"><span class="ico"><span class="dot"></span></span><span class="ti">Fix the redirect after signing in</span><span class="meta"><span class="sq c-blue"></span>webapp · 1d ·&nbsp;<span class="y">your turn</span></span><svg class="i pn"><use href="#i-pin"/></svg></div>
+      <div class="row"><span class="ico"><span class="dot"></span></span><span class="ti">Pipeline triggers for example builds</span><span class="meta"><span class="sq c-pink"></span>docs-site · 8d ·&nbsp;<span class="y">approval</span></span></div>
+    </div>
+    <div class="pfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>⏎</kbd> open</span><span><kbd>Esc</kbd> close</span><span class="sp"></span><a>Keyboard shortcuts</a><kbd>?</kbd></div>
+  </div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">9</span><span><b>New task stays first.</b> Ctrl+K then Enter does the same thing on every page, so it can never stop or archive a task by accident.</span></li>
+  <li><span class="n">10</span><span><b>This task's actions come right after:</b> everything its buttons, its right-click menu and its reply box do today, in one list. Only what the task allows right now is listed. A finished task shows Reopen where this one shows Stop and Complete.</span></li>
+  <li><span class="n">11</span><span><b>Nothing gets riskier.</b> Complete and Delete still ask first, as their buttons do. An action with a key shows it: F2 renames, on a task page too from now on.</span></li>
+  <li class="plain">Typing narrows the actions too: "arch" leaves Archive. The rest of the list (Needs you, Recent) follows underneath, as in picture 1.</li>
+</ul>
+</section>
+
+<section id="no-match">
+<p class="cap">5 · Words that match no title</p>
+<div class="flow">
+  <div class="solo" data-w="416"><div class="pal" style="width:400px">
+    <div class="pin"><svg class="i"><use href="#i-search"/></svg><span>kubernetes ingress</span><span class="caret"></span><kbd>Esc</kbd></div>
+    <div class="plist">
+      <div class="pnone">No task, repository or action has that name.</div>
+      <div class="row sel"><span class="ico"><svg class="i"><use href="#i-chat"/></svg></span><span class="ti">Search conversations for <span class="dimq">“kubernetes ingress”</span></span><kbd>⏎</kbd><span class="n">12</span></div>
+      <div class="row"><span class="ico"><svg class="i"><use href="#i-plus"/></svg></span><span class="ti">New task: <span class="dimq">“kubernetes ingress”</span></span><span class="n">14</span></div>
+    </div>
+    <div class="pfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>⏎</kbd> open</span><span><kbd>Esc</kbd> close</span><span class="sp"></span><a>Keyboard shortcuts</a><kbd>?</kbd></div>
+  </div></div>
+  <div class="then"><kbd>⏎</kbd>→</div>
+  <div class="app snip" data-w="252">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+      <div class="find on"><svg class="i"><use href="#i-search"/></svg>kubernetes ingress<span class="x">✕</span></div>
+      <div class="h">In conversations <span class="plainc">2</span><span class="n" style="margin-left:2px">13</span></div>
+      <div class="hit"><span class="dot"></span><div class="tx">
+        <div class="tr"><div class="ti">Pipeline triggers for example builds</div><span class="age">8d</span></div>
+        <div class="me"><span class="sq c-pink"></span>docs-site · <span class="y">Needs you</span></div>
+        <div class="sn"><span class="who">You</span>Skip the <mark>kubernetes</mark> <mark>ingress</mark> for now, the one VM is enough.</div>
+      </div></div>
+      <div class="hit"><span class="dot g"></span><div class="tx">
+        <div class="tr"><div class="ti">Move the deploy to one VM</div><span class="age">21d</span></div>
+        <div class="me"><span class="sq c-teal"></span>api · Completed</div>
+        <div class="sn"><span class="who">Anorak</span>The <mark>ingress</mark> check moved with the <mark>kubernetes</mark> deploy step.</div>
+      </div></div>
+    </div>
+  </div>
+</div>
+<ul class="legend">
+  <li><span class="n">12</span><span><b>Nothing is called that, so the box offers to look inside the conversations.</b> Enter closes the box and hands your words to the search in the task list.</span></li>
+  <li><span class="n">13</span><span><b>The search you already have takes over:</b> "In conversations" in the task list, with who said it and the words marked. Nothing about that search changes.</span></li>
+  <li><span class="n">14</span><span><b>Or start a task with those words.</b> They land in Home's prompt box, ready to send or add to.</span></li>
+</ul>
+</section>
+
+<section id="keys">
+<p class="cap">6 · The keys, and how you find out the box exists</p>
+<div class="scaler"><div class="app slice" data-w="860">
+  <div class="top">
+    <span class="logo">A</span>
+    <a class="ai"><svg class="i fill"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></a>
+    <a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="sp"></span>
+    <span class="jump"><svg class="i"><use href="#i-search"/></svg>Jump to…<kbd>Ctrl+K</kbd><span class="n">15</span></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body home">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task<span class="n">16</span></div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h">Pinned</div>
+      <div class="t"><span class="dot g"></span><div class="tx"><div class="ti">Example pipeline names</div></div></div>
+    </div>
+    <div class="main">
+      <div class="ttl"><h1>Home</h1><span class="a">3 need you</span><span class="d">· 1 to review · 1 running</span></div>
+      <div class="comp"><div class="ph">Ask an agent to do something… (/ to focus)</div></div>
+    </div>
+  </div>
+</div></div>
+<div class="scaler"><div class="kd" data-w="640">
+  <span class="n">17</span>
+  <div class="kt">Keyboard shortcuts<kbd>Esc</kbd></div>
+  <div class="kcols">
+    <div>
+      <div class="kg">Anywhere</div>
+      <div class="kr">Jump to a task, repository or action<span class="ks"><span class="newtag">new</span><kbd>Ctrl+K</kbd></span></div>
+      <div class="kr">Show this list<span class="ks"><span class="newtag">new</span><kbd>?</kbd></span></div>
+      <div class="kg">In the jump box</div>
+      <div class="kr">Move up and down<span class="ks"><span class="newtag">new</span><kbd>↑</kbd><kbd>↓</kbd></span></div>
+      <div class="kr">Open what is picked<span class="ks"><span class="newtag">new</span><kbd>⏎</kbd></span></div>
+      <div class="kr">Close it<span class="ks"><span class="newtag">new</span><kbd>Esc</kbd></span></div>
+      <div class="kg">The task list</div>
+      <div class="kr">Rename the picked task<span class="ks"><kbd>F2</kbd></span></div>
+      <div class="kr">Open its menu<span class="ks"><kbd>Shift+F10</kbd></span></div>
+      <div class="kg">The terminal</div>
+      <div class="kr">Move out of the terminal<span class="ks"><kbd>Shift+Esc</kbd></span></div>
+      <div class="kg">Code and comments</div>
+      <div class="kr">Search the code<span class="ks"><kbd>s</kbd></span></div>
+      <div class="kr">Go to a file<span class="ks"><kbd>t</kbd></span></div>
+      <div class="kr">Send the comment you are writing<span class="ks"><kbd>Ctrl+⏎</kbd></span></div>
+    </div>
+    <div>
+      <div class="kg">Home</div>
+      <div class="kr">Move through the inbox<span class="ks"><kbd>j</kbd><kbd>k</kbd></span></div>
+      <div class="kr">Open the picked task<span class="ks"><kbd>⏎</kbd></span></div>
+      <div class="kr">Mark it done<span class="ks"><kbd>e</kbd></span></div>
+      <div class="kr">Go to the prompt box<span class="ks"><kbd>/</kbd></span></div>
+      <div class="kg">A task</div>
+      <div class="kr">Send your reply<span class="ks"><kbd>⏎</kbd></span></div>
+      <div class="kr">Start a new line<span class="ks"><kbd>Shift+⏎</kbd></span></div>
+      <div class="kr">Send a suggested reply<span class="ks"><kbd>1</kbd>…<kbd>9</kbd></span></div>
+      <div class="kr">Rename the task<span class="ks"><span class="newtag">new</span><kbd>F2</kbd></span></div>
+      <div class="kr">Next match in the find bar<span class="ks"><kbd>⏎</kbd></span></div>
+      <div class="kr">Match before it<span class="ks"><kbd>Shift+⏎</kbd></span></div>
+      <div class="kg">A pipeline's canvas</div>
+      <div class="kr">Move the picked node<span class="ks"><kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
+    </div>
+  </div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">15</span><span><b>"Jump to…" sits in the top bar on every page</b> and shows its key. Click it or press the key: both open the box.</span></li>
+  <li><span class="n">16</span><span><b>New task loses its Ctrl+K hint,</b> because that key now opens the box. New task is the first row there (picture 1).</span></li>
+  <li><span class="n">17</span><span><b>"Keyboard shortcuts" lists every key in one place.</b> It opens from the box's bottom line, by typing "keys" in the box, or with ? when you are not in a text box. The keys marked "new" come with the box. All the others work today, but no page lists them. The built list also has the keys found while building it (templates/base/key_list.tmpl). The code editor keeps its own list (F1).</span></li>
+</ul>
+</section>
+
+<section id="phone">
+<p class="cap">7 · On a phone <small>there is no Ctrl+K</small></p>
+<div class="pair">
+<div class="app" data-w="346" style="width:344px;flex:none"><div class="phones">
+      <div class="phone">
+        <div class="top"><span class="logo">A</span><span class="sp"></span><span class="pbtn"><svg class="i fill"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-bars"/></svg></div>
+        <div class="main">
+          <span class="tbtn"><svg class="i"><use href="#i-side"/></svg>Tasks</span>
+          <div class="ttl"><h1>Home</h1><span class="a">3 need you</span></div>
+          <div class="comp"><div class="ph">Ask an agent to do something…</div></div>
+        </div>
+        <div class="scrim"></div>
+        <div class="drawer">
+          <span class="n">18</span>
+          <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i" style="color:var(--t2)"><use href="#i-side"/></svg></div>
+          <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+          <div class="h">Needs you <span class="cnt">3</span></div>
+          <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Fix the redirect after signing in</div><div class="me"><span class="sq c-blue"></span>webapp · 1d · <span class="y">your turn</span></div></div></div>
+          <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Rate limit the login endpoint</div><div class="me"><span class="sq c-teal"></span>api · 3d</div></div></div>
+          <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Pipeline triggers for example builds</div><div class="me"><span class="sq c-pink"></span>docs-site · 8d</div></div></div>
+          <div class="h">Running</div>
+          <div class="t"><span class="dot b"></span><div class="tx"><div class="ti">Update the install guide</div><div class="me"><span class="sq c-pink"></span>docs-site · 5m</div></div></div>
+          <div class="h">Repositories</div>
+          <div class="repo"><span class="car">▼</span><span class="rt c-blue"><svg class="i"><use href="#i-rocket"/></svg></span><span>alex/<b>webapp</b></span><span class="c">1</span></div>
+          <div class="sub">
+            <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Fix the redirect after signing in</div></div><span class="age">1d</span></div>
+            <div class="tabs">
+              <span class="tab"><svg class="i"><use href="#i-code"/></svg>Code</span><span class="tab"><svg class="i"><use href="#i-issue"/></svg>Issues</span><span class="tab"><svg class="i"><use href="#i-pull"/></svg>Pulls</span>
+              <span class="tab"><svg class="i"><use href="#i-pipe"/></svg>Pipelines</span><span class="tab"><svg class="i"><use href="#i-folder"/></svg>Drive</span>
+              <span class="tab"><svg class="i"><use href="#i-book"/></svg>Memory</span><span class="tab"><svg class="i"><use href="#i-term"/></svg>Terminal</span><span class="tab add"><svg class="i"><use href="#i-plus"/></svg></span>
+            </div>
+          </div>
+          <div class="repo"><span class="car">▶</span><span class="rt c-teal"><svg class="i"><use href="#i-box"/></svg></span><span>alex/<b>api</b></span><span class="c">1</span></div>
+        </div>
+      </div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">18</span><span><b>The box does not open on a phone,</b> and the top bar gets no "Jump to…" button there. The Tasks drawer is one tap away and already has New task, the search, every task and each repository's links. A long press on a task shows its actions. Nothing new to learn.</span></li>
+  <li class="plain">A full-screen version behind a magnifier was drawn and left out (TJ, 2026-12-19). It can be added later without changing anything else.</li>
+</ul>
+</div>
+</section>
+
+</div>
+<script>
+function fit() {
+  const room = document.querySelector('.wrap').clientWidth;
+  for (const el of document.querySelectorAll('[data-w]')) {
+    el.style.zoom = Math.min(1, Math.max(0.5, room / (Number(el.dataset.w) + 2)));
+  }
+}
+fit();
+addEventListener('resize', fit);
+</script>
+</body>
+</html>

@@ -22,7 +22,7 @@ import (
 // The cards of the pipeline tools: each reads the pipeline, the commits or the pull request as its preview does, and
 // pins the change at what it read.
 
-var cardTriggerSettingNames = []string{"branches", "tags", "paths", "activity_types", "labels", "cron", "review_states", "package_types", "package_names", "package_versions", "media_types", "drive_kinds", "commands", "triggers", "results", "event_types"}
+var cardTriggerSettingNames = []string{"branches", "tags", "paths", "activity_types", "labels", "cron", "review_states", "package_types", "package_names", "package_versions", "media_types", "drive_kinds", "commands", "triggers", "results", "event_types", "if", "inputs"}
 
 // cardTriggerSettingHints say what a null setting means, as the change's refusal of an empty one does.
 var cardTriggerSettingHints = map[string]string{
@@ -30,7 +30,7 @@ var cardTriggerSettingHints = map[string]string{
 	"activity_types": "for the default activity types", "labels": "to match every label", "cron": "to keep the schedule's", "review_states": "to match every review state",
 	"package_types": "to match every package type", "package_names": "to match every package", "package_versions": "to match every version",
 	"media_types": "to match every media type", "drive_kinds": "to match docs and artifacts", "commands": "to match every comment", "triggers": "to keep the triggers it waits for", "results": "for success only",
-	"event_types": "to match every event type",
+	"event_types": "to match every event type", "if": "to start whatever the event holds", "inputs": "to keep the settings' own values",
 }
 
 var cardTriggerTypeRe = regexp.MustCompile(`^[a-z_]{1,64}$`)
@@ -39,7 +39,7 @@ func cardSettingsOf(t agent.PipelineTrigger) map[string][]string {
 	return map[string][]string{
 		"branches": t.Branches, "tags": t.Tags, "paths": t.Paths, "activity_types": t.ActivityTypes, "labels": t.Labels, "cron": t.Cron, "review_states": t.ReviewStates,
 		"package_types": t.PackageTypes, "package_names": t.PackageNames, "package_versions": t.PackageVersions,
-		"media_types": t.MediaTypes, "drive_kinds": t.DriveKinds, "commands": t.Commands, "triggers": t.Triggers, "results": t.Results, "event_types": t.EventTypes,
+		"media_types": t.MediaTypes, "drive_kinds": t.DriveKinds, "commands": t.Commands, "triggers": t.Triggers, "results": t.Results, "event_types": t.EventTypes, "if": t.If, "inputs": t.Inputs,
 	}
 }
 

@@ -233,6 +233,16 @@
         },
         "description": "AgentProfileUses"
       },
+      "AgentProjectPick": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AgentProjectPick"
+            }
+          }
+        },
+        "description": "AgentProjectPick"
+      },
       "AgentRepoDefault": {
         "content": {
           "application/json": {
@@ -265,6 +275,16 @@
           }
         },
         "description": "AgentRepoHost"
+      },
+      "AgentRepoPullReviews": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AgentRepoPullReviews"
+            }
+          }
+        },
+        "description": "AgentRepoPullReviews"
       },
       "AgentRepoUpstream": {
         "content": {
@@ -368,6 +388,16 @@
         },
         "description": "AgentSavedWorkList"
       },
+      "AgentSubAgentDetail": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AgentSubAgentDetail"
+            }
+          }
+        },
+        "description": "AgentSubAgentDetail"
+      },
       "AgentTask": {
         "content": {
           "application/json": {
@@ -377,6 +407,16 @@
           }
         },
         "description": "AgentTask"
+      },
+      "AgentTaskAgents": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AgentTaskAgents"
+            }
+          }
+        },
+        "description": "AgentTaskAgents"
       },
       "AgentTaskDiff": {
         "content": {
@@ -1817,6 +1857,16 @@
           }
         },
         "description": "ProjectColumnList"
+      },
+      "ProjectHistory": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProjectHistory"
+            }
+          }
+        },
+        "description": "ProjectHistory"
       },
       "ProjectList": {
         "content": {
@@ -3643,6 +3693,31 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentAddToProjectOption": {
+        "description": "AgentAddToProjectOption asks to add a chat's branch to its project",
+        "properties": {
+          "base": {
+            "description": "Base is the project's head on_clash was picked for, as the clash named it. When the project has moved on, a clash\nis answered again rather than settled with that pick. Without it on_clash is for whatever the project's head is",
+            "type": "string",
+            "x-go-name": "Base"
+          },
+          "head": {
+            "description": "Head is the branch's head as the caller saw it",
+            "type": "string",
+            "x-go-name": "Head"
+          },
+          "on_clash": {
+            "description": "OnClash is whose lines to keep where the chat and the project changed the same ones: chat or project. Without it a\nclash changes nothing and answers clash with the files",
+            "type": "string",
+            "x-go-name": "OnClash"
+          }
+        },
+        "required": [
+          "head"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentAnswerOption": {
         "description": "AgentAnswerOption answers a pending tool approval",
         "properties": {
@@ -3723,6 +3798,14 @@
       "AgentCommandResult": {
         "description": "AgentCommandResult is what an agent task operation answered",
         "properties": {
+          "commit": {
+            "description": "Commit is the merge commit an Add to the project made on its main branch, and Files the files that changed there",
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "files": {
+            "$ref": "#/components/schemas/AgentProjectFiles"
+          },
           "index": {
             "format": "int64",
             "type": "integer",
@@ -3802,6 +3885,11 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "Deletions"
+          },
+          "link": {
+            "description": "Link is true when the file is a symbolic link at the head",
+            "type": "boolean",
+            "x-go-name": "Link"
           },
           "old_path": {
             "description": "OldPath is where a renamed or copied file came from",
@@ -4395,6 +4483,51 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentGitFiles": {
+        "description": "AgentGitFiles is the commit whose files a task's Files tab shows",
+        "properties": {
+          "edit_url": {
+            "description": "EditURL is the web editor on the task's branch, ending in a slash for a file's path: only for a reader who may\ncommit to the branch directly, while it is the task's (not merged, closed or gone)",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "EditURL"
+          },
+          "name": {
+            "description": "Name is that branch's name",
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "of": {
+            "description": "Of is branch (the task's branch, or the commit git still holds of it) or base (the branch its first build turn\nwill start from, before it has a branch)",
+            "type": "string",
+            "x-go-name": "Of"
+          },
+          "pushed_at": {
+            "description": "PushedAt is when that branch was last pushed, when known",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "PushedAt"
+          },
+          "sha": {
+            "description": "SHA is the commit, which every read of its files names",
+            "type": "string",
+            "x-go-name": "SHA"
+          },
+          "upstream": {
+            "description": "Upstream is true when the start is the upstream's copy of the base branch",
+            "type": "boolean",
+            "x-go-name": "Upstream"
+          },
+          "url": {
+            "description": "URL is the project's Files page of these files, in a project only; a file's path goes before its query",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentGitFleetDraft": {
         "description": "AgentGitFleetDraft is a task's draft of the instance's fleet as its card in the chat shows it",
         "properties": {
@@ -4584,6 +4717,83 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentGitProject": {
+        "description": "AgentGitProject is where a chat's branch stands against its project's main branch",
+        "properties": {
+          "added": {
+            "$ref": "#/components/schemas/AgentGitProjectAdd"
+          },
+          "base": {
+            "description": "Base is the head of the project's main branch it was compared with",
+            "type": "string",
+            "x-go-name": "Base"
+          },
+          "blocker": {
+            "description": "Blocker is what keeps the doer from adding it now, empty when nothing does: driver_only, no_permission, done or\nturn_running",
+            "type": "string",
+            "x-go-name": "Blocker"
+          },
+          "changed_at": {
+            "description": "ChangedAt is when the branch last took a push",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ChangedAt"
+          },
+          "compare_url": {
+            "description": "CompareURL is the page that shows what the branch would bring in",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "CompareURL"
+          },
+          "files": {
+            "description": "Files is how many files the branch changed that aren't in the project yet",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Files"
+          },
+          "head": {
+            "description": "Head is the branch's head, which an Add names",
+            "type": "string",
+            "x-go-name": "Head"
+          },
+          "state": {
+            "description": "State is no_branch, not_added, added, nothing (the branch holds nothing the project lacks, and nothing was added) or\nunknown (git didn't answer)",
+            "type": "string",
+            "x-go-name": "State"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentGitProjectAdd": {
+        "description": "AgentGitProjectAdd is an Add to the project",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "files": {
+            "$ref": "#/components/schemas/AgentProjectFiles"
+          },
+          "head": {
+            "description": "Head is the branch's head it brought in, and Commit the merge commit on the main branch",
+            "type": "string",
+            "x-go-name": "Head"
+          },
+          "on_clash": {
+            "description": "OnClash is whose lines it kept where both changed the same ones: chat, project or empty when none clashed",
+            "type": "string",
+            "x-go-name": "OnClash"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Time"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentGitPull": {
         "description": "AgentGitPull is an agent task's pull request",
         "properties": {
@@ -4626,6 +4836,30 @@
             "format": "uri",
             "type": "string",
             "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentGitSameFiles": {
+        "description": "AgentGitSameFiles is what a same-files chat saved to its project",
+        "properties": {
+          "history_url": {
+            "description": "HistoryURL is the project's History, where every save is listed",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "HistoryURL"
+          },
+          "saves": {
+            "description": "Saves are its saves, newest first, at most 30",
+            "items": {
+              "$ref": "#/components/schemas/AgentTaskSaved"
+            },
+            "type": "array",
+            "x-go-name": "Saves"
+          },
+          "unsaved": {
+            "$ref": "#/components/schemas/AgentTaskUnsaved"
           }
         },
         "type": "object",
@@ -5271,6 +5505,68 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentProjectFiles": {
+        "description": "AgentProjectFiles counts the files a commit on a project's main branch changed",
+        "properties": {
+          "added": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Added"
+          },
+          "changed": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Changed"
+          },
+          "deleted": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Deleted"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentProjectPick": {
+        "description": "else same_files",
+        "properties": {
+          "workspace_mode": {
+            "description": "same_files or own_branch",
+            "type": "string",
+            "x-go-name": "WorkspaceMode"
+          }
+        },
+        "required": [
+          "workspace_mode"
+        ],
+        "title": "AgentProjectPick is how your next new chat in a project works, as its page's prompt box starts it: your last pick,",
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentPullReviewer": {
+        "description": "AgentPullReviewer is one of the run_as person's agents that reviews pull requests",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "x-go-name": "Engine"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "model": {
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentRepoDefault": {
         "description": "AgentRepoDefault is your coding agent and reviewers for one repository",
         "properties": {
@@ -5283,6 +5579,14 @@
             "description": "CodingGone and ReviewersGone name what was deleted from the row, until it's set again",
             "type": "string",
             "x-go-name": "CodingGone"
+          },
+          "project": {
+            "type": "boolean",
+            "x-go-name": "Project"
+          },
+          "project_name": {
+            "type": "string",
+            "x-go-name": "ProjectName"
           },
           "repo_id": {
             "format": "int64",
@@ -5355,6 +5659,78 @@
             },
             "type": "array",
             "x-go-name": "Usable"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentRepoPullReviews": {
+        "description": "AgentRepoPullReviews is how a repository reviews its pull requests",
+        "properties": {
+          "count_approval": {
+            "description": "CountApproval counts a review's Looks good as the run_as person's approval",
+            "type": "boolean",
+            "x-go-name": "CountApproval"
+          },
+          "enabled": {
+            "type": "boolean",
+            "x-go-name": "Enabled"
+          },
+          "review_new_commits": {
+            "type": "boolean",
+            "x-go-name": "ReviewNewCommits"
+          },
+          "reviewers": {
+            "items": {
+              "$ref": "#/components/schemas/AgentPullReviewer"
+            },
+            "type": "array",
+            "x-go-name": "Reviewers"
+          },
+          "run_as": {
+            "$ref": "#/components/schemas/User"
+          },
+          "skip_drafts": {
+            "type": "boolean",
+            "x-go-name": "SkipDrafts"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentRepoPullReviewsOption": {
+        "description": "AgentRepoPullReviewsOption changes a repository's pull request reviews; fields left out stay as they are",
+        "properties": {
+          "count_approval": {
+            "description": "CountApproval is only the run_as person's to set",
+            "type": "boolean",
+            "x-go-name": "CountApproval"
+          },
+          "enabled": {
+            "type": "boolean",
+            "x-go-name": "Enabled"
+          },
+          "review_new_commits": {
+            "type": "boolean",
+            "x-go-name": "ReviewNewCommits"
+          },
+          "reviewers": {
+            "description": "Reviewers are IDs of your agents in your Reviewers list, at most 8; only the run_as person sets them",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Reviewers"
+          },
+          "run_as": {
+            "description": "RunAs is a user name, and only ever your own",
+            "type": "string",
+            "x-go-name": "RunAs"
+          },
+          "skip_drafts": {
+            "type": "boolean",
+            "x-go-name": "SkipDrafts"
           }
         },
         "type": "object",
@@ -5482,6 +5858,9 @@
             "type": "integer",
             "x-go-name": "ID"
           },
+          "keep_sessions": {
+            "$ref": "#/components/schemas/AgentRunnerKeepSessions"
+          },
           "last_online_at": {
             "format": "date-time",
             "type": "string",
@@ -5547,6 +5926,43 @@
           "version": {
             "type": "string",
             "x-go-name": "Version"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentRunnerKeepSessions": {
+        "description": "AgentRunnerKeepSessions is whether an agent host continues each task's agent session from its next turn, and what\ndecides it: the host page's kept sessions switch, or the host's own file, which wins",
+        "properties": {
+          "file": {
+            "description": "File is the host's own file's keep_sessions line, null when it has none or the host is older than the switch",
+            "type": "boolean",
+            "x-go-name": "File"
+          },
+          "on": {
+            "description": "On is what the host does from its next turn; null for a host older than the switch, which reads only its own\nfile and doesn't report it",
+            "type": "boolean",
+            "x-go-name": "On"
+          },
+          "source": {
+            "description": "Source is what decides on: switch, file (the host's own file says true or false), or older_host (the host's\nversion ignores the switch)",
+            "enum": [
+              "switch",
+              "file",
+              "older_host"
+            ],
+            "type": "string",
+            "x-go-name": "Source"
+          },
+          "switch": {
+            "description": "Switch is the host page's switch as the page shows it: true while nobody set it, as it is on by default",
+            "type": "boolean",
+            "x-go-name": "Switch"
+          },
+          "switch_set": {
+            "description": "SwitchSet is whether someone set the switch; false follows the default, on",
+            "type": "boolean",
+            "x-go-name": "SwitchSet"
           }
         },
         "type": "object",
@@ -5848,6 +6264,230 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentSubAgent": {
+        "description": "AgentSubAgent is a sub-agent, named by the seq of the tool call that started it",
+        "properties": {
+          "background": {
+            "type": "boolean",
+            "x-go-name": "Background"
+          },
+          "children": {
+            "description": "Children are the sub-agents it started, by start",
+            "items": {
+              "$ref": "#/components/schemas/AgentSubAgent"
+            },
+            "type": "array",
+            "x-go-name": "Children"
+          },
+          "depth": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Depth"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "DurationMS"
+          },
+          "effort": {
+            "description": "Effort is the one asked for",
+            "type": "string",
+            "x-go-name": "Effort"
+          },
+          "ended": {
+            "description": "Ended is null while it runs; for a launched one, when its launch was reported, not an end",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Ended"
+          },
+          "engine": {
+            "type": "string",
+            "x-go-name": "Engine"
+          },
+          "failed_steps": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "FailedSteps"
+          },
+          "last_step": {
+            "type": "string",
+            "x-go-name": "LastStep"
+          },
+          "model": {
+            "description": "Model is the one that ran it when the engine said, else the one asked for; ModelSource says which: ran or\nasked, empty without either",
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "model_source": {
+            "type": "string",
+            "x-go-name": "ModelSource"
+          },
+          "name": {
+            "description": "Name is empty when the turn's size limit left it out",
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "parent_seq": {
+            "description": "ParentSeq is the sub-agent that started it, 0 for the main agent",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ParentSeq"
+          },
+          "seq": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Seq"
+          },
+          "started": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Started"
+          },
+          "status": {
+            "description": "Status is running, ok, error, denied, unanswered (its turn ended before it answered) or launched (in the\nbackground on an engine that doesn't say when it ends: its launch is all Anorak saw)",
+            "type": "string",
+            "x-go-name": "Status"
+          },
+          "steps": {
+            "description": "Steps and FailedSteps are the tool calls made under it, also by the sub-agents it started, as the journal holds\nthem; DurationMS, StepsClaimed and Tokens are the engine's own report, absent when it gave none",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Steps"
+          },
+          "steps_claimed": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "StepsClaimed"
+          },
+          "tokens": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Tokens"
+          },
+          "turn": {
+            "description": "Turn is its turn's number as the task's page counts turns, from 1",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Turn"
+          },
+          "turn_agent": {
+            "$ref": "#/components/schemas/AgentTaskAgent"
+          },
+          "turn_mode": {
+            "description": "TurnMode is that turn's mode: plan, build, review, node, empty for a turn the task no longer has",
+            "type": "string",
+            "x-go-name": "TurnMode"
+          },
+          "type": {
+            "type": "string",
+            "x-go-name": "Type"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentSubAgentAnswered": {
+        "description": "AgentSubAgentAnswered is a sub-agent's result: ok, error or denied, and its answer",
+        "properties": {
+          "omitted_bytes": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "OmittedBytes"
+          },
+          "output": {
+            "type": "string",
+            "x-go-name": "Output"
+          },
+          "status": {
+            "type": "string",
+            "x-go-name": "Status"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentSubAgentAsked": {
+        "description": "AgentSubAgentAsked is what a sub-agent was asked",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "x-go-name": "Prompt"
+          },
+          "state": {
+            "description": "State is given; not_given (the engine doesn't say, as Codex from 0.153.0); or omitted (Anorak left it out over\nthe turn's size limit)",
+            "type": "string",
+            "x-go-name": "State"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentSubAgentDetail": {
+        "description": "AgentSubAgentDetail is one sub-agent: its row, what it was asked, what it answered, and a page of its events",
+        "properties": {
+          "answered": {
+            "$ref": "#/components/schemas/AgentSubAgentAnswered"
+          },
+          "asked": {
+            "$ref": "#/components/schemas/AgentSubAgentAsked"
+          },
+          "events": {
+            "description": "Events are its call and result and every tool call, tool result and approval whose parent chain reaches it, in\nseq order, shaped as the task's events are",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array",
+            "x-go-name": "Events"
+          },
+          "next": {
+            "description": "Next is the seq to ask for after, 0 at the end",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Next"
+          },
+          "sub_agent": {
+            "$ref": "#/components/schemas/AgentSubAgent"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentSubAgents": {
+        "description": "AgentSubAgents are a task's sub-agents. A sub-agent started by another one is in its starter's children, and a\nlist never holds one without its starter: the starter is there for context, with its own status, when it belongs\nin the other list itself",
+        "properties": {
+          "previous": {
+            "description": "Previous are the finished sub-agents under their starters, a page of the main agent's ones: newest turn first,\nthen by start",
+            "items": {
+              "$ref": "#/components/schemas/AgentSubAgent"
+            },
+            "type": "array",
+            "x-go-name": "Previous"
+          },
+          "previous_total": {
+            "description": "PreviousTotal is how many of the main agent's sub-agents Previous pages through",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "PreviousTotal"
+          },
+          "running": {
+            "description": "Running are the running sub-agents under their starters, by start",
+            "items": {
+              "$ref": "#/components/schemas/AgentSubAgent"
+            },
+            "type": "array",
+            "x-go-name": "Running"
+          },
+          "total": {
+            "description": "Total is how many sub-agents the task had, those other sub-agents started included",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Total"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentTakeoverOption": {
         "description": "AgentTakeoverOption takes over a waiting task from its driver",
         "properties": {
@@ -5865,6 +6505,9 @@
         "properties": {
           "agent": {
             "$ref": "#/components/schemas/AgentTaskAgent"
+          },
+          "app": {
+            "$ref": "#/components/schemas/AgentTaskApp"
           },
           "approved_revision": {
             "format": "int64",
@@ -5965,6 +6608,15 @@
             "type": "integer",
             "x-go-name": "PRIndex"
           },
+          "project": {
+            "description": "Project is whether the task's repository is a project; ProjectName is its name, and SeenBy who can see its\ntasks: only_you or others",
+            "type": "boolean",
+            "x-go-name": "Project"
+          },
+          "project_name": {
+            "type": "string",
+            "x-go-name": "ProjectName"
+          },
           "review_stalled": {
             "description": "ReviewStalled is why the review loop stopped for the driver, until their next turn: rounds, disputed,\nno_change, host_unsupported or not_connected",
             "type": "string",
@@ -5982,9 +6634,22 @@
             "type": "boolean",
             "x-go-name": "Reviews"
           },
+          "saved": {
+            "$ref": "#/components/schemas/AgentTaskSaved"
+          },
+          "seen_by": {
+            "type": "string",
+            "x-go-name": "SeenBy"
+          },
           "status": {
             "type": "string",
             "x-go-name": "Status"
+          },
+          "sub_agents_running": {
+            "description": "SubAgentsRunning is how many sub-agents its running turn has working now",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "SubAgentsRunning"
           },
           "title": {
             "type": "string",
@@ -5996,6 +6661,7 @@
             "x-go-name": "Updated"
           },
           "workspace_mode": {
+            "description": "WorkspaceMode is worktree or project, the repository's setting when the task was created, or same_files for a\nproject's chat that works on the project's files: it has no branch, and each Work turn's work is saved to the\nproject's main branch when the turn completes",
             "type": "string",
             "x-go-name": "WorkspaceMode"
           }
@@ -6042,6 +6708,74 @@
           "name": {
             "type": "string",
             "x-go-name": "Name"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTaskAgents": {
+        "description": "AgentTaskAgents is who worked on a task: the agents that ran its turns and the sub-agents they started",
+        "properties": {
+          "agents": {
+            "description": "Agents are coding agents in the order they first worked, then reviewers in the task's order, then a node's",
+            "items": {
+              "$ref": "#/components/schemas/AgentTaskUsedAgent"
+            },
+            "type": "array",
+            "x-go-name": "Agents"
+          },
+          "sub_agents": {
+            "$ref": "#/components/schemas/AgentSubAgents"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTaskApp": {
+        "description": "AgentTaskApp is a task's app as its journal tells it",
+        "properties": {
+          "ended": {
+            "description": "when it ended, left out while it runs",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Ended"
+          },
+          "mine": {
+            "type": "boolean",
+            "x-go-name": "Mine"
+          },
+          "path": {
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "ports": {
+            "description": "the ports it listens on, or listened on last once it ended",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array",
+            "x-go-name": "Ports"
+          },
+          "reason": {
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "run": {
+            "type": "string",
+            "x-go-name": "Run"
+          },
+          "source": {
+            "type": "string",
+            "x-go-name": "Source"
+          },
+          "state": {
+            "type": "string",
+            "x-go-name": "State"
+          },
+          "status": {
+            "type": "string",
+            "x-go-name": "Status"
           }
         },
         "type": "object",
@@ -6129,7 +6863,7 @@
         "description": "AgentTaskGit is where an agent task's work stands in git: its branch, the commits since its base, and how close it\nis to a pull request. Links are paths on this site, escaped.",
         "properties": {
           "blocker": {
-            "description": "Blocker is what keeps the doer from opening a pull request, empty when nothing does: upstream (it opens upstream,\nthrough Send upstream), no_branch, no_checkpoint, done, pull_exists, unknown (git didn't answer), nothing_ahead,\ndriver_only or no_permission",
+            "description": "Blocker is what keeps the doer from opening a pull request, empty when nothing does: upstream (it opens upstream,\nthrough Send upstream), no_branch, no_checkpoint, done, pull_exists, unknown (git didn't answer), nothing_ahead,\ndriver_only, no_permission or same_files (its work is saved to its project)",
             "type": "string",
             "x-go-name": "Blocker"
           },
@@ -6163,6 +6897,9 @@
             "type": "array",
             "x-go-name": "Commits"
           },
+          "files": {
+            "$ref": "#/components/schemas/AgentGitFiles"
+          },
           "fleet_draft": {
             "$ref": "#/components/schemas/AgentGitFleetDraft"
           },
@@ -6177,6 +6914,9 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "More"
+          },
+          "project": {
+            "$ref": "#/components/schemas/AgentGitProject"
           },
           "pull": {
             "$ref": "#/components/schemas/AgentGitPull"
@@ -6193,6 +6933,9 @@
             "description": "ReposMerged is set for a task with added repos: whether every one of them, seen or not, has its pull request merged",
             "type": "boolean",
             "x-go-name": "ReposMerged"
+          },
+          "same_files": {
+            "$ref": "#/components/schemas/AgentGitSameFiles"
           },
           "settling": {
             "description": "Settling is true while something will change soon: a turn runs, checks are pending, or a new head has none yet",
@@ -6231,6 +6974,160 @@
             "description": "the repository as owner/name: one you can push to and use agents in, not the task's own",
             "type": "string",
             "x-go-name": "Repo"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTaskSaved": {
+        "description": "AgentTaskSaved is a same-files chat's save: one commit on the project's main branch",
+        "properties": {
+          "build": {
+            "description": "Build is the Work turn that saved it, counted from 1, 0 when the chat no longer has that turn",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Build"
+          },
+          "commit": {
+            "description": "Commit is the save's commit, on Parent, the main branch's head before it",
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "files": {
+            "$ref": "#/components/schemas/AgentProjectFiles"
+          },
+          "parent": {
+            "type": "string",
+            "x-go-name": "Parent"
+          },
+          "skipped": {
+            "description": "Skipped counts the folders it left out because each is a git repository of its own",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Skipped"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Time"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTaskUnsaved": {
+        "description": "off_history, held, or interrupted (a Work turn that failed, was stopped or lost its agent host)",
+        "properties": {
+          "message": {
+            "description": "Message is the main branch's protection's words, for protected",
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "paths": {
+            "description": "Paths are the files that clashed, at most 20",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Paths"
+          },
+          "reason": {
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Time"
+          }
+        },
+        "title": "AgentTaskUnsaved is why a same-files chat's work stayed in its folder: clash, protected, too_large, busy,",
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTaskUsedAgent": {
+        "description": "AgentTaskUsedAgent is an agent that ran turns of the task, as its latest turn took it, without its instructions",
+        "properties": {
+          "deleted": {
+            "description": "the agent was deleted since; the task keeps its copy",
+            "type": "boolean",
+            "x-go-name": "Deleted"
+          },
+          "effort": {
+            "type": "string",
+            "x-go-name": "Effort"
+          },
+          "engine": {
+            "type": "string",
+            "x-go-name": "Engine"
+          },
+          "findings": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Findings"
+          },
+          "id": {
+            "description": "the agent's ID, 0 for a one-off pick of a model",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "last_active": {
+            "description": "LastActive is when its latest turn ended, now while one runs",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "LastActive"
+          },
+          "model": {
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "model_server": {
+            "description": "the model server of the task's agent host its model is on, empty for the engine's sign-in",
+            "type": "string",
+            "x-go-name": "ModelServer"
+          },
+          "model_server_source": {
+            "description": "own or admin, set with model_server",
+            "type": "string",
+            "x-go-name": "ModelServerSource"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "reviews": {
+            "description": "Reviews is how many review turns of it answered; Verdict (sign_off or changes_needed) and Findings are the\nlatest answer's, absent without one",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Reviews"
+          },
+          "roles": {
+            "description": "Roles are what it did here, in this order: coding (plan, build and fix turns), reviewer, node",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Roles"
+          },
+          "running": {
+            "type": "boolean",
+            "x-go-name": "Running"
+          },
+          "turns": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Turns"
+          },
+          "verdict": {
+            "type": "string",
+            "x-go-name": "Verdict"
+          },
+          "worked_seconds": {
+            "description": "WorkedSeconds is its turns' time less the time they waited on an answer, as agent hours count it",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "WorkedSeconds"
           }
         },
         "type": "object",
@@ -6275,7 +7172,7 @@
             "x-go-name": "BaseBranch"
           },
           "blocker": {
-            "description": "Blocker is why nothing can be sent: closed, no_sign_in, no_branch, no_upstream_base or nothing_to_send",
+            "description": "Blocker is why nothing can be sent: closed, no_sign_in, no_branch, same_files (its work is already in the project), no_upstream_base or\nnothing_to_send",
             "type": "string",
             "x-go-name": "Blocker"
           },
@@ -7600,6 +8497,30 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "CreateAgentProjectOption": {
+        "description": "CreateAgentProjectOption makes a project",
+        "properties": {
+          "color": {
+            "description": "Color and Icon are how it shows in your task list, as for a repository; left out, none is picked",
+            "type": "string",
+            "x-go-name": "Color"
+          },
+          "icon": {
+            "type": "string",
+            "x-go-name": "Icon"
+          },
+          "name": {
+            "description": "Name is one line of 1 to 100 characters",
+            "type": "string",
+            "x-go-name": "Name"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "CreateAgentTaskOption": {
         "description": "CreateAgentTaskOption starts a task with its first instruction",
         "properties": {
@@ -7668,6 +8589,11 @@
           "title": {
             "type": "string",
             "x-go-name": "Title"
+          },
+          "workspace_mode": {
+            "description": "in a project: same_files for a chat that works on the project's files and is saved to its main branch when each\nWork turn completes, with no branch, no reviewers and no other repositories, its base_branch the main branch; or\nown_branch, the default, for a branch of its own. Named, it is also remembered as your pick for the project",
+            "type": "string",
+            "x-go-name": "WorkspaceMode"
           }
         },
         "type": "object",
@@ -15446,7 +16372,7 @@
         "x-go-package": "gitea.dev/modules/structs"
       },
       "Pipeline": {
-        "description": "Pipeline is one pipeline with its triggers' settings and what the reader may do with it. Params, the values its runs\nstart with, are left out unless the reader may run or edit it, as its pages show them only then.",
+        "description": "Pipeline is one pipeline with its triggers' settings and what the reader may do with it. Params, the values its runs\nstart with, and the triggers' Inputs are left out unless the reader may run or edit it, as its pages show them only then.",
         "properties": {
           "can_edit": {
             "type": "boolean",
@@ -16456,6 +17382,20 @@
             "type": "string",
             "x-go-name": "ID"
           },
+          "if": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "If"
+          },
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Inputs"
+          },
           "labels": {
             "items": {
               "type": "string"
@@ -16872,6 +17812,98 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "ProjectChange": {
+        "description": "ProjectChange is one change to a project's files: a History entry, or the last change of what a page shows",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/ProjectChangeAuthor"
+          },
+          "chat": {
+            "$ref": "#/components/schemas/ProjectChangeChat"
+          },
+          "commit": {
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "files": {
+            "$ref": "#/components/schemas/AgentProjectFiles"
+          },
+          "message": {
+            "description": "Message is the first line of its message, for a change no chat made",
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "parent": {
+            "description": "Parent is the commit it follows on its branch, empty for the project's first",
+            "type": "string",
+            "x-go-name": "Parent"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Paths"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Time"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "ProjectChangeAuthor": {
+        "description": "ProjectChangeAuthor is who made a change no chat made",
+        "properties": {
+          "avatar": {
+            "type": "string",
+            "x-go-name": "Avatar"
+          },
+          "login": {
+            "type": "string",
+            "x-go-name": "Login"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "ProjectChangeChat": {
+        "description": "ProjectChangeChat is the chat a change came from",
+        "properties": {
+          "how": {
+            "description": "How is added or saved",
+            "type": "string",
+            "x-go-name": "How"
+          },
+          "index": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Index"
+          },
+          "title": {
+            "type": "string",
+            "x-go-name": "Title"
+          },
+          "url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "ProjectColumn": {
         "description": "ProjectColumn represents a project column (board)",
         "properties": {
@@ -16915,6 +17947,25 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "UpdatedAt"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "ProjectHistory": {
+        "description": "ProjectHistory is a page of a project's History, newest first",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectChange"
+            },
+            "type": "array",
+            "x-go-name": "Changes"
+          },
+          "more": {
+            "description": "More says older changes follow",
+            "type": "boolean",
+            "x-go-name": "More"
           }
         },
         "type": "object",
@@ -17761,6 +18812,20 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "RenameProjectOption": {
+        "description": "RenameProjectOption is a project's new name",
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "RenameUserOption": {
         "description": "RenameUserOption options when renaming a user",
         "properties": {
@@ -18158,6 +19223,16 @@
             "type": "boolean",
             "x-go-name": "Private"
           },
+          "project": {
+            "description": "Project is whether Anorak made the repository as a project, from a name; left out of a fork's parent",
+            "type": "boolean",
+            "x-go-name": "Project"
+          },
+          "project_name": {
+            "description": "ProjectName is a project's name as typed; its address is Name",
+            "type": "string",
+            "x-go-name": "ProjectName"
+          },
           "projects_mode": {
             "type": "string",
             "x-go-name": "ProjectsMode"
@@ -18169,6 +19244,11 @@
           },
           "repo_transfer": {
             "$ref": "#/components/schemas/RepoTransfer"
+          },
+          "seen_by": {
+            "description": "SeenBy is who can see a project's chats: only_you or others; left out where the answer isn't one person's (webhooks)",
+            "type": "string",
+            "x-go-name": "SeenBy"
           },
           "size": {
             "format": "int64",
@@ -18575,6 +19655,20 @@
             "description": "personal runs the repository's agents in each person's own container, on a multi-user install only; host, or\nleaving it out, picks host_id"
           }
         },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "SetAgentRunnerKeepSessionsOption": {
+        "description": "SetAgentRunnerKeepSessionsOption turns an agent host's kept sessions switch on or off",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "x-go-name": "On"
+          }
+        },
+        "required": [
+          "on"
+        ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -21165,6 +22259,53 @@
           }
         },
         "summary": "Forget a retiring agent host of any level",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/agents/hosts/{host_id}/keep-sessions": {
+      "put": {
+        "description": "The switch on the host's page, whether the host continues each task's agent session from its next turn, for everyone on it, with no restart. The host's own file wins when it says keep_sessions true or false, and a host older than the switch ignores it; the answer's keep_sessions says what applies. A retiring host has no switch.",
+        "operationId": "adminSetAgentHostKeepSessions",
+        "parameters": [
+          {
+            "description": "id of the agent host",
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAgentRunnerKeepSessionsOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentRunner"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Turn an agent host's kept sessions switch on or off",
         "tags": [
           "admin"
         ]
@@ -24036,6 +25177,62 @@
           }
         },
         "summary": "Forget one of an organization's retiring agent hosts",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/agents/hosts/{host_id}/keep-sessions": {
+      "put": {
+        "description": "The switch on the host's page, whether the host continues each task's agent session from its next turn, for everyone on it, with no restart. The host's own file wins when it says keep_sessions true or false, and a host older than the switch ignores it; the answer's keep_sessions says what applies. A retiring host has no switch.",
+        "operationId": "orgSetAgentHostKeepSessions",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the agent host",
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAgentRunnerKeepSessionsOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentRunner"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Turn one of an organization's agent hosts' kept sessions switch on or off",
         "tags": [
           "organization"
         ]
@@ -30702,6 +31899,71 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/agents/hosts/{host_id}/keep-sessions": {
+      "put": {
+        "description": "The switch on the host's page, whether the host continues each task's agent session from its next turn, for everyone on it, with no restart. The host's own file wins when it says keep_sessions true or false, and a host older than the switch ignores it; the answer's keep_sessions says what applies. A retiring host has no switch.",
+        "operationId": "repoSetAgentHostKeepSessions",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the agent host",
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAgentRunnerKeepSessionsOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentRunner"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Turn one of a repository's agent hosts' kept sessions switch on or off",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/agents/hosts/{host_id}/retirement/records": {
       "get": {
         "description": "Each record as the host last reported it, with its blocker and the state of the save of its work. An active host has none.",
@@ -31217,6 +32479,370 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/agents/project": {
+      "patch": {
+        "description": "Changes the project's name only; its address changes with the repository's own rename. 403 forbidden unless an admin of it, 404 not_a_project in a code repository, 409 name_taken when the owner has a project of that name.",
+        "operationId": "repoRenameAgentProject",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameProjectOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Repository"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Rename a project",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/project/code": {
+      "post": {
+        "description": "Turns on the parts a new repository has (Issues, Pull Requests and Pipelines among them) and removes the project mark, as Add code to this project in its Settings. Nothing is copied, and there is no way back. 403 forbidden unless an admin of it, 404 not_a_project in a code repository, 409 turn_running while a Same files chat of it has a Work turn queued or running.",
+        "operationId": "repoAddCodeToAgentProject",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Repository"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Add code to a project",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/project/history": {
+      "get": {
+        "description": "The main branch's changes (or a chat's, or those before at), 404 not_a_project in a code repository. A state the reader may not see answers 404 not_found, as one that doesn't exist.",
+        "operationId": "repoGetAgentProjectHistory",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "an own-branch chat's index, for its state",
+            "in": "query",
+            "name": "chat",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "a commit, for the project as it was then",
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "only the changes to this file or folder",
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results, at most 50",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ProjectHistory"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "List the changes to a project, newest first",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/project/pick": {
+      "get": {
+        "description": "Your last pick of Same files or Own branch in the project, as its page's prompt box starts a chat, else same_files. 404 not_found unless you may start chats there, 404 not_a_project in a code repository.",
+        "operationId": "repoGetAgentProjectPick",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentProjectPick"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "How your next new chat in a project works",
+        "tags": [
+          "repository"
+        ]
+      },
+      "put": {
+        "description": "Same as picking Same files or Own branch in the project's prompt box. Starting a chat that names workspace_mode sets it too. An agent's push token is refused, as on every agents API write.",
+        "operationId": "repoSetAgentProjectPick",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentProjectPick"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentProjectPick"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Set how your next new chat in a project works",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/pull-reviews": {
+      "get": {
+        "operationId": "repoGetAgentPullReviews",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentRepoPullReviews"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Get how the repository reviews its pull requests",
+        "tags": [
+          "repository"
+        ]
+      },
+      "put": {
+        "description": "Reviews run only as you, and only that person picks the reviewers and whether Looks good counts as their approval. Naming yourself as run_as takes reviews over, with the reviewers and approval the same request names, as does switching on someone else's. Switching off is open to every repository admin; an agent's token only switches off.",
+        "operationId": "repoSetAgentPullReviews",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRepoPullReviewsOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentRepoPullReviews"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Change how the repository reviews its pull requests",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/agents/saved": {
       "get": {
         "description": "A person sees their own while they can read the repo's code; admins see everyone's. The Link header links the next page, if any, with rel next.",
@@ -31613,6 +33239,152 @@
           }
         },
         "summary": "Get an agent task",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/add": {
+      "post": {
+        "description": "Only in a project. Refused with not_a_project, no_branch, turn_running, done, stale (the branch moved, current.head), nothing_to_add, clash (current.paths, and current.base, the project head it is with) and busy as 409, and with protected as 403 when the main branch's protection refuses it.",
+        "operationId": "repoAgentAddToProject",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "makes a retry return the first result",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentAddToProjectOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentCommandResult"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "413": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Merge the task's branch into its project's main branch, as the task's driver",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/agents": {
+      "get": {
+        "operationId": "repoListAgentTaskAgents",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page of the finished sub-agents the main agent started, from 1",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size, at most 50, 20 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentTaskAgents"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "List the agents that ran a task's turns and the sub-agents they started",
         "tags": [
           "repository"
         ]
@@ -33585,6 +35357,72 @@
           }
         },
         "summary": "Stop the task's queued or running turn",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/sub-agents/{seq}": {
+      "get": {
+        "operationId": "repoGetAgentTaskSubAgent",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "seq of the tool call that started the sub-agent",
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "the last seq of its events the client has, 0 for the start; at most 200 come a page",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentSubAgentDetail"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Get a sub-agent of a task, by the seq of the call that started it, with what it was asked and answered and a page of its events",
         "tags": [
           "repository"
         ]
@@ -54947,6 +56785,43 @@
           }
         },
         "summary": "Where one of your agents is used, as deleting it would change",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/agents/projects": {
+      "post": {
+        "description": "A project is a private repository of yours with a first commit, made to be asked about rather than coded in. Its address is made from the name, the next free one when that is taken. 403 projects_off while the instance has projects switched off; 409 name_taken when you have a project of that name. The token needs write access to repositories too.",
+        "operationId": "userCreateAgentProject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentProjectOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/Repository"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Make a project from a name",
         "tags": [
           "user"
         ]

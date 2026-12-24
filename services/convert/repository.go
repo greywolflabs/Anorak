@@ -7,6 +7,7 @@ import (
 	"context"
 	"time"
 
+	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/perm"
@@ -192,6 +193,19 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 
 	repoAPIURL := repo.APIURL()
 
+	var isProject *bool
+	projectName := ""
+	if !isParent { // whoever reads a fork may not read its parent
+		if p, err := anorak_model.ProjectOf(ctx, repo.ID); err != nil {
+			log.Error("ProjectOf(%s): %v", repo.FullName(), err)
+		} else {
+			isProject = new(p != nil)
+			if p != nil {
+				projectName = p.Name
+			}
+		}
+	}
+
 	return &api.Repository{
 		ID:                            repo.ID,
 		Owner:                         ToUserWithAccessMode(ctx, repo.Owner, permissionInRepo.AccessMode),
@@ -200,6 +214,8 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 		Description:                   repo.Description,
 		Private:                       repo.IsPrivate,
 		Template:                      repo.IsTemplate,
+		Project:                       isProject,
+		ProjectName:                   projectName,
 		Empty:                         repo.IsEmpty,
 		Archived:                      repo.IsArchived,
 		Size:                          int(repo.Size / 1024),

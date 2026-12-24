@@ -70,9 +70,13 @@ test('a poke during a read reads once more after it; a read that ends after stop
   s.feed.poke();
   await vi.advanceTimersByTimeAsync(1500); // at most one read every 1.5 s
   expect(s.get).toHaveBeenCalledTimes(1);
+  s.answer(answer(true));
+  const fresh = s.feed.refresh();
   release();
   await vi.advanceTimersByTimeAsync(0);
   expect(s.get).toHaveBeenCalledTimes(2);
+  await fresh;
+  expect(s.shown.at(-1)!.settling, 'a refresh waits for a read begun after it was asked').toBe(true);
   s.feed.stop();
 
   const t = setup();

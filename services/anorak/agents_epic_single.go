@@ -382,7 +382,7 @@ func MoveEpicBoard(ctx context.Context, doer *user_model.User, perm access_model
 		if ok, err := MayMoveEpicBoard(ctx, doer, perm, repo, epic); err != nil {
 			return err
 		} else if !ok {
-			return agentErr(http.StatusForbidden, "forbidden", "you can't make projects for %s", repo.OwnerName)
+			return agentErr(http.StatusForbidden, "forbidden", "you can't make boards for %s", repo.OwnerName)
 		}
 		cards, err := epicCards(ctx, epic)
 		if err != nil {

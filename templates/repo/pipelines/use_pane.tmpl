@@ -1,0 +1,23 @@
+{{/* the This repo tab on the page of a pipeline this repository uses: what the repository decides about it, drawn by
+   PipelineSharedUse.vue. Root is the page's data, Open whether the tab shows first */}}
+{{$r := .Root}}{{$use := $r.SharedUse}}
+<div id="pb-pane-repo" class="pb-use{{if not .Open}} tw-hidden{{end}}" role="tabpanel" aria-labelledby="pb-tab-repo" data-testid="shared-use">
+	{{if $r.SharedUseOff}}
+		<div class="pb-warn" data-testid="shared-use-off">{{$r.SharedUseOff}}</div>
+	{{else if not $use.CI}}
+		<div class="pb-note">{{ctx.Locale.Tr "repo.pipelines_shared_hidden"}}</div>
+	{{else if not $use.ReadCI}}
+		<div class="pb-note" data-testid="shared-use-unreadable">{{ctx.Locale.Tr "repo.pipelines_shared_unreadable" $use.CI.FullName}}</div>
+	{{end}}
+	{{with $use.Files}}<div class="pb-warn">{{ctx.Locale.Tr "repo.pipelines_shared_stage_line" .}}</div>{{end}}
+	{{with $use.SourceErr}}<div class="pb-warn" role="alert">{{.}}</div>{{end}}
+	{{if $r.Webhook}}<div class="ui form">{{template "repo/pipelines/webhook_url" $r}}</div>{{end}}
+	<div id="pb-shared-card" class="pb-use-stack" data-card="{{$r.SharedCard}}"></div>
+</div>
+{{if $use.CanEdit}}
+<div class="ui small modal" id="pb-stop-using-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.pipelines_shared_stop_using"}}</div>
+	<div class="content"><p>{{if $r.UseFolded}}{{ctx.Locale.Tr "repo.pipelines_shared_stop_using_linked" $use.File $use.CI.FullName}}{{else}}{{ctx.Locale.Tr "repo.pipelines_shared_stop_using_desc" (or $use.File $use.Trigger.Name)}}{{end}}</p></div>
+	{{template "base/modal_actions_confirm" $r}}
+</div>
+{{end}}

@@ -6,12 +6,13 @@ import {acpTileClass, formatText} from '../modules/acp-agents.ts';
 // Site Administration → Agents → Add from the ACP list: services/anorak/acp_admin.go ACPAddList
 type Entry = {
   id: string, name: string, letter: string, version: string, description: string, authors: string, license: string, repository: string, source?: string,
-  built_in?: boolean, added?: boolean, package?: string, kind: string, platforms: string[], sums: Record<string, string>, cmd?: string, args?: string[],
+  built_in?: boolean, engine?: string, added?: boolean, package?: string, kind: string, platforms: string[], sums: Record<string, string>, cmd?: string, args?: string[],
 };
 type Host = {id: number, name: string, platform?: string};
 type Check = {id: number, state: string, program: string, result: {problem?: string, version?: string, sign_in?: string[], modes?: string[], others?: number}};
 
-const props = defineProps<{url: string, back: string, texts: Record<string, string>}>();
+const props = defineProps<{url: string, back: string, connect: string, texts: Record<string, string>}>();
+const connectUrl = (e: Entry) => `${props.connect}?${new URLSearchParams({connect: e.engine!})}`; // its row on Settings → AI → Agents
 const t = props.texts;
 const format = formatText;
 const entries = shallowRef<Entry[]>([]);
@@ -156,13 +157,22 @@ load();
       <div class="acp-bd">
         <label class="acp-input acp-search"><span class="acp-faint" aria-hidden="true">⌕</span><input v-model="query" type="search" :placeholder="t.search" :aria-label="t.search"></label>
         <div class="acp-pick">
-          <button
-            v-for="e in shown" :key="e.id" type="button" class="acp-it" :class="{'acp-sel': picked?.id === e.id, 'acp-dis': !addable(e)}"
-            :aria-disabled="!addable(e)" @click="pick(e)"
-          >
-            <span class="acp-tile acp-mini" :class="acpTileClass(e.id)">{{ e.letter }}</span> <b v-if="addable(e) && !noChecksum(e)">{{ e.name }}</b><span v-else>{{ e.name }}</span> <span v-if="e.built_in" class="acp-lbl acp-lbl-built">{{ t.built_in }}</span><span v-else-if="e.added" class="acp-lbl acp-lbl-built">{{ t.added }}</span><span v-else-if="noChecksum(e)" class="acp-lbl acp-lbl-built">{{ t.no_checksum }}</span><span v-else class="acp-dim acp-small">{{ [e.version, e.authors, e.license].filter(Boolean).join(' · ') }}</span>
-            <small>{{ e.built_in ? format(t.built_in_desc, e.name) : e.added ? t.added_desc : noChecksum(e) ? t.no_checksum_desc : e.description }}</small>
-          </button>
+          <template v-for="e in shown" :key="e.id">
+            <div v-if="e.built_in && e.engine" class="acp-it acp-dis acp-row">
+              <div class="tw-flex-1">
+                <span class="acp-tile acp-mini" :class="acpTileClass(e.id)">{{ e.letter }}</span> <span>{{ e.name }}</span> <span class="acp-lbl acp-lbl-built">{{ t.built_in }}</span>
+                <small>{{ format(t.built_in_desc, e.name) }}</small>
+              </div>
+              <a class="ui small primary button" :href="connectUrl(e)">{{ t.connect }}</a>
+            </div>
+            <button
+              v-else type="button" class="acp-it" :class="{'acp-sel': picked?.id === e.id, 'acp-dis': !addable(e)}"
+              :aria-disabled="!addable(e)" @click="pick(e)"
+            >
+              <span class="acp-tile acp-mini" :class="acpTileClass(e.id)">{{ e.letter }}</span> <b v-if="addable(e) && !noChecksum(e)">{{ e.name }}</b><span v-else>{{ e.name }}</span> <span v-if="e.built_in" class="acp-lbl acp-lbl-built">{{ t.built_in }}</span><span v-else-if="e.added" class="acp-lbl acp-lbl-built">{{ t.added }}</span><span v-else-if="noChecksum(e)" class="acp-lbl acp-lbl-built">{{ t.no_checksum }}</span><span v-else class="acp-dim acp-small">{{ [e.version, e.authors, e.license].filter(Boolean).join(' · ') }}</span>
+              <small>{{ e.built_in ? format(t.built_in_desc, e.name) : e.added ? t.added_desc : noChecksum(e) ? t.no_checksum_desc : e.description }}</small>
+            </button>
+          </template>
         </div>
         <p class="acp-faint acp-small acp-foot">
           <template v-if="read">{{ readParts[0] }}<relative-time :datetime="at(read)" prefix=""/>{{ readParts[1] }}</template>
@@ -312,6 +322,12 @@ load();
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.acp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .acp-it:first-child {

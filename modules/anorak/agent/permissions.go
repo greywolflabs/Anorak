@@ -113,7 +113,8 @@ var ToolGroups = map[string]string{
 	"docs_delete":                     GroupDrive, // to Deleted files, restorable
 	"docs_restore":                    GroupDrive,
 	"artifact_copy":                   GroupDrive,
-	"artifact_delete":                 GroupDelete, // for good
+	"artifact_delete":                 GroupDelete,   // for good
+	ToolStartApp:                      GroupCommands, // it keeps running after the turn, as the driver
 }
 
 // AlwaysAsks are the runner tools of a group that ask on a card even when the driver's answer is Do it: putting the

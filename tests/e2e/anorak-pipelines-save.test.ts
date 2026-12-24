@@ -8,8 +8,8 @@ import {
 
 const build = 'on: workflow_call\njobs:\n  build:\n    runs-on: pmox-runner\n    steps:\n      - run: make build\n  check:\n    needs: build\n    runs-on: pmox-runner\n    steps:\n      - run: make check\n';
 
-// pipelineRepo makes a pipeline repository with build.yaml, used by uses code repositories
-async function pipelineRepo(page: Page, request: APIRequestContext, uses: number) {
+// pipelineRepo makes a pipeline repository with build.yaml, linked by links code repositories
+async function pipelineRepo(page: Page, request: APIRequestContext, links: number) {
   const user = env.GITEA_TEST_E2E_USER;
   const ci = `e2e-save-${randomString(6)}`;
   await apiCreateRepo(request, {name: ci});
@@ -19,16 +19,12 @@ async function pipelineRepo(page: Page, request: APIRequestContext, uses: number
   await page.locator('input[name="pipeline_repo"] + label').click();
   await page.locator('form', {has: page.locator('input[name="pipeline_repo"]')}).getByRole('button', {name: 'Update Settings'}).click();
   await expect(page.locator('.flash-success')).toBeVisible();
-  const codes: string[] = [];
-  for (let i = 0; i < uses; i++) {
-    const code = `${ci}-code${i}`;
+  const codes = Array.from({length: links}, (_, i) => `${ci}-code${i}`);
+  await Promise.all(codes.map(async (code) => {
     await apiCreateRepo(request, {name: code});
-    const created = await request.post(`${baseUrl()}/api/v1/repos/${user}/${code}/pipelines`, {headers: apiHeaders(), data: {
-      name: 'deploy', source: {repo: `${user}/${ci}`, pipelines: 'pipelines/build.yaml'}, triggers: [{type: 'workflow_dispatch'}],
-    }});
-    expect(created.status(), await created.text()).toBe(201);
-    codes.push(code);
-  }
+    const linked = await request.put(`${baseUrl()}/api/v1/repos/${user}/${code}/pipelines/links/${user}/${ci}`, {headers: apiHeaders()});
+    expect(linked.ok(), await linked.text()).toBe(true);
+  }));
   const live = async () => {
     const resp = await request.get(`${baseUrl()}/api/v1/repos/${user}/${ci}/raw/pipelines/build.yaml`, {headers: apiHeaders()});
     return resp.text();
@@ -43,7 +39,9 @@ async function pipelineRepo(page: Page, request: APIRequestContext, uses: number
 async function setTimeout45(page: Page, user: string, ci: string) {
   await page.goto(`/${user}/${ci}/pipelines/pipelines/build.yaml/check`);
   await page.getByLabel('Timeout').fill('45 min');
+  const kept = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/pipelines/unsaved/file'));
   await page.getByLabel('Timeout').press('Enter');
+  expect((await kept).ok()).toBe(true);
 }
 
 test('edits are kept on the server, Try first runs them, Save puts them live and Undo takes them back', async ({page, request}) => {
@@ -111,4 +109,35 @@ test('with a review rule Save asks for review, and Take back brings the edits ba
   await assertNoJsError(page);
   await cleanup();
   await apiDeleteUser(request, reviewer);
+});
+
+test('an event\'s condition and the settings it fills are picked on Starts on', async ({page, request}) => {
+  const {user, ci, live, cleanup} = await pipelineRepo(page, request, 0);
+  const content = `on:\n  issue_comment:\n    types: [created]\n  workflow_call:\n    inputs:\n      environment:\n        type: string\n        default: staging\n${build.slice(build.indexOf('jobs:'))}`;
+  await apiCreateFiles(request, user, ci, [{path: 'pipelines/deploy.yaml', content}]);
+  await page.goto(`/${user}/${ci}/pipelines/pipelines/deploy.yaml/~on`);
+  const card = page.locator('.pb-card[data-event="issue_comment"]');
+  await expect(card.getByTestId('event-if')).toContainText('always');
+  const env = card.getByLabel('environment', {exact: true});
+  await expect(env.locator('option:checked')).toHaveText('Its default: staging');
+  await env.selectOption({label: 'Comment text'});
+  await expect(card).toContainText('Anyone who can comment writes this text');
+  await card.getByRole('button', {name: '+ condition'}).click();
+  await expect(card.getByLabel('Comment Only if 1', {exact: true}).locator('option:checked')).toHaveText('Who did it');
+  await expect(card).not.toContainText('Anyone who can comment writes this text'); // only people who write the code get through
+  await card.getByRole('button', {name: '+ condition'}).click();
+  await card.getByLabel('Comment Only if 2', {exact: true}).selectOption({label: 'On a pull request'});
+  await expect(card.locator('.pb-cond')).toHaveCount(2);
+  await env.selectOption({label: 'A fixed value…'});
+  await card.getByLabel('environment: A fixed value…').fill('production');
+  await card.getByLabel('environment: A fixed value…').press('Enter');
+  await page.getByRole('tab', {name: 'Edit in YAML'}).click();
+  const yaml = page.getByRole('textbox', {name: 'Edit in YAML'});
+  await expect(yaml).toHaveValue(/if: github\.event\.sender_can_write && github\.event\.is_pull\n {4}inputs:\n {6}environment: production\n/);
+  expect(await live()).not.toContain('production');
+  await page.setViewportSize({width: 400, height: 800});
+  await page.getByRole('tab', {name: 'Visual'}).click();
+  expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await assertNoJsError(page);
+  await cleanup();
 });

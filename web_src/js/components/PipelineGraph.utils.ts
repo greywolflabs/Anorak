@@ -31,6 +31,7 @@ export type PipelineLayout = {pos: Map<string, Point>; width: number; height: nu
 export const gridStep = 16; // the canvas's dot grid
 export const minScale = 0.6;
 export const maxScale = 1.5; // cards grow to fill a wide, tall canvas
+export const fitScale = 0.8; // and shrink this far to fit a pane's height before the pane scrolls
 export const maxSpotX = 4000;
 export const maxSpotY = 8000;
 const top = 14;
@@ -102,9 +103,10 @@ export function pipelineDepths(nodes: PipelineNode[]): Map<string, number> {
   return depth;
 }
 
-// pipelineZoom is the scale that fits a layout's cards to the canvas: shrunk to its width, grown up to max while the room allows.
-export function pipelineZoom(natural: {width: number; height: number}, width: number, height: number, max = maxScale): number {
-  return Math.max(minScale, Math.min(max, width / natural.width, Math.max(1, height / natural.height)));
+// pipelineZoom is the scale that fits a layout's cards to the canvas: shrunk to its width, grown up to max while the room
+// allows, and shrunk to the room's height no further than least (1: the canvas grows instead).
+export function pipelineZoom(natural: {width: number; height: number}, width: number, height: number, max = maxScale, least = 1): number {
+  return Math.max(minScale, Math.min(max, width / natural.width, Math.max(least, height / natural.height)));
 }
 
 // layoutPipeline draws saved spots when the file has them (moved overrides them while an edit saves), else lays the

@@ -54,6 +54,11 @@ func checkLeaseToolIn(ctx context.Context, d *leaseDriver, attemptID, tool, grou
 	}
 	named, _ := ctx.Value(leaseApprovalKey{}).(string)
 	pin, pinned, sealed := leaseRequestPin(ctx, tool), map[string]bool{}, map[string]bool{}
+	if agent.ServerGranted[tool] && named == "" && pin != "" { // a call the driver's Always for this task covers names no card
+		if granted, err := startAppGranted(ctx, d, pin); err != nil || granted {
+			return err
+		}
+	}
 	allowed, err := allowedCards(ctx, d, attemptID, func(r *agent.ApprovalRequested) bool {
 		if r.Permission != nil || strings.TrimPrefix(r.Tool, pipeline.MCPEnginePrefix) != tool || named != "" && r.RequestID != named {
 			return false
@@ -89,8 +94,8 @@ func checkLeaseToolIn(ctx context.Context, d *leaseDriver, attemptID, tool, grou
 	return errToolNotAllowed
 }
 
-// allowedCards are the request_ids of the attempt's cards that match, which the driver allowed once and nothing
-// voided since, oldest first.
+// allowedCards are the request_ids of the attempt's cards that match, which the driver allowed once (or, for a
+// ServerGranted tool, for the task) and nothing voided since, oldest first.
 func allowedCards(ctx context.Context, d *leaseDriver, attemptID string, match func(*agent.ApprovalRequested) bool) ([]string, error) {
 	attempt, has, err := anorak_model.GetAgentAttempt(ctx, attemptID)
 	if err != nil || !has {
@@ -100,7 +105,7 @@ func allowedCards(ctx context.Context, d *leaseDriver, attemptID string, match f
 	if err != nil {
 		return nil, err
 	}
-	asked, allowed := map[string]bool{}, map[string]bool{}
+	asked, allowed, taskWide := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var order []string
 	for after := attempt.Seq; ; {
 		events, next, err := listAgentEventsUntil(ctx, j, d.task, after, d.task.HeadSeq, maxAgentEventPage)
@@ -113,11 +118,13 @@ func allowedCards(ctx context.Context, d *leaseDriver, attemptID string, match f
 				var r agent.ApprovalRequested
 				if json.Unmarshal(e.Data, &r) == nil {
 					asked[r.RequestID] = e.Attempt == attemptID && match(&r)
+					taskWide[r.RequestID] = agent.ServerGranted[strings.TrimPrefix(r.Tool, pipeline.MCPEnginePrefix)]
 				}
 			case agent.KindApprovalAnswered:
 				var a agent.ApprovalAnswered
 				if json.Unmarshal(e.Data, &a) == nil {
-					allowed[a.RequestID] = asked[a.RequestID] && a.Decision == agent.AllowOnce && e.Actor.UserID == d.driver.ID
+					allows := a.Decision == agent.AllowOnce || a.Decision == agent.AllowTask && taskWide[a.RequestID] // the grant outlives this one call
+					allowed[a.RequestID] = asked[a.RequestID] && allows && e.Actor.UserID == d.driver.ID
 					if allowed[a.RequestID] && !slices.Contains(order, a.RequestID) {
 						order = append(order, a.RequestID)
 					}

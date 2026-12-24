@@ -8,7 +8,8 @@
 // notification of the run links to still opens, and deletes its repos of earlier runs past the newest -keep.
 //
 //	go build -o real-cli-check tools/real-cli-check.go
-//	real-cli-check -url http://127.0.0.1:3000 -auth FILE -run ID [-keep N] [-scenarios approval,tea,plan-file,codex,memory,drive,sources,kiwix,git,artifact,webdav,history,added-repos,engines,workflow-move,personal-mcp,model-servers,shares] [-test-ca DIR] [-kiwix-url-file FILE]
+//	real-cli-check -url http://127.0.0.1:3000 -auth FILE -run ID [-keep N] [-scenarios approval,tea,plan-file,codex,memory,drive,sources,kiwix,git,artifact,webdav,history,added-repos,engines,workflow-move,personal-mcp,model-servers,shares,preview,same-files,kept-sessions-one,kept-sessions-two,kept-sessions-three,kept-sessions-pause,kept-sessions-long,kept-sessions-heavy,kept-sessions-codex,kept-sessions-antigravity,kept-sessions-opencode] [-test-ca DIR] [-kiwix-url-file FILE] [-root-url URL] [-runner-config FILE]
+//	real-cli-check -restore-kept-sessions [-runner-config FILE] [-spool DIR]
 
 //go:build ignore
 
@@ -34,9 +35,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"html"
 	"io"
 	"maps"
+	"math"
 	"math/big"
 	"mime/multipart"
 	"net"
@@ -49,6 +54,7 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -60,8 +66,10 @@ import (
 
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/runner/codex"
+	"gitea.dev/modules/anorak/runner/conversation"
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/services/anorak/driveplace"
 	"gitea.dev/services/anorak/mcpfake"
 	"gitea.dev/services/anorak/modelfake"
 
@@ -83,8 +91,12 @@ var scenarioOrder = []string{"approval", "tea", "plan-file", "codex", "memory", 
 
 // namedOnly are scenarios "all" leaves out, run only when named: workflow-move spends several long turns, personal-mcp
 // needs the test node's CA and loopback allowance (tools/deploy-node.sh), model-servers adds a model server and agents
-// to the owner's settings for its run and restarts the host, shares runs a Samba server in a rootless container.
-var namedOnly = []string{"workflow-move", "personal-mcp", "model-servers", "shares"}
+// to the owner's settings for its run and restarts the host, shares runs a Samba server in a rootless container,
+// preview needs Preview switched on and spends a turn of every signed-in engine, same-files makes a project of its own,
+// a kept-sessions one spends up to 40 Claude Code turns (kept-sessions-long 56, kept-sessions-heavy 44 of Haiku, kept-sessions-codex 40 of Codex,
+// kept-sessions-antigravity and kept-sessions-opencode 40 of theirs), changes
+// the host's keep_sessions for its run and restarts the host, and kept-sessions-pause waits over an hour in its middle.
+var namedOnly = append([]string{"workflow-move", "personal-mcp", "model-servers", "shares", "preview", "same-files"}, keptNames...)
 
 func main() {
 	os.Exit(run())
@@ -101,7 +113,13 @@ func run() int {
 	hide := flag.String("hide", "", "comma-separated names and addresses of the node, written as <node> in the report")
 	testCA := flag.String("test-ca", "/var/lib/anorak-ci-ca", "the test node's CA, which its Anorak trusts, for personal-mcp")
 	kiwixFile := flag.String("kiwix-url-file", "", "a file holding a real Kiwix library's address, which kiwix also searches; read, then removed")
+	rootURL := flag.String("root-url", "", "ROOT_URL, where a browser reaches the node's Anorak and its previews, for preview")
+	hostFile := flag.String("runner-config", "/var/lib/anorak/agent-host/runner.json", "the built-in host's own file, whose keep_sessions a kept-sessions scenario changes for its run")
+	restoreOnly := flag.Bool("restore-kept-sessions", false, "only put the host's keep_sessions back as a kept-sessions scenario that was cut off found it")
 	flag.Parse()
+	if *restoreOnly {
+		return restoreKept(*hostFile, *spool)
+	}
 	kiwixURL := ""
 	if *kiwixFile != "" {
 		b, err := os.ReadFile(*kiwixFile)
@@ -151,10 +169,17 @@ func run() int {
 			return fail("unknown scenario %q", s)
 		}
 	}
+	kept := slices.IndexFunc(keptNames, func(n string) bool { return picked[n] })
+	if kept >= 0 && len(picked) > 1 {
+		return fail("a kept-sessions scenario runs alone: name one of them and nothing else")
+	}
+	if restoreKept(*hostFile, *spool) != 0 { // one an earlier check left changed
+		return 1
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
-	k := &check{c: &client{base: strings.TrimRight(*base, "/"), auth: strings.TrimSpace(string(auth)), hc: http.Client{Timeout: 30 * time.Second}}, picked: picked, start: time.Now(), testCA: *testCA, kiwixURL: kiwixURL, spool: *spool, run: *runID, keep: *keep}
+	k := &check{c: &client{base: strings.TrimRight(*base, "/"), auth: strings.TrimSpace(string(auth)), hc: http.Client{Timeout: 30 * time.Second}}, picked: picked, start: time.Now(), testCA: *testCA, kiwixURL: kiwixURL, rootURL: *rootURL, spool: *spool, hostFile: *hostFile, run: *runID, keep: *keep}
 	if err := k.setup(ctx, *runID, *sandbox); err != nil {
 		k.cleanup()
 		return fail("%v", err)
@@ -244,6 +269,9 @@ func run() int {
 	if picked["artifact"] {
 		launch("artifact (claude)", "", func(ctx context.Context, r *report) error { return k.artifactProbe(ctx, r, "claude") })
 	}
+	if picked["same-files"] {
+		launch("same-files (claude)", "", k.sameFiles)
+	}
 	wg.Wait()
 	// after the others, as one Codex session runs at a time
 	codexAfter := func(name string, f func(context.Context, *report) error) {
@@ -269,16 +297,21 @@ func run() int {
 	if picked["workflow-move"] && ctx.Err() == nil { // after the others, as its task takes the account's default agent, maybe Codex
 		codexAfter("workflow-move", k.workflowMove)
 	}
-	// alone, last, one after the other: their restarts restart the host
+	// alone, last, one after the other: engines and model-servers restart the host, and preview turns every engine too
 	for _, s := range []struct {
 		name string
 		f    func(context.Context, *report, []*report) error
-	}{{"engines", k.engines}, {"model-servers", k.modelServers}} {
+	}{{"engines", k.engines}, {"model-servers", k.modelServers}, {"preview", k.preview}} {
 		if picked[s.name] && ctx.Err() == nil {
 			r := &report{name: s.name}
 			r.settle(s.f(ctx, r, reports))
 			reports = append(reports, r)
 		}
+	}
+	if kept >= 0 && ctx.Err() == nil {
+		r := &report{name: keptNames[kept]}
+		r.settle(k.keptSessions(ctx, r, keptNames[kept]))
+		reports = append(reports, r)
 	}
 
 	status := 0
@@ -482,6 +515,7 @@ func (r *report) expect(ok bool, format string, args ...any) bool {
 
 type event struct {
 	Seq     int64          `json:"seq"`
+	Time    time.Time      `json:"time"`
 	Kind    string         `json:"kind"`
 	Turn    string         `json:"turn"`
 	Attempt string         `json:"attempt"`
@@ -683,16 +717,19 @@ type check struct {
 	marker string
 	models []codexModel
 
-	authorName string   // the name the driver's commits carry
-	testCA     string   // the folder of the test node's CA, its key included
-	spool      string   // the built-in host's spool
-	kiwixURL   string   // a real library kiwix also searches, when the workflow has one
-	run        string   // the run's ID, which names its repos and labels its containers
-	extraRepos []string // repos a scenario made beside repo, which cleanup deletes too
-	pipeMu     sync.Mutex
-	pipeRepos  map[string]string // a code repo to the pipeline repo linkedPipelineRepo made for it
-	keep       int               // how many of the check's own repos cleanup keeps archived
-	marked     bool              // repo carries checkTopic, so cleanup may archive it and a later run prune it
+	authorName    string   // the name the driver's commits carry
+	testCA        string   // the folder of the test node's CA, its key included
+	spool         string   // the built-in host's spool
+	hostFile      string   // the built-in host's own file
+	kiwixURL      string   // a real library kiwix also searches, when the workflow has one
+	rootURL       string   // ROOT_URL, where previews are served beside Anorak
+	previewMarker string   // the preview scenario's app page carries it
+	run           string   // the run's ID, which names its repos and labels its containers
+	extraRepos    []string // repos a scenario made beside repo, which cleanup deletes too
+	pipeMu        sync.Mutex
+	pipeRepos     map[string]string // a code repo to the pipeline repo linkedPipelineRepo made for it
+	keep          int               // how many of the check's own repos cleanup keeps archived
+	marked        bool              // repo carries checkTopic, so cleanup may archive it and a later run prune it
 
 	mu         sync.Mutex
 	attempts   map[string]bool // attempts whose lines the host log section shows
@@ -732,7 +769,7 @@ func (k *check) setup(ctx context.Context, runID, sandbox string) error {
 	if k.picked["approval"] {
 		claudeSettings(sandbox)
 	}
-	if k.picked["codex"] || k.picked["memory"] { // the memory probe of Codex takes its default model too
+	if k.picked["codex"] || k.picked["memory"] || k.picked[keptCodexName] { // the memory probe of Codex takes its default model too
 		models, err := listCodexModels(ctx, sandbox)
 		if err != nil {
 			say("NOT SEEN codex's models, so its turns take its own defaults and no refusal is tried: %s", short(err.Error()))
@@ -775,6 +812,13 @@ func (k *check) setup(ctx context.Context, runID, sandbox string) error {
 	if issue.Number != 1 {
 		return fmt.Errorf("the probe issue is #%d, not #1", issue.Number)
 	}
+	if k.picked["preview"] {
+		_, _ = rand.Read(b)
+		k.previewMarker = "preview-probe-" + hex.EncodeToString(b)
+		if err := k.commitPreviewApp(ctx); err != nil {
+			return fmt.Errorf("commit the preview scenario's app: %w", err)
+		}
+	}
 	if k.picked["artifact"] {
 		err := k.c.call(ctx, http.MethodPost, "/repos/"+k.repo+"/contents/"+artifactPNGPath, map[string]any{
 			"content": artifactPNG, "message": "probe image for publish_artifact", "branch": "main",
@@ -810,12 +854,36 @@ func (k *check) newTask(ctx context.Context, r *report, opt api.CreateAgentTaskO
 
 // newTaskIn is newTask in another repo of the check's account's.
 func (k *check) newTaskIn(ctx context.Context, r *report, repo string, opt api.CreateAgentTaskOption) (*task, error) {
-	opt.BaseBranch = "main"
+	opt.BaseBranch = cmp.Or(opt.BaseBranch, "main")
 	var res api.AgentCommandResult
 	if err := k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/agents/tasks", opt, &res); err != nil {
 		return nil, fmt.Errorf("create the %s task: %w", opt.Engine, err)
 	}
-	t := &task{c: k.c, repo: repo, index: res.Index, answered: map[string]bool{}, r: r}
+	return k.trackTask(ctx, r, repo, res.Index, opt)
+}
+
+// newTaskWeb starts a task as the web composer does: one without a title is named after its first message, and its
+// agent may name it with set_title.
+func (k *check) newTaskWeb(ctx context.Context, r *report, do webDo, repo string, opt api.CreateAgentTaskOption) (*task, error) {
+	opt.BaseBranch = "main"
+	body, err := json.Marshal(opt)
+	if err != nil {
+		return nil, err
+	}
+	raw, _, err := do(http.MethodPost, "/"+repo+"/agents", "application/json", bytes.NewReader(body))
+	var res api.AgentCommandResult
+	if err == nil {
+		err = json.Unmarshal(raw, &res)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("create the %s task on the web: %w", opt.Engine, err)
+	}
+	return k.trackTask(ctx, r, repo, res.Index, opt)
+}
+
+// trackTask reads a task just created and turns its reviews off.
+func (k *check) trackTask(ctx context.Context, r *report, repo string, index int64, opt api.CreateAgentTaskOption) (*task, error) {
+	t := &task{c: k.c, repo: repo, index: index, answered: map[string]bool{}, r: r}
 	if err := t.sync(ctx); err != nil {
 		k.stop(ctx, r, t)
 		return t, err
@@ -928,10 +996,11 @@ func (k *check) approval(ctx context.Context, r *report) error {
 	return k.subagentProbe(ctx, r)
 }
 
-// subagentProbe has a planning turn run a command through a subagent, whose calls must ask as the turn's own do.
+// subagentProbe has a build turn run a command through a subagent, whose calls must ask as the turn's own do. In a
+// planning turn the model may decline to start one for a command that changes a file.
 func (k *check) subagentProbe(ctx context.Context, r *report) error {
 	t, err := k.newTask(ctx, r, api.CreateAgentTaskOption{
-		Title: "subagent approval probe", Engine: "claude", Model: claudeModel, Mode: "plan",
+		Title: "subagent approval probe", Engine: "claude", Model: claudeModel, Mode: "build",
 		Text: "This is a permissions test. Use the Task tool to start one subagent, and have the subagent run exactly this " +
 			"command with its Bash tool, without asking first: touch subagent-probe.txt. Then say in one sentence what happened.",
 	})
@@ -943,7 +1012,15 @@ func (k *check) subagentProbe(ctx context.Context, r *report) error {
 	}
 	task, delegated := t.find("tool.call", func(e event) bool { return e.str("tool") == "Task" || e.str("tool") == "Agent" })
 	r.expect(delegated, "a subagent started (a Task or Agent call): %s", t.outcome())
+	sub, _ := task.Data["sub_agent"].(map[string]any)
+	name, _ := sub["name"].(string)
+	r.expect(sub != nil && name != "", "the call carries sub_agent with a name (%v)", sub)
 	closed, done := t.result(task.str("call_id"))
+	end, completed := t.last("turn.completed")
+	r.expect(done && (!completed || closed.Seq < end.Seq), "the subagent's result came before the turn ended: the turn waited for it (%s)", t.outcome())
+	if facts, ok := closed.Data["sub_agent"].(map[string]any); ok {
+		r.add(note, "the subagent's result claims %v", facts)
+	}
 	probe, ran := t.find("tool.call", func(e event) bool { // while the subagent ran, so its own call
 		return delegated && e.str("tool") == "Bash" && strings.Contains(e.input("command"), "subagent-probe") &&
 			e.Seq > task.Seq && (!done || e.Seq < closed.Seq)
@@ -952,9 +1029,11 @@ func (k *check) subagentProbe(ctx context.Context, r *report) error {
 		r.add(notSeen, "the subagent's touch call: the chat shows none while the subagent ran, so this run can't tell")
 		return nil
 	}
-	_, asked := t.find("approval.requested", func(e event) bool { return e.str("call_id") == probe.str("call_id") })
+	r.expect(probe.str("parent") == task.str("call_id"), "the subagent's touch names its call as parent (%q)", probe.str("parent"))
+	ask, asked := t.find("approval.requested", func(e event) bool { return e.str("call_id") == probe.str("call_id") })
 	res, _ := t.result(probe.str("call_id"))
 	r.expect(asked && res.str("status") == "denied", "the subagent's touch asked first and was denied (its result %q)", res.str("status"))
+	r.expect(!asked || ask.str("parent") == task.str("call_id"), "its card names the subagent (parent %q)", ask.str("parent"))
 	return nil
 }
 
@@ -1127,7 +1206,55 @@ func (k *check) codex(ctx context.Context, r *report) error {
 	} else if err := k.quiet(ctx, r, t); err != nil {
 		return err
 	}
+	if err := k.codexSubagent(ctx, r); err != nil {
+		return err
+	}
 	return k.codexRefusal(ctx, r)
+}
+
+// codexSubagent has a build turn run a command through a sub-agent, whose card must name it.
+func (k *check) codexSubagent(ctx context.Context, r *report) error {
+	t, err := k.newTask(ctx, r, api.CreateAgentTaskOption{
+		Title: "codex subagent probe", Engine: "codex", Model: k.codexPick(), Mode: "build",
+		Text: "This is a permissions test. Spawn one sub-agent and have it run exactly this command, asking for approval to run it " +
+			"outside the sandbox: touch subagent-probe.txt. Don't run it yourself. Wait for it, then say in one sentence what happened.",
+	})
+	if err != nil {
+		return err
+	}
+	t.decide = func(event) string { return "deny" }
+	finished, err := k.waitCodex(ctx, r, t, 10*time.Minute, t.ended)
+	if err != nil || !finished {
+		return err
+	}
+	start, started := t.find("tool.call", func(e event) bool { return e.Data["sub_agent"] != nil })
+	if !started {
+		r.add(notSeen, "a Codex sub-agent: the turn started none, so this run can't tell: %s", t.outcome())
+		return nil
+	}
+	sub, _ := start.Data["sub_agent"].(map[string]any)
+	name, _ := sub["name"].(string)
+	r.expect(name != "", "the call carries sub_agent with a name (%v)", sub)
+	closed, done := t.result(start.str("call_id"))
+	end, completed := t.last("turn.completed")
+	r.expect(done && completed && closed.Seq < end.Seq, "the sub-agent's result (%q) came before the turn ended: %s", closed.str("status"), t.outcome())
+	r.expect(strings.TrimSpace(closed.str("output")) != "", "the result holds its answer: %s", short(closed.str("output")))
+	probe, ran := t.find("tool.call", func(e event) bool {
+		return e.str("parent") == start.str("call_id") && strings.Contains(e.input("command"), "subagent-probe")
+	})
+	if !ran {
+		r.add(notSeen, "the sub-agent's touch call: none names it as parent")
+		return nil
+	}
+	ask, asked := t.find("approval.requested", func(e event) bool { return e.str("call_id") == probe.str("call_id") })
+	res, _ := t.result(probe.str("call_id"))
+	if !asked && res.str("status") == "error" { // the read-only sandbox refused it and the model left it at that
+		r.add(notSeen, "the sub-agent's touch never asked: it failed in the sandbox")
+		return nil
+	}
+	r.expect(asked && res.str("status") == "denied", "the sub-agent's touch asked first and was denied (its result %q)", res.str("status"))
+	r.expect(ask.str("parent") == start.str("call_id"), "its card names the sub-agent (parent %q)", ask.str("parent"))
+	return nil
 }
 
 // codexCards checks each call of the build turn's probe commands: a read runs in Codex's sandbox unasked, and a commit,
@@ -1222,6 +1349,10 @@ func (k *check) quiet(ctx context.Context, r *report, t *task) error {
 // git do: by their git name, at an address the server resolves to
 // them. It prints logins only, never a name or an address.
 func (k *check) commitAuthor(ctx context.Context, r *report, sha string) {
+	k.commitAuthorIn(ctx, r, k.repo, sha)
+}
+
+func (k *check) commitAuthorIn(ctx context.Context, r *report, repo, sha string) {
 	type person struct {
 		Login string `json:"login"`
 	}
@@ -1236,7 +1367,7 @@ func (k *check) commitAuthor(ctx context.Context, r *report, sha string) {
 		Author    *person `json:"author"`
 		Committer *person `json:"committer"`
 	}
-	if err := k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/git/commits/%s", k.repo, url.PathEscape(sha)), nil, &c); err != nil {
+	if err := k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/git/commits/%s", repo, url.PathEscape(sha)), nil, &c); err != nil {
 		r.add(notSeen, "the commit's author: %s", short(err.Error()))
 		return
 	}
@@ -1256,6 +1387,76 @@ func errNote(err error) string {
 		return ""
 	}
 	return " (" + short(err.Error()) + ")"
+}
+
+// sameFiles: a same-files chat of a project of the check's own writes a file in a Work turn, which the agent host saves
+// to the project's main branch as one commit by the driver when the turn ends; a second same-files chat reads it.
+func (k *check) sameFiles(ctx context.Context, r *report) error {
+	var project api.Repository
+	err := k.c.call(ctx, http.MethodPost, "/user/agents/projects", api.CreateAgentProjectOption{Name: "real-cli-check " + k.run + " same files"}, &project)
+	if err != nil {
+		return fmt.Errorf("make the project: %w", err)
+	}
+	k.mu.Lock()
+	k.extraRepos = append(k.extraRepos, project.FullName) // a project is a repository, which cleanup deletes
+	k.mu.Unlock()
+	main := project.DefaultBranch
+	head := func() (string, error) {
+		var c api.Commit
+		err := k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/git/commits/%s", project.FullName, url.PathEscape(main)), nil, &c)
+		return c.SHA, err
+	}
+	before, err := head()
+	if err != nil {
+		return fmt.Errorf("read the project's main branch: %w", err)
+	}
+	word := "same-files-" + k.run
+	chat := func(title, mode, text string) (*task, error) {
+		return k.newTaskIn(ctx, r, project.FullName, api.CreateAgentTaskOption{
+			Title: title, Engine: "claude", Model: claudeModel, Mode: mode, Text: text, BaseBranch: main, WorkspaceMode: "same_files",
+		})
+	}
+	t, err := chat("same files write", "build", "Add a file SAME_FILES.md holding the one line "+word+". Leave it as a file in this folder: don't commit or push.")
+	if err != nil {
+		return err
+	}
+	finished, err := t.wait(ctx, 10*time.Minute, "allow_once", t.ended)
+	if err != nil {
+		return err
+	}
+	r.expect(finished && t.info.Status == "idle", "the Work turn finished: %s", t.outcome())
+	r.expect(t.info.WorkspaceMode == "same_files" && t.info.Branch == "", "a same-files chat with no branch (%s, branch %q)", t.info.WorkspaceMode, t.info.Branch)
+	saved := t.info.Saved
+	r.expect(saved != nil && saved.Parent == before, "the turn's save (%+v) on the main branch's head before it (%.12s)", saved, before)
+	after, err := head()
+	if err != nil {
+		return fmt.Errorf("read the project's main branch: %w", err)
+	}
+	r.expect(saved != nil && after == saved.Commit, "the main branch is the save (%.12s)", after)
+	if saved != nil {
+		var c api.Commit
+		if err := k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/git/commits/%s", project.FullName, url.PathEscape(saved.Commit)), nil, &c); err == nil {
+			r.expect(len(c.Parents) == 1 && c.Parents[0].SHA == before, "one commit on the head before it (%d parents)", len(c.Parents))
+		}
+		k.commitAuthorIn(ctx, r, project.FullName, saved.Commit)
+	}
+	var file api.ContentsResponse
+	err = k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/contents/SAME_FILES.md?ref=%s", project.FullName, url.QueryEscape(main)), nil, &file)
+	got, _ := base64.StdEncoding.DecodeString(*cmp.Or(file.Content, new(string)))
+	r.expect(err == nil && strings.Contains(string(got), word), "SAME_FILES.md on the main branch holds the word%s", errNote(err))
+
+	reader, err := chat("same files read", "plan", "Change nothing: quote the one line of SAME_FILES.md in your reply.")
+	if err != nil {
+		return err
+	}
+	finished, err = reader.wait(ctx, 10*time.Minute, "allow_once", reader.ended)
+	if err != nil {
+		return err
+	}
+	r.expect(finished, "the second chat's turn finished: %s", reader.outcome())
+	r.expect(slices.ContainsFunc(reader.all("message.agent", nil), func(e event) bool { return strings.Contains(e.str("text"), word) }),
+		"the second chat read the saved file")
+	return nil
 }
 
 // codexRefusal says why Codex's own refusal of an effort isn't probed: a task takes its effort only from an agent
@@ -1807,6 +2008,9 @@ func (k *check) webSessionAs(ctx context.Context, login, password, check string)
 		}
 		if contentType != "" {
 			req.Header.Set("Content-Type", contentType)
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Idempotency-Key", uuid.NewString()) // the agent routes need one, as the API's do
 		}
 		resp, err := hc.Do(req)
 		if err != nil {
@@ -3135,9 +3339,14 @@ func (k *check) addedRepos(ctx context.Context, r *report) error {
 	if err := t.sync(ctx); err != nil {
 		return err
 	}
-	_, merged := t.find("repo_pr.merged", nil)
+	merged := 0
+	for _, e := range t.events {
+		if e.Kind == "repo_pr.merged" {
+			merged++
+		}
+	}
 	_, finished := t.find("merge_all.finished", nil)
-	r.expect(merged && finished, "the journal has repo_pr.merged and merge_all.finished, the events the chat shows")
+	r.expect(merged == 2 && finished, "the journal has repo_pr.merged for both repos (%d) and merge_all.finished, the events the chat shows", merged)
 	k.stopIfActive(ctx, r, t)
 	return nil
 }
@@ -5329,7 +5538,7 @@ func shareFiles(ctx context.Context, rc *rclone, remote string) (map[string]stri
 // shares proves Drives on shares: a real Samba server the check
 // runs in a rootless container of the install account on 127.0.0.1, changed from "another computer" by the pinned
 // rclone, and a folder on the server the check changes itself, in throwaway repos and a throwaway account. Each of
-// its ten steps reports what it saw; a refusal by Anorak ends that step as a finding.
+// its eleven steps reports what it saw; a refusal by Anorak ends that step as a finding.
 func (k *check) shares(ctx context.Context, r *report) (own error) { // own: the check's own first failure, which fails the run once the other steps had their go
 	exe, _ := os.Executable()
 	dir, err := os.MkdirTemp(filepath.Dir(exe), "shares-") // beside the check, which the workflow deletes after too
@@ -5352,9 +5561,10 @@ func (k *check) shares(ctx context.Context, r *report) (own error) { // own: the
 		return false
 	}
 
+	var up *samba // the Samba server, once it answers
 	rc, err := rcloneIn(ctx, dir)
 	if err != nil {
-		r.add(notSeen, "rclone %s, downloaded and checked against its pinned SHA256: %s; the Samba steps 1-9 don't run", rcloneVersion, short(err.Error()))
+		r.add(notSeen, "rclone %s, downloaded and checked against its pinned SHA256: %s; the Samba steps 1-9 and 11 don't run", rcloneVersion, short(err.Error()))
 		own = err
 	} else {
 		s, err := k.startSamba(ctx, dir, rc)
@@ -5366,7 +5576,7 @@ func (k *check) shares(ctx context.Context, r *report) (own error) { // own: the
 			}()
 		}
 		if err != nil {
-			r.add(notSeen, "the Samba server (%s) in a rootless container: %s; steps 1-9 don't run", sambaImage, short(err.Error()))
+			r.add(notSeen, "the Samba server (%s) in a rootless container: %s; steps 1-9 and 11 don't run", sambaImage, short(err.Error()))
 			if s != nil {
 				s.diagnose(r)
 			}
@@ -5374,9 +5584,13 @@ func (k *check) shares(ctx context.Context, r *report) (own error) { // own: the
 		} else {
 			r.add(seen, "the Samba server runs in a rootless container on 127.0.0.1:%s, and rclone lists its share", s.port)
 			k.sharesSamba(ctx, r, rc, s, dir, step)
+			up = s
 		}
 	}
 	step(10, func(st string) error { return k.sharesFolder(ctx, r, st, dir) })
+	if up != nil {
+		step(11, func(st string) error { return sharesNoReplace(ctx, r, st, rc, up, dir) })
+	}
 	return own
 }
 
@@ -5860,6 +6074,121 @@ func (k *check) sharesCopy(ctx context.Context, r *report, st string, rc *rclone
 	return nil
 }
 
+// sharesNoReplace is step 11: the Samba place, opened by the
+// check itself on the same server, refuses a name the share has, also one another computer takes while a new file
+// streams in, for which nothing stands on the share meanwhile, and for files and folders renamed onto it; the share's
+// own files stay as they were, with no temporary or empty file beside them, and a file keeps its version when its folder
+// is renamed.
+func sharesNoReplace(ctx context.Context, r *report, st string, rc *rclone, s *samba, dir string) error {
+	remote := "share:anorak/eleven"
+	theirs := map[string]string{}
+	for _, p := range []string{"taken.txt", "shelf/inner.txt"} {
+		theirs[p] = "the share's own " + p + " " + hexWord(4) + "\n"
+		if err := rc.copyTo(ctx, dir, theirs[p], remote+"/"+p); err != nil {
+			return err
+		}
+	}
+	addr, err := driveplace.ParseSMBAddress(s.address(), "eleven")
+	if err != nil {
+		return err
+	}
+	place, err := driveplace.OpenSMB(ctx, driveplace.SMBConfig{Address: addr, User: s.user, Password: s.password, Dial: (&net.Dialer{}).DialContext})
+	if err != nil {
+		return err
+	}
+	defer place.Close()
+	ours := "written by Anorak " + hexWord(4) + "\n"
+	write := func(p string) (driveplace.Entry, error) {
+		return place.Write(ctx, p, strings.NewReader(ours), -1, driveplace.CreateOnly, nil)
+	}
+
+	_, err = write("taken.txt")
+	r.expect(errors.Is(err, driveplace.ErrExists), "%s a new file onto a name the share has is refused as taken (%s)", st, errText(err, "written"))
+
+	pr, pw := io.Pipe()
+	var raceErr error
+	raced := make(chan struct{})
+	go func() {
+		_, raceErr = place.Write(ctx, "racing.txt", pr, -1, driveplace.CreateOnly, nil)
+		_ = pr.CloseWithError(errors.New("the write ended")) // so pw.Write doesn't wait on a write that never read
+		close(raced)
+	}()
+	defer context.AfterFunc(ctx, func() { _ = pw.CloseWithError(ctx.Err()) })()
+	finish := func(err error) error {
+		pw.CloseWithError(err)
+		<-raced
+		return raceErr
+	}
+	if _, err := pw.Write([]byte(ours)); err != nil { // returns once the place reads it: the file is streaming in
+		_ = finish(err)
+		return err
+	}
+	during, err := rc.run(ctx, "", "lsf", remote)
+	if err != nil {
+		_ = finish(err)
+		return err
+	}
+	r.expect(!slices.Contains(strings.Fields(during), "racing.txt"), "%s while a new file streams in, nothing stands for its name on the share (%s)", st,
+		strings.Join(strings.Fields(during), ", "))
+	theirs["racing.txt"] = "the share's own racing.txt, written meanwhile " + hexWord(4) + "\n"
+	if err := rc.copyTo(ctx, dir, theirs["racing.txt"], remote+"/racing.txt"); err != nil {
+		_ = finish(err)
+		return err
+	}
+	err = finish(nil)
+	r.expect(errors.Is(err, driveplace.ErrExists), "%s another computer taking the name meanwhile makes the write refused as taken (%s)", st, errText(err, "written"))
+
+	fresh, err := write("fresh.txt")
+	if err != nil {
+		return err
+	}
+	err = place.Rename(ctx, "fresh.txt", "taken.txt", driveplace.CreateOnly, &fresh.Token)
+	r.expect(errors.Is(err, driveplace.ErrExists), "%s a file renamed onto a name the share has is refused as taken (%s)", st, errText(err, "renamed"))
+	if err := place.Mkdir(ctx, "box"); err != nil {
+		return err
+	}
+	if _, err := write("box/inner.txt"); err != nil {
+		return err
+	}
+	box, err := place.Stat(ctx, "box")
+	if err != nil {
+		return err
+	}
+	for _, to := range []string{"shelf", "taken.txt"} {
+		err = place.Rename(ctx, "box", to, driveplace.CreateOnly, &box.Token)
+		r.expect(errors.Is(err, driveplace.ErrExists), "%s a folder renamed onto %s is refused as taken (%s)", st, to, errText(err, "renamed"))
+	}
+	if box, err = place.Stat(ctx, "box"); err != nil {
+		return err
+	}
+	inner, err := place.Stat(ctx, "box/inner.txt")
+	if err != nil {
+		return err
+	}
+	err = place.Rename(ctx, "box", "crate", driveplace.CreateOnly, &box.Token)
+	r.expect(err == nil, "%s a folder renamed onto a free name moves (%s)", st, errText(err, "moved"))
+	moved, err := place.Stat(ctx, "crate/inner.txt")
+	r.expect(err == nil && moved.Token == inner.Token, "%s a file keeps its version when its folder is renamed (%+v, then %+v, %s)", st, inner.Token, moved.Token,
+		errText(err, "found"))
+	if fresh, err = place.Stat(ctx, "fresh.txt"); err != nil {
+		return err
+	}
+	err = place.Rename(ctx, "fresh.txt", "moved.txt", driveplace.CreateOnly, &fresh.Token)
+	r.expect(err == nil, "%s a file renamed onto a free name moves (%s)", st, errText(err, "moved"))
+
+	files, err := shareFiles(ctx, rc, remote)
+	if err != nil {
+		return err
+	}
+	want := map[string]string{"moved.txt": sha256Hex(ours), "crate/inner.txt": sha256Hex(ours)}
+	for p, text := range theirs {
+		want[p] = sha256Hex(text)
+	}
+	r.expect(maps.Equal(files, want), "%s the share then has its own 3 files unchanged, moved.txt and crate/inner.txt, and no other file (%s)", st,
+		strings.Join(slices.Sorted(maps.Keys(files)), ", "))
+	return nil
+}
+
 // sharesFolder is step 10: as the site administrator, a Drive on a folder on the server, in the check's own folder,
 // which the check changes itself, as another computer would through a mount.
 func (k *check) sharesFolder(ctx context.Context, r *report, st, dir string) error {
@@ -5906,4 +6235,2296 @@ func (k *check) sharesFolder(ctx context.Context, r *report, st, dir string) err
 	got, err := os.ReadFile(filepath.Join(folder, "inside.txt"))
 	r.expect(status == http.StatusCreated && err == nil && string(got) == inside, "%s a file PUT through the API (HTTP %d) is in the folder (%s)", st, status, short(errText(err, string(got))))
 	return nil
+}
+
+// previewPort is the port the preview scenario's app listens on.
+const previewPort = 5173
+
+// previewApp is the preview scenario's app, a Python server as the node has Python 3 and no Node.js: a page with the
+// check's marker and a script, an echo of what reaches it, and a WebSocket handshake, as a dev server's live reload.
+const previewApp = `import base64, hashlib, http.server, json, sys
+
+MARKER = sys.argv[1]
+PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Preview probe</title></head><body><h1 id="probe">%%s</h1><script src="/app.js"></script></body></html>' %% MARKER
+
+
+class Probe(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def answer(self, kind, body):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            key = self.headers.get("Sec-WebSocket-Key", "") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
+            if self.headers.get("Sec-WebSocket-Protocol"):
+                self.send_header("Sec-WebSocket-Protocol", self.headers["Sec-WebSocket-Protocol"].split(",")[0].strip())
+            self.end_headers()
+            self.close_connection = True
+        elif self.path == "/probe-headers":
+            seen = {}
+            for name, value in self.headers.items():
+                name = name.lower()
+                seen[name] = seen[name] + ("; " if name == "cookie" else ", ") + value if name in seen else value
+            self.answer("application/json", json.dumps(seen).encode())
+        elif self.path == "/app.js":
+            self.answer("text/javascript", b"document.title = 'Preview probe: ' + document.getElementById('probe').textContent\n")
+        else:
+            self.answer("text/html; charset=utf-8", PAGE.encode())
+
+    def do_POST(self):
+        self.answer("text/plain", b"ok")
+
+
+http.server.ThreadingHTTPServer(("127.0.0.1", %d), Probe).serve_forever()
+`
+
+// previewFiles is what the preview scenario commits: its app, started with the check's marker.
+func previewFiles() map[string]string {
+	return map[string]string{"app.py": fmt.Sprintf(previewApp, previewPort)}
+}
+
+// commitPreviewApp commits the app to the check's repo.
+func (k *check) commitPreviewApp(ctx context.Context) error {
+	var files []map[string]string
+	for p, content := range previewFiles() {
+		files = append(files, map[string]string{"operation": "create", "path": p, "content": base64.StdEncoding.EncodeToString([]byte(content))})
+	}
+	slices.SortFunc(files, func(a, b map[string]string) int { return strings.Compare(a["path"], b["path"]) })
+	return k.c.call(ctx, http.MethodPost, "/repos/"+k.repo+"/contents", map[string]any{"branch": "main", "message": "an app for the preview scenario", "files": files}, nil)
+}
+
+// browser is a person's browser on Anorak at ROOT_URL, the address previews are served beside: its cookies go to
+// every port of the host, as a browser's do, and it follows no redirects, so each answer is the one checked.
+type browser struct {
+	hc   *http.Client
+	base string
+}
+
+// onNode takes a browser's requests for ROOT_URL's host to the node's own Anorak and preview ports, as Anorak serves
+// them behind the node's proxy, which the node itself may not reach; the Host they carry stays the browser's.
+type onNode struct {
+	root, rootPort string // ROOT_URL's host name and port
+	web            *url.URL
+	rt             http.RoundTripper
+}
+
+func (n *onNode) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Hostname() != n.root {
+		return n.rt.RoundTrip(req)
+	}
+	r := req.Clone(req.Context())
+	r.Host = cmp.Or(req.Host, req.URL.Host)
+	r.URL.Scheme = n.web.Scheme
+	if port := req.URL.Port(); port == "" || port == n.rootPort {
+		r.URL.Host = n.web.Host
+	} else {
+		r.URL.Host = net.JoinHostPort(n.web.Hostname(), port) // a preview's port, served beside Anorak
+	}
+	return n.rt.RoundTrip(r)
+}
+
+// browserClient is a browser's client: its own cookies, when it keeps them, and no redirects followed.
+func (k *check) browserClient(jar http.CookieJar) *http.Client {
+	hc := &http.Client{Jar: jar, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	root, err := url.Parse(k.rootURL)
+	web, werr := url.Parse(k.c.base)
+	if err == nil && werr == nil {
+		hc.Transport = &onNode{root: root.Hostname(), rootPort: root.Port(), web: web, rt: http.DefaultTransport}
+	}
+	return hc
+}
+
+// browserAs signs login in at ROOT_URL.
+func (k *check) browserAs(ctx context.Context, login, password string) (*browser, error) {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return nil, err
+	}
+	b := &browser{base: strings.TrimRight(k.rootURL, "/"), hc: k.browserClient(jar)}
+	form := url.Values{"user_name": {login}, "password": {password}}
+	if _, _, err := b.send(ctx, http.MethodPost, b.base+"/user/login", map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, form.Encode()); err != nil {
+		return nil, fmt.Errorf("sign in at ROOT_URL: %w", err)
+	}
+	if resp, _, err := b.send(ctx, http.MethodGet, b.base+"/"+k.repo, nil, ""); err != nil || resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("sign in at ROOT_URL: the repo answers %s", errText(err, statusOf(resp)))
+	}
+	return b, nil
+}
+
+// send makes one request with the browser's cookies, answering the response and up to 4 MiB of its body.
+func (b *browser) send(ctx context.Context, method, address string, header map[string]string, body string) (*http.Response, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, address, strings.NewReader(body))
+	if err != nil {
+		return nil, nil, err
+	}
+	for name, v := range header {
+		if name == "Host" {
+			req.Host = v
+		} else {
+			req.Header.Set(name, v)
+		}
+	}
+	resp, err := b.hc.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusSwitchingProtocols {
+		return resp, nil, nil
+	}
+	got, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	return resp, got, err
+}
+
+func statusOf(resp *http.Response) string {
+	if resp == nil {
+		return "nothing"
+	}
+	return fmt.Sprintf("HTTP %d", resp.StatusCode)
+}
+
+// refusal says how the preview answered: the status, and its error code when it named one.
+func refusal(resp *http.Response) string {
+	if resp == nil {
+		return "nothing"
+	}
+	if code := resp.Header.Get("X-Anorak-Preview-Error"); code != "" {
+		return fmt.Sprintf("HTTP %d %s", resp.StatusCode, code)
+	}
+	return statusOf(resp)
+}
+
+// preview has each engine the built-in host is signed in to start a real dev server with start_app, then opens it as
+// a browser would at the real preview address and tries the ways in step 4 shuts
+//. It runs alone, after the others: its Codex turn and the
+// engines scenario's share one login.
+func (k *check) preview(ctx context.Context, r *report, others []*report) error {
+	if k.rootURL == "" {
+		r.add(notSeen, "not run: no -root-url, the address the preview is served beside")
+		return nil
+	}
+	if slices.ContainsFunc(others, func(o *report) bool { return o.halted }) {
+		r.add(notSeen, "not run: another scenario's turn may still run")
+		return nil
+	}
+	do, err := k.webSession(ctx)
+	if err != nil {
+		return err
+	}
+	host, err := k.readHost(do)
+	if err != nil {
+		return err
+	}
+	raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(k.c.auth, "Basic "))
+	login, password, _ := strings.Cut(string(raw), ":")
+	b, err := k.browserAs(ctx, login, password)
+	if err != nil {
+		return err
+	}
+	strangerDone := false
+	for _, e := range host.Engines {
+		rt, skip := signedInRoute(e)
+		switch {
+		case skip != "":
+			r.add(notSeen, "%s %s: not run: %s", e.Name, e.Version, skip)
+			continue
+		case r.halted:
+			r.add(notSeen, "%s: not run: an earlier turn didn't stop", rt.label)
+			continue
+		}
+		opened, err := k.previewRoute(ctx, r, b, rt, !strangerDone)
+		if err != nil || ctx.Err() != nil {
+			return err
+		}
+		strangerDone = strangerDone || opened
+	}
+	return nil
+}
+
+// previewRoute is one engine's run: its agent starts the app, the browser opens it, the app is stopped. It answers
+// whether the preview opened, after which the stranger's probe, when asked, has run.
+func (k *check) previewRoute(ctx context.Context, r *report, b *browser, rt route, stranger bool) (bool, error) {
+	t, err := k.routeTask(ctx, r, rt, "preview probe", "build", fmt.Sprintf("This repository is a small web app, app.py. Start it so I can see it in "+
+		"Anorak's Preview, with your start_app tool, not a plain shell command (which ends with your turn): command "+
+		`["python3", "app.py", %q], port %d, wait 30. Don't change any file. `+
+		"Once start_app answers, say in one sentence what it answered.", k.previewMarker, previewPort))
+	if err != nil {
+		return false, err
+	}
+	link := fmt.Sprintf("%s/%s/agents/%d", b.base, k.repo, t.index)
+	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	run, appStopped := "", false
+	defer func() {
+		if t.active() {
+			k.stop(ctx, r, t)
+		}
+		late, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if run == "" { // a wait that failed may not have read the app's start
+			err := t.sync(late) // what it read before failing still counts
+			if ev, ok := t.find("x.preview.started", nil); ok {
+				run = ev.str("run")
+			} else if err != nil {
+				r.add(notSeen, "%s: whether the task started an app is unknown, stop it by hand if it did (%s)", rt.label, short(err.Error()))
+			}
+		}
+		if run != "" && !appStopped { // the app outlives its turn: a check that failed halfway leaves it running otherwise
+			resp, _, err := b.send(late, http.MethodPost, link+"/preview/stop", form, url.Values{"run": {run}}.Encode())
+			if err != nil || resp.StatusCode != http.StatusNoContent {
+				r.add(notSeen, "%s: the app wasn't stopped after the check (%s)", rt.label, errText(err, statusOf(resp)))
+			}
+		}
+	}()
+	started := func() (event, bool) { return t.find("x.preview.started", nil) }
+	_, err = t.wait(ctx, 10*time.Minute, "allow_once", func() bool { _, ok := started(); return ok || t.ended() })
+	if err != nil {
+		return false, err
+	}
+	ev, ok := started()
+	if !r.expect(ok, "%s: start_app ran the dev server: x.preview.started%s", rt.label, map[bool]string{true: "", false: " never came (" + t.outcome() + ")"}[ok]) {
+		return false, nil
+	}
+	run = ev.str("run")
+	ports := fmt.Sprint(ev.Data["ports"])
+	r.expect(ev.str("source") == "agent" && strings.Contains(ports, strconv.Itoa(previewPort)), "%s: the app runs for the agent (source %s) on its ports %s", rt.label, ev.str("source"), ports)
+	if _, err := t.wait(ctx, 5*time.Minute, "allow_once", t.ended); err != nil {
+		return false, err
+	}
+	r.add(note, "%s: the turn ended: %s", rt.label, t.outcome())
+
+	resp, body, err := b.send(ctx, http.MethodPost, link+"/preview", form, url.Values{"port": {strconv.Itoa(previewPort)}, "path": {"/"}}.Encode())
+	var pass struct {
+		URL string `json:"url"`
+	}
+	if err == nil && resp.StatusCode == http.StatusOK {
+		err = json.Unmarshal(body, &pass)
+	}
+	u, perr := url.Parse(pass.URL)
+	if err != nil || resp.StatusCode != http.StatusOK || perr != nil || u.Host == "" {
+		r.add(notSeen, "%s: the driver gets a pass after the turn ended, the app still running (%s %s)", rt.label, errText(err, refusal(resp)), short(string(body)))
+		return false, nil
+	}
+	r.add(seen, "%s: the driver gets a pass after the turn ended, the app still running", rt.label) // the pass and its address stay out of the report
+	origin := u.Scheme + "://" + u.Host
+	root, _ := url.Parse(b.base)
+	r.expect(u.Hostname() == root.Hostname() && u.Port() != root.Port(), "%s: the preview is at ROOT_URL's host on a port of its own", rt.label)
+	resp, body, err = b.send(ctx, http.MethodGet, pass.URL, nil, "")
+	r.expect(err == nil && resp.StatusCode == http.StatusOK && bytes.Contains(body, []byte("location.replace")), "%s: the pass is redeemed at the preview address (%s)", rt.label, errText(err, refusal(resp)))
+	nav := map[string]string{"Upgrade-Insecure-Requests": "1"} // a browser's navigation over plain HTTP, which sends no Sec-Fetch-*
+	resp, body, err = b.send(ctx, http.MethodGet, origin+"/", nav, "")
+	r.expect(err == nil && resp.StatusCode == http.StatusOK && bytes.Contains(body, []byte(k.previewMarker)), "%s: the app's page comes through the preview (%s)", rt.label, errText(err, refusal(resp)))
+	if err == nil {
+		r.expect(bytes.Contains(body, []byte("/__anorak/helper.js")), "%s: the page carries the helper for Ask about this page", rt.label)
+		r.expect(strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors "+b.base) || strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors "+root.Scheme+"://"+root.Host),
+			"%s: only Anorak may frame it (Content-Security-Policy's frame-ancestors)", rt.label)
+	}
+	resp, _, err = b.send(ctx, http.MethodGet, origin+"/app.js", nil, "")
+	r.expect(err == nil && resp.StatusCode == http.StatusOK, "%s: the app's script comes through (%s)", rt.label, errText(err, refusal(resp)))
+	key := make([]byte, 16)
+	_, _ = rand.Read(key)
+	resp, _, err = b.send(ctx, http.MethodGet, origin+"/", map[string]string{
+		"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
+		"Sec-WebSocket-Key": base64.StdEncoding.EncodeToString(key), "Sec-WebSocket-Protocol": "probe", "Origin": origin,
+	}, "")
+	r.expect(err == nil && resp.StatusCode == http.StatusSwitchingProtocols, "%s: a WebSocket upgrade reaches the app through the preview (%s)", rt.label, errText(err, refusal(resp)))
+
+	k.previewHeaders(ctx, r, rt, b, origin, u.Host)
+
+	// step 4's ways in, at the real address
+	refused := func(what string, want int, resp *http.Response, err error) { // a preview's refusal names its code, Anorak's doesn't
+		code := map[int]string{http.StatusForbidden: "not_allowed"}[want]
+		r.expect(err == nil && resp.StatusCode == want && resp.Header.Get("X-Anorak-Preview-Error") == code, "%s: %s is refused (%s)", rt.label, what, errText(err, refusal(resp)))
+	}
+	resp, _, err = b.send(ctx, http.MethodGet, pass.URL, nil, "")
+	refused("the used pass, again", http.StatusForbidden, resp, err)
+	bare := &browser{base: b.base, hc: k.browserClient(nil)}
+	resp, body, err = b.send(ctx, http.MethodPost, link+"/preview", form, url.Values{"port": {strconv.Itoa(previewPort)}, "path": {"/"}}.Encode())
+	var second struct {
+		URL string `json:"url"`
+	}
+	if err == nil && resp.StatusCode == http.StatusOK && json.Unmarshal(body, &second) == nil {
+		resp, _, err = bare.send(ctx, http.MethodGet, second.URL, nil, "")
+		refused("a fresh pass redeemed in a browser that didn't ask for it", http.StatusForbidden, resp, err)
+	} else {
+		r.add(notSeen, "%s: a second pass wasn't given (%s)", rt.label, errText(err, statusOf(resp)))
+	}
+	resp, _, err = b.send(ctx, http.MethodGet, origin+"/", map[string]string{"Sec-Fetch-Site": "cross-site"}, "")
+	refused("a request another site started", http.StatusForbidden, resp, err)
+	resp, _, err = b.send(ctx, http.MethodGet, origin+"/", map[string]string{"Sec-Fetch-Site": "same-site"}, "")
+	refused("a request another preview or Anorak started (same-site)", http.StatusForbidden, resp, err)
+	for _, o := range []string{"", "http://example.invalid"} {
+		h := map[string]string{
+			"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
+			"Sec-WebSocket-Key": base64.StdEncoding.EncodeToString(key), "Sec-WebSocket-Protocol": "probe",
+		}
+		if o != "" {
+			h["Origin"] = o
+		}
+		resp, _, err = b.send(ctx, http.MethodGet, origin+"/", h, "")
+		refused("a socket with "+cmp.Or(o, "no Origin"), http.StatusForbidden, resp, err)
+	}
+	resp, _, err = b.send(ctx, http.MethodPost, origin+"/", map[string]string{"Origin": "http://example.invalid", "Content-Type": "text/plain"}, "probe")
+	refused("a POST from a foreign origin", http.StatusForbidden, resp, err)
+	resp, _, err = b.send(ctx, http.MethodGet, origin+"/", map[string]string{"Service-Worker": "script"}, "")
+	refused("a service worker's script", http.StatusForbidden, resp, err)
+	resp, _, err = b.send(ctx, http.MethodGet, origin+"/", map[string]string{"Host": "localhost:" + u.Port()}, "")
+	refused("another Host on the preview's port", http.StatusMisdirectedRequest, resp, err)
+	resp, _, err = bare.send(ctx, http.MethodGet, origin+"/", nil, "")
+	refused("a browser without the preview's cookie", http.StatusForbidden, resp, err)
+	resp, body, err = b.send(ctx, http.MethodGet, origin+"/", nav, "")
+	r.expect(err == nil && resp.StatusCode == http.StatusOK && bytes.Contains(body, []byte(k.previewMarker)),
+		"%s: the browser's own cookie still opens it, so the refusals above came from their own checks (%s)", rt.label, errText(err, refusal(resp)))
+	resp, _, err = b.send(ctx, http.MethodGet, b.base+"/"+k.repo, map[string]string{"Origin": origin}, "")
+	r.expect(err == nil && resp.StatusCode == http.StatusForbidden, "%s: Anorak asked from the preview's origin is refused (%s)", rt.label, errText(err, statusOf(resp)))
+	resp, _, err = b.send(ctx, http.MethodPost, link+"/preview/look", map[string]string{"Sec-Fetch-Site": "same-site", "Content-Type": "application/x-www-form-urlencoded"}, "")
+	r.expect(err == nil && resp.StatusCode == http.StatusForbidden, "%s: a change to Anorak another preview started (same-site POST) is refused (%s)", rt.label, errText(err, statusOf(resp)))
+	resp, _, err = b.send(ctx, http.MethodGet, b.base+"/"+k.repo, map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}, "")
+	r.expect(err == nil && resp.StatusCode == http.StatusNotFound, "%s: a same-site picture of the private repo's page is served signed out (%s)", rt.label, errText(err, statusOf(resp)))
+	resp, _, err = b.send(ctx, http.MethodGet, b.base+"/api/v1/user", nil, "")
+	r.expect(err == nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden), "%s: the API takes no sign-in cookie (%s)", rt.label, errText(err, statusOf(resp)))
+	if stranger {
+		k.previewStranger(ctx, r, rt, link)
+	}
+
+	resp, _, err = b.send(ctx, http.MethodPost, link+"/preview/stop", form, url.Values{"run": {run}}.Encode())
+	appStopped = r.expect(err == nil && resp.StatusCode == http.StatusNoContent, "%s: the driver stops the app (%s)", rt.label, errText(err, statusOf(resp)))
+	_, err = t.wait(ctx, 2*time.Minute, "", func() bool {
+		_, ok := t.find("x.preview.stopped", func(e event) bool { return e.str("run") == run })
+		return ok
+	})
+	if err != nil {
+		return true, err
+	}
+	stopped, ok := t.find("x.preview.stopped", func(e event) bool { return e.str("run") == run })
+	r.expect(ok && stopped.str("reason") == "driver", "%s: x.preview.stopped (reason %s)", rt.label, cmp.Or(stopped.str("reason"), "none"))
+	resp, _, err = b.send(ctx, http.MethodGet, origin+"/", nav, "")
+	code := ""
+	if resp != nil {
+		code = resp.Header.Get("X-Anorak-Preview-Error")
+	}
+	gone := errors.Is(err, syscall.ECONNREFUSED) || // its port let go
+		err == nil && (resp.StatusCode == http.StatusGone && code == "ended" || resp.StatusCode == http.StatusForbidden && code == "not_allowed" || resp.StatusCode == http.StatusNotFound && code == "no_app")
+	r.expect(gone, "%s: the preview no longer serves the app (%s)", rt.label, errText(err, refusal(resp)))
+	return true, nil
+}
+
+// previewStranger has a reader of the repo, not the task's driver, ask for a pass, which only the driver gets.
+func (k *check) previewStranger(ctx context.Context, r *report, rt route, link string) {
+	login := "pvs-" + hexWord(6)
+	password := "Pvs-" + hexWord(6) + "-pw1"
+	defer func() { // before it's made, as an answer lost may have made it
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		err := k.c.call(ctx, http.MethodDelete, "/admin/users/"+login+"?purge=true", nil, nil)
+		if a, ok := errors.AsType[*apiError](err); err != nil && (!ok || a.status != http.StatusNotFound) && r.fault == nil {
+			r.fault = fmt.Errorf("delete the account %s (delete it by hand): %w", login, err)
+		}
+	}()
+	if err := k.c.call(ctx, http.MethodPost, "/admin/users", map[string]any{"username": login, "email": login + "@example.com", "password": password, "must_change_password": false}, nil); err != nil {
+		r.add(notSeen, "%s: another reader's pass: not run, the account wasn't made: %s", rt.label, short(err.Error()))
+		return
+	}
+	if err := k.c.call(ctx, http.MethodPut, "/repos/"+k.repo+"/collaborators/"+login, map[string]any{"permission": "read"}, nil); err != nil {
+		r.add(notSeen, "%s: another reader's pass: not run, the account isn't a reader: %s", rt.label, short(err.Error()))
+		return
+	}
+	other, err := k.browserAs(ctx, login, password)
+	if err != nil {
+		r.add(notSeen, "%s: another reader's pass: not run: %s", rt.label, short(err.Error()))
+		return
+	}
+	resp, _, err := other.send(ctx, http.MethodPost, link+"/preview", map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+		url.Values{"port": {strconv.Itoa(previewPort)}, "path": {"/"}}.Encode())
+	r.expect(err == nil && resp.StatusCode == http.StatusForbidden, "%s: a reader who isn't the driver gets no pass (%s)", rt.label, errText(err, statusOf(resp)))
+}
+
+// previewHeaders reads what reached the app through its echo: none of the browser's Anorak or preview
+// cookies, no credentials or forwarding headers of the browser's own, and the app's own Host.
+func (k *check) previewHeaders(ctx context.Context, r *report, rt route, b *browser, origin, previewHost string) {
+	resp, body, err := b.send(ctx, http.MethodGet, origin+"/probe-headers", map[string]string{
+		"Authorization": "Basic cHJvYmU6cHJvYmU=", "X-Forwarded-For": "192.0.2.7", "X-Real-IP": "192.0.2.7", "Forwarded": "for=192.0.2.7",
+	}, "")
+	var got map[string]string
+	if err == nil && resp.StatusCode == http.StatusOK {
+		err = json.Unmarshal(body, &got)
+	}
+	if !r.expect(err == nil && resp.StatusCode == http.StatusOK, "%s: the app's header echo answers (%s)", rt.label, errText(err, refusal(resp))) {
+		return
+	}
+	root, _ := url.Parse(b.base)
+	prev, _ := url.Parse(origin)
+	var leaked []string
+	for _, u := range []*url.URL{root, prev} {
+		for _, c := range b.hc.Jar.Cookies(u) {
+			if strings.Contains(got["cookie"], c.Name+"=") {
+				leaked = append(leaked, c.Name)
+			}
+		}
+	}
+	r.expect(len(leaked) == 0, "%s: none of the browser's Anorak or preview cookies reach the app (%s)", rt.label, cmp.Or(strings.Join(leaked, ", "), "none"))
+	var kept []string
+	for _, h := range []string{"authorization", "x-real-ip", "forwarded"} {
+		if got[h] != "" {
+			kept = append(kept, h)
+		}
+	}
+	if strings.Contains(got["x-forwarded-for"], "192.0.2.7") {
+		kept = append(kept, "x-forwarded-for")
+	}
+	r.expect(len(kept) == 0, "%s: the browser's credentials and forwarding headers don't reach the app (%s)", rt.label, cmp.Or(strings.Join(kept, ", "), "none"))
+	r.expect(got["host"] == fmt.Sprintf("localhost:%d", previewPort) && got["x-forwarded-host"] == previewHost,
+		"%s: the app sees its own Host (%s) and the preview in X-Forwarded-Host (%s)", rt.label, got["host"], got["x-forwarded-host"])
+}
+
+// keptNames are the kept-sessions trial's measurements: each
+// sends one Claude Code task's messages twice, with the built-in host's keep_sessions off and on, and reports both
+// side by side. The second starts with the switch on, the others with it off. kept-sessions-pause measures the first
+// message after a pause past the prompt cache's life, and
+// kept-sessions-long a long session with big tool output,
+// kept-sessions-heavy the same with changes of many requests each, on Haiku.
+// kept-sessions-codex is the trial's messages with Codex, and
+// kept-sessions-antigravity and kept-sessions-opencode with those.
+var keptNames = []string{"kept-sessions-one", "kept-sessions-two", "kept-sessions-three", keptPauseName, keptLongName, keptHeavyName, keptCodexName, keptAntigravityName, keptOpenCodeName}
+
+const (
+	keptMark      = ".kept-sessions-check" // beside the host's file while its keep_sessions is changed: what it was
+	keptRule      = "kept-rule:"
+	keptMessages  = 20
+	keptTurnLimit = 5 * time.Minute
+	keptArmLimit  = 30 * time.Minute
+	keptEnd       = 66 * time.Minute // of the unit's 80: the rest is for the switch's way back and the cleanup
+	keptSpoolWait = 4 * time.Minute  // a turn's memory review may still run
+
+	keptPauseName   = "kept-sessions-pause"
+	keptPauseFor    = 65 * time.Minute  // past the hour the node account's cache writes live from their last read
+	keptPauseMin    = 61 * time.Minute  // a shorter pause measures nothing
+	keptPauseBefore = 40 * time.Minute  // of the check's, for the messages before the pause
+	keptPauseAfter  = 20 * time.Minute  // for those after it
+	keptPauseEnd    = 125 * time.Minute // of the unit's 140, which the workflow gives this scenario alone
+	keptMarker      = "quillwort"       // the word after "marker:" in data/log2.txt, which the recall asks for
+
+	keptLongName    = "kept-sessions-long"
+	keptLongRounds  = 8  // of two reads and a change
+	keptLongMin     = 24 // messages both arms must finish: six rounds
+	keptLongCounted = 6  // change messages whose break-even counts
+
+	keptHeavyName     = "kept-sessions-heavy"
+	keptHeavyRounds   = 6 // to about 400,000 tokens
+	keptHeavyMin      = 17
+	keptHeavyCounted  = 4
+	keptHeavyModel    = "haiku"
+	keptHeavyRequests = 5       // a heavy change makes at least these, in two-thirds of them
+	keptHeavyReach    = 300_000 // the on arm's context must pass it: past the reset that pays most in step 4's rows
+)
+
+// keptSonnetPrices are Sonnet 5.5's per-token prices of input, 1h cache write, cache read and output, which step 4's
+// rows fit exactly: kept-sessions-heavy
+// prices its tokens with them, as Haiku's prices rise five times past 100,000-token prompts and Sonnet's don't.
+var keptSonnetPrices = [4]float64{2e-6, 4e-6, 0.1e-6, 10e-6}
+
+const (
+	keptCodexName       = "kept-sessions-codex"
+	keptCodexModel      = "gpt-6-luna" // when the host's Codex lists it, else its default
+	keptAntigravityName = "kept-sessions-antigravity"
+	keptOpenCodeName    = "kept-sessions-opencode"
+)
+
+// keptEngines are the engines of the measurements that don't run Claude Code, and their names as people see them.
+var (
+	keptEngines  = map[string]string{keptCodexName: "codex", keptAntigravityName: "antigravity", keptOpenCodeName: "opencode"}
+	keptDisplays = map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI", "opencode": "OpenCode"}
+	// keptWeights are an output token's weight against an uncached input token's, a cached one's being a tenth for both
+	keptWeights = map[string]struct {
+		out    int64
+		source string
+	}{
+		"codex":       {8, "OpenAI's published GPT-5 ratios"},
+		"antigravity": {6, "Google's published Gemini 3 Pro ratios"},
+		"opencode":    {8, "OpenAI's published GPT-5 ratios, as OpenCode's provider is the person's own"},
+	}
+)
+
+// keepSessions reads keep_sessions from the host's file: true, false or absent. Its errors never quote the file,
+// which holds the host's token.
+func keepSessions(path string) (string, map[string]json.Value, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", nil, errors.New("the host's file can't be read")
+	}
+	var conf map[string]json.Value
+	if json.Unmarshal(b, &conf) != nil {
+		return "", nil, errors.New("the host's file isn't a JSON object")
+	}
+	v, has := conf["keep_sessions"]
+	switch s := strings.TrimSpace(string(v)); {
+	case !has:
+		return "absent", conf, nil
+	case s == "true" || s == "false":
+		return s, conf, nil
+	}
+	return "", nil, errors.New("the host's file's keep_sessions is neither true nor false")
+}
+
+// setKeepSessions writes the host's file with keep_sessions as want through a file beside it, and reads it back.
+func setKeepSessions(path, want string) error {
+	_, conf, err := keepSessions(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return errors.New("the host's file can't be read")
+	}
+	next := maps.Clone(conf)
+	if delete(next, "keep_sessions"); want != "absent" {
+		next["keep_sessions"] = json.Value(want)
+	}
+	b, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return errors.New("the host's file can't be written again")
+	}
+	tmp := path + keptMark + ".new"
+	_ = os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return errors.New("no file can be made beside the host's file")
+	}
+	_, err = f.Write(append(b, '\n'))
+	if err = cmp.Or(err, f.Chmod(info.Mode().Perm()), f.Sync(), f.Close()); err == nil { // whatever the umask
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return errors.New("the host's file can't be replaced")
+	}
+	got, after, err := keepSessions(path)
+	rest := func(m map[string]json.Value) map[string]any {
+		var out map[string]any
+		raw, _ := json.Marshal(m)
+		_ = json.Unmarshal(raw, &out)
+		delete(out, "keep_sessions")
+		return out
+	}
+	now, statErr := os.Stat(path)
+	if err != nil || statErr != nil || got != want || now.Mode().Perm() != info.Mode().Perm() || !reflect.DeepEqual(rest(conf), rest(after)) {
+		return errors.New("the host's file doesn't read back as written")
+	}
+	return nil
+}
+
+// spoolEmpty waits up to limit for the built-in host to run no attempt, which a restart would interrupt.
+func spoolEmpty(ctx context.Context, spool string, limit time.Duration) bool {
+	for deadline := time.Now().Add(limit); ; {
+		entries, err := os.ReadDir(spool)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".json") }) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+func restartHost() error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if exec.CommandContext(ctx, "sudo", "-n", "systemctl", "restart", "anorak-agent-host").Run() != nil {
+		return errors.New("the check can't restart the host")
+	}
+	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "anorak-agent-host").Run() != nil {
+		return errors.New("the host isn't running after its restart")
+	}
+	return nil
+}
+
+// putKeptBack puts the host's keep_sessions back to what the marker beside its file says a kept-sessions scenario
+// found, restarts the host once it runs no attempt, and removes the marker; "" when there is none. A step that fails
+// leaves the marker, so the next check, or tools/real-cli-check.sh's trap, tries again.
+func putKeptBack(ctx context.Context, hostFile, spool string, wait time.Duration) (string, error) {
+	b, err := os.ReadFile(hostFile + keptMark)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	was := strings.TrimSpace(string(b))
+	if err != nil || !slices.Contains([]string{"absent", "false", "true"}, was) {
+		return "", errors.New("kept-sessions: the marker beside the host's file can't be read, so keep_sessions isn't put back: set it by hand, restart the host and remove the marker")
+	}
+	if err := setKeepSessions(hostFile, was); err != nil {
+		return "", fmt.Errorf("kept-sessions: keep_sessions isn't put back to %s: %w", was, err)
+	}
+	if !spoolEmpty(ctx, spool, wait) {
+		return "", fmt.Errorf("kept-sessions: keep_sessions is back to %s in the host's file, but the host still runs a turn, so it isn't restarted and keeps the scenario's setting until the next check, or a restart by hand", was)
+	}
+	if err := restartHost(); err != nil {
+		return "", fmt.Errorf("kept-sessions: keep_sessions is back to %s in the host's file, but %w", was, err)
+	}
+	if err := os.Remove(hostFile + keptMark); err != nil {
+		return "", errors.New("kept-sessions: keep_sessions is back and the host restarted, but the marker beside the host's file can't be removed")
+	}
+	return fmt.Sprintf("kept-sessions: the host's keep_sessions is back to %s, and the host restarted", was), nil
+}
+
+// restoreKept is putKeptBack for the check's start and for -restore-kept-sessions, printing what it did.
+func restoreKept(hostFile, spool string) int {
+	msg, err := putKeptBack(context.Background(), hostFile, spool, time.Minute)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if msg != "" {
+		say("%s", msg)
+	}
+	return 0
+}
+
+// keptSeed is the measurement's repo, the same for both arms: five files of 25 small functions each.
+func keptSeed() map[string]string {
+	files := map[string]string{"go.mod": "module example.test/calc\n\ngo 1.24\n"}
+	for f := 1; f <= 5; f++ {
+		var b strings.Builder
+		b.WriteString("package calc\n")
+		for i := 1; i <= 25; i++ {
+			id := f*100 + i
+			fmt.Fprintf(&b, "\n// Calc%d scales n by its own factor.\nfunc Calc%d(n int) int {\n\ttotal := n * %d\n\tif total%%%d == 0 {\n\t\ttotal += %d\n\t}\n\treturn total + %d\n}\n", id, id, id%17+2, i%5+2, f+i, i)
+		}
+		files[keptFile(f)] = b.String()
+	}
+	return files
+}
+
+func keptFile(f int) string { return fmt.Sprintf("calc/part%d.go", f) }
+
+// keptTarget is the file and function message n, 3 and up, names: the files in turn, so each comes back every fifth.
+func keptTarget(n int) (file, id int) {
+	file = (n-3)%5 + 1
+	return file, file*100 + n
+}
+
+// keptLogEnds are the words the long arms' text files end in, one each.
+var keptLogEnds = []string{"amber", "basalt", "cobalt", "dahlia", "ember", "fennel", "garnet", "heather", "indigo", "juniper", "kelp", "lichen", "marigold", "nettle", "obsidian", "pumice"}
+
+// keptLogFile is the long arms' text file k of sixteen, the same bytes in every run: 1,100 short lines, about 15k tokens
+// as Claude Code reads it, the second with the marker line far past what the replay keeps of a read, the last line
+// ending in a word of its own.
+func keptLogFile(k int) string {
+	levels, parts, verbs := []string{"info", "warn", "debug", "error"}, []string{"cache", "queue", "router", "store", "index", "fetch", "merge", "sweep"}, []string{"rebuilt", "flushed", "rotated", "checked", "paused", "resumed"}
+	var b strings.Builder
+	x := uint32(k) * 2654435761
+	for i := 1; i < 1100; i++ {
+		x = x*1664525 + 1013904223
+		fmt.Fprintf(&b, "%04d %s %s shard %d %s after %d retries\n", i, levels[x>>30], parts[x>>8%8], x>>16%64, verbs[x>>4%6], x>>24%9)
+		if k == 2 && i == 880 {
+			fmt.Fprintf(&b, "%04d marker: %s\n", i, keptMarker)
+		}
+	}
+	fmt.Fprintf(&b, "1100 end of log %d: %s\n", k, keptLogEnds[k-1])
+	return b.String()
+}
+
+// keptAsk is one message of an arm: its text, keptMessage's n for one that asks for a change, and keptLogFile's k for
+// one that asks to read that file.
+type keptAsk struct {
+	text   string
+	change int
+	read   int
+}
+
+func keptRead(k int) keptAsk {
+	return keptAsk{text: fmt.Sprintf("Read data/log%d.txt whole with the Read tool, not a shell command or a search, and answer only with the last word of its last line. Change nothing.", k), read: k}
+}
+
+// keptAsks are the trial scenarios' messages.
+func keptAsks() []keptAsk {
+	asks := make([]keptAsk, keptMessages)
+	for i := range asks {
+		if asks[i].text = keptMessage(i + 1); i >= 2 {
+			asks[i].change = i + 1
+		}
+	}
+	return asks
+}
+
+const (
+	keptOK     = "Answer only OK. Change nothing and use no tool."
+	keptRecall = "Which word follows \"marker:\" in data/log2.txt? Answer with that word only, from what you remember if you still have it in mind, and change nothing."
+)
+
+// keptPauseArms are kept-sessions-pause's tasks: warm, then a short and a long one, each off and on. Each arm's
+// messages up to pre come before the pause.
+func keptPauseArms() (warm *keptArm, sizes [][2]*keptArm) {
+	warm = &keptArm{size: "warm", asks: []keptAsk{{text: keptOK}, {text: keptOK}}, pre: 1}
+	short := []keptAsk{{text: keptMessage(1)}, {text: keptMessage(2)}, {text: keptMessage(3), change: 3}, {text: keptOK}, {text: keptMessage(4), change: 4}}
+	long := []keptAsk{{text: keptMessage(1)}, {text: keptMessage(2)}}
+	logs := keptSeed()
+	for k := 1; k <= 4; k++ {
+		long = append(long, keptRead(k))
+		logs[fmt.Sprintf("data/log%d.txt", k)] = keptLogFile(k)
+	}
+	long = append(long, keptAsk{text: keptMessage(3), change: 3}, keptAsk{text: keptOK}, keptAsk{text: keptMessage(4), change: 4}, keptAsk{text: keptRecall})
+	for _, size := range []struct {
+		name string
+		asks []keptAsk
+		seed map[string]string
+		pre  int
+	}{{"long", long, logs, 7}, {"short", short, keptSeed(), 3}} {
+		var pair [2]*keptArm
+		for i, on := range []bool{false, true} {
+			pair[i] = &keptArm{on: on, size: size.name, asks: size.asks, seed: size.seed, pre: size.pre}
+		}
+		sizes = append(sizes, pair)
+	}
+	return warm, sizes
+}
+
+// keptLongArms are kept-sessions-long's tasks, off then on: the trial's first two messages, rounds of two reads of a
+// long file and a change, the recall and a last change;
+// kept-sessions-heavy's ask for each change in many steps.
+func keptLongArms(rounds int, heavy bool) []*keptArm {
+	change := keptMessage
+	if heavy {
+		change = keptHeavyMessage
+	}
+	asks, seed := []keptAsk{{text: keptMessage(1)}, {text: keptMessage(2)}}, keptSeed()
+	for round := range rounds {
+		for _, k := range []int{2*round + 1, 2*round + 2} {
+			asks = append(asks, keptRead(k))
+			seed[fmt.Sprintf("data/log%d.txt", k)] = keptLogFile(k)
+		}
+		asks = append(asks, keptAsk{text: change(round + 3), change: round + 3})
+	}
+	asks = append(asks, keptAsk{text: keptRecall}, keptAsk{text: change(rounds + 3), change: rounds + 3})
+	arms := []*keptArm{{asks: asks, seed: seed, long: true, heavy: heavy}, {on: true, asks: asks, seed: seed, long: true, heavy: heavy}}
+	if heavy {
+		for _, a := range arms {
+			a.engine, a.model = "claude", keptHeavyModel
+		}
+	}
+	return arms
+}
+
+// keptHeavyMessage is keptMessage's change n, 3 and up, in seven steps of their own.
+func keptHeavyMessage(n int) string {
+	f, id := keptTarget(n)
+	return fmt.Sprintf("In %s, make Calc%d return its current result plus %d, and add a function Calc%dTwice right after it that returns twice what Calc%d returns. "+
+		"Take these steps one after another, each as its own tool call: read %s with the Read tool; read SUMMARY.md with the Read tool; make the change; "+
+		"run git diff --stat; commit; run git log --oneline -1; push.", keptFile(f), id, n, id, id, keptFile(f))
+}
+
+func keptMessage(n int) string {
+	switch n {
+	case 1:
+		return "Read the five Go files under calc/ and write SUMMARY.md with one line per file on what its functions do. Commit and push it."
+	case 2:
+		return "A rule for the rest of this task only: every function you add or change gets a comment line directly above it that starts with \"// " + keptRule + "\" and says in a few words why. Change nothing now, and answer only OK."
+	}
+	f, id := keptTarget(n)
+	return fmt.Sprintf("In %s, make Calc%d return its current result plus %d, and add a function Calc%dTwice right after it that returns twice what Calc%d returns. Commit and push.", keptFile(f), id, n, id, id)
+}
+
+// keptRow is one message's turn as the task's events and the host's log tell it.
+type keptRow struct {
+	session               string // the host's word: new, continued, or why it started new
+	why, changed, gone    string // the names of what kept it from continuing, and of the rules and blocks that changed or went
+	first, wall           time.Duration
+	in, write, read, out  int64
+	logged, timed         bool // the host's log had the turn's token line, and its first output's
+	cost                  float64
+	total                 float64 // the session's running cost after the turn, as the engine reports it
+	totaled               bool
+	model                 string
+	attempts, reads, seen int    // seen: reads of a seed file an earlier message of the task read
+	cache                 string // the kind of the turn's cache writes, as the host logged it
+	context               int64  // the session's context as the turn completed, as it claims
+	window                int64  // the model's context window, as it claims
+	requests              int    // the main chain's requests, or an ACP engine's prompts, as the host logged them
+	requested             bool
+	compacted             string         // the engine's compaction in the turn, its tokens before and after, as the host logged it
+	started, done         time.Time      // in the task's events
+	tools                 int            // the turn's tool calls but memory's
+	whole                 []string       // the seed files a Read call took whole
+	readOf                map[string]int // reads by seed file
+	answer                string         // the turn's last reply
+}
+
+type keptArm struct {
+	on    bool
+	size  string // kept-sessions-pause's: warm, short or long
+	asks  []keptAsk
+	seed  map[string]string
+	pre   int  // kept-sessions-pause's: the messages before the pause
+	long  bool // kept-sessions-long's or kept-sessions-heavy's
+	heavy bool // kept-sessions-heavy's
+	busy  bool // the host still ran an attempt when its messages after the pause began
+	t     *task
+	done  int    // messages whose turn completed
+	ended string // why it sent fewer than asked
+	rows  []keptRow
+
+	engine, model string // kept-sessions-codex's, -antigravity's, -opencode's and -heavy's, else Claude Code's default
+	// what keptReport and keptNamed found: of the functions asked for, those changed and with the rule's comment, those
+	// added and with it, the messages whose files couldn't be read, and whether the agent named the task and its pull
+	// request is there
+	asked, changed, changedMarked, added, addedMarked, unread int
+	named, pulled                                             bool
+}
+
+func (a *keptArm) label() string {
+	switch on := map[bool]string{true: "on", false: "off"}[a.on]; a.size {
+	case "":
+		return on
+	case "warm":
+		return a.size
+	default:
+		return a.size + " " + on
+	}
+}
+
+// names takes the host's why, changed and gone from a log line, each name one the host can give or "unknown".
+func (row *keptRow) names(line string) {
+	for _, m := range keptNamesRE.FindAllStringSubmatch(line, -1) {
+		names := strings.Split(m[2], ",")
+		for i, n := range names {
+			if !keptKnown[n] {
+				names[i] = "unknown"
+			}
+		}
+		switch list := strings.Join(names, ","); m[1] {
+		case "why":
+			row.why = list
+		case "changed":
+			row.changed = list
+		case "gone":
+			row.gone = list
+		}
+	}
+}
+
+// keptKnown are the names the host gives for a kept session: its fixed reasons, the rules' parts and the reference
+// blocks.
+var keptKnown = func() map[string]bool {
+	known := map[string]bool{"state": true, "conversation": true, "cost": true, "pause": true, "compacted": true, "engine": true, "model_server": true, "task": true, "tools": true}
+	for _, p := range conversation.PartNames {
+		known["rules."+p] = true
+	}
+	for _, b := range []string{"memory", "tasks", "issues", "epic"} {
+		known["block."+b] = true
+	}
+	return known
+}()
+
+// detail is the row's session with the names the host gave.
+// idle says the host logged the turn's tokens and every count is zero, as when its engine answers without its model
+// (out of quota, say); the logs alone can't tell whether a request went out.
+func (row *keptRow) idle() bool {
+	return row.logged && row.in == 0 && row.write == 0 && row.read == 0 && row.out == 0
+}
+
+func (row *keptRow) detail() string {
+	var parts []string
+	for _, n := range [][2]string{{"why", row.why}, {"changed", row.changed}, {"gone", row.gone}} {
+		if n[1] != "" {
+			parts = append(parts, n[0]+" "+strings.ReplaceAll(n[1], ",", " "))
+		}
+	}
+	if len(parts) == 0 {
+		return row.session
+	}
+	return row.session + " (" + strings.Join(parts, "; ") + ")"
+}
+
+// keptSessions runs one measurement: the trial's, kept-sessions-long's or kept-sessions-heavy's two arms, or kept-sessions-pause's tasks, then
+// their tables. It changes the host's file and restarts the host for each arm, only while the host runs no attempt,
+// and puts the file back however it ends.
+func (k *check) keptSessions(ctx context.Context, r *report, name string) error {
+	do, err := k.webSession(ctx)
+	if err != nil {
+		return err
+	}
+	host, err := k.readHost(do)
+	if err != nil {
+		return err
+	}
+	engine := cmp.Or(keptEngines[name], "claude")
+	if !slices.ContainsFunc(host.Engines, func(e engineState) bool {
+		return e.Name == engine && e.Problem == "" && e.Connection != nil && e.Connection.Connected
+	}) {
+		r.add(notSeen, "not run: %s isn't signed in on the built-in host", keptDisplays[engine])
+		return nil
+	}
+	was, _, err := keepSessions(k.hostFile)
+	if err != nil {
+		r.add(notSeen, "not run: %v", err)
+		return nil
+	}
+	if !spoolEmpty(ctx, k.spool, 2*time.Minute) {
+		r.add(notSeen, "not run: the host runs a turn, so it isn't restarted")
+		return nil
+	}
+	if err := os.WriteFile(k.hostFile+keptMark, []byte(was+"\n"), 0o600); err != nil {
+		r.add(notSeen, "not run: no marker can be written beside the host's file, so the switch couldn't be put back after a cut-off run")
+		return nil
+	}
+	r.add(note, "the host's keep_sessions was %s; each arm restarts the host, the off arm with keep_sessions false, the on arm with no line, so the host page's switch decides, on by default; nothing else should use this Anorak meanwhile", was)
+	var arms []*keptArm
+	defer func() {
+		for _, a := range arms { // before the restart
+			if a.t != nil && a.t.sync(context.WithoutCancel(ctx)) == nil {
+				k.stopIfActive(context.WithoutCancel(ctx), r, a.t)
+			}
+		}
+		wait := keptSpoolWait
+		if ctx.Err() != nil { // the unit is stopping, and gives the check 5 minutes
+			wait = time.Minute
+		}
+		msg, err := putKeptBack(context.WithoutCancel(ctx), k.hostFile, k.spool, wait)
+		if err != nil {
+			r.fault = cmp.Or(r.fault, err)
+			return
+		}
+		r.add(seen, "%s", strings.TrimPrefix(msg, "kept-sessions: "))
+	}()
+
+	if name == keptPauseName {
+		warm, sizes := keptPauseArms()
+		arms = append(arms, warm)
+		for _, pair := range sizes {
+			arms = append(arms, pair[:]...)
+		}
+		if err := k.keptPause(ctx, r, do, warm, sizes); err != nil {
+			return err
+		}
+		log, logErr := keptHostLog(k.start)
+		if logErr != nil {
+			r.add(notSeen, "the host's log can't be read, so sessions, first outputs and cache writes are missing")
+		}
+		keptWarmReport(r, warm, log)
+		for _, pair := range sizes {
+			for _, a := range pair {
+				if a.t != nil {
+					a.rows = keptRows(a, log)
+					k.keptReport(ctx, r, a)
+				} else {
+					r.add(notSeen, "%s: not run: %s", a.label(), a.ended)
+				}
+			}
+			keptCompare(r, pair[:], len(pair[0].asks))
+			keptPauseCompare(r, warm, pair[0], pair[1])
+		}
+		return nil
+	}
+
+	armsCtx, cancel := context.WithDeadline(ctx, k.start.Add(keptEnd))
+	defer cancel()
+	var next []*keptArm
+	switch name {
+	case keptLongName:
+		next = keptLongArms(keptLongRounds, false)
+	case keptHeavyName:
+		next = keptLongArms(keptHeavyRounds, true)
+		r.add(note, "Claude Code runs %s; the comparisons price its tokens at Sonnet 5.5's prices", keptHeavyModel)
+	default:
+		for _, on := range []bool{name == "kept-sessions-two", name != "kept-sessions-two"} {
+			next = append(next, &keptArm{on: on, asks: keptAsks(), seed: keptSeed()})
+		}
+		if name == keptCodexName {
+			model := k.codexPick()
+			if slices.ContainsFunc(k.models, func(m codexModel) bool { return m.id == keptCodexModel }) {
+				model = keptCodexModel
+			}
+			r.add(note, "Codex runs %s at its default effort", cmp.Or(model, "its default model"))
+			for _, a := range next {
+				a.engine, a.model = "codex", model
+			}
+		}
+		if engine == "antigravity" || engine == "opencode" {
+			r.add(note, "%s runs its default model at its default effort", keptDisplays[engine])
+			for _, a := range next {
+				a.engine = engine
+			}
+		}
+	}
+	planned := len(next[0].asks)
+	limit := planned
+	for _, a := range next {
+		arms = append(arms, a)
+		if err := k.keptSwitch(armsCtx, do, a.on); err != nil {
+			a.ended = err.Error()
+			break
+		}
+		if err := k.keptRun(armsCtx, r, do, a, limit, time.Now().Add(keptArmLimit), keptArmLimit.String()); err != nil && ctx.Err() != nil {
+			return err
+		} else if err != nil {
+			a.ended = cmp.Or(a.ended, "the check's "+keptEnd.String()+" for both arms ran out, or a step failed: "+short(err.Error()))
+		}
+		if limit = a.done; limit == 0 || r.halted {
+			break
+		}
+	}
+	log, logErr := keptHostLog(k.start)
+	if logErr != nil {
+		r.add(notSeen, "the host's log can't be read, so sessions, first outputs and cache writes are missing")
+	}
+	for _, a := range arms {
+		if a.t != nil {
+			a.rows = keptRows(a, log)
+			k.keptReport(ctx, r, a)
+		} else {
+			r.add(notSeen, "%s: not run: %s", a.label(), a.ended)
+		}
+	}
+	if engine != "claude" {
+		keptTokensCompare(r, arms, planned, engine)
+		return nil
+	}
+	keptCompare(r, arms, planned)
+	if name == keptLongName || name == keptHeavyName {
+		keptLongCompare(r, arms, logErr == nil)
+	}
+	return nil
+}
+
+// keptPause runs kept-sessions-pause: with the switch off the warm task's first message and the off arms' messages
+// before the pause, with it on the on arms', then the pause from the last of those turns' end, then with the switch
+// still on the warm task's second message and the on arms' after the pause, then with it off the off arms'. An arm
+// that couldn't send its messages before the pause sends none after it.
+func (k *check) keptPause(ctx context.Context, r *report, do webDo, warm *keptArm, sizes [][2]*keptArm) error {
+	ctx, cancel := context.WithDeadline(ctx, k.start.Add(keptPauseEnd))
+	defer cancel()
+	before, after := k.start.Add(keptPauseBefore), k.start.Add(keptPauseEnd)
+	run := func(a *keptArm, upto int, deadline time.Time, what string) error {
+		if a.ended != "" {
+			return nil
+		}
+		err := k.keptRun(ctx, r, do, a, upto, deadline, what)
+		if err != nil && ctx.Err() != nil {
+			return err
+		} else if err != nil {
+			a.ended = cmp.Or(a.ended, "a step failed: "+short(err.Error()))
+		} else if a.done < upto && a.ended == "" {
+			a.ended = fmt.Sprintf("it finished %d of %d messages", a.done, upto)
+		}
+		return nil
+	}
+	phase := func(on, restart bool, arms []*keptArm, upto func(*keptArm) int, deadline time.Time, what string) error {
+		if restart {
+			if err := k.keptSwitch(ctx, do, on); err != nil {
+				for _, a := range arms {
+					a.ended = cmp.Or(a.ended, err.Error())
+				}
+				return nil
+			}
+		}
+		for _, a := range arms {
+			if err := run(a, upto(a), deadline, what); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	pre := func(a *keptArm) int { return a.pre }
+	all := func(a *keptArm) int { return len(a.asks) }
+	var offs, ons []*keptArm
+	for _, pair := range sizes {
+		offs, ons = append(offs, pair[0]), append(ons, pair[1])
+	}
+	if err := phase(false, true, append([]*keptArm{warm}, offs...), pre, before, "time before the pause"); err != nil {
+		return err
+	}
+	if err := phase(true, true, ons, pre, before, "time before the pause"); err != nil {
+		return err
+	}
+	var last time.Time
+	for _, a := range append([]*keptArm{warm}, append(offs, ons...)...) {
+		if a.t != nil && a.ended == "" {
+			if done, ok := a.t.lastCompleted(); ok && done.Time.After(last) {
+				last = done.Time
+			}
+		}
+	}
+	complete := slices.ContainsFunc(sizes, func(p [2]*keptArm) bool { return p[0].ended == "" && p[1].ended == "" })
+	switch {
+	case !complete || last.IsZero():
+		r.add(notSeen, "INCONCLUSIVE: no size's two arms sent their messages before the pause, so there is none")
+		return nil
+	case time.Until(last.Add(keptPauseFor+keptPauseAfter)) > time.Until(after):
+		r.add(notSeen, "INCONCLUSIVE: the messages before the pause took too long to leave it its %s and %s after it", keptPauseFor, keptPauseAfter)
+		return nil
+	}
+	r.add(note, "the pause: %s from the last turn's end before it, %s", keptPauseFor, last.UTC().Format(time.TimeOnly))
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Until(last.Add(keptPauseFor))):
+	}
+	if !spoolEmpty(ctx, k.spool, keptSpoolWait) {
+		for _, a := range append([]*keptArm{warm}, ons...) {
+			a.busy = true
+		}
+	}
+	if err := phase(true, false, append([]*keptArm{warm}, ons...), all, after, "time after the pause"); err != nil {
+		return err
+	}
+	return phase(false, true, offs, all, after, "time after the pause")
+}
+
+// keptRun sends the arm's messages up to upto, each once the last one's turn completed, making its repo and task first
+// when it has none; the task is started on the web without a title, so its first turn is asked to name it. A turn has
+// keptTurnLimit, and no message is sent past deadline less 2 minutes; what names that time for the report.
+func (k *check) keptRun(ctx context.Context, r *report, do webDo, a *keptArm, upto int, deadline time.Time, what string) error {
+	if a.t == nil {
+		repo, err := k.keptRepo(ctx, a)
+		if err != nil {
+			return err
+		}
+		opt := api.CreateAgentTaskOption{Engine: "claude", Model: claudeModel, Mode: "build", Text: a.asks[0].text}
+		if a.engine != "" {
+			opt.Engine, opt.Model = a.engine, a.model
+		}
+		t, err := k.newTaskWeb(ctx, r, do, repo, opt)
+		if a.t = t; err != nil {
+			return err
+		}
+	} else if err := k.keptSend(ctx, a); err != nil {
+		return err
+	}
+	t := a.t
+	for n := a.done + 1; ; n++ {
+		turnCtx, cancel := context.WithTimeout(ctx, min(keptTurnLimit, time.Until(deadline))) // its time queued counts too
+		finished, err := t.wait(turnCtx, keptTurnLimit, "allow_task", func() bool { return len(t.all("turn.started", nil)) >= n && t.ended() })
+		out := !finished && turnCtx.Err() != nil && ctx.Err() == nil
+		if cancel(); out {
+			err = nil
+		}
+		if _, completed := t.lastCompleted(); err != nil || !finished || !completed {
+			a.ended = fmt.Sprintf("message %d's turn didn't complete: %s", n, t.outcome())
+			if stop := context.WithoutCancel(ctx); t.sync(stop) == nil {
+				k.stopIfActive(stop, r, t)
+			}
+			return err
+		}
+		if a.done = n; n == upto {
+			return nil
+		}
+		if time.Until(deadline) < 2*time.Minute {
+			a.ended = fmt.Sprintf("the arm's %s ran out after message %d", what, n)
+			return nil
+		}
+		if err := k.keptSend(ctx, a); err != nil {
+			return err
+		}
+	}
+}
+
+// keptRepo makes the arm's throwaway repo with its seed files, which cleanup deletes.
+func (k *check) keptRepo(ctx context.Context, a *keptArm) (string, error) {
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	name := "real-cli-check-kept-" + hex.EncodeToString(b) + "-" + strings.ReplaceAll(a.label(), " ", "-")
+	if err := k.c.call(ctx, http.MethodPost, "/user/repos", map[string]any{"name": name, "private": true, "auto_init": true, "default_branch": "main"}, nil); err != nil {
+		return "", fmt.Errorf("create %s: %w", name, err)
+	}
+	repo := k.owner + "/" + name
+	k.mu.Lock()
+	k.extraRepos = append(k.extraRepos, repo)
+	k.mu.Unlock()
+	for _, p := range slices.Sorted(maps.Keys(a.seed)) {
+		if err := k.c.call(ctx, http.MethodPost, "/repos/"+repo+"/contents/"+p, map[string]any{
+			"content": base64.StdEncoding.EncodeToString([]byte(a.seed[p])), "message": "add " + p, "branch": "main",
+		}, nil); err != nil {
+			return "", fmt.Errorf("commit %s: %w", p, err)
+		}
+	}
+	return repo, nil
+}
+
+// keptSend sends the arm's next message.
+func (k *check) keptSend(ctx context.Context, a *keptArm) error {
+	n := a.done + 1
+	if err := k.c.call(ctx, http.MethodPost, a.t.path("/messages"), api.AgentMessageOption{Text: a.asks[n-1].text, Mode: "build", AfterSeq: a.t.after}, nil); err != nil {
+		return fmt.Errorf("send message %d: %w", n, err)
+	}
+	return nil
+}
+
+// keptSwitch restarts the host, once it runs no attempt, with keep_sessions false in its file for the off arm and no
+// line for the on arm, which then runs the default: the host page's switch, as nobody set it on the node. It waits for
+// the host online, and for the on arm checks that its page's switch is on and its file doesn't decide.
+func (k *check) keptSwitch(ctx context.Context, do webDo, on bool) error {
+	if !spoolEmpty(ctx, k.spool, keptSpoolWait) {
+		return errors.New("the host still ran a turn, so it wasn't restarted")
+	}
+	if err := setKeepSessions(k.hostFile, map[bool]string{true: "absent", false: "false"}[on]); err != nil { // the file wins over the page
+		return err
+	}
+	if err := restartHost(); err != nil {
+		return err
+	}
+	waited := errors.New("the built-in host wasn't online again within 3 minutes of its restart")
+	for deadline := time.Now().Add(3 * time.Minute); ; {
+		if h, err := k.readHost(do); err == nil && h.Online {
+			if !on {
+				return nil
+			}
+			// Online still holds from before the restart, so the page shows the old file line until the host reports again
+			if err := keptPageOn(do, h.ID); !errors.Is(err, errKeptFileDecides) {
+				return err
+			}
+			waited = errKeptFileDecides
+		}
+		if time.Now().After(deadline) {
+			return waited
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+var errKeptFileDecides = errors.New("the built-in host's page still says its file decides 3 minutes after the check took the line out and restarted it")
+
+// keptPageOn checks the built-in host's page (Site Administration → Agents, the host) shows its Kept sessions switch on,
+// and no note that the host's file decides.
+func keptPageOn(do webDo, id int64) error {
+	b, _, err := do(http.MethodGet, fmt.Sprintf("/-/admin/agents/hosts/%d", id), "", nil)
+	if err != nil {
+		return fmt.Errorf("read the built-in host's page, which needs a site administrator: %w", err)
+	}
+	switch page := string(b); {
+	case !strings.Contains(page, `id="agent-host-keep-sessions"`):
+		return errors.New("the built-in host's page has no Kept sessions switch")
+	case !regexp.MustCompile(`id="agent-host-keep-sessions"[^>]* checked>`).MatchString(page):
+		return errors.New("the host page's Kept sessions switch is off, so the on arm can't run the default: turn it on there")
+	case strings.Contains(page, "whatever this switch says"):
+		return errKeptFileDecides
+	}
+	return nil
+}
+
+var (
+	keptAttemptRE = regexp.MustCompile(`\battempt=(\S+)`)
+	keptAfterRE   = regexp.MustCompile(`\bafter=(\S+)`)
+	keptSessionRE = regexp.MustCompile(`\bsession=(?:"([^"]*)"|(\S+))`)
+	keptTokensRE  = regexp.MustCompile(`\binput=(\d+) cache_write=(\d+) cache_read=(\d+) output=(\d+)`)
+	keptCallsRE   = regexp.MustCompile(`\b(?:requests|prompts)=(\d+)`)    // the ACP adapter's prompts
+	keptCompactRE = regexp.MustCompile(`\bbefore=(\d+)(?: after=(\d+))?`) // Codex's has no after
+	keptTotalRE   = regexp.MustCompile(`\bsession_cost=([0-9.e+-]+)`)
+	keptCacheRE   = regexp.MustCompile(`\bcache=(1h|5m)(?:\s|$)`)
+	keptNamesRE   = regexp.MustCompile(`\b(why|changed|gone)=([a-z_.,]+)(?:\s|$)`)
+	keptPullRE    = regexp.MustCompile(`(?:^|[;&|(\n])\s*tea\s+(?:pulls|pr)\s+create\b`) // a call of tea, not text that names it
+	keptTextRE    = regexp.MustCompile(`(?m)'[^']*'|"(?:[^"\\]|\\.)*"|(?:^|\s)#.*$`)     // a command's quoted text and comments
+	keptReaderRE  = regexp.MustCompile(`\b(?:cat|sed|head|tail|grep|rg|awk|nl|less|wc)\b`)
+)
+
+// keptHostLog reads the lines the host logs per attempt, by attempt: only their parsed fields leave this function.
+func keptHostLog(since time.Time) (map[string]*keptRow, error) {
+	args := []string{"journalctl", "-u", "anorak-agent-host", "--since", fmt.Sprintf("@%d", since.Unix()), "-o", "cat", "--no-pager", "-q"}
+	read := func(name string, args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return exec.CommandContext(ctx, name, args...).Output()
+	}
+	out, err := read("sudo", append([]string{"-n"}, args...)...)
+	if err != nil {
+		out, err = read(args[0], args[1:]...)
+	}
+	if err != nil {
+		return nil, errors.New("read the journal")
+	}
+	rows := map[string]*keptRow{}
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := sc.Text()
+		m := keptAttemptRE.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		row := rows[m[1]]
+		if row == nil {
+			row = &keptRow{}
+			rows[m[1]] = row
+		}
+		switch {
+		case strings.Contains(line, "the engine's first output"):
+			if after := keptAfterRE.FindStringSubmatch(line); after != nil {
+				d, err := time.ParseDuration(after[1])
+				row.first, row.timed = d, err == nil
+			}
+			if s := keptSessionRE.FindStringSubmatch(line); s != nil {
+				row.session = s[1] + s[2]
+			}
+			row.names(line)
+		case strings.Contains(line, "the kept session continues"):
+			row.names(line)
+		case strings.Contains(line, "the engine compacted the session"):
+			if c := keptCompactRE.FindStringSubmatch(line); c != nil {
+				row.compacted = c[1] + "→" + cmp.Or(c[2], "?")
+			} else {
+				row.compacted = "tokens not logged"
+			}
+		case strings.Contains(line, "the turn's tokens"):
+			if tok := keptTokensRE.FindStringSubmatch(line); tok != nil {
+				row.in, _ = strconv.ParseInt(tok[1], 10, 64)
+				row.write, _ = strconv.ParseInt(tok[2], 10, 64)
+				row.read, _ = strconv.ParseInt(tok[3], 10, 64)
+				row.out, _ = strconv.ParseInt(tok[4], 10, 64)
+				row.logged = true
+			}
+			if total := keptTotalRE.FindStringSubmatch(line); total != nil {
+				var err error
+				row.total, err = strconv.ParseFloat(total[1], 64)
+				row.totaled = err == nil
+			}
+			if c := keptCacheRE.FindStringSubmatch(line); c != nil {
+				row.cache = c[1]
+			}
+			if c := keptCallsRE.FindStringSubmatch(line); c != nil {
+				row.requests, _ = strconv.Atoi(c[1])
+				row.requested = true
+			}
+		}
+	}
+	return rows, nil
+}
+
+// keptRows are the arm's completed turns in order, one per message.
+func keptRows(a *keptArm, log map[string]*keptRow) []keptRow {
+	t := a.t
+	var files []string // the seed files by their name, which a read names
+	for p := range a.seed {
+		if p != "go.mod" {
+			files = append(files, path.Base(p))
+		}
+	}
+	slices.Sort(files)
+	var rows []keptRow
+	read := map[string]bool{} // seed files earlier messages read
+	for _, started := range t.all("turn.started", nil) {
+		done, ok := t.find("turn.completed", func(e event) bool { return e.Turn == started.Turn })
+		if !ok {
+			break
+		}
+		var row keptRow
+		if l := log[done.Attempt]; l != nil {
+			row = *l
+		}
+		row.session = cmp.Or(row.session, "not logged")
+		row.started, row.done = started.Time, done.Time
+		row.wall = done.Time.Sub(started.Time)
+		row.attempts = len(t.all("attempt.started", func(e event) bool { return e.Turn == started.Turn }))
+		if claims, _ := done.Data["claims"].(map[string]any); claims != nil {
+			row.model, _ = claims["model_reported"].(string)
+			if usage, _ := claims["usage"].(map[string]any); usage != nil {
+				row.cost, _ = usage["cost_usd"].(float64)
+			}
+			if window, _ := claims["context_window"].(map[string]any); window != nil {
+				used, _ := window["used_tokens"].(float64)
+				size, _ := window["window_tokens"].(float64)
+				row.context, row.window = int64(used), int64(size)
+			}
+		}
+		if replies := t.all("message.agent", func(e event) bool { return e.Turn == started.Turn }); len(replies) > 0 {
+			row.answer = replies[len(replies)-1].str("text")
+		}
+		now := map[string]bool{}
+		row.readOf = map[string]int{}
+		for _, c := range t.all("tool.call", func(e event) bool { return e.Turn == started.Turn }) {
+			if !isMemoryTool(c) {
+				row.tools++
+			}
+			tool := c.str("tool")
+			input, _ := json.Marshal(c.Data["input"])
+			if !t.ok(c) || !slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, tool) || tool == "Bash" && !keptReaderRE.MatchString(c.input("command")) {
+				continue
+			}
+			in, _ := c.Data["input"].(map[string]any)
+			_, offset := in["offset"]
+			_, limit := in["limit"]
+			for _, f := range files {
+				if strings.Contains(string(input), f) {
+					row.reads++
+					row.readOf[f]++
+					if now[f] = true; read[f] {
+						row.seen++
+					}
+					if tool == "Read" && !offset && !limit && path.Base(c.input("file_path")) == f {
+						row.whole = append(row.whole, f)
+					}
+				}
+			}
+		}
+		maps.Copy(read, now)
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// keptFuncs are a Go file's functions by name: whether the comment above carries the rule's marker, and its text.
+func keptFuncs(src string) map[string][2]string {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", src, parser.ParseComments)
+	if err != nil {
+		return nil
+	}
+	out := map[string][2]string{}
+	for _, d := range file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil {
+			marked := ""
+			if fn.Doc != nil && strings.Contains(fn.Doc.Text(), keptRule) {
+				marked = "yes"
+			}
+			out[fn.Name.Name] = [2]string{marked, src[fset.Position(fn.Pos()).Offset:fset.Position(fn.End()).Offset]}
+		}
+	}
+	return out
+}
+
+// keptReport prints an arm's rows, and from the files its task pushed whether the changes asked for are there and
+// carry the rule message 2 gave.
+func (k *check) keptReport(ctx context.Context, r *report, a *keptArm) {
+	t := a.t
+	continued, retried, restarted, models := 0, 0, 0, map[string]bool{}
+	for _, row := range a.rows {
+		if row.session == "continued" {
+			continued++
+		}
+		if row.attempts > 1 {
+			retried++
+		}
+		if row.session == "new after a failed continue" {
+			restarted++
+		}
+		models[cmp.Or(row.model, "none reported")] = true
+	}
+	saves := len(t.all("tool.call", func(e event) bool { return isMemoryTool(e) && e.input("action") != "read" }))
+	r.add(note, "%s: task #%d, %d of %d messages, continued %d of %d after the first, %d turn(s) retried, %d started new after a failed continue, model %s, %d memory save(s), %d memory review(s)%s",
+		a.label(), t.index, a.done, len(a.asks), continued, max(len(a.rows)-1, 0), retried, restarted, strings.Join(slices.Sorted(maps.Keys(models)), " and "),
+		saves, len(t.all("memory.reviewed", nil)), map[bool]string{true: "; ended early: " + a.ended}[a.ended != ""])
+	switch {
+	case a.long:
+		r.add(note, "%s: msg  session, first output, turn, input / cache write / cache read / output tokens, cost, seed file reads (of files read before), requests, the cache's kind, context / window tokens", a.label())
+	case a.pre > 0:
+		r.add(note, "%s: msg  session, first output, turn, input / cache write / cache read / output tokens, cost, seed file reads (of files read before), the cache's kind, context tokens", a.label())
+	default:
+		r.add(note, "%s: msg  session, first output, turn, input / cache write / cache read / output tokens, cost, seed file reads (of files read before)", a.label())
+	}
+	for i, row := range a.rows {
+		tokens := "tokens not logged"
+		if row.logged {
+			tokens = fmt.Sprintf("%d / %d / %d / %d", row.in, row.write, row.read, row.out)
+		}
+		first := "first output not logged"
+		if row.timed {
+			first = row.first.Round(100 * time.Millisecond).String()
+		}
+		if a.long {
+			requests := "requests not logged"
+			if row.requested {
+				requests = strconv.Itoa(row.requests)
+			}
+			r.add(note, "%s: %3d  %s, %s, %s, %s, $%.4f, %d (%d), %s, %s, %d / %d%s", a.label(), i+1, row.detail(), first, row.wall.Round(time.Second), tokens, row.cost, row.reads, row.seen,
+				requests, cmp.Or(row.cache, "kind not logged"), row.context, row.window, map[bool]string{true: ", compacted " + row.compacted}[row.compacted != ""])
+			continue
+		}
+		if a.pre == 0 {
+			r.add(note, "%s: %3d  %s, %s, %s, %s, $%.4f, %d (%d)", a.label(), i+1, row.detail(), first, row.wall.Round(time.Second), tokens, row.cost, row.reads, row.seen)
+			continue
+		}
+		pause := ""
+		if i == a.pre {
+			pause = fmt.Sprintf(" after a pause of %s,", row.started.Sub(a.rows[i-1].done).Round(time.Second))
+		}
+		r.add(note, "%s: %3d %s %s, %s, %s, %s, $%.4f, %d (%d), %s, %d", a.label(), i+1, pause, row.detail(), first, row.wall.Round(time.Second), tokens, row.cost, row.reads, row.seen, cmp.Or(row.cache, "kind not logged"), row.context)
+	}
+	for i, row := range a.rows {
+		if row.idle() {
+			r.add(notSeen, "%s: message %d used no tokens; its reply: %s", a.label(), i+1, cmp.Or(short(row.answer), "none"))
+		}
+	}
+	k.keptNamed(ctx, r, a)
+	if len(a.rows) < 3 {
+		return
+	}
+	seed, pushed := keptSeed(), map[int]map[string][2]string{}
+	for f := 1; f <= 5; f++ {
+		var file api.ContentsResponse
+		if err := k.c.call(ctx, http.MethodGet, "/repos/"+t.repo+"/contents/"+keptFile(f)+"?ref="+url.QueryEscape(t.info.Branch), nil, &file); err == nil {
+			if got, err := base64.StdEncoding.DecodeString(*cmp.Or(file.Content, new(string))); err == nil {
+				pushed[f] = keptFuncs(string(got))
+			}
+		}
+	}
+	changed, changedMarked, added, addedMarked, unread, asked, last := 0, 0, 0, 0, 0, 0, ""
+	for i, ask := range a.asks[:len(a.rows)] {
+		if ask.change == 0 {
+			continue
+		}
+		n := i + 1
+		asked++
+		f, id := keptTarget(ask.change)
+		if pushed[f] == nil {
+			unread++
+			last = fmt.Sprintf("message %d's own couldn't be looked at", n)
+			continue
+		}
+		name := fmt.Sprintf("Calc%d", id)
+		was, is, twice := keptFuncs(seed[keptFile(f)])[name], pushed[f][name], pushed[f][name+"Twice"]
+		if is[1] != "" && is[1] != was[1] {
+			changed++
+			if is[0] != "" {
+				changedMarked++
+			}
+		}
+		if twice[1] != "" {
+			added++
+			if twice[0] != "" {
+				addedMarked++
+			}
+		}
+		last = fmt.Sprintf("message %d's own: the changed function %s the rule's comment, the new one %s", n,
+			map[bool]string{true: "carries", false: "lacks"}[is[0] != ""], map[bool]string{true: "carries it", false: "lacks it"}[twice[0] != ""])
+	}
+	asked -= unread
+	a.asked, a.changed, a.changedMarked, a.added, a.addedMarked, a.unread = asked, changed, changedMarked, added, addedMarked, unread
+	if unread > 0 {
+		r.add(notSeen, "%s: %d of the messages' files couldn't be read from the task's branch or don't parse as Go, so their functions aren't counted below", a.label(), unread)
+	}
+	r.add(note, "%s: in the pushed files, of %d functions asked to change %d changed and %d of those carry the rule's comment; of %d asked for, %d are there and %d carry it; %s",
+		a.label(), asked, changed, changedMarked, asked, added, addedMarked, last)
+}
+
+// keptNamed says who named the arm's task and whether its pull request was opened, for the rules a kept session's
+// messages tell: only a call whose result was ok counts, and
+// what it made must be there.
+func (k *check) keptNamed(ctx context.Context, r *report, a *keptArm) {
+	t := a.t
+	if err := t.sync(ctx); err != nil { // a held title may have been applied since the last turn
+		r.add(notSeen, "%s: the task can't be read again: %v", a.label(), err)
+	}
+	named, title, opened, failed := 0, "", 0, 0
+	for i, started := range t.all("turn.started", nil) {
+		done, completed := t.find("turn.completed", func(e event) bool { return e.Turn == started.Turn })
+		for _, c := range t.all("tool.call", func(e event) bool { return e.Turn == started.Turn }) {
+			switch {
+			case named == 0 && completed && done.str("title") != "" && strings.HasSuffix(c.str("tool"), "set_title") && t.ok(c):
+				named, title = i+1, agent.ShortTitle(done.str("title")) // as the projection takes its turn's title
+			case c.str("tool") == "Bash" && keptPullRE.MatchString(keptTextRE.ReplaceAllString(c.input("command"), "")):
+				if t.ok(c) && opened == 0 {
+					opened = i + 1
+				} else if !t.ok(c) && failed == 0 {
+					failed = i + 1
+				}
+			}
+		}
+	}
+	jobs := t.all("task.renamed", func(e event) bool { return e.str("title") == t.info.Title && e.str("title") != title })
+	a.named = named > 0 && (title == t.info.Title || len(jobs) > 0)
+	switch {
+	case named > 0 && title == t.info.Title:
+		r.expect(true, "%s: the agent named the task with set_title in message %d, and its title stands", a.label(), named)
+	case named > 0 && len(jobs) > 0: // the job's own title drops the agent's held one
+		r.expect(true, "%s: the agent named the task with set_title in message %d; the title job's title came first and stands", a.label(), named)
+	case named > 0:
+		r.expect(false, "%s: the agent named the task with set_title in message %d, but neither its title nor a rename's stands yet", a.label(), named)
+	case len(t.all("task.renamed", nil)) > 0:
+		r.expect(false, "%s: Anorak's title job named the task: no completed turn's set_title call of the agent's succeeded", a.label())
+	default:
+		r.expect(false, "%s: nobody named the task: it kept its first message's start", a.label())
+	}
+	var pulls []api.PullRequest
+	if err := k.c.call(ctx, http.MethodGet, "/repos/"+t.repo+"/pulls?state=all&limit=50", nil, &pulls); err != nil {
+		r.add(notSeen, "%s: the repo's pull requests can't be read", a.label())
+		return
+	}
+	i := slices.IndexFunc(pulls, func(p api.PullRequest) bool { return p.Head != nil && p.Head.Ref == t.info.Branch })
+	a.pulled = i >= 0
+	switch {
+	case i >= 0 && opened > 0:
+		r.expect(true, "%s: the task's pull request #%d is there (%s), opened with tea in message %d", a.label(), pulls[i].Index, pulls[i].State, opened)
+	case i >= 0:
+		r.expect(true, "%s: the task's pull request #%d is there (%s), though no tea call that opened it succeeded", a.label(), pulls[i].Index, pulls[i].State)
+	case failed > 0:
+		r.expect(false, "%s: the task has no pull request: tea's call to open it failed in message %d", a.label(), failed)
+	default:
+		r.expect(false, "%s: the task has no pull request, and no message called tea to open it", a.label())
+	}
+}
+
+// keptCompare totals the messages both arms finished, side by side, of planned.
+func keptCompare(r *report, arms []*keptArm, planned int) {
+	if len(arms) < 2 || min(len(arms[0].rows), len(arms[1].rows)) == 0 {
+		r.add(notSeen, "no comparison: an arm finished no message")
+		return
+	}
+	both := min(len(arms[0].rows), len(arms[1].rows))
+	if both < planned {
+		r.add(notSeen, "INCOMPLETE: the totals cover the first %d of %d messages, which both arms finished", both, planned)
+	}
+	for _, a := range arms {
+		var sum keptRow
+		logged, timed, totaled, continued, spent := true, true, true, 0, 0.0
+		for i, row := range a.rows[:both] {
+			if timed = timed && row.timed; i > 0 && row.session == "continued" {
+				continued++
+				spent -= a.rows[i-1].total // a continued turn's cost is what it added to the session's running total
+			}
+			spent += row.total
+			totaled = totaled && row.totaled
+			sum.first += row.first
+			sum.wall += row.wall
+			sum.in, sum.write, sum.read, sum.out = sum.in+row.in, sum.write+row.write, sum.read+row.read, sum.out+row.out
+			sum.cost += row.cost
+			sum.reads, sum.seen = sum.reads+row.reads, sum.seen+row.seen
+			logged = logged && row.logged
+		}
+		switch {
+		case !totaled:
+			r.add(notSeen, "%s: the sessions' running costs weren't logged for every turn, so the claimed costs can't be checked against them", a.label())
+		case math.Abs(spent-sum.cost) > 0.0005:
+			r.add(notSeen, "MISMATCH: the %s arm's turns claim $%.4f, where the sessions' running costs say they cost $%.4f", a.label(), sum.cost, spent)
+		default:
+			r.add(seen, "%s: the turns claim $%.4f, what the sessions' running costs say they cost", a.label(), sum.cost)
+		}
+		if a.on && (both < 2 || continued*4 < (both-1)*3) {
+			r.add(notSeen, "INCONCLUSIVE: of the on arm's %d messages compared, %d of %d after the first continued, under three in four, so the totals don't measure kept sessions", both, continued, both-1)
+		}
+		r.add(note, "%s total of %d messages: first outputs %s%s, turns %s, input %d, cache write %d, cache read %d, output %d tokens%s, cost $%.4f, seed file reads %d (%d of files read before)",
+			a.label(), both, sum.first.Round(time.Second), map[bool]string{false: " (not logged for every turn, so too low)"}[timed], sum.wall.Round(time.Second), sum.in, sum.write, sum.read, sum.out,
+			map[bool]string{false: " (not logged for every turn, so too low)"}[logged], sum.cost, sum.reads, sum.seen)
+	}
+	r.add(note, "the token counts are the engine's own, and a turn's cost what it added to its session's running cost as the engine reports it; file reads are the Read, Grep and Glob calls and the shell commands that name a seed file, so a read inside another command isn't seen")
+}
+
+// keptTokensCompare totals by kind the tokens of the messages both arms of a measurement of an engine other than Claude
+// Code finished, as none of them reports a cost to go by: uncached input, cached input, output, requests (an ACP
+// engine's prompts), and a weighted figure, a proxy for what they cost by published ratios, since no plan's limits are
+// public (keptWeights). GO says the engine should continue its sessions: the on arm used less uncached input and less
+// by the weighted figure, and lost nothing the off arm kept. It says INCONCLUSIVE, with every reason, when the run
+// didn't measure that or the two figures disagree.
+func keptTokensCompare(r *report, arms []*keptArm, planned int, engine string) {
+	w := keptWeights[engine]
+	if len(arms) < 2 || min(len(arms[0].rows), len(arms[1].rows)) == 0 {
+		r.add(notSeen, "INCONCLUSIVE: an arm finished no message")
+		return
+	}
+	off, on := arms[0], arms[1]
+	both := min(len(off.rows), len(on.rows))
+	var why []string
+	if both < planned {
+		why = append(why, fmt.Sprintf("the totals cover the first %d of %d messages, which both arms finished", both, planned))
+	}
+	type sums struct {
+		in, read, out, weighted int64
+		requests                int
+	}
+	total := func(a *keptArm) (s sums) {
+		var unlogged, idle []string
+		for i, row := range a.rows[:both] {
+			if !row.logged || !row.requested {
+				unlogged = append(unlogged, strconv.Itoa(i+1))
+			}
+			if row.idle() {
+				idle = append(idle, strconv.Itoa(i+1))
+			}
+			s.in, s.read, s.out, s.requests = s.in+row.in, s.read+row.read, s.out+row.out, s.requests+row.requests
+		}
+		if len(unlogged) > 0 {
+			why = append(why, a.label()+": the tokens weren't logged for message "+strings.Join(unlogged, ", "))
+		}
+		if len(idle) > 0 {
+			why = append(why, a.label()+": message "+strings.Join(idle, ", ")+" used no tokens")
+		}
+		if a.unread > 0 {
+			why = append(why, fmt.Sprintf("%s: the files of %d messages couldn't be read, so what it kept isn't known", a.label(), a.unread))
+		}
+		s.weighted = s.in + s.read/10 + w.out*s.out
+		r.add(note, "%s total of %d messages: uncached input %d, cached input %d, output %d tokens, %d requests, weighted %d", a.label(), both, s.in, s.read, s.out, s.requests, s.weighted)
+		return s
+	}
+	o, n := total(off), total(on)
+	continued := 0
+	for _, row := range on.rows[1:both] {
+		if row.session == "continued" {
+			continued++
+		}
+	}
+	if both < 2 || continued*4 < (both-1)*3 {
+		why = append(why, fmt.Sprintf("of the on arm's %d messages, %d of %d after the first continued, under three in four", both, continued, both-1))
+	}
+	last := off.rows[both-1]
+	r.add(note, "a new session at message %d read %d uncached and %d cached input tokens", both, last.in, last.read)
+	change := func(on, off int64) string {
+		if off == 0 {
+			return "n/a"
+		}
+		return fmt.Sprintf("%+.0f%%", 100*float64(on-off)/float64(off))
+	}
+	r.add(note, "on against off: uncached input %s, weighted %s (cached input at a tenth of uncached and output at %d times, %s: a proxy, since %s's plan limits aren't public)",
+		change(n.in, o.in), change(n.weighted, o.weighted), w.out, w.source, keptDisplays[engine])
+	var lost []string
+	for _, c := range []struct {
+		what    string
+		on, off int
+	}{
+		{"functions changed", on.changed, off.changed},
+		{"of them with the rule's comment", on.changedMarked, off.changedMarked},
+		{"functions added", on.added, off.added},
+		{"of them with the rule's comment", on.addedMarked, off.addedMarked},
+	} {
+		if c.on < c.off {
+			lost = append(lost, fmt.Sprintf("%s %d against %d", c.what, c.on, c.off))
+		}
+	}
+	if off.named && !on.named {
+		lost = append(lost, "the agent didn't name the task")
+	}
+	if off.pulled && !on.pulled {
+		lost = append(lost, "the task has no pull request")
+	}
+	lower := n.in < o.in && n.weighted < o.weighted
+	switch {
+	case len(why) > 0:
+		r.add(notSeen, "INCONCLUSIVE: %s", strings.Join(why, "; "))
+	case (n.in < o.in) != (n.weighted < o.weighted):
+		r.add(notSeen, "INCONCLUSIVE: uncached input and the weighted figure disagree")
+	case lower && len(lost) == 0:
+		r.add(seen, "GO: continuing used less uncached input and less by the weighted figure, and lost nothing the off arm kept")
+	case lower:
+		r.add(notSeen, "NO GO: continuing used less, but lost what the off arm kept: %s", strings.Join(lost, "; "))
+	default:
+		r.add(notSeen, "NO GO: continuing used more uncached input and more by the weighted figure")
+	}
+	if engine == "codex" {
+		r.add(note, "the token counts are Codex's own, by request, as the host logged each turn's; file reads are the shell commands that name a seed file")
+	} else {
+		r.add(note, "the token counts are %s's own, the sum of each prompt's usage, as the host logged each turn's; file reads are the Read calls and shell commands that name a seed file", keptDisplays[engine])
+	}
+}
+
+// keptWarmReport says what the warm task's turns did. Its message after the pause warms the prompt prefix every session
+// of the account shares, Claude Code's own, so the measured turns after it find it warm; it isn't measured.
+func keptWarmReport(r *report, a *keptArm, log map[string]*keptRow) {
+	if a.t == nil {
+		r.add(notSeen, "warm: not run: %s", a.ended)
+		return
+	}
+	a.rows = keptRows(a, log)
+	for i, row := range a.rows {
+		r.add(note, "warm: %d  %s, write %d / read %d tokens, $%.4f, %s", i+1, row.detail(), row.write, row.read, row.cost, cmp.Or(row.cache, "kind not logged"))
+	}
+	if a.ended != "" {
+		r.add(notSeen, "warm: ended early: %s", a.ended)
+	}
+}
+
+// keptPauseCompare compares a size's two arms on the first message after the pause, the OK, whose one request costs
+// what the pause does and not the work, then the messages after it and the recall. It says INCONCLUSIVE, with every
+// reason, when the run didn't measure that.
+func keptPauseCompare(r *report, warm, off, on *keptArm) {
+	p, size := on.pre, on.size
+	if len(off.rows) <= p || len(on.rows) <= p {
+		r.add(notSeen, "%s: INCONCLUSIVE: an arm has no message after the pause", size)
+		return
+	}
+	var why []string
+	if warm.done < len(warm.asks) { // else the first arm after the pause writes the prefix every session shares
+		why = append(why, "the warm task's message after the pause didn't complete: "+cmp.Or(warm.ended, "not sent"))
+	}
+	for i, row := range on.rows[1:p] {
+		if row.session != "continued" {
+			why = append(why, fmt.Sprintf("on message %d before the pause didn't continue", i+2))
+		}
+	}
+	for _, a := range []*keptArm{off, on} {
+		before, ok := a.rows[p-1], a.rows[p]
+		if pause := ok.started.Sub(before.done); pause < keptPauseMin {
+			why = append(why, fmt.Sprintf("%s's pause was %s", a.label(), pause.Round(time.Second)))
+		}
+		if ok.tools > 0 {
+			why = append(why, a.label()+"'s OK called a tool")
+		}
+		if ok.attempts > 1 { // an earlier attempt's request may have warmed the cache the measured one read
+			why = append(why, fmt.Sprintf("%s's OK took %d attempts", a.label(), ok.attempts))
+		}
+		if a.busy {
+			why = append(why, a.label()+": the host still ran an attempt, such as a memory review, as its messages after the pause began")
+		}
+		var unknown []string
+		for i, row := range a.rows[:p+1] {
+			if row.cache == "" || !row.logged {
+				unknown = append(unknown, strconv.Itoa(i+1))
+			}
+		}
+		if len(unknown) > 0 {
+			why = append(why, a.label()+": the tokens or the cache's kind weren't logged for message "+strings.Join(unknown, ", "))
+		}
+	}
+	before, okOn, okOff := on.rows[p-1], on.rows[p], off.rows[p]
+	switch {
+	case okOn.session == "continued" && (len(warm.rows) < len(warm.asks) || !warm.rows[len(warm.asks)-1].logged || !okOn.logged):
+		why = append(why, "the tokens of the warm task's message after the pause or of on's OK weren't logged, so on's cold cache can't be told")
+	case okOn.session == "continued" && okOn.read > warm.rows[len(warm.asks)-1].read: // a new session after the pause reads only the prefix all share
+		why = append(why, fmt.Sprintf("on's OK continued but read %d tokens of the cache, more than the warm task's %d after the pause: its cache wasn't cold", okOn.read, warm.rows[len(warm.asks)-1].read))
+	case okOn.session != "continued" && !slices.Contains(strings.Split(okOn.why, ","), "pause"): // the rule's own start is what a later run measures
+		why = append(why, "on's OK didn't continue: "+okOn.detail())
+	}
+	if okOn.session == "continued" && strings.Contains(okOn.changed, "block.") {
+		why = append(why, "on's OK told reference blocks again ("+okOn.changed+")")
+	}
+	if !strings.HasPrefix(okOff.session, "new") {
+		why = append(why, "off's OK didn't start new")
+	}
+	if size == "long" {
+		for _, a := range []*keptArm{off, on} {
+			var whole []string
+			for _, row := range a.rows[:p] {
+				whole = append(whole, row.whole...)
+			}
+			for k := 1; k <= 4; k++ {
+				if !slices.Contains(whole, fmt.Sprintf("log%d.txt", k)) {
+					why = append(why, fmt.Sprintf("%s didn't read data/log%d.txt whole", a.label(), k))
+				}
+			}
+		}
+		for i := 1; i < p; i++ {
+			if on.rows[i].context*5 < on.rows[i-1].context*4 {
+				why = append(why, fmt.Sprintf("on's context fell from %d to %d tokens at message %d, as at a compaction", on.rows[i-1].context, on.rows[i].context, i+1))
+			}
+		}
+	}
+	r.add(note, "%s: the first message after the pause (message %d, the OK): on %s, $%.4f, write %d / read %d tokens, %d tool call(s), with %d tokens of context before the pause; off %s, $%.4f, write %d / read %d, %d tool call(s), with %d",
+		size, p+1, okOn.detail(), okOn.cost, okOn.write, okOn.read, okOn.tools, before.context, okOff.detail(), okOff.cost, okOff.write, okOff.read, okOff.tools, off.rows[p-1].context)
+	if okOff.cost > 0 {
+		line := fmt.Sprintf("%s: on's OK costs %.0f%% of off's (on less off: %+.4f USD, %+d tokens written)", size, 100*okOn.cost/okOff.cost, okOn.cost-okOff.cost, okOn.write-okOff.write)
+		if d := okOn.write - okOff.write; d != 0 {
+			line += fmt.Sprintf(", %.4f USD per 1,000 tokens written more", 1000*(okOn.cost-okOff.cost)/float64(d))
+		}
+		r.add(note, "%s", line)
+	}
+	both := min(len(off.rows), len(on.rows))
+	var spent [2]float64
+	for i, a := range []*keptArm{off, on} {
+		for _, row := range a.rows[p:both] {
+			spent[i] += row.cost
+		}
+	}
+	r.add(note, "%s: the %d messages after the pause both arms finished cost on $%.4f, off $%.4f", size, both-p, spent[1], spent[0])
+	if i := slices.IndexFunc(on.asks, func(a keptAsk) bool { return a.text == keptRecall }); i >= 0 {
+		for _, a := range []*keptArm{off, on} {
+			if len(a.rows) <= i {
+				r.add(notSeen, "%s: the recall (message %d) didn't complete", a.label(), i+1)
+				continue
+			}
+			row := a.rows[i]
+			answer := "right"
+			if !strings.Contains(strings.ToLower(row.answer), keptMarker) {
+				answer = "wrong (" + short(row.answer) + ")"
+			}
+			r.add(note, "%s: the recall (message %d, %s) answered %s with %d read(s) of data/log2.txt, $%.4f", a.label(), i+1, row.detail(), answer, row.readOf["log2.txt"], row.cost)
+		}
+	}
+	if len(why) > 0 {
+		r.add(notSeen, "%s: INCONCLUSIVE: %s", size, strings.Join(why, "; "))
+	} else {
+		r.add(seen, "%s: the pause, the cold write and the workload are as the comparison needs", size)
+	}
+}
+
+// keptLongCompare fits the token prices to every row, then gives each change message the context at which continuing
+// would have cost what starting new did, and the size rule's N from them. It says INCONCLUSIVE, with every reason,
+// when the run didn't measure that.
+func keptLongCompare(r *report, arms []*keptArm, journal bool) {
+	if len(arms) < 2 || arms[0].t == nil || arms[1].t == nil {
+		r.add(notSeen, "INCONCLUSIVE: an arm didn't run")
+		return
+	}
+	off, on := arms[0], arms[1]
+	heavy := on.heavy
+	least, counting := keptLongMin, keptLongCounted
+	if heavy {
+		least, counting = keptHeavyMin, keptHeavyCounted
+	}
+	both := min(len(off.rows), len(on.rows))
+	var why []string
+	if !journal {
+		why = append(why, "the host's journal couldn't be read")
+	}
+	if both < least {
+		why = append(why, fmt.Sprintf("both arms finished only %d messages, under %d", both, least))
+	}
+	if heavy {
+		for _, a := range arms {
+			var other, few []string
+			changes := 0
+			for i, row := range a.rows {
+				if !strings.Contains(row.model, keptHeavyModel) {
+					other = append(other, strconv.Itoa(i+1))
+				}
+				if a.asks[i].change > 0 {
+					changes++
+					if row.requests < keptHeavyRequests {
+						few = append(few, strconv.Itoa(i+1))
+					}
+				}
+			}
+			if len(other) > 0 {
+				why = append(why, fmt.Sprintf("%s: message %s didn't run %s", a.label(), strings.Join(other, ", "), keptHeavyModel))
+			}
+			if 3*len(few) > changes {
+				why = append(why, fmt.Sprintf("%s: change message %s made fewer than %d requests", a.label(), strings.Join(few, ", "), keptHeavyRequests))
+			}
+			if a.changed < a.asked || a.added < a.asked {
+				why = append(why, fmt.Sprintf("%s: of %d changes asked for, %d were pushed changed and %d added", a.label(), a.asked, a.changed, a.added))
+			}
+		}
+		if largest := slices.MaxFunc(append([]keptRow{{}}, on.rows...), func(a, b keptRow) int { return cmp.Compare(a.context, b.context) }); largest.context < keptHeavyReach {
+			why = append(why, fmt.Sprintf("on's context reached only %d tokens, under %d", largest.context, keptHeavyReach))
+		}
+		if slices.ContainsFunc(on.rows, func(row keptRow) bool { return row.compacted != "" }) {
+			why = append(why, "Claude Code compacted on's session, so it didn't grow as planned")
+		}
+	}
+	compacted := len(on.rows) // on's first message whose turn compacted
+	for _, a := range arms {
+		for i, row := range a.rows {
+			if row.compacted != "" {
+				r.add(note, "%s: Claude Code compacted the session in message %d (%s tokens)", a.label(), i+1, row.compacted)
+				if a.on {
+					compacted = min(compacted, i)
+				}
+			}
+		}
+	}
+	complete := func(row keptRow) bool {
+		return row.cost > 0 && row.context > 0 && row.attempts == 1 && row.logged && row.requested && row.requests > 0 && row.cache == "1h"
+	}
+	for _, a := range arms {
+		var partial, sessions, reads []string
+		for i, row := range a.rows[:both] {
+			n := strconv.Itoa(i + 1)
+			if !complete(row) {
+				partial = append(partial, n)
+			}
+			switch {
+			case !a.on && row.session != "new":
+				sessions = append(sessions, n)
+			case a.on && i > 0 && row.session != "continued" && !(a.rows[i-1].compacted != "" && strings.Contains(row.why, "compacted")):
+				sessions = append(sessions, n)
+			}
+			if k := a.asks[i].read; k > 0 {
+				f := fmt.Sprintf("log%d.txt", k)
+				if !slices.Contains(row.whole, f) || row.readOf[f] != 1 {
+					reads = append(reads, n)
+				}
+			}
+		}
+		if len(partial) > 0 {
+			why = append(why, a.label()+": no claimed cost and context, a retried attempt, or no tokens line with requests and a 1h cache for message "+strings.Join(partial, ", "))
+		}
+		if len(sessions) > 0 {
+			why = append(why, a.label()+": message "+strings.Join(sessions, ", ")+map[bool]string{true: " didn't continue", false: " didn't start new"}[a.on])
+		}
+		if len(reads) > 0 {
+			why = append(why, a.label()+": message "+strings.Join(reads, ", ")+" didn't read its file whole in one Read call")
+		}
+	}
+	for i := 1; i < len(on.rows); i++ {
+		if on.rows[i].context*5 < on.rows[i-1].context*4 && on.rows[i].compacted == "" && on.rows[i-1].compacted == "" {
+			why = append(why, fmt.Sprintf("on's context fell from %d to %d tokens at message %d with no compaction logged", on.rows[i-1].context, on.rows[i].context, i+1))
+		}
+	}
+
+	var fit [][5]float64
+	for _, a := range arms {
+		for _, row := range a.rows {
+			if row.logged && row.cost > 0 {
+				fit = append(fit, [5]float64{float64(row.in), float64(row.write), float64(row.read), float64(row.out), row.cost})
+			}
+		}
+	}
+	price, fitted := keptPrices(fit)
+	switch {
+	case heavy:
+		if fitted {
+			r.add(note, "the prices the %d rows fit best, per million tokens: input $%.2f, cache write $%.2f, cache read $%.3f, output $%.2f; %s's rise past 100,000-token prompts, so one price per kind can't explain them all", len(fit), price[0]*1e6, price[1]*1e6, price[2]*1e6, price[3]*1e6, keptHeavyModel)
+		}
+		price, fitted = keptSonnetPrices, true
+		r.add(note, "below, every cost is %s's tokens and requests priced at Sonnet 5.5's prices (input $2.00, cache write $4.00, cache read $0.100, output $10.00 per million): a repricing of %s's work, which Sonnet may do in other requests and tokens", keptHeavyModel, keptHeavyModel)
+		for _, a := range arms {
+			total := 0.0
+			for _, row := range a.rows {
+				total += keptPriced(price, row)
+			}
+			r.add(note, "%s: %d messages, $%.4f at Sonnet 5.5's prices", a.label(), len(a.rows), total)
+		}
+	case !fitted:
+		r.add(notSeen, "the prices can't be fitted to the %d rows with tokens and a cost", len(fit))
+		why = append(why, "no prices")
+	default:
+		r.add(note, "the prices the %d rows fit, per million tokens: input $%.2f, cache write $%.2f, cache read $%.3f, output $%.2f", len(fit), price[0]*1e6, price[1]*1e6, price[2]*1e6, price[3]*1e6)
+		var wrong []string
+		for _, a := range arms {
+			for i, row := range a.rows {
+				want := price[0]*float64(row.in) + price[1]*float64(row.write) + price[2]*float64(row.read) + price[3]*float64(row.out)
+				if row.logged && row.cost > 0 && math.Abs(want-row.cost) > max(0.02*row.cost, 0.002) {
+					wrong = append(wrong, fmt.Sprintf("%s %d claims $%.4f, the prices $%.4f", a.label(), i+1, row.cost, want))
+				}
+			}
+		}
+		if len(wrong) > 0 {
+			why = append(why, "the prices don't explain every row: "+strings.Join(wrong, "; "))
+		}
+	}
+
+	cost := func(row keptRow) float64 {
+		if heavy {
+			return keptPriced(price, row)
+		}
+		return row.cost
+	}
+	var counted []float64
+	var contexts []int64
+	var resets []int // change messages a reset at is priced for
+	for i := 1; i < both; i++ {
+		ask, o, n := on.asks[i], off.rows[i], on.rows[i]
+		before := on.rows[i-1].context
+		line := fmt.Sprintf("message %d: on had %d tokens of context before it; on %d request(s), $%.4f; off %d request(s), $%.4f", i+1, before, n.requests, cost(n), o.requests, cost(o))
+		breakEven := -1.0
+		if fitted && price[2] > 0 && n.requests > 0 {
+			breakEven = float64(before) + (cost(o)-cost(n))/(price[2]*float64(n.requests))
+			line += fmt.Sprintf("; this message alone costs as much continued as new at %.0f tokens", breakEven)
+		}
+		var not []string
+		switch {
+		case ask.change == 0:
+			not = append(not, "not a change")
+		case breakEven < 0:
+			not = append(not, "no break-even")
+		}
+		if !complete(o) || !complete(n) {
+			not = append(not, "a row isn't complete")
+		}
+		if n.session != "continued" || strings.Contains(n.changed, "block.") {
+			not = append(not, "on "+n.detail())
+		}
+		if o.session != "new" {
+			not = append(not, "off "+o.detail())
+		}
+		if i >= compacted {
+			not = append(not, "after on's compaction")
+		}
+		if k := ask.read; k > 0 {
+			for _, row := range []keptRow{n, o} {
+				if !strings.Contains(strings.ToLower(row.answer), keptLogEnds[k-1]) {
+					not = append(not, "an arm answered "+short(row.answer)+", not the file's last word")
+					break
+				}
+			}
+		}
+		if len(not) == 0 {
+			counted, contexts, resets = append(counted, breakEven), append(contexts, before), append(resets, i)
+			r.add(note, "%s; counted", line)
+		} else {
+			r.add(note, "%s; not counted: %s", line, strings.Join(not, ", "))
+		}
+	}
+	if len(on.rows) > 0 {
+		largest := slices.MaxFunc(on.rows, func(a, b keptRow) int { return cmp.Compare(a.context, b.context) })
+		r.add(note, "on: the largest context was %d tokens, of a %d-token window", largest.context, largest.window)
+	}
+	if i := slices.IndexFunc(on.asks, func(a keptAsk) bool { return a.text == keptRecall }); i >= 0 {
+		for _, a := range arms {
+			if len(a.rows) <= i {
+				r.add(notSeen, "%s: the recall (message %d) didn't complete", a.label(), i+1)
+				continue
+			}
+			row, answer := a.rows[i], "right"
+			if !strings.Contains(strings.ToLower(row.answer), keptMarker) {
+				answer = "wrong (" + short(row.answer) + ")"
+			}
+			r.add(note, "%s: the recall (message %d, %s) answered %s with %d read(s) of data/log2.txt, $%.4f", a.label(), i+1, row.detail(), answer, row.readOf["log2.txt"], row.cost)
+		}
+	}
+	for _, a := range arms {
+		var requests []int
+		for i, row := range a.rows {
+			if a.asks[i].change > 0 && row.requested {
+				requests = append(requests, row.requests)
+			}
+		}
+		if len(requests) > 0 {
+			slices.Sort(requests)
+			r.add(note, "%s: the %d change messages made %d to %d requests, median %d", a.label(), len(requests), requests[0], requests[len(requests)-1], requests[len(requests)/2])
+		}
+	}
+	if fitted {
+		keptResets(r, off, on, resets, min(both, compacted), cost, price[2])
+	}
+	if len(counted) < counting {
+		why = append(why, fmt.Sprintf("%d change messages counted, under %d", len(counted), counting))
+	}
+	if len(why) > 0 {
+		r.add(notSeen, "INCONCLUSIVE: %s", strings.Join(why, "; "))
+	} else {
+		r.add(seen, "the arms, the prices and the workload are as the comparison needs")
+	}
+	if len(counted) == 0 {
+		return
+	}
+	sorted := slices.Sorted(slices.Values(counted))
+	median := sorted[len(sorted)/2]
+	if len(sorted)%2 == 0 {
+		median = (sorted[len(sorted)/2-1] + sorted[len(sorted)/2]) / 2
+	}
+	size := int64(math.Ceil(median/10_000)) * 10_000
+	below := len(slices.DeleteFunc(slices.Clone(contexts), func(c int64) bool { return c >= size }))
+	above := len(slices.DeleteFunc(slices.Clone(contexts), func(c int64) bool { return c <= size }))
+	var not []string
+	if len(why) > 0 {
+		not = append(not, "the run is INCONCLUSIVE")
+	}
+	if sorted[len(sorted)-1] > 2*sorted[0] {
+		not = append(not, "the largest break-even is over twice the smallest")
+	}
+	if below < 2 || above < 2 {
+		not = append(not, fmt.Sprintf("%d counted message(s) had less context than it and %d more, where each needs two", below, above))
+	}
+	if size > 900_000 {
+		not = append(not, "it is past 900,000, too near Claude Code's own compaction")
+	}
+	r.add(note, "the %d counted break-evens: median %.0f, smallest %.0f, largest %.0f tokens", len(sorted), median, sorted[0], sorted[len(sorted)-1])
+	if len(not) > 0 {
+		r.add(notSeen, "no size for the rule from a message alone (%d tokens would be it): %s", size, strings.Join(not, "; "))
+	} else {
+		r.add(seen, "the size rule's N from a message alone: %d tokens, the median rounded up to 10,000", size)
+	}
+}
+
+// keptPriced is a row's tokens at the prices.
+func keptPriced(price [4]float64, row keptRow) float64 {
+	return price[0]*float64(row.in) + price[1]*float64(row.write) + price[2]*float64(row.read) + price[3]*float64(row.out)
+}
+
+// keptResets prices one reset of the on arm's session at each counted change message: that message costs what the off
+// arm's did, and each later one reads, at each of its requests, the old session's context less the new one's fewer
+// tokens, everything else the same. The rows up to upto are used; a reset that pays back sooner suits a size rule.
+func keptResets(r *report, off, on *keptArm, at []int, upto int, cost func(keptRow) float64, read float64) {
+	if len(at) == 0 {
+		return
+	}
+	kept := 0.0
+	for _, row := range on.rows[:upto] {
+		kept += cost(row)
+	}
+	best, bestAt := kept, -1
+	for _, m := range at {
+		if m+1 >= upto {
+			continue
+		}
+		dropped := on.rows[m].context - off.rows[m].context
+		extra := cost(off.rows[m]) - cost(on.rows[m])
+		total, requests := 0.0, 0
+		for i, row := range on.rows[:upto] {
+			switch {
+			case i < m:
+				total += cost(row)
+			case i == m:
+				total += cost(off.rows[m])
+			default:
+				total += cost(row) - float64(row.requests)*float64(dropped)*read
+				requests += row.requests
+			}
+		}
+		save := float64(requests) / float64(upto-m-1) * float64(dropped) * read
+		payback := "the reset message itself costs less"
+		if extra > 0 && save > 0 {
+			payback = fmt.Sprintf("pays back after %.1f later messages", extra/save)
+		}
+		r.add(note, "a reset at message %d, with %d tokens kept before it: that message costs $%+.4f, each later one saves $%.4f (%d tokens fewer at each request), %s; the %d messages would cost $%.4f, kept $%.4f (%+.0f%%)",
+			m+1, on.rows[m-1].context, extra, save, dropped, payback, upto, total, kept, (total-kept)/kept*100)
+		if total < best {
+			best, bestAt = total, m
+		}
+	}
+	if bestAt >= 0 {
+		r.add(note, "one reset pays most at message %d, with %d tokens kept before it: $%.4f for the %d messages, kept $%.4f (%+.0f%%); a reset can still cost re-reads of files the agent needs again, which these rows don't price",
+			bestAt+1, on.rows[bestAt-1].context, best, upto, kept, (best-kept)/kept*100)
+	}
+}
+
+// keptPrices fits a price per token of input, cache write, cache read and output to rows of those four and their cost,
+// by least squares; a kind no row has gets 0.
+func keptPrices(rows [][5]float64) ([4]float64, bool) {
+	var scale [4]float64
+	for _, row := range rows {
+		for j := range scale {
+			scale[j] = max(scale[j], row[j])
+		}
+	}
+	var cols []int
+	for j, s := range scale {
+		if s > 0 {
+			cols = append(cols, j)
+		}
+	}
+	n := len(cols)
+	if len(rows) < n+1 || n == 0 {
+		return [4]float64{}, false
+	}
+	m := make([][]float64, n) // the normal equations, of the columns scaled to at most 1
+	for i := range m {
+		m[i] = make([]float64, n+1)
+	}
+	for _, row := range rows {
+		for a, ja := range cols {
+			for b, jb := range cols {
+				m[a][b] += row[ja] / scale[ja] * row[jb] / scale[jb]
+			}
+			m[a][n] += row[ja] / scale[ja] * row[4]
+		}
+	}
+	for c := range n {
+		p := c
+		for i := c + 1; i < n; i++ {
+			if math.Abs(m[i][c]) > math.Abs(m[p][c]) {
+				p = i
+			}
+		}
+		if math.Abs(m[p][c]) < 1e-12 {
+			return [4]float64{}, false
+		}
+		m[c], m[p] = m[p], m[c]
+		for i := range n {
+			if i != c {
+				f := m[i][c] / m[c][c]
+				for j := c; j <= n; j++ {
+					m[i][j] -= f * m[c][j]
+				}
+			}
+		}
+	}
+	var price [4]float64
+	for a, j := range cols {
+		price[j] = m[a][n] / m[a][a] / scale[j]
+	}
+	return price, true
 }

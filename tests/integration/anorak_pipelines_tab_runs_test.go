@@ -94,17 +94,22 @@ func TestAnorakPipelinesTabRuns(t *testing.T) {
 		assert.Contains(t, owner.Find("[data-testid=pb-run-foot]").Text(), "Run one node: open it and use Test this node")
 		_, err = anorak_model.AddCILink(ctx, public.ID, ciRepo.ID, user2.ID)
 		require.NoError(t, err)
-		usePage := fmt.Sprintf("/%s/pipelines/shared/%d", public.FullName(), publicTrigger.ID) // the code repo's page for the file it uses
-		fromCode := NewHTMLParser(t, loginUser(t, user2.Name).MakeRequest(t, NewRequest(t, "GET", usePage), http.StatusOK).Body)
-		assert.Equal(t, "/"+public.FullName()+"/triggers/"+idText(publicTrigger.ID)+"/run", fromCode.Find(".pb-btn[href$='/run']").AttrOr("href", ""))
-		own := fromCode.Find(".pb-shared-graph-bar").Text()
-		assert.Contains(t, own, "#"+idText(publicRun.ID), "the use's page shows its own last run, not the private repo's newer one")
+		usePage := fmt.Sprintf("/%s/pipelines/shared/%d", public.FullName(), publicTrigger.ID)
+		sess := loginUser(t, user2.Name)
+		filePage := func(link string) string { // a use of a linked file lives on that file's page
+			return sess.MakeRequest(t, NewRequest(t, "GET", link), http.StatusSeeOther).Header().Get("Location")
+		}
+		fromCode := NewHTMLParser(t, sess.MakeRequest(t, NewRequest(t, "GET", filePage(usePage)), http.StatusOK).Body)
+		assert.Equal(t, "/"+public.FullName()+"/triggers/"+idText(publicTrigger.ID)+"/run", fromCode.Find(".pb-run-menu a.item[href$='/run']").AttrOr("href", ""))
+		own := fromCode.Find(".pb-hchips").Text()
+		assert.Contains(t, own, "#"+idText(publicRun.ID), "the code repo's page shows its own last run, not the private repo's newer one")
 		assert.NotContains(t, own, "#"+idText(privateRun.ID))
-		html, err = fromCode.doc.Html()
-		require.NoError(t, err)
-		assert.NotContains(t, html, "hidden-name", "nor the other repo's trigger")
-		assert.Equal(t, 1, fromCode.Find(fmt.Sprintf(`.pb-shared-list [data-use="%d"] .pb-dot.d-ok`, publicTrigger.ID)).Length(), "its row's dot is its own run's")
-		loginUser(t, user2.Name).MakeRequest(t, NewRequest(t, "GET", usePage+"?run="+idText(privateRun.ID)), http.StatusNotFound) // user2 reads it, but it's another repo's run
+		assert.NotContains(t, fromCode.Find(".pb-head, #pb-side").Text(), "hidden-name", "nor the other repo's trigger, which only a rename or delete warns of")
+		outside := loginUser(t, user4.Name)
+		at := outside.MakeRequest(t, NewRequest(t, "GET", usePage), http.StatusSeeOther).Header().Get("Location")
+		assert.NotContains(t, outside.MakeRequest(t, NewRequest(t, "GET", at), http.StatusOK).Body.String(), "hidden-name", "and nothing of it anywhere in the page for who can't read that repo")
+		assert.Equal(t, 1, fromCode.Find(".pb-file-list .pb-f.on .pb-dot.d-ok").Length(), "its row's dot is its own run's")
+		sess.MakeRequest(t, NewRequest(t, "GET", filePage(usePage+"?run="+idText(privateRun.ID))), http.StatusNotFound) // user2 reads it, but it's another repo's run
 		require.NoError(t, anorak_service.DeleteTrigger(ctx, public, anorak_service.TriggerChangeBy{Doer: user2}, publicTrigger.ID))
 		afterDelete := page(user4).Find(".pb-hchips, #pb-side").Text()
 		assert.NotContains(t, afterDelete, "› ship", "the deleted trigger no longer starts it")

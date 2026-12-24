@@ -40,6 +40,7 @@ const (
 	UpdateUsage              = "usage_update"
 	UpdateCurrentMode        = "current_mode_update"
 	UpdateConfigOptions      = "config_option_update"
+	UpdateSessionInfo        = "session_info_update"
 	StopEndTurn              = "end_turn"
 	StopMaxTokens            = "max_tokens"
 	StopMaxTurnRequests      = "max_turn_requests"

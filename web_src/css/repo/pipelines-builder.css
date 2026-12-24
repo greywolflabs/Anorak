@@ -47,8 +47,13 @@
   --pb-live-ring: rgba(189, 150, 250, 0.25);
   --pb-ok-text: #8fdc9b;
   --pb-fail-text: #ffa198;
+  --pb-new-text: #a9c4ff;
   --pb-amber-text: #e3b341;
   --pb-amber-bold: #f0c661;
+}
+
+body:has(.pipeline-builder-page) > .page-footer {
+  display: none; /* as on the AI pages: the builder is the whole screen */
 }
 
 .pipeline-builder {
@@ -366,10 +371,20 @@
   overflow: hidden;
   min-height: 300px;
   border-bottom-right-radius: 9px;
+  display: flex; /* only its foot is in flow, at the bottom */
+  flex-direction: column;
+  justify-content: flex-end;
 }
 
 .pb-canvas-area.pb-scroll {
   overflow-x: auto;
+}
+
+.pb-canvas-foot { /* the canvas's bottom edge for its legend and tools, or the bottom of what shows of one taller than its pane */
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  height: 0;
 }
 
 .pb-stage {
@@ -2104,11 +2119,6 @@ input.pb-in.tw-font-mono {
   color: var(--pb-amber);
 }
 
-.pb-ftag-shared {
-  background: var(--pb-tsurf);
-  color: var(--pb-teal);
-}
-
 .pb-ftag-update {
   background: var(--pb-bsurf);
   color: var(--pb-blue);
@@ -2318,6 +2328,51 @@ textarea.pb-in.pb-prompt-file {
   border-bottom: 1px solid var(--pb-line);
   font-size: 12px;
   line-height: 1.45;
+  flex-wrap: wrap;
+}
+
+/* the editors' unsaved changes with Save and Discard, and what Save answered, moved up from the page's foot */
+#pipelines-subnav-save:empty,
+#pipelines-subnav-errs:empty {
+  display: none;
+}
+
+#pipelines-subnav-save {
+  position: relative;
+  margin-left: auto;
+  min-width: 0;
+}
+
+#pipelines-subnav-save > .pb-save {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+#pipelines-subnav-save .pb-save-info {
+  flex: 0 1 auto;
+}
+
+#pipelines-subnav-save .pb-live-files { /* opens under the bar instead of growing it */
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  width: max-content;
+  max-width: 480px;
+  padding: 6px 10px 6px 24px;
+  border: 1px solid var(--pb-line);
+  border-radius: 7px;
+  background: var(--color-box-body);
+}
+
+#pipelines-subnav-errs {
+  flex-basis: 100%;
+}
+
+#pipelines-subnav-errs > .pb-propose-errs {
+  margin: 0;
 }
 
 .pipelines-subnav > a:not(.pipelines-subnav-btn) {
@@ -2869,6 +2924,7 @@ textarea.pb-in.pb-prompt-file {
   border: 0;
   border-radius: 0;
   background: none;
+  scrollbar-width: none; /* as the AI pages' task list: no bar over the rows' ends; wheel, touch and keys still scroll */
 }
 
 .pb-ws > .pb-files {
@@ -3763,6 +3819,68 @@ textarea.pb-in.pb-prompt-file {
   }
 }
 
+/* beside the list, as the AI pages (agents.css): the page fills the window and never scrolls, so the title's buttons
+   and the save bar stay in reach; the list, the right side and the middle's graph or form each scroll by themselves.
+   A phone, and a window too short to leave the graph its least height under the repository's header, the title and the
+   save bar, scroll the whole page */
+@media (min-width: 768px) and (min-height: 760px) {
+  :root:has(.pb-ws) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body:has(.pb-ws) {
+    height: 100dvh;
+    overflow: clip; /* nothing that sticks out makes the page scrollable, not even by a jump */
+  }
+
+  body:has(.pb-ws) > .full.height,
+  .full.height > .page-content:has(.pb-ws),
+  .page-content > .ui.container:has(> .pb-ws) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
+  .full.height > .page-content:has(.pb-ws),
+  .page-content > .ui.container:has(> .pb-ws) {
+    flex: 1;
+  }
+
+  /* margins that collapsed while these were blocks: a flex item keeps its children's inside it, and its own beside the next's */
+  .page-content:has(.pb-ws) > .secondary-nav > .ui.tabs.divider {
+    margin-bottom: 0;
+  }
+
+  .page-content > .ui.container:has(> .pb-ws) > * + * {
+    margin-top: 0;
+  }
+
+  .pipeline-builder.pb-ws {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .pb-ws > .pb-main {
+    overflow-y: auto; /* only where the title leaves the graph or form less than its least height */
+    overscroll-behavior: contain;
+  }
+
+  .pb-ws > .pb-main > :is(.pb-canvas, .pb-yaml, .pb-use, #pb-node-editor, #pb-node-file-editor, #pb-mcp-server-editor) {
+    flex: 1 0 300px;
+    overflow-y: auto; /* PipelineGraph.vue reads this to fill the pane instead of the window */
+  }
+
+  .pb-ws > .pb-main > .pb-canvas {
+    scrollbar-width: none; /* a bar would narrow the graph, which sizes itself by its width */
+  }
+
+  .pb-ws > .pb-main > .pb-canvas .pb-canvas-area:not(.pb-scroll) {
+    overflow: clip; /* no scroller of its own, so its foot sticks to the pane's bottom */
+  }
+}
+
 .pb-ws.pb-side-collapsed:not(.pb-side-drawer) > .pb-right,
 .pb-ws.pb-side-collapsed > [data-pb-handle="side"],
 .pb-ws.pb-side-drawer > [data-pb-handle="side"] {
@@ -4090,6 +4208,52 @@ textarea.pb-in.pb-prompt-file {
   }
 }
 
+@media (max-width: 900px) {
+  .pb-on-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* an event's Only if and settings, #759's mockup */
+.pb-ev {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pb-ev-set {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.pb-ev-set > .pb-lbl {
+  line-height: 28px;
+  margin: 0;
+}
+
+.pb-ev-val {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .pb-ev .pb-cond {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18px;
+  }
+
+  .pb-ev .pb-cond > :first-child {
+    grid-column: 1 / 3;
+  }
+
+  .pb-ev .pb-cond > .pb-x {
+    grid-row: 1;
+    grid-column: 3;
+  }
+}
+
 .pb-prefixed {
   display: flex;
   align-items: center;
@@ -4105,7 +4269,7 @@ textarea.pb-in.pb-prompt-file {
   font-family: var(--fonts-monospace);
 }
 
-.pb-cmp .pb-card-h {
+:is(.pb-cmp, .pb-use-open) .pb-card-h {
   text-transform: none;
   letter-spacing: normal;
   font-size: 12px;
@@ -4123,55 +4287,93 @@ textarea.pb-in.pb-prompt-file {
   opacity: .5;
 }
 
-/* a shared pipeline's page in a code repo, the mockup's scene 7: .bar, .tag, .sub, .pad and .card */
-.pb-shared-bar {
+/* the This repo tab of a pipeline the repository uses, the sizes of mockup one-row-per-file.html scenes 4 and 5 */
+.pb-use,
+.pb-use-stack {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--pb-line);
+  flex-direction: column;
+  gap: 12px;
 }
 
-.pb-shared-bar h2 {
-  margin: 0;
-  font: var(--font-weight-semibold) 12.5px/1.45 var(--fonts-monospace);
-  overflow-wrap: anywhere;
-}
-
-.pb-shared-from {
-  font-size: 10.5px;
-  border: 1px solid var(--pb-line);
-  border-radius: 10px;
-  padding: 1px 7px;
-  color: var(--pb-dim);
-  white-space: nowrap;
-}
-
-.pb-shared .pb-sub a {
+.pb-use a {
   color: var(--pb-purple2);
 }
 
-.pb-shared-note {
-  margin: 10px 14px 0;
+.pb-use-card {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  border: 1px solid var(--pb-line);
+  border-radius: 9px;
+  background: var(--pb-panel);
+  font-size: 13px;
 }
 
-.pb-shared-pad {
-  padding: 12px 14px;
+.pb-use-card > * {
+  padding: 10px 12px;
+  border-top: 1px solid var(--pb-line);
+  min-width: 0;
+}
+
+.pb-use-card > .pb-use-wide {
+  grid-column: 1 / -1;
+  margin: 10px 12px 0;
+  border-top: 0;
+}
+
+.pb-use-card > .pb-use-top {
+  border-top: 0;
+}
+
+.pb-use-k {
+  color: var(--pb-faint);
+  font-size: 12.5px;
+  font-weight: var(--font-weight-normal);
+  padding-top: 12px;
+}
+
+.pb-use-v,
+.pb-use-events,
+.pb-use-opts {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
-.pb-shared-card > .pb-card-h {
-  text-transform: none;
-  letter-spacing: normal;
+.pb-use-v > :is(.pb-use-hint, .pb-use-events, .pb-use-opts, .pb-use-open, .pb-warn) {
+  flex-basis: 100%;
+}
+
+.pb-use-open {
+  max-width: 560px; /* a card as wide as on the Starts on page */
+}
+
+.pb-use-hint {
+  color: var(--pb-faint);
   font-size: 12px;
-  color: var(--color-text);
 }
 
-.pb-shared-card .pb-chip.on {
+.pb-use-v .pb-tog {
+  margin-top: 0;
+}
+
+.pb-use-v .pb-chip {
+  font-size: 12px;
+}
+
+.pb-use-v .pb-chip.on {
   border-color: var(--pb-purple2);
+}
+
+.pb-use-v .pb-addl {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  align-self: center;
+}
+
+.pb-use-manual {
+  color: var(--pb-faint);
 }
 
 .pb-chip-open {
@@ -4183,28 +4385,16 @@ textarea.pb-in.pb-prompt-file {
   cursor: pointer;
 }
 
-/* Updates on a shared pipeline's card: three choices, mockup shared-versions-b-plus.html scene 1 */
-.pb-opt3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-@media (max-width: 620px) {
-  .pb-opt3 {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .pb-opt {
+  display: inline-flex;
   border: 1px solid var(--pb-line);
   border-radius: 8px;
-  padding: 7px 9px;
+  padding: 5px 10px;
   background: var(--pb-panel2);
   color: var(--color-text);
-  text-align: left;
   font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -4221,44 +4411,126 @@ textarea.pb-in.pb-prompt-file {
   opacity: .6;
 }
 
-.pb-opt b {
-  display: block;
+.pb-use-card :is(.pb-use-v > .pb-in, .pb-use-set .pb-in, .pb-prefixed) {
+  width: auto;
+  min-width: 230px;
+  height: 32px;
+  background: var(--pb-panel);
+  border-color: var(--pb-line);
+  font-size: 12.5px;
+}
+
+.pb-use-card :is(.pb-use-v > .pb-in, .pb-use-set .pb-in):focus {
+  border-color: var(--pb-purple);
+}
+
+.pb-use-card .pb-use-v > select.pb-in {
+  min-width: 0;
+}
+
+.pb-use-card .pb-use-v > .pb-prefixed {
+  width: 230px;
+}
+
+.pb-use-card .pb-prefixed > .pb-in {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  font-size: 12.5px;
+}
+
+.pb-use-card :is(.pb-in, .pb-prefixed).changed {
+  border-color: var(--pb-purple2);
+}
+
+.pb-use-set {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 230px);
+  gap: 6px 10px;
+  align-items: center;
+}
+
+.pb-use-set label {
   font-size: 12px;
+  color: var(--pb-dim);
 }
 
-.pb-opt small {
-  display: block;
-  color: var(--pb-faint);
-  font-size: 10.5px;
-  margin-top: 2px;
+.pb-use-card .pb-use-set .pb-in {
+  width: 100%;
+  min-width: 0;
 }
 
-.pb-shared-updates .pb-note a {
-  color: var(--pb-purple2);
+.pb-use-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
 }
 
-/* a pinned use's newer versions, mockup shared-versions-b-plus.html scene 3 */
-.pb-shared-update {
-  border: 1px solid var(--pb-blue);
+@media (max-width: 560px) {
+  .pb-use-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pb-use-k {
+    padding-bottom: 0;
+  }
+
+  .pb-use-card > .pb-use-v {
+    border-top: 0;
+    padding-top: 4px;
+  }
+}
+
+/* the file's save bar belongs to its graph and YAML: this tab saves by itself */
+#pb-pane-repo:not(.tw-hidden) ~ #pb-save-slot,
+.page-content:has(#pb-pane-repo:not(.tw-hidden)) :is(#pipelines-subnav-save, #pipelines-subnav-errs) {
+  display: none;
+}
+
+/* a pinned use's newer versions */
+.pb-use-update {
+  border: 1px solid rgba(91, 141, 239, 0.45);
   background: var(--pb-bsurf);
-  border-radius: 7px;
-  padding: 6px 8px;
-  font-size: 11px;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 12.5px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
-.pb-shared-update .pb-row {
+.pb-use-update-v {
+  color: var(--pb-dim);
+}
+
+.pb-use-update-v b {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.pb-use-update-b {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 2px;
 }
 
-.pb-shared-update button.pb-lk {
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  cursor: pointer;
+.pb-hchip.pb-hchip-new {
+  border-color: rgba(91, 141, 239, 0.45);
+  background: var(--pb-bsurf);
+  color: var(--pb-new-text);
+}
+
+.pb-tab-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pb-blue);
+  margin-left: 6px;
+  vertical-align: 2px;
 }
 
 .pb-shared-try {
@@ -4276,24 +4548,8 @@ textarea.pb-in.pb-prompt-file {
   color: var(--pb-purple2);
 }
 
-.pb-shared-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.pb-shared-now {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
 .pb-shared-param + .pb-shared-param {
   margin-top: 6px;
-}
-
-.pb-shared-ro {
-  color: var(--pb-dim);
 }
 
 .pb-btn.pb-btn-primary {
@@ -4305,13 +4561,6 @@ textarea.pb-in.pb-prompt-file {
 .pb-btn.pb-btn-primary:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.pb-shared-graph-bar {
-  padding: 7px 12px;
-  border-top: 1px solid var(--pb-line);
-  border-bottom: 1px solid var(--pb-line);
-  font-size: 11.5px;
 }
 
 .pb-main > .pipelines-move {

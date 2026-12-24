@@ -1,0 +1,142 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak: publish to GitHub, GitLab or Bitbucket (mockup)</title>
+<style>
+  .mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--text:#e6e6ef;--dim:#9a9bb0;--faint:#6d6e84;--purple:#925beb;--green:#3fb950;--amber:#d29922;--red:#f85149;--link:#4e96cc;
+    font:12px/20px system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);display:flex;flex-direction:column;gap:18px}
+  .mk *{box-sizing:border-box}
+  .cap{font:600 11px/1 system-ui;color:var(--foreground,#ccc);opacity:.75;letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px 2px}
+  .note{color:var(--muted-foreground,#888);margin:6px 2px 0;font-size:12px;line-height:18px}
+  .win{background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .dim{color:var(--dim)} .faint{color:var(--faint)} .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:6px;padding:3px 9px;font:500 12px/18px system-ui;white-space:nowrap}
+  .btn.primary{background:var(--purple);border-color:var(--purple);color:#fff}
+  .btn.danger{color:var(--red)}
+  .btn.ok{border-color:#2c5f37}
+  .sp{flex:1}
+  .row{display:flex;align-items:center;gap:8px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .g{background:var(--green)} .a{background:var(--amber)} .i{background:var(--faint)}
+  .ico{width:24px;height:24px;border-radius:5px;display:grid;place-items:center;font:700 10px/1 system-ui;color:#fff;flex:none}
+  .gh{background:#24292f;border:1px solid #444c56}.gl{background:#e24329}.bb{background:#2684ff}.sh{background:#3b3d4a}
+  /* settings */
+  .settings{display:grid;grid-template-columns:140px minmax(0,1fr);gap:14px;padding:12px 14px 14px}
+  .nav{border:1px solid var(--line);border-radius:8px;overflow:hidden;align-self:start}
+  .nav div{padding:5px 10px;color:var(--dim);border-top:1px solid var(--line)}
+  .nav div:first-child{border-top:0;color:var(--text);font-weight:600}
+  .nav .on{color:var(--text);background:var(--panel2);box-shadow:inset 2px 0 var(--purple)}
+  .nav .new::after{content:"new";margin-left:6px;font-size:10px;color:var(--purple)}
+  .head{padding:7px 10px;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;font-weight:600}
+  .seg{border:1px solid var(--line);border-radius:0 0 8px 8px;padding:4px 12px 10px}
+  .hostrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+  .hostrow:first-of-type{border-top:0}
+  .hostrow .t{flex:1;min-width:0}
+  .hostrow small{display:block;color:var(--faint);font-size:11px;line-height:16px}
+  .signin{margin:2px 0 8px 32px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel)}
+  .step{display:flex;gap:8px;align-items:center;margin:4px 0}
+  .num{width:18px;height:18px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:10px;flex:none}
+  .input{flex:1;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:3px 8px;color:var(--faint);font:12px/18px ui-monospace,monospace}
+  .tag{border:1px solid var(--line);border-radius:4px;padding:0 5px;font:500 10.5px/16px system-ui;color:var(--dim)}
+  /* repo header */
+  .rh{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+  .rh .name{font-weight:600;font-size:14px}
+  .rh .name .o{color:var(--dim);font-weight:400}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:0 7px;font-size:11px;color:var(--dim);line-height:18px}
+  .tabs{display:flex;gap:16px;padding:0 14px;color:var(--dim);border-bottom:1px solid var(--line)}
+  .tabs span{padding:7px 0}.tabs .on{color:var(--text);box-shadow:inset 0 -2px var(--purple)}
+  /* dialog */
+  .scrim{background:rgba(0,0,0,.45);padding:18px 40px}
+  .dlg{background:var(--panel);border:1px solid var(--line);border-radius:10px;max-width:520px;margin:0 auto}
+  .dlg .dh{padding:10px 14px;border-bottom:1px solid var(--line);font-weight:600;font-size:13px}
+  .dlg .db{padding:10px 14px;display:flex;flex-direction:column;gap:10px}
+  .dlg .df{padding:10px 14px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
+  .lbl{color:var(--dim);font-size:11px;font-weight:600;margin-bottom:3px}
+  .sel{border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:3px 8px;display:inline-flex;align-items:center;gap:6px}
+  .sel::after{content:"▾";color:var(--faint);font-size:10px}
+  .radio{display:flex;gap:8px;align-items:flex-start;padding:2px 0}
+  .radio .r{width:12px;height:12px;border-radius:50%;border:1px solid var(--faint);margin-top:4px;flex:none}
+  .radio .r.on{border:4px solid var(--purple)}
+  .radio small{display:block;color:var(--faint);font-size:11px;line-height:16px}
+  .hint{border-left:2px solid var(--line);padding-left:8px;color:var(--dim);font-size:11px;line-height:16px}
+  /* card */
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px 14px 14px}
+  .card{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .card .ch{padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line);font-weight:600;display:flex;align-items:center;gap:6px}
+  .card .cb{padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+  .warn{border:1px solid #5a4416;background:#2a2213;border-radius:6px;padding:6px 8px;color:#e8c66a;font-size:11.5px;line-height:17px}
+  a{color:var(--link);text-decoration:none}
+  body{margin:0;padding:16px;background:#0d0e12;max-width:760px}
+  .cap{color:#c9cad6;opacity:1} .note{color:#8b8ca0}
+</style></head><body>
+<div class="mk">
+
+  <div>
+    <div class="cap">1 · Account settings → Git hosts (sign in once)</div>
+    <div class="win"><div class="settings">
+      <div class="nav"><div>Settings</div><div>Profile</div><div>Applications</div><div>Agents</div><div>Connections</div><div class="on new">Git hosts</div><div>Memory</div><div>Docs sources</div><div>SSH / GPG keys</div></div>
+      <div>
+        <div class="head">Git hosts</div>
+        <div class="seg">
+          <div class="dim" style="padding:6px 0 4px">Sign in once. Every repository you own can publish here and send pull requests. A repository admin can still set the repository's own sign-in under Settings → Agents → Upstream, and that one wins.</div>
+          <div class="hostrow"><div class="ico gh">GH</div><div class="t">GitHub <span class="dot g" style="display:inline-block;margin-left:4px"></span><small>greywolflabs · classic token ····a1F2 · reaches all your repositories · checked 2 min ago</small></div><span class="btn">Check</span><span class="btn danger">Remove</span></div>
+          <div class="hostrow"><div class="ico gl">GL</div><div class="t">GitLab<small>gitlab.com · not signed in</small></div><span class="btn">Cancel</span></div>
+          <div class="signin">
+            <div class="step"><span class="num">1</span><span>Make a token on GitLab with the right boxes already ticked</span><span class="sp"></span><span class="btn">Open GitLab ↗</span></div>
+            <div class="step"><span class="num">2</span><span class="input">glpat-… paste it here</span><span class="btn primary">Check and save</span></div>
+            <div class="faint" style="font-size:11px;margin:2px 0 0 26px;line-height:16px">Asks for <span class="mono">api</span> and <span class="mono">write_repository</span>. Anorak checks it with GitLab before saving and never shows it again.</div>
+          </div>
+          <div class="hostrow"><div class="ico bb">BB</div><div class="t">Bitbucket<small>bitbucket.org · not signed in</small></div><span class="btn">Sign in</span></div>
+          <div class="hostrow"><div class="ico sh">+</div><div class="t dim">Add a self-hosted GitLab<small>Your own address, e.g. https://git.example.com</small></div><span class="btn">Add</span></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+  <div>
+    <div class="cap">2 · Repository header → Publish</div>
+    <div class="win">
+      <div class="rh"><span class="name"><span class="o">greywolflabs /</span> weather-app</span><span class="pill">Private</span><span class="sp"></span><span class="btn primary">+ New task here</span><span class="btn">⇪ Publish</span><span class="btn">Watch 1</span><span class="btn">Star 0</span></div>
+      <div class="tabs"><span class="on">Code</span><span>Issues</span><span>Pull requests</span><span>Pipelines</span><span>Releases</span><span>Settings</span></div>
+      <div class="scrim"><div class="dlg">
+        <div class="dh">Publish weather-app</div>
+        <div class="db">
+          <div><div class="lbl">Where</div><div class="row"><span class="sel"><span class="ico gh" style="width:16px;height:16px;font-size:8px">GH</span>GitHub</span><span class="sel">greywolflabs</span><span class="dim">/</span><span class="input" style="flex:0 0 150px;color:var(--text)">weather-app</span><span class="faint">new repository</span></div></div>
+          <div><div class="lbl">Who can see it on GitHub</div>
+            <div class="radio"><span class="r on"></span><div>Private</div></div>
+            <div class="radio"><span class="r"></span><div>Public<small>Before every push, Anorak looks for keys, tokens and passwords in what it sends and stops if it finds any.</small></div></div>
+          </div>
+          <div><div class="lbl">Keep it up to date</div>
+            <div class="radio"><span class="r on"></span><div>Every push to main, and tags<small>Task branches stay in Anorak. Recommended.</small></div></div>
+            <div class="radio"><span class="r"></span><div>Every push, all branches</div></div>
+            <div class="radio"><span class="r"></span><div>Only when I press Push now</div></div>
+          </div>
+          <div class="hint">Anorak never overwrites work on GitHub. If GitHub gets commits Anorak doesn't have, pushing pauses and asks you.</div>
+        </div>
+        <div class="df"><span class="btn">Cancel</span><span class="btn primary">Publish</span></div>
+      </div></div>
+    </div>
+    <div class="note">An existing, empty repository on the host works too: pick it in “Where” instead of a new name. Not signed in to any host → the dialog's first step is the sign-in from frame 1.</div>
+  </div>
+
+  <div>
+    <div class="cap">3 · After publishing: the button and the repository's Publish settings</div>
+    <div class="win">
+      <div class="rh"><span class="name"><span class="o">greywolflabs /</span> weather-app</span><span class="pill">Private</span><span class="sp"></span><span class="btn primary">+ New task here</span><span class="btn ok"><span class="dot g"></span>On GitHub</span><span class="btn">Watch 1</span><span class="btn">Star 0</span></div>
+      <div class="cards">
+        <div class="card"><div class="ch"><span class="dot g"></span>Published</div><div class="cb">
+          <div><a>github.com/greywolflabs/weather-app ↗</a></div>
+          <div class="dim">Every push to main, and tags · last push 2 min ago · pushes as greywolflabs</div>
+          <div class="row"><span class="btn">Push now</span><span class="btn">Change</span><span class="sp"></span><span class="btn danger">Stop publishing</span></div>
+          <div class="faint" style="font-size:11px;line-height:16px">Stop publishing leaves the GitHub repository as it is.</div>
+        </div></div>
+        <div class="card"><div class="ch"><span class="dot a"></span>Published · paused</div><div class="cb">
+          <div><a>github.com/greywolflabs/weather-app ↗</a></div>
+          <div class="warn">GitHub has 2 commits on main that Anorak doesn't (a pull request merged on GitHub). Pushing is paused so they aren't lost.</div>
+          <div class="row"><span class="btn primary">Bring them in</span><span class="btn">See the commits</span></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="note">Left: the normal state. Right: someone changed main on GitHub. “Bring them in” merges GitHub's commits into Anorak's main and pushing carries on.</div>
+  </div>
+
+</div>
+</body></html>

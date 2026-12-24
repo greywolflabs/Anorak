@@ -382,7 +382,7 @@ func writeAddedPullMerged(ctx context.Context, home *repo_model.Repository, inde
 		if actorID <= 0 {
 			actorID = task.DriverID // a merger since deleted
 		}
-		data, err := json.Marshal(agent.RepoPRMerged{RepoID: row.AddedRepoID, Index: pr.Index, SHA: pr.MergedCommitID, Run: mergeRunTag(task, row, pr, actorID)})
+		data, err := json.Marshal(agent.RepoPRMerged{RepoID: row.AddedRepoID, Index: pr.Index, SHA: pr.MergedCommitID, Run: mergeRunTag(task, row.AddedRepoID, pr, actorID)})
 		if err != nil {
 			return nil, err
 		}

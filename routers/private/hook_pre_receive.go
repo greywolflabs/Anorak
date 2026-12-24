@@ -127,6 +127,9 @@ func HookPreReceive(ctx *gitea_context.PrivateContext) {
 		}
 	}
 
+	if opts.ProjectOp != "" && !preReceiveProjectOp(ourCtx) { // last, once every ordinary check let the push through
+		return
+	}
 	ctx.PlainText(http.StatusOK, "ok")
 }
 

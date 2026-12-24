@@ -7,6 +7,7 @@ import {svg} from '../svg.ts';
 import {autosize, createElementFromHTML, toggleElem} from '../utils/dom.ts';
 import {newIdempotencyKey} from './agents/idempotency.ts';
 import {sendsOnEnter} from './agents/enter-sends.ts';
+import {takeComposer} from './agents/compose.ts';
 import {pastedFiles, removeAttachment, uploadAttachment} from './agents/uploads.ts';
 import {createIssues} from './agents/composer-issues.ts';
 
@@ -23,7 +24,7 @@ const format = (text: string, ...args: Array<string | number>) => text.replace(/
 
 // the fields a create sends, with the attachments; agent is the picked agent's ID, a number the route takes or none
 const textFields = ['title', 'base_branch', 'text', 'mode'];
-const sentFields = [...textFields, 'agent', 'issues', 'repos'];
+const sentFields = [...textFields, 'agent', 'issues', 'repos', 'workspace_mode'];
 
 // a create's body from the composer's fields
 export function createBody(fields: FormData, attachments: string[]): Record<string, unknown> {
@@ -39,6 +40,8 @@ export function createBody(fields: FormData, attachments: string[]): Record<stri
   if (issues.length) body.issues = issues;
   const repos = fields.get('repos');
   if (typeof repos === 'string' && repos) body.repos = JSON.parse(repos);
+  const where = fields.get('workspace_mode'); // a project's: Same files or Own branch
+  if (typeof where === 'string' && where) body.workspace_mode = where;
   return body;
 }
 
@@ -52,6 +55,7 @@ function formState(form: HTMLFormElement): string {
 
 export function initRepoAgentTaskNew() {
   for (const form of document.querySelectorAll<HTMLFormElement>('form.agent-task-form')) initTaskForm(form);
+  takeComposer(); // the jump box's New task from another page, once the box's own listeners are there
 }
 
 // Home's composer, which starts a task and sends its instruction on Enter; a form marked
@@ -64,7 +68,7 @@ function initTaskForm(form: HTMLFormElement) {
     sendOnEnter.addEventListener('keydown', (e) => {
       if (!sendsOnEnter(e)) return;
       e.preventDefault();
-      form.requestSubmit();
+      if (!e.repeat) form.requestSubmit(); // held down since the jump box put the cursor here, it sends nothing
     });
   }
   const errorBox = form.querySelector<HTMLElement>('.agent-task-new-error')!;
@@ -176,6 +180,7 @@ function initTaskForm(form: HTMLFormElement) {
         if (sent.length) uploads.forget(sent); // the task's now: a Back to this page mustn't send them again
         if (!edited) {
           leaving = true;
+          form.dispatchEvent(new Event('agent-task-started'));
           applyAreYouSure(form); // what's there was sent: Enter's keyup, after the submit, mustn't mark it unsaved
         } else { // edited on the way: those edits weren't sent, and who stays to keep them can send again
           key = '';

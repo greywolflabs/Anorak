@@ -47,6 +47,7 @@ type UnixUser struct {
 	saves      *saveSpool
 	imports    importSpace // room imports take on the sandboxes' filesystem, when the spool is elsewhere
 	terms      terminals
+	apps       apps
 	locksMu    sync.Mutex
 	locks      map[any]chan struct{} // one per workspace key, and one per scope taken before it; held while full
 	// acpInstalled and acpChanged are the runner's, for agents from the ACP list: where one is installed, and whom to
@@ -285,7 +286,8 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 	}
 	req := PrepareRequest{
 		CloneURL: lease.Repo.CloneURL, Repo: lease.Repo.ID, Task: lease.Task, Kind: kind, Branch: lease.Branch, BaseSHA: lease.BaseSHA,
-		Token: lease.GitToken, Recover: resume, Record: rec, Hold: rec != nil && rec.Terminal != nil, Children: len(kids) > 0,
+		Token: lease.GitToken, Recover: resume, Record: rec, Hold: rec != nil && (rec.Terminal != nil || appActive(rec.App)), Children: len(kids) > 0,
+		SameFiles: lease.WorkspaceMode == agent.WorkspaceSameFiles && kind == agent.WorkspaceBuild,
 	}
 	if lease.Node != nil {
 		req.PullRef = lease.Node.PullRef
@@ -307,10 +309,18 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 		return nil, nil, err
 	}
 	if req.Hold && resp.Action != ActionKeep && resp.Action != ActionBusy && resp.Action != ActionBlocked {
-		// the folder changes: its terminal window ends first, and then the folder, which its shell may have changed,
-		// is decided again
+		// the folder changes: its terminal window and its app end first, and then the folder, which they may have
+		// changed, is decided again
 		if err := u.closeTerminal(ctx, rec); err != nil {
 			return nil, nil, err
+		}
+		switch open, killed, err := u.endApp(ctx, rec, agent.AppStopFolderMoved, true); {
+		case err != nil:
+			return nil, nil, err
+		case killed:
+			return nil, nil, errRecoveryRequired // endApp held the record for the host's admin
+		case open:
+			return nil, nil, fmt.Errorf("%w: the folder's app, an earlier runner's, is still ending", runner.ErrWorkspaceHeld)
 		}
 		req.Hold = false
 		if resp, err = call(); err != nil {
@@ -323,15 +333,17 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 			return nil, nil, err
 		}
 	}
+	made := false
 	switch resp.Action {
 	case ActionAbandon:
-		return nil, nil, cmp.Or(u.records.remove(key), runner.ErrWorkspaceAbandoned)
+		return nil, nil, cmp.Or(u.removeRecord(ctx, key), runner.ErrWorkspaceAbandoned)
 	case ActionBlocked:
 		rec.State = StateRecoveryRequired
 		return nil, nil, cmp.Or(u.records.save(rec), errRecoveryRequired)
 	case ActionBusy:
 		return nil, nil, runner.ErrWorkspaceBusy
 	case ActionCreate, ActionChange, ActionFinish:
+		made = resp.Action == ActionCreate || rec != nil && rec.State == StateCreating // a create a crash interrupted is made again
 		switch resp.Action {
 		case ActionCreate:
 			gen, err := u.records.nextGen()
@@ -346,6 +358,7 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 		case ActionChange:
 			rec.State, rec.Start, rec.Target = StateChanging, resp.Current, resp.Target
 		}
+		rec.Session = nil // it read the folder as it was
 		if err := u.records.save(rec); err != nil {
 			return nil, nil, err
 		}
@@ -387,7 +400,11 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 		}
 	}
 	prepared = true
-	return &workspace{u: u, key: key, gen: rec.Gen, attempt: lease.Attempt, osUser: osUser, person: lease.CredentialOwner, dir: resp.Dir, added: folders, token: lease.GitToken, readToken: lease.ReadToken, cloneURL: lease.Repo.CloneURL, pushRepos: pushReposOf(lease), mcpAllowed: lease.MCPAllowed, author: lease.Author, node: lease.Mode == agent.PhaseNode, modelServer: lease.ModelServer, model: lease.Model, readOnly: lease.Mode == agent.PhasePlan || lease.Mode == agent.PhaseReview}, note, nil
+	token := lease.GitToken
+	if lease.WorkspaceMode == agent.WorkspaceSameFiles { // its save is the host's: the agent's git fetches with the read token and pushes nothing
+		token = lease.ReadToken
+	}
+	return &workspace{u: u, key: key, gen: rec.Gen, attempt: lease.Attempt, osUser: osUser, person: lease.CredentialOwner, dir: resp.Dir, added: folders, token: token, readToken: lease.ReadToken, cloneURL: lease.Repo.CloneURL, pushRepos: pushReposOf(lease), mcpAllowed: lease.MCPAllowed, author: lease.Author, node: lease.Mode == agent.PhaseNode, modelServer: lease.ModelServer, model: lease.Model, readOnly: lease.Mode == agent.PhasePlan || lease.Mode == agent.PhaseReview, made: made}, note, nil
 }
 
 func newBlocker(code agent.BlockerCode, detail string) *agent.Blocker {
@@ -550,14 +567,18 @@ func (u *UnixUser) waitHold(ctx context.Context, rec *Record) error {
 // probe asks the launcher, as the OS user the record names, whether the folder's executions may still run. One the
 // host can no longer run as counts as running, since nothing can confirm it gone.
 // idle says whether nothing of the folder may still run before it is saved or removed: its executions, which probe
-// confirms, and its terminal window, which drainTerminal asks to end without waiting. A turn's prepare waits for its
-// executions alone, and keeps a terminal's shell.
+// confirms, and its terminal window and app, which drainTerminal and endApp ask to end without waiting. A turn's
+// prepare waits for its executions alone, and keeps a terminal's shell and an app.
 func (u *UnixUser) idle(ctx context.Context, rec *Record) (running, killed bool, err error) {
 	if running, killed, err = u.probe(ctx, rec); err != nil || killed {
 		return running, killed, err
 	}
 	open, windowKilled, err := u.drainTerminal(ctx, rec)
-	return running || open, windowKilled, err
+	if err != nil || windowKilled {
+		return running || open, windowKilled, err
+	}
+	appOpen, appKilled, err := u.endApp(ctx, rec, agent.AppStopFolderRemoved, false)
+	return running || open || appOpen, appKilled, err
 }
 
 func (u *UnixUser) probe(ctx context.Context, rec *Record) (running, killed bool, err error) {
@@ -603,6 +624,25 @@ func (u *UnixUser) addExec(key Key, gen int64, attempt, id string) error {
 	}
 	rec.Execs = append(rec.Execs, id)
 	return u.records.save(rec)
+}
+
+// swapSession puts session on the folder's record in place of the one it holds, which it answers. It refuses a
+// folder that changed since its attempt prepared it, as addExec does.
+func (u *UnixUser) swapSession(key Key, gen int64, attempt string, session *runner.KeptSession) (*runner.KeptSession, error) {
+	defer u.lockScope(key)()
+	rec, has, err := u.records.load(key)
+	if err != nil {
+		return nil, err
+	}
+	if !has || rec.Gen != gen || rec.Attempt != attempt || rec.State != StateReady {
+		return nil, errors.New("the workspace changed since its attempt prepared it")
+	}
+	held := rec.Session
+	if held != nil || session != nil {
+		rec.Session = session
+		err = u.records.save(rec)
+	}
+	return held, err
 }
 
 func (u *UnixUser) prepareCall(ctx context.Context, osUser string, person int64, req *PrepareRequest) (*PrepareResponse, error) {
@@ -793,7 +833,7 @@ func (u *UnixUser) finishRemoval(ctx context.Context, rec *Record) (string, erro
 			}
 		}
 	}
-	return resp.Saved, u.records.remove(rec.Key)
+	return resp.Saved, u.removeRecord(ctx, rec.Key)
 }
 
 // Reconcile settles what a restart cut short, before the host reports or acts on its workspaces: executions it can
@@ -841,6 +881,7 @@ func (u *UnixUser) Reconcile(ctx context.Context) ([]runner.SavedWork, error) {
 			continue
 		}
 		ref, err := u.reconcile(ctx, rec)
+		errs = append(errs, u.reconcileApp(ctx, rec.Key))
 		unlock()
 		errs = append(errs, err)
 		if ref != "" {
@@ -1222,9 +1263,21 @@ type workspace struct {
 	readOnly            bool               // a planning or review turn
 	modelServer         *agent.LeaseModelServer
 	model               string
+	made                bool // this attempt's prepare made the folder
 }
 
 func (w *workspace) Dir() string { return w.dir }
+
+func (w *workspace) Made() bool { return w.made }
+
+func (w *workspace) TakeSession() (*runner.KeptSession, error) {
+	return w.u.swapSession(w.key, w.gen, w.attempt, nil)
+}
+
+func (w *workspace) KeepSession(s *runner.KeptSession) error {
+	_, err := w.u.swapSession(w.key, w.gen, w.attempt, s)
+	return err
+}
 
 // editPushRepos changes the repos besides its own the attempt's token pushes to, for its running programs too: the
 // credential helper reads them on every call. pushMu keeps two tools' edits from losing one another.
@@ -1638,7 +1691,7 @@ func (u *UnixUser) exportLocked(ctx context.Context, e runner.InventoryEntry, me
 			}
 		}
 		if d := frame.Quarantined; d != nil {
-			if err := u.recordQuarantine(e, d); err != nil {
+			if err := u.recordQuarantine(ctx, e, d); err != nil {
 				return nil, err
 			}
 		}
@@ -1703,7 +1756,7 @@ func frozenOr(save *SaveBinding, tasks []int64) []int64 {
 }
 
 // recordQuarantine records a folder export quarantined, which keeps its work there, in place of its record.
-func (u *UnixUser) recordQuarantine(e runner.InventoryEntry, d *Damaged) error {
+func (u *UnixUser) recordQuarantine(ctx context.Context, e runner.InventoryEntry, d *Damaged) error {
 	key := Key{Person: e.Person, OSUser: e.OSUser, UID: e.OSUID, Repo: e.Repo, Kind: e.Kind, Task: e.Task}
 	defer u.lockScope(key)()
 	d.Key = key
@@ -1725,7 +1778,7 @@ func (u *UnixUser) recordQuarantine(e runner.InventoryEntry, d *Damaged) error {
 	if err := u.records.saveDamaged(d); err != nil {
 		return err
 	}
-	return u.records.remove(key)
+	return u.removeRecord(ctx, key)
 }
 
 // Remove deletes exactly what the entry names, at its generation: a workspace, a mirror or a quarantined folder,
@@ -1747,7 +1800,7 @@ func (u *UnixUser) Remove(ctx context.Context, e runner.InventoryEntry) error {
 // removeLocked is Remove's work, with the scope's lock held.
 func (u *UnixUser) removeLocked(ctx context.Context, e runner.InventoryEntry, key Key) error {
 	req := RemoveRequest{Repo: e.Repo, Kind: e.Kind, Task: e.Task, Quarantine: e.Quarantine}
-	forget := func() error { return u.records.remove(key) }
+	forget := func() error { return u.removeRecord(ctx, key) }
 	switch {
 	case e.Quarantine != "":
 		path, d, err := u.records.loadDamaged(e.Quarantine)
@@ -1782,6 +1835,14 @@ func (u *UnixUser) removeLocked(ctx context.Context, e runner.InventoryEntry, ke
 			return cmp.Or(u.records.save(rec), runner.ErrSaveBlocked)
 		case open:
 			return errSaveNotReady // its terminal window ends first
+		}
+		switch open, killed, err := u.endApp(ctx, rec, agent.AppStopFolderRemoved, false); {
+		case err != nil:
+			return err
+		case killed:
+			return runner.ErrSaveBlocked // endApp held the record for the host's admin
+		case open:
+			return errSaveNotReady // its app ends first
 		}
 		kids, err := u.records.childrenOf(key)
 		if err != nil {

@@ -96,14 +96,18 @@ func terminalControl(w http.ResponseWriter, req *http.Request) {
 	go func() { // reading also takes in the host's pongs
 		for {
 			m, err := readControl(connCtx, conn)
-			if err == nil && m.CheckFailed() != nil && m.CheckAck() != nil {
+			if err == nil && m.CheckFailed() != nil && m.CheckAck() != nil && m.CheckAppFailed() != nil {
 				err = agent.ErrTerminalControl
 			}
 			if err != nil {
 				readErr <- err
 				return
 			}
-			anorak_service.TerminalAttachMessage(host.ID, m)
+			if m.Type == agent.AppOpenFailed {
+				anorak_service.PreviewAppMessage(host.ID, m)
+			} else {
+				anorak_service.TerminalAttachMessage(host.ID, m)
+			}
 		}
 	}()
 	uuid := req.Header.Get(agent.RunnerUUIDHeader)
@@ -189,4 +193,22 @@ func terminalStream(w http.ResponseWriter, req *http.Request) {
 	defer conn.CloseNow() //nolint:errcheck // best-effort close
 	err = anorak_service.TerminalStream(req.Context(), host.ID, attachment, agent.NewTerminalSocketEnd(conn, agent.FromTerminal))
 	anorak_service.CloseTerminalSocket(conn, err)
+}
+
+// previewStream takes the host's stream of a preview's connection the server asked it for, once the host proved the
+// connection is the app's, or of an app's output: the bytes as binary messages, carried to its requester wherever the host's
+// control socket is held.
+func previewStream(w http.ResponseWriter, req *http.Request) {
+	host, conn := runnerOf(req), chi.URLParam(req, "conn")
+	if !agent.ValidTerminalAttachment(conn) {
+		http.NotFound(w, req)
+		return
+	}
+	ws, err := gitea_ws.Accept(w, req, nil)
+	if err != nil {
+		return // Accept answered the request
+	}
+	defer ws.CloseNow() //nolint:errcheck // best-effort close
+	err = anorak_service.PreviewStream(req.Context(), host.ID, conn, agent.NewPreviewSocketEnd(ws))
+	anorak_service.ClosePreviewSocket(ws, err)
 }

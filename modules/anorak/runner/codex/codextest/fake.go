@@ -56,12 +56,39 @@ type Fake struct {
 	Features []Feature
 	// Sandbox, when set, is the sandbox type every thread reports, whatever it asked for, as a Codex ignoring the ask.
 	Sandbox string
+	// RefuseResume, when set, is the error thread/resume answers, as for a thread Codex no longer has.
+	RefuseResume *codex.RPCError
 
 	mu      sync.Mutex
+	turnN   int            // the turns so far, whose IDs go on across the fake's processes as a thread's do
+	latest  map[string]any // the thread's latest request's usage, which a resume reports again
 	client  codex.ClientInfo
 	threads []map[string]json.Value // thread/start and thread/resume params, with "method"
 	turns   []codex.TurnStartParams
 	steers  []string
+	stopped []string
+}
+
+// Earlier makes the thread's latest request one of an earlier turn, as of a thread an earlier process ran.
+func (f *Fake) Earlier(turnID string, input, cached, output int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	last := map[string]any{"inputTokens": input, "cachedInputTokens": cached, "cacheWriteInputTokens": 0, "outputTokens": output, "reasoningOutputTokens": 0, "totalTokens": input + output}
+	f.latest = map[string]any{"threadId": f.ThreadID, "turnId": turnID, "tokenUsage": map[string]any{"last": last, "total": last, "modelContextWindow": 400000}}
+}
+
+func (f *Fake) nextTurn() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.turnN++
+	return fmt.Sprintf("turn-%d", f.turnN)
+}
+
+// Interrupted are the threads whose turns the client interrupted, in order.
+func (f *Fake) Interrupted() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.stopped)
 }
 
 // Client is what initialize said of the client.
@@ -102,7 +129,7 @@ func (f *Fake) Pipe() (stdin io.WriteCloser, stdout io.ReadCloser, wait func() e
 
 // Serve speaks the protocol over in and out until in ends, after the turn it plays.
 func (f *Fake) Serve(in io.Reader, out io.Writer) error {
-	s := &server{f: f, out: out, pending: map[string]chan json.Value{}, gone: make(chan struct{}), disabled: map[string]bool{}, features: map[string]bool{}}
+	s := &server{f: f, out: out, pending: map[string]chan json.Value{}, gone: make(chan struct{}), disabled: map[string]bool{}, features: map[string]bool{}, subs: map[string]*Turn{}, reads: map[string]*Sub{}}
 	err := s.read(in)
 	close(s.gone)
 	s.turns.Wait()
@@ -120,10 +147,12 @@ type server struct {
 	next     int
 	pending  map[string]chan json.Value
 	turn     *Turn
-	turnN    int
-	disabled map[string]bool // MCP servers the thread's configuration turned off
-	appsOff  bool            // the thread's configuration turned the connectors' feature off
-	features map[string]bool // as the thread's configuration set them
+	again    map[string]any   // the usage a resumed thread reports again before its turn starts
+	disabled map[string]bool  // MCP servers the thread's configuration turned off
+	appsOff  bool             // the thread's configuration turned the connectors' feature off
+	features map[string]bool  // as the thread's configuration set them
+	subs     map[string]*Turn // each sub-agent's thread's latest turn
+	reads    map[string]*Sub  // what thread/read answers
 }
 
 type wire struct {
@@ -254,6 +283,16 @@ func (s *server) request(id json.Value, method string, raw json.Value) error {
 		f.mu.Lock()
 		f.threads = append(f.threads, p)
 		f.mu.Unlock()
+		if method == codex.MethodThreadResume && f.RefuseResume != nil {
+			return s.write(map[string]any{"id": id, "error": f.RefuseResume})
+		}
+		if method == codex.MethodThreadResume {
+			f.mu.Lock()
+			s.mu.Lock()
+			s.again = f.latest
+			s.mu.Unlock()
+			f.mu.Unlock()
+		}
 		var asked codex.ThreadParams
 		_ = json.Unmarshal(raw, &asked)
 		sandbox := cmp.Or(f.Sandbox, map[string]string{"read-only": "readOnly", "workspace-write": "workspaceWrite", "danger-full-access": "dangerFullAccess"}[asked.Sandbox], "workspaceWrite")
@@ -289,9 +328,8 @@ func (s *server) request(id json.Value, method string, raw json.Value) error {
 		if f.RefuseTurn != nil {
 			return s.write(map[string]any{"id": id, "error": f.RefuseTurn})
 		}
+		t := &Turn{s: s, thread: f.ThreadID, id: f.nextTurn(), interrupted: make(chan struct{})}
 		s.mu.Lock()
-		s.turnN++
-		t := &Turn{s: s, id: fmt.Sprintf("turn-%d", s.turnN), interrupted: make(chan struct{})}
 		s.turn = t
 		s.mu.Unlock()
 		if err := s.answer(id, map[string]any{"turn": map[string]any{"id": t.id, "items": []any{}, "status": "inProgress", "error": nil}}); err != nil {
@@ -304,12 +342,41 @@ func (s *server) request(id json.Value, method string, raw json.Value) error {
 		s.turns.Go(func() { t.play(text) })
 		return nil
 	case codex.MethodTurnInterrupt:
+		var p codex.TurnInterruptParams
+		_ = json.Unmarshal(raw, &p)
+		f.mu.Lock()
+		f.stopped = append(f.stopped, p.ThreadID)
+		f.mu.Unlock()
 		s.mu.Lock()
-		if s.turn != nil {
-			s.turn.interrupt()
+		turn := cmp.Or(s.subs[p.ThreadID], s.turn)
+		over := turn == nil || turn.over
+		if turn != nil {
+			turn.interrupt()
 		}
 		s.mu.Unlock()
+		if over {
+			return s.write(map[string]any{"id": id, "error": map[string]any{"code": -32600, "message": "no active turn to interrupt"}})
+		}
 		return s.answer(id, map[string]any{})
+	case codex.MethodThreadRead:
+		var p codex.ThreadReadParams
+		_ = json.Unmarshal(raw, &p)
+		s.mu.Lock()
+		sub := s.reads[p.ThreadID]
+		s.mu.Unlock()
+		if sub == nil {
+			break
+		}
+		s.turns.Go(func() {
+			if sub.ReadWait != nil {
+				select {
+				case <-sub.ReadWait:
+				case <-s.gone:
+				}
+			}
+			_ = s.answer(id, map[string]any{"thread": map[string]any{"id": sub.Thread, "agentNickname": sub.Nickname, "agentRole": sub.Role}, "readState": nil})
+		})
+		return nil
 	case codex.MethodTurnSteer:
 		var p codex.TurnSteerParams
 		_ = json.Unmarshal(raw, &p)
@@ -349,7 +416,7 @@ func (s *server) ask(t *Turn, giveUp <-chan struct{}, method string, params map[
 	}
 	select {
 	case resp := <-ch:
-		_ = s.write(map[string]any{"method": codex.NotifyRequestResolved, "params": map[string]any{"threadId": s.f.ThreadID, "requestId": id}})
+		_ = s.write(map[string]any{"method": codex.NotifyRequestResolved, "params": map[string]any{"threadId": t.thread, "requestId": id}})
 		return resp, true
 	case <-t.interrupted:
 	case <-giveUp:
@@ -359,17 +426,96 @@ func (s *server) ask(t *Turn, giveUp <-chan struct{}, method string, params map[
 	s.mu.Lock()
 	delete(s.pending, key)
 	s.mu.Unlock()
-	_ = s.write(map[string]any{"method": codex.NotifyRequestResolved, "params": map[string]any{"threadId": s.f.ThreadID, "requestId": id}})
+	_ = s.write(map[string]any{"method": codex.NotifyRequestResolved, "params": map[string]any{"threadId": t.thread, "requestId": id}})
 	return nil, false
 }
 
 // Turn is a turn the fake plays.
 type Turn struct {
 	s           *server
+	thread      string
+	sub         *Sub // a sub-agent's, nil on the session's thread
 	id          string
 	interrupted chan struct{}
 	once        sync.Once
 	ended       bool
+	over        bool // under the server's mu
+	later       func()
+}
+
+// Later runs f once the turn is over, as sub-agents it left running go on.
+func (t *Turn) Later(f func()) { t.later = f }
+
+// Sub is a sub-agent a turn starts. An Old one is announced as Codex through 0.152.1 does.
+type Sub struct {
+	ID       string // of the item that starts it
+	Thread   string
+	Old      bool
+	Path     string // such as /root/count, from 0.153.0 on
+	Prompt   string // which only an old one says
+	Model    string
+	Effort   string
+	Nickname string
+	Role     string
+	ReadWait chan struct{} // thread/read answers once it closes
+}
+
+// Spawn starts a sub-agent and its first turn.
+func (t *Turn) Spawn(sub Sub) *Turn {
+	t.Announce(sub)
+	return t.Begin(sub)
+}
+
+// Announce writes the item that says the turn started a sub-agent.
+func (t *Turn) Announce(sub Sub) {
+	t.s.mu.Lock()
+	t.s.reads[sub.Thread] = &sub
+	t.s.mu.Unlock()
+	if !sub.Old {
+		item := map[string]any{"type": "subAgentActivity", "id": sub.ID, "kind": "started", "agentThreadId": sub.Thread, "agentPath": sub.Path, "model": sub.Model, "reasoningEffort": sub.Effort}
+		t.item(codex.NotifyItemStarted, item)
+		t.item(codex.NotifyItemCompleted, item)
+		return
+	}
+	item := map[string]any{"type": "collabAgentToolCall", "id": sub.ID, "tool": "spawnAgent", "status": "inProgress", "senderThreadId": t.thread, "receiverThreadIds": []any{}, "prompt": sub.Prompt, "model": sub.Model, "reasoningEffort": sub.Effort, "agentsStates": map[string]any{}}
+	t.item(codex.NotifyItemStarted, item)
+	item["status"] = "failed"
+	if sub.Thread != "" {
+		item["status"], item["receiverThreadIds"], item["agentsStates"] = "completed", []any{sub.Thread}, map[string]any{sub.Thread: map[string]any{"status": "pendingInit", "message": nil}}
+	}
+	t.item(codex.NotifyItemCompleted, item)
+}
+
+// Begin starts a turn of a sub-agent's thread, whether or not anything announced it.
+func (t *Turn) Begin(sub Sub) *Turn {
+	c := &Turn{s: t.s, thread: sub.Thread, sub: &sub, id: t.s.f.nextTurn(), interrupted: make(chan struct{})}
+	t.s.mu.Lock()
+	t.s.subs[sub.Thread] = c
+	t.s.mu.Unlock()
+	c.Notify(codex.NotifyTurnStarted, map[string]any{"turn": map[string]any{"id": c.id, "items": []any{}, "status": "inProgress"}})
+	return c
+}
+
+// Finish ends a sub-agent's turn with a status, and an error's message when it has one.
+func (t *Turn) Finish(status, message string) {
+	turn := map[string]any{"id": t.id, "items": []any{}, "status": status, "error": nil, "durationMs": 1500}
+	if message != "" {
+		turn["error"] = map[string]any{"message": message, "codexErrorInfo": "other"}
+	}
+	t.s.mu.Lock()
+	t.over = true
+	t.s.mu.Unlock()
+	t.Notify(codex.NotifyTurnCompleted, map[string]any{"turn": turn})
+}
+
+// Ended writes, on the thread of the turn that started it, that a sub-agent ended, as Codex from 0.153.0 on does.
+func (t *Turn) Ended(sub *Turn) {
+	t.item(codex.NotifyItemCompleted, map[string]any{"type": "subAgentActivity", "id": "subagent-completed-" + sub.id, "kind": "completed", "agentThreadId": sub.thread, "agentPath": sub.sub.Path, "model": nil, "reasoningEffort": nil})
+}
+
+// Waited writes a wait's item, which through 0.152.1 says a sub-agent's answer.
+func (t *Turn) Waited(id string, sub *Turn, answer string) {
+	t.item(codex.NotifyItemCompleted, map[string]any{"type": "collabAgentToolCall", "id": id, "tool": "wait", "status": "completed", "senderThreadId": t.thread, "receiverThreadIds": []any{sub.thread}, "prompt": nil, "model": nil, "reasoningEffort": nil, "agentsStates": map[string]any{sub.thread: map[string]any{"status": "completed", "message": answer}}})
 }
 
 func (t *Turn) interrupt() { t.once.Do(func() { close(t.interrupted) }) }
@@ -393,12 +539,19 @@ func (t *Turn) WaitInterrupt() {
 }
 
 func (t *Turn) play(text string) {
+	t.Again()
 	t.Notify(codex.NotifyTurnStarted, map[string]any{"turn": map[string]any{"id": t.id, "items": []any{}, "status": "inProgress"}})
 	if f := t.s.f.Turn; f != nil {
 		f(t, text)
 	} else {
 		t.Message("msg_1", "final_answer", text)
 	}
+	if t.later != nil {
+		defer t.later()
+	}
+	t.s.mu.Lock()
+	t.over = true
+	t.s.mu.Unlock()
 	if t.ended {
 		return
 	}
@@ -417,7 +570,7 @@ func (t *Turn) End(kind, message string) {
 
 // Notify writes a notification about the turn's thread and the turn.
 func (t *Turn) Notify(method string, params map[string]any) {
-	params["threadId"] = t.s.f.ThreadID
+	params["threadId"] = t.thread
 	params["turnId"] = t.id
 	_ = t.s.write(map[string]any{"method": method, "params": params})
 }
@@ -456,8 +609,33 @@ func (t *Turn) Plan(id, text string) {
 
 // Usage reports what a model request used.
 func (t *Turn) Usage(input, cached, output int64) {
-	last := map[string]any{"inputTokens": input, "cachedInputTokens": cached, "outputTokens": output, "reasoningOutputTokens": 0, "totalTokens": input + output}
-	t.Notify(codex.NotifyTokenUsage, map[string]any{"tokenUsage": map[string]any{"last": last, "total": last, "modelContextWindow": 400000}})
+	last := map[string]any{"inputTokens": input, "cachedInputTokens": cached, "cacheWriteInputTokens": 0, "outputTokens": output, "reasoningOutputTokens": 0, "totalTokens": input + output}
+	usage := map[string]any{"last": last, "total": last, "modelContextWindow": 400000}
+	if t.sub == nil && input > 0 {
+		t.s.f.mu.Lock()
+		t.s.f.latest = map[string]any{"threadId": t.thread, "turnId": t.id, "tokenUsage": usage}
+		t.s.f.mu.Unlock()
+	}
+	t.Notify(codex.NotifyTokenUsage, map[string]any{"tokenUsage": usage})
+}
+
+// Again reports, as a resumed thread does, its latest request of an earlier turn once more: before its turn starts,
+// and again when called.
+func (t *Turn) Again() {
+	t.s.mu.Lock()
+	again := t.s.again
+	t.s.mu.Unlock()
+	if t.sub == nil && again != nil {
+		_ = t.s.write(map[string]any{"method": codex.NotifyTokenUsage, "params": again})
+	}
+}
+
+// Compact compacts the thread as Codex does by itself, with no figures.
+func (t *Turn) Compact(id string) {
+	item := map[string]any{"type": "contextCompaction", "id": id}
+	t.item(codex.NotifyItemStarted, item)
+	t.item(codex.NotifyItemCompleted, item)
+	t.Usage(0, 0, 0)
 }
 
 // Command runs a shell command as Codex does: it starts, asks the host about it when ask is set, streams its output
@@ -476,7 +654,7 @@ func (t *Turn) command(giveUp <-chan struct{}, id, command, out string, ask bool
 	t.item(codex.NotifyItemStarted, item)
 	decision := ""
 	if ask {
-		resp, ok := t.s.ask(t, giveUp, codex.RequestCommandApproval, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "itemId": id, "command": command, "cwd": "/fake/cwd", "startedAtMs": 1})
+		resp, ok := t.s.ask(t, giveUp, codex.RequestCommandApproval, map[string]any{"threadId": t.thread, "turnId": t.id, "itemId": id, "command": command, "cwd": "/fake/cwd", "startedAtMs": 1})
 		var r codex.ApprovalResult
 		if ok && resp != nil {
 			_ = json.Unmarshal(resp, &r)
@@ -500,7 +678,7 @@ func (t *Turn) FileChange(id, path string, ask bool) string {
 	t.item(codex.NotifyItemStarted, item)
 	decision := ""
 	if ask {
-		resp, ok := t.s.ask(t, nil, codex.RequestFileApproval, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "itemId": id, "startedAtMs": 1})
+		resp, ok := t.s.ask(t, nil, codex.RequestFileApproval, map[string]any{"threadId": t.thread, "turnId": t.id, "itemId": id, "startedAtMs": 1})
 		var r codex.ApprovalResult
 		if ok && resp != nil {
 			_ = json.Unmarshal(resp, &r)
@@ -519,7 +697,7 @@ func (t *Turn) FileChange(id, path string, ask bool) string {
 func (t *Turn) ToolCall(id, tool string, arguments any) (string, bool) {
 	item := map[string]any{"type": "dynamicToolCall", "id": id, "namespace": nil, "tool": tool, "arguments": arguments, "status": "inProgress", "contentItems": nil, "success": nil}
 	t.item(codex.NotifyItemStarted, item)
-	resp, _ := t.s.ask(t, nil, codex.RequestToolCall, map[string]any{"threadId": t.s.f.ThreadID, "turnId": t.id, "callId": id, "namespace": nil, "tool": tool, "arguments": arguments})
+	resp, _ := t.s.ask(t, nil, codex.RequestToolCall, map[string]any{"threadId": t.thread, "turnId": t.id, "callId": id, "namespace": nil, "tool": tool, "arguments": arguments})
 	var r codex.ToolCallResult
 	_ = json.Unmarshal(resp, &r)
 	text := ""

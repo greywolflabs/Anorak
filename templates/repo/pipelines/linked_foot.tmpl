@@ -1,8 +1,11 @@
-{{/* the foot of a code repo's list: the pipeline repos it links, and Link another for its admins */}}
+{{/* the foot of a code repo's list: the pipeline repos it links, Link another (Link one with none) for its admins, and
+   Use one file for a pipeline of a repository it doesn't link */}}
 {{$f := .LinkedFoot}}
+{{$some := or $f.Readable $f.Unreadable}}
 <div class="pb-stored" data-linked-foot>
-	{{ctx.Locale.Tr "repo.pipelines_linked_foot"}}
+	{{if $some}}{{ctx.Locale.Tr "repo.pipelines_linked_foot"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_linked_none"}}{{end}}
 	{{range $i, $r := $f.Readable}}{{if $i}}, {{end}}<a class="pb-stored-link tw-font-mono" href="{{$r.Link}}">{{$r.FullName}}</a>{{end}}
 	{{with $f.Unreadable}}{{if $f.Readable}}, {{end}}{{ctx.Locale.TrN . "repo.pipelines_linked_unreadable_1" "repo.pipelines_linked_unreadable_n" .}}{{end}}
-	{{with .PipelineLinkMenu}} · {{template "repo/pipelines/link_menu" dict "Menu" . "Label" (ctx.Locale.Tr "repo.pipelines_link_another") "Class" "pb-stored-link pb-link-another"}}{{end}}
+	{{with .PipelineLinkMenu}} · {{template "repo/pipelines/link_menu" dict "Menu" . "Label" (ctx.Locale.Tr (Iif $some "repo.pipelines_link_another" "repo.pipelines_link_one")) "Class" "pb-stored-link pb-link-another"}}{{end}}
+	{{if .CanUseShared}} · <a class="pb-stored-link" href="{{.RepoLink}}/pipelines/shared/new">{{ctx.Locale.Tr "repo.pipelines_use_one_file"}}</a>{{end}}
 </div>

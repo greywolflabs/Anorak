@@ -109,6 +109,9 @@ func UpdateDriveStorageLogin(ctx context.Context, s *DriveStorage) error {
 
 // DeleteDriveStorage puts a Drive back on this server; nothing on the share changes.
 func DeleteDriveStorage(ctx context.Context, id int64) error {
+	if _, err := db.GetEngine(ctx).Where("storage_id = ?", id).Delete(new(DriveShareChange)); err != nil {
+		return err
+	}
 	_, err := db.GetEngine(ctx).ID(id).Delete(new(DriveStorage))
 	return err
 }

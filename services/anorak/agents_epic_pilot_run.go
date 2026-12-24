@@ -318,7 +318,7 @@ func (p *pilotPass) drive(ctx context.Context, task *anorak_model.AgentTask) err
 		return p.stop(ctx, anorak_model.PilotPlanReady, "")
 	case own && task.Status == agent.StatusStopped:
 		return p.stop(ctx, anorak_model.PilotStepFailed, "its task was stopped")
-	case task.Status != agent.StatusIdle:
+	case task.Status != agent.StatusIdle || task.QueuedID != "": // a message its driver has waiting is more work for it
 		return unschedulePilotPull(ctx, p.epic, p.pilot)
 	case task.RepoID != p.repo.ID:
 		return nil // its pull request merges elsewhere: auto pilot waits for the step to close

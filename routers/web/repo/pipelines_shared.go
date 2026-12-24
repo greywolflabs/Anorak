@@ -6,6 +6,7 @@ package repo
 import (
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,9 +18,9 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/anorak/pipeline"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	shared_anorak "gitea.dev/routers/web/shared/anorak"
@@ -62,7 +63,7 @@ type sharedUse struct {
 	ReadCI    bool                   // the viewer reads the pipeline repo's code, so its graph shows
 	File      string                 // "" for an older line of several files
 	Files     string                 // that line, which no longer runs
-	EditLink  string
+	FileLink  string                 // the file's page in its pipeline repo at the ref the use runs, for readers of that repo
 	UsedBy    int
 	CanEdit   bool
 	CanRun    bool
@@ -102,7 +103,7 @@ type sharedUseCard struct {
 	SaveLink       string            `json:"save_link"`
 	CanEdit        bool              `json:"can_edit"`
 	EventsEditable bool              `json:"events_editable"`
-	View           pipeline.OnView   `json:"view"`
+	View           *pipeline.OnView  `json:"view"`
 	Events         []startsOnEvent   `json:"events"`
 	Name           string            `json:"name"`
 	CancelOlder    bool              `json:"cancel_older"`
@@ -122,41 +123,130 @@ type sharedUseCard struct {
 	ParamsHidden   bool              `json:"params_hidden"` // only admins see a use's settings, as the Triggers page showed them
 	On             bool              `json:"on"`
 	SwitchLink     string            `json:"switch_link"` // enable or disable appended, as the Starts on page's switch
+	ChangeLink     string            `json:"change_link"`
+	ActivityLink   string            `json:"activity_link"`
+	StopLink       string            `json:"stop_link"`               // the use's delete; on its linked file's page the switch to the file's own start rule
+	OwnRuleLink    string            `json:"own_rule_link,omitempty"` // that file's own Starts on page, there
 	Texts          map[string]string `json:"texts"`
 }
 
 // sharedTexts are the card's strings, each repo.pipelines_shared_<key>; the event cards' come from the Starts on page's.
 var sharedTexts = []string{
-	"settings", "no_settings", "settings_unknown", "save", "saved", "save_note", "changed", "events_locked", "name", "settings_hidden",
+	"settings", "settings_unknown", "save", "saved", "changed", "events_locked", "name", "settings_hidden",
+	"runs_here", "tab_starts_on", "tab_status", "change", "activity", "stop_using", "own_rule",
 	"updates", "updates_auto", "updates_ask", "updates_stay", "updates_auto_hint", "updates_ask_hint", "updates_stay_hint",
-	"updates_tag", "updates_pattern", "updates_now", "updates_on", "updates_promoted", "updates_promoted_by", "updates_gone", "version_history",
-	"update_one", "update_many", "update_since", "update_to", "update_see", "update_heading", "update_new_file", "update_deleted",
+	"updates_stay_unknown", "updates_ask_hint_unknown", "updates_stay_hint_unknown",
+	"updates_tag", "updates_pattern", "updates_now", "updates_promoted", "updates_promoted_by", "updates_gone", "version_history",
+	"update_one", "update_many", "update_since", "update_version", "update_to", "update_see", "update_heading", "update_new_file", "update_deleted",
 	"update_renamed_from", "update_no_newline", "update_too_large", "update_more", "update_new_setting", "update_live", "update_go", "cancel",
 	"update_try", "update_try_again", "update_try_on", "update_try_branches", "update_try_pulls", "update_try_tags", "update_trying",
 	"update_tried", "update_try_success", "update_try_failure", "update_try_cancelled", "update_try_running", "update_open_run",
 }
 
-// PipelineSharedUse is a use's page in the code repo (scene 7 of the draft-promote mockup): the pipeline's graph,
-// read-only, and the card of what starts it here, which belongs to this repo and saves at once.
+// PipelineSharedUse is the page of a use in the code repo (mockup one-row-per-file.html, scene 5): its pipeline's page as
+// every pipeline has it, read-only at the version the use runs, with the This repo tab. The use that stands in for a
+// linked pipeline repository's file opens on that file's page instead.
 func PipelineSharedUse(ctx *context.Context) {
 	t := getPipelineUse(ctx)
 	if t == nil {
 		return
 	}
-	code := ctx.Repo.Repository
-	ctx.Data["Title"] = t.Name
+	if page, ok := foldedUsePage(ctx, t); !ok {
+		return
+	} else if page != "" {
+		ctx.Redirect(page)
+		return
+	}
+	ctx.Data["Title"] = util.IfZero(t.PipelineFile(), t.Name)
 	if !shared_anorak.SetPipelinesPage(ctx, shared_anorak.PipelinesFiles) {
 		return
 	}
 	if !setSharedPageList(ctx) {
 		return
 	}
-	use, ciPerm, ok := sharedUseOf(ctx, t)
+	ctx.Data["ListUse"] = t.ID
+	use, ciPerm, commit, ok := setUseTab(ctx, t, "")
 	if !ok {
 		return
 	}
-	ctx.Data["SharedUse"], ctx.Data["ListUse"], ctx.Data["SharedUseOff"] = use, t.ID, useOffText(ctx, t.OffReason)
-	ctx.Data["SharedUseLink"] = sharedUseLink(code, t.ID)
+	if use.ReadCI && use.File != "" && commit != "" && !setSharedGraph(ctx, use, ciPerm, commit) {
+		return
+	}
+	ctx.HTML(http.StatusOK, tplPipelineShared)
+}
+
+// foldedUseOf is the use the page of file on a code repo's site shows in place of the file's own start rule.
+func foldedUseOf(ctx *context.Context, site *pipelineSite, file string) (*anorak_model.Trigger, bool) {
+	if site.Code == nil {
+		return nil, true
+	}
+	triggers, err := anorak_model.ListTriggers(ctx, site.Code.ID)
+	if err != nil {
+		ctx.ServerError("ListTriggers", err)
+		return nil, false
+	}
+	t := anorak_service.FoldedUse(triggers, site.Repo, file)
+	if t == nil {
+		return nil, true
+	}
+	if may, _, err := anorak_service.CanUsePipelineRepo(ctx, site.Code, site.Repo); err != nil {
+		ctx.ServerError("CanUsePipelineRepo", err)
+		return nil, false
+	} else if !may {
+		return nil, true // one it may no longer use keeps its own page, which says so
+	}
+	return t, true
+}
+
+// foldedUsePage is the page of its file that t opens on when it is that file's folded use, in a linked pipeline repo the
+// doer reads, with the run, update and try its own address asked for; "" for any other use, which has its own page.
+func foldedUsePage(ctx *context.Context, t *anorak_model.Trigger) (string, bool) {
+	links, _, err := codeLinks(ctx)
+	if err != nil {
+		ctx.ServerError("codeLinks", err)
+		return "", false
+	}
+	i := slices.IndexFunc(links, func(l codeLink) bool { return l.Repo.ID == t.CIRepoID })
+	if i < 0 {
+		return "", true
+	}
+	site := &pipelineSite{Repo: links[i].Repo, Code: ctx.Repo.Repository}
+	if use, ok := foldedUseOf(ctx, site, t.PipelineFile()); !ok || use == nil || use.ID != t.ID {
+		return "", ok
+	}
+	q := url.Values{"ci": {links[i].Repo.FullName()}, "file": {t.PipelineFile()}}
+	for _, k := range []string{"run", "update", "try"} {
+		if v := ctx.FormString(k); v != "" {
+			q.Set(k, v)
+		}
+	}
+	if ctx.FormBool("update") {
+		q.Set("tab", "repo")
+	}
+	return ctx.Repo.RepoLink + "/pipelines?" + q.Encode(), true
+}
+
+// useStartsOnCard is the graph's Starts on card on a use's page: what starts it in this repository, set on This repo.
+func useStartsOnCard(ctx *context.Context, t *anorak_model.Trigger) *startsOnCardData {
+	action := "repo.pipelines_starts_on_view"
+	if ctx.IsSigned && anorak_service.CanEditTriggers(ctx.Repo.Permission, ctx.Repo.Repository) {
+		action = "repo.pipelines_starts_on_edit"
+	}
+	return &startsOnCardData{Summary: eventsSummary(ctx, t.Events), Link: "#pb-pane-repo", Action: ctx.Locale.TrString(action)}
+}
+
+// setUseTab fills the This repo tab of t's page: the card of what this repository decides about it, its notes and its
+// webhook address. ownRule is the file's own Starts on page on the page of the linked file t stands in for, where Stop
+// using leaves the file to that rule. It returns the commit t runs, "" when it doesn't resolve.
+func setUseTab(ctx *context.Context, t *anorak_model.Trigger, ownRule string) (_ *sharedUse, _ access_model.Permission, commit string, _ bool) {
+	code := ctx.Repo.Repository
+	use, ciPerm, ok := sharedUseOf(ctx, t)
+	if !ok {
+		return nil, ciPerm, "", false
+	}
+	ctx.Data["SharedUse"], ctx.Data["SharedUseOff"], ctx.Data["UseFolded"] = use, useOffText(ctx, t.OffReason), ownRule != ""
+	ctx.Data["StartsOnLine"] = eventsSummary(ctx, t.Events)
+	ctx.Data["UseTabOpen"] = ctx.FormString("tab") == "repo" || ctx.FormBool("update")
 
 	var params []pipeline.Param
 	var paramsKnown bool
@@ -164,30 +254,56 @@ func PipelineSharedUse(ctx *context.Context) {
 		source, errs, err := anorak_service.ResolveTriggerSource(ctx, code, anorak_service.TriggerOptionsOf(t))
 		if err != nil {
 			ctx.ServerError("ResolveTriggerSource", err)
-			return
+			return nil, ciPerm, "", false
 		}
 		if len(errs) > 0 {
 			use.SourceErr = errs[0].Message
 		}
-		params, paramsKnown = source.Params, source.Params != nil
-		if use.ReadCI && use.File != "" && source.CommitSHA != "" && !setSharedGraph(ctx, use, ciPerm, source.CommitSHA) {
-			return
-		}
+		params, paramsKnown, commit = source.Params, source.Params != nil, source.CommitSHA
 	}
 	card, ok := sharedCardOf(ctx, t, use, params, paramsKnown)
 	if !ok {
-		return
+		return nil, ciPerm, "", false
+	}
+	link := sharedUseLink(code, t.ID)
+	card.StopLink = fmt.Sprintf("%s/triggers/%d/delete", code.Link(), t.ID)
+	if ownRule != "" {
+		card.StopLink, card.OwnRuleLink = link+"/to-linked", ownRule
 	}
 	b, err := json.Marshal(card)
 	if err != nil {
 		ctx.ServerError("Marshal", err)
-		return
+		return nil, ciPerm, "", false
 	}
 	ctx.Data["SharedCard"] = string(b)
-	if !setWebhookPanel(ctx, code, t) {
-		return
+	if use.ReadCI && ownRule == "" { // on its linked file's page the file's own chips say them
+		ctx.Data["UseRuns"] = useRunsChip(ctx, t, use.CI, card, commit)
 	}
-	ctx.HTML(http.StatusOK, tplPipelineShared)
+	if card.Update != nil {
+		ctx.Data["UseUpdate"] = card.Update.To.Number
+	}
+	return use, ciPerm, commit, setWebhookPanel(ctx, code, t)
+}
+
+// useRunsChip says in the head of a use's own page which version of its pipeline the read-only graph shows.
+func useRunsChip(ctx *context.Context, t *anorak_model.Trigger, ci *repo_model.Repository, card *sharedUseCard, commit string) template.HTML {
+	switch {
+	case t.CIRefType == anorak_model.CIRefVersion && card.Pinned != nil:
+		return ctx.Locale.Tr("repo.pipelines_shared_runs_version", card.Pinned.Number)
+	case anorak_service.FollowsProduction(t, ci) && card.Production != nil:
+		return ctx.Locale.Tr("repo.pipelines_shared_runs_version", card.Production.Number)
+	case anorak_service.FollowsProduction(t, ci):
+		return ctx.Locale.Tr("repo.pipelines_shared_runs_branch", ci.DefaultBranch)
+	case t.CIRefType == anorak_model.CIRefTag:
+		return ctx.Locale.Tr("repo.pipelines_shared_runs_tag", t.CIRef)
+	case t.CIRefType == anorak_model.CIRefNewestTag:
+		return ctx.Locale.Tr("repo.pipelines_shared_runs_newest_tag", t.CIRef)
+	case t.CIRefType == anorak_model.CIRefBranch:
+		return ctx.Locale.Tr("repo.pipelines_shared_runs_branch", t.CIRef)
+	case commit != "":
+		return ctx.Locale.Tr("repo.pipelines_shared_runs_commit", base.ShortSha(commit))
+	}
+	return ""
 }
 
 // setSharedPageList fills the list beside a use's page as the Pipelines page shows it.
@@ -197,8 +313,7 @@ func setSharedPageList(ctx *context.Context) bool {
 		return false
 	}
 	if site == nil {
-		setFilesOnlyLine(ctx, unreadable)
-		return setCodeWorkflowFiles(ctx, ctx.Repo.RepoLink+"/pipelines", "", url.Values{}, false)
+		return setFilesOnlyLine(ctx, unreadable) && setCodeWorkflowFiles(ctx, ctx.Repo.RepoLink+"/pipelines", "", url.Values{}, false)
 	}
 	ctx.Data["PipelineSite"] = site
 	return setPageList(ctx, "")
@@ -246,9 +361,9 @@ func sharedUseOf(ctx *context.Context, t *anorak_model.Trigger) (*sharedUse, acc
 		if use.File != "" {
 			q.Set("file", use.File)
 		}
-		use.EditLink = use.CI.Link() + "/pipelines"
+		use.FileLink = use.CI.Link() + "/pipelines"
 		if len(q) > 0 {
-			use.EditLink += "?" + q.Encode()
+			use.FileLink += "?" + q.Encode()
 		}
 		if use.File != "" {
 			if use.UsedBy, err = anorak_service.UsedByRepos(ctx, ctx.Doer, use.CI, use.File); err != nil {
@@ -261,22 +376,34 @@ func sharedUseOf(ctx *context.Context, t *anorak_model.Trigger) (*sharedUse, acc
 }
 
 // setSharedGraph draws the use's pipeline file at commit, read-only, on the pipeline repo's own site, whose node pages
-// its nodes open, with this use's run.
+// its nodes open, with this use's run, and fills the Details side beside it.
 func setSharedGraph(ctx *context.Context, use *sharedUse, perm access_model.Permission, commit string) bool {
 	site := &pipelineSite{Repo: use.CI, Perm: perm, Link: use.CI.Link() + "/pipelines"}
 	listSite := ctx.Data["PipelineSite"]
 	ctx.Data["PipelineSite"] = site // the graph and trace helpers read the site of the file they draw
 	defer func() { ctx.Data["PipelineSite"] = listSite }()
 	ref := anorak_service.PipelineRef{Type: "commit", Name: commit, Commit: commit}
-	view, ok := readPipelineFileView(ctx, site, ref, use.File, nil, 0)
+	view, ok := readPipelineFileView(ctx, site, ref, use.File, nil, 0, useStartsOnCard(ctx, use.Trigger))
 	if !ok {
 		return false
 	}
-	ctx.Data["GraphFile"], ctx.Data["SharedFile"] = view, view
+	ctx.Data["GraphFile"], ctx.Data["PipelineFile"] = view, view
+	ctx.Data["DetailsSite"], ctx.Data["DetailsRef"] = site, ref
 	ctx.Data["GraphNodeLink"] = site.Link + "/" + util.PathEscapeSegments(use.File) + "/{node}?" + site.RefQuery(ref.Type, ref.Name)
+	started := &anorak_service.PipelineFileTrigger{Repo: ctx.Repo.Repository, Trigger: use.Trigger, CanRun: use.CanRun}
+	for _, ev := range use.Trigger.Events {
+		if et := anorak_service.GetEventType(ev.Type); et != nil && !slices.Contains(started.Events, et) {
+			started.Events = append(started.Events, et)
+		}
+	}
+	triggers := []*anorak_service.PipelineFileTrigger{started}
+	if use.CanRun {
+		ctx.Data["RunnableTriggers"] = runNowItems(ctx, use.CI, triggers)
+	}
 	runs, err := anorak_service.UseRun(ctx, ctx.Doer, ctx.Repo.Repository, use.CI, use.Trigger, ctx.FormInt64("run"))
 	if errors.Is(err, util.ErrNotExist) && ctx.FormInt64("run") == 0 {
-		return true // no run yet, or its latest is one nobody draws, like a debug run
+		ctx.Data["SelectedRuns"] = &anorak_service.PipelineFileRuns{Triggers: triggers} // no run yet, or its latest is one nobody draws, like a debug run
+		return true
 	} else if errors.Is(err, util.ErrNotExist) {
 		ctx.NotFound(nil)
 		return false
@@ -284,25 +411,36 @@ func setSharedGraph(ctx *context.Context, use *sharedUse, perm access_model.Perm
 		ctx.ServerError("UseRun", err)
 		return false
 	}
+	runs.Triggers = triggers
 	ctx.Data["SelectedRuns"], ctx.Data["TracePicked"] = runs, ctx.FormInt64("run") != 0
 	return setLastRunTrace(ctx, use.File, runs)
 }
 
 func sharedCardOf(ctx *context.Context, t *anorak_model.Trigger, use *sharedUse, params []pipeline.Param, paramsKnown bool) (*sharedUseCard, bool) {
-	content, err := anorak_service.UseOnContent(t.Events)
+	events := t.Events
+	if !use.CanEdit { // what an event fills the settings with is as much the admins' to see as the settings
+		events = make([]*anorak_model.EventConfig, len(t.Events))
+		for i, ev := range t.Events {
+			shown := *ev
+			shown.Inputs = nil
+			events[i] = &shown
+		}
+	}
+	view, err := anorak_service.UseOnView(events)
 	if err != nil {
-		ctx.ServerError("UseOnContent", err)
+		ctx.ServerError("UseOnView", err)
 		return nil, false
 	}
 	link := sharedUseLink(ctx.Repo.Repository, t.ID)
 	card := &sharedUseCard{
 		Version: t.Version, OnLink: link + "/on", SaveLink: link, CanEdit: use.CanEdit,
 		EventsEditable: anorak_service.UseEventsEditable(t),
-		View:           pipeline.PipelineOn.Read(content),
+		View:           view,
 		Events:         startsOnEvents(ctx, pipeline.PipelineOn),
 		Name:           t.Name, CancelOlder: t.CancelOlder,
 		RefType: string(t.CIRefType), Ref: t.CIRef, AskUpdates: t.AskUpdates, ParamsKnown: paramsKnown,
 		On: t.Enabled, SwitchLink: ctx.Repo.RepoLink + "/triggers/" + strconv.FormatInt(t.ID, 10) + "/",
+		ChangeLink: link + "/edit", ActivityLink: ctx.Repo.RepoLink + "/triggers/" + strconv.FormatInt(t.ID, 10) + "/history",
 		Params: sharedParams(params, t.Params), UpdateLink: link + "/update", OpenUpdate: ctx.FormBool("update"), OpenTry: ctx.FormBool("try"),
 		Texts: map[string]string{},
 	}
@@ -344,6 +482,7 @@ func sharedCardOf(ctx *context.Context, t *anorak_model.Trigger, use *sharedUse,
 	for _, k := range sharedTexts {
 		card.Texts[k] = ctx.Locale.TrString("repo.pipelines_shared_" + k)
 	}
+	card.Texts["manual_only"] = ctx.Locale.TrString("repo.pipelines_files_starts_on_manual")
 	return card, true
 }
 
@@ -482,12 +621,12 @@ func PipelineSharedUseOnPost(ctx *context.Context) {
 	if !sharedSaveAnswer(ctx, t, err) {
 		return
 	}
-	content, err := anorak_service.UseOnContent(saved.Events)
+	view, err := anorak_service.UseOnView(saved.Events)
 	if err != nil {
-		ctx.ServerError("UseOnContent", err)
+		ctx.ServerError("UseOnView", err)
 		return
 	}
-	ctx.JSON(http.StatusOK, map[string]any{"version": saved.Version, "on": pipeline.PipelineOn.Read(content)})
+	ctx.JSON(http.StatusOK, map[string]any{"version": saved.Version, "on": view})
 }
 
 // sharedSaveAnswer answers a refused save: a use changed meanwhile with its current state, field errors by field.
@@ -501,13 +640,13 @@ func sharedSaveAnswer(ctx *context.Context, t *anorak_model.Trigger, err error) 
 			ctx.ServerError("GetTrigger", gerr)
 			return false
 		}
-		content, cerr := anorak_service.UseOnContent(current.Events)
+		view, cerr := anorak_service.UseOnView(current.Events)
 		if cerr != nil {
-			ctx.ServerError("UseOnContent", cerr)
+			ctx.ServerError("UseOnView", cerr)
 			return false
 		}
 		ctx.JSON(http.StatusConflict, map[string]any{
-			"errorMessage": ctx.Locale.TrString("repo.pipelines_shared_changed"), "version": current.Version, "on": pipeline.PipelineOn.Read(content),
+			"errorMessage": ctx.Locale.TrString("repo.pipelines_shared_changed"), "version": current.Version, "on": view,
 			"name": current.Name, "cancel_older": current.CancelOlder, "ref_type": current.CIRefType, "ref": current.CIRef, "ask_updates": current.AskUpdates, "params": current.Params,
 		})
 		return false
@@ -550,80 +689,6 @@ func sharedFieldErrors(errs pipeline.FieldErrors) map[string]string {
 		}
 	}
 	return out
-}
-
-// sharedRow is a use in the list's Shared section.
-type sharedRow struct {
-	ID     int64
-	Name   string
-	From   string // the pipeline repo, only while the code repo may use it, as the Triggers page named it
-	Events string
-	Dot    string
-	Link   string
-	Pinned int    // the version it stays on, 0 for none or one no longer in the history
-	Update bool   // newer versions change its pipeline
-	Off    string // why Anorak turned it off, "" when it didn't
-}
-
-// setSharedRows fills the list's Shared section of a code repo: the pipelines it uses from pipeline repos.
-func setSharedRows(ctx *context.Context) bool {
-	code := ctx.Repo.Repository
-	triggers, err := anorak_model.ListTriggers(ctx, code.ID)
-	if err != nil {
-		ctx.ServerError("ListTriggers", err)
-		return false
-	}
-	visible, err := anorak_service.ListVisiblePipelineRepos(ctx, code)
-	if err != nil {
-		ctx.ServerError("ListVisiblePipelineRepos", err)
-		return false
-	}
-	latest, err := anorak_model.LatestShownRuns(ctx, code.ID)
-	if err != nil {
-		ctx.ServerError("LatestRuns", err)
-		return false
-	}
-	rows := []sharedRow{}
-	pinned := map[*repo_model.Repository][]*anorak_model.Trigger{} // by pipeline repo, whose versions are read once
-	for _, t := range triggers {
-		if t.IsFileOwned() {
-			continue
-		}
-		row := sharedRow{ID: t.ID, Name: t.Name, Events: eventsSummary(ctx, t.Events), Link: sharedUseLink(code, t.ID), Off: useOffText(ctx, t.OffReason)}
-		if i := slices.IndexFunc(visible, func(r *repo_model.Repository) bool { return r.ID == t.CIRepoID }); i >= 0 {
-			row.From = visible[i].FullName()
-			if t.CIRefType == anorak_model.CIRefVersion {
-				if v, err := anorak_service.VersionAt(ctx, visible[i], t.CIRef); err == nil {
-					row.Pinned = v.Number
-				}
-				pinned[visible[i]] = append(pinned[visible[i]], t)
-			}
-		}
-		if r := latest[t.ID]; r != nil {
-			switch r.Status {
-			case anorak_model.RunSuccess:
-				row.Dot = "ok"
-			case anorak_model.RunFailure, anorak_model.RunCancelled:
-				row.Dot = "fail"
-			default:
-				row.Dot = "run"
-			}
-		}
-		rows = append(rows, row)
-	}
-	for ci, uses := range pinned {
-		updates, err := anorak_service.PendingUseUpdates(ctx, ci, uses)
-		if err != nil { // the rows show without their tags rather than not at all
-			log.Error("PendingUseUpdates(%s): %v", ci.FullName(), err)
-			continue
-		}
-		for i := range rows {
-			rows[i].Update = rows[i].Update || updates[rows[i].ID].Pending()
-		}
-	}
-	ctx.Data["SharedRows"] = rows
-	ctx.Data["CanUseShared"] = ctx.IsSigned && anorak_service.CanEditTriggers(ctx.Repo.Permission, code)
-	return true
 }
 
 // PipelineSharedUseUpdate answers the update dialog of a pinned use: what production changes in its pipeline since

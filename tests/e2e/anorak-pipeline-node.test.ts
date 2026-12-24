@@ -297,7 +297,7 @@ test('Add nodes: a node dropped on a zoomed graph lands there, the other cards k
   await page.getByRole('button', {name: 'Update Settings'}).click();
   await expect(page.locator('.flash-success')).toBeVisible();
 
-  await page.setViewportSize({width: 1280, height: 1000}); // a drop lands inside the room the canvas shows, which is the window's below it
+  await page.setViewportSize({width: 1280, height: 1100}); // a drop lands inside the room the canvas shows, which is its pane's, above the save bar
   await page.goto(`/${user}/${ci}/pipelines?file=${file}`);
   const nodesTab = page.getByRole('tab', {name: 'Add nodes'});
   await nodesTab.focus();

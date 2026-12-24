@@ -22,7 +22,7 @@ const revision = (texts: Record<string, string>, n: number) => texts.artifact_re
       {{ texts.artifacts }} · {{ artifacts.length }} · {{ artifactName(artifacts[0].path, artifacts[0].title) }}
     </summary>
     <section class="agent-artifacts-card">
-      <h3 class="agent-artifacts-head"><SvgIcon name="octicon-package" :size="14"/> {{ texts.artifacts }} <span class="agent-artifacts-count">{{ artifacts.length }}</span></h3>
+      <h3 class="agent-artifacts-head agent-side-handle"><SvgIcon name="octicon-package" :size="14"/> {{ texts.artifacts }} <span class="agent-artifacts-count">{{ artifacts.length }}</span></h3>
       <ul class="agent-artifacts-list">
         <li v-for="a in artifacts" :key="a.doc_id">
           <SvgIcon :name="artifactKind(a.media_type).icon" class="agent-artifacts-icon"/>
@@ -40,10 +40,6 @@ const revision = (texts: Record<string, string>, n: number) => texts.artifact_re
 </template>
 
 <style scoped>
-.agent-artifacts {
-  margin-bottom: 12px;
-}
-
 .agent-artifacts-summary {
   cursor: pointer;
   padding: 8px 12px;

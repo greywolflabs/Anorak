@@ -14,6 +14,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
@@ -21,10 +22,13 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/anorak/driveplace"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Writing to a Drive on a share (issue 1180, docs/anorak/design.md "Docs
@@ -109,6 +113,67 @@ type shareOp struct {
 	blobs    []string
 	search   []*anorak_model.Doc
 	signaled bool
+	batch    int64   // the journal batch of this write's changes to the share
+	inFolder string  // a folder delete's folder, as the Drive names it
+	changes  []int64 // its journal rows, marked done when it is recorded
+	held     []int64 // its pending write notes, which need the staged blob until settled
+}
+
+// shareRecordFails, in tests, fails the next records of writes after the share changed.
+var shareRecordFails func() error
+
+// journal notes a change before the share is called, so a record that fails after it is made later with the same doc.
+func (op *shareOp) journal(ctx context.Context, c *anorak_model.DriveShareChange) error {
+	c.StorageID, c.Batch, c.DoerID, c.TaskID = op.s.row.ID, op.batch, op.w.Doer.ID, op.w.taskID()
+	if err := anorak_model.InsertDriveShareChange(ctx, c); err != nil {
+		return err
+	}
+	op.batch = c.Batch
+	op.changes = append(op.changes, c.ID)
+	return nil
+}
+
+// shareRecordTimeout bounds a record once its caller can no longer stop it, as it holds the Drive's lock.
+const shareRecordTimeout = 2 * time.Minute
+
+// refused forgets a change the share refused before changing anything: nothing to record or to keep listings from.
+// Kept when that fails, it is settled as any.
+func (op *shareOp) refused(ctx context.Context, id int64) {
+	if err := anorak_model.DeleteDriveShareChange(ctx, id); err != nil {
+		log.Warn("%s drive storage %d: forget change %d: %v", logPrefix, op.s.row.ID, id, err)
+		return
+	}
+	op.unsure(id)
+	op.held = slices.DeleteFunc(op.held, func(c int64) bool { return c == id })
+}
+
+// unsure leaves a change out of the write's record, pending: its share call ended without saying whether it went
+// through, which settle finds out.
+func (op *shareOp) unsure(id int64) {
+	op.changes = slices.DeleteFunc(op.changes, func(c int64) bool { return c == id })
+}
+
+// record runs the transaction recording what the write did on the share, and marks its journal rows done. The share
+// has changed, so a caller giving up no longer stops it.
+func (op *shareOp) record(ctx context.Context, fn func(ctx context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shareRecordTimeout)
+	defer cancel()
+	err := db.WithTx(ctx, func(ctx context.Context) error {
+		if shareRecordFails != nil {
+			if err := shareRecordFails(); err != nil {
+				return err
+			}
+		}
+		if err := fn(ctx); err != nil {
+			return err
+		}
+		return anorak_model.DoneDriveShareChanges(ctx, op.changes, true)
+	})
+	if err == nil {
+		op.held = slices.DeleteFunc(op.held, func(c int64) bool { return slices.Contains(op.changes, c) })
+		op.changes = nil
+	}
+	return err
 }
 
 func (op *shareOp) finish(ctx context.Context) {
@@ -162,9 +227,9 @@ func (op *shareOp) stat(ctx context.Context, p string) (*driveplace.Entry, error
 	return &e, nil
 }
 
-// adopt brings one file's row in line with what the share has at p, as a listing would, in its own transaction:
-// e nil when the share has no file there. It answers the row as it is now, nil when there is none.
-func (op *shareOp) adopt(ctx context.Context, was *anorak_model.Doc, p docs.Path, e *driveplace.Entry) (*anorak_model.Doc, error) {
+// adopt brings one file's row in line with what the share has at the path at (its spelling there), as a listing would,
+// in its own transaction: e nil when the share has no file there. It answers the row as it is now, nil when there is none.
+func (op *shareOp) adopt(ctx context.Context, was *anorak_model.Doc, at string, e *driveplace.Entry) (*anorak_model.Doc, error) {
 	var now *anorak_model.Doc
 	var blobs []string // removed only once the transaction committed
 	err := db.WithTx(ctx, func(ctx context.Context) error {
@@ -194,12 +259,14 @@ func (op *shareOp) adopt(ctx context.Context, was *anorak_model.Doc, p docs.Path
 			}
 		default:
 			if was != nil {
-				p = was.Path()
+				at = was.SharePath()
 			}
-			entry := *e
-			entry.Name = p.Name
+			f, err := newShareEntry(*e, at)
+			if err != nil {
+				return err
+			}
 			var changed *anorak_model.Doc
-			if changed, change, blobs, err = applyShareFile(ctx, d, was, shareEntry{Entry: entry, path: p}); err != nil {
+			if changed, change, blobs, err = applyShareFile(ctx, d, was, f); err != nil {
 				return err
 			}
 			now = cmp.Or(changed, was)
@@ -243,7 +310,7 @@ func keepsShareBytes(latest *anorak_model.DocRevision) bool {
 // keep reads the share's file, at the version token, into a stored blob, which becomes the content of its revision
 // rev (the same revision number). A file changing meanwhile is shareAgain.
 func (op *shareOp) keep(ctx context.Context, doc *anorak_model.Doc, rev *anorak_model.DocRevision, token driveplace.Token) error {
-	p := doc.Path().String()
+	p := doc.SharePath()
 	changing := &shareAgain{final: ErrDocShareChanged}
 	f, e, err := op.s.place.Open(ctx, p)
 	if driveplace.Kind(err) == driveplace.ErrNotFound {
@@ -293,48 +360,31 @@ func (op *shareOp) keep(ctx context.Context, doc *anorak_model.Doc, rev *anorak_
 	return nil
 }
 
-// folder is a Drive folder as the share spells it: each segment the share has under another case takes the share's
-// spelling, so a write never makes a second folder differing only by case. With create, missing folders are made.
+// folder is a Drive folder as the share spells it (spellShareFolder), so a write never makes a second folder the
+// Drive takes as the same, nor lands in a twin the listings skip. With create, missing folders are made, named in NFC.
 func (op *shareOp) folder(ctx context.Context, folder string, create bool) (string, error) {
 	if folder == "" {
 		return "", nil
 	}
-	if e, err := op.stat(ctx, folder); err != nil {
+	spelled, missing, err := spellShareFolder(ctx, op.s.place, folder)
+	if errors.Is(err, ErrDocFolderClash) {
 		return "", err
-	} else if e != nil && e.Dir {
-		return folder, nil
-	} else if e != nil {
-		return "", ErrDocFolderClash
+	} else if err != nil {
+		return "", op.placeErr(ctx, err)
 	}
-	spelled, missing := "", false
-	for seg := range strings.SplitSeq(folder, "/") {
-		next := path.Join(spelled, seg)
-		if !missing {
-			list, err := op.s.place.List(ctx, spelled)
-			if err != nil {
-				return "", op.placeErr(ctx, err)
-			}
-			files, dirs, _ := classifyShareFolder(spelled, list)
-			same := func(e shareEntry) bool { return strings.EqualFold(e.Name, seg) }
-			if i := slices.IndexFunc(dirs, same); i >= 0 {
-				spelled = dirs[i].path.String()
-				continue
-			} else if slices.ContainsFunc(files, same) {
-				return "", ErrDocFolderClash
-			}
-			missing = true
-		}
-		if create {
-			if err := op.s.place.Mkdir(ctx, next); err != nil && driveplace.Kind(err) != driveplace.ErrExists {
+	noteShareOK(ctx, op.s.row)
+	if create {
+		segs := strings.Split(spelled, "/")
+		for i := len(segs) - missing; i < len(segs); i++ {
+			if err := op.s.place.Mkdir(ctx, strings.Join(segs[:i+1], "/")); err != nil && driveplace.Kind(err) != driveplace.ErrExists {
 				return "", op.placeErr(ctx, err)
 			}
 		}
-		spelled = next
 	}
 	return spelled, nil
 }
 
-// at is p with its folder as the share spells it.
+// at is the Drive path p with its folder as the share spells it, where a new file of that name goes.
 func (op *shareOp) at(ctx context.Context, p docs.Path, create bool) (docs.Path, error) {
 	folder, err := op.folder(ctx, p.Folder, create)
 	return docs.Path{Folder: folder, Name: p.Name}, err
@@ -361,6 +411,9 @@ func putShareDoc(ctx context.Context, d Drive, w DocWriter, s *share, p docs.Pat
 		} else if err != nil {
 			return err
 		}
+		if _, err := op.settle(ctx); err != nil {
+			return err
+		}
 		if opts.Before != nil {
 			if err := opts.Before(ctx); err != nil {
 				return err
@@ -375,7 +428,7 @@ func putShareDoc(ctx context.Context, d Drive, w DocWriter, s *share, p docs.Pat
 		}
 		return err
 	})
-	if !kept || err != nil {
+	if (!kept || err != nil) && len(op.held) == 0 {
 		removeDocBlob(blob.path)
 	}
 	op.finish(ctx)
@@ -413,10 +466,12 @@ func (op *shareOp) put(ctx context.Context, p docs.Path, opts PutDocOptions, blo
 	}
 
 	// 1. the share's file first: a version Anorak hasn't seen is recorded before anything else
-	var target docs.Path
+	var target docs.Path // where it goes on the share
 	if doc != nil {
-		target = doc.Path()
+		target = docs.Path{Folder: docsParent(doc.SharePath()), Name: path.Base(doc.SharePath())}
 	} else if target, err = op.at(ctx, p, false); err != nil {
+		return nil, nil, false, false, err
+	} else if err = op.twinShown(ctx, target); err != nil {
 		return nil, nil, false, false, err
 	}
 	e, err := op.stat(ctx, target.String())
@@ -428,12 +483,12 @@ func (op *shareOp) put(ctx context.Context, p docs.Path, opts PutDocOptions, blo
 	case e != nil && e.Dir:
 		return nil, nil, false, false, ErrDocFolderClash
 	case e != nil && (doc == nil || doc.ShareToken != shareTokenJSON(e.Token)):
-		if doc, err = op.adopt(ctx, doc, target, e); err != nil {
+		if doc, err = op.adopt(ctx, doc, target.String(), e); err != nil {
 			return nil, nil, false, false, err
 		}
 		outside = true
 	case e == nil && doc != nil:
-		if _, err = op.adopt(ctx, doc, target, nil); err != nil {
+		if _, err = op.adopt(ctx, doc, target.String(), nil); err != nil {
 			return nil, nil, false, false, err
 		} else if opts.DocID != 0 {
 			return nil, nil, false, false, ErrDocNotExist
@@ -481,7 +536,7 @@ func (op *shareOp) put(ctx context.Context, p docs.Path, opts PutDocOptions, blo
 	if doc != nil {
 		mode, expect = driveplace.Replace, &e.Token
 	} else {
-		if err = checkDocPaths(ctx, scope, docs.KindDoc, 0, target.Lower(), []string{target.Lower()}, nil); err != nil {
+		if err = checkDocPaths(ctx, scope, docs.KindDoc, 0, p.Lower(), []string{p.Lower()}, nil); err != nil {
 			return nil, nil, false, false, err
 		}
 		if target, err = op.at(ctx, p, true); err != nil {
@@ -495,15 +550,34 @@ func (op *shareOp) put(ctx context.Context, p docs.Path, opts PutDocOptions, blo
 	if err != nil {
 		return nil, nil, false, false, err
 	}
+	note := &anorak_model.DriveShareChange{
+		Op: anorak_model.ShareChangeWrite, ToPath: target.String(),
+		BlobPath: blob.path, SHA256: blob.sha256, Size: blob.size, MediaType: blob.mediaType, DropRevID: util.Iif(placeholder, opts.DropPlaceholder, 0),
+	}
+	if doc != nil {
+		note.DocID = doc.ID
+	}
+	if err = op.journal(ctx, note); err != nil {
+		_ = f.Close()
+		return nil, nil, false, false, err
+	}
+	op.held = append(op.held, note.ID)
 	written, err := op.s.place.Write(ctx, target.String(), f, limits.File, mode, expect)
 	_ = f.Close()
+	switch driveplace.Kind(err) {
+	case nil:
+	case driveplace.ErrChanged, driveplace.ErrExists, driveplace.ErrTooLarge:
+		op.refused(ctx, note.ID)
+	default:
+		op.unsure(note.ID)
+	}
 	switch driveplace.Kind(err) {
 	case nil:
 	case driveplace.ErrChanged:
 		return nil, nil, false, false, &shareAgain{final: ErrDocShareConflict}
 	case driveplace.ErrExists:
 		if e, serr := op.stat(ctx, target.String()); serr == nil && e != nil && !e.Dir {
-			if _, serr = op.adopt(ctx, nil, target, e); serr != nil {
+			if _, serr = op.adopt(ctx, nil, target.String(), e); serr != nil {
 				return nil, nil, false, false, serr
 			}
 		}
@@ -517,75 +591,119 @@ func (op *shareOp) put(ctx context.Context, p docs.Path, opts PutDocOptions, blo
 
 	// 4. record what was written: a stored revision for a type that keeps history, else the share's
 	var pruned []string
-	err = db.WithTx(ctx, func(ctx context.Context) error {
+	err = op.record(ctx, func(ctx context.Context) error {
 		d, _, err := reloadDocWriter(ctx, op.d, op.w)
 		if err != nil {
 			return err
 		}
-		activity := "changed"
-		if doc != nil {
-			if doc, err = anorak_model.GetDoc(ctx, scope, doc.ID); err != nil {
-				return err
-			} else if doc == nil {
-				return ErrDocNotExist
-			}
-		} else {
-			activity = "uploaded"
-			doc = &anorak_model.Doc{
-				OwnerID: d.ownerID(), RepoID: d.repoID(), Kind: docs.KindDoc, Folder: target.Folder, Name: target.Name, LowerPath: target.Lower(),
-				MediaType: blob.mediaType, CreatorID: op.w.Doer.ID,
-			}
-			if err := db.Insert(ctx, doc); err != nil {
-				return err
-			}
-		}
-		kept = DocKeepsHistory(docs.KindDoc, blob.mediaType)
-		rev = &anorak_model.DocRevision{
-			OwnerID: d.ownerID(), RepoID: d.repoID(), DocID: doc.ID, Number: doc.Revisions + 1, DoerID: op.w.Doer.ID, TaskID: op.w.taskID(),
-			Size: blob.size, MediaType: blob.mediaType, StoragePath: blob.path, SHA256: blob.sha256,
-		}
-		if !kept {
-			rev.StoragePath, rev.SHA256, rev.Content = anorak_model.ShareRevisionPath(doc.ID, rev.Number), "", anorak_model.DocContentOnShare
-		}
-		if err := db.Insert(ctx, rev); err != nil {
+		var change *anorak_model.DriveChange
+		if doc, rev, kept, pruned, change, err = recordShareWrite(ctx, d, op.w, note, shareTokenJSON(written.Token)); err != nil {
+			return err
+		} else if err = bumpDocSearch(ctx, doc); err != nil {
 			return err
 		}
-		doc.MediaType, doc.Size, doc.LatestRevisionID, doc.Revisions = rev.MediaType, rev.Size, rev.ID, rev.Number
-		doc.ShareToken, doc.Outside = shareTokenJSON(written.Token), anorak_model.DocOutsideNone
-		if _, err := db.GetEngine(ctx).ID(doc.ID).Cols("media_type", "size", "latest_revision_id", "revisions", "share_token", "outside").Update(doc); err != nil {
-			return err
-		}
-		if err := bumpDocSearch(ctx, doc); err != nil {
-			return err
-		}
-		if pruned, err = pruneDocRevisions(ctx, doc); err != nil {
-			return err
-		}
-		if placeholder {
-			if ph, err := anorak_model.GetDocRevision(ctx, doc.ID, opts.DropPlaceholder); err != nil {
-				return err
-			} else if ph != nil && ph.Size == 0 {
-				gone, err := anorak_model.DeleteDocRevisions(ctx, []*anorak_model.DocRevision{ph})
-				if err != nil {
-					return err
-				}
-				pruned = append(pruned, gone...)
-			}
-		}
-		signaled, err := recordDriveChanges(ctx, d, op.w, driveChange(doc, activity))
+		signaled, err := recordDriveChanges(ctx, d, op.w, change)
 		op.signaled = op.signaled || signaled
 		return err
 	})
 	if err != nil {
-		return nil, nil, false, false, err // the share has it: the next listing records it as changed there
+		op.noteWritten(ctx, note.ID, written.Token)
+		return nil, nil, false, false, err // settle records it from its note, with the blob kept meanwhile
 	}
 	op.blobs = append(op.blobs, pruned...)
 	op.search = append(op.search, doc)
 	return doc, rev, false, kept, nil
 }
 
-// caseTwin refuses a new name whose file the share has under another case (other than skip), as the Drive would (a
-// share that tells case apart has a second file then), and records that file first. One listing of the folder.
+// noteWritten saves the version a write left on the share once its record failed, so settle knows it went through;
+// without it, settle knows it by its bytes.
+func (op *shareOp) noteWritten(ctx context.Context, id int64, token driveplace.Token) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shareRecordTimeout)
+	defer cancel()
+	if err := anorak_model.SetDriveShareChangeToken(ctx, id, shareTokenJSON(token)); err != nil {
+		log.Warn("%s drive storage %d: note the version written by change %d: %v", logPrefix, op.s.row.ID, id, err)
+	}
+}
+
+// recordShareWrite records a file written on the share from a staged blob, in the caller's transaction, as its writer:
+// a stored revision of the blob for a type that keeps history, else the share's, the row at the written version. It
+// answers the blobs pruned and the Drive change to record.
+func recordShareWrite(ctx context.Context, d Drive, w DocWriter, c *anorak_model.DriveShareChange, token string) (doc *anorak_model.Doc, rev *anorak_model.DocRevision, kept bool, pruned []string, change *anorak_model.DriveChange, err error) {
+	activity := "changed"
+	if c.DocID != 0 {
+		if doc, err = anorak_model.GetDoc(ctx, d.Scope(), c.DocID); err != nil {
+			return nil, nil, false, nil, nil, err
+		} else if doc == nil {
+			return nil, nil, false, nil, nil, ErrDocNotExist
+		}
+	} else {
+		activity = "uploaded"
+		doc = &anorak_model.Doc{OwnerID: d.ownerID(), RepoID: d.repoID(), Kind: docs.KindDoc, MediaType: c.MediaType, CreatorID: w.Doer.ID}
+		if err := setDocSharePath(doc, c.ToPath); err != nil {
+			return nil, nil, false, nil, nil, err
+		}
+		if err := db.Insert(ctx, doc); err != nil {
+			return nil, nil, false, nil, nil, err
+		}
+	}
+	kept = DocKeepsHistory(docs.KindDoc, c.MediaType)
+	rev = &anorak_model.DocRevision{
+		OwnerID: d.ownerID(), RepoID: d.repoID(), DocID: doc.ID, Number: doc.Revisions + 1, DoerID: w.Doer.ID, TaskID: w.taskID(),
+		Size: c.Size, MediaType: c.MediaType, StoragePath: c.BlobPath, SHA256: c.SHA256,
+	}
+	if !kept {
+		rev.StoragePath, rev.SHA256, rev.Content = anorak_model.ShareRevisionPath(doc.ID, rev.Number), "", anorak_model.DocContentOnShare
+	}
+	if err := db.Insert(ctx, rev); err != nil {
+		return nil, nil, false, nil, nil, err
+	}
+	doc.MediaType, doc.Size, doc.LatestRevisionID, doc.Revisions = rev.MediaType, rev.Size, rev.ID, rev.Number
+	doc.ShareToken, doc.Outside = token, anorak_model.DocOutsideNone
+	if _, err := db.GetEngine(ctx).ID(doc.ID).Cols("media_type", "size", "latest_revision_id", "revisions", "share_token", "outside").Update(doc); err != nil {
+		return nil, nil, false, nil, nil, err
+	}
+	if pruned, err = pruneDocRevisions(ctx, doc); err != nil {
+		return nil, nil, false, nil, nil, err
+	}
+	if c.DropRevID != 0 {
+		if ph, err := anorak_model.GetDocRevision(ctx, doc.ID, c.DropRevID); err != nil {
+			return nil, nil, false, nil, nil, err
+		} else if ph != nil && ph.Size == 0 {
+			gone, err := anorak_model.DeleteDocRevisions(ctx, []*anorak_model.DocRevision{ph})
+			if err != nil {
+				return nil, nil, false, nil, nil, err
+			}
+			pruned = append(pruned, gone...)
+		}
+	}
+	return doc, rev, kept, pruned, driveChange(doc, activity), nil
+}
+
+// twinShown refuses a new name whose folder's listing shows a file or folder of it by another case or Unicode form,
+// as caseTwin does, recording that file first; the name's own file, when the listing shows that, is left to the write.
+func (op *shareOp) twinShown(ctx context.Context, target docs.Path) error {
+	list, err := op.s.place.List(ctx, target.Folder)
+	if driveplace.Kind(err) == driveplace.ErrNotFound {
+		return nil
+	} else if err != nil {
+		return op.placeErr(ctx, err)
+	}
+	files, dirs, _ := classifyShareFolder(target.Folder, list)
+	same := func(e shareEntry) bool { return shareKey(e.Name) == shareKey(target.Name) }
+	if slices.ContainsFunc(dirs, same) {
+		return ErrDocFolderClash
+	} else if i := slices.IndexFunc(files, same); i >= 0 && files[i].Name != target.Name {
+		if _, err := op.adopt(ctx, nil, files[i].spelled, &files[i].Entry); err != nil {
+			return err
+		}
+		return ErrDocExists
+	}
+	return nil
+}
+
+// caseTwin refuses a new name whose file the share has under another case or Unicode form (other than skip), as the
+// Drive would (a share that tells them apart has a second file then), and records that file first. One listing of
+// the folder.
 func (op *shareOp) caseTwin(ctx context.Context, target docs.Path, skip string) error {
 	list, err := op.s.place.List(ctx, target.Folder)
 	if driveplace.Kind(err) == driveplace.ErrNotFound {
@@ -594,7 +712,7 @@ func (op *shareOp) caseTwin(ctx context.Context, target docs.Path, skip string) 
 		return op.placeErr(ctx, err)
 	}
 	for _, e := range list {
-		if e.Name == target.Name || e.Name == skip || !strings.EqualFold(e.Name, target.Name) {
+		if e.Name == target.Name || e.Name == skip || shareKey(e.Name) != shareKey(target.Name) {
 			continue
 		}
 		if e.Dir {
@@ -602,8 +720,7 @@ func (op *shareOp) caseTwin(ctx context.Context, target docs.Path, skip string) 
 		} else if e.Kind != driveplace.KindFile {
 			return ErrDocExists
 		}
-		twin := docs.Path{Folder: target.Folder, Name: e.Name}
-		if _, err := op.adopt(ctx, nil, twin, &e); err != nil {
+		if _, err := op.adopt(ctx, nil, path.Join(target.Folder, e.Name), &e); err != nil {
 			return err
 		}
 		return ErrDocExists
@@ -625,16 +742,16 @@ func pruneDocRevisionsTx(ctx context.Context, doc *anorak_model.Doc) (pruned []s
 // fileOnShare is a file's row and its entry on the share, after recording a version found there: nil when the
 // share no longer has it (its row then went as a listing would take it).
 func (op *shareOp) fileOnShare(ctx context.Context, doc *anorak_model.Doc) (*anorak_model.Doc, *driveplace.Entry, error) {
-	e, err := op.stat(ctx, doc.Path().String())
+	e, err := op.stat(ctx, doc.SharePath())
 	if err != nil {
 		return nil, nil, err
 	}
 	switch {
 	case e == nil || e.Dir || e.Kind != driveplace.KindFile:
-		_, err := op.adopt(ctx, doc, doc.Path(), nil)
+		_, err := op.adopt(ctx, doc, doc.SharePath(), nil)
 		return nil, nil, err
 	case doc.ShareToken != shareTokenJSON(e.Token):
-		now, err := op.adopt(ctx, doc, doc.Path(), e)
+		now, err := op.adopt(ctx, doc, doc.SharePath(), e)
 		return now, e, err
 	}
 	return doc, e, nil
@@ -646,6 +763,9 @@ func moveShareDoc(ctx context.Context, d Drive, w DocWriter, s *share, docID int
 	op := &shareOp{d: d, w: w, s: s}
 	scope := d.Scope()
 	err = globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
+		if _, err := op.settle(ctx); err != nil {
+			return err
+		}
 		return twice(func() error {
 			var p docs.Path
 			if err := db.WithTx(ctx, func(ctx context.Context) error {
@@ -691,41 +811,55 @@ func moveShareDoc(ctx context.Context, d Drive, w DocWriter, s *share, docID int
 					return err
 				}
 			}
-			if p, err = op.at(ctx, p, true); err != nil {
-				return err
-			}
-			from := doc.Path().String()
-			if err := op.caseTwin(ctx, p, util.Iif(strings.EqualFold(from, p.String()), doc.Name, "")); err != nil {
-				return err
-			}
-			mode, err := op.renameMode(ctx, from, p.String(), e.Token)
+			to, err := op.at(ctx, p, true)
 			if err != nil {
 				return err
 			}
-			switch err := op.s.place.Rename(ctx, from, p.String(), mode, &e.Token); driveplace.Kind(err) {
+			from := doc.SharePath()
+			self := shareKey(from) == shareKey(to.String()) // by case only: a listing keeps the doc anyway
+			if err := op.caseTwin(ctx, to, util.Iif(self, path.Base(from), "")); err != nil {
+				return err
+			}
+			mode, err := op.renameMode(ctx, from, to.String(), e.Token)
+			if err != nil {
+				return err
+			}
+			change := &anorak_model.DriveShareChange{Op: anorak_model.ShareChangeMove, DocID: doc.ID, FromPath: from, ToPath: to.String(), Token: shareTokenJSON(e.Token)}
+			if !self {
+				if err := op.journal(ctx, change); err != nil {
+					return err
+				}
+			}
+			switch err := op.s.place.Rename(ctx, from, to.String(), mode, &e.Token); driveplace.Kind(err) {
 			case nil:
 			case driveplace.ErrChanged:
+				op.refused(ctx, change.ID)
 				return &shareAgain{final: ErrDocShareConflict}
 			case driveplace.ErrExists:
+				op.refused(ctx, change.ID)
 				return ErrDocExists
 			default:
 				return op.placeErr(ctx, err)
 			}
 			token := doc.ShareToken
-			if after, err := op.s.place.Stat(ctx, p.String()); err == nil {
+			if after, err := op.s.place.Stat(ctx, to.String()); err == nil {
 				token = renamedToken(token, after.Token)
 			}
-			return db.WithTx(ctx, func(ctx context.Context) error {
+			return op.record(ctx, func(ctx context.Context) error {
 				d, _, err := reloadDocWriter(ctx, op.d, op.w)
 				if err != nil {
 					return err
 				}
-				doc.Folder, doc.Name, doc.LowerPath, doc.ShareToken = p.Folder, p.Name, p.Lower(), token
-				if _, err := db.GetEngine(ctx).ID(doc.ID).Cols("folder", "name", "lower_path", "share_token").Update(doc); err != nil {
+				oldPath := doc.Path().String()
+				if err := setDocSharePath(doc, to.String()); err != nil {
+					return err
+				}
+				doc.ShareToken = token
+				if _, err := db.GetEngine(ctx).ID(doc.ID).Cols(append(docSharePathCols, "share_token")...).Update(doc); err != nil {
 					return err
 				}
 				change := driveChange(doc, "moved")
-				change.OldPath = from
+				change.OldPath = oldPath
 				signaled, err := recordDriveChanges(ctx, d, op.w, change)
 				op.signaled = op.signaled || signaled
 				if err != nil {
@@ -743,22 +877,58 @@ func moveShareDoc(ctx context.Context, d Drive, w DocWriter, s *share, docID int
 	return doc, nil
 }
 
-// shareFolderOf is a Drive folder as the share spells it, from the rows under it, else from the share; "" with
-// ErrDocNotExist when the share has no such folder.
+// shareFolderOf is a Drive folder as the share spells it (spellShareFolder): a row under it spelled in another folder
+// (a twin the listings now skip, or one gone) is ErrDocShareChanged, which settleShareFolderRows clears; one spelled
+// otherwise in the same folder (a share ignoring case) is fine. ErrDocNotExist when the share has no such folder.
 func (op *shareOp) shareFolderOf(ctx context.Context, f docs.Path, under []*anorak_model.Doc) (string, error) {
-	if len(under) > 0 {
-		return strings.Join(strings.Split(under[0].Path().String(), "/")[:strings.Count(f.String(), "/")+1], "/"), nil
-	}
-	spelled, err := op.folder(ctx, f.String(), false)
-	if err != nil {
-		return "", err
-	}
-	if e, err := op.stat(ctx, spelled); err != nil {
-		return "", err
-	} else if e == nil || !e.Dir {
+	spelled, missing, err := spellShareFolder(ctx, op.s.place, f.String())
+	switch {
+	case (errors.Is(err, ErrDocFolderClash) || err == nil && missing > 0) && len(under) > 0:
+		return spelledFolder(under[0].SharePath(), f.String()), nil // gone from the share, no twin either: its rows go as their files
+	case errors.Is(err, ErrDocFolderClash) || err == nil && missing > 0:
 		return "", ErrDocNotExist
+	case err != nil:
+		return "", op.placeErr(ctx, err)
+	}
+	for _, doc := range under {
+		if strings.HasPrefix(doc.SharePath(), spelled+"/") {
+			continue
+		}
+		same, err := sameShareFolder(ctx, op.s, spelled, spelledFolder(doc.SharePath(), spelled))
+		switch {
+		case err == nil && !same, errors.Is(err, errShareFolderUnsure), driveplace.Kind(err) == driveplace.ErrNotFound:
+			return "", ErrDocShareChanged
+		case err != nil:
+			return "", op.placeErr(ctx, err)
+		}
 	}
 	return spelled, nil
+}
+
+// settleShareFolderRows reads a folder of the share again, before its move or delete takes the Drive's lock, when a
+// row under it is spelled in another folder than it (a twin sorting first appeared since), or may be, so the listing
+// takes those rows out first.
+func settleShareFolderRows(ctx context.Context, d Drive, s *share, f docs.Path) error {
+	around, err := anorak_model.ListDocsAround(ctx, d.Scope(), docs.KindDoc, 0, f.Lower())
+	if err != nil {
+		return err
+	}
+	spelled, missing, err := spellShareFolder(ctx, s.place, f.String())
+	if err != nil || missing > 0 {
+		return nil // the locked part answers it
+	}
+	for _, doc := range docsUnder(around, f.Lower()) {
+		if strings.HasPrefix(doc.SharePath(), spelled+"/") {
+			continue
+		}
+		if same, err := sameShareFolder(ctx, s, spelled, spelledFolder(doc.SharePath(), spelled)); err != nil || !same {
+			if _, err := reconcileShareFolder(ctx, d, f.String(), -1); err != nil && !errors.Is(err, ErrDocNotExist) {
+				return err
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 // moveShareFolder moves a folder of a Drive on a share with one rename there, where nothing has the new name, then
@@ -766,7 +936,13 @@ func (op *shareOp) shareFolderOf(ctx context.Context, f docs.Path, under []*anor
 func moveShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, src, dst docs.Path, folderPrintWas string) (moved []*anorak_model.Doc, err error) {
 	op := &shareOp{d: d, w: w, s: s}
 	scope := d.Scope()
+	if err := settleShareFolderRows(ctx, d, s, src); err != nil {
+		return nil, err
+	}
 	err = globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
+		if _, err := op.settle(ctx); err != nil {
+			return err
+		}
 		return twice(func() error {
 			var around []*anorak_model.Doc
 			if err := db.WithTx(ctx, func(ctx context.Context) error {
@@ -805,8 +981,8 @@ func moveShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, src, d
 			}
 			if spelled, err := op.folder(ctx, to.String(), false); err != nil {
 				return err
-			} else if !strings.EqualFold(spelled, from) {
-				to.Name = path.Base(spelled) // a folder there by another case is that folder: the rename below refuses it
+			} else if shareKey(spelled) != shareKey(from) {
+				to.Name = path.Base(spelled) // a folder there by another case or form is that folder: the rename below refuses it
 			}
 			var targets []string
 			var moving container.Set[int64]
@@ -823,22 +999,29 @@ func moveShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, src, d
 			if err != nil {
 				return err
 			}
+			change := &anorak_model.DriveShareChange{Op: anorak_model.ShareChangeMoveFolder, FromPath: from, ToPath: to.String(), Token: shareTokenJSON(e.Token)}
+			if shareKey(from) != shareKey(to.String()) {
+				if err := op.journal(ctx, change); err != nil {
+					return err
+				}
+			}
 			switch err := op.s.place.Rename(ctx, from, to.String(), mode, &e.Token); driveplace.Kind(err) {
 			case nil:
 			case driveplace.ErrChanged:
+				op.refused(ctx, change.ID)
 				return &shareAgain{final: ErrDocShareChanged}
 			case driveplace.ErrExists:
+				op.refused(ctx, change.ID)
 				return ErrDocExists
 			default:
 				return op.placeErr(ctx, err)
 			}
-			op.renamedTokens(ctx, moved)
-			return db.WithTx(ctx, func(ctx context.Context) error {
+			return op.record(ctx, func(ctx context.Context) error {
 				d, _, err := reloadDocWriter(ctx, op.d, op.w)
 				if err != nil {
 					return err
 				}
-				if err := saveFolderMove(ctx, moved, "share_token"); err != nil {
+				if err := saveFolderMove(ctx, moved); err != nil { // its files keep their tokens: a folder's rename doesn't change them
 					return err
 				}
 				signaled, err := recordDriveChanges(ctx, d, op.w, changes...)
@@ -858,7 +1041,7 @@ func moveShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, src, d
 // renameMode is how a rename from one path of the share to another runs: CreateOnly, or Replace when the target is
 // the same file or folder by another case (a rename over itself), which is refused when the share has another one there.
 func (op *shareOp) renameMode(ctx context.Context, from, to string, token driveplace.Token) (driveplace.WriteMode, error) {
-	if !strings.EqualFold(from, to) {
+	if shareKey(from) != shareKey(to) {
 		return driveplace.CreateOnly, nil
 	}
 	e, err := op.stat(ctx, to)
@@ -887,29 +1070,6 @@ func checkFolderPath(ctx context.Context, scope anorak_model.DocScope, lower str
 	return nil
 }
 
-// renamedTokens refreshes the tokens of docs whose folder was just renamed on the share, one listing per folder.
-func (op *shareOp) renamedTokens(ctx context.Context, moved []*anorak_model.Doc) {
-	byFolder := map[string][]*anorak_model.Doc{}
-	for _, doc := range moved {
-		byFolder[doc.Folder] = append(byFolder[doc.Folder], doc)
-	}
-	for folder, list := range byFolder {
-		entries, err := op.s.place.List(ctx, folder)
-		if err != nil {
-			continue // the old tokens: the next listing records these files again
-		}
-		tokens := make(map[string]driveplace.Token, len(entries))
-		for _, e := range entries {
-			tokens[e.Name] = e.Token
-		}
-		for _, doc := range list {
-			if t, ok := tokens[doc.Name]; ok {
-				doc.ShareToken = renamedToken(doc.ShareToken, t)
-			}
-		}
-	}
-}
-
 // docsUnder is the docs of around under the lowercase folder.
 func docsUnder(around []*anorak_model.Doc, lower string) []*anorak_model.Doc {
 	under := make([]*anorak_model.Doc, 0, len(around))
@@ -921,10 +1081,11 @@ func docsUnder(around []*anorak_model.Doc, lower string) []*anorak_model.Doc {
 	return under
 }
 
-// binShareDocs takes docs removed from the share out of the Drive as one delete, in the caller's transaction: to
+// binShareDocs takes docs removed from the share out of the Drive as one delete (group, 0 for a new one), in the
+// caller's transaction: to
 // Deleted files with their latest kept version when Anorak keeps one (later versions of the share's go), else for
 // good. It answers the docs that went to Deleted files and the blobs to remove.
-func binShareDocs(ctx context.Context, w DocWriter, folder string, list []*anorak_model.Doc) ([]*anorak_model.Doc, []string, error) {
+func binShareDocs(ctx context.Context, w DocWriter, folder string, group int64, list []*anorak_model.Doc) ([]*anorak_model.Doc, []string, error) {
 	var binned []*anorak_model.Doc
 	var blobs []string
 	now := timeutil.TimeStampNow()
@@ -948,15 +1109,15 @@ func binShareDocs(ctx context.Context, w DocWriter, folder string, list []*anora
 		}
 		blobs = append(blobs, paths...)
 		latest := revisions[kept]
-		group := doc.ID
-		if len(binned) > 0 {
-			group = binned[0].ID
+		if group == 0 {
+			group = doc.ID
 		}
 		doc.LatestRevisionID, doc.Revisions, doc.Size, doc.MediaType = latest.ID, latest.Number, latest.Size, latest.MediaType
 		doc.Kind, doc.LowerPath, doc.DeletedUnix, doc.DeleterID, doc.DeleterTaskID = docs.KindBin, doc.BinPath(), now, w.Doer.ID, w.taskID()
 		doc.DeleteGroup, doc.DeletedFolder, doc.DeletedOnShare, doc.ShareToken, doc.Outside = group, folder, false, "", anorak_model.DocOutsideNone
+		doc.ShareSpelled = ""
 		if _, err := db.GetEngine(ctx).ID(doc.ID).NoAutoTime().Cols("latest_revision_id", "revisions", "size", "media_type", "kind", "lower_path",
-			"deleted_unix", "deleter_id", "deleter_task_id", "delete_group", "deleted_folder", "deleted_on_share", "share_token", "outside").Update(doc); err != nil {
+			"deleted_unix", "deleter_id", "deleter_task_id", "delete_group", "deleted_folder", "deleted_on_share", "share_token", "outside", "share_spelled").Update(doc); err != nil {
 			return nil, nil, err
 		}
 		if err := anorak_model.MarkDocSearchDeleted(ctx, doc.ID); err != nil {
@@ -992,12 +1153,21 @@ func (op *shareOp) removeShareFile(ctx context.Context, doc *anorak_model.Doc, f
 				return err
 			}
 		}
-		switch err := op.s.place.Remove(ctx, now.Path().String(), &e.Token); driveplace.Kind(err) {
+		change := &anorak_model.DriveShareChange{
+			Op: util.Iif(forGood, anorak_model.ShareChangeRemoveGone, anorak_model.ShareChangeRemove), DocID: now.ID, FromPath: now.SharePath(),
+			Folder: op.inFolder, Token: shareTokenJSON(e.Token),
+		}
+		if err := op.journal(ctx, change); err != nil {
+			return err
+		}
+		switch err := op.s.place.Remove(ctx, now.SharePath(), &e.Token); driveplace.Kind(err) {
 		case nil, driveplace.ErrNotFound:
 			return nil
 		case driveplace.ErrChanged:
+			op.refused(ctx, change.ID)
 			return &shareAgain{final: ErrDocShareChanged}
 		default:
+			op.unsure(change.ID) // a folder delete records the files before it: this one is settled later
 			return op.placeErr(ctx, err)
 		}
 	})
@@ -1013,6 +1183,9 @@ func deleteShareDoc(ctx context.Context, d Drive, w DocWriter, s *share, docID i
 	op := &shareOp{d: d, w: w, s: s}
 	scope := d.Scope()
 	err := globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
+		if _, err := op.settle(ctx); err != nil {
+			return err
+		}
 		var doc *anorak_model.Doc
 		if err := db.WithTx(ctx, func(ctx context.Context) error {
 			d, w, _, err := op.reload(ctx)
@@ -1048,45 +1221,46 @@ func (op *shareOp) recordRemoved(ctx context.Context, folder string, removed []*
 		return nil
 	}
 	var blobs []string
-	err := db.WithTx(ctx, func(ctx context.Context) error {
+	err := op.record(ctx, func(ctx context.Context) error {
 		d, _, err := reloadDocWriter(ctx, op.d, op.w)
 		if err != nil {
 			return err
 		}
-		changes := make([]*anorak_model.DriveChange, 0, len(removed))
-		for _, doc := range removed {
-			changes = append(changes, driveChange(doc, "deleted"))
-		}
-		signaled, err := recordDriveChanges(ctx, d, op.w, changes...)
-		op.signaled = op.signaled || signaled
-		if err != nil {
-			return err
-		}
-		_, blobs, err = binShareDocs(ctx, op.w, folder, removed)
-		op.search = append(op.search, removed...)
+		blobs, err = op.binRemoved(ctx, d, op.w, folder, 0, removed)
 		return err
 	})
 	if err == nil {
 		op.blobs = append(op.blobs, blobs...)
 	}
 	return err
+}
+
+// binRemoved takes files w removed from the share to Deleted files as one delete, in the caller's transaction,
+// answering the blobs to remove once it commits.
+func (op *shareOp) binRemoved(ctx context.Context, d Drive, w DocWriter, folder string, group int64, removed []*anorak_model.Doc) ([]string, error) {
+	changes := make([]*anorak_model.DriveChange, 0, len(removed))
+	for _, doc := range removed {
+		changes = append(changes, driveChange(doc, "deleted"))
+	}
+	signaled, err := recordDriveChanges(ctx, d, w, changes...)
+	op.signaled = op.signaled || signaled
+	if err != nil {
+		return nil, err
+	}
+	op.search = append(op.search, removed...)
+	_, blobs, err := binShareDocs(ctx, w, folder, group, removed)
+	return blobs, err
 }
 
 // recordGone records a file Anorak removed from the share for good: its rows and kept blobs go.
 func (op *shareOp) recordGone(ctx context.Context, doc *anorak_model.Doc) error {
 	var blobs []string
-	err := db.WithTx(ctx, func(ctx context.Context) error {
+	err := op.record(ctx, func(ctx context.Context) error {
 		d, _, err := reloadDocWriter(ctx, op.d, op.w)
 		if err != nil {
 			return err
 		}
-		signaled, err := recordDriveChanges(ctx, d, op.w, driveChange(doc, "deleted"))
-		op.signaled = op.signaled || signaled
-		if err != nil {
-			return err
-		}
-		blobs, err = anorak_model.DeleteDocRows(ctx, doc)
-		op.search = append(op.search, doc)
+		blobs, err = op.dropGone(ctx, d, op.w, doc)
 		return err
 	})
 	if err == nil {
@@ -1095,12 +1269,30 @@ func (op *shareOp) recordGone(ctx context.Context, doc *anorak_model.Doc) error 
 	return err
 }
 
+// dropGone drops the rows of a file w removed from the share for good, in the caller's transaction.
+func (op *shareOp) dropGone(ctx context.Context, d Drive, w DocWriter, doc *anorak_model.Doc) ([]string, error) {
+	signaled, err := recordDriveChanges(ctx, d, w, driveChange(doc, "deleted"))
+	op.signaled = op.signaled || signaled
+	if err != nil {
+		return nil, err
+	}
+	op.search = append(op.search, doc)
+	return anorak_model.DeleteDocRows(ctx, doc)
+}
+
 // deleteShareFolder deletes a folder of a Drive on a share: each of its files as deleteShareDoc does, then the
-// folders left empty. Files added on the share meanwhile stay, with their folders: kept says so.
-func deleteShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, f docs.Path, folderPrintWas string) (removed []*anorak_model.Doc, kept bool, err error) {
+// folders left empty, only those in seen (relative to it, as the share spells them) unless seen is nil. Files and folders added on the share
+// meanwhile stay, with their folders: kept says so.
+func deleteShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, f docs.Path, folderPrintWas string, seen []string) (removed []*anorak_model.Doc, kept bool, err error) {
 	op := &shareOp{d: d, w: w, s: s}
 	scope := d.Scope()
+	if err := settleShareFolderRows(ctx, d, s, f); err != nil {
+		return nil, false, err
+	}
 	err = globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
+		if _, err := op.settle(ctx); err != nil {
+			return err
+		}
 		var under []*anorak_model.Doc
 		if err := db.WithTx(ctx, func(ctx context.Context) error {
 			d, w, _, err := op.reload(ctx)
@@ -1124,6 +1316,7 @@ func deleteShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, f do
 			return err
 		}
 		slices.SortFunc(under, func(a, b *anorak_model.Doc) int { return strings.Compare(a.LowerPath, b.LowerPath) })
+		op.inFolder = norm.NFC.String(spelled)
 		var failed error
 		for _, doc := range under {
 			gone, stayed, err := op.removeShareFile(ctx, doc, false, nil)
@@ -1136,12 +1329,19 @@ func deleteShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, f do
 				removed = append(removed, gone)
 			}
 		}
-		if err := op.recordRemoved(ctx, spelled, removed); err != nil {
+		if err := op.recordRemoved(ctx, op.inFolder, removed); err != nil {
 			return err
 		} else if failed != nil {
 			return failed
 		}
-		left, err := op.removeEmptyFolders(ctx, spelled)
+		var known map[string]bool
+		if seen != nil {
+			known = make(map[string]bool, len(seen))
+			for _, rel := range seen {
+				known[rel] = true
+			}
+		}
+		left, err := op.removeEmptyFolders(ctx, spelled, "", known)
 		kept = kept || left
 		return err
 	})
@@ -1149,9 +1349,10 @@ func deleteShareFolder(ctx context.Context, d Drive, w DocWriter, s *share, f do
 	return removed, kept, err
 }
 
-// removeEmptyFolders removes a folder of the share and the folders under it, deepest first, where they are empty. It
-// answers whether any stayed, holding something Anorak doesn't remove.
-func (op *shareOp) removeEmptyFolders(ctx context.Context, folder string) (bool, error) {
+// removeEmptyFolders removes a folder of the share and the folders under it, deepest first, where they are empty and,
+// when known isn't nil, known by their path below the first folder. It answers whether any stayed, holding
+// something Anorak doesn't remove.
+func (op *shareOp) removeEmptyFolders(ctx context.Context, folder, rel string, known map[string]bool) (bool, error) {
 	list, err := op.s.place.List(ctx, folder)
 	if driveplace.Kind(err) == driveplace.ErrNotFound {
 		return false, nil
@@ -1160,11 +1361,12 @@ func (op *shareOp) removeEmptyFolders(ctx context.Context, folder string) (bool,
 	}
 	left := false
 	for _, e := range list {
-		if e.Kind != driveplace.KindDir {
+		subRel := path.Join(rel, e.Name)
+		if e.Kind != driveplace.KindDir || known != nil && !known[subRel] { // unseen: made meanwhile, or a case twin the listing skipped
 			left = true
 			continue
 		}
-		sub, err := op.removeEmptyFolders(ctx, path.Join(folder, e.Name))
+		sub, err := op.removeEmptyFolders(ctx, path.Join(folder, e.Name), subRel, known)
 		if err != nil {
 			return false, err
 		}
@@ -1188,7 +1390,29 @@ func (op *shareOp) removeEmptyFolders(ctx context.Context, folder string) (bool,
 func restoreShareBin(ctx context.Context, d Drive, w DocWriter, s *share, id int64, to string, group bool) (restored []*anorak_model.Doc, err error) {
 	op := &shareOp{d: d, w: w, s: s}
 	scope := d.Scope()
+	var already []*anorak_model.Doc
 	err = globallock.LockAndDo(ctx, scope.LockKey(), func(ctx context.Context) error {
+		if _, err := op.settle(ctx); err != nil {
+			return err
+		}
+		if err := db.WithTx(ctx, func(ctx context.Context) error {
+			d, w, _, err := op.reload(ctx)
+			if err != nil {
+				return err
+			}
+			return checkDocWriter(ctx, d, w, docs.KindDoc, nil, false) // before a retry is answered from the journal
+		}); err != nil {
+			return err
+		}
+		done, left, err := op.restoredAlready(ctx, id)
+		if err != nil {
+			return err
+		} else if done != nil && len(left) == 0 {
+			restored = done // a retry of a restore whose record failed, finished since
+			return nil
+		} else if done != nil {
+			id, already = left[0], done // its files that weren't written yet go back now with the rest of their group
+		}
 		var paths []docs.Path
 		var revs []*anorak_model.DocRevision
 		if err := db.WithTx(ctx, func(ctx context.Context) error {
@@ -1236,6 +1460,13 @@ func restoreShareBin(ctx context.Context, d Drive, w DocWriter, s *share, id int
 			}
 			paths[i] = at
 		}
+		changes := make([]*anorak_model.DriveShareChange, len(paths))
+		for i, p := range paths { // every file's row first, so a stop partway leaves the rest of the restore known
+			changes[i] = &anorak_model.DriveShareChange{Op: anorak_model.ShareChangeRestore, DocID: restored[i].ID, ToPath: p.String()}
+			if err := op.journal(ctx, changes[i]); err != nil {
+				return err
+			}
+		}
 		tokens := make([]string, 0, len(paths))
 		var written []docs.Path
 		var writtenTokens []driveplace.Token
@@ -1250,16 +1481,27 @@ func restoreShareBin(ctx context.Context, d Drive, w DocWriter, s *share, id int
 				undo()
 				return err
 			}
+			change := changes[i]
 			e, err := op.writeBlob(ctx, at.String(), revs[i].StoragePath)
 			if err != nil {
+				if errors.Is(err, ErrDocShareNameTaken) { // still one of this restore, which a retry tries again
+					if err := anorak_model.SkipDriveShareChange(ctx, change.ID); err != nil {
+						log.Warn("%s drive storage %d: drop change %d: %v", logPrefix, op.s.row.ID, change.ID, err)
+					}
+					op.unsure(change.ID)
+				}
 				undo()
 				return err
 			}
 			paths[i] = at
 			written, writtenTokens = append(written, at), append(writtenTokens, e.Token)
 			tokens = append(tokens, shareTokenJSON(e.Token))
+			if err := anorak_model.SetDriveShareChangeToken(ctx, change.ID, tokens[i]); err != nil { // so a failed record is finished later
+				undo()
+				return err
+			}
 		}
-		return db.WithTx(ctx, func(ctx context.Context) error {
+		return op.record(ctx, func(ctx context.Context) error {
 			d, _, err := reloadDocWriter(ctx, op.d, op.w)
 			if err != nil {
 				return err
@@ -1281,7 +1523,33 @@ func restoreShareBin(ctx context.Context, d Drive, w DocWriter, s *share, id int
 	if err != nil {
 		return nil, err
 	}
-	return restored, nil
+	return append(already, restored...), nil
+}
+
+// restoredAlready is, when id was put back by a restore recorded in the last minutes, the docs it put back that are
+// still in the Drive, and those of the same restore still in Deleted files; nil when id is in Deleted files.
+func (op *shareOp) restoredAlready(ctx context.Context, id int64) (back []*anorak_model.Doc, left []int64, err error) {
+	scope := op.d.Scope()
+	if doc, err := anorak_model.GetDoc(ctx, scope, id); err != nil || doc == nil || doc.Kind != docs.KindDoc {
+		return nil, nil, err
+	}
+	ids, rest, err := anorak_model.RestoredDriveShareBatch(ctx, op.s.row.ID, id)
+	if err != nil || len(ids) == 0 {
+		return nil, nil, err
+	}
+	for _, docID := range append(ids, rest...) {
+		doc, err := anorak_model.GetDoc(ctx, scope, docID)
+		switch {
+		case err != nil:
+			return nil, nil, err
+		case doc == nil:
+		case doc.Kind == docs.KindDoc && slices.Contains(ids, docID):
+			back = append(back, doc)
+		case doc.Kind == docs.KindBin && slices.Contains(rest, docID):
+			left = append(left, docID)
+		}
+	}
+	return back, left, nil
 }
 
 // writeBlob writes a stored blob to the share as a new file at p.
@@ -1331,5 +1599,5 @@ func MakeDriveFolder(ctx context.Context, d Drive, w DocWriter, folder string) (
 		spelled, err = op.folder(ctx, p.String(), true)
 		return err
 	})
-	return spelled, err
+	return norm.NFC.String(spelled), err
 }

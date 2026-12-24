@@ -41,8 +41,9 @@ runners.
    **Agent** node has an agent do a step, an **Approval** waits for a person, a **Tool** calls one Anorak tool. Click
    one to add it, drag from the dot under a card onto another card to make that one run after it, and click a card to
    fill it in (see [Build on the canvas](/pipelines/build/#build-on-the-canvas)).
-4. **Your changes are kept as you go.** The bar under the graph counts your unsaved changes. They're kept on the
-   server: only you see them, they wait for you on any device, and nothing runs them yet.
+4. **Your changes are kept as you go.** The Pipelines bar at the top of the page counts your unsaved changes, beside
+   **Discard** and **Save**. They're kept on the server: only you see them, they wait for you on any device, and
+   nothing runs them yet.
 
    ![A pipeline with unsaved changes: two nodes marked unsaved, and the bar with 2 unsaved changes, Discard and Save](../../../assets/pipelines-unsaved.png)
 
@@ -50,10 +51,10 @@ runners.
    and draws the run on the graph as it goes. A try posts no status and changes nothing live (see
    [Try first](/pipelines/build/#try-first)).
 6. **Save.** **Save** puts your changes live as the next version, after the usual checks. The bar then says *Saved.
-   Live now as version 8.* with **Undo**, and what starts the pipeline runs it from then on: the next push, for a
+   Live now as version 5.* with **Undo**, and what starts the pipeline runs it from then on: the next push, for a
    pipeline started by pushes, which the bar names (*The next push to main in owner/repository runs it.*).
 
-   ![Just saved: Saved. Live now as version 8, the next push to main runs it, and Undo](../../../assets/pipelines-saved.png)
+   ![Just saved: Saved. Live now as version 5, the next push to main in alex/webapp runs it, and Undo](../../../assets/pipelines-saved.png)
 
 7. **Watch it run.** **Runs**, beside **Pipelines**, lists every run. **Show on graph** draws a run on the pipeline,
    card by card, and each run opens on its own page with its logs (see [Runs](/pipelines/runs/)).

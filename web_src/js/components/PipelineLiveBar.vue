@@ -358,6 +358,9 @@ const conflictText = (c: {row: string; files: string[]; current: unknown}) => fo
 
 // Try first: the Run menu's Try my unsaved changes, or the bar's button on pages without that menu
 const tryDialog = ref<InstanceType<typeof PipelineTryDialog> | null>(null);
+// Save and Discard sit in the page's top bar, where they're seen without scrolling; pages without one keep them here
+const subnavSave = document.querySelector<HTMLElement>('#pipelines-subnav-save');
+const subnavErrs = document.querySelector<HTMLElement>('#pipelines-subnav-errs');
 const runTrySlot = document.querySelector<HTMLElement>('#pb-run-try-slot');
 const runMenu = runTrySlot?.closest<HTMLElement>('.pb-run-menu');
 const canTry = computed(() => Boolean(live.try_link) && count.value > 0);
@@ -374,16 +377,18 @@ onMounted(() => {
 
 <template>
   <div>
-    <div v-if="findings.length || proposeError" class="pb-warn pb-propose-errs">
-      <div v-if="proposeError">{{ proposeError }}</div>
-      <template v-if="findings.length">
-        <div>{{ t.propose_fix_first }}</div>
-        <div v-for="f in findings" :key="f.file + f.field + f.message">
-          <a v-if="findingLink(f)" :href="findingLink(f)" class="tw-font-mono">{{ f.file && f.file !== file ? `${f.file} › ` : '' }}{{ f.field || f.file }}</a>
-          <span v-else class="tw-font-mono">{{ f.field }}</span>: {{ f.message }}
-        </div>
-      </template>
-    </div>
+    <Teleport v-if="findings.length || proposeError" :to="subnavErrs ?? 'body'" :disabled="!subnavErrs">
+      <div class="pb-warn pb-propose-errs">
+        <div v-if="proposeError">{{ proposeError }}</div>
+        <template v-if="findings.length">
+          <div>{{ t.propose_fix_first }}</div>
+          <div v-for="f in findings" :key="f.file + f.field + f.message">
+            <a v-if="findingLink(f)" :href="findingLink(f)" class="tw-font-mono">{{ f.file && f.file !== file ? `${f.file} › ` : '' }}{{ f.field || f.file }}</a>
+            <span v-else class="tw-font-mono">{{ f.field }}</span>: {{ f.message }}
+          </div>
+        </template>
+      </div>
+    </Teleport>
     <div v-for="(why_, row) in failed" :key="'f' + row" class="pb-warn pb-row" data-testid="live-unkept">
       <span class="tw-flex-1">{{ format(t.live_unkept, listed(sync.rowPaths(String(row)).length ? sync.rowPaths(String(row)) : [String(row)]), why_) }}</span>
       <button type="button" class="pb-btn" @click="sync.retry(String(row))">{{ t.live_retry }}</button>
@@ -446,28 +451,30 @@ onMounted(() => {
       </template>
       <span v-else>{{ toast.text }}</span>
     </div>
-    <div v-if="count > 0" class="pb-save" data-testid="live-bar-unsaved">
-      <span class="pb-dot d-wait"/>
-      <span class="pb-save-info">
-        <button v-if="files > 1" type="button" class="pb-lk" :aria-expanded="showFiles" @click="showFiles = !showFiles">{{ unsavedText }}</button>
-        <span v-else>{{ unsavedText }}</span>
-        <span v-if="unkept" class="pb-faint"> · {{ t.live_saving_copy }}</span>
-        <span v-if="refused" class="pb-note"> · {{ refused }}</span>
-        <span v-else-if="!live.can_save && live.why" class="pb-note"> · {{ live.why }}</span>
-      </span>
-      <button type="button" class="pb-btn" :disabled="busy" data-testid="live-discard" @click="discardBox!.showModal()">{{ t.discard }}</button>
-      <button v-if="canTry && !runTrySlot" type="button" class="pb-btn" :disabled="busy || Boolean(why)" :title="why" data-testid="live-try" @click="tryFirst">▶ {{ t.live_try_first }}</button>
-      <button
-        v-if="askMode" type="button" class="pb-btn go" :disabled="busy || Boolean(why) || !live.can_ask" :title="live.can_ask ? why : t.live_pulls_off"
-        data-testid="live-save-ask" @click="ask()"
-      >
-        {{ checking ? t.live_checking : t.live_save_ask }}
-      </button>
-      <button v-else type="button" class="pb-btn go" :disabled="busy || Boolean(why)" :title="why" data-testid="live-save" @click="save">{{ saving ? t.live_saving : t.live_save }}</button>
-      <ul v-if="showFiles" class="pb-live-files tw-w-full">
-        <li v-for="p in allFiles" :key="p"><a v-if="fileLink(p)" :href="fileLink(p)" class="tw-font-mono">{{ p }}</a><span v-else class="tw-font-mono">{{ p }}</span></li>
-      </ul>
-    </div>
+    <Teleport v-if="count > 0" :to="subnavSave ?? 'body'" :disabled="!subnavSave">
+      <div class="pb-save" data-testid="live-bar-unsaved">
+        <span class="pb-dot d-wait"/>
+        <span class="pb-save-info">
+          <button v-if="files > 1" type="button" class="pb-lk" :aria-expanded="showFiles" @click="showFiles = !showFiles">{{ unsavedText }}</button>
+          <span v-else>{{ unsavedText }}</span>
+          <span v-if="unkept" class="pb-faint"> · {{ t.live_saving_copy }}</span>
+          <span v-if="refused" class="pb-note"> · {{ refused }}</span>
+          <span v-else-if="!live.can_save && live.why" class="pb-note"> · {{ live.why }}</span>
+        </span>
+        <button type="button" class="pb-btn" :disabled="busy" data-testid="live-discard" @click="discardBox!.showModal()">{{ t.discard }}</button>
+        <button v-if="canTry && !runTrySlot" type="button" class="pb-btn" :disabled="busy || Boolean(why)" :title="why" data-testid="live-try" @click="tryFirst">▶ {{ t.live_try_first }}</button>
+        <button
+          v-if="askMode" type="button" class="pb-btn go" :disabled="busy || Boolean(why) || !live.can_ask" :title="live.can_ask ? why : t.live_pulls_off"
+          data-testid="live-save-ask" @click="ask()"
+        >
+          {{ checking ? t.live_checking : t.live_save_ask }}
+        </button>
+        <button v-else type="button" class="pb-btn go" :disabled="busy || Boolean(why)" :title="why" data-testid="live-save" @click="save">{{ saving ? t.live_saving : t.live_save }}</button>
+        <ul v-if="showFiles" class="pb-live-files tw-w-full">
+          <li v-for="p in allFiles" :key="p"><a v-if="fileLink(p)" :href="fileLink(p)" class="tw-font-mono">{{ p }}</a><span v-else class="tw-font-mono">{{ p }}</span></li>
+        </ul>
+      </div>
+    </Teleport>
     <div v-else-if="!toast || toast.kind !== 'saved' || toast.text" class="pb-save" data-testid="live-bar-live">
       <span class="pb-dot d-ok"/>
       <span class="pb-save-info">

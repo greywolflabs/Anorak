@@ -123,7 +123,11 @@ func UserModelChoices(ctx context.Context, doer *user_model.User) ([]EngineChoic
 	}
 	var engines []agent.EngineInfo
 	for _, h := range hosts {
-		engines = append(engines, h.Capabilities.Engines...)
+		for _, e := range h.Capabilities.Engines {
+			if !agent.EngineOff(e.Problem) {
+				engines = append(engines, e)
+			}
+		}
 	}
 	choices := ModelChoicesOf(engines)
 	for _, h := range hosts {

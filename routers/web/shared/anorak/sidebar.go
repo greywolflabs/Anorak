@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -34,7 +35,8 @@ const (
 	sidebarOthers     = 10 // repos listed for their saved work or memory alone
 	sidebarOthersRead = 50
 
-	sessionSidebarOpen = "anorak_sidebar_open" // "id:1,id:0", the repos opened or closed by hand, the latest first
+	sessionSidebarOpen   = "anorak_sidebar_open"   // "id:1,id:0", the repos opened or closed by hand, the latest first
+	sessionSidebarFolded = "anorak_sidebar_folded" // "needs,repos", the sections folded by hand
 )
 
 var sidebarRunning = []agent.Status{agent.StatusQueued, agent.StatusRunning}
@@ -46,25 +48,42 @@ type SidebarRow struct {
 	Link     string // its repo's
 	Where    string // its repo's name, on the rows atop every repo's list
 	Title    string
-	Dot      string // the status dot's colour
+	Dot      string // the status dot's colour, or done for the tick
 	Age      string
 	Reason   string // what a waiting task waits for
+	Line     string // the agent's last line, which the row's hover text gives after Reason
 	Waits    bool   // a pin that waits for the doer, which says why in words
 	PR       int64  // its open pull request, on a Ready to review row
 	Selected bool
-	Rename   bool // the doer drives it and may run the repo's agents
-	Pipeline bool // a pipeline run's node task
-	Delete   bool // the doer may delete it now, from its menu
-	Close    bool // the doer may complete it from its menu: an open task of theirs
-	Archive  bool // the doer may archive it from its menu: a task of theirs not archived yet
+	Rename   bool  // the doer drives it and may run the repo's agents
+	Pipeline bool  // a pipeline run's node task
+	Delete   bool  // the doer may delete it now, from its menu
+	Close    bool  // the doer may complete it from its menu: an open task of theirs
+	Archive  bool  // the doer may archive it from its menu: a task of theirs not archived yet
+	Stop     bool  // the doer may stop it from its menu: it runs, and they drive it or administer the repo
+	Fix      int64 // its pull request whose checks failed, which its menu asks the agent to fix: the doer drives it
+	Head     int64 // its latest event, which a message from the menu answers
 	Pinned   bool
+	Pin      int64 // its pin's ID, in Pinned: what the doer drags there
+	Unread   bool  // a task of the doer's with activity they haven't seen, unless the page shows it
 	Branch   string
 	Mark     anorak_model.AgentRepoMark // its repo's colour and icon, as the doer picked them
+	// SubAgentsRunning is how many sub-agents its running turn has working now
+	SubAgentsRunning int
+}
+
+// Tip is the row's hover text: what it waits for, then the agent's last line.
+func (r SidebarRow) Tip() string {
+	if r.Reason != "" && r.Line != "" {
+		return r.Reason + " · " + r.Line
+	}
+	return r.Reason + r.Line
 }
 
 // SidebarUpdate is a shared pipeline update in Needs you: an Ask me offer the doer is asked about.
 type SidebarUpdate struct {
 	Title, Where, Link string
+	Dismiss            string // its Not now, from its menu
 	RepoID             int64
 	Mark               anorak_model.AgentRepoMark
 }
@@ -79,20 +98,34 @@ type SidebarLink struct {
 	Shipped bool // one of the links every repo shows until its "+" changes them
 }
 
-// SidebarRepo is a repo under the sidebar's Repositories, with what it shows opened.
+// SidebarRepo is a repo under the sidebar's Repositories or a project under its Projects, with what it shows opened.
 type SidebarRepo struct {
 	Repo     *repo_model.Repository
+	Project  bool
+	Name     string // the repo's without its owner, or the project's
 	NeedsYou int
 	Open     bool
 	Forced   bool // opened by Home's ?repo=, whatever the session remembers
+	Unread   bool // closed, and holds a task of the doer's with activity they haven't seen
 	Mark     anorak_model.AgentRepoMark
 	Links    []SidebarLink
 	Tasks    []SidebarRow
 }
 
-// Sidebar is the AI workspace's sidebar: the tasks the doer pinned, then their tasks waiting for them, those with a
-// pull request to review and those running, of every repo, with the repos under them.
+// SidebarSection is one of the sidebar's sections, which the doer drags by its title.
+type SidebarSection struct {
+	ID     string // as the saved layout names it
+	Title  string // locale key
+	Empty  bool   // listed in Customize alone, to give it a place
+	Folded bool   // only its title shows
+	Count  int    // its tasks, beside a folded title; Needs you has its own count
+}
+
+// Sidebar is the AI workspace's sidebar: the tasks the doer pinned, their tasks waiting for them, those with a pull
+// request to review and those running, of every repo, then their projects and repos, in the order the doer put them.
 type Sidebar struct {
+	Sections                 []SidebarSection
+	OwnLayout                bool   // the doer moved something in the list
 	Base                     string // where its own routes hang off: the page's repo, or /user on Home
 	NewLink                  string
 	At                       string // the repo page the sidebar sits on: memory, saved or shell
@@ -100,7 +133,11 @@ type Sidebar struct {
 	Updates                  []SidebarUpdate // above NeedsYou's tasks
 	NeedsYouCount            int             // NeedsYou with the pins that wait for the doer and the updates, as Home counts them
 	Running                  []SidebarRow
+	Projects                 []*SidebarRepo
+	MoreProjects             bool
+	NewProject               bool // the doer may make one
 	Repos                    []*SidebarRepo
+	OwnOrder                 bool // Repos are in the order the doer dragged them into
 	MoreRepos, Migrations    bool
 	Focus                    string // the repo Home was asked to pick, which its refreshes name again
 	FocusOpened              bool
@@ -126,10 +163,25 @@ func sidebarOpened(ctx *context.Context) map[int64]bool {
 	return opened
 }
 
-// SetSidebarOpen remembers the page's repo opened or closed in the doer's list.
-func SetSidebarOpen(ctx *context.Context, open bool) error {
+// SetSidebarFolded remembers the section folded or opened in the doer's list; false for a section there is none of.
+func SetSidebarFolded(ctx *context.Context, id string, folded bool) (bool, error) {
+	if !slices.Contains(anorak_service.AgentLayoutSections, id) {
+		return false, nil
+	}
+	s, _ := ctx.Session.Get(sessionSidebarFolded).(string)
+	ids := slices.DeleteFunc(strings.Split(s, ","), func(item string) bool {
+		return item == id || !slices.Contains(anorak_service.AgentLayoutSections, item)
+	})
+	if folded {
+		ids = append(ids, id)
+	}
+	return true, ctx.Session.Set(sessionSidebarFolded, strings.Join(ids, ","))
+}
+
+// SetSidebarOpen remembers the repo opened or closed in the doer's list.
+func SetSidebarOpen(ctx *context.Context, repoID int64, open bool) error {
 	s, _ := ctx.Session.Get(sessionSidebarOpen).(string)
-	id := strconv.FormatInt(ctx.Repo.Repository.ID, 10)
+	id := strconv.FormatInt(repoID, 10)
 	items := []string{id + ":" + util.Iif(open, "1", "0")}
 	for item := range strings.SplitSeq(s, ",") {
 		if item != "" && !strings.HasPrefix(item, id+":") && len(items) < sidebarOpenKept {
@@ -278,43 +330,50 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 	s := &Sidebar{At: at, Migrations: !setting.Repository.DisableMigrations}
 	repos := newSidebarRepos()
 	var pageID int64
-	also, alsoPerm := page, ctx.Repo.Permission // the repo that's listed whatever its place among the doer's
+	var also *anorak_service.HomeRepo // the repo that's listed whatever its place among the doer's
+	var err error
 	if page == nil {
 		s.Base, s.NewLink = setting.AppSubURL+"/user", setting.AppSubURL+"/"
 		sel = 0
 		if focus != nil {
 			s.Focus, s.FocusOpened = focus.Repo.Repo.FullName(), focus.Opened
-			also, alsoPerm = focus.Repo.Repo, focus.Repo.Perm
-			repos.add(also, alsoPerm, true)
+			also = focus.Repo
+			repos.add(also.Repo, also.Perm, true)
 		}
 	} else {
 		focus = nil
 		pageID = page.ID
 		s.Base, s.NewLink = page.Link(), anorak_service.HomeRepoLink(page)
 		repos.add(page, ctx.Repo.Permission, true) // the page shows the workspace only to whom may run its agents
+		also = &anorak_service.HomeRepo{Repo: page, Perm: ctx.Repo.Permission}
+		if also.Project, err = anorak_model.IsProject(ctx, pageID); err != nil {
+			return nil, err
+		}
+	}
+	if s.NewProject, err = anorak_service.CanMakeProjects(ctx, ctx.Doer); err != nil {
+		return nil, err
 	}
 	keepCount := anorak_service.NeedsYouRead(ctx.Doer.ID) // before the reads
-	listed, more, err := anorak_service.AgentRepos(ctx, ctx.Doer)
+	listed, err := anorak_service.AgentRepos(ctx, ctx.Doer)
 	if err != nil {
 		return nil, err
 	}
-	s.MoreRepos = more
-	for _, r := range listed {
+	for _, r := range listed.All() {
 		if r.Repo.ID != pageID {
 			repos.add(r.Repo, r.Perm, true)
 		}
 	}
 
-	pinned, err := loadPinned(ctx)
+	layout, err := anorak_service.AgentLayoutOf(ctx, ctx.Doer.ID)
 	if err != nil {
 		return nil, err
 	}
-	pins := make(map[taskKey]bool, len(pinned))
-	for _, t := range pinned {
-		pins[keyOf(t)] = true
+	pinned, pins, err := loadPinned(ctx, layout.List.Pins)
+	if err != nil {
+		return nil, err
 	}
 	unpinned := func(tasks []*anorak_model.AgentTask, limit int) []*anorak_model.AgentTask {
-		tasks = slices.DeleteFunc(tasks, func(t *anorak_model.AgentTask) bool { return pins[keyOf(t)] })
+		tasks = slices.DeleteFunc(tasks, func(t *anorak_model.AgentTask) bool { return pins[keyOf(t)] != 0 })
 		return tasks[:min(len(tasks), limit)]
 	}
 	now := time.Now()
@@ -345,9 +404,9 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 	pinned = repos.keep(ctx, pinned, true)
 	waiting = unpinned(repos.keep(ctx, waiting, false), sidebarGroupCap)
 	running = unpinned(repos.keep(ctx, running, false), sidebarGroupCap)
-	review := readyToReview(ctx, repos, unpinned(repos.keep(ctx, pulls, false), sidebarGroupCap), now)
+	review, failing := readyToReview(ctx, repos, unpinned(repos.keep(ctx, pulls, false), sidebarGroupCap), now)
 
-	b := sidebarBuilder{locale: ctx.Locale, now: now, doerID: ctx.Doer.ID, page: pageID, sel: sel, repos: repos, where: true}
+	b := sidebarBuilder{locale: ctx.Locale, now: now, doerID: ctx.Doer.ID, page: pageID, sel: sel, repos: repos, where: true, failing: failing}
 	s.Pinned = b.rows(pinned)
 	s.NeedsYou = b.rows(waiting)
 	updates, err := anorak_service.HomeUpdates(ctx, ctx.Doer, 0)
@@ -358,7 +417,7 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 	for _, u := range updates {
 		s.Updates = append(s.Updates, SidebarUpdate{
 			Title: u.Trigger.Name, Link: u.Link, Where: u.Repo.FullName() + " · " + ctx.Locale.TrString("agents.home.update_out", u.To.Number),
-			RepoID: u.Repo.ID,
+			RepoID: u.Repo.ID, Dismiss: u.Dismiss,
 		})
 		updateCounts[u.Repo.ID]++
 	}
@@ -370,7 +429,7 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 	}
 	for i, t := range pinned {
 		row := &s.Pinned[i]
-		row.Pinned, row.Waits = true, pinWaits[keyOf(t)] && repos.runs[t.RepoID] && row.Reason != ""
+		row.Pinned, row.Pin, row.Waits = true, pins[keyOf(t)], pinWaits[keyOf(t)] && repos.runs[t.RepoID] && row.Reason != ""
 	}
 	for _, t := range review {
 		row := b.row(t)
@@ -394,12 +453,12 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 		return t
 	}
 
-	ids := make([]int64, 0, len(listed)+1)
-	for _, r := range listed {
+	var ids []int64
+	for _, r := range listed.All() {
 		ids = append(ids, r.Repo.ID)
 	}
 	if also != nil {
-		ids = append(ids, also.ID)
+		ids = append(ids, also.Repo.ID)
 	}
 	counts, err := anorak_model.CountAgentTasksNeedingDriverByRepo(ctx, ctx.Doer.ID, ids) // uncapped and with pins
 	if err != nil {
@@ -408,32 +467,50 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 	for id, n := range updateCounts {
 		counts[id] += n
 	}
+	alsoRepo, alsoProject := also, (*anorak_service.HomeRepo)(nil)
+	if also != nil && also.Project {
+		alsoRepo, alsoProject = nil, also
+	}
+	open := slices.Concat(waiting, review, running)
 	var cut bool
-	s.Repos, cut = sidebarRepoList(listed, also, alsoPerm, counts, slices.Concat(waiting, review, running))
-	s.MoreRepos = s.MoreRepos || cut
-	others, err := sidebarOtherRepos(ctx, repos, s.Repos)
+	s.Repos, cut = sidebarRepoList(listed.Repos, alsoRepo, counts, open)
+	s.MoreRepos = listed.MoreRepos || cut
+	s.Projects, cut = sidebarRepoList(listed.Projects, alsoProject, counts, open)
+	s.MoreProjects = listed.MoreProjects || cut
+	others, err := sidebarOtherRepos(ctx, repos, slices.Concat(s.Projects, s.Repos))
 	if err != nil {
 		return nil, err
 	}
-	s.Repos = append(s.Repos, others...)
+	setups, err := anorak_model.AgentRepoSetupsOf(ctx, ctx.Doer.ID, repos.ids()) // every listed repo and every row's, for names, links and marks
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range others {
+		if setups[r.Repo.ID].ProjectName() != "" {
+			s.Projects = append(s.Projects, r)
+		} else {
+			s.Repos = append(s.Repos, r)
+		}
+	}
+	folded, _ := ctx.Session.Get(sessionSidebarFolded).(string)
+	s.Sections = s.sections(layout.List.Sections, strings.Split(folded, ","))
+	s.OwnLayout, s.OwnOrder = layout.List.Own(), len(layout.List.Repos) > 0
+	anorak_service.SortLayoutOrder(s.Repos, layout.List.Repos, func(r *SidebarRepo) int64 { return r.Repo.ID })
 	opened := sidebarOpened(ctx)
-	for _, r := range s.Repos {
-		open, set := opened[r.Repo.ID]
-		r.Forced = focus != nil && focus.Opened && r.Repo.ID == also.ID
-		r.Open = r.Forced || util.Iif(set, open, r.Repo.ID == pageID)
-	}
-	setups, err := anorak_model.AgentRepoSetupsOf(ctx, ctx.Doer.ID, repos.ids()) // every listed repo and every row's, for links and marks
-	if err != nil {
-		return nil, err
-	}
+	all := slices.Concat(s.Projects, s.Repos)
 	b.where = false
-	for _, r := range s.Repos {
-		r.Mark = setups[r.Repo.ID].Mark()
+	for _, r := range all {
+		open, set := opened[r.Repo.ID]
+		r.Forced = focus != nil && focus.Opened && r.Repo.ID == also.Repo.ID
+		r.Open = r.Forced || util.Iif(set, open, r.Repo.ID == pageID)
+		setup := setups[r.Repo.ID]
+		r.Mark, r.Name = setup.Mark(), cmp.Or(setup.ProjectName(), r.Repo.Name)
+		r.Project = r.Mark.Project
 		if !r.Open {
 			continue
 		}
 		runs := repos.runs[r.Repo.ID]
-		parts, err := sidebarParts(ctx, r.Repo, repos.perms[r.Repo.ID], util.Iif(r.Repo.ID == pageID, at, ""), runs)
+		parts, err := sidebarParts(ctx, r.Repo, r.Project, repos.perms[r.Repo.ID], util.Iif(r.Repo.ID == pageID, at, ""), runs)
 		if err != nil {
 			return nil, err
 		}
@@ -455,10 +532,13 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 		shown = append(shown, tasks...)
 	}
 	groups := [][]SidebarRow{s.Pinned, s.NeedsYou, s.Review, s.Running}
-	for _, r := range s.Repos {
+	for _, r := range all {
 		groups = append(groups, r.Tasks)
 	}
 	if err := markDeletable(ctx, repos, shown, groups...); err != nil {
+		return nil, err
+	}
+	if err := markUnread(ctx, repos, shown, all, taskKey{pageID, sel}, groups...); err != nil {
 		return nil, err
 	}
 	fillMarks(setups, groups...)
@@ -469,19 +549,42 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 	return s, nil
 }
 
-// loadPinned reads the tasks the doer pinned, the latest pinned first, as many as a group shows; whether the doer may
-// still see each is for the caller.
-func loadPinned(ctx *context.Context) ([]*anorak_model.AgentTask, error) {
+// sections are the sidebar's sections in the doer's order, those with nothing to show marked empty. Projects isn't one
+// for somebody who has none and may not make one.
+func (s *Sidebar) sections(order, folded []string) []SidebarSection {
+	titles := map[string]string{
+		"pinned": "agents.sidebar.pinned", "needs": "agents.sidebar.needs_you", "review": "agents.sidebar.review",
+		"running": "agents.sidebar.running", "projects": "agents.project.projects", "repos": "agents.sidebar.repos",
+	}
+	empty := map[string]bool{"pinned": len(s.Pinned) == 0, "needs": s.NeedsYouCount == 0, "review": len(s.Review) == 0, "running": len(s.Running) == 0}
+	counts := map[string]int{"pinned": len(s.Pinned), "review": len(s.Review), "running": len(s.Running)}
+	out := make([]SidebarSection, 0, len(order))
+	for _, id := range order {
+		if id != "projects" || len(s.Projects) > 0 || s.NewProject {
+			out = append(out, SidebarSection{ID: id, Title: titles[id], Empty: empty[id], Folded: slices.Contains(folded, id), Count: counts[id]})
+		}
+	}
+	return out
+}
+
+// loadPinned reads the tasks the doer pinned and their pins' IDs, as many of the latest pinned as a group shows, in the
+// saved order with the ones it lacks on top, the latest pinned first; whether the doer may still see each is for the
+// caller.
+func loadPinned(ctx *context.Context, saved []int64) ([]*anorak_model.AgentTask, map[taskKey]int64, error) {
 	pins, err := anorak_model.AgentTaskPinsOf(ctx, ctx.Doer.ID, sidebarGroupCap)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	anorak_service.SortLayoutOrder(pins, saved, func(p *anorak_model.AgentTaskPin) int64 { return p.ID })
 	keys := make([]taskKey, 0, len(pins))
+	ids := make(map[taskKey]int64, len(pins))
 	for _, p := range pins {
-		keys = append(keys, taskKey{p.RepoID, p.TaskIndex})
+		key := taskKey{p.RepoID, p.TaskIndex}
+		keys = append(keys, key)
+		ids[key] = p.ID
 	}
 	if len(keys) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	byRepo := map[int64][]int64{}
 	for _, k := range keys {
@@ -493,24 +596,24 @@ func loadPinned(ctx *context.Context) ([]*anorak_model.AgentTask, error) {
 	}
 	var tasks []*anorak_model.AgentTask
 	if err := db.GetEngine(ctx).Where(cond).Find(&tasks); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byKey := make(map[taskKey]*anorak_model.AgentTask, len(tasks))
 	for _, t := range tasks {
 		byKey[keyOf(t)] = t
 	}
 	pinned := make([]*anorak_model.AgentTask, 0, len(keys))
-	for _, k := range keys { // in pin order
+	for _, k := range keys {
 		if t := byKey[k]; t != nil {
 			pinned = append(pinned, t)
 		}
 	}
-	return pinned, nil
+	return pinned, ids, nil
 }
 
-// readyToReview are the idle tasks with a pull request that Home lists as Ready to review: its open pull request the
-// doer may read.
-func readyToReview(ctx *context.Context, repos *sidebarRepos, idle []*anorak_model.AgentTask, now time.Time) []*anorak_model.AgentTask {
+// readyToReview are the idle tasks with a pull request that the task list shows as Ready to review: its open pull
+// request the doer may read; failing are those whose checks failed, by task ID.
+func readyToReview(ctx *context.Context, repos *sidebarRepos, idle []*anorak_model.AgentTask, now time.Time) (review []*anorak_model.AgentTask, failing map[int64]bool) {
 	pullRepos := map[int64]bool{}
 	for _, t := range idle {
 		if perm := repos.perms[t.RepoID]; perm.CanRead(unit_model.TypePullRequests) {
@@ -518,19 +621,24 @@ func readyToReview(ctx *context.Context, repos *sidebarRepos, idle []*anorak_mod
 		}
 	}
 	if len(pullRepos) == 0 {
-		return nil
+		return nil, nil
 	}
 	pulls := anorak_service.TaskPulls(ctx, idle, ctx.Doer.ID, repos.byID, pullRepos)
+	failing = map[int64]bool{}
+	for id, p := range pulls {
+		failing[id] = p.Checks == "failure" || p.Checks == "error"
+	}
 	return slices.DeleteFunc(idle, func(t *anorak_model.AgentTask) bool {
 		return pulls[t.ID] == nil || !anorak_service.ReadyToReview(t, ctx.Doer.ID, true, now)
-	})
+	}), failing
 }
 
-// sidebarRepoList is Home's repos sorted by the sidebar's counts and their open tasks' latest change, with the page's
-// repo, if any, always among them.
-func sidebarRepoList(listed []*anorak_service.HomeRepo, page *repo_model.Repository, perm access_model.Permission, needsYou map[int64]int, open []*anorak_model.AgentTask) ([]*SidebarRepo, bool) {
-	if page != nil && !slices.ContainsFunc(listed, func(r *anorak_service.HomeRepo) bool { return r.Repo.ID == page.ID }) {
-		listed = append(listed, &anorak_service.HomeRepo{Repo: page, Perm: perm})
+// sidebarRepoList is Home's repos, or its projects, sorted by the sidebar's counts and their open tasks' latest change,
+// with the page's repo, if any, always among them.
+func sidebarRepoList(listed []*anorak_service.HomeRepo, page *anorak_service.HomeRepo, needsYou map[int64]int, open []*anorak_model.AgentTask) ([]*SidebarRepo, bool) {
+	isPage := func(r *anorak_service.HomeRepo) bool { return r.Repo.ID == page.Repo.ID }
+	if page != nil && !slices.ContainsFunc(listed, isPage) {
+		listed = append(listed, page)
 	}
 	byID := make(map[int64]*anorak_service.HomeRepo, len(listed))
 	updated := map[int64]timeutil.TimeStamp{}
@@ -547,8 +655,8 @@ func sidebarRepoList(listed []*anorak_service.HomeRepo, page *repo_model.Reposit
 		}
 	}
 	sorted, cut := anorak_service.SortHomeRepos(listed, updated)
-	if page != nil && !slices.ContainsFunc(sorted, func(r *anorak_service.HomeRepo) bool { return r.Repo.ID == page.ID }) {
-		sorted = append(sorted, byID[page.ID])
+	if page != nil && !slices.ContainsFunc(sorted, isPage) {
+		sorted = append(sorted, byID[page.Repo.ID])
 	}
 	out := make([]*SidebarRepo, len(sorted))
 	for i, r := range sorted {
@@ -559,15 +667,22 @@ func sidebarRepoList(listed []*anorak_service.HomeRepo, page *repo_model.Reposit
 
 // sidebarParts are the parts of the repo the doer may open, as its header's tabs and the AI pages show them, in the
 // order the sidebar lists them: today's eight, then those a person may add from the repo's "+"; at is the one the page
-// is, if any, and runs whether the doer may run its agents, which its terminal needs.
-func sidebarParts(ctx *context.Context, repo *repo_model.Repository, perm access_model.Permission, at string, runs bool) ([]SidebarLink, error) {
+// is, if any, and runs whether the doer may run its agents, which its terminal needs. A project has projectLinks alone.
+func sidebarParts(ctx *context.Context, repo *repo_model.Repository, project bool, perm access_model.Permission, at string, runs bool) ([]SidebarLink, error) {
 	var links []SidebarLink
 	add := func(key, text, icon, path string) {
+		if project && !slices.Contains(projectLinks, key) {
+			return
+		}
 		links = append(links, SidebarLink{Key: key, Text: text, Icon: icon, Link: repo.Link() + path, Active: key == at, Shipped: slices.Contains(shippedLinks, key)})
 	}
 	code := perm.CanRead(unit_model.TypeCode)
 	if code {
-		add("code", "repo.code", "octicon-code", util.Iif(repo.IsEmpty, "", "/src/branch/"+util.PathEscapeSegments(repo.DefaultBranch)))
+		text, icon := "repo.code", "octicon-code"
+		if project {
+			text, icon = "agents.project.files", "octicon-file"
+		}
+		add("code", text, icon, util.Iif(repo.IsEmpty || project, "", "/src/branch/"+util.PathEscapeSegments(repo.DefaultBranch))) // a project's own page
 	}
 	if perm.CanRead(unit_model.TypeIssues) {
 		add("issues", "repo.issues", "octicon-issue-opened", "/issues")
@@ -686,6 +801,35 @@ func markDeletable(ctx *context.Context, repos *sidebarRepos, shown []*anorak_mo
 	return nil
 }
 
+// markUnread marks the rows of tasks with activity the doer hasn't seen, and the closed repos that hold one, all but
+// the task open on the page.
+func markUnread(ctx *context.Context, repos *sidebarRepos, shown []*anorak_model.AgentTask, listed []*SidebarRepo, open taskKey, groups ...[]SidebarRow) error {
+	unread, err := anorak_model.AgentTasksUnread(ctx, ctx.Doer.ID, shown)
+	if err != nil {
+		return err
+	}
+	keys := map[taskKey]bool{}
+	for _, t := range shown {
+		keys[keyOf(t)] = unread[t.ID]
+	}
+	for _, rows := range groups {
+		for i := range rows {
+			rows[i].Unread = keys[taskKey{rows[i].RepoID, rows[i].Index}] && !rows[i].Selected
+		}
+	}
+	var closed []int64
+	for _, r := range listed {
+		if !r.Open && repos.runs[r.Repo.ID] { // an open repo shows its rows instead
+			closed = append(closed, r.Repo.ID)
+		}
+	}
+	has, err := anorak_model.UnreadAgentRepos(ctx, ctx.Doer.ID, closed, open.repo, open.index)
+	for _, r := range listed {
+		r.Unread = has[r.Repo.ID]
+	}
+	return err
+}
+
 // LoadSidebarMatches reads the doer's tasks of every repo whose title holds q, the latest changed first, those listed
 // already too: the page leaves those out.
 func LoadSidebarMatches(ctx *context.Context, q string) ([]SidebarRow, error) {
@@ -706,6 +850,9 @@ func LoadSidebarMatches(ctx *context.Context, q string) ([]SidebarRow, error) {
 	if err := markDeletable(ctx, repos, tasks, rows); err != nil {
 		return nil, err
 	}
+	if err := markUnread(ctx, repos, tasks, nil, taskKey{}, rows); err != nil {
+		return nil, err
+	}
 	setups, err := anorak_model.AgentRepoSetupsOf(ctx, ctx.Doer.ID, repos.ids())
 	if err != nil {
 		return nil, err
@@ -714,24 +861,30 @@ func LoadSidebarMatches(ctx *context.Context, q string) ([]SidebarRow, error) {
 	return rows, nil
 }
 
-// fillMarks gives the rows their repo's colour and icon, as the doer picked them.
+// fillMarks gives the rows their repo's colour and icon, as the doer picked them, and a project's name in place of its
+// address.
 func fillMarks(setups map[int64]*anorak_model.AgentRepoSetup, groups ...[]SidebarRow) {
 	for _, rows := range groups {
 		for i := range rows {
-			rows[i].Mark = setups[rows[i].RepoID].Mark()
+			setup := setups[rows[i].RepoID]
+			rows[i].Mark = setup.Mark()
+			if rows[i].Where != "" {
+				rows[i].Where = cmp.Or(setup.ProjectName(), rows[i].Where)
+			}
 		}
 	}
 }
 
 // sidebarBuilder makes the sidebar's rows.
 type sidebarBuilder struct {
-	locale translation.Locale
-	now    time.Time
-	doerID int64
-	page   int64 // the page's repo, whose task sel is
-	sel    int64
-	repos  *sidebarRepos
-	where  bool // the rows name their repo
+	locale  translation.Locale
+	now     time.Time
+	doerID  int64
+	page    int64 // the page's repo, whose task sel is
+	sel     int64
+	repos   *sidebarRepos
+	where   bool           // the rows name their repo
+	failing map[int64]bool // the tasks whose pull request's checks failed, by ID
 }
 
 func (b *sidebarBuilder) rows(tasks []*anorak_model.AgentTask) []SidebarRow {
@@ -746,8 +899,8 @@ func (b *sidebarBuilder) row(t *anorak_model.AgentTask) SidebarRow {
 	repo := b.repos.byID[t.RepoID]
 	row := SidebarRow{
 		Index: t.Index, RepoID: t.RepoID, Link: repo.Link(), Title: t.Title, Selected: t.RepoID == b.page && t.Index == b.sel,
-		Rename: t.DriverID == b.doerID && t.NodeRunID == 0 && b.repos.runs[t.RepoID], Pipeline: t.NodeRunID != 0, Branch: t.Branch,
-		Age: shortAge(b.locale, b.now.Sub(t.UpdatedUnix.AsTime())),
+		Rename: t.DriverID == b.doerID && t.NodeRunID == 0 && b.repos.runs[t.RepoID], Pipeline: t.NodeRunID != 0, Branch: t.Branch, SubAgentsRunning: t.SubAgentsRunning,
+		Age: shortAge(b.locale, b.now.Sub(t.UpdatedUnix.AsTime())), Line: cmp.Or(t.Headline, t.LastAgentText), Head: t.HeadSeq,
 	}
 	if b.where {
 		row.Where = repo.FullName()
@@ -756,6 +909,11 @@ func (b *sidebarBuilder) row(t *anorak_model.AgentTask) SidebarRow {
 		}
 	}
 	row.Close, row.Archive = row.Rename && t.Status != agent.StatusDone, row.Rename && !t.Archived
+	perm := b.repos.perms[t.RepoID]
+	row.Stop = (t.Status == agent.StatusQueued || t.Status == agent.StatusRunning) && t.NodeRunID == 0 && (t.DriverID == b.doerID || perm.IsAdmin()) // as RunAgentCommand allows, also once the repo can't run agents
+	if row.Rename && b.failing[t.ID] {
+		row.Fix = t.PRIndex
+	}
 	status := DisplayStatus(t)
 	switch status {
 	case agent.StatusNeedsYou, agent.StatusPlanReady, agent.StatusIdle:
@@ -765,7 +923,7 @@ func (b *sidebarBuilder) row(t *anorak_model.AgentTask) SidebarRow {
 	case agent.StatusQueued, agent.StatusRunning:
 		row.Dot = "blue"
 	case agent.StatusDone:
-		row.Dot = "green"
+		row.Dot = "done"
 		if t.Archived {
 			row.Dot = "grey"
 		}
@@ -781,6 +939,11 @@ func (b *sidebarBuilder) row(t *anorak_model.AgentTask) SidebarRow {
 		row.Reason = b.locale.TrString("agents.sidebar.tag_your_turn")
 	case agent.StatusFailed:
 		row.Reason = b.locale.TrString("agents.sidebar.tag_failed")
+	}
+	switch held := anorak_service.QueuedHeld(t); {
+	case t.DriverID != b.doerID:
+	case held == anorak_service.HeldQuestion, held == anorak_service.HeldReview, held == anorak_service.HeldFailed, held == anorak_service.HeldStopped, held == anorak_service.HeldStoppedOther, held == anorak_service.HeldUnsent:
+		row.Reason = b.locale.TrString("agents.sidebar.tag_not_sent")
 	}
 	return row
 }

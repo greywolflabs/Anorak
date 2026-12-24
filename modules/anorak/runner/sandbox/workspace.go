@@ -198,7 +198,16 @@ func (f *folder) inspect() (*PrepareResponse, error) {
 		}
 	}
 	resp.Action, resp.Target = ActionKeep, nil
-	return resp, f.setNote(resp, admin)
+	if err := f.setNote(resp, admin); err != nil {
+		return nil, err
+	}
+	if unsaved && f.req.SameFiles { // its turn's save takes it along, and the agent hears so
+		if resp.Note == nil {
+			resp.Note = &runner.WorkspaceNote{Head: current.Commit, BaseSHA: f.req.BaseSHA}
+		}
+		resp.Note.Unsaved = true
+	}
+	return resp, nil
 }
 
 // apply makes the change the runner recorded: a new folder, or a clean one moved to its target.
@@ -262,7 +271,7 @@ func (f *folder) apply() (*PrepareResponse, error) {
 // setTarget is where a clean folder goes: detached at the base for planning, and for building the task branch, which
 // is set to the base unless it holds commits only this host has, so prepare never moves a branch past them.
 func (f *folder) setTarget(resp *PrepareResponse) error {
-	if f.req.Kind == agent.WorkspacePlan {
+	if f.req.Kind == agent.WorkspacePlan || f.req.Branch == "" { // a same-files chat's folder has no branch either
 		resp.Target = &Position{Commit: f.req.BaseSHA}
 		return nil
 	}
@@ -641,7 +650,8 @@ func (f *folder) position(admin string) (*Position, error) {
 }
 
 // dirty reports staged or unstaged changes to tracked files, files marked skip-worktree or assume-unchanged included,
-// or untracked files git doesn't ignore. It reads a copy of the index, so the folder's own stays as it was.
+// or untracked files git doesn't ignore. It reads a copy of the index, so the folder's own stays as it was. In a
+// same-files folder a repository of its own and a submodule's commit don't count, as its save never takes them.
 func (f *folder) dirty(admin string) (bool, error) {
 	tmp, err := f.tempDir()
 	if err != nil {
@@ -652,8 +662,20 @@ func (f *folder) dirty(admin string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	status, err := f.withIndex(admin, index, "", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty")
-	return strings.TrimSpace(status) != "", err
+	if f.req == nil || !f.req.SameFiles {
+		status, err := f.withIndex(admin, index, "", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty")
+		return strings.TrimSpace(status) != "", err
+	}
+	status, err := f.withIndex(admin, index, "", "status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=all")
+	if err != nil {
+		return false, err
+	}
+	for e := range strings.SplitSeq(status, "\x00") {
+		if e != "" && !(strings.HasPrefix(e, "?? ") && strings.HasSuffix(e, "/")) { // with every untracked file listed, only a repository of its own ends in a slash
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (f *folder) tempDir() (string, error) {

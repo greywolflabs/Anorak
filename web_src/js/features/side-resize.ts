@@ -104,8 +104,8 @@ export function initDrawer(el: HTMLElement, toggle: HTMLElement, focusIn: () => 
     if (e.key === 'Escape' && isOpen()) close();
   });
   document.addEventListener('click', (e) => {
-    const target = e.target as Node;
-    if (isOpen() && !el.contains(target) && !toggle.contains(target)) setOpen(false);
+    const target = e.target as Element;
+    if (isOpen() && !el.contains(target) && !toggle.contains(target) && !target.closest('.ui.dimmer')) setOpen(false); // a question it asked is over it
   });
   return {setOpen, isOpen, close};
 }

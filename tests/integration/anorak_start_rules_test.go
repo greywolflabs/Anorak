@@ -192,6 +192,30 @@ func TestAnorakStartRules(t *testing.T) {
 			assert.True(t, slices.ContainsFunc(rows(), func(r *anorak_model.Trigger) bool { return r.File == "old.yaml" }), "with it gone, the file's own start rule takes over")
 		})
 
+		t.Run("UnchangedRuleKeepsItsProblem", func(t *testing.T) {
+			const lint = "on: push\nanorak:\n  status: lint\n"
+			require.NoError(t, createOrReplaceFileInBranch(user2, store, "lint2.yaml", "main", lint+job))
+			save(map[string]any{"path": "lint2.yaml", "op": "update", "content": "on: pull_request\nanorak:\n  status: lint\n" + job, "blob": blob("main", "lint2.yaml")})
+			_, raw := check(http.StatusUnprocessableEntity)
+			assert.Contains(t, fmt.Sprint(raw["errors"]), "the pipeline lint already posts anorak/lint", "a change to the rule is held up")
+			save(map[string]any{"path": "lint2.yaml", "op": "update", "content": lint + "# anorak:at 160,76\n" + job, "blob": blob("drafts/2", "lint2.yaml")})
+			check(http.StatusOK) // only cards moved: the status it already couldn't post holds nothing up
+			promote()
+		})
+
+		t.Run("UsedByHandUnderItsName", func(t *testing.T) {
+			used := &anorak_model.Trigger{ // made before the file had a row here, such as before the link
+				OwnerID: code.OwnerID, RepoID: code.ID, Name: "hand", CIRepoID: store.ID, CIRefType: anorak_model.CIRefBranch, Stages: [][]string{{"hand.yaml"}},
+				Params: map[string]any{}, Events: []*anorak_model.EventConfig{{Type: "push"}}, Enabled: true, CreatedBy: user2.ID,
+			}
+			require.NoError(t, anorak_model.InsertTrigger(ctx, used))
+			save(map[string]any{"path": "hand.yaml", "op": "create", "content": "on: push\n" + job})
+			check(http.StatusOK) // the use by hand runs this file: its status is no other pipeline's
+			promote()
+			assert.False(t, slices.ContainsFunc(rows(), func(r *anorak_model.Trigger) bool { return r.File == "hand.yaml" }))
+			require.NoError(t, anorak_service.DeleteTrigger(ctx, code, anorak_service.TriggerChangeBy{Doer: user2}, used.ID))
+		})
+
 		t.Run("HealAndRetry", func(t *testing.T) {
 			require.NoError(t, createOrReplaceFileInBranch(user2, store, "chain.yaml", "main", "on:\n  workflow_run:\n    triggers: [nope]\n"+job))
 			state, err := anorak_model.GetLinkSync(ctx, store.ID, code.ID)

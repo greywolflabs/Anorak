@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"gitea.dev/modules/anorak/runner"
 	"gitea.dev/modules/anorak/runner/codex"
 	"gitea.dev/modules/anorak/runner/codex/codextest"
+	"gitea.dev/modules/anorak/runner/conversation"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/util"
 
@@ -439,9 +441,15 @@ func TestCodexTurnEnds(t *testing.T) {
 		var lookup string
 		fake := &codextest.Fake{ThreadID: "thread-7", Turn: func(turn *codextest.Turn, _ string) {
 			lookup, _ = turn.ToolCall("call-1", "read_task", map[string]any{"task": 2})
+			turn.Usage(1000, 600, 80)
+			turn.Again()
 		}}
+		fake.Earlier("turn-before", 9000, 8000, 50)
 		runCodex(t, f, cfg, fake)
 		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
+		completed := sent[agent.TurnCompleted](f, agent.KindTurnCompleted)
+		require.Len(t, completed, 1)
+		assert.Equal(t, agent.Usage{InputTokens: 400, CacheReadTokens: 600, OutputTokens: 80}, *completed[0].Claims.Usage, "not the earlier turn's request the thread reports again, before its turn or after")
 		threads := fake.Threads()
 		require.Len(t, threads, 1)
 		assert.JSONEq(t, `"thread/resume"`, string(threads[0]["method"]))
@@ -843,4 +851,464 @@ func TestCodexPromptNode(t *testing.T) {
 	runCodexIn(t, f, nil, sandbox(fake))
 	require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
 	assert.Equal(t, before, starts.Load(), "an answered turn starts no engine")
+}
+
+// TestCodexKeptSession: on a host with keep_sessions, a Codex task's next build turn continues its thread
+//. The session's rules are the thread's developer instructions,
+// every turn's message opens with the turn's own, and a turn claims only its own usage. A thread Codex compacted, no
+// longer has or can't read, an old big one, and one whose rules or tools changed start new; an older server takes no
+// record, and a host without the switch runs as before.
+func TestCodexKeptSession(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+	sb := &fakeSandbox{}
+	var conv []agent.Envelope
+	add := func(turn string, kind agent.Kind, actor agent.ActorType, data any) {
+		e := envelope(kind, actor, data)
+		e.Turn, e.Seq = turn, int64(len(conv)+1)
+		conv = append(conv, e)
+	}
+	add("", agent.KindTaskCreated, agent.ActorUser, agent.TaskCreated{Title: "Find the bug", AutoTitle: true, Text: "Find the bug", Mode: agent.PhaseBuild})
+	note, instructions, createIssue, records, unstarted := "Prefers short PRs.", "", false, true, false
+	plain := func(turn *codextest.Turn, text string) {
+		turn.Usage(1000, 600, 80)
+		turn.Message("msg_1", "final_answer", text)
+	}
+	fake := &codextest.Fake{ThreadID: "thread-1", Model: "gpt-fake-sol", Turn: plain}
+	var items []agent.ContextItem
+	var claimed agent.Usage
+	type ran struct {
+		methods []string // of the threads it opened
+		dev     string   // the latest thread's developer instructions
+		said    string   // what its turn was sent
+		log     string
+	}
+	// run runs the task's next build turn, for the person's message text, on a host with the switch or without
+	run := func(keep bool, text string) ran {
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.Branch, f.lease.BaseBranch, f.lease.CredentialOwner = agent.PhaseBuild, "task/1-fix", "main", 2
+		f.lease.Instructions, f.lease.CreateIssue, f.lease.KeptSessions, f.lease.TaskReferences = instructions, createIssue, records, true
+		f.lease.Engine = codex.Name
+		f.lease.Tasks = &agent.TaskSnapshot{Tasks: []agent.TaskSummary{{Index: 2, Title: "Add a cache", Status: agent.StatusRunning}}}
+		f.memory = &agent.MemorySnapshot{Head: "abc", Notes: []agent.MemoryNote{{Note: "user", Entries: []string{note}, Gauge: "USER 1% — 18/1,375"}}}
+		if text != "" {
+			add("", agent.KindMessageUser, agent.ActorUser, agent.MessageUser{Text: text, Mode: agent.PhaseBuild})
+		}
+		add(f.lease.Turn, agent.KindTurnStarted, agent.ActorSystem, agent.TurnStarted{Mode: agent.PhaseBuild})
+		f.conversation = slices.Clone(conv)
+		starts := 0
+		sb.start = func([]string) (*runner.Process, error) {
+			if starts++; unstarted && starts == 1 {
+				return nil, errors.New("no codex")
+			}
+			stdin, stdout, wait := fake.Pipe()
+			return runner.NewProcess(stdin, stdout, wait, func() error { return kill(stdin, stdout) }), nil
+		}
+		threads, turns := len(fake.Threads()), len(fake.Turns())
+		cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool"), KeepSessions: new(keep)}
+		engine := &codex.Engine{Logins: []agent.Login{agent.LoginSubscription}, ClientVersion: "1.2.3"}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		var out syncWriter
+		go func() {
+			done <- runner.New(cfg, []runner.Engine{engine}, &out).WithSandbox(sb).WithHistory(conversation.Rules{}).Run(ctx)
+		}()
+		end := waitEnd(t, f)
+		cancel()
+		require.NoError(t, <-done)
+		require.Equal(t, agent.KindTurnCompleted, end, out.String())
+		items = nil
+		for _, c := range sent[agent.ContextLoaded](f, agent.KindContextLoaded) {
+			items = append(items, c.Items...)
+		}
+		completed := sent[agent.TurnCompleted](f, agent.KindTurnCompleted)
+		require.Len(t, completed, 1)
+		claimed = *completed[0].Claims.Usage
+		add(f.lease.Turn, agent.KindTurnCompleted, agent.ActorRunner, agent.TurnCompleted{Title: "Bug fix"})
+		var r ran
+		for _, th := range fake.Threads()[threads:] {
+			var method string
+			require.NoError(t, json.Unmarshal(th["method"], &method))
+			r.methods = append(r.methods, method)
+			r.dev = ""
+			_ = json.Unmarshal(th["developerInstructions"], &r.dev)
+		}
+		require.Len(t, fake.Turns()[turns:], 1, "a single turn of a single thread got the message")
+		r.said, r.log = fake.Turns()[turns].Input[0].Text, out.String()
+		return r
+	}
+	// told is the names of what the folder's kept thread was told
+	told := func() []string {
+		require.NotNil(t, sb.session)
+		assert.Equal(t, "codex", sb.session.Engine)
+		var st struct {
+			ThreadID string            `json:"thread_id"`
+			Ended    bool              `json:"ended"`
+			Told     map[string]string `json:"told"`
+		}
+		require.NoError(t, json.Unmarshal(sb.session.State, &st))
+		assert.Equal(t, "thread-1", st.ThreadID)
+		assert.True(t, st.Ended)
+		return slices.Sorted(maps.Keys(st.Told))
+	}
+	// of is the turn's context items of the kind
+	of := func(kind string) (found []agent.ContextItem) {
+		for _, item := range items {
+			if item.Kind == kind {
+				found = append(found, item)
+			}
+		}
+		return found
+	}
+	// recorded asserts the turn's session item: continued, or new for why
+	recorded := func(why ...string) {
+		t.Helper()
+		want := agent.ContextItem{Kind: agent.ContextSession, Reason: agent.SessionContinued}
+		if len(why) > 0 {
+			want = agent.ContextItem{Kind: agent.ContextSession, Reason: agent.SessionNew, Why: why}
+		}
+		assert.Equal(t, []agent.ContextItem{want}, of(agent.ContextSession))
+	}
+	turnRules := func(said string) (string, string) {
+		require.True(t, strings.HasPrefix(said, "Anorak's rules for this turn, as binding as those of your system prompt."), said)
+		r, rest, ok := strings.Cut(said, "</turn_rules>\n\n")
+		require.True(t, ok, said)
+		return r, rest
+	}
+	edit := func(change func(st map[string]any)) {
+		var st map[string]any
+		require.NoError(t, json.Unmarshal(sb.session.State, &st))
+		change(st)
+		sb.session.State, _ = json.Marshal(st)
+	}
+
+	r := run(true, "")
+	assert.Equal(t, []string{"thread/start"}, r.methods)
+	assert.Subset(t, told(), []string{"memory", "rules.task", "rules.mode", "turn.branch", "turn.title", "tool.list_tasks", "tool.set_title"})
+	assert.Contains(t, r.dev, "This is a build turn")
+	assert.NotContains(t, r.dev, "task/1-fix", "the branch is the turn's rules")
+	rules, rest := turnRules(r.said)
+	assert.Contains(t, rules, "The task's branch is task/1-fix, from main")
+	assert.Contains(t, rules, "call set_title once")
+	assert.True(t, strings.HasPrefix(rest, "Your memory of the person"), rest)
+	assert.Contains(t, r.log, "session=new\n")
+	assert.Regexp(t, `the turn's tokens".* input=400 cache_write=0 cache_read=600 output=80 requests=1\n`, r.log)
+	recorded("first")
+
+	add("", agent.KindCheckpoint, agent.ActorRunner, agent.Checkpoint{SHA: "abc", Branch: "task/1-fix"})
+	records = false
+	r = run(true, "Now add a test")
+	assert.Equal(t, []string{"thread/resume"}, r.methods)
+	assert.Equal(t, agent.Usage{InputTokens: 400, CacheReadTokens: 600, OutputTokens: 80}, claimed, "not the earlier turn's request the thread reports again")
+	assert.Empty(t, of(agent.ContextSession), "an older server takes none of the record")
+	rules, rest = turnRules(r.said)
+	assert.Contains(t, rules, "The task's branch is task/1-fix")
+	assert.NotContains(t, rules, "set_title", "the task was named in its first turn")
+	assert.Equal(t, "What happened in the task since your last turn, oldest first.\n\n<conversation>\n[checkpoint: abc on task/1-fix]\n</conversation>\n\nNow add a test", rest)
+	assert.Contains(t, r.log, "session=continued")
+	assert.Regexp(t, `the kept session continues"[^\n]* gone=rules\.title\n`, r.log)
+	assert.Contains(t, told(), "tool.set_title", "the thread keeps the tool it was started with")
+
+	records, note = true, "Prefers long PRs."
+	fake.Turn = func(turn *codextest.Turn, text string) {
+		answer, ok := turn.ToolCall("call-1", "set_title", map[string]any{"title": "Renamed"})
+		assert.False(t, ok)
+		assert.Equal(t, "no such tool: set_title", answer, "a tool the turn doesn't offer is refused before it runs")
+		turn.Again()
+		plain(turn, text)
+	}
+	r = run(true, "And the docs")
+	assert.Equal(t, []string{"thread/resume"}, r.methods)
+	recorded()
+	tasks := of(agent.ContextTasksSnapshot)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, agent.ContextKept, tasks[0].Reason, "the thread has the task list, which the turn didn't give again")
+	_, rest = turnRules(r.said)
+	assert.True(t, strings.HasPrefix(rest, "Your memory of the person"), rest)
+	assert.Regexp(t, `the kept session continues"[^\n]* changed=block\.memory\n`, r.log)
+	assert.Equal(t, agent.Usage{InputTokens: 400, CacheReadTokens: 600, OutputTokens: 80}, claimed, "also when it reports it again after its turn started")
+
+	createIssue, fake.Turn = true, plain
+	r = run(true, "File the follow-up")
+	assert.Equal(t, []string{"thread/start"}, r.methods, "Codex can't give a thread a new tool")
+	assert.Contains(t, r.log, `session="new, not continued" why=tools`+"\n")
+	recorded("rules")
+	assert.Contains(t, told(), "tool.create_issue")
+
+	createIssue = false
+	r = run(true, "Then the fix")
+	assert.Equal(t, []string{"thread/resume"}, r.methods, "a tool the turn doesn't offer stays in the thread")
+	assert.Contains(t, r.log, "gone=rules.create_issue")
+
+	fake.Turn = func(turn *codextest.Turn, text string) {
+		turn.Usage(150_000, 0, 500)
+		turn.Compact("compact-1")
+		plain(turn, text)
+	}
+	r = run(true, "Read the logs")
+	assert.Equal(t, []string{"thread/resume"}, r.methods)
+	assert.Regexp(t, `the engine compacted the session"[^\n]* before=150500\n`, r.log)
+	assert.Contains(t, r.log, "requests=2\n")
+	assert.Equal(t, []agent.ContextItem{{Kind: agent.ContextCompaction, BeforeTokens: 150_500}}, of(agent.ContextCompaction), "Codex says no figures: its latest request's")
+	fake.Turn = plain
+	r = run(true, "Next")
+	assert.Equal(t, []string{"thread/start"}, r.methods, "the summary may lack what the thread was told")
+	assert.Contains(t, r.said, "The task's conversation so far")
+	assert.Contains(t, r.log, `session="new, not continued" why=compacted`+"\n")
+	recorded("compacted")
+
+	edit(func(st map[string]any) {
+		assert.EqualValues(t, 1080, st["context"], "the latest request's tokens")
+		delete(st, "at")
+	})
+	r = run(true, "Look again")
+	assert.Equal(t, []string{"thread/start"}, r.methods, "a thread of unknown age starts new")
+	recorded("state")
+	edit(func(st map[string]any) { st["at"], st["context"] = time.Now().Add(-time.Hour), 1_000_000 })
+	r = run(true, "After lunch")
+	assert.Equal(t, []string{"thread/start"}, r.methods, "a big thread whose cache ran out starts new")
+	assert.Contains(t, r.log, `session="new, not continued" why=pause`+"\n")
+	recorded("pause")
+
+	instructions = "Answer in haiku."
+	r = run(true, "Check it")
+	assert.Equal(t, []string{"thread/start"}, r.methods, "Codex keeps a thread's first instructions")
+	assert.True(t, strings.HasSuffix(r.dev, "Answer in haiku."), r.dev)
+	assert.Contains(t, r.log, `session="new, not continued" why=rules.instructions`)
+	recorded("instructions")
+
+	edit(func(st map[string]any) { delete(st, "ended") })
+	r = run(true, "Once more")
+	assert.Equal(t, []string{"thread/start"}, r.methods, "a state the turn's end didn't save isn't continued")
+	recorded("state")
+
+	fake.RefuseResume = &codex.RPCError{Code: -32600, Message: "no rollout found for thread id thread-1"}
+	r = run(true, "And again")
+	assert.Equal(t, []string{"thread/resume", "thread/start"}, r.methods)
+	assert.Contains(t, r.said, "The task's conversation so far")
+	assert.Contains(t, r.log, `session="new after a failed continue"`)
+	recorded("gone")
+	fake.RefuseResume = &codex.RPCError{Code: -32603, Message: "failed to read thread: thread-store internal error: Permission denied"}
+	r = run(true, "Read it")
+	assert.Equal(t, []string{"thread/resume", "thread/start"}, r.methods)
+	recorded("continue_failed")
+	fake.RefuseResume, unstarted = nil, true
+	r = run(true, "Start it")
+	assert.Equal(t, []string{"thread/start"}, r.methods, "the app-server didn't start for the continue")
+	recorded("continue_failed")
+	unstarted = false
+
+	r = run(false, "Last")
+	assert.Equal(t, []string{"thread/start"}, r.methods)
+	assert.Contains(t, r.dev, "task/1-fix", "without the switch the rules are all the developer instructions', as before")
+	assert.NotContains(t, r.said, "<turn_rules>")
+	assert.Nil(t, sb.session, "a turn on a host without the switch keeps no thread")
+	assert.Empty(t, of(agent.ContextSession), "nor says how its session started")
+}
+
+// TestCodexKeptFixTurn: a kept build thread starts with dispute_finding, refused until a fix turn offers it, so the
+// task's first fix turn continues the thread.
+func TestCodexKeptFixTurn(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+	sb := &fakeSandbox{}
+	var conv []agent.Envelope
+	add := func(turn string, kind agent.Kind, actor agent.ActorType, data any) {
+		e := envelope(kind, actor, data)
+		e.Turn, e.Seq = turn, int64(len(conv)+1)
+		conv = append(conv, e)
+	}
+	add("", agent.KindTaskCreated, agent.ActorUser, agent.TaskCreated{Title: "Fix the parser", Text: "Fix the parser", Mode: agent.PhaseBuild})
+	var answer string
+	var disputed bool
+	fake := &codextest.Fake{ThreadID: "thread-1", Model: "gpt-fake-sol", Turn: func(turn *codextest.Turn, _ string) {
+		answer, disputed = turn.ToolCall("call-1", "dispute_finding", map[string]any{"finding": 1, "reason": "It's fine."})
+		turn.Again()
+		turn.Usage(1000, 600, 80)
+		turn.Message("msg_1", "final_answer", "Done.")
+	}}
+	run := func(fix *agent.ReviewFix) (string, []agent.ReviewDisputed) {
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.Engine, f.lease.KeptSessions, f.lease.Fix, f.noTasks = agent.PhaseBuild, codex.Name, true, fix, true
+		add(f.lease.Turn, agent.KindTurnStarted, agent.ActorSystem, agent.TurnStarted{Mode: agent.PhaseBuild, Fix: fix})
+		f.conversation = slices.Clone(conv)
+		sb.start = func([]string) (*runner.Process, error) {
+			stdin, stdout, wait := fake.Pipe()
+			return runner.NewProcess(stdin, stdout, wait, func() error { return kill(stdin, stdout) }), nil
+		}
+		threads := len(fake.Threads())
+		cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool"), KeepSessions: new(true)}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- runner.New(cfg, []runner.Engine{&codex.Engine{Logins: []agent.Login{agent.LoginSubscription}}}, io.Discard).WithSandbox(sb).WithHistory(conversation.Rules{}).Run(ctx)
+		}()
+		end := waitEnd(t, f)
+		cancel()
+		require.NoError(t, <-done)
+		require.Equal(t, agent.KindTurnCompleted, end)
+		add(f.lease.Turn, agent.KindTurnCompleted, agent.ActorRunner, agent.TurnCompleted{})
+		opened := fake.Threads()[threads:]
+		require.Len(t, opened, 1)
+		var method string
+		require.NoError(t, json.Unmarshal(opened[0]["method"], &method))
+		if method == "thread/start" {
+			var tools []codex.DynamicTool
+			require.NoError(t, json.Unmarshal(opened[0]["dynamicTools"], &tools))
+			i := slices.IndexFunc(tools, func(tool codex.DynamicTool) bool { return tool.Name == "dispute_finding" })
+			require.GreaterOrEqual(t, i, 0, "the thread starts with the fix turn's tool")
+			assert.True(t, strings.HasPrefix(tools[i].Description, "Only in a fix turn:"), tools[i].Description)
+		}
+		return method, sent[agent.ReviewDisputed](f, agent.KindReviewDisputed)
+	}
+
+	method, got := run(nil)
+	assert.Equal(t, "thread/start", method)
+	assert.False(t, disputed)
+	assert.Contains(t, answer, "only for a fix turn")
+	assert.Empty(t, got, "a Work turn disputes nothing")
+
+	add("review-1", agent.KindTurnStarted, agent.ActorSystem, agent.TurnStarted{Mode: agent.PhaseReview})
+	add("review-1", agent.KindReviewRequested, agent.ActorSystem, agent.ReviewRequested{ReviewRange: agent.ReviewRange{BaseSHA: "a", HeadSHA: "b"}})
+	add("review-1", agent.KindReviewCompleted, agent.ActorAgent, agent.ReviewCompleted{Verdict: agent.VerdictChangesNeeded, Summary: "One bug.", Findings: []agent.ReviewFinding{{Severity: "high", Text: "The parser drops the last line."}}})
+	add("review-1", agent.KindTurnCompleted, agent.ActorRunner, agent.TurnCompleted{})
+	fix := &agent.ReviewFix{Round: 1, Findings: 1}
+	add("", agent.KindReviewFixes, agent.ActorSystem, agent.ReviewFixes{Round: 1, Reviews: []agent.ReviewSummary{{Verdict: agent.VerdictChangesNeeded, Summary: "One bug."}}, Findings: []agent.FixFinding{{ID: 1, ReviewFinding: agent.ReviewFinding{Severity: "high", Text: "The parser drops the last line."}}}})
+	method, got = run(fix)
+	assert.Equal(t, "thread/resume", method, "the first fix turn continues the Work turn's thread")
+	assert.True(t, disputed)
+	assert.Equal(t, []agent.ReviewDisputed{{Finding: 1, Reason: "It's fine."}}, got)
+
+	add("", agent.KindMessageUser, agent.ActorUser, agent.MessageUser{Text: "Leave it then", Mode: agent.PhaseBuild})
+	method, got = run(nil)
+	assert.Equal(t, "thread/resume", method)
+	assert.False(t, disputed, "the thread has the tool, and refuses it again")
+	assert.Empty(t, got)
+}
+
+// TestCodexKeptPlanning: a continued planning turn turns the account's MCP servers off again at the resume, and one
+// that stays on fails it before its message, as a new thread's start fails.
+func TestCodexKeptPlanning(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+	sb := &fakeSandbox{}
+	conv := []agent.Envelope{envelope(agent.KindTaskCreated, agent.ActorUser, agent.TaskCreated{Title: "Plan it", Text: "Plan it", Mode: agent.PhasePlan})}
+	fake := &codextest.Fake{ThreadID: "thread-1", Model: "gpt-fake-sol", MCPServers: []codextest.MCPServer{{Name: "linear", Tools: []string{"create_issue"}}}, Turn: func(turn *codextest.Turn, _ string) {
+		turn.Usage(1000, 600, 80)
+		turn.Plan("plan-1", "1. Fix the parser.")
+	}}
+	run := func(text string) agent.Kind {
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.Engine, f.lease.KeptSessions, f.noTasks = agent.PhasePlan, codex.Name, true, true
+		if text != "" {
+			conv = append(conv, envelope(agent.KindMessageUser, agent.ActorUser, agent.MessageUser{Text: text, Mode: agent.PhasePlan}))
+		}
+		started := envelope(agent.KindTurnStarted, agent.ActorSystem, agent.TurnStarted{Mode: agent.PhasePlan})
+		started.Turn = f.lease.Turn
+		conv = append(conv, started)
+		for i := range conv {
+			conv[i].Seq = int64(i + 1)
+		}
+		f.conversation = slices.Clone(conv)
+		sb.start = func([]string) (*runner.Process, error) {
+			stdin, stdout, wait := fake.Pipe()
+			return runner.NewProcess(stdin, stdout, wait, func() error { return kill(stdin, stdout) }), nil
+		}
+		cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool"), KeepSessions: new(true)}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- runner.New(cfg, []runner.Engine{&codex.Engine{Logins: []agent.Login{agent.LoginSubscription}}}, io.Discard).WithSandbox(sb).WithHistory(conversation.Rules{}).Run(ctx)
+		}()
+		end := waitEnd(t, f)
+		cancel()
+		require.NoError(t, <-done)
+		ended := envelope(end, agent.ActorRunner, agent.TurnCompleted{})
+		ended.Turn = f.lease.Turn
+		conv = append(conv, ended)
+		return end
+	}
+	require.Equal(t, agent.KindTurnCompleted, run(""))
+	require.Equal(t, agent.KindTurnCompleted, run("Shorter"))
+	threads := fake.Threads()
+	require.Len(t, threads, 2)
+	assert.JSONEq(t, `"thread/resume"`, string(threads[1]["method"]))
+	assert.Contains(t, string(threads[1]["config"]), `"linear":{"enabled":false}`, "the account's MCP servers off again")
+	assert.Len(t, fake.Turns(), 2)
+
+	fake.MCPServers[0].Stubborn = true
+	assert.Equal(t, agent.KindTurnFailed, run("Again"))
+	threads = fake.Threads()
+	require.Len(t, threads, 4)
+	assert.JSONEq(t, `"thread/resume"`, string(threads[2]["method"]))
+	assert.JSONEq(t, `"thread/start"`, string(threads[3]["method"]), "a new thread in the same attempt, which fails as before")
+	assert.Len(t, fake.Turns(), 2, "neither thread got the message")
+}
+
+// TestRunnerKeepSessionsSwitch keeps sessions as the host's own file says, and with no line in it as the lease's switch
+// from the host's page says, from the next turn; the host reports its file's line and that it takes the lease's.
+func TestRunnerKeepSessionsSwitch(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+	for _, c := range []struct {
+		name   string
+		file   *bool
+		page   bool
+		second string
+	}{
+		{"page on", nil, true, "thread/resume"},
+		{"page off, or an older server", nil, false, "thread/start"},
+		{"file off wins", new(false), true, "thread/start"},
+		{"file on still works", new(true), false, "thread/resume"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sb := &fakeSandbox{}
+			conv := []agent.Envelope{envelope(agent.KindTaskCreated, agent.ActorUser, agent.TaskCreated{Title: "Plan it", Text: "Plan it", Mode: agent.PhasePlan})}
+			fake := &codextest.Fake{ThreadID: "thread-1", Model: "gpt-fake-sol", Turn: func(turn *codextest.Turn, _ string) {
+				turn.Usage(1000, 600, 80)
+				turn.Plan("plan-1", "1. Fix the parser.")
+			}}
+			var reported atomic.Pointer[agent.Capabilities]
+			for _, text := range []string{"", "Shorter"} {
+				f := newFakeServer(t)
+				f.lease.Mode, f.lease.Engine, f.lease.KeptSessions, f.lease.KeepSessions, f.noTasks = agent.PhasePlan, codex.Name, true, c.page, true
+				f.heartbeat = func(req agent.HeartbeatRequest) (int, any) {
+					if req.Capabilities != nil {
+						reported.Store(req.Capabilities)
+					}
+					return 200, agent.RunnerConfig{ID: 1, Protocol: 1}
+				}
+				if text != "" {
+					conv = append(conv, envelope(agent.KindMessageUser, agent.ActorUser, agent.MessageUser{Text: text, Mode: agent.PhasePlan}))
+				}
+				started := envelope(agent.KindTurnStarted, agent.ActorSystem, agent.TurnStarted{Mode: agent.PhasePlan})
+				started.Turn = f.lease.Turn
+				conv = append(conv, started)
+				for i := range conv {
+					conv[i].Seq = int64(i + 1)
+				}
+				f.conversation = slices.Clone(conv)
+				sb.start = func([]string) (*runner.Process, error) {
+					stdin, stdout, wait := fake.Pipe()
+					return runner.NewProcess(stdin, stdout, wait, func() error { return kill(stdin, stdout) }), nil
+				}
+				cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool"), KeepSessions: c.file}
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan error, 1)
+				go func() {
+					done <- runner.New(cfg, []runner.Engine{&codex.Engine{Logins: []agent.Login{agent.LoginSubscription}}}, io.Discard).WithSandbox(sb).WithHistory(conversation.Rules{}).Run(ctx)
+				}()
+				end := waitEnd(t, f)
+				cancel()
+				require.NoError(t, <-done)
+				require.Equal(t, agent.KindTurnCompleted, end)
+				ended := envelope(end, agent.ActorRunner, agent.TurnCompleted{})
+				ended.Turn = f.lease.Turn
+				conv = append(conv, ended)
+			}
+			threads := fake.Threads()
+			require.Len(t, threads, 2)
+			assert.JSONEq(t, `"`+c.second+`"`, string(threads[1]["method"]))
+			caps := reported.Load()
+			require.NotNil(t, caps)
+			assert.Contains(t, caps.Extensions, agent.ExtensionKeepSessions)
+			assert.Equal(t, c.file, caps.KeepSessions, "the file's line, so the page can say it wins")
+		})
+	}
 }

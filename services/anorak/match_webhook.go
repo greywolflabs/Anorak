@@ -46,7 +46,7 @@ var (
 type WebhookTarget struct {
 	Repo    *repo_model.Repository
 	Trigger *anorak_model.Trigger
-	event   *anorak_model.EventConfig
+	events  []*anorak_model.EventConfig
 }
 
 // WebhookResult is what a call started: its run, or why its filters started nothing.
@@ -83,8 +83,8 @@ func FindWebhookTarget(ctx context.Context, token string) (*WebhookTarget, error
 	} else if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(t.Events, func(ev *anorak_model.EventConfig) bool { return ev.Type == webhookEvent })
-	if !t.Enabled || i < 0 || !GetEventType(webhookEvent).Active {
+	events := slices.DeleteFunc(slices.Clone(t.Events), func(ev *anorak_model.EventConfig) bool { return ev.Type != webhookEvent })
+	if !t.Enabled || len(events) == 0 || !GetEventType(webhookEvent).Active {
 		return nil, ErrWebhookDisabled
 	}
 	repo, err := repo_model.GetRepositoryByID(ctx, t.RepoID)
@@ -98,7 +98,7 @@ func FindWebhookTarget(ctx context.Context, token string) (*WebhookTarget, error
 	} else if !ok {
 		return nil, ErrWebhookCannotRun
 	}
-	return &WebhookTarget{Repo: repo, Trigger: t, event: t.Events[i]}, nil
+	return &WebhookTarget{Repo: repo, Trigger: t, events: events}, nil
 }
 
 // webhookBody is what Anorak reads from a call's body; the whole body goes into the payload.
@@ -167,6 +167,26 @@ func webhookBranch(repo *repo_model.Repository, ev *anorak_model.EventConfig, re
 	return name, nil
 }
 
+// matchWebhook is the branch a call runs on and which of events its event_type and ref let through; none when no
+// event_type matches.
+func matchWebhook(repo *repo_model.Repository, events []*anorak_model.EventConfig, b *webhookBody) (branch string, matched []*anorak_model.EventConfig, err error) {
+	for _, ev := range events {
+		if len(ev.EventTypes) > 0 && !slices.Contains(ev.EventTypes, b.eventType) {
+			continue
+		}
+		name, refErr := webhookBranch(repo, ev, b.ref)
+		if refErr != nil {
+			err = refErr
+			continue
+		}
+		branch, matched = name, append(matched, ev)
+	}
+	if len(matched) > 0 {
+		err = nil
+	}
+	return branch, matched, err
+}
+
 // startWebhookRun is replaced in tests.
 var startWebhookRun = startRun
 
@@ -178,13 +198,13 @@ func StartWebhookRun(ctx context.Context, target *WebhookTarget, body []byte, ac
 	if err != nil {
 		return nil, err
 	}
-	repo, t, ev := target.Repo, target.Trigger, target.event
-	if len(ev.EventTypes) > 0 && !slices.Contains(ev.EventTypes, b.eventType) {
-		return &WebhookResult{Reason: fmt.Sprintf("event_type %q isn't one this trigger runs on", b.eventType)}, nil
-	}
-	branch, err := webhookBranch(repo, ev, b.ref)
+	repo, t := target.Repo, target.Trigger
+	branch, events, err := matchWebhook(repo, target.events, b)
 	if err != nil {
 		return nil, err
+	}
+	if len(events) == 0 {
+		return &WebhookResult{Reason: fmt.Sprintf("event_type %q isn't one this trigger runs on", b.eventType)}, nil
 	}
 	ref := git.RefNameFromBranch(branch)
 	commit, err := codeCommit(ctx, repo, ref)
@@ -193,9 +213,15 @@ func StartWebhookRun(ctx context.Context, target *WebhookTarget, body []byte, ac
 	} else if err != nil {
 		return nil, err
 	}
+	req := &RunRequest{Ref: ref, CommitSHA: commit.ID.String(), NoStatus: true, Payload: repositoryDispatchPayloadFunc(ctx, repo, ref, b, b.inputs)}
+	start := startOf(ctx, repo, req, webhookEvent, events)
+	if start == nil {
+		return &WebhookResult{Reason: "the trigger's condition isn't met"}, nil
+	}
 	params := maps.Clone(paramsOrEmpty(t.Params))
-	maps.Copy(params, b.inputs)
-	if len(b.inputs) > 0 {
+	maps.Copy(params, start.inputs)
+	maps.Copy(params, b.inputs) // what the call says itself wins
+	if len(b.inputs) > 0 && start.err == nil {
 		if err := checkWebhookInputs(ctx, repo, t, params); err != nil {
 			return nil, err
 		}
@@ -204,12 +230,11 @@ func StartWebhookRun(ctx context.Context, target *WebhookTarget, body []byte, ac
 	if err != nil {
 		return nil, err
 	}
-	req := &RunRequest{Ref: ref, CommitSHA: commit.ID.String(), NoStatus: true}
 	if fillRequest(ctx, req, repo, t, webhookEvent, ciRepos) {
 		return &WebhookResult{Reason: "turned off: " + req.Err.Error()}, nil
 	}
+	start.apply(req)
 	req.Params, req.CancelOlder = params, false // each call carries its own data, so none is an older run of another
-	req.Payload = repositoryDispatchPayloadFunc(ctx, repo, ref, b, b.inputs)
 	e := &matchEvent{typ: webhookEvent, ref: ref, sha: req.CommitSHA, noStatus: true, cause: webhookCause(ctx, actionsToken)}
 	if b.eventType != "" {
 		e.history = []anorak_model.TriggerFieldChange{{Field: "event_type", After: b.eventType}}
@@ -282,28 +307,6 @@ func repositoryDispatchPayloadFunc(ctx context.Context, repo *repo_model.Reposit
 		}
 		return &EventPayload{HookEvent: webhook_module.HookEventType(webhookEvent), TriggerEvent: webhookEvent, Title: title, JSON: string(payload)}, nil
 	})
-}
-
-// webhookDispatchFields are a repository_dispatch payload's fields a run keeps when its file takes params, which
-// makes it a workflow_dispatch run with that event's payload.
-var webhookDispatchFields = []string{"action", "branch", "client_payload", "webhook"}
-
-// withWebhookFields adds a repository_dispatch payload's own fields to a workflow_dispatch payload.
-func withWebhookFields(dispatch, event string) (string, error) {
-	var d, e map[string]any
-	if err := json.Unmarshal([]byte(dispatch), &d); err != nil {
-		return "", err
-	}
-	if err := json.Unmarshal([]byte(event), &e); err != nil {
-		return "", err
-	}
-	for _, k := range webhookDispatchFields {
-		if v, ok := e[k]; ok {
-			d[k] = v
-		}
-	}
-	b, err := json.Marshal(d)
-	return string(b), err
 }
 
 // NewWebhookURL gives t a new webhook URL, replacing its old one, and returns it. Only its hash is kept, so this is

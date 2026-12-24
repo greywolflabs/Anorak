@@ -1,4 +1,5 @@
 import {runCommand} from './agents/task-commands.ts';
+import {leaveBody} from './agents/project-leave.ts';
 import {deleteTaskAt} from './agents/task-delete.ts';
 import {liveFragment} from './agents/live-fragment.ts';
 import {initTaskActions, renameTexts} from './agents/task-rename.ts';
@@ -48,10 +49,13 @@ export function initRepoAgentTasks() {
   initTaskActions(wrap, '#repo-agent-tasks .item-title a', (row) => row, renameTexts(wrap), {deleted: removeRow, pinned: () => refresh(true)});
 
   const move = async (list: HTMLElement, button: HTMLButtonElement) => {
-    if (button.classList.contains('agent-task-complete') && !await confirmModal({
-      header: list.getAttribute('data-complete-header')!, content: list.getAttribute('data-complete-body')!,
-    })) return;
     button.classList.add('is-loading');
+    if (button.classList.contains('agent-task-complete') && !await confirmModal({
+      header: list.getAttribute('data-complete-header')!, content: await leaveBody(button, list, 'complete'),
+    })) {
+      button.classList.remove('is-loading');
+      return;
+    }
     const result = await runCommand(button.getAttribute('data-url')!, {});
     button.classList.remove('is-loading');
     if (!result.ok) {

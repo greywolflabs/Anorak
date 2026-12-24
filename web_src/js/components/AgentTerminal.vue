@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, type ShallowRef} from 'vue';
+import {computed, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, type ShallowRef} from 'vue';
 import {Terminal, type ITheme} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
 import {WebLinksAddon} from '@xterm/addon-web-links';
@@ -8,6 +8,7 @@ import SvgIcon from './SvgIcon.vue';
 import {TerminalConnection, type TerminalState} from '../features/agents/terminal-connection.ts';
 import {clearTerminal, openTerminalLink, signInHints, terminalLines} from '../features/agents/terminal-screen.ts';
 import {touchScreen} from '../features/agents/enter-sends.ts';
+import {terminalShortcut} from '../features/agents/task-terminal.ts';
 
 const props = defineProps<{
   socketUrl: string,
@@ -17,15 +18,23 @@ const props = defineProps<{
   compact?: boolean, // a panel on a page rather than the page
   once?: boolean, // what it runs runs once: no attaching again after a first attachment, as for a sign-out
   hints?: boolean, // a sign-in: the one-time code and sign-in page it shows are offered beside the screen
+  drawer?: boolean, // a drawer along the bottom of a page, which gives the screen its height
+  where?: string, // where the shell is, said once connected
+  branch?: string,
+  noFocus?: boolean, // the first attachment leaves the keyboard where it is, as for a drawer a reload brings back
+  focusFrom?: Element | null, // where the keyboard was when the person asked for it, if before this mounted
+  quiet?: boolean, // the state's words are the parent's (the say slot), with nothing to reconnect to and no screen
 }>();
 const emit = defineEmits<{state: [TerminalState], leave: []}>(); // leave: Shift+Esc with no Reconnect to go to
 
 const state = shallowRef<TerminalState>('connecting');
+const hintId = useId(); // the drawer's bar has no room for the hint, so the input says it
 const terminalScreen = useTemplateRef('terminalScreen') as Readonly<ShallowRef<HTMLDivElement>>;
 const reconnectButton = useTemplateRef('reconnectButton') as Readonly<ShallowRef<HTMLButtonElement>>;
 
 const waiting = new Set<TerminalState>(['connecting', 'preparing', 'reconnecting', 'interrupted', 'overflow', 'failed', 'offline', 'busy', 'timeout']);
 const dotClass = computed(() => {
+  if (props.quiet) return 'tw-text-text-light-3'; // the mockup's idle dot
   if (state.value === 'connected') return 'tw-text-green';
   if (waiting.has(state.value)) return 'tw-text-yellow';
   return state.value === 'ended' || state.value === 'reset' ? 'tw-text-text-light' : 'tw-text-red';
@@ -33,14 +42,15 @@ const dotClass = computed(() => {
 // the screen shows once there is or may soon be a terminal on it, not as an empty box for a host that can't take you
 const attachedOnce = shallowRef(false);
 const rootUrlHere = () => `${new URL(window.config.rootUrl).origin}${window.location.pathname}${window.location.search}`;
-const showScreen = computed(() => attachedOnce.value || state.value === 'connecting' || state.value === 'preparing' || state.value === 'reconnecting');
+const showScreen = computed(() => !props.quiet && (attachedOnce.value || state.value === 'connecting' || state.value === 'preparing' || state.value === 'reconnecting'));
 
 let term: Terminal;
 let fit: FitAddon;
 let conn: TerminalConnection;
 let observer: ResizeObserver;
 let fitFrame = 0;
-let focusOnAttach = true; // the first attachment, and one Reconnect asked for, take the focus; retries don't
+let focusOnAttach = !props.noFocus; // the first attachment, and one Reconnect asked for, take the focus; retries don't
+let focusFrom = props.focusFrom ?? document.activeElement; // only while the keyboard is still there: a slow attachment doesn't pull it back
 let unmounted = false;
 let hintsFrame = 0;
 const hintCode = shallowRef('');
@@ -57,12 +67,13 @@ function clearScreen() {
   hintCode.value = hintLink.value = '';
 }
 
-function terminalUrl(rows: number, cols: number): string {
+function terminalUrl(rows: number, cols: number, again: boolean): string {
   const url = new URL(props.socketUrl, window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('rows', String(rows));
   url.searchParams.set('cols', String(cols));
   if (props.task) url.searchParams.set('task', props.task);
+  if (again) url.searchParams.set('again', '1');
   return url.href;
 }
 
@@ -124,15 +135,24 @@ function onScreenFocusOut(e: FocusEvent) { // another field can keep the keyboar
 
 function reconnect() {
   focusOnAttach = true;
+  focusFrom = document.activeElement;
   conn.connect();
 }
+
+// retryFolder connects again after the host said the folder isn't ready, leaving the keyboard where it is
+function retryFolder() {
+  if (unmounted || !conn || state.value !== 'no_workspace') return;
+  focusOnAttach = false;
+  conn.attach();
+}
+defineExpose({retryFolder});
 
 function onPageHide() {
   conn.pause();
 }
 
 function onPageShow(e: PageTransitionEvent) {
-  if (e.persisted) conn.connect();
+  if (e.persisted) conn.attach();
 }
 
 function onOnline() {
@@ -159,7 +179,9 @@ onMounted(async () => {
   term.loadAddon(new WebLinksAddon(openTerminalLink));
   term.open(terminalScreen.value);
   term.textarea!.setAttribute('aria-label', props.texts.input);
+  if (props.drawer) term.textarea!.setAttribute('aria-describedby', hintId);
   term.attachCustomKeyEventHandler((e) => {
+    if (props.drawer && terminalShortcut(e)) return false; // the page's, to hide the drawer; xterm sends nothing and it reaches the page
     if (e.type !== 'keydown' || (e.key !== 'Tab' && e.key !== 'Escape')) return true;
     if (e.key === 'Tab') {
       e.preventDefault(); // Shift+Tab is the shell's, not the page's
@@ -184,7 +206,8 @@ onMounted(async () => {
     onAttach: () => {
       attachedOnce.value = true;
       clearScreen();
-      if (focusOnAttach) term.focus();
+      const active = document.activeElement;
+      if (focusOnAttach && (active === focusFrom || terminalScreen.value.parentElement!.contains(active))) term.focus(); // focusFrom is the body when nothing had it
       focusOnAttach = false;
     },
     onClear: clearScreen,
@@ -203,7 +226,7 @@ onMounted(async () => {
   fitScreen();
   observer = new ResizeObserver(queueFit);
   observer.observe(terminalScreen.value);
-  if (touchScreen) {
+  if (touchScreen && !props.drawer) {
     window.visualViewport!.addEventListener('resize', onViewportResize);
     terminalScreen.value.addEventListener('focusout', onScreenFocusOut);
   }
@@ -211,7 +234,7 @@ onMounted(async () => {
   window.addEventListener('pageshow', onPageShow);
   window.addEventListener('online', onOnline);
   darkScheme.addEventListener('change', onSchemeChange);
-  conn.connect();
+  conn.connect(props.noFocus);
 });
 
 onBeforeUnmount(() => {
@@ -220,7 +243,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pageshow', onPageShow);
   window.removeEventListener('online', onOnline);
   darkScheme.removeEventListener('change', onSchemeChange);
-  if (touchScreen) window.visualViewport!.removeEventListener('resize', onViewportResize);
+  if (touchScreen && !props.drawer) window.visualViewport!.removeEventListener('resize', onViewportResize);
   observer?.disconnect();
   if (fitFrame) cancelAnimationFrame(fitFrame);
   if (hintsFrame) cancelAnimationFrame(hintsFrame);
@@ -231,18 +254,29 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="agent-terminal">
-    <div class="agent-terminal-bar flex-text-block">
+    <div class="agent-terminal-bar flex-text-block" :class="{drawer, 'tw-flex-wrap': drawer}">
+      <slot name="label"/>
       <SvgIcon name="octicon-dot-fill" :class="dotClass"/>
-      <span class="tw-flex-1" role="status" aria-live="polite" aria-atomic="true">
-        {{ texts[state] }}
-        <a v-if="state === 'signed_out'" :href="signInUrl">{{ texts.sign_in }}</a>
-        <a v-if="state === 'wrong_address'" :href="rootUrlHere()">{{ texts.open_root_url }}</a>
+      <span :class="drawer ? 'tw-min-w-0' : 'tw-flex-1'" role="status" aria-live="polite" aria-atomic="true">
+        <slot v-if="quiet" name="say"/>
+        <template v-else>
+          {{ texts[state] }}<template v-if="state === 'connected' && where"> · {{ where }}</template>
+          <a v-if="state === 'signed_out'" :href="signInUrl">{{ texts.sign_in }}</a>
+          <a v-if="state === 'wrong_address'" :href="rootUrlHere()">{{ texts.open_root_url }}</a>
+        </template>
       </span>
-      <span v-if="state === 'connected'" class="agent-terminal-hint tw-text-text-light tw-text-12">{{ texts.leave_hint }}</span>
-      <button v-show="!(once && attachedOnce)" ref="reconnectButton" class="ui small basic button" type="button" @click="reconnect">
-        <SvgIcon name="octicon-sync"/> {{ texts.reconnect }}
+      <template v-if="drawer">
+        <span :id="hintId" class="tw-sr-only">{{ texts.leave_hint }}</span>
+        <span v-if="state === 'connected' && branch" class="agent-terminal-branch tw-font-mono" :title="branch"><SvgIcon name="octicon-git-branch" :size="12"/><span class="gt-ellipsis">{{ branch }}</span></span>
+        <span class="tw-flex-1"/>
+      </template>
+      <span v-else-if="state === 'connected'" class="agent-terminal-hint tw-text-text-light tw-text-12">{{ texts.leave_hint }}</span>
+      <button v-show="!(once && attachedOnce) && !quiet" ref="reconnectButton" class="ui basic button" :class="drawer || task ? 'mini' : 'small'" type="button" :aria-label="task && !drawer ? texts.reconnect : undefined" @click="reconnect">
+        <SvgIcon name="octicon-sync"/><span :class="{'agent-terminal-reconnect-text': task && !drawer}"> {{ texts.reconnect }}</span>
       </button>
+      <slot name="end"/>
     </div>
+    <slot name="notice" :screen="showScreen"/>
     <div v-if="state === 'connected' && (hintCode || hintLink)" class="agent-terminal-hints flex-text-block tw-flex-wrap" aria-live="polite">
       <template v-if="hintCode">
         <span class="tw-text-text-light">{{ texts.code }}</span>
@@ -251,7 +285,7 @@ onBeforeUnmount(() => {
       </template>
       <a v-if="hintLink" class="flex-text-inline" :href="hintLink" target="_blank" rel="noopener noreferrer"><SvgIcon name="octicon-link-external"/> {{ texts.open_link }} <span class="tw-text-text-light">{{ hintHost }}</span></a>
     </div>
-    <div v-show="showScreen" ref="terminalScreen" class="agent-terminal-screen" :class="{compact}"/>
+    <div v-show="showScreen" ref="terminalScreen" class="agent-terminal-screen" :class="{compact, drawer, dimmed: drawer && attachedOnce && state !== 'connected'}"/>
   </div>
 </template>
 
@@ -277,6 +311,35 @@ onBeforeUnmount(() => {
   height: 320px;
 }
 
+.agent-terminal-bar.drawer { /* the mockup's drawer bar, docs/anorak/design/agents/task-terminal.html */
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+}
+
+.agent-terminal-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 999px;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--color-text-light);
+  white-space: nowrap;
+}
+
+.agent-terminal-screen.drawer {
+  height: var(--agent-terminal-drawer-height, 150px); /* the bar plus about eight lines */
+  min-height: 0;
+}
+
+.agent-terminal-screen.dimmed { /* the last screen, kept while it tries again */
+  opacity: 0.5;
+}
+
 /* above xterm's positioned elements, which would cover an outline */
 .agent-terminal-screen:focus-within::after {
   content: "";
@@ -288,7 +351,8 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 767.98px) {
-  .agent-terminal-hint {
+  .agent-terminal-hint,
+  .agent-terminal-reconnect-text { /* a task's terminal page on a phone: the mockup's icon, and the button's title says it */
     display: none;
   }
 }

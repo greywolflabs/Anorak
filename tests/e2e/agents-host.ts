@@ -27,14 +27,20 @@ export function requireAgentHost(): boolean {
   return canRunAgentHost;
 }
 
-// startAgentHost makes a user with a repo, registers a host for the repo that maps them, and assigns it
-export async function startAgentHost(request: APIRequestContext, prefix: string): Promise<AgentHost> {
+// startAgentHost makes a user with a repo, or the project named so, registers a host for it that maps them, and assigns it
+export async function startAgentHost(request: APIRequestContext, prefix: string, project?: string): Promise<AgentHost> {
   const username = `${prefix}-${randomString(8)}`;
-  const repo = `${prefix}-${randomString(8)}`;
+  let repo = `${prefix}-${randomString(8)}`;
   await apiCreateUser(request, username);
   const headers = apiUserHeaders(username);
   const person = (await (await request.get(`${baseUrl()}/api/v1/users/${username}`, {headers})).json()).id;
-  await apiCreateRepo(request, {name: repo, headers}); // with a first commit, which a first terminal clones
+  if (project) {
+    const made = await request.post(`${baseUrl()}/api/v1/user/agents/projects`, {headers, data: {name: project}});
+    expect(made.status()).toBe(201);
+    repo = (await made.json()).name;
+  } else {
+    await apiCreateRepo(request, {name: repo, headers}); // with a first commit, which a first terminal clones
+  }
   const tokenResponse = await request.post(`${baseUrl()}/api/v1/repos/${username}/${repo}/agents/hosts/registration-tokens`, {headers});
   expect(tokenResponse.status()).toBe(201);
   const dir = mkdtempSync(join(tmpdir(), 'ae2e-')); // short, as the tmux socket path under it must be

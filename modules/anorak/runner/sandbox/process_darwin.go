@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -98,7 +99,8 @@ type tree struct {
 	quit   chan struct{}
 	done   chan struct{}
 	halted sync.Once
-	said   map[string]bool // what end already logged
+	said   map[string]bool       // what end already logged
+	seen   atomic.Pointer[[]int] // the members the tracker's last read found, for whoever looks while it runs
 }
 
 // startTree starts cmd as attr places it, a process group of its own or a session's, with the supervision's tag, and
@@ -157,9 +159,12 @@ func (t *tree) track() {
 			continue // confirms nothing; the next read tries again
 		}
 		r := t.procs.adopt(procs, readArgs, false)
+		pids := make([]int, 0, len(r.members))
 		for _, p := range r.members {
 			t.watch(p.pid)
+			pids = append(pids, p.pid)
 		}
+		t.seen.Store(&pids)
 		time.Sleep(treeBurst)
 	}
 }
@@ -295,3 +300,11 @@ func procInfoOf(k *unix.KinfoProc) procInfo {
 
 // readArgs reads a process's arguments and environment, which XNU gives for a process of the reader's own user.
 func readArgs(pid int) ([]byte, error) { return unix.SysctlRaw("kern.procargs2", pid) }
+
+// pids are the tree's members as the tracker last found them.
+func (t *tree) pids() []int {
+	if p := t.seen.Load(); p != nil {
+		return *p
+	}
+	return nil
+}

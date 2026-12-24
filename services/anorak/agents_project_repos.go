@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -148,7 +149,7 @@ func applyMergeRun(task *anorak_model.AgentTask, e *agent.Envelope) error {
 			return damagedRepoEvent(e, "starts a run while another runs")
 		}
 		task.MergeRun, task.MergeState, task.MergeBy, task.MergeOrder, task.MergePins = d.Run, agent.MergeRunning, d.By, d.Order, d.PRs
-		task.MergeStoppedAt, task.MergeReason = 0, ""
+		task.MergeStoppedAt, task.MergeReason, task.MergeHomeSHA = 0, "", ""
 	case agent.KindMergeAllStopped:
 		var d agent.MergeAllStopped
 		_ = json.Unmarshal(e.Data, &d)
@@ -166,8 +167,12 @@ func applyMergeRun(task *anorak_model.AgentTask, e *agent.Envelope) error {
 	case agent.KindRepoPRMerged:
 		var d agent.RepoPRMerged
 		_ = json.Unmarshal(e.Data, &d)
-		if d.Run != "" && (!running(d.Run) || task.MergePins[d.RepoID].Index != d.Index || d.RepoID == task.RepoID) {
+		home := d.RepoID == task.RepoID // recorded only while a run merges it
+		if (d.Run != "" || home) && (!running(cmp.Or(d.Run, task.MergeRun)) || task.MergePins[d.RepoID].Index != d.Index) {
 			return damagedRepoEvent(e, "merges for a run that isn't running, or in a repo it doesn't merge")
+		}
+		if home {
+			task.MergeHomeSHA = d.SHA
 		}
 	}
 	return nil
@@ -381,6 +386,9 @@ func applyRepoEvent(rows taskRepos, task *anorak_model.AgentTask, e *agent.Envel
 	case agent.KindRepoPRMerged:
 		var d agent.RepoPRMerged
 		_ = json.Unmarshal(e.Data, &d)
+		if d.RepoID == task.RepoID { // applyMergeRun keeps home's
+			return nil, nil
+		}
 		return one(d.RepoID, func(row *anorak_model.AgentTaskRepo) error {
 			if d.Index != row.PRIndex {
 				return damagedRepoEvent(e, "merges a pull request the repo's row doesn't have")

@@ -121,7 +121,7 @@ default), or sets `members_own_repos` over the [REST API](/pipelines/build/#sett
 share with the backend team, give that team read access to the pipeline repository under the organization's
 **Teams**. Being a collaborator on the pipeline repository, or the repository being public, doesn't count; teams do.
 
-- Shared pipeline repositories show in **+ Use a shared pipeline** and **⋯ → Change pipeline** of the member's
+- Shared pipeline repositories show in **Use one file** and **Change pipeline** of the member's
   repositories after their own, under **Link a pipeline repository** in their **Settings → Pipelines**, in
   `GET .../pipelines/links` among those it may link, and to agents working there. Its
   [Used by](#used-by) lists these uses for people who can read the member's repository.
@@ -146,7 +146,7 @@ lists those uses, read only, each as `owner/repo › name` with its pipeline fil
 opens [its page](/pipelines/shared/#a-shared-pipelines-page) in that code repository. The count beside **Used by** is how
 many are listed. Only repositories you can read are listed, and nothing says how many others there are. With none yet,
 the page says how a repository of the same owner starts them: by linking the pipeline repository under its
-**Settings → Pipelines**, or using one of its files with **Pipelines → + Use a shared pipeline**.
+**Settings → Pipelines**, or using one of its files with **Pipelines → Use one file**.
 
 Its **Settings → Pipelines** lists the repositories that link it under **Linked to**, where saving a pipeline puts it
 live in each of them, and the tooltip on its header's **Pipeline repository** label names them.

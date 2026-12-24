@@ -11,6 +11,7 @@ import (
 	"io"
 	"strings"
 
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/runner"
 )
 
@@ -21,6 +22,26 @@ var _ runner.ACPSandbox = (*UnixUser)(nil)
 func (u *UnixUser) ACPAgents() (allowed, shared bool) {
 	return u.cfg.ACPAgents, u.cfg.Mode != ModeAccount
 }
+
+// PinnedEngines are the engines with an agent.EnginePin the runner installs when someone connects them: those the admin's
+// config names no program for, on a host that runs agents from the ACP list.
+func (u *UnixUser) PinnedEngines() []string {
+	if !u.cfg.ACPAgents {
+		return nil
+	}
+	var out []string
+	for _, e := range agent.Engines() {
+		if _, configured := u.cfg.Engines[e.Name]; !configured && !e.FromList {
+			if _, ok := agent.EnginePin(e.Name); ok {
+				out = append(out, e.Name)
+			}
+		}
+	}
+	return out
+}
+
+// CPUReady refuses an engine the host's processor can't run.
+func (u *UnixUser) CPUReady(engine string) error { return cpuReady(engine) }
 
 // UseACPAgents takes where the runner installed agents from the ACP list, and whom to tell when one's files changed.
 func (u *UnixUser) UseACPAgents(installed func(string) (runner.ACPInstall, bool), changed func(string)) {

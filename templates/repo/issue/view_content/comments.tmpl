@@ -561,7 +561,7 @@
 				{{template "shared/user/avatarlink" dict "user" .Poster}}
 				<span class="comment-text-line">
 					{{template "shared/user/authorlink" .Poster}}
-					{{$oldProjectDisplayHtml := "Unknown Project"}}
+					{{$oldProjectDisplayHtml := "Unknown Board"}}
 					{{if .OldProject}}
 						{{$tooltip := ctx.Locale.Tr "projects.deleted.display_name"}}
 						{{if not .OldProject.IsGhost}}
@@ -569,7 +569,7 @@
 						{{end}}
 						{{$oldProjectDisplayHtml = HTMLFormat `<span data-tooltip-content="%s">%s</span>` $tooltip .OldProject.Title}}
 					{{end}}
-					{{$newProjectDisplayHtml := "Unknown Project"}}
+					{{$newProjectDisplayHtml := "Unknown Board"}}
 					{{if .Project}}
 						{{$tooltip := ctx.Locale.Tr "projects.deleted.display_name"}}
 						{{if not .Project.IsGhost}}

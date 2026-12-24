@@ -2,14 +2,11 @@ import {defineConfig} from 'astro/config';
 import starlight from '@astrojs/starlight';
 import starlightLinksValidator from 'starlight-links-validator';
 
-// DOCS_SITE and DOCS_BASE build the development repo's preview, served under a base (ci.yml) and kept out of search engines
-const base = process.env.DOCS_BASE;
-const site = process.env.DOCS_SITE || 'https://docs.anorak.sh';
-const og = new URL(`${(base ?? '').replace(/\/$/, '')}/og.png`, site).href; // share image for every page
+const site = 'https://docs.anorak.sh';
+const og = new URL('/og.png', site).href; // share image for every page
 
 export default defineConfig({
   site,
-  base,
   integrations: [
     starlight({
       title: 'Anorak',
@@ -21,18 +18,17 @@ export default defineConfig({
         {tag: 'meta', attrs: {property: 'og:image', content: og}},
         {tag: 'meta', attrs: {property: 'og:image:alt', content: 'Anorak. Self-hosted Git with AI agents that code, review and fix their own work.'}},
         {tag: 'meta', attrs: {name: 'twitter:image', content: og}},
-        ...(base ? [{tag: 'meta', attrs: {name: 'robots', content: 'noindex'}}] : []),
       ],
       social: [{icon: 'github', label: 'GitHub', href: 'https://github.com/greywolflabs/Anorak'}],
       editLink: {baseUrl: 'https://github.com/greywolflabs/Anorak/edit/main/docs/site/'},
       sidebar: [
-        {label: 'Start here', items: [{slug: 'getting-started'}, {slug: 'install-and-upgrade'}]},
+        {label: 'Start here', items: [{slug: 'getting-started'}, {slug: 'install-and-upgrade'}, {slug: 'changelog'}]},
         {
           label: 'AI',
           items: [
             {
               label: 'AI workspace',
-              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/repos'}, {slug: 'ai-workspace/sharing'}, {slug: 'ai-workspace/memory'}, {slug: 'ai-workspace/activity'}],
+              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/projects'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/sub-agents'}, {slug: 'ai-workspace/preview'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/repos'}, {slug: 'ai-workspace/sharing'}, {slug: 'ai-workspace/memory'}, {slug: 'ai-workspace/activity'}, {slug: 'ai-workspace/keyboard-shortcuts'}],
             },
             {slug: 'agent-permissions'},
             {slug: 'agent-hosts'},
@@ -62,7 +58,7 @@ export default defineConfig({
         },
         {label: 'More', items: [{slug: 'phone-app'}, {slug: 'differences'}]},
       ],
-      plugins: base ? [] : [starlightLinksValidator()], // links are checked by the build at the root
+      plugins: [starlightLinksValidator()],
     }),
   ],
 });

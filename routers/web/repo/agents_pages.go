@@ -74,28 +74,31 @@ func agentsNav(ctx *context.Context) bool {
 	return true
 }
 
-// AgentWhereBox is the box naming the repo where the header was, which opens its Code; Pipeline names a CI repo.
+// AgentWhereBox is the box naming the repo where the header was, which opens its Code; Tooltip names a CI repo or a project's address.
 type AgentWhereBox struct {
 	ID       int64                      `json:"id"`
 	Name     string                     `json:"name"`
 	Link     string                     `json:"link"`
-	Pipeline string                     `json:"pipeline,omitempty"`
+	Tooltip  string                     `json:"tooltip,omitempty"`
 	Color    string                     `json:"color"` // the doer's colour and icon for the repo
 	Icon     string                     `json:"icon"`
+	Fallback string                     `json:"fallback"` // the icon when the mark has none
 	Mark     anorak_model.AgentRepoMark `json:"-"`
 }
 
 func agentWhere(ctx *context.Context) AgentWhereBox {
-	box := AgentWhereBox{ID: ctx.Repo.Repository.ID, Name: ctx.Repo.Repository.FullName(), Link: ctx.Repo.RepoLink}
+	box := AgentWhereBox{ID: ctx.Repo.Repository.ID, Name: ctx.Repo.Repository.FullName(), Link: ctx.Repo.RepoLink, Fallback: "octicon-repo"}
 	box.Mark, _ = ctx.Data["RepoMark"].(anorak_model.AgentRepoMark)
-	box.Color, box.Icon = box.Mark.ColorName(), box.Mark.Octicon("octicon-repo")
-	if ci, _ := ctx.Data["IsAnorakPipelineRepo"].(bool); ci {
-		box.Icon = box.Mark.Octicon("octicon-workflow")
-		box.Pipeline = ctx.Locale.TrString("repo.desc.ci_repo")
+	if project := ctx.Repo.Project; project != nil { // its name, as Home and its own page show it
+		box.Name, box.Tooltip, box.Fallback = project.Name, ctx.Repo.Repository.FullName(), "octicon-comment"
+	} else if ci, _ := ctx.Data["IsAnorakPipelineRepo"].(bool); ci {
+		box.Fallback = "octicon-workflow"
+		box.Tooltip = ctx.Locale.TrString("repo.desc.ci_repo")
 		if usedBy, _ := ctx.Data["AnorakCIUsedBy"].(string); usedBy != "" {
-			box.Pipeline += " · " + ctx.Locale.TrString("repo.desc.ci_repo_used_by", usedBy)
+			box.Tooltip += " · " + ctx.Locale.TrString("repo.desc.ci_repo_used_by", usedBy)
 		}
 	}
+	box.Color, box.Icon = box.Mark.ColorName(), box.Mark.Octicon(box.Fallback)
 	return box
 }
 
@@ -143,7 +146,7 @@ func AgentSidebarOpen(ctx *context.Context) {
 		ctx.HTTPError(http.StatusBadRequest)
 		return
 	}
-	if err := shared_anorak.SetSidebarOpen(ctx, open.Value()); err != nil {
+	if err := shared_anorak.SetSidebarOpen(ctx, ctx.Repo.Repository.ID, open.Value()); err != nil {
 		ctx.ServerError("SetSidebarOpen", err)
 		return
 	}
@@ -162,11 +165,12 @@ func AgentSidebarSetup(ctx *context.Context) {
 }
 
 // AgentSidebarSetupPost ticks (link, on) or unticks one of the repo's links in the doer's sidebar, gives it a colour
-// (color) or icon (icon), copies its links to all their repos (do=copy) or resets it (do=reset), and answers the popup
-// again. The doer's other pages follow with their next refresh, which this asks for.
+// (color) or icon (icon), puts the links a page showed in a new order (order, their keys), copies its links to all their
+// repos (do=copy) or resets it (do=reset), and answers the popup again. The doer's other pages follow with their next
+// refresh, which this asks for.
 func AgentSidebarSetupPost(ctx *context.Context) {
 	var err error
-	switch link, do, color, icon := ctx.FormString("link"), ctx.FormString("do"), ctx.FormString("color"), ctx.FormString("icon"); {
+	switch link, do, color, icon, order := ctx.FormString("link"), ctx.FormString("do"), ctx.FormString("color"), ctx.FormString("icon"), ctx.FormString("order"); {
 	case do == "copy":
 		err = shared_anorak.CopySidebarLinksToAll(ctx)
 	case do == "reset":
@@ -179,6 +183,8 @@ func AgentSidebarSetupPost(ctx *context.Context) {
 		}
 	case do == "" && shared_anorak.KnownSidebarLink(link) && ctx.FormOptionalBool("on").Has():
 		err = shared_anorak.ToggleSidebarLink(ctx, link, ctx.FormBool("on"))
+	case do == "" && link == "" && order != "":
+		err = shared_anorak.MoveSidebarLinks(ctx, strings.Split(order, ","))
 	default:
 		ctx.HTTPError(http.StatusBadRequest)
 		return
@@ -295,6 +301,10 @@ func AgentTasks(ctx *context.Context) {
 			manages[t.Index] = (t.DriverID == ctx.Doer.ID || ctx.Repo.Permission.IsAdmin()) && t.NodeRunID == 0 // only its run drives a node task
 		}
 		ctx.Data["AgentTasksManaged"] = manages
+		if ctx.Data["AgentTasksProject"], err = anorak_model.IsProject(ctx, ctx.Repo.Repository.ID); err != nil {
+			ctx.ServerError("IsProject", err)
+			return
+		}
 		if ctx.Data["AgentTasksPinned"], err = anorak_model.AgentTasksPinned(ctx, ctx.Doer.ID, tasks); err != nil {
 			ctx.ServerError("AgentTasksPinned", err)
 			return
@@ -352,6 +362,17 @@ func AgentTaskPage(ctx *context.Context) {
 		ctx.ServerError("GetAgentTask", err)
 		return
 	}
+	if ctx.IsSigned {
+		if err := anorak_service.SeeAgentTask(ctx, ctx.Doer.ID, task, task.HeadSeq); err != nil {
+			log.Error("agent task %d of repo %d: mark seen: %v", task.Index, ctx.Repo.Repository.ID, err) // the page shows anyway
+		}
+		layout, err := anorak_service.AgentLayoutOf(ctx, ctx.Doer.ID)
+		if err != nil {
+			ctx.ServerError("AgentLayoutOf", err)
+			return
+		}
+		ctx.Data["AgentLayout"] = layout.Task
+	}
 	rows, err := shared_anorak.TaskRows(ctx, []*anorak_model.AgentTask{task})
 	if err != nil {
 		ctx.ServerError("TaskRows", err)
@@ -382,7 +403,14 @@ func AgentTaskPage(ctx *context.Context) {
 	for _, name := range []string{"visibility", "rename", "rename_label", "rename_failed"} {
 		texts[name] = ctx.Locale.TrString("agents.task." + name)
 	}
+	for _, name := range []string{"pin", "unpin"} {
+		texts[name] = ctx.Locale.TrString("agents.task." + name)
+	}
+	for _, name := range []string{"to_plan", "to_work", "on_plan", "on_work", "delete"} { // the jump box's rows, less the words above
+		texts["jump_"+name] = ctx.Locale.TrString("agents.jump." + name)
+	}
 	texts["saved_work"] = ctx.Locale.TrString("agents.saved.title")
+	texts["about_path"] = ctx.Locale.TrString("agents.workspace.about_path")
 	shared_anorak.AddRepoTexts(ctx, texts)
 	for _, name := range agentEpicTexts {
 		texts["epic_"+name] = ctx.Locale.TrString("agents.epic." + name)
@@ -390,8 +418,14 @@ func AgentTaskPage(ctx *context.Context) {
 	for _, name := range []string{"delete", "delete_header", "delete_body", "delete_active", "delete_held", "delete_pull_open", "delete_branch_kept", "delete_branch"} {
 		texts[name] = ctx.Locale.TrString("agents.tasks." + name)
 	}
+	for _, name := range agentProjectTexts {
+		texts["project_"+name] = ctx.Locale.TrString("agents.project." + name)
+	}
 	for _, name := range []string{"pick_default_named", "pick_unlisted"} {
 		texts[name] = ctx.Locale.TrString("agents.models." + name)
+	}
+	if ctx.Repo.Project != nil {
+		texts["git_files_code_view"] = ctx.Locale.TrString("agents.project.open_in_files")
 	}
 	ctx.Data["Title"] = task.Title
 	ctx.Data["PageIsAgentTasks"] = true
@@ -413,6 +447,16 @@ func AgentTaskPage(ctx *context.Context) {
 	ctx.Data["AgentAttach"] = map[string]any{ // attachments as the issues', when the instance has them
 		"enabled": setting.Attachment.Enabled, "accept": setting.Attachment.AllowedTypes, "max_files": setting.Attachment.MaxFiles,
 	}
+	if ctx.IsSigned && task.NodeRunID == 0 {
+		canRun, err := anorak_service.CanRunAgents(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository)
+		if err != nil {
+			ctx.ServerError("CanRunAgents", err)
+			return
+		}
+		if canRun {
+			ctx.Data["AgentTaskTerminal"] = agentTaskTerminal(ctx, task)
+		}
+	}
 	if ctx.Doer != nil {
 		ctx.Data["PushTag"] = webpush_service.PageTag(ctx, ctx.Doer.ID, webpush_service.TaskTag(ctx.Repo.Repository.ID, task.Index))
 	}
@@ -431,11 +475,26 @@ var agentEpicTexts = []string{
 	"card_step", "card_steps", "card_done", "card_missing", "card_stopped", "card_stopped_nostep", "card_err_not_offered", "card_err_steps_started",
 }
 
+// agentProjectTexts are the Own branch card's and what else the page says of a chat's work in a project.
+var agentProjectTexts = []string{
+	"own_branch", "side_when", "state_no_branch", "state_not_added", "state_added", "state_nothing", "state_unknown", "adding",
+	"files_one", "files_many", "last_change", "add", "keep_trying", "kept_chat", "kept_project", "blocker_driver_only",
+	"blocker_no_permission", "blocker_done", "blocker_turn_running", "err_stale", "err_turn_running", "err_busy", "err_interrupted", "err_protected",
+	"clash_title", "clash_more", "clash_maybe_more", "clash_ask", "clash_folder", "clash_merge", "clash_merge_text", "clash_keep_chat", "clash_keep_project", "clash_rest", "clash_not_now",
+	"err_nothing_to_add", "err_forbidden", "err_signed_out", "err_add_failed", "added_line", "added_line_one", "added_line_none",
+	"not_in_yet", "not_in_unknown", "close_body", "delete_body", "same_files_title", "same_files_files", "mcp_unsaved",
+	"where_same_files", "where_own_branch", "saved_title", "saved_to_project", "saved_none", "saved_turn", "saved_history", "saved_last",
+	"saved_line", "saved_line_one", "saved_line_none", "saved_line_more", "saved_line_skipped", "saved_line_skipped_one", "saved_line_failed",
+	"saved_added", "saved_changed", "saved_deleted", "not_saved", "unsaved_clash", "unsaved_clash_more", "unsaved_protected", "unsaved_too_large",
+	"unsaved_busy", "unsaved_off_history", "unsaved_held", "unsaved_interrupted", "unsaved_other", "unsaved_kept", "unsaved_do_clash", "merge_reply",
+	"chat_seen_only_you", "chat_seen_others", "file_new",
+}
+
 // agentChatTexts are the texts the chat shows, each under agents.chat.<name>.
 var agentChatTexts = []string{
 	"driving", "damaged", "pending_saves", "connection_gone", "connection_signed_out", "connection_reconnecting",
 	"comment_label", "mode_plan", "mode_build", "mode_no_plan", "thinking", "tool_running", "tool_ok", "tool_error", "tool_denied",
-	"tool_omitted", "plan", "plan_revision", "plan_approved", "approval_title", "approval_waiting", "approval_allow_once",
+	"tool_omitted", "plan", "plan_revision", "copy_message", "copy_plan", "jump_latest", "jump_latest_new", "plan_approved", "approval_title", "approval_asked_by", "approval_waiting", "approval_allow_once",
 	"approval_allow_task", "approval_allow_all", "tools_allowed", "approval_deny",
 	"permission_title", "permission_why", "permission_why_title", "permission_details", "permission_settings", "permission_body_cut",
 	"permission_undo_yes", "permission_undo_no", "permission_undo_unknown",
@@ -443,7 +502,10 @@ var agentChatTexts = []string{
 	"ai_login_api_key", "ai_meter", "ai_meter_tokens", "ai_meter_title", "ai_model", "ai_model_filter",
 	"ai_model_none", "ai_queued_keeps", "ai_my_models", "agent_deleted", "settings_changed", "effort_changed", "fallback_missing", "fallback_unreachable", "fallback_moved", "server_stopped", "server_stopped_none_left", "err_no_server",
 	"mcp_title", "mcp_off", "mcp_allowed", "mcp_changed", "mcp_allow", "mcp_revoke", "mcp_next_turn", "mcp_invalid", "mcp_allowed_line", "mcp_off_line",
+	"agents_title", "agents_working", "agents_used", "agents_working_now", "agents_this_task", "agents_previous", "agents_none", "agents_sub_agent", "agents_role_coding", "agents_role_reviewer", "agents_role_node", "agents_turns", "agents_turns_n", "agents_reviews", "agents_reviews_n", "agents_signed_off", "agents_changes_needed", "agents_changes_needed_n", "agents_steps", "agents_steps_n", "agents_failed_after", "agents_failed_after_n", "agents_denied", "agents_unanswered", "agents_in_background", "agents_not_followed", "agents_turn", "agents_turn_review", "agents_more", "agents_show_all", "agents_now", "agents_not_in_chat", "agents_load_failed", "agents_state_running", "agents_state_ok", "agents_state_failed", "agents_state_none", "agents_asked", "agents_did", "agents_answered", "agents_text_more", "agents_text_open", "agents_text_less", "agents_more_steps", "agents_more_steps_n", "agents_left_out",
+	"agents_show_in_chat", "agents_close_sub", "agents_what_asked", "agents_what_did", "agents_what_answered", "agents_copy_asked", "agents_asked_unknown", "agents_asked_for", "agents_tokens", "agents_reported", "agents_started_by", "agents_started_by_sub", "agents_started_by_another", "agents_still_working", "agents_never_answered", "agents_empty_answer", "agents_no_steps_yet", "agents_no_steps", "agents_show_more", "agents_view_failed", "agents_try_again", "agents_not_in_task",
 	"context_title", "context_turn", "context_pick_turn", "context_during", "context_group_instructions", "context_group_skills", "context_group_mcp", "context_group_plugins", "context_group_tasks", "context_group_issues", "context_group_history", "context_loaded", "context_available", "context_loaded_count", "context_more_available", "context_more", "context_scope_repo", "context_scope_user", "context_scope_local", "context_scope_plugin", "context_scope_managed", "context_scope_system", "context_reason_nested", "context_reason_glob", "context_reason_include", "context_reason_compact", "context_reason_skill_call", "context_tasks_snapshot", "context_tasks_snapshot_count", "context_tasks_snapshot_more", "context_tasks_list", "context_task_read", "context_history_summary", "context_history_summary_one", "context_history_summary_any", "context_history_left_out", "context_history_left_out_one", "context_history_left_out_any", "context_private_hint",
+	"context_kept", "context_session_continued", "context_session_new", "context_session_shortened", "context_session_shortened_at", "context_session_continued_title", "context_session_new_title", "context_session_new_why_title", "context_session_shortened_title", "context_session_shortened_at_title", "context_session_why_takeover", "context_session_why_unfinished", "context_session_why_between", "context_session_why_too_much", "context_session_why_engine", "context_session_why_model_server", "context_session_why_other_task", "context_session_why_instructions", "context_session_why_rules", "context_session_why_references", "context_session_why_pause", "context_session_why_compacted", "context_session_why_state", "context_session_why_gone", "context_session_why_continue_failed", "context_session_why_folder", "context_session_why_none",
 	"pipeline_runs", "pipeline_runs_all", "artifacts", "artifacts_all", "artifact_open", "artifact_download", "artifact_revision", "artifact_deleted", "artifact_deleted_by",
 	"artifact_type_markdown", "artifact_type_html", "artifact_type_text", "artifact_type_pdf", "artifact_type_png", "artifact_type_jpeg", "artifact_type_gif", "artifact_type_webp", "artifact_type_svg",
 	"issues_title", "issues_none", "issues_no_issue_cant_sign_in", "issues_no_issue_cant_read", "issues_no_issue_blocked", "issues_link", "issues_search", "issues_no_results", "issues_closes", "issues_closes_read", "issues_unlink",
@@ -451,7 +513,8 @@ var agentChatTexts = []string{
 	"issue_closes_off_line", "issue_unlinked_line", "issue_unlinked_transferred_line", "issue_created_line", "issue_created_refs_line", "issue_made_line", "epic_made_line", "epic_made_incomplete_line", "epic_unmade_line", "autopilot_stopped_line", "autopilot_reason_checks_failed", "autopilot_reason_merge_blocked", "autopilot_reason_step_failed", "autopilot_reason_needs_you", "autopilot_reason_plan_ready", "autopilot_reason_question", "autopilot_reason_access_lost", "autopilot_reason_task_deleted", "autopilot_reason_transferred", "autopilot_reason_done", "autopilot_reason_off", "err_issue_too_many", "err_issue_invalid",
 	"git_title", "git_loading", "git_failed", "git_stale", "git_branch", "git_no_branch", "git_branch_merged",
 	"git_branch_closed", "git_branch_deleted", "git_branch_missing", "git_ahead_behind", "git_ahead_behind_upstream", "git_changes", "git_changes_vs",
-	"git_expand", "git_restore", "git_full_screen", "git_close_full_screen", "side_resize", "git_full_diff", "git_wrap", "git_view", "git_files", "git_files_one", "git_open_all", "git_fold_all", "git_unified", "git_split", "git_split_narrow", "git_hide_whitespace", "git_folders", "git_copy_path", "git_status_added", "git_status_modified", "git_status_deleted", "git_status_renamed", "git_hidden_lines", "git_hidden_line", "git_show_above", "git_show_below", "git_show_hidden", "git_deleted_file", "git_show_deleted", "git_only_whitespace", "git_file_failed", "git_changes_more", "git_changes_more_one", "git_changes_failed", "git_no_changes", "git_binary", "git_patch_truncated", "git_open_pull", "git_compare", "git_commits",
+	"git_expand", "git_restore", "git_full_screen", "git_close_full_screen", "side_resize", "side_customize", "side_done", "side_reset", "side_reset_header", "side_reset_body", "side_when_any", "side_if_any", "side_when_repos", "side_when_one_repo", "side_move", "side_hide", "side_show", "side_is_hidden", "side_is_shown", "side_hidden", "side_place", "side_first", "side_last", "side_reset_done", "side_not_saved", "side_changes_files", "git_full_diff", "git_wrap", "git_view", "git_files", "git_files_one", "git_tabs", "git_tab_files", "git_no_changes_yet", "git_files_tree", "git_files_filter", "git_files_clear", "git_files_collapse", "git_files_code_view", "git_files_pushed", "git_files_pushed_unknown", "git_files_working", "git_files_working_unknown", "git_files_start", "git_files_marks_cut", "git_files_more", "git_files_no_match", "git_files_failed", "git_files_none", "git_files_deleted", "git_files_changed_here", "git_file_back", "git_file_back_label", "git_file_lines", "git_file_line_one", "git_file_unchanged", "git_file_wrap", "git_file_folder", "git_file_code", "git_file_truncated", "git_file_binary", "git_file_too_large", "git_file_lfs", "git_file_link", "git_file_gone", "git_file_missing", "git_file_retry", "git_file_truncated_part", "git_file_refresh_failed", "git_file_see_changes", "git_file_marks_failed", "git_open_all", "git_fold_all", "git_unified", "git_split", "git_split_narrow", "git_hide_whitespace", "git_folders", "git_copy_path", "git_open_file", "git_ask_file", "git_edit_file", "git_edit_file_label", "git_edit_off", "git_status_added", "git_status_modified", "git_status_deleted", "git_status_renamed", "git_hidden_lines", "git_hidden_line", "git_show_above", "git_show_below", "git_show_hidden", "git_deleted_file", "git_show_deleted", "git_only_whitespace", "git_file_failed", "git_changes_more", "git_changes_more_one", "git_changes_failed", "git_no_changes", "git_binary", "git_patch_truncated", "git_open_pull", "git_compare", "git_commits",
+	"line_note", "line_note_private", "line_note_placeholder", "line_note_add", "line_note_write", "line_note_edit", "line_note_remove", "line_note_line", "line_note_lines", "line_note_before", "line_note_intro", "line_note_changed", "line_note_old", "line_note_old_lines", "line_notes", "line_notes_one", "line_notes_for", "line_notes_old", "line_notes_in_reply", "line_notes_some_in_reply", "line_notes_send", "line_notes_hint", "line_notes_show", "line_notes_hide",
 	"git_no_commits", "git_commit_count", "git_commit_count_one", "git_build", "git_note_between_turns", "git_note_running", "git_note_unsaved",
 	"git_checkpoint", "git_show_all", "git_fewer", "git_more", "git_pull", "git_pull_open", "git_pull_merged",
 	"git_pull_closed", "git_pull_checks", "git_approvals", "git_changes_requested", "git_merge_clean",
@@ -463,22 +526,27 @@ var agentChatTexts = []string{
 	"review_skipped_no_verdict", "review_title", "review_sign_off", "review_changes_needed", "review_severity_high", "review_severity_medium",
 	"review_severity_low", "reviewer_label", "reviewers", "reviewers_count", "reviewers_off", "reviewers_none", "reviews_switch", "reviewers_hint",
 	"review_fixes", "review_disputed", "review_stalled", "review_stalled_line", "history_summarized", "history_summarized_one", "history_summarized_any", "history_summarized_folds", "review_stalled_rounds", "review_stalled_disputed", "review_stalled_no_change",
-	"review_stalled_host_unsupported", "review_stalled_not_connected", "review_send_again", "review_dismiss", "review_findings_message", "composer_interrupts",
+	"review_stalled_host_unsupported", "review_stalled_not_connected", "review_send_again", "review_dismiss", "review_findings_message",
 	"git_upstream", "git_upstream_to", "git_upstream_checks", "git_upstream_commits", "git_upstream_send", "git_upstream_send_again", "git_upstream_blocker_closed",
-	"git_upstream_blocker_no_sign_in", "git_upstream_blocker_no_branch", "git_upstream_blocker_no_upstream_base", "git_upstream_blocker_nothing_to_send",
+	"git_upstream_blocker_no_sign_in", "git_upstream_blocker_no_branch", "git_upstream_blocker_same_files", "git_upstream_blocker_no_upstream_base", "git_upstream_blocker_nothing_to_send",
 	"upstream_confirm_header", "upstream_confirm_body", "upstream_sent", "upstream_open", "err_upstream", "err_upstream_push", "task_stopped", "task_resumed", "task_takeover", "task_closed", "task_reopened", "task_renamed", "task_merged", "task_closed_agent", "task_archived", "pr_opened", "ci_pull_merged", "git_ci_repo", "git_ci_pull_none", "git_ci_open_draft", "draft_card_tag_change", "draft_card_in", "draft_card_tag_draft", "draft_card_tag_live", "draft_card_open_live", "draft_card_node", "draft_card_nodes", "draft_card_file", "draft_card_files", "draft_card_more", "draft_card_starts_on", "draft_card_runs_as", "draft_card_starter", "draft_card_starter_or", "draft_card_open", "draft_card_try", "draft_card_promote", "draft_card_promoting", "draft_card_failed", "draft_card_waiting", "draft_card_waiting_for", "draft_card_promoted", "draft_card_promoted_version", "draft_card_none", "draft_card_older", "fleet_card_title", "fleet_card_change", "fleet_card_changes", "fleet_card_tag_new", "fleet_card_tag_removed", "fleet_card_try", "fleet_card_open_live", "fleet_card_failed", "fleet_card_changed", "fleet_card_behind", "fleet_card_older", "fleet_card_promoted", "fleet_card_promoted_version", "fleet_card_promoters", "fleet_card_promoters_more", "fleet_card_promoters_none", "fleet_pull_merged",
-	"extension", "queued", "working", "connection_error",
+	"extension", "preview_started_line", "preview_ports_line", "preview_port", "preview_ports", "preview_stopped_line", "preview_reason_driver", "preview_reason_agent", "preview_reason_completed", "preview_reason_archived", "preview_reason_idle", "preview_reason_takeover", "preview_reason_folder_moved", "preview_reason_folder_removed", "preview_reason_access_revoked", "preview_reason_host_gone", "preview_reason_switched_off", "preview_reason_host_stopped", "preview_reason_terminal_moved", "preview_reason_exited", "preview_crashed_line", "preview_crashed_lost",
+	"preview_tabs", "preview_tab_details", "preview_tab_preview", "preview_running", "preview_line_running", "preview_line_no_port", "preview_line_crashed", "preview_line_stopped", "preview_line_only", "preview_line_none", "preview_line_off", "preview_chat", "preview_chat_title", "preview_off_title", "preview_off_repo", "preview_off_host", "preview_only_title", "preview_only_text", "preview_only_hint", "preview_none_title", "preview_none_text", "preview_no_port_title", "preview_no_port_text", "preview_ask_start", "preview_ask_start_text", "preview_terminal_start", "preview_artifacts_hint", "preview_artifacts_link", "preview_artifacts_where", "preview_port_label", "preview_port_option", "preview_path_label", "preview_reload", "preview_width", "preview_phone", "preview_computer", "preview_new_tab", "preview_more", "preview_stop", "preview_stopping", "preview_stop_terminal", "preview_copy_address", "preview_error", "preview_error_not_allowed", "preview_error_no_app", "preview_error_app_not_answering", "preview_error_host_unreachable", "preview_error_busy", "preview_error_ended", "preview_error_not_set_up", "preview_try_again", "preview_frame_title", "preview_live_from", "preview_from_terminal", "preview_ask_page", "preview_ask_page_text_phone", "preview_ask_page_text_computer", "preview_ask_page_file_phone", "preview_ask_page_file_computer", "preview_ask_page_no_picture",
+	"preview_show_output", "preview_crashed_title", "preview_crashed_when", "preview_crashed_when_code", "preview_crashed_when_signal", "preview_crashed_when_lost", "preview_fix", "preview_fix_text", "preview_fix_text_output", "preview_all_output", "preview_output_title", "preview_output_back", "preview_output_copy", "preview_output_none", "preview_output_failed", "preview_stopped_title", "preview_ended_title", "preview_stopped_driver", "preview_stopped_driver_you", "preview_stopped_agent", "preview_stopped_completed", "preview_stopped_archived", "preview_stopped_idle", "preview_stopped_takeover", "preview_stopped_folder_moved", "preview_stopped_folder_removed", "preview_stopped_access_revoked", "preview_stopped_access_revoked_you", "preview_stopped_host_gone", "preview_stopped_switched_off", "preview_stopped_host_stopped", "preview_stopped_terminal_moved", "preview_stopped_exited", "preview_stopped_exited_terminal", "preview_time_hour", "preview_time_two_hours", "preview_time_hours", "preview_time_minutes", "preview_ask_again", "preview_reopen", "preview_reopen_text", "preview_unreachable_title", "preview_unreachable_text", "preview_reconnect", "preview_error_too_many_apps",
+	"app_card_running", "app_card_stopped", "app_card_crashed", "app_card_by_agent", "app_card_by_terminal", "app_card_open", "app_card_only",
+	"queued", "working", "connection_error",
 	"stopped_driver", "stopped_admin", "stopped_archived", "stopped_transferred", "stopped_recovered",
 	"stopped_driver_deleted", "stopped_access_revoked", "stopped_host_retired", "stopped_pipeline", "conversation", "earlier_turns", "find_label", "find_count", "find_none", "find_prev", "find_next", "find_close",
 	"voided_lease_lost", "voided_failed", "voided_stopped", "voided_takeover", "voided_closed", "voided_given_up",
 	"take_over", "stop", "resume", "close", "archive", "reopen", "close_header", "close_body", "close_merged", "close_merged_dismiss", "suggested_replies", "takeover_header", "takeover_body",
 	"approve", "edit", "save", "cancel", "answer_allow_once", "answer_allow_task", "answer_allow_all", "answer_allow_all_title", "answer_deny", "approval_edit_name", "approval_edit_name_title", "approval_edit_name_text",
 	"message_placeholder", "comment_placeholder", "comment_hint", "comment", "send", "mode",
-	"composer_done", "composer_archived", "composer_answer_or_send", "composer_stops_turn", "err_stale", "err_signed_out", "err_forbidden",
+	"composer_done", "composer_archived", "composer_queues", "composer_queues_touch", "composer_queues_loop", "composer_queues_loop_touch", "queue", "queue_title", "queue_hint", "queue_hint_mac", "stop_send", "stop_send_title", "stop_send_title_mac",
+	"queued_title", "queued_after_turn", "queued_after_loop", "queued_not_sent", "queued_edit", "queued_remove", "queued_send", "queued_drop", "queued_placeholder", "queued_plan_hint", "queued_held_approval", "queued_held_plan", "queued_held_question", "queued_held_review", "queued_held_failed", "queued_held_stopped", "queued_held_stopped_other", "queued_held_done", "queued_held_unsent", "err_queue_moved", "err_stale", "err_signed_out", "err_forbidden",
 	"err_not_connected", "err_too_large", "err_takeover_running", "err_failed", "err_no_base", "err_attachment", "err_not_eligible", "err_no_host", "err_no_own_host",
 	"err_not_mapped", "err_effort_unsupported", "plan_outdated", "plan_epic", "plan_epic_hint", "plan_step_title", "plan_step_text", "plan_step_add", "plan_step_remove", "plan_single", "plan_single_title", "plan_split", "plan_split_title", "dismiss", "send_hint", "attach",
 	"attach_remove", "attach_failed", "attach_too_many", "attach_uploading", "attachments",
 	"work", "work_for", "thought_for", "work_read", "work_read_n", "work_edit", "work_edit_n", "work_command", "work_command_n",
-	"work_other", "work_other_n", "work_checkpoint", "work_checkpoint_n", "work_failed", "step_thought", "step_read", "step_search",
-	"step_fetch", "step_edit", "step_write", "tag_allow_once", "tag_allow_task", "tag_allow_all", "tag_deny", "tag_voided", "working_on", "memory_note",
+	"work_other", "work_other_n", "work_checkpoint", "work_checkpoint_n", "work_sub_agent", "work_sub_agent_n", "work_failed", "step_thought", "step_read", "step_search",
+	"step_fetch", "step_edit", "step_write", "tag_allow_once", "tag_allow_task", "tag_allow_all", "tag_deny", "tag_voided", "working_on", "working_sub_agents", "working_sub_agents_n", "memory_note",
 }

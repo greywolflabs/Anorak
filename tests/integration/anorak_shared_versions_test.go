@@ -56,6 +56,9 @@ func TestAnorakSharedUseUpdate(t *testing.T) {
 		}, 10*time.Second, 50*time.Millisecond, "the promote offers its version")
 
 		assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body.String(), "pb-ftag-update", "the list tags it")
+		asked := NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", link+"?update=1"), http.StatusOK).Body)
+		assert.Contains(t, asked.Find(`[data-testid="use-update"]`).Text(), "Update: version")
+		assert.False(t, asked.Find("#pb-pane-repo").HasClass("tw-hidden"), "Home's link opens on This repo, where the update is")
 		var dialog struct {
 			Files []struct {
 				Path  string `json:"path"`
@@ -105,19 +108,19 @@ func TestAnorakNeedsYouUpdate(t *testing.T) {
 		promote("run: scan --lockfiles")
 
 		owner := loginUser(t, user2.Name)
-		row := fmt.Sprintf(`id="agents-inbox-update-%d"`, use.ID)
-		home := func() string {
-			return owner.MakeRequest(t, NewRequest(t, "GET", "/user/agents/home"), http.StatusOK).Body.String()
+		link := fmt.Sprintf("/%s/pipelines/shared/%d", code.FullName(), use.ID)
+		row := fmt.Sprintf(`href="%s?update=1" data-dismiss-url="%s/update/dismiss"`, link, link)
+		home := func() string { // the task list's Needs you, on Home and every AI page
+			return owner.MakeRequest(t, NewRequest(t, "GET", "/user/agents/sidebar"), http.StatusOK).Body.String()
 		}
 		assert.Contains(t, home(), row)
-		assert.Contains(t, home(), "this repository runs version 2")
-		sidebar := owner.MakeRequest(t, NewRequest(t, "GET", "/user/agents/sidebar"), http.StatusOK).Body.String()
-		assert.Contains(t, sidebar, "agent-sidebar-update", "the sidebar's Needs you holds it too")
+		assert.Contains(t, home(), "agent-sidebar-update")
+		jump := owner.MakeRequest(t, NewRequest(t, "GET", "/user/agents/jump"), http.StatusOK).Body.String()
+		assert.Contains(t, jump, fmt.Sprintf(`href="/%s/pipelines/shared/%d?update=1"`, code.FullName(), use.ID), "and the jump box's")
 		offers, err := anorak_model.VisiblePipelineUpdates(ctx, user4, 0)
 		require.NoError(t, err)
 		assert.Empty(t, offers, "a writer isn't asked")
 
-		link := fmt.Sprintf("/%s/pipelines/shared/%d", code.FullName(), use.ID)
 		owner.MakeRequest(t, NewRequest(t, "POST", link+"/update/dismiss"), http.StatusOK)
 		assert.NotContains(t, home(), row, "not now")
 		promote("run: scan --lockfiles --sbom")

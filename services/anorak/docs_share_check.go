@@ -150,7 +150,7 @@ func (w *shareWalk) visit(ctx context.Context, folder string) error {
 	if w.resume != "" {
 		limit = -1 // a folder on the way to where the last walk stopped, whose files it counted
 	}
-	listing, err := reconcileShareFolder(ctx, w.d, folder, limit)
+	listing, err := reconcileShareFolderAt(ctx, w.d, folder, true, limit) // the walk's folders are as their parents' listings spell them
 	if errors.Is(err, ErrDocNotExist) && folder != "" {
 		return nil // gone since its folder was listed
 	} else if err != nil {

@@ -16,6 +16,13 @@ func openAgentTurn(ctx context.Context, taskID int64) (*AgentTurn, bool, error) 
 	return turn, has, err
 }
 
+// LastAgentTurnEnd is when the task's last turn to end did, 0 when none has.
+func LastAgentTurnEnd(ctx context.Context, taskID int64) (int64, error) {
+	var turn AgentTurn
+	_, err := db.GetEngine(ctx).Where("task_id = ?", taskID).Desc("ended_unix").Cols("ended_unix").Get(&turn)
+	return turn.EndedUnix, err
+}
+
 // EndAgentTurn ends the task's running turn at unix time at, and the wait it was in.
 func EndAgentTurn(ctx context.Context, taskID, at int64) error {
 	turn, has, err := openAgentTurn(ctx, taskID)

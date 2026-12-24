@@ -1,3 +1,4 @@
+import type {QueuedMessage} from './queued.ts';
 import {GET} from '../../modules/fetch.ts';
 import type {AgentEvent} from './chat-model.ts';
 import type {EngineChoices} from './model-choices.ts';
@@ -6,6 +7,8 @@ import type {TaskIssue} from './task-issues.ts';
 import type {TaskEpic} from './task-epic.ts';
 import type {TaskArtifact} from './artifacts.ts';
 import type {EventRepo} from './added-repos.ts';
+import type {TaskPreview} from './task-preview.ts';
+import type {AgentsUsed} from './agents-used.ts';
 
 // A task's feed: events and their rendered markdown from the chat routes (routers/web/repo/agents_tasks.go), and for a
 // signed-in reader the live socket (agents_live.go), which says when there is more and streams the deltas.
@@ -19,7 +22,7 @@ export type TaskAgent = AIModel & {id: number, name: string, deleted?: boolean};
 export type RepoMCP = {servers: string[] | null, digest: string, invalid: boolean}; // the repo's .mcp.json where the task's next turn starts
 export type PipelineRun = {id: number, pipeline: string, status: ActionsStatus, status_label: string, ref_label: string, created: string, url: string};
 export type PipelineRuns = {runs: PipelineRun[], all_url?: string}; // the task's branch's, pull request's and its own, newest first
-export type TaskState = {task: Record<string, any>, may: Record<string, boolean>, users: Record<string, AgentUser>, engines?: AgentEngine[], coding_agents?: TaskAgent[], reviewer_agents?: TaskAgent[], repo_mcp?: RepoMCP, pipeline_runs?: PipelineRuns, artifacts?: TaskArtifact[], issues?: TaskIssue[], issue_lines_stale?: boolean, epic?: TaskEpic, node?: {ended: boolean}, blocked_host?: BlockedHost};
+export type TaskState = {task: Record<string, any>, may: Record<string, boolean>, users: Record<string, AgentUser>, engines?: AgentEngine[], coding_agents?: TaskAgent[], reviewer_agents?: TaskAgent[], repo_mcp?: RepoMCP, pipeline_runs?: PipelineRuns, artifacts?: TaskArtifact[], issues?: TaskIssue[], issue_lines_stale?: boolean, epic?: TaskEpic, node?: {ended: boolean}, blocked_host?: BlockedHost, agents?: AgentsUsed, preview?: TaskPreview, turn?: string, queued?: QueuedMessage};
 export type BlockedHost = {turn: string, name: string, link?: string, own?: boolean}; // the host a blocked turn ran on, for whoever can act on it
 export type FeedConnection = 'connecting' | 'live' | 'reconnecting' | 'polling' | 'error' | 'gone' | 'signed_out';
 

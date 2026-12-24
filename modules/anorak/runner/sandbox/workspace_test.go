@@ -40,8 +40,24 @@ func TestKeptWorkspace(t *testing.T) {
 	cloneURL, base, bare := gitServerAt(t)
 	u, _ := testSandbox(t, nil)
 	ws, _ := prepare(t, u, lease(cloneURL, base, true))
+	assert.True(t, ws.Made())
 	require.NoError(t, os.WriteFile(filepath.Join(ws.Dir(), "new.txt"), []byte("wip"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(ws.Dir(), "README.md"), []byte("changed\n"), 0o644))
+	session := &runner.KeptSession{Engine: "claude", Task: 1, Turn: "t1", State: json.Value(`{"session_id":"s"}`)}
+	require.NoError(t, ws.KeepSession(session))
+	ws, _ = prepare(t, u, lease(cloneURL, base, true))
+	assert.False(t, ws.Made(), "the folder's next turn finds it")
+	for _, want := range []string{"t1", ""} {
+		kept, err := ws.TakeSession()
+		require.NoError(t, err)
+		if want == "" {
+			assert.Nil(t, kept, "taken once")
+			continue
+		}
+		require.NotNil(t, kept, "the folder's next turn takes the session its last turn kept")
+		assert.Equal(t, want, kept.Turn)
+		assert.JSONEq(t, string(session.State), string(kept.State))
+	}
 	for range 2 {
 		ws, note := prepare(t, u, lease(cloneURL, base, true))
 		assert.FileExists(t, filepath.Join(ws.Dir(), "new.txt"), "a new turn or a retry keeps it")
@@ -58,9 +74,13 @@ func TestKeptWorkspace(t *testing.T) {
 
 	require.NoError(t, os.Remove(filepath.Join(ws.Dir(), "new.txt")))
 	sh(t, ws.Dir(), "git", "checkout", "--", "README.md")
+	require.NoError(t, ws.KeepSession(session))
 	ws, note = prepare(t, u, lease(cloneURL, moved, true))
 	assert.Nil(t, note)
 	assert.Equal(t, moved, sh(t, ws.Dir(), "git", "rev-parse", "HEAD"), "a clean folder is brought to the branch")
+	kept, err := ws.TakeSession()
+	require.NoError(t, err)
+	assert.Nil(t, kept, "which its kept session never read")
 	assert.Equal(t, "task/1-x", sh(t, ws.Dir(), "git", "rev-parse", "--abbrev-ref", "HEAD"))
 
 	sh(t, bare, "git", "update-ref", "refs/heads/task/1-x", base)
@@ -172,9 +192,16 @@ func TestPlanningCopyStartsOver(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(ws.Dir(), "a.txt"), []byte("a"), 0o644))
 	sh(t, ws.Dir(), "git", "add", "a.txt")
 	sh(t, ws.Dir(), "git", "commit", "--quiet", "-m", "a")
+	session := &runner.KeptSession{Engine: "claude", Task: 1, Turn: "t1", State: json.Value(`{"session_id":"s"}`)}
+	require.NoError(t, ws.KeepSession(session))
+	earlier := ws
 	ws, _ = prepare(t, u, plan)
 	assert.NoFileExists(t, filepath.Join(ws.Dir(), "a.txt"))
 	assert.Equal(t, base, sh(t, ws.Dir(), "git", "rev-parse", "HEAD"))
+	kept, err := ws.TakeSession()
+	require.NoError(t, err)
+	assert.Nil(t, kept, "a folder made again has no session of the earlier one's")
+	assert.Error(t, earlier.KeepSession(session), "and takes none from the earlier one's turn")
 }
 
 // TestInterruptedChange finishes a change a crash interrupted only from a state the change can leave, and otherwise

@@ -602,6 +602,9 @@ func DisconnectDriveStorage(ctx context.Context, doer *user_model.User, d Drive)
 		} else if row.Copying() {
 			return errDriveCopyBusy
 		}
+		if err := settleDriveShare(ctx, d, row); err != nil {
+			return err
+		}
 		files, bin, err := anorak_model.CountDriveFiles(ctx, d.Scope())
 		if err != nil {
 			return err

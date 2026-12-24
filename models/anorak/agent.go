@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 
 	"xorm.io/builder"
@@ -66,6 +67,7 @@ type AgentTask struct {
 	ReviewStalled    string              `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`         // why the review loop stopped for the person, until the next turn
 	AutoTitle        bool                `xorm:"NOT NULL DEFAULT false"`                  // the title came from the instruction, until the agent renames the task
 	NodeRunID        int64               `xorm:"INDEX NOT NULL DEFAULT 0"`                // a pipeline's agent node: the Actions run it belongs to
+	PullID           int64               `xorm:"INDEX NOT NULL DEFAULT 0"`                // a pull request's reviews: the pull request
 	Unlisted         bool                `xorm:"NOT NULL DEFAULT false"`                  // a node task kept out of task lists: its run links to it
 	TitleLocked      bool                `xorm:"NOT NULL DEFAULT false"`                  // a person renamed the task, so nothing renames it automatically
 	PullLinesSeq     int64               `xorm:"NOT NULL DEFAULT 0"`                      // the latest event that changes its pull requests' issue lines
@@ -74,10 +76,19 @@ type AgentTask struct {
 	Permissions      agent.Permissions   `xorm:"JSON TEXT"`                               // the driver's answers for what agents may do, as task.created or the latest takeover recorded them
 	FileChanged      bool                `xorm:"NOT NULL DEFAULT false"`                  // the agent changed a file in a build turn, which is when the task's issue is due
 	TurnEdits        []string            `xorm:"JSON TEXT"`                               // the current build turn's file-editing calls with no result yet, until FileChanged
+	SubAgentsRunning int                 `xorm:"NOT NULL DEFAULT 0"`                      // its anorak_agent_sub_agent rows running, 0 with no running turn
 	IssueDue         bool                `xorm:"INDEX NOT NULL DEFAULT false"`            // the task's own issue waits to be made; the projection never clears it
 	IssueRetitle     bool                `xorm:"INDEX NOT NULL DEFAULT false"`            // its automatic title changed, so the task's issue may follow it
 	NoIssue          string              `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`         // why its driver couldn't post the task's issue
 	Autopilot        bool                `xorm:"NOT NULL DEFAULT false"`                  // an epic's auto pilot started it, as task.created says
+	App              *agent.TaskApp      `xorm:"JSON TEXT"`                               // its app as x.preview.* say, nil before one started or after a takeover
+	Added            *agent.TaskAdded    `xorm:"JSON TEXT"`                               // what its latest Add to the project brought in, nil before one
+	Saved            *agent.TaskSaved    `xorm:"JSON TEXT"`                               // a same-files chat's latest save, nil before one
+	Unsaved          *agent.TaskUnsaved  `xorm:"JSON TEXT"`                               // why its folder may hold work no save has, until the next save
+	NoticeSeq        int64               `xorm:"NOT NULL DEFAULT 0"`                      // the latest event its driver didn't cause, which marks the task unread until they see it
+	// the driver's message waiting for the turn to end, for nobody else; the projection only clears it. Each save gives it a new ID
+	QueuedID string               `xorm:"VARCHAR(36) NOT NULL DEFAULT ''"`
+	Queued   *agent.QueuedMessage `xorm:"JSON LONGTEXT"`
 	// what Home shows of the task, folded from its events as the task page reads them
 	FoldVersion     int                `xorm:"NOT NULL DEFAULT 0"` // the inbox fold the row was built with; older rows are backfilled
 	FoldSeq         int64              `xorm:"NOT NULL DEFAULT 0"` // the last event this fold saw; behind head_seq when an older process projected after it
@@ -90,9 +101,10 @@ type AgentTask struct {
 	Activity        string             `xorm:"TEXT"`                           // the running turn's latest tool, cut short
 	ActivityUnix    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	TurnReview      bool               `xorm:"NOT NULL DEFAULT false"` // the current or last turn is a review
+	TurnSaves       bool               `xorm:"NOT NULL DEFAULT false"` // the current or last turn is a same-files Work turn, whose completion saves
 	TurnStartedUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	StatusSince     timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
-	FailReason      string             `xorm:"TEXT"` // why the task failed, a turn.failed reason or lease_lost, while it is failed
+	FailReason      string             `xorm:"TEXT"` // why the task failed, a turn.failed reason or lease_lost, while it is failed; why it was stopped, while it is stopped
 	// the latest Merge all run, from merge_all.*
 	MergeRun       string                  `xorm:"VARCHAR(36) NOT NULL DEFAULT ''"`
 	MergeState     string                  `xorm:"VARCHAR(16) INDEX NOT NULL DEFAULT ''"` // running, stopped or finished
@@ -101,6 +113,7 @@ type AgentTask struct {
 	MergePins      map[int64]agent.MergePR `xorm:"JSON TEXT"`
 	MergeStoppedAt int64                   `xorm:"NOT NULL DEFAULT 0"` // the repo it stopped at
 	MergeReason    string                  `xorm:"VARCHAR(32) NOT NULL DEFAULT ''"`
+	MergeHomeSHA   string                  `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"` // home's merge commit, once its merge in the run is recorded
 	CreatedUnix    timeutil.TimeStamp      `xorm:"created"`
 	UpdatedUnix    timeutil.TimeStamp      `xorm:"updated"`
 }
@@ -286,6 +299,9 @@ type AgentRunner struct {
 	// Builtin is the instance's own host, which the install sets up on the server, running agents as the account that
 	// installed it; it serves only the instance's owner.
 	Builtin bool `xorm:"NOT NULL DEFAULT false"`
+	// KeepSessions is the host page's kept sessions switch: on, off, or empty while nobody set it, which is on
+	//.
+	KeepSessions string `xorm:"VARCHAR(8) NOT NULL DEFAULT ''"`
 	// TitleClaimUntil (unix ms) holds the host's one title job slot, taken before a job is claimed for it
 	TitleClaimUntil int64              `xorm:"NOT NULL DEFAULT 0"`
 	CreatedUnix     timeutil.TimeStamp `xorm:"created"`
@@ -296,6 +312,17 @@ func (*AgentRunner) TableName() string { return "anorak_agent_runner" }
 
 // Active is a host that takes work: not retiring.
 func (r *AgentRunner) Active() bool { return r.State != HostRetiring }
+
+// The host page's kept sessions switch, as AgentRunner.KeepSessions keeps it.
+const (
+	KeepSessionsOn  = "on"
+	KeepSessionsOff = "off"
+)
+
+// KeepsSessions is whether the host page's switch keeps sessions: unless an admin turned it off.
+func (r *AgentRunner) KeepsSessions() bool {
+	return r.KeepSessions != KeepSessionsOff
+}
 
 type ConnectionStatus string
 
@@ -388,12 +415,12 @@ func init() {
 // agentRepoTables are the tables whose rows belong to one repo.
 var agentRepoTables = []any{
 	new(AgentTask), new(AgentPlanRevision), new(AgentTurn), new(AgentAttempt), new(AgentLease), new(AgentEvent), new(AgentReceipt), new(AgentAttachment), new(MemoryReview),
-	new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink), new(AgentTaskRepo),
+	new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink), new(AgentTaskRepo), new(AgentSubAgent), new(AgentApp), new(Project), new(ProjectOp),
 }
 
 // agentPersonRepoTables are the tables whose rows belong to a person in one repo, so a transfer leaves them be, and
 // the rows go only with the repo or the person.
-var agentPersonRepoTables = []any{new(AgentRepoDefault), new(AgentTaskPin), new(AgentRepoSetup), new(MCPAllowance), new(MCPJob)}
+var agentPersonRepoTables = []any{new(AgentRepoDefault), new(ProjectPick), new(AgentTaskPin), new(AgentTaskSeen), new(AgentRepoSetup), new(MCPAllowance), new(MCPJob), new(AgentFolderOpening)}
 
 func GetAgentTask(ctx context.Context, repoID, index int64) (*AgentTask, bool, error) {
 	return db.Get[AgentTask](ctx, builder.Eq{"repo_id": repoID, "`index`": index})
@@ -407,6 +434,27 @@ func GetAgentTaskByID(ctx context.Context, id int64) (*AgentTask, bool, error) {
 	return db.Get[AgentTask](ctx, builder.Eq{"id": id})
 }
 
+// LockAgentTask reads a task, its row locked until the transaction ends where the database has row locks: what the
+// transaction decides of it holds against an event projected meanwhile.
+func LockAgentTask(ctx context.Context, id int64) (*AgentTask, bool, error) {
+	return lockRow[AgentTask](ctx, id)
+}
+
+// LockAgentRunner is LockAgentTask for an agent host's row.
+func LockAgentRunner(ctx context.Context, id int64) (*AgentRunner, bool, error) {
+	return lockRow[AgentRunner](ctx, id)
+}
+
+func lockRow[T any](ctx context.Context, id int64) (*T, bool, error) {
+	sess := db.GetEngine(ctx).ID(id)
+	if setting.Database.Type.IsMySQL() || setting.Database.Type.IsPostgreSQL() {
+		sess = sess.ForUpdate()
+	}
+	row := new(T)
+	has, err := sess.NoAutoCondition().Get(row)
+	return row, has, err
+}
+
 // GetAgentTasksByIDs maps the repo's tasks by ID, leaving out IDs it has none with.
 func GetAgentTasksByIDs(ctx context.Context, repoID int64, ids []int64) (map[int64]*AgentTask, error) {
 	found := make(map[int64]*AgentTask, len(ids))
@@ -414,6 +462,15 @@ func GetAgentTasksByIDs(ctx context.Context, repoID int64, ids []int64) (map[int
 		return found, nil
 	}
 	return found, db.GetEngine(ctx).Where(builder.Eq{"repo_id": repoID}).In("id", ids).Find(&found)
+}
+
+// AgentTasksOnBranches are the repo's tasks whose branch is one of branches.
+func AgentTasksOnBranches(ctx context.Context, repoID int64, branches []string) ([]*AgentTask, error) {
+	var found []*AgentTask
+	if len(branches) == 0 {
+		return found, nil
+	}
+	return found, db.GetEngine(ctx).Where(builder.Eq{"repo_id": repoID}).In("branch", branches).Find(&found)
 }
 
 // GetAgentTasksInRepos is GetAgentTasksByIDs of tasks in any of repoIDs.
@@ -429,14 +486,15 @@ func GetAgentTasksInRepos(ctx context.Context, repoIDs, ids []int64) (map[int64]
 const FailedWaitsFor = 3 * 24 * time.Hour
 
 // NeedsDriverCond selects the user's tasks that ask them something, Home's inbox's Needs you: a tool approval, a plan,
-// suggested replies, a stalled review loop or a recent failure. A node task waits for nobody. An empty replies list
+// suggested replies, a stalled review loop, a recent failure or a held message. A node task waits for nobody. An empty replies list
 // is live but asks nothing.
 func NeedsDriverCond(userID int64, now time.Time) builder.Cond {
 	failedSince := timeutil.TimeStamp(now.Add(-FailedWaitsFor).Unix())
 	return builder.Eq{"driver_id": userID, "node_run_id": 0}.And(
 		builder.In("status", agent.StatusNeedsYou, agent.StatusPlanReady).
 			Or(builder.Eq{"status": agent.StatusIdle}.And(builder.Eq{"replies_live": true}.And(builder.Neq{"replies": "[]"}).Or(builder.Neq{"review_stalled": ""}))).
-			Or(builder.Eq{"status": agent.StatusFailed}.And(builder.Gte{"status_since": failedSince})),
+			Or(builder.Eq{"status": agent.StatusFailed}.And(builder.Gte{"status_since": failedSince})).
+			Or(builder.Neq{"queued_id": ""}.And(builder.In("status", agent.StatusIdle, agent.StatusStopped, agent.StatusFailed))),
 	)
 }
 
@@ -519,6 +577,12 @@ func DeleteAgentRowsByRepo(ctx context.Context, repoID int64) error {
 	if err := deleteAgentEpics(ctx, builder.Eq{"repo_id": repoID}); err != nil { // its issues are gone with it
 		return err
 	}
+	if _, err := db.GetEngine(ctx).Where(builder.In("task_id", builder.Select("id").From("anorak_agent_task").Where(builder.Eq{"repo_id": repoID}))).Delete(new(AgentAppGrant)); err != nil {
+		return err
+	}
+	if err := deleteAgentApps(ctx, builder.Eq{"repo_id": repoID}); err != nil { // their host is told to stop a run the server doesn't have
+		return err
+	}
 	for _, table := range slices.Concat(agentRepoTables, agentPersonRepoTables) {
 		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(table); err != nil {
 			return err
@@ -549,13 +613,25 @@ func DeleteAgentTaskRows(ctx context.Context, task *AgentTask) ([]string, error)
 		if _, err := repo_model.DeleteAttachments(ctx, attachments, false); err != nil {
 			return nil, err
 		}
-		for _, table := range []any{new(AgentPlanRevision), new(AgentTurn), new(AgentAttempt), new(AgentLease), new(AgentEvent), new(AgentAttachment), new(MemoryReview), new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink), new(AgentTaskRepo)} {
+		for _, table := range []any{new(AgentPlanRevision), new(AgentTurn), new(AgentAttempt), new(AgentLease), new(AgentEvent), new(AgentAttachment), new(MemoryReview), new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink), new(AgentTaskRepo), new(AgentSubAgent), new(ProjectOp)} {
 			if _, err := db.GetEngine(ctx).Where("task_id = ?", task.ID).Delete(table); err != nil {
 				return nil, err
 			}
 		}
-		if _, err := db.GetEngine(ctx).Where("repo_id = ? AND task_index = ?", task.RepoID, task.Index).Delete(new(AgentTaskPin)); err != nil {
+		if err := DeleteAgentAppGrants(ctx, task.ID); err != nil {
 			return nil, err
+		}
+		if err := deleteAgentApps(ctx, builder.Eq{"task_id": task.ID}); err != nil { // their host is told to stop a run the server doesn't have
+			return nil, err
+		}
+		// the row stays, so its number never goes back
+		if _, err := db.GetEngine(ctx).Table(new(AgentFolderOpening)).Where("task_id = ?", task.ID).Update(map[string]any{"task_id": 0}); err != nil {
+			return nil, err
+		}
+		for _, table := range []any{new(AgentTaskPin), new(AgentTaskSeen)} {
+			if _, err := db.GetEngine(ctx).Where("repo_id = ? AND task_index = ?", task.RepoID, task.Index).Delete(table); err != nil {
+				return nil, err
+			}
 		}
 		if err := forgetAgentMadeIssueTasks(ctx, builder.Eq{"task_id": task.ID}); err != nil { // the issues it made stay
 			return nil, err
@@ -596,6 +672,28 @@ func MoveAgentRowsToOwner(ctx context.Context, repoID, ownerID int64) error {
 // UpdateAgentTaskCols writes the named columns of a task's row.
 func UpdateAgentTaskCols(ctx context.Context, task *AgentTask, cols ...string) error {
 	_, err := db.GetEngine(ctx).ID(task.ID).Cols(cols...).Update(task)
+	return err
+}
+
+// SetQueuedMessage writes the task's waiting message, which leaves its place in the lists ordered by activity.
+func SetQueuedMessage(ctx context.Context, task *AgentTask) error {
+	_, err := db.GetEngine(ctx).ID(task.ID).NoAutoTime().Cols("queued_id", "queued").Update(task)
+	return err
+}
+
+// ClearQueuedMessage forgets the task's waiting message, only the one named id unless that is empty.
+func ClearQueuedMessage(ctx context.Context, taskID int64, id string) error {
+	sess := db.GetEngine(ctx).Where("id = ?", taskID)
+	if id != "" {
+		sess = sess.And("queued_id = ?", id)
+	}
+	_, err := sess.NoAutoTime().Cols("queued_id", "queued").Update(new(AgentTask))
+	return err
+}
+
+// ClearQueuedMessagesOf forgets every message the user has waiting, as their account goes.
+func ClearQueuedMessagesOf(ctx context.Context, userID int64) error {
+	_, err := db.GetEngine(ctx).Where("driver_id = ? AND queued_id <> ''", userID).NoAutoTime().Cols("queued_id", "queued").Update(new(AgentTask))
 	return err
 }
 
@@ -656,6 +754,27 @@ func MarkAgentPendingStops(ctx context.Context, repoID int64, reason string) err
 		Where("repo_id = ? AND pending_stop = '' AND status IN (?, ?, ?)", repoID, agent.StatusQueued, agent.StatusRunning, agent.StatusNeedsYou).
 		Update(map[string]any{"pending_stop": reason})
 	return err
+}
+
+// AgentBuildTurnsSince counts a task's build turns that started after journal seq since, and gives the seqs of the
+// turn.failed events that ended any of them.
+func AgentBuildTurnsSince(ctx context.Context, taskID, since int64) (count int64, failed []int64, err error) {
+	count, err = db.GetEngine(ctx).Where("task_id = ? AND mode = ? AND seq > ?", taskID, agent.PhaseBuild, since).Count(new(AgentTurn))
+	if err != nil {
+		return 0, nil, err
+	}
+	err = db.GetEngine(ctx).Table("anorak_agent_event").Cols("anorak_agent_event.seq").
+		Join("INNER", "anorak_agent_turn", "anorak_agent_turn.turn_id = anorak_agent_event.turn_id").
+		Where("anorak_agent_event.task_id = ? AND anorak_agent_event.kind = ? AND anorak_agent_turn.mode = ? AND anorak_agent_turn.seq > ?", taskID, agent.KindTurnFailed, agent.PhaseBuild, since).
+		Find(&failed)
+	return count, failed, err
+}
+
+// LatestAgentEventSeq is the seq of a task's latest event of kind, 0 when it has none.
+func LatestAgentEventSeq(ctx context.Context, taskID int64, kind agent.Kind) (int64, error) {
+	var seq int64
+	_, err := db.GetEngine(ctx).Table("anorak_agent_event").Where("task_id = ? AND kind = ?", taskID, kind).Select("COALESCE(MAX(seq), 0)").Get(&seq)
+	return seq, err
 }
 
 // CountAgentBuildAttempts counts a task's attempts of build turns. The first one marks the task branch as set up.

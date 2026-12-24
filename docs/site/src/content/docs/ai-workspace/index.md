@@ -11,7 +11,8 @@ you or does the work on a branch of its own. Each piece of work is a **task**: a
 repository it works in.
 
 **AI** in the top bar of every page opens Home, with your tasks of every repository; from inside a repository it opens
-Home with that repository picked. Repositories have no AI tab: they open on their code.
+Home with that repository picked. While tasks need you, **AI** shows how many, and so does the browser tab's title,
+like `(2) Home - Anorak`, also while Anorak waits in a background tab. Repositories have no AI tab: they open on their code.
 
 Out of the box, only the owner starts tasks: the built-in agent host runs only the owner's agents (see
 [Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team)). Everyone who can read a repository's code can read its tasks.
@@ -25,11 +26,15 @@ like Home:
 - the page has no repository header, so the work gets the whole height of the screen. A purple box names the
   repository: under the title of a task, with its branch, who drives it and its AI, and at the top of the other AI
   pages. Click it to open the repository's code, where its tabs are (Issues, Pull Requests, Releases, Settings, ...)
-- the top bar and a task's title, with its buttons and that purple box, stay on screen while the chat scrolls under
-  them, as the reply box stays at the bottom, so you never scroll back up a long chat to reach them. On a phone only the
-  top bar and the task's name stay
+- the page fills the window and doesn't scroll itself: the task list, the page beside it, and on a task the chat and
+  its side panel each scroll by themselves (on a Mac only that part springs at its end). The top bar, a task's title
+  with its buttons and that purple box, and the reply box at the bottom never move, so you never scroll back up a long
+  chat to reach them. On a phone the whole page scrolls, and only the top bar and the task's name stay
+- on a task you drive, the first of those buttons, **Terminal** (or Ctrl+\`, also on a Mac), opens a shell in the task's
+  own folder in a drawer along the bottom of the task, under the chat and the reply box; on a phone it opens it full
+  screen, with the task's name at the top to come back (see [From a task](/terminal/#from-a-task))
 - the list on the left is [your one list](#the-task-list) of tasks and repositories, with this repository open, with
-  **New task** (Ctrl+K, or ⌘K on a Mac) and a search box
+  **New task** and a search box
 - drag the line on the right of that list to make it wider or narrower (or focus it and use the arrow keys);
   double-click the line to put it back to its usual width. The hide button beside **New task**, or pulling the line far
   to the left, hides the list, and **Tasks** at the top of the page shows it again. Your browser remembers both
@@ -44,23 +49,43 @@ you can run its agents, carrying over the branch, file, pipeline or issue it nam
 ## The task list
 
 The list on the left of every AI page, and of Home, is the same everywhere: your tasks of every repository where you can
-run agents, then your repositories.
+run agents, then your [projects](/ai-workspace/projects/) and your repositories.
 
-![The task list: two pinned tasks, one of them saying your turn, Needs you counting three with it, one to review and one running, each naming its repository after a small square of its colour, then the repositories, each with its colour and icon (notes still grey), with webapp open on its latest tasks, among them a failed task that no longer needs you, then its links, ending in a +](../../../assets/task-list.png)
+![The task list, each section's title with an arrow before it: two pinned tasks, a finished one with a grey tick and one saying your turn and unread, with a bold title and a small dot, Needs you counting three with it, one to review, and Running folded down to its title with a 2 beside it, each naming its repository after a small square of its colour, then the projects by name, Home lab plans open in a box of its own on its two tasks and its Files, Drive, Memory and Terminal, with + New project under them, then the repositories, with the words automatic order beside their title, each with its colour and icon (notes still grey), docs-site closed with a dot for the unread task inside, and webapp open in its box on its latest tasks, among them the unread one, a failed task that no longer needs you and a finished one with its tick, then its links, ending in a +, and the Customize button at the bottom](../../../assets/task-list.png)
 
 - On top are **Pinned** (the ones you [pinned](#pin-a-task), also other people's), **Needs you** with how many (the
-  same tasks as Home's **Needs you**: the agent asked you something, wants a plan approved or a tool allowed, its
-  review loop stopped for you, or its turn failed in the last three days, and the shared pipeline updates Home asks you
-  about; the count includes pinned ones, so it matches Home), **Ready to review** (your tasks with an open pull request to look at, as on Home) and **Running**. Each task says
+  tasks the number on **AI** in the top bar counts: the agent asked you something, wants a plan approved or a tool allowed, its
+  review loop stopped for you, its turn failed in the last three days, or it holds a
+  [message of yours](#send-a-message-while-it-works) that wasn't sent, and the shared pipeline updates waiting for
+  you; the count includes pinned ones, so it matches **AI**), **Ready to review** (your tasks with an open pull request to look at) and **Running**. Each task says
   under its title which repository it's in and how long ago it changed, in short: **now**, **5m**, **3h**, **2d**,
-  **1y**, as on Home; hover over it to see what it waits for.
-- **Repositories** lists the ones Home lists, the ones with tasks that need you first, each with how many need you,
-  then those where you have saved work or a [memory](/ai-workspace/memory/) note but can no longer run agents
+  **1y**; hover over it to see what it waits for and the agent's last line. A task whose
+  [sub-agents](/ai-workspace/sub-agents/#in-the-task-lists) are working says how many, such as **2 sub-agents**.
+- The mark before a task says where it stands: amber when it waits for you, blue while it runs, red when it failed, a
+  grey tick once it's finished, and a grey dot when it was stopped or archived, or is a pull request to look at. Only
+  the tasks that want something have a colour.
+- **Projects** lists your [projects](/ai-workspace/projects/), each by its name, with **+ New project** under them. A
+  project opens like a repository, with its chats and its **Files**, **Drive**, **Memory** and **Terminal**.
+- **Repositories** lists the ones Home lists, each with how many of its tasks need you. Until you
+  [drag one](#put-the-list-in-your-order) they are in the automatic order: the ones with tasks that need you first, then
+  the ones with a running task, then by latest change. After them come those where you have saved work or a [memory](/ai-workspace/memory/) note but can no longer run agents
   (archived, agents switched off, or you lost write access). Those show only the links you can still open, such as
   **Code**, **Saved work** and **Memory**, no tasks and no **Terminal**, and can't be picked for a new task.
-  Click one to open it: its latest tasks, then links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (the shared one and yours), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open (you can [pick other links](#set-up-a-repository)), and
+  Click one to open it, in a box of its own so you see where it ends: its latest tasks, then links to its **Code**, **Issues**, **Pulls**, **Pipelines**, **Drive**, **Memory** (the shared one and yours), **Saved work** (when there is some) and **Terminal**, whichever it has and you can open (you can [pick other links](#set-up-a-repository)), and
   **All tasks in <repository> →**. The repository of the page you're on is open already (on Home, none is). Anorak remembers which ones
   you opened or closed until you sign out. Under the list are **New repository**, **Import** and **Git dashboard**.
+- Click a section's title, such as **Pinned**, **Needs you**, **Ready to review**, **Running**, **Projects** or
+  **Repositories**, to fold it down to its title, and click it again to open it; the arrow before the title points
+  right while it's folded. A folded **Needs you** still shows how many, and a folded **Pinned**, **Ready to review** or
+  **Running** says how many tasks it holds. A search shows its results in folded sections too. Anorak remembers which
+  ones you folded until you sign out.
+- A task with something new you haven't seen has its title in bold and a small dot after it, in every group and
+  under its repository: the agent finished a turn, failed, asked you something or proposed a plan, a
+  review came back or stopped, someone else commented, wrote in it, opened or merged its pull request or stopped it, or
+  Anorak stopped it because its agent host or your access went away. What you do yourself never marks it. Opening the
+  task clears the mark at once on every device you're signed in on, and while its page is open nothing new marks it.
+  A closed repository with such a task shows the dot after its name, so you know to open it. The mark is not a count:
+  **Needs you** and the number on **AI** stay the same.
 - A task that needs you shows both on top and under its repository, so your next job is always first and a
   repository's own list stays complete. A task that asks you nothing, like a finished chat or a failure older than
   three days, shows only under its repository. The count on a repository counts the same tasks and updates as
@@ -77,34 +102,175 @@ run agents, then your repositories.
   among equally good matches; the first four show, **Show N more** adds the rest.
 - Clicking one opens the task at that message: earlier turns load until it's on screen, outlined. A find bar over the
   chat says which match it is of how many in that task, **↑** and **↓** (or Enter and Shift+Enter) go to the others, and
-  Esc or **✕** closes it. The list keeps your search and its results, so you can try the next one.
+  Esc or **✕** closes it. The list keeps your search and its results, so you can try the next one, and going back in
+  the browser shows them too.
 - The list updates by itself as tasks change, in any repository.
+
+### Put the list in your order
+
+Work in the same few repositories every day? Drag them to the top. Review all day? Put **Ready to review** first. Press on
+a thing that moves, drag it where you want it and let go.
+
+- **A section** moves by its title, with everything in it: **Pinned**, **Needs you**, **Ready to review**, **Running**,
+  **Projects** and **Repositories**. It still shows only when it has something. **New repository**, **Import** and
+  **Git dashboard** stay at the bottom.
+- **A pinned task** moves up and down inside **Pinned**. A plain click still opens it, and its menu is as before.
+- **A repository** moves by its line. An open one takes its tasks and links along. A plain click still opens or closes
+  it, and its icon still opens [its setup](#set-up-a-repository).
+- **A link under a repository** (Code, Issues, Terminal…) moves among that repository's links, or that project's.
+  It has no dots: drag the link itself. A plain click still opens its page, and the **+** stays last. More in
+  [Set up a repository](#set-up-a-repository).
+
+Tasks under **Needs you**, **Ready to review** and **Running** don't move: Anorak sorts them by what needs you, and an order
+made by hand would be wrong as soon as one of them changes. Projects keep the automatic order inside their section.
+
+- **"automatic order"** beside **Repositories** turns into **"your order"** once you drag one. From then on the list
+  stays as you put it, however busy a repository gets. How many of its tasks need you still shows on its line, and
+  **Needs you** on top still lists them.
+- **A repository that is new to the list** shows up on top, above the ones you placed.
+- **It's saved with your account**: the same on every AI page, in every browser and on your phone. Another page you
+  have open shows it when its list next updates.
+- **Customize**, at the bottom of the list, shows the dots on everything that moves and draws an edge around each link.
+  It also lists the sections that are empty right now, with a dashed edge, so you can place them before they have
+  something. **Done** closes it, and
+  **Reset**, after asking, puts the sections back in Anorak's order, your pinned tasks back to the latest pinned first
+  and your repositories back in the automatic order. It leaves the links as they are; each repository's **+** has a
+  Reset of its own.
+- **With the keyboard**, open Customize, Tab to the dots of a section, a pinned task or a repository and press the up or
+  down arrow key. For a link, Tab to it and press the left or right arrow key; Enter still opens its page.
+- **On a phone or with a finger**, nothing moves until you tap Customize. Drag a thing by its dots, or a
+  link by itself; everywhere else a finger still scrolls the list, a tap opens a task or a link's page, and a long
+  press opens a task's menu.
+- **Esc** while you drag puts the thing back.
+- **While you search**, nothing moves, since the list shows results. Clear the search box to move things again.
+
+The order changes nothing else: which repositories are listed and the repository picker stay as they are.
 
 ### Set up a repository
 
-Each repository you open in the list ends its links with a **+** (dashed edge). Click it, or the repository's icon
+Each repository you open in the list ends its links with a **+**. Click it, or the repository's icon
 in the list, to give that repository a colour and an icon and choose which links it shows, for you alone.
 
-![The setup popup of webapp, open under its icon in the task list: Color with eight round swatches, blue picked, and Icon with twelve icons, the rocket picked, above Links with Code, Issues, Pulls, Pipelines, Drive, Memory and Terminal ticked, then Projects, Releases, Packages, Activity and Settings unticked, and Copy links to all and Reset at the bottom](../../../assets/repo-setup.png)
+![The setup popup of webapp, open under its icon in the task list: Color with eight round swatches, blue picked, and Icon with thirteen icons, the rocket picked, above Links with Code, Issues, Pulls, Pipelines, Drive, Memory and Terminal ticked, then Boards, Releases, Packages, Activity and Settings unticked, and Copy links to all and Reset at the bottom](../../../assets/repo-setup.png)
 
-- **Color** offers eight colours and **Icon** twelve icons. A click saves at once and everything on the page that
+- **Color** offers eight colours and **Icon** thirteen icons. A click saves at once and everything on the page that
   shows the repository changes with it: its tile in the list, the small square before its name on each task, in
-  search results and in Home's inbox, the repository picker in Home's prompt box, the box naming the repository on its
+  search results, the repository picker in Home's prompt box, the box naming the repository on its
   AI pages, and the icon beside its name at the top of its own pages (unless the repository has an uploaded picture,
   which stays). The arrow keys move through each part too.
 - Until you pick, a repository is grey with the plain repository icon (a pipeline repository, a fork or a mirror keeps
-  its own icon at the top of its pages and in its box). Nobody else sees your colours and icons; each person picks
+  its own icon at the top of its pages and in its box), and a [project](/ai-workspace/projects/) grey with a speech
+  bubble. Nobody else sees your colours and icons; each person picks
   their own. The colour is always next to the repository's name, never instead of it, and never on a task's status dot.
 - Tick or untick a link and the list changes at once; there is no Save button. You can untick all of them.
-- Today's links are ticked to start with, so nothing changes until you pick. **Projects**, **Releases**, **Packages**,
-  **Activity**, **Wiki** and **Settings** can be added. The order stays the same whatever you tick.
+- Today's links are ticked to start with, so nothing changes until you pick. **Boards**, **Releases**, **Packages**,
+  **Activity**, **Wiki** and **Settings** can be added. A link you tick is added at the end, before the **+**,
+  and the others keep their order.
+- **Drag the links into your order** in the list itself
+  ([Put the list in your order](#put-the-list-in-your-order)). The order belongs to this repository, like the ticks, and
+  [the jump box](#jump-to-a-task-with-ctrlk) lists its links the same way. This popup always lists them in Anorak's order.
 - Only links you can open are offered, and only for parts the repository has: no **Issues** where issues are off,
   **Settings** only if you administer the repository, **Terminal** only where you can run agents.
+- A project offers only its own parts: **Files**, **Drive**, **Memory**, **Saved work**, **Terminal** and **Settings**.
 - Your choice is kept for you and that repository only, on every browser and on your phone.
-- **Copy links to all** gives every repository in your list, and every one you get later, the links ticked here; it
-  copies links only, never the colour or icon. **Reset** puts this repository back to grey, the plain icon and the
-  links Anorak starts with.
+- **Copy links to all** gives every repository in your list, and every one you get later, the links ticked here,
+  in their order; it copies links only, never the colour or icon. **Reset** puts this repository back to grey, the plain
+  icon and the links Anorak starts with, in Anorak's order.
 - Esc or a click outside closes it. On a phone it works the same inside the slide-out list.
+
+## Jump to a task with Ctrl+K
+
+The **jump box** gets you to one of your tasks, or to a repository's pages, from any page, with the keyboard. Press Ctrl+K (⌘K on a Mac), or click
+**Jump to…** in the top bar, beside the agents pill. It opens over the page with the cursor in its text box.
+
+![The jump box open over Home: New task picked on top, then Needs you with three of your tasks, each with its status dot, repository, how long ago and what it waits for, then Recent with your latest tasks](../../../assets/jump-box.png)
+
+- With nothing typed, it shows **New task** first and already picked, so Ctrl+K then Enter starts a new task: on Home
+  the cursor goes to the prompt box, and on any other page Home opens with the cursor in its prompt box (with the
+  page's repository picked when you can start tasks in it).
+- Under it, **Needs you** with how many (the number on **AI** in the top bar) shows up to five of the tasks that wait
+  for you, and **All N that need you** opens Home when there are more. **Recent** shows your five latest changed tasks
+  that aren't archived.
+- Type a few letters and it lists your tasks whose title holds them, in any case, with the letters marked: those that
+  wait for you first, then the latest changed, up to eight. Completed and archived tasks are found too and say so.
+  **New task** stays on top when its own name holds the letters, and a repository whose name matches comes before your
+  tasks ([below](#jump-to-a-repository)).
+- From two letters on, the list ends in **Search conversations for** your words, one press of **↑** away: for when you
+  remember what was said, not what the task is called. When nothing matches, it is already picked
+  ([below](#when-nothing-matches)).
+- Each task shows its mark from the task list (a dot, or a grey tick once it's finished), its repository, how long ago it changed and its state in a word: what it waits for,
+  **PR #N** when its pull request is ready to review, or its status. A pinned task shows the pin.
+- **↑** and **↓** move (and wrap around), Enter opens the picked row, Ctrl+Enter (⌘Enter on a Mac) opens it in a new
+  tab. Enter right after typing waits a moment for the list to catch up with your words, then opens its first row. Esc, a click outside the box or Ctrl+K again closes it and puts the cursor back where it was. The mouse works
+  too, and a middle click opens a row in a new tab.
+- **Keyboard shortcuts** at the right end of its bottom line lists every key Anorak has. Typing "keys" leads there too, and so
+  does `?` on any page while the cursor isn't in a text box. The same list is on [its own page](/ai-workspace/keyboard-shortcuts/).
+- It lists only your own tasks in repositories where you can run agents, the same ones the task list shows.
+- Ctrl+K opens the box from any text box too, such as Home's prompt box, a task's reply box or a search box. The
+  editors that use Ctrl+K themselves keep it: the code editor, the wiki's Markdown editor when you switch to it (it
+  adds a link) and the terminal. In Firefox, Ctrl+K is also the browser's "go to the search bar"; inside Anorak the jump box takes it, and
+  Ctrl+E or Ctrl+L still reach Firefox's bar.
+- **Jump to…** shows its key in the top bar, or only its magnifier when the window is narrow. On a phone there is no
+  button: the **Tasks** list has **New task**, the search and every task.
+
+### Jump to a repository
+
+Type a few letters of a repository's name and the best match opens up above your tasks.
+
+![The jump box with "weba" typed: alex/webapp opened up with its blue rocket icon, the letters weba marked and "1 needs you" on the right, then New task in webapp picked, its links Code, Issues, Pulls, Pipelines, Drive, Memory and Terminal, and All tasks in webapp](../../../assets/jump-box-repository.png)
+
+- Its header shows the repository's colour and icon, its name with the letters marked and, when some of its tasks wait
+  for you, how many (the number beside it in the task list).
+- **New task in <name>** comes first and is picked where you can start tasks in it: Enter opens Home with the cursor
+  in the prompt box and that repository picked. Where you can't, the row isn't there and its first link is picked.
+- Then its links, the ones [you picked for it in the task list](#set-up-a-repository), in the same order; a repository
+  you never set up shows the links Anorak starts with, less those it doesn't have or you can't open. Last comes
+  **All tasks in <name>**, its task page.
+- More words go straight to one row: "weba iss" leaves **Issues**, picked, and "weba new" leaves **New task in webapp**.
+- Up to four more repositories that match follow, one row each with how many of their tasks need you; Enter opens the
+  repository. To open another one up, type more of its name, or its owner: "alex/web" works too.
+- The best match is the one whose name is exactly what you typed, then one whose name starts with it, then one whose
+  owner starts with it, then one whose name or owner holds it. Among equals, repositories you have tasks in come first,
+  then the most recently updated.
+- It finds every repository you can open, the same ones Explore finds for you, archived ones and mirrors included.
+
+### Act on the task you have open
+
+Open the jump box on a task's page and, right under **New task**, **This task** lists what you can do with that task now.
+
+![The jump box open over a task's page: New task picked on top, then This task with the task's title beside it and its actions Stop, Complete, Archive, Pin, Rename with its F2 key, Open pull request, and Switch to Plan with "the reply box is on Work", then Needs you and Recent](../../../assets/jump-box-task.png)
+
+- **Take over**, **Stop**, **Resume**, **Complete**, **Reopen**, **Archive**, **Pin** or **Unpin**, **Rename**,
+  **Open pull request**, **Switch to Plan** or **Switch to Work** (which one your next message is sent as), and
+  **Delete…**. Only what the task lets you do right now is there: a finished task has **Reopen** where a running one
+  has **Stop** and **Complete**.
+- Each does what its button on the page does. **Take over**, **Complete** and **Delete…** still ask first; the others
+  happen at once.
+- **New task** stays first and picked, so Ctrl+K then Enter never stops or archives the task you're on.
+- Type to narrow them: "arch" leaves **Archive**, "plan" leaves **Switch to Plan**.
+- **Open pull request** is there whenever the task's branch is ready for one, also while its card is
+  hidden or folded away.
+- The open task isn't listed again under **Needs you** or **Recent**. The number beside **Needs you** still counts it.
+- While one action is running, the group is gone until it's done.
+
+### When nothing matches
+
+When no task, repository or action has the name you typed, the box offers two ways on.
+
+![The jump box with "kubernetes ingress" typed: the line "No task, repository or action has that name.", then Search conversations for "kubernetes ingress" picked, and New task: "kubernetes ingress" under it](../../../assets/jump-box-no-match.png)
+
+- **Search conversations for** your words comes first and is picked. Enter puts them in **Search tasks**, the search of
+  [the task list](#the-task-list), and **In conversations** fills in with the tasks where they were said. On a page with
+  the task list that happens right there, and the list opens if it was hidden. From any other page, such as an issue or a
+  repository's code, Home opens with the search already done.
+- **New task:** with your words puts them in Home's prompt box, with the cursor after them, ready to send or add to. If
+  the box already holds text, they go on a new line under it. From a page of a repository you can start tasks in, that
+  repository is picked. Nothing is sent until you send it.
+- The search takes two letters at least, and up to 256 bytes (about 256 English letters). With less or more, only
+  **New task:** is offered.
+- Your words never go in a page's address, so they don't end up in your browser's history or a copied link. If your browser
+  is set to keep nothing for the site, they can't be carried to another page: the box then stays open with them and
+  says so.
 
 ## Start a task
 
@@ -112,9 +278,19 @@ Start a task from Home's prompt box: **AI** in the top bar opens Home, and from 
 repository picked. One row under what you type holds, in order: **+** for files, the issue button, the repository, the
 branch, the agent, then **Work** / **Plan** and **Start task**. On a phone it wraps onto two rows: **+**, the issue
 button, the repository and the branch on the first, the agent, **Work** / **Plan** and **Start task** on the second.
+In a project the first row holds the **Same files** / **Own branch** chip in the branch's place, and its choices open
+from the bottom of the screen.
+
+The box keeps what you type in this browser, so a reload or a visit elsewhere doesn't lose it, until you start the
+task or empty the box; attached files aren't kept. When a link opens the box filled in, such as **Ask Anorak** or
+**Start a task** on an issue, it shows that text and keeps yours for your next visit. What the boxes keep is yours:
+another account signed in on the same browser doesn't see it, and it's forgotten once the browser shows Anorak signed
+out.
 
 1. Describe the task, or ask your question.
-2. Pick the repository. The box starts on the one you came from, else on the repository of your latest task.
+2. Pick the repository, or a [project](/ai-workspace/projects/): they are listed first, and **New project** at the
+   end of the list makes one. The box starts on the one you came from, else on the repository of your latest task, else on the first in the
+   list; your [General questions](/ai-workspace/projects/#your-first-project) only when there's nothing else.
 3. Pick the agent the task runs as, from your [coding agents](/agent-hosts/#your-agents), grouped by engine.
    It starts on your [default for the repository](/agent-hosts/#repository-defaults), else on your first coding
    agent, as long as you're signed in to its engine on the repository's agent host; otherwise on the first one whose
@@ -124,6 +300,8 @@ button, the repository and the branch on the first, the agent, **Work** / **Plan
    page once the task has started.
 4. Pick the base branch the work starts from, in the branch chip, which lists the repository's branches with a filter
    box. It's the default branch unless you change it; picking another repository puts it back on that one's default.
+   In a project, the chip there picks **Same files** or **Own branch** instead, as
+   [Where a chat works](/ai-workspace/projects/#where-a-chat-works) explains.
 5. Pick **Work** or **Plan**:
    - **Work** (the default) has the agent change the code on a branch of its own.
    - **Plan** has it read the code, answer and propose a plan, changing nothing.
@@ -134,7 +312,8 @@ button, the repository and the branch on the first, the agent, **Work** / **Plan
 7. Press **Start task** or `Enter`. **+** attaches files, when the repository's agent host takes them; you can also
    drop or paste them into the box.
 
-Under the box, a line says who can see the task: "Anyone who can see this repo's code can see this task". Under it,
+Under the box, a line says who can see the task: "Anyone who can see this repo's code can see this task", or, for a project nobody else can open,
+"Only you can see this task". Under it,
 suggestions for the picked repository offer a start from its newest open issue (**Issue #…**), pull request
 (**PR #…**), a failing CI run on its default branch (**CI**) or a question about the repository (**Ask**), each only
 when you can read it. Clicking one fills the box in and switches it to Plan; it doesn't send. They change with the
@@ -176,7 +355,7 @@ plan** and **Edit**, and the task shows **Plan ready**. Reply to change the plan
 **Work on this plan**, which starts a Work turn on it. Planning never edits files.
 
 A plan with more than one step or pull request lists its steps, and approving it makes an epic: an issue per step
-and a project board (see [Epics](/ai-workspace/issues-and-epics/#epics)).
+and a board (see [Epics](/ai-workspace/issues-and-epics/#epics)).
 
 ![A plan the agent proposed, with Work on this plan and Edit](../../../assets/plan-ready.png)
 
@@ -186,8 +365,21 @@ it. Each push the host sees shows in the chat as a checkpoint, with its commit c
 
 While a turn runs, its steps fold into a **Worked** line you can open: what it read, edited and ran.
 
+An agent can start sub-agents during a turn, helpers that read, search and check for it. In the **Worked** line each
+is one row, folded to start, with its name, its state and its latest step, and the line under the chat says how many
+are running. [Sub-agents](/ai-workspace/sub-agents/) covers them end to end: their rows, the Agents card, opening one,
+and their approvals.
+
 A long task opens on its last 10 turns. **Load earlier turns** at the top of the chat shows 10 more each time, and
 keeps your place. A plan waiting for approval or a tool waiting for your answer always shows.
+
+The chat follows new activity while you are at its end. Scroll up to read, and a round **Jump to latest** button with
+an arrow shows above the reply box; it gets a dot when the agent writes more, and one click takes you back to the end,
+where the chat follows again.
+
+To copy a message, an agent's reply or a plan, point at it (or tab to it) and click the copy button by its name. It
+copies the text as written, in Markdown, and a plan's steps with it. On a touch screen the button always shows. A reply
+gets its button once it has finished.
 
 ## Answer the agent
 
@@ -210,7 +402,8 @@ the task goes back to working, and anything the agent asks next comes on a new c
 
 A change to the repository's pipelines asks with only **Allow once** and **Deny**, whatever you allowed before, while
 **Pipelines and Actions** is set to **Ask me** (see [What agents may do](/agent-permissions/)). These answers
-last until someone takes the task over.
+last until someone takes the task over, and count for the agent's sub-agents too. A card a sub-agent asked for names
+it (see [When a sub-agent asks](/ai-workspace/sub-agents/#when-a-sub-agent-asks)).
 
 ![The agent asking to run pnpm test, with Allow once, Always for this task, Allow all tools and Deny](../../../assets/approval.png)
 
@@ -251,24 +444,63 @@ to use, and a larger one reaches it by name only: attach it again if the agent s
 the agent suggests replies, they show as buttons above the box: click one, or press its number while the box is
 empty, to send it.
 
-You can interrupt the agent at any time. While a turn runs, or waits on your approval, the send button becomes
-**Stop**, which ends the turn; the task's head has **Stop** too. Type a message instead and sending it stops the turn, or
-the review loop, and your message goes ahead, with the conversation so far. A stopped or failed task has **Resume**,
-which runs that turn again, or send a new message.
+The box keeps what you type for each task in this browser, so a reload or opening another task and coming back
+doesn't lose it, until you send it, post it as a comment or empty the box. Attached files aren't kept.
+
+#### Send a message while it works
+
+You don't have to wait for the agent to finish. Press Enter while a turn runs and your message is **Queued**: it waits
+above the box, and Anorak sends it when the turn ends, or when the review loop ends if one runs. It is kept on the
+server, so you can close the page. Only you see it, and other tasks can run meanwhile.
+
+![A queued message above the reply box: "Queued · sent after this turn" with a pencil and a cross, the text, Work and an attached logo.png, and Stop and send now; the empty box under it says Add to your queued message and its button is Stop](../../../assets/task-queued.png)
+
+- What you queue next is added to the waiting message, so the agent gets all of it at once, with the attached files.
+  **Work** or **Plan** is what you picked last.
+- **Edit** puts it back in the box, and **Remove** throws it away.
+- **Stop and send now** (`Ctrl+Enter`, or `⌘Enter` on a Mac) doesn't wait: it ends the turn or the review loop, and your
+  message goes ahead with the conversation so far.
+
+When the turn ends with something for you to decide, your message is held instead, marked **Not sent yet** with the
+reason: the agent asked you something or wants your OK, a plan is ready, the review loop stopped for you, or the turn
+failed or was stopped. The task then counts under **Needs you**. **Send now** sends it, **Edit** and **Drop** work as
+above, or answer the agent first and your message goes after that turn. The new driver of a task somebody
+[takes over](/ai-workspace/sharing/) doesn't get your waiting message; it is dropped.
+
+#### Stop it
+
+While the box is empty and a turn runs, or waits on your approval, the send button is **Stop**, which ends the turn;
+the task's head has **Stop** too. A stopped or failed task has **Resume**, which runs that turn again, or send a new
+message.
 
 ### Long tasks
 
-Each turn, the agent gets the task's conversation so far. Once a long task's conversation is too big to send whole, the
-agent still always gets your first instruction, the latest plan with whether you approved it, and as many of the newest
-turns as fit (a single turn too big for that is cut short). The older turns reach it as a summary, written at the start
-of the turn by a smaller model of the same engine and reused by later turns until a new one takes it in. The agent is
-told it's a model's summary, and it can still read any earlier turn exactly when it needs what was said. The chat shows
-a line in the turn that wrote it, such as **Turns 2–14 reached the agent as a summary by claude-sonnet-5-5**: click it
-to read the summary. **Context used** lists, for each turn, the earlier turns it got as a summary, linking to that line,
-and those it went without, such as **Earlier turns 2–5 left out**, when no summary could be written or it didn't cover
-them.
+With Claude Code, Codex and OpenCode, a task's next message usually [continues the agent's own
+session](/agent-hosts/#a-tasks-next-message-continues-its-agents-session), so the agent still has what it read and did.
+Otherwise, and with the other engines, each turn's agent gets the task's conversation so far. Once a long task's
+conversation is too big to send whole, the agent still always gets your first instruction, the latest plan with whether
+you approved it, and as many of the newest turns as fit (a single turn too big for that is cut short). The older turns
+reach it as a summary, written at the start of the turn by a smaller model of the same engine and reused by later turns
+until a new one takes it in. The agent is told it's a model's summary, and it can still read any earlier turn exactly
+when it needs what was said. The chat shows a line in the turn that wrote it, such as **Turns 2–14 reached the agent as
+a summary by claude-sonnet-5-5**: click it to read the summary. **Context used** lists, for each turn, the earlier turns
+it got as a summary, linking to that line, and those it went without, such as **Earlier turns 2–5 left out**, when no
+summary could be written or it didn't cover them.
 
 ![A long task's fourth turn: the summary of turns 2 and 3 opened in the chat, and Context used listing turn 1 left out and turns 2 to 3 as a summary](../../../assets/long-task.png)
+
+A session can also run long within a turn, or over the messages of a continued session. When Claude Code or Codex
+shortens it by itself, as its context nears what the model can hold, it replaces what came before with a summary and
+goes on, and the meter by the box drops. The line under the box then says **Shortened its session** after the meter, and
+**Context used** lists it under **This task** with the size it was shortened at, such as **at 967k tokens**.
+
+## See the app it runs
+
+On a wide screen the side of the task page has two tabs: **Details**, with the task's
+[cards](/ai-workspace/changes/#the-git-column), and **Preview**, which shows the web app the agent runs in the task,
+live beside the chat. Ask the agent to start the app, or start it yourself in the Terminal, then try it there at phone
+or computer width and send the agent a picture of what you see. Only the task's driver opens it. See
+[Preview](/ai-workspace/preview/).
 
 ## Pick the agent as you go
 
@@ -287,32 +519,41 @@ Replies from before agents, and those of pipeline nodes, are named by their mode
 
 ## Pin a task
 
-Right-click a task in the sidebar, in **All tasks** or on Home (long-press it on a phone) and pick **Pin** to keep it at
+Right-click a task in the sidebar or in **All tasks** (long-press it on a phone) and pick **Pin** to keep it at
 the top of the sidebar, under **Pinned**, whatever it's doing, also once it's completed or archived. A pinned task
-still shows its status dot there and isn't listed again in the groups below it. When it needs you, it says why in
-words, such as **your turn** or **plan**, and **Needs you** counts it. Home and **All tasks** keep
-their order and show a pin after its title. Pick **Unpin** to take it off. Pins are yours alone: you can pin any task you
+still shows its dot or tick there and isn't listed again in the groups below it. When it needs you, it says why in
+words, such as **your turn** or **plan**, and **Needs you** counts it. **All tasks** keeps
+its order and shows a pin after its title. Pick **Unpin** to take it off. Pins are yours alone: you can pin any task you
 can open, a teammate's too, and nobody else sees your pins.
+
+A newly pinned task goes on top of **Pinned**. Drag your pinned tasks into the order you want
+([Put the list in your order](#put-the-list-in-your-order)). A task you unpin and pin again counts as newly pinned, so it
+goes on top too.
 
 ## Rename a task
 
-Click the task's title on its page to rename it, type the new one, and press Enter or click elsewhere. Esc cancels.
-You can also right-click the task in the sidebar, in **All tasks** or on Home (long-press it on a phone) and pick **Rename**, or
-select it and press F2. Pressing Enter without changing it keeps a title Anorak gave the task. Only the title changes:
+Click the task's title on its page to rename it, or press F2 there while the cursor isn't in a text box. Type the new
+one, and press Enter or click elsewhere. Esc cancels.
+You can also right-click the task in the sidebar or in **All tasks** (long-press it on a phone) and pick **Rename**, or
+select it and press F2 ([every key](/ai-workspace/keyboard-shortcuts/)). Pressing Enter without changing it keeps a title Anorak gave the task. Only the title changes:
 a branch already made and an open pull request keep their names, and Anorak doesn't rename the task again. Only the
 driver can rename a task.
 
 ## Complete, archive, reopen and delete
 
-- **Complete** marks the task done. It leaves Home and the count of tasks that need you. Its branch, saved work and
+- **Complete** marks the task done. It leaves **Needs you**, **Running** and the count of tasks that need you. Its branch, saved work and
   conversation stay, and its folder on the agent host for 7 days. **Reopen** it, or send it a message, to carry on.
 - **Archive** puts the task away without saying it got done, for work you're dropping or parking. It works like
-  Complete (it leaves Home, keeps everything, and reopens the same way) but shows under **Archived** instead of
+  Complete (it leaves those groups, keeps everything, and reopens the same way) but shows under **Archived** instead of
   **Completed**, and leaves the sidebar's Recent list and its repositories' lists. You can archive a completed task too.
 - **Delete** removes the task and its conversation, once it isn't running. You can also delete its branch, unless an
   open pull request still uses it. Pull requests and saved work stay. To delete a task without opening it, right-click
-  it in the sidebar, in **All tasks** or on Home (long-press it on a phone) and pick **Delete**. The same menu has
+  it in the sidebar or in **All tasks** (long-press it on a phone) and pick **Delete**. The same menu has
   **Complete** and **Archive**.
+
+The task list's menu also has **Stop** while the task is queued or running, and **Ask agent to fix** when CI failed on
+its pull request, which sends the agent "CI failed on pull request #12. Please fix it." A shared pipeline update under
+**Needs you** has **Not now** in its menu, which takes it off the list.
 
 The driver (the person whose task it is) and repository admins can complete, archive, reopen and stop a task.
 **All tasks** lists a repository's tasks, **Open**, **Completed** or **Archived**, **All** or **Mine**, with search.

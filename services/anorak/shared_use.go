@@ -13,6 +13,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/pipeline"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/util"
 
@@ -25,6 +26,31 @@ import (
 // UseOnContent writes a use's events as the on: of a document the Starts on form edits as it edits a pipeline file's.
 func UseOnContent(events []*anorak_model.EventConfig) ([]byte, error) {
 	return writeOnEvents([]byte("name: use\n"), events) // a block mapping: the editor refuses flow style
+}
+
+// UseOnView is a use's events as the Starts on form shows them. on: has each event once, so with one stored twice they
+// are read one by one.
+func UseOnView(events []*anorak_model.EventConfig) (*pipeline.OnView, error) {
+	content, err := UseOnContent(events)
+	if err != nil {
+		return nil, err
+	}
+	view := pipeline.PipelineOn.Read(content)
+	types := container.Set[string]{}
+	for _, ev := range events {
+		types.Add(ev.Type)
+	}
+	if len(types) == len(events) {
+		return &view, nil
+	}
+	view.Events = nil
+	for _, ev := range events {
+		if content, err = UseOnContent([]*anorak_model.EventConfig{ev}); err != nil {
+			return nil, err
+		}
+		view.Events = append(view.Events, pipeline.PipelineOn.Read(content).Events...)
+	}
+	return &view, nil
 }
 
 // UseEventsOf reads a use's events back from such a document, with why they can't be saved.
@@ -135,6 +161,20 @@ func UseRun(ctx context.Context, doer *user_model.User, code, ci *repo_model.Rep
 		return nil, util.ErrNotExist
 	}
 	return PickedPipelineRun(ctx, doer, ci, code, t.PipelineFile(), run)
+}
+
+// FoldedUse picks, from a code repository's triggers in id order, the use that file's page shows in place of the file's
+// own start rule: the oldest one that keeps the linked pipeline repository ci's file from getting its row; nil for none.
+func FoldedUse(triggers []*anorak_model.Trigger, ci *repo_model.Repository, file string) *anorak_model.Trigger {
+	if file == "" {
+		return nil
+	}
+	for _, t := range triggers {
+		if blocksFile(t, ci) == file {
+			return t
+		}
+	}
+	return nil
 }
 
 // UsedByRepos counts the repositories doer can read whose triggers run file of ci.

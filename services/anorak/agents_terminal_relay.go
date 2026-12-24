@@ -98,6 +98,8 @@ type heldTerminalControl struct {
 	pending map[string]*pendingTerminal // by attachment, until the host's stream redeems it
 	people  map[int64]int               // attachments asked for or open, by person
 	count   int
+
+	previews previewConns // a preview's connections, apart from the attachments
 }
 
 type pendingTerminal struct {

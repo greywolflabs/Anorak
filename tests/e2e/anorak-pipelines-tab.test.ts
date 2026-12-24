@@ -30,9 +30,17 @@ test('a CI repo\'s Pipelines tab draws its files, shows their details and opens 
   }});
   expect(created.status()).toBe(201);
 
+  await page.setViewportSize({width: 1280, height: 900}); // tall enough that the page fills the window: only its list, sides and graph scroll
   await page.goto(`/${user}/${ci}/pipelines`);
   await expect(page.getByRole('link', {name: /build\.yaml/})).toHaveAttribute('title', 'Build and check');
   await expect(page.locator('.pb-node', {hasText: 'check'})).toContainText('make check');
+  expect(await page.evaluate(() => {
+    window.scrollTo(0, 9999);
+    return window.scrollY;
+  })).toBe(0);
+  const canvas = (await page.locator('.pb-canvas-area').boundingBox())!, tools = (await page.locator('.pb-canvas-tools').boundingBox())!;
+  expect(canvas.y + canvas.height).toBeLessThanOrEqual(900); // the graph and its buttons fit above the window's bottom
+  expect(tools.y + tools.height).toBeLessThanOrEqual(canvas.y + canvas.height);
   await page.getByRole('tab', {name: 'Details'}).click(); // beside Add nodes, for a file you can edit
   const details = page.getByRole('tabpanel', {name: 'Details'});
   await expect(details.locator('.pb-trig')).toContainText(`${user}/${code} › deploy`);

@@ -16,6 +16,8 @@
 			data-artifacts-url="{{.RepoLink}}/drive/-/artifacts"
 			{{if .HasAgentMemory}}data-memory-url="{{AppSubUrl}}/user/settings/memory" data-repo-memory-url="{{.RepoLink}}/agents/memory"{{end}}
 			data-texts="{{JsonUtils.EncodeToString .AgentChatTexts}}"
+			{{if .IsSigned}}data-layout="{{JsonUtils.EncodeToString .AgentLayout}}" data-layout-url="{{AppSubUrl}}/user/agents/layout"{{end}}
+			{{with .AgentTaskTerminal}}data-terminal="{{JsonUtils.EncodeToString .}}"{{end}}
 			{{if .ShowAgentWorkspace}}data-where="{{JsonUtils.EncodeToString .AgentWhere}}"{{end}}
 		>
 			{{with .AgentTask}}
@@ -26,7 +28,11 @@
 				</div>
 				<div class="agent-task-meta">
 					{{if $.ShowAgentWorkspace}}{{template "repo/agents/where" $}}{{end}}
+					{{if $.AgentTaskState.task.Project}}
+					<span class="agent-pill">{{ctx.Locale.Tr (Iif (eq $.AgentTaskState.task.WorkspaceMode "same_files") "agents.project.where_same_files" "agents.project.where_own_branch")}}</span>
+					{{else}}
 					<span class="tw-font-mono tw-break-anywhere">{{if .Branch}}{{.Branch}} ← {{end}}{{.BaseBranch}}</span>
+					{{end}}
 					<span aria-hidden="true">·</span>
 					<span>{{ctx.Locale.Tr "agents.tasks.driving" .Driver.GetDisplayName}}</span>
 					<span class="agent-pill">{{EngineDisplay .Engine}}{{if .Model}} · {{.Model}}{{end}}</span>
@@ -39,7 +45,7 @@
 				<div class="tw-whitespace-pre-wrap tw-break-anywhere">{{.AgentFirstInstruction}}</div>
 			</div>
 			{{end}}
-			<p class="tw-text-text-light tw-mt-4">{{svg "octicon-lock"}} {{ctx.Locale.Tr "agents.task.visibility"}}</p>
+			<p class="tw-text-text-light tw-mt-4">{{svg "octicon-lock"}} {{if .AgentTaskState.task.Project}}{{ctx.Locale.Tr (Iif (eq .AgentTaskState.task.SeenBy "only_you") "agents.project.chat_seen_only_you" "agents.project.chat_seen_others")}}{{else}}{{ctx.Locale.Tr "agents.task.visibility"}}{{end}}</p>
 		</div>
 	{{template "repo/agents/workspace_end" .}}
 </div>

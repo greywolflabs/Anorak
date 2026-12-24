@@ -214,25 +214,67 @@ func initModels(raw json.Value) ([]agent.ModelInfo, error) {
 type state struct {
 	SessionID string `json:"session_id"`
 	Published bool   `json:"published,omitzero"`
+	// Cost is the session's running total in USD as the CLI reports it, which a resume carries on from: as the attempt
+	// started, and as its turn ended once the session may be kept. A turn claims what its results add to it.
+	Cost float64 `json:"cost,omitzero"`
+	// Tokens are the session's running totals by model, kept and carried on as Cost: a turn claims what its results add
+	// to them, which counts the requests that write no message, such as a compaction's.
+	Tokens map[string]tokens `json:"tokens,omitzero"`
+	// Ended says the turn's end saved Cost and Tokens: only such a state is continued, so a failed save can't claim a
+	// turn twice.
+	Ended bool `json:"ended,omitzero"`
+	// Told are the digests of what a session that may be kept was given, by name: its rules' parts ("rules." and
+	// "turn." and the part's name) and its reference blocks.
+	Told map[string]string `json:"told,omitzero"`
+	// At, Context and Cache are, as a kept session's turn ended, when its main chain's latest request that said its
+	// size was answered, that request's input in tokens, cache included, and the kind of the session's cache writes.
+	At      time.Time `json:"at,omitzero"`
+	Context int64     `json:"context,omitzero"`
+	Cache   string    `json:"cache,omitzero"`
+	// Compacted says the CLI compacted the session: its summary may lack what the session was told, so it isn't
+	// continued.
+	Compacted bool `json:"compacted,omitzero"`
+}
+
+// pauseContext is the context, in tokens, past which a session whose prompt cache ran out starts new rather than
+// continue: Claude Code writes the whole of it to the cache again, which costs more than a new session's start, about
+// 40,000 tokens with Sonnet.
+const pauseContext = 45_000
+
+// cacheLife is how long the CLI's cache writes of the kind last unread; an unknown kind is taken as the shorter.
+func cacheLife(kind string) time.Duration {
+	if kind == "1h" {
+		return time.Hour
+	}
+	return 5 * time.Minute
+}
+
+// pauseWhy is why a kept session can't continue at now for its age or size: "state" when either isn't known (or it
+// ended after now), "pause" when its cache ran out and its context is past pauseContext.
+func pauseWhy(kept state, now time.Time) string {
+	switch age := now.Sub(kept.At); {
+	case kept.At.IsZero() || kept.Context <= 0 || age < 0:
+		return "state"
+	case age > cacheLife(kept.Cache) && kept.Context > pauseContext:
+		return "pause"
+	}
+	return ""
 }
 
 // Start starts a new session of the CLI for the turn, with the repo's other tasks and the task's conversation as its
 // first message. A resumed session has them from then.
 func (e *Engine) Start(ctx context.Context, turn *runner.Turn) (runner.Session, error) {
-	id := uuid.NewString()
-	raw, err := json.Marshal(state{SessionID: id})
-	if err != nil {
-		return nil, err
-	}
-	if err := turn.State.Save(raw); err != nil {
-		return nil, fmt.Errorf("keep the session's ID: %w", err)
-	}
+	st := state{SessionID: uuid.NewString()}
 	if turn.MemoryReview {
-		return e.open(ctx, turn, &conversation.History{}, id, conversation.ReviewPrompt(turn.Conversation, turn.Memory), nil, "--session-id", id)
+		return e.open(ctx, turn, &conversation.History{}, st, false, conversation.ReviewPrompt(turn.Conversation, turn.Memory), nil, "--session-id", st.SessionID)
 	}
 	h := conversation.Read(turn.Conversation)
-	prompt := conversation.Memory(turn.Memory) + conversation.OtherTasks(turn.Tasks) + conversation.LinkedIssues(turn.Lease) + conversation.Epic(turn.Lease) + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
-	return e.open(ctx, turn, h, id, prompt, runner.Images(turn.Attachments), "--session-id", id)
+	opening := conversation.References(turn)
+	if turn.Keep {
+		opening, st.Told = conversation.KeptStart(turn, planRule, reviewRule)
+	}
+	prompt := opening + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
+	return e.open(ctx, turn, h, st, false, prompt, runner.Images(turn.Attachments), "--session-id", st.SessionID)
 }
 
 // Resume continues the CLI's own session the attempt started before the runner restarted. One that published a plan
@@ -247,18 +289,76 @@ func (e *Engine) Resume(ctx context.Context, turn *runner.Turn) (runner.Session,
 	if _, err := uuid.Parse(st.SessionID); err != nil {
 		return nil, runner.ErrResumeUnsupported
 	}
-	return e.open(ctx, turn, conversation.Read(turn.Conversation), st.SessionID, resumePrompt, nil, "--resume", st.SessionID)
+	st.Ended = false // the resumed turn's own end saves it, before the CLI starts here
+	return e.open(ctx, turn, conversation.Read(turn.Conversation), st, false, resumePrompt, nil, "--resume", st.SessionID)
+}
+
+// Continue continues the session the folder's last turn ended,
+// with the turn's own rules, the reference blocks that changed and what happened since as its message. The CLI
+// keeps a session's system prompt whatever a resume passes, so a turn whose session rules differ from the session's
+// can't, nor one that lost a block: it answers why by the parts' names
+//.
+func (e *Engine) Continue(ctx context.Context, turn *runner.Turn) (runner.Session, error) {
+	var kept state
+	if turn.Kept == nil || turn.MemoryReview || json.Unmarshal(turn.Kept.State, &kept) != nil {
+		return nil, &runner.NoContinue{Why: []string{"state"}}
+	}
+	var why []string
+	if _, err := uuid.Parse(kept.SessionID); err != nil {
+		why = append(why, "state")
+	}
+	h, ok := conversation.Since(turn.Conversation, turn.Kept.Turn, turn.Lease.Turn)
+	if !ok {
+		why = append(why, "conversation")
+	}
+	if !kept.Ended {
+		why = append(why, "cost")
+	}
+	if kept.Compacted {
+		why = append(why, "compacted")
+	}
+	if w := pauseWhy(kept, time.Now()); w != "" && !slices.Contains(why, w) {
+		why = append(why, w)
+	}
+	c := conversation.KeptContinue(turn, planRule, reviewRule, kept.Told)
+	for _, w := range c.Why {
+		if !slices.Contains(why, w) {
+			why = append(why, w)
+		}
+	}
+	if len(why) > 0 {
+		return nil, &runner.NoContinue{Why: why}
+	}
+	st := state{SessionID: kept.SessionID, Cost: kept.Cost, Tokens: kept.Tokens, Told: c.Told, At: kept.At, Context: kept.Context, Cache: kept.Cache} // nothing of this attempt's is published yet
+	prompt := c.Opening + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
+	s, err := e.open(ctx, turn, h, st, true, prompt, runner.Images(turn.Attachments), "--resume", st.SessionID)
+	if cs, ok := s.(*session); ok && err == nil {
+		cs.had = c.Had
+		c.LogContinued(turn)
+	}
+	return s, err
+}
+
+// reviewRule is what a review turn refuses.
+const reviewRule = "Anything that changes something is refused without asking."
+
+// systemPrompt is the turn's rules the CLI appends to its own: for a session that may be kept only the parts that hold
+// for the whole session, which the CLI keeps at a resume; the rest goes in its messages.
+func systemPrompt(turn *runner.Turn) string {
+	if turn.MemoryReview {
+		return conversation.ReviewSystemPrompt
+	}
+	if !turn.Keep {
+		return conversation.SystemPrompt(turn, planRule, reviewRule)
+	}
+	return conversation.SessionRules(turn, planRule, reviewRule)
 }
 
 // args are the CLI's arguments for the turn: stream-json both ways, the turn's mode, model, effort and tools.
 func (e *Engine) args(turn *runner.Turn, sessionArgs ...string) ([]string, error) {
-	system := conversation.SystemPrompt(turn, planRule, "Anything that changes something is refused without asking.")
-	if turn.MemoryReview {
-		system = conversation.ReviewSystemPrompt
-	}
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-		"--permission-prompt-tool", "stdio", "--append-system-prompt", system,
+		"--permission-prompt-tool", "stdio", "--append-system-prompt", systemPrompt(turn),
 	}
 	switch {
 	case turn.MemoryReview: // none of the CLI's tools or the account's MCP servers, asking about anything, nothing kept on disk
@@ -293,24 +393,39 @@ func (e *Engine) args(turn *runner.Turn, sessionArgs ...string) ([]string, error
 	return args, nil
 }
 
-func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.History, id, prompt string, images []runner.Attachment, sessionArgs ...string) (runner.Session, error) {
+// open starts the CLI on the session st names and sends it prompt. It keeps st in the attempt's spool before the CLI
+// starts, or with late once the CLI has the message: a restart then never resumes a kept session without its turn.
+func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.History, st state, late bool, prompt string, images []runner.Attachment, sessionArgs ...string) (runner.Session, error) {
+	unsent := func(err error) error { // of a continue, before the instruction is sent
+		if late {
+			return fmt.Errorf("%w: %w", runner.ErrContinueUnsent, err)
+		}
+		return err
+	}
 	if turn.Worktree == nil {
-		return nil, errors.New("the Claude Code engine runs only in a sandbox")
+		return nil, unsent(errors.New("the Claude Code engine runs only in a sandbox"))
 	}
 	args, err := e.args(turn, sessionArgs...)
 	if err != nil {
-		return nil, err
-	}
-	proc, err := turn.Worktree.Start(ctx, Name, args...)
-	if err != nil {
-		return nil, err
+		return nil, unsent(err)
 	}
 	s := &session{
-		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, modelServer: turn.Lease.ModelServer != nil, version: e.Version(), proc: proc, state: turn.State, id: id,
+		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, modelServer: turn.Lease.ModelServer != nil, version: e.Version(), state: turn.State, st: st, log: turn.Log,
+		keep: turn.Keep, records: turn.Lease.KeptSessions && !turn.MemoryReview, base: st.Cost, baseBy: st.Tokens, total: st.Cost,
 		out: make(chan runner.Output), requests: make(chan func()), loopDone: make(chan struct{}), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
 		settled: map[string]bool{}, grants: h.Grants, never: h.Never, decisions: turn.Lease.Decisions, withdraws: turn.Lease.WithdrawApprovals, denied: map[string]bool{},
 		blocks: map[int]agent.Kind{}, planNumber: h.PlanNumber, planID: h.PlanID, own: map[string]runner.Tool{}, calls: &callIDs{},
 	}
+	if !late {
+		if err := s.saveState(nil); err != nil {
+			return nil, fmt.Errorf("keep the session's ID: %w", err)
+		}
+	}
+	proc, err := turn.Worktree.Start(ctx, Name, args...)
+	if err != nil {
+		return nil, unsent(err)
+	}
+	s.proc = proc
 	handler := Handler{CanUseTool: s.canUseTool, HookCallback: s.hook}
 	if len(turn.Tools) > 0 {
 		handler.MCPMessage = (&toolServer{tools: turn.Tools, calls: s.calls}).handle
@@ -330,7 +445,10 @@ func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.Hi
 		_ = s.conn.Close()
 		_ = proc.Stop()
 		_ = proc.Wait()
-		return nil, fmt.Errorf("start claude: %w", err)
+		if late && s.conn.StartupFailure() == "resume_target_not_found" { // the CLI no longer has the session
+			return nil, fmt.Errorf("start claude: %w: %w", runner.ErrSessionGone, err)
+		}
+		return nil, unsent(fmt.Errorf("start claude: %w", err))
 	}
 	if turn.Lease.ContextItems && !turn.MemoryReview {
 		s.context = &contextState{}
@@ -353,6 +471,14 @@ func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.Hi
 		for range s.out { // the loop ends with the CLI
 		}
 		return nil, fmt.Errorf("send the turn to claude: %w", err)
+	}
+	if late {
+		if err := s.saveState(nil); err != nil {
+			_ = s.Stop()
+			for range s.out {
+			}
+			return nil, fmt.Errorf("keep the session's ID: %w", err)
+		}
 	}
 	return s, nil
 }

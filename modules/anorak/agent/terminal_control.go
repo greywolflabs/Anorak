@@ -105,6 +105,7 @@ const (
 	TerminalFailureNoWorkspace = "no_workspace" // no ready workspace of that kind, or a save or removal holds it
 	TerminalFailureBusy        = "busy"         // the host has as many attachments as it takes
 	TerminalFailureError       = "error"        // anything else; the host's log says what
+	TerminalFailureInstalling  = "installing"   // a sign-in started the install of the engine's EnginePin instead
 )
 
 // TerminalControlMessage is one control message, a JSON text message on the socket. Numeric IDs name everything:
@@ -126,6 +127,14 @@ type TerminalControlMessage struct {
 	Project *TerminalProject `json:"project,omitzero"`
 	// Login makes the attach a sign-in terminal, which names no repo, workspace or task.
 	Login *TerminalLogin `json:"login,omitzero"`
+	// Conn, Run, Window and Port are a preview's connection (preview_relay.go).
+	Conn   string `json:"conn,omitzero"`
+	Run    string `json:"run,omitzero"`
+	Window string `json:"window,omitzero"`
+	Port   int    `json:"port,omitzero"`
+	// Req and Max, with Run, are a read of an app's output (preview_relay.go).
+	Req string `json:"req,omitzero"`
+	Max int    `json:"max,omitzero"`
 }
 
 // ValidTerminalAttachment reports whether id is an attachment's: 64 lowercase hex digits, 256 random bits.
@@ -210,7 +219,8 @@ func (m *TerminalControlMessage) CheckDetach() error {
 func (m *TerminalControlMessage) CheckFailed() error {
 	switch {
 	case m.Type != TerminalAttachFailed || !ValidTerminalAttachment(m.Attachment):
-	case m.Code == TerminalFailureUnmapped || m.Code == TerminalFailureNoWorkspace || m.Code == TerminalFailureBusy || m.Code == TerminalFailureError:
+	case m.Code == TerminalFailureUnmapped || m.Code == TerminalFailureNoWorkspace || m.Code == TerminalFailureBusy || m.Code == TerminalFailureError ||
+		m.Code == TerminalFailureInstalling:
 		return nil
 	}
 	return fmt.Errorf("%w: a failed", ErrTerminalControl)

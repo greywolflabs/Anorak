@@ -37,6 +37,7 @@ func TestSMBErrors(t *testing.T) {
 		{&os.PathError{Op: "open", Path: "x", Err: os.ErrPermission}, "read", ErrOther},
 		{&os.PathError{Op: "open", Path: "x", Err: os.ErrNotExist}, "read", ErrNotFound},
 		{&os.PathError{Op: "open", Path: "x", Err: os.ErrExist}, "write", ErrExists},
+		{&os.LinkError{Op: "rename", Old: "x", New: "x", Err: os.ErrExist}, "write", ErrExists}, // RenameNoReplace onto a taken name
 		{&smb2.ResponseError{Code: statusBadNetworkName}, "open the share", ErrNotFound},
 		{&smb2.ResponseError{Code: statusDiskFull}, "write", ErrNoSpace},
 		{&smb2.ResponseError{Code: statusMediaWriteProtected}, "write", ErrNotWritable},

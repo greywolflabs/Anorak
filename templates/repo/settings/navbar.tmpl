@@ -39,9 +39,11 @@
 				</a>
 			{{end}}
 		{{end}}
+		{{if not .AnorakProject}}
 		<a class="{{if .PageIsSettingsPipelines}}active {{end}}item" href="{{.RepoLink}}/settings/pipelines">
 			{{ctx.Locale.Tr "repo.settings.pipelines"}}
 		</a>
+		{{end}}
 		<details class="item" {{if or .PageIsAgentHosts .PageIsSettingsAgentsMemories}}open{{end}}>
 			<summary>{{ctx.Locale.Tr "repo.agents"}}</summary>
 			<div class="menu">
@@ -55,6 +57,7 @@
 				{{end}}
 			</div>
 		</details>
+		{{if not .AnorakProject}}
 		<details class="item" {{if or .PageIsSharedSettingsRunners .PageIsSharedSettingsSecrets .PageIsSharedSettingsVariables .PageIsActionsSettingsGeneral}}open{{end}}>
 			<summary>{{ctx.Locale.Tr "actions.actions"}}</summary>
 			<div class="menu">
@@ -74,6 +77,7 @@
 				{{end}}
 			</div>
 		</details>
+		{{end}}
 		<a class="{{if .PageIsSettingsAudit}}active {{end}}item" href="{{.RepoLink}}/settings/audit_logs">
 			{{ctx.Locale.Tr "audit.title"}}
 		</a>

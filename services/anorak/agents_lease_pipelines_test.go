@@ -143,6 +143,20 @@ func TestAgentLeasePipelines(t *testing.T) {
 		assert.Equal(t, map[string]any{"env": "staging"}, p.Params)
 	})
 
+	t.Run("settings an event fills", func(t *testing.T) {
+		filled := *debug
+		filled.Events = []*anorak_model.EventConfig{{Type: "push", If: "github.ref_name != 'x'", Inputs: []string{"target=dev"}}}
+		d := &pipelineDriver{repo: f.repo, driver: user4, perm: perm4}
+		p, err := d.pipeline(f.ctx, &filled)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"target=dev"}, p.Triggers[0].Inputs)
+		d.perm = access_model.Permission{}
+		p, err = d.pipeline(f.ctx, &filled)
+		require.NoError(t, err)
+		assert.Empty(t, p.Triggers[0].Inputs, "hidden with the params")
+		assert.Equal(t, []string{"github.ref_name != 'x'"}, p.Triggers[0].If)
+	})
+
 	t.Run("remove", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 		events := func(types ...string) []*anorak_model.EventConfig {

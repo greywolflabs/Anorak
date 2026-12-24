@@ -68,7 +68,7 @@ func TestAnorakAgentsLive(t *testing.T) {
 			t.Cleanup(func() { _ = c.CloseNow() })
 			return c
 		}
-		// next returns the next message that is not a head check
+		// next returns the next message that is not a head check or a state hint
 		next := func(t *testing.T, c *gitea_ws.Conn) map[string]any {
 			for {
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -77,7 +77,7 @@ func TestAnorakAgentsLive(t *testing.T) {
 				require.NoError(t, err)
 				var m map[string]any
 				require.NoError(t, json.Unmarshal(b, &m))
-				if m["type"] != "head" {
+				if m["type"] != "head" && m["type"] != "state" {
 					return m
 				}
 			}

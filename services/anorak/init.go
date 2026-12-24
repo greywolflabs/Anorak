@@ -20,6 +20,9 @@ import (
 
 // Init registers the anorak notifier and the task that recovers stuck runs. Called once from routers/init.go during InitWebInstalled.
 func Init(ctx context.Context) error {
+	if err := loadUnreadSince(ctx); err != nil { // before anything projects a task
+		return err
+	}
 	if err := initAgents(); err != nil {
 		return err
 	}
@@ -55,6 +58,9 @@ func Init(ctx context.Context) error {
 		return err
 	}
 	if err := registerReportJournalMemoryTask(); err != nil {
+		return err
+	}
+	if err := registerSweepAppEventsTask(); err != nil {
 		return err
 	}
 	if err := registerSweepSharedMemoryTask(); err != nil {

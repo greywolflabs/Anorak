@@ -11,11 +11,13 @@ import (
 	"strings"
 	"time"
 
+	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -25,7 +27,7 @@ import (
 	"xorm.io/builder"
 )
 
-// The home of docs/anorak/agents.md ("Home"): the agent inbox of the repos the doer may run agents in.
+// The home of docs/anorak/agents.md ("Home"): the prompt box and Overview, for the repos the doer may run agents in.
 const (
 	homeReposLooked = 100 // the doer's most recently updated repos, of which the home shows those running agents
 	homeRepos       = 30
@@ -38,13 +40,14 @@ type HomeRepo struct {
 	Admin                   bool // completes anyone's task there; others only their own
 	ReadsActions, ReadsCode bool
 	NeedsYou, Running       int
+	Project                 bool // listed under Projects
 }
 
-// AgentHome is the doer's home: their inbox, their repos (those with a task needing them first, then those running
-// one, then by their latest change), and the agent hosts they may sign in on.
+// AgentHome is the doer's home: their repos (those with a task needing them first, then those running one, then by
+// their latest change), their projects in the same order, Overview's lists and the agent hosts they may sign in on.
 type AgentHome struct {
-	Inbox     *AgentInbox
 	Repos     []*HomeRepo
+	Projects  []*HomeRepo
 	More      bool // there may be more repos than shown: past the cap, or past the repos looked at
 	Hosts     []*HostConnections
 	Pulls     []*HomePull
@@ -59,66 +62,58 @@ type AgentHome struct {
 // its agents, which needs Code write; it reads only repos the doer can see, and pull requests only where the doer
 // reads them.
 func AgentsHome(ctx context.Context, doer *user_model.User) (*AgentHome, error) {
-	repos, more, err := AgentRepos(ctx, doer)
+	listed, err := AgentRepos(ctx, doer)
 	if err != nil {
 		return nil, err
 	}
+	repos := listed.All()
 	now := time.Now()
-	waiting, listable, err := waitingRepos(ctx, doer, repos, now)
+	needing, err := TasksNeedingByRepo(ctx, doer.ID, 0, now)
 	if err != nil {
 		return nil, err
 	}
-	inboxRepos := slices.Concat(repos, waiting)
+	waiting, listable, err := waitingRepos(ctx, doer, repos, needing)
+	if err != nil {
+		return nil, err
+	}
+	all := slices.Concat(repos, waiting)
 	for _, r := range waiting {
 		if listable[r.Repo.ID] {
 			repos = append(repos, r)
 		}
 	}
 	pullRepos := map[int64]bool{}
-	perms := map[int64]access_model.Permission{}
-	for _, r := range inboxRepos {
-		perms[r.Repo.ID] = r.Perm
+	byID := make(map[int64]*repo_model.Repository, len(all))
+	for _, r := range all {
+		byID[r.Repo.ID] = r.Repo
 		if r.Perm.CanRead(unit_model.TypePullRequests) {
 			pullRepos[r.Repo.ID] = true
 		}
 	}
-	home := &AgentHome{More: more}
-	byID, admins := make(map[int64]*repo_model.Repository, len(inboxRepos)), map[int64]bool{}
-	for _, r := range inboxRepos {
-		byID[r.Repo.ID], admins[r.Repo.ID] = r.Repo, r.Admin
-	}
-	if home.Inbox, err = readAgentInbox(ctx, doer, byID, pullRepos, admins, now); err != nil {
-		return nil, err
-	}
-	if err = markInboxDeletable(ctx, doer, home.Inbox, byID, perms); err != nil {
-		return nil, err
-	}
+	home := &AgentHome{More: listed.MoreRepos}
 	if home.Pulls, err = homePulls(ctx, doer, byID, pullRepos); err != nil {
 		return nil, err
 	}
 	if home.Paused, home.Alerts, err = homePaused(ctx, doer, byID); err != nil {
 		return nil, err
 	}
-	counts, updated := map[int64]*HomeRepo{}, map[int64]timeutil.TimeStamp{}
-	for _, r := range repos {
-		counts[r.Repo.ID], updated[r.Repo.ID] = r, r.Repo.UpdatedUnix
+	ids := make([]int64, len(repos))
+	for i, r := range repos {
+		ids[i] = r.Repo.ID
 	}
-	for group, rows := range home.Inbox.Groups {
-		for _, row := range rows {
-			if r := counts[row.Task.RepoID]; r != nil { // a store's rows count for no listed repo
-				switch InboxGroup(group) {
-				case InboxNeedsYou:
-					r.NeedsYou++
-				case InboxRunning:
-					r.Running++
-				}
-			}
-			updated[row.Task.RepoID] = max(updated[row.Task.RepoID], row.Task.UpdatedUnix)
-		}
+	running, updated, err := openTasksByRepo(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range repos {
+		r.NeedsYou, r.Running = needing[r.Repo.ID], running[r.Repo.ID]
+		updated[r.Repo.ID] = max(updated[r.Repo.ID], r.Repo.UpdatedUnix)
 	}
 	var cut bool
-	home.Repos, cut = SortHomeRepos(repos, updated)
+	code, projects := splitProjects(repos)
+	home.Repos, cut = SortHomeRepos(code, updated)
 	home.More = home.More || cut
+	home.Projects, _ = SortHomeRepos(projects, updated)
 	home.Failing = homeFailingRuns(ctx, doer, repos)
 	if home.Approvals, err = homeApprovalList(ctx, doer); err != nil {
 		log.Error("%s agents home: approvals: %v", logPrefix, err) // the rest of Home still shows
@@ -132,10 +127,65 @@ func AgentsHome(ctx context.Context, doer *user_model.User) (*AgentHome, error) 
 	return home, nil
 }
 
+// openTasksByRepo are how many tasks run or wait to in each repo, anyone's, and when its open tasks last changed.
+func openTasksByRepo(ctx context.Context, repoIDs []int64) (running map[int64]int, updated map[int64]timeutil.TimeStamp, err error) {
+	running, updated = map[int64]int{}, map[int64]timeutil.TimeStamp{}
+	if len(repoIDs) == 0 {
+		return running, updated, nil
+	}
+	var rows []struct {
+		RepoID  int64
+		Status  agent.Status
+		N       int
+		Updated timeutil.TimeStamp
+	}
+	open := builder.In("repo_id", repoIDs).And(builder.Neq{"status": agent.StatusDone}, builder.Eq{"node_run_id": 0, "unlisted": false}) // node tasks are their runs'
+	if err := db.GetEngine(ctx).Table(new(anorak_model.AgentTask)).Select("repo_id, status, COUNT(*) AS n, MAX(updated_unix) AS updated").Where(open).GroupBy("repo_id, status").Find(&rows); err != nil {
+		return nil, nil, err
+	}
+	for _, r := range rows {
+		if r.Status == agent.StatusQueued || r.Status == agent.StatusRunning {
+			running[r.RepoID] += r.N
+		}
+		updated[r.RepoID] = max(updated[r.RepoID], r.Updated)
+	}
+	return running, updated, nil
+}
+
+// HomeRepoLists are the doer's repos and their projects, each with whether there may be others past those looked at.
+type HomeRepoLists struct {
+	Repos, Projects         []*HomeRepo
+	MoreRepos, MoreProjects bool
+}
+
+func (l *HomeRepoLists) All() []*HomeRepo { return slices.Concat(l.Projects, l.Repos) }
+
+func splitProjects(all []*HomeRepo) (repos, projects []*HomeRepo) {
+	for _, r := range all {
+		if r.Project {
+			projects = append(projects, r)
+		} else {
+			repos = append(repos, r)
+		}
+	}
+	return repos, projects
+}
+
 // AgentRepos are the repos the doer may run agents in, of the homeReposLooked they own or collaborate on that changed
-// last; more says there may be others past those.
-func AgentRepos(ctx context.Context, doer *user_model.User) (repos []*HomeRepo, more bool, err error) {
+// last, and the same of projects, so neither crowds out the other.
+func AgentRepos(ctx context.Context, doer *user_model.User) (*HomeRepoLists, error) {
+	lists := &HomeRepoLists{}
+	var err error
+	if lists.Repos, lists.MoreRepos, err = agentRepos(ctx, doer, false); err != nil {
+		return nil, err
+	}
+	lists.Projects, lists.MoreProjects, err = agentRepos(ctx, doer, true)
+	return lists, err
+}
+
+func agentRepos(ctx context.Context, doer *user_model.User, projects bool) (repos []*HomeRepo, more bool, err error) {
 	found, _, err := repo_model.SearchRepository(ctx, repo_model.SearchRepoOptions{
+		AnorakProject:   optional.Some(projects),
 		HideHiddenRepos: true,
 		ListOptions:     db.ListOptions{PageSize: homeReposLooked},
 		Actor:           doer,
@@ -150,25 +200,27 @@ func AgentRepos(ctx context.Context, doer *user_model.User) (repos []*HomeRepo, 
 	}
 	repos = make([]*HomeRepo, 0, len(found))
 	for _, repo := range found {
+		if projects && repo.IsBeingCreated() { // one whose making was cut short is no project yet
+			continue
+		}
 		r, err := homeRepoOf(ctx, doer, repo)
 		if err != nil {
 			return nil, false, err
 		}
 		if r != nil {
+			r.Project = projects
 			repos = append(repos, r)
 		}
 	}
 	return repos, len(found) == homeReposLooked, nil
 }
 
-// waitingRepos are the repos past listed with a task asking the doer something where they may run agents, which the
-// AI sidebar's Needs you counts wherever they are; listable
-// are those Home may list among its repos, every one but a hidden repo, as AgentRepos leaves those out.
-func waitingRepos(ctx context.Context, doer *user_model.User, listed []*HomeRepo, now time.Time) (waiting []*HomeRepo, listable map[int64]bool, err error) {
-	counts, err := TasksNeedingByRepo(ctx, doer.ID, 0, now)
-	if err != nil {
-		return nil, nil, err
-	}
+// waitingRepos are the repos past listed with a task asking the doer something where they may run agents (needing, by
+// repo), which the AI sidebar's Needs you counts wherever they are
+//; listable are those Home may list among its repos, every one
+// but a hidden repo, as AgentRepos leaves those out.
+func waitingRepos(ctx context.Context, doer *user_model.User, listed []*HomeRepo, needing map[int64]int) (waiting []*HomeRepo, listable map[int64]bool, err error) {
+	counts := maps.Clone(needing)
 	for _, r := range listed {
 		delete(counts, r.Repo.ID)
 	}
@@ -188,6 +240,10 @@ func waitingRepos(ctx context.Context, doer *user_model.User, listed []*HomeRepo
 	for _, id := range plain {
 		listable[id] = true
 	}
+	projects, err := anorak_model.ProjectsOf(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, id := range ids {
 		if found[id] == nil {
 			continue
@@ -197,6 +253,7 @@ func waitingRepos(ctx context.Context, doer *user_model.User, listed []*HomeRepo
 			return nil, nil, err
 		}
 		if r != nil {
+			r.Project = projects[id] != nil
 			waiting = append(waiting, r)
 		}
 	}
@@ -244,7 +301,12 @@ func HomeRepoNamed(ctx context.Context, doer *user_model.User, fullName string) 
 	if hidden, err := repo_model.IsHiddenRepo(ctx, repo.ID); err != nil || hidden {
 		return nil, err
 	}
-	return homeRepoOf(ctx, doer, repo)
+	r, err := homeRepoOf(ctx, doer, repo)
+	if err != nil || r == nil {
+		return nil, err
+	}
+	r.Project, err = anorak_model.IsProject(ctx, repo.ID)
+	return r, err
 }
 
 // SortHomeRepos orders the repos with a task needing the doer first, then those running one, then by their latest

@@ -270,7 +270,7 @@ func takeAddedRepo(ctx context.Context, d *leaseDriver, runnerID int64, attemptI
 // leaseAddRepo says whether a turn offers add_repo: with the switch on, in a build turn of a task in its own folder and
 // not a pipeline's, on a host that works in added repos.
 func leaseAddRepo(ctx context.Context, task *anorak_model.AgentTask, turn *anorak_model.AgentTurn, runnerID int64) (bool, error) {
-	if !addedReposOn() || turn.Mode != agent.PhaseBuild || task.NodeRunID != 0 || task.WorkspaceMode.OrDefault() == agent.WorkspaceProject {
+	if !addedReposOn() || turn.Mode != agent.PhaseBuild || task.NodeRunID != 0 || task.WorkspaceMode.OrDefault() != agent.WorkspaceWorktree {
 		return false, nil
 	}
 	host, has, err := db.GetByID[anorak_model.AgentRunner](ctx, runnerID)

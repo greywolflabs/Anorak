@@ -10,6 +10,7 @@ import (
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/routers/common"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
@@ -137,10 +138,16 @@ func ListAgentTasks(ctx *context.APIContext) {
 		writeAgentError(ctx, err)
 		return
 	}
+	project, err := common.AgentTaskProjectOf(ctx, ctx.Doer, ctx.Repo.Repository)
+	if err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
 	out := make([]*api.AgentTask, 0, len(tasks))
 	for _, t := range tasks {
 		a := common.ToAPIAgentTask(t, pending, ctx.Doer, ctx.Repo.Permission, live)
 		a.Pinned = pinned[t.ID]
+		project.Fill(a)
 		out = append(out, a)
 	}
 	ctx.JSON(http.StatusOK, out)
@@ -200,7 +207,8 @@ func CreateAgentTask(ctx *context.APIContext) {
 	runAgentCommand(ctx, 0, anorak_service.AgentCommand{
 		Op: anorak_service.OpCreate, Title: opt.Title, BaseBranch: opt.BaseBranch, Agent: opt.Agent, Engine: opt.Engine, Model: opt.Model, Text: opt.Text,
 		Mode: agent.Phase(opt.Mode), Attachments: opt.Attachments, Reviewers: common.FromAPIReviewerIDs(opt.Reviewers), Issues: common.FromAPIIssueLinks(opt.Issues),
-		Repos: common.FromAPITaskRepos(opt.Repos),
+		Repos: common.FromAPITaskRepos(opt.Repos), WorkspaceMode: util.Iif(opt.WorkspaceMode == "own_branch", "", agent.WorkspaceMode(opt.WorkspaceMode)),
+		Pick: opt.WorkspaceMode,
 	})
 }
 
@@ -378,8 +386,14 @@ func GetAgentTask(ctx *context.APIContext) {
 		writeAgentError(ctx, err)
 		return
 	}
+	project, err := common.AgentTaskProjectOf(ctx, ctx.Doer, ctx.Repo.Repository)
+	if err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
 	a := common.ToAPIAgentTask(task, pending, ctx.Doer, ctx.Repo.Permission, live)
 	a.Pinned = pinned[task.ID]
+	project.Fill(a)
 	ctx.JSON(http.StatusOK, a)
 }
 
@@ -1072,6 +1086,75 @@ func OpenAgentPullRequest(ctx *context.APIContext) {
 		return
 	}
 	common.AgentCommandResult(ctx.Base, anorak_service.OpOpenPR, result)
+}
+
+// AddAgentTaskToProject adds the task's branch to its project.
+func AddAgentTaskToProject(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/agents/tasks/{index}/add repository repoAgentAddToProject
+	// ---
+	// summary: Merge the task's branch into its project's main branch, as the task's driver
+	// description: Only in a project. Refused with not_a_project, no_branch, turn_running, done, stale (the branch moved, current.head), nothing_to_add, clash (current.paths, and current.base, the project head it is with) and busy as 409, and with protected as 403 when the main branch's protection refuses it.
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the task
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: Idempotency-Key
+	//   in: header
+	//   description: makes a retry return the first result
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/AgentAddToProjectOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentCommandResult"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+	//   "413":
+	//     "$ref": "#/responses/AgentError"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	//   "503":
+	//     "$ref": "#/responses/AgentError"
+
+	index, ok := agentTaskIndex(ctx)
+	if !ok {
+		return
+	}
+	opt, ok := decodeAgentBody[api.AgentAddToProjectOption](ctx)
+	if !ok {
+		return
+	}
+	result, err := anorak_service.AddToProject(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, index, common.FromAPIAddToProject(ctx.Base, opt))
+	if err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	common.AgentCommandResult(ctx.Base, anorak_service.OpAddToProject, result)
 }
 
 // StopAgentTask stop the task's queued or running turn.

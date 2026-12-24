@@ -221,6 +221,21 @@ func allowed(ctx context.Context, item *Item) (*user_model.User, bool, error) {
 	return user, wants, err
 }
 
+// projectName names a project's push by its name, as of the send, not by its address; a code repo keeps its owner/repo.
+func projectName(ctx context.Context, item *Item) {
+	if item.RepoID <= 0 || item.Repo == "" {
+		return
+	}
+	project, err := anorak_model.ProjectOf(ctx, item.RepoID)
+	if err != nil {
+		log.Error("webpush: project of repo %d: %v", item.RepoID, err) // the address still says where
+		return
+	}
+	if project != nil {
+		item.Repo = project.Name
+	}
+}
+
 // compose fills an event's title and its body, "subject · owner/repo", shortening the subject, never the repo.
 func compose(item *Item, locale translation.Locale) {
 	if item.Title == "" {
@@ -257,6 +272,7 @@ func send(ctx context.Context, item *Item) error {
 	if gap := repeatGap[item.Event]; gap > 0 && !Once("webpush-again:"+strconv.FormatInt(item.UserID, 10)+":"+item.Tag, gap) {
 		return nil // only pushes that would be shown take the slot, so a muted mention never hides a wanted assignment
 	}
+	projectName(ctx, item)
 	compose(item, translation.NewLocale(user.Language))
 	v, err := VAPID(ctx)
 	if err != nil {

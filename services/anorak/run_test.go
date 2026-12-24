@@ -95,7 +95,7 @@ func TestRunFile(t *testing.T) {
 		assert.Equal(t, anorak_model.Run{
 			ID: run.ID, OwnerID: repo.OwnerID, TriggerID: 7, TriggerName: "build", RepoID: repo.ID, CommitSHA: "abc", CIRepoID: ciRepo.ID, CICommitSHA: "def",
 			Status: anorak_model.RunRunning, Stages: [][]string{{"build.yaml"}},
-			Params: map[string]any{"k": "v"}, Title: "a commit", Ref: "refs/heads/main", Event: "push", TriggerEvent: "push", EventPayload: "{}",
+			Params: map[string]any{"k": "v"}, Title: "a commit", Ref: "refs/heads/main", Event: "push", TriggerEvent: "push", EventPayload: `{"sender_can_write":true,"sender_is_admin":true}`,
 			TriggerUserID: doer.ID, PipelinePath: "build.yaml", CreatedUnix: run.CreatedUnix, UpdatedUnix: run.UpdatedUnix,
 		}, *run)
 		assert.Equal(t, 1, started)
@@ -195,7 +195,7 @@ func TestRunFile(t *testing.T) {
 		startErr = errors.New("x.yaml is not in the pipeline repo")
 		startRun(t.Context(), &RunRequest{
 			TriggerID: 7, TriggerName: "build", Repo: repo, Doer: doer, CommitSHA: "abc", CIRepo: ciRepo, CICommitSHA: "def", Stages: [][]string{{"x.yaml"}},
-			Payload: func() (*EventPayload, error) { return &EventPayload{}, nil },
+			Payload: func() (*EventPayload, error) { return &EventPayload{JSON: "{}"}, nil },
 		})
 		run := &anorak_model.Run{}
 		_, err := db.GetEngine(t.Context()).Desc("id").Get(run)
@@ -211,7 +211,7 @@ func TestRunFile(t *testing.T) {
 		started, statuses = 0, nil
 		startRun(t.Context(), &RunRequest{
 			TriggerID: 7, TriggerName: "build", Repo: repo, CommitSHA: "abc", CIRepo: ciRepo, Stages: [][]string{{"x.yaml"}}, Err: errors.New("branch gone does not exist"),
-			Payload: func() (*EventPayload, error) { return &EventPayload{}, nil },
+			Payload: func() (*EventPayload, error) { return &EventPayload{JSON: "{}"}, nil },
 		})
 		assert.Zero(t, started)
 		require.Len(t, statuses, 1, "no pending status first")
@@ -224,7 +224,7 @@ func TestRunFile(t *testing.T) {
 			started, startErr = 0, nil
 			req := &RunRequest{
 				TriggerID: 7, TriggerName: "build", Repo: repo, Doer: doer, Ref: "refs/heads/main", CommitSHA: "abc", CIRepo: ciRepo, CICommitSHA: "def",
-				Stages: [][]string{{"build.yaml"}}, Payload: func() (*EventPayload, error) { return &EventPayload{TriggerEvent: "delete"}, nil }, NoStatus: true,
+				Stages: [][]string{{"build.yaml"}}, Payload: func() (*EventPayload, error) { return &EventPayload{TriggerEvent: "delete", JSON: "{}"}, nil }, NoStatus: true,
 			}
 			req.History = eventHistory(req, &matchEvent{typ: "delete", ref: "refs/heads/gone"})
 			edit(req)

@@ -175,9 +175,14 @@ func mcpServerNames(ctx context.Context, repo *repo_model.Repository, object str
 var taskRepoMCP = TaskRepoMCP // a test's
 
 // TaskRepoMCP is what the repo's .mcp.json names where the task's next turn starts: its branch's head, else its base
-// branch's; no servers without one, or for one too large or not JSON, which the host never starts.
+// branch's, the project's main branch now for a same-files chat; no servers without one, or for one too large or not
+// JSON, which the host never starts.
 func TaskRepoMCP(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask) (*agent.RepoMCP, error) {
-	for _, branch := range []string{task.Branch, task.BaseBranch} {
+	base := task.BaseBranch
+	if task.WorkspaceMode == agent.WorkspaceSameFiles {
+		base = repo.DefaultBranch
+	}
+	for _, branch := range []string{task.Branch, base} {
 		if branch == "" {
 			continue
 		}

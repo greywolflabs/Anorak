@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import {computed, nextTick, onMounted, reactive, ref} from 'vue';
+import {computed, nextTick, onMounted, reactive, ref, toRaw} from 'vue';
 import {GET, POST} from '../modules/fetch.ts';
 import {format, lineDiff, type DiffRow} from './PipelineNodeEditor.utils.ts';
-import PipelineOnEvents, {type EventSpec, type OnOp, type OnView} from './PipelineOnEvents.vue';
+import PipelineOnEvents, {type EventSpec, type OnEvent, type OnOp, type OnView} from './PipelineOnEvents.vue';
 
 type Param = {name: string; type: string; description?: string; required?: boolean; choices?: string[]; value: string};
 type Version = {commit: string; number: number; note: string; by?: string; when_unix: number};
@@ -14,12 +14,13 @@ type Mode = 'auto' | 'ask' | 'stay';
 type Card = {
   version: number; on_link: string; save_link: string; can_edit: boolean; events_editable: boolean; view: OnView; events: EventSpec[];
   name: string; cancel_older: boolean; ref_type: string; ref: string; ask_updates: boolean; ci_name: string; production?: Version; pinned?: Version;
-  history_link?: string; update?: Update; update_link: string; open_update?: boolean; open_try?: boolean; params: Param[]; params_known: boolean; params_hidden: boolean; on: boolean; switch_link: string; texts: Record<string, string>;
+  history_link?: string; update?: Update; update_link: string; open_update?: boolean; open_try?: boolean; params: Param[]; params_known: boolean; params_hidden: boolean; on: boolean; switch_link: string;
+  change_link: string; activity_link: string; stop_link: string; own_rule_link?: string; texts: Record<string, string>;
 };
 
-// the card In this repo it starts on of a shared pipeline's page: its events and Updates save as each changes, its
-// settings and name with Save; they belong to this repo, so no draft or promote
-const props = defineProps<{data: Card; title: string}>();
+// the This repo tab of a pipeline the repository uses (mockup one-row-per-file.html, scenes 4 and 5): switches and
+// choices save as each changes, its settings and name with Save; they belong to this repo, so no draft or promote
+const props = defineProps<{data: Card}>();
 const t = props.data.texts;
 const editable = props.data.can_edit;
 const version = ref(props.data.version);
@@ -42,11 +43,20 @@ const on = ref(props.data.on);
 
 const labelOf = (name: string) => props.data.events.find((e) => e.name === name)?.label ?? name;
 const absent = computed(() => props.data.events.filter((e) => !view.value.events.some((v) => v.name === e.name)));
-function summary(name: string) {
-  const ev = view.value.events.find((e) => e.name === name)!;
+// the same event may be there twice, each with its own condition: a repeated one's key also has its number
+const chips = computed(() => view.value.events.map((ev, i, all) => {
+  const before = all.slice(0, i).filter((e) => e.name === ev.name).length;
+  return {ev, key: before ? `${ev.name}-${before + 1}` : ev.name};
+}));
+const opened = computed(() => chips.value.find((c) => c.key === open.value)?.ev);
+function summary(ev: OnEvent) {
+  const name = ev.name;
   const f = ev.fields ?? {};
-  const detail = [...(f.types ?? []), ...(f.branches ?? []), ...(f.cron ?? [])];
-  return detail.length ? `${labelOf(name)}: ${detail.join(', ')}` : labelOf(name);
+  const detail = [...(f.commands?.length ? f.commands : f.types ?? []), ...(f.branches ?? []), ...(f.cron ?? [])];
+  const cond = ev.if ? ` · ${format(t.cond_n, ev.if_rows?.length || 1)}` : '';
+  const label = detail.length ? `${labelOf(name)}: ${detail.join(', ')}` : labelOf(name);
+  const tag = name === 'push' && f.tags?.length ? format(t.tag, f.tags.join(', ')) : ''; // a push on tags reads as the tags, as the head says it
+  return (tag ? (f.branches?.length ? `${label} · ${tag}` : tag) : label) + cond;
 }
 
 async function post(link: string, body: Record<string, unknown>) {
@@ -88,6 +98,9 @@ async function checkVersion(values: Record<string, string>, baseline: boolean) {
   }
 }
 
+// new event objects draw every field again, so a refused one shows what is saved
+const resync = () => { view.value = structuredClone(toRaw(view.value)) };
+
 async function edit(ops: OnOp[]) {
   if (!editable || busy.value) return;
   busy.value = true;
@@ -95,14 +108,16 @@ async function edit(ops: OnOp[]) {
     const {ok, json} = await post(props.data.on_link, {version: version.value, on_ops: ops});
     if (!ok) {
       error.value = json.errorMessage ?? '';
+      resync();
       return;
     }
     error.value = '';
     version.value = json.version;
     view.value = json.on;
-    if (open.value && !view.value.events.some((e) => e.name === open.value)) open.value = '';
+    if (!opened.value) open.value = '';
   } catch (err) {
     error.value = String(err);
+    resync();
   } finally {
     busy.value = false;
   }
@@ -113,8 +128,10 @@ function addEvent(name: string) {
   edit([{op: 'add_event', event: name}]);
 }
 
-const dirty = computed(() => form.name !== saved.name || form.cancel_older !== saved.cancel_older || form.ref_type !== saved.ref_type || form.ref !== saved.ref ||
+const dirty = computed(() => form.name !== saved.name || form.ref_type !== saved.ref_type || form.ref !== saved.ref ||
   form.ask_updates !== saved.ask_updates || form.params.some((p, i) => p.value !== saved.params[i]?.value) || form.params.length !== saved.params.length);
+// only ▶ Run now starts it, which the events leave out: said in words, as the list and the head say it
+const manualOnly = computed(() => !view.value.events.length);
 const modes: Mode[] = ['auto', 'ask', 'stay'];
 function modeOf(f: {ref_type: string; ref: string; ask_updates: boolean}): Mode | '' {
   if (f.ref_type === 'branch' && !f.ref) return 'auto';
@@ -123,14 +140,17 @@ function modeOf(f: {ref_type: string; ref: string; ask_updates: boolean}): Mode 
 }
 const mode = computed(() => modeOf(form));
 // the version Ask me and Stay keep: the one pinned, or production's newest that picking one pins
-const keptNumber = computed(() => String((mode.value === 'auto' || !pinned.value ? props.data.production?.number : pinned.value.number) ?? '…'));
-const hint = (m: Mode) => (m === 'auto' ? format(t.updates_auto_hint, props.data.ci_name || '…') : format(t[`updates_${m}_hint`], keptNumber.value));
+const keptNumber = computed(() => (mode.value === 'auto' || !pinned.value ? props.data.production?.number : pinned.value.number));
+// a reader who can't see the pipeline's versions gets the words without a number
+const numbered = (key: string) => (keptNumber.value ? format(t[key], keptNumber.value) : t[`${key}_unknown`]);
+const hint = (m: Mode) => (m === 'auto' ? format(t.updates_auto_hint, props.data.ci_name || '…') : numbered(`updates_${m}_hint`));
+const modeLabel = (m: Mode) => (m === 'stay' ? numbered('updates_stay') : t[`updates_${m}`]);
 const iso = (unix: number) => new Date(unix * 1000).toISOString();
 // the version the line under Updates names: production's newest for Automatically, else the pinned one
 const shown = computed(() => (mode.value === 'auto' ? props.data.production : mode.value ? pinned.value : undefined));
 
-// Updates save at once: Ask me and Stay pin production's newest, which the server picks; a version that needs settings
-// first shows them, and Save finishes
+// Updates save at once, on what is saved: Ask me and Stay pin production's newest, which the server picks; a version
+// that needs settings first shows them, and Save finishes
 async function pickMode(m: Mode) {
   if (!editable || busy.value || checking.value || m === mode.value) return;
   if (m === 'auto') {
@@ -138,19 +158,22 @@ async function pickMode(m: Mode) {
   } else {
     Object.assign(form, {ref_type: 'version', ref: mode.value === 'auto' || form.ref_type !== 'version' ? '' : form.ref, ask_updates: m === 'ask'});
   }
-  await checkVersion(paramValues(), false);
+  await checkVersion(keptValues(), false);
   const blocked = Object.keys(fieldErrors.value).some((k) => k !== 'name');
-  if (!blocked) await save();
+  if (!blocked) await save(false);
 }
 const paramValues = () => Object.fromEntries(form.params.map((p) => [p.name, p.value]));
+// the settings as saved, a setting the version adds at its default: what a choice saves, leaving what was typed for Save
+const keptValues = () => Object.fromEntries(form.params.map((p) => [p.name, saved.params.find((s) => s.name === p.name)?.value ?? p.value]));
 
-async function save() {
+async function save(typed = true) {
   if (!editable || busy.value || checking.value) return;
   busy.value = true;
   try {
+    const params = typed ? paramValues() : keptValues();
     const {ok, json} = await post(props.data.save_link, {
-      version: version.value, name: form.name.trim().replace(/^anorak\//, ''), cancel_older: form.cancel_older, ref_type: form.ref_type, ref: form.ref,
-      ask_updates: form.ask_updates, params: paramValues(),
+      version: version.value, name: (typed ? form.name : saved.name).trim().replace(/^anorak\//, ''), cancel_older: saved.cancel_older, ref_type: form.ref_type,
+      ref: form.ref, ask_updates: form.ask_updates, params,
     });
     if (!ok) {
       fieldErrors.value = json.errors ?? {};
@@ -160,16 +183,40 @@ async function save() {
     error.value = '';
     fieldErrors.value = {};
     version.value = json.version;
-    form.name = json.name;
+    if (typed) form.name = json.name;
     form.ref = json.ref;
     pinned.value = json.pinned;
     if (form.ref_type !== 'version' || form.ref === update.value?.to.commit) update.value = undefined;
-    Object.assign(saved, {name: form.name, cancel_older: form.cancel_older, ref_type: form.ref_type, ref: form.ref, ask_updates: form.ask_updates, params: form.params.map((p) => ({...p}))});
+    Object.assign(saved, {name: json.name, ref_type: form.ref_type, ref: form.ref, ask_updates: form.ask_updates, params: form.params.map((p) => ({...p, value: params[p.name]}))});
     justSaved.value = true;
     setTimeout(() => (justSaved.value = false), 2000);
   } catch (err) {
     error.value = String(err);
   } finally {
+    busy.value = false;
+  }
+}
+
+// When a newer run starts saves at once, on what is saved: a name or setting being typed waits for Save
+async function pickNewer(cancel: boolean) {
+  if (!editable || busy.value || cancel === saved.cancel_older) return;
+  busy.value = true;
+  try {
+    const {ok, json} = await post(props.data.save_link, {
+      version: version.value, name: saved.name, cancel_older: cancel, ref_type: saved.ref_type, ref: saved.ref, ask_updates: saved.ask_updates,
+      params: Object.fromEntries(saved.params.map((p) => [p.name, p.value])),
+    });
+    if (!ok) {
+      error.value = json.errors ? Object.values(json.errors).join(' ') : (json.errorMessage ?? '');
+      return;
+    }
+    error.value = '';
+    version.value = json.version;
+    saved.cancel_older = cancel;
+  } catch (err) {
+    error.value = String(err);
+  } finally {
+    form.cancel_older = saved.cancel_older;
     busy.value = false;
   }
 }
@@ -283,7 +330,7 @@ onMounted(async () => {
   }
 });
 
-// the On switch works at once, outside the card's Save, as a pipeline's does
+// the On switch works at once, as a pipeline's does
 const switching = ref(false);
 async function flip() {
   if (!editable || switching.value) return;
@@ -301,15 +348,14 @@ async function flip() {
 </script>
 
 <template>
-  <div v-if="update" class="pb-shared-update" data-testid="shared-update">
+  <div v-if="update" class="pb-use-update" data-testid="shared-update">
     <div><b>{{ update.newer.length === 1 ? t.update_one : format(t.update_many, update.newer.length) }}</b> {{ format(t.update_since, update.from.number) }}</div>
-    <div v-for="v in update.newer" :key="v.commit">
-      v{{ v.number }} {{ v.note }}{{ v.by ? ` · ${v.by}` : '' }} · <relative-time :datetime="iso(v.when_unix)" prefix=""/>
+    <div v-for="v in update.newer" :key="v.commit" class="pb-use-update-v">
+      <b>{{ format(t.update_version, v.number) }}</b> · {{ v.note }} · {{ t.updates_promoted }} <relative-time :datetime="iso(v.when_unix)" prefix=""/>{{ v.by ? ` ${format(t.updates_promoted_by, v.by)}` : '' }}
     </div>
-    <div v-if="editable" class="pb-row">
+    <div v-if="editable" class="pb-use-update-b">
       <button type="button" class="pb-btn pb-btn-primary" :disabled="busy || checking" data-testid="shared-update-go" @click="openUpdate">{{ format(t.update_to, update.to.number) }}</button>
-      <button type="button" class="pb-btn" @click="openUpdate">{{ t.update_try }}</button>
-      <button type="button" class="pb-lk" @click="openUpdate">{{ t.update_see }}</button>
+      <button type="button" class="pb-btn" @click="openUpdate">{{ t.update_see }}</button>
     </div>
   </div>
   <dialog ref="updateDialog" class="pb-mbox" aria-labelledby="pb-update-h" @cancel.prevent="closeUpdate">
@@ -375,86 +421,95 @@ async function flip() {
       </div>
     </div>
   </dialog>
-  <div class="pb-card pb-shared-card" data-testid="shared-card">
-    <div class="pb-card-h">{{ title }}</div>
-    <div class="pb-card-b">
-      <div v-if="error" class="pb-warn" role="alert">{{ error }}</div>
-      <div v-if="!data.events_editable" class="pb-note">{{ t.events_locked }}</div>
-      <div class="pb-chips" :inert="busy || undefined">
-        <span v-for="ev in view.events" :key="ev.name" :class="['pb-chip', {on: open === ev.name}]" :data-event-chip="ev.name">
-          <button type="button" class="pb-chip-open" :aria-expanded="open === ev.name" @click="open = open === ev.name ? '' : ev.name">{{ summary(ev.name) }}</button>
-          <button v-if="editable && data.events_editable && view.events.length > 1" type="button" class="pb-x" :aria-label="format(t.remove_x, labelOf(ev.name))" @click="edit([{op: 'remove_event', event: ev.name}])">×</button>
+  <div class="pb-use-card" data-testid="shared-card">
+    <div v-if="error" class="pb-use-wide pb-warn" role="alert">{{ error }}</div>
+    <div id="pb-use-on" class="pb-use-k pb-use-top">{{ t.runs_here }}</div>
+    <div class="pb-use-v pb-use-top">
+      <button type="button" :class="['pb-tog', {off: !on}]" role="switch" :aria-checked="on" aria-labelledby="pb-use-on" :disabled="!editable || switching" @click="flip"/>
+      <span>{{ on ? t.on : t.off }}</span>
+    </div>
+    <div class="pb-use-k">{{ t.tab_starts_on }}</div>
+    <div class="pb-use-v">
+      <div class="pb-use-events" :inert="busy || undefined">
+        <span v-if="manualOnly" class="pb-use-manual">{{ t.manual_only }}</span>
+        <span v-for="{ev, key} in chips" :key="key" :class="['pb-chip', {on: open === key}]" :data-event-chip="key">
+          <button type="button" class="pb-chip-open" :aria-expanded="open === key" @click="open = open === key ? '' : key">{{ summary(ev) }}</button>
+          <button v-if="editable && data.events_editable" type="button" class="pb-x" :aria-label="format(t.remove_x, labelOf(ev.name))" @click="edit([{op: 'remove_event', event: ev.name}])">×</button>
         </span>
         <button v-if="editable && data.events_editable && absent.length" type="button" class="pb-addl" :aria-expanded="adding" @click="adding = !adding">{{ t.add_an_event }}</button>
       </div>
-      <div v-if="adding" class="pb-row">
+      <div v-if="!data.events_editable" class="pb-use-hint">{{ t.events_locked }}</div>
+      <div v-if="adding" class="pb-use-events">
         <button v-for="spec in absent" :key="spec.name" type="button" class="pb-chip" @click="addEvent(spec.name)">{{ spec.label }}</button>
       </div>
-      <PipelineOnEvents v-if="open" :view="view" :events="data.events" :texts="t" :editable="editable && data.events_editable" :grid="false" :keep-one="true" :only="open" @edit="edit"/>
-      <div class="pb-shared-updates">
-        <div id="pb-shared-updates" class="pb-lbl">{{ t.updates }}</div>
-        <div v-if="!mode" class="pb-faint">{{ format(saved.ref_type === 'newest_tag' ? t.updates_pattern : t.updates_tag, saved.ref) }}</div>
-        <div class="pb-opt3" role="radiogroup" aria-labelledby="pb-shared-updates">
-          <button
-            v-for="m in modes" :key="m" type="button" role="radio" :class="['pb-opt', {on: mode === m}]" :aria-checked="mode === m"
-            :disabled="!editable || busy || checking" :data-mode="m" @click="pickMode(m)"
-          >
-            <b>{{ t[`updates_${m}`] }}</b><small>{{ hint(m) }}</small>
-          </button>
-        </div>
-        <div v-if="fieldErrors.ci_ref || fieldErrors.ci_ref_type" class="pb-warn">{{ fieldErrors.ci_ref || fieldErrors.ci_ref_type }}</div>
-        <div class="pb-note pb-shared-now">
-          <span v-if="shown">
-            {{ format(mode === 'auto' ? t.updates_now : t.updates_on, shown.number, shown.note) }} {{ t.updates_promoted }} <relative-time :datetime="iso(shown.when_unix)" prefix=""/>{{ shown.by ? ` ${format(t.updates_promoted_by, shown.by)}` : '' }}.
-          </span>
-          <span v-else-if="mode && mode !== 'auto' && data.ci_name">{{ format(t.updates_gone, data.ci_name) }}</span>
-          <a v-if="data.history_link" :href="data.history_link">{{ t.version_history }}</a>
-        </div>
-      </div>
-      <div class="pb-cmp">
-        <div>
-          <div class="pb-lbl">{{ t.settings }}</div>
-          <div v-if="data.params_hidden" class="pb-faint">{{ t.settings_hidden }}</div>
-          <div v-else-if="!paramsKnown" class="pb-faint">{{ t.settings_unknown }}</div>
-          <div v-else-if="!form.params.length" class="pb-faint">{{ t.no_settings }}</div>
-          <div v-for="p in form.params" :key="p.name" class="pb-shared-param">
-            <label class="pb-lbl tw-font-mono" :for="`pb-param-${p.name}`">{{ p.name }}{{ p.required ? ' *' : '' }}</label>
-            <select v-if="p.type === 'choice'" :id="`pb-param-${p.name}`" v-model="p.value" class="pb-in tw-font-mono" :disabled="!editable">
-              <option value=""/>
-              <option v-for="c in p.choices ?? []" :key="c" :value="c">{{ c }}</option>
-            </select>
-            <select v-else-if="p.type === 'boolean'" :id="`pb-param-${p.name}`" v-model="p.value" class="pb-in tw-font-mono" :disabled="!editable">
-              <option value="true">true</option>
-              <option value="false">false</option>
-            </select>
-            <input v-else :id="`pb-param-${p.name}`" v-model="p.value" class="pb-in tw-font-mono" :type="p.type === 'number' ? 'number' : 'text'" :disabled="!editable" :title="p.description">
-            <div v-if="fieldErrors[`params.${p.name}`]" class="pb-warn">{{ fieldErrors[`params.${p.name}`] }}</div>
-          </div>
-        </div>
-      </div>
-      <div class="pb-cmp">
-        <div>
-          <label class="pb-lbl" for="pb-shared-status">{{ t.status }}</label>
-          <div class="pb-prefixed tw-font-mono"><span>anorak/</span><input id="pb-shared-status" v-model="form.name" class="pb-in tw-font-mono" :disabled="!editable"></div>
-          <div v-if="fieldErrors.name" class="pb-warn">{{ fieldErrors.name }}</div>
-        </div>
-        <div>
-          <label class="pb-lbl" for="pb-shared-newer">{{ t.newer }}</label>
-          <select id="pb-shared-newer" class="pb-in" :value="form.cancel_older ? 'cancel' : 'both'" :disabled="!editable" @change="form.cancel_older = ($event.target as HTMLSelectElement).value === 'cancel'">
-            <option value="cancel">{{ t.newer_cancel }}</option>
-            <option value="both">{{ t.newer_both }}</option>
-          </select>
-        </div>
-      </div>
-      <div class="pb-row">
-        <span class="pb-note tw-flex-1">{{ t.save_note }}</span>
-        <span v-if="justSaved" class="pb-faint" role="status">{{ t.saved }}</span>
-        <button v-if="editable" type="button" class="pb-btn pb-btn-primary" :disabled="!dirty || busy || checking" @click="save">{{ t.save }}</button>
+      <div v-if="opened" class="pb-use-open">
+        <PipelineOnEvents :key="open" :view="{...view, events: [opened, ...view.events.filter((e) => e !== opened)]}" :events="data.events" :texts="t" :editable="editable && data.events_editable" :grid="false" :keep-one="false" :only="opened.name" :settings="saved.params" @edit="edit"/>
       </div>
     </div>
+    <div id="pb-shared-updates" class="pb-use-k">{{ t.updates }}</div>
+    <div class="pb-use-v">
+      <div class="pb-use-opts" role="group" aria-labelledby="pb-shared-updates">
+        <button
+          v-for="m in modes" :key="m" type="button" :class="['pb-opt', {on: mode === m}]" :aria-pressed="mode === m"
+          :disabled="!editable || busy || checking" :data-mode="m" :title="hint(m)" @click="pickMode(m)"
+        >
+          {{ modeLabel(m) }}
+        </button>
+      </div>
+      <div v-if="fieldErrors.ci_ref || fieldErrors.ci_ref_type" class="pb-warn">{{ fieldErrors.ci_ref || fieldErrors.ci_ref_type }}</div>
+      <div class="pb-use-hint" data-testid="updates-hint">
+        <template v-if="!mode">{{ format(saved.ref_type === 'newest_tag' ? t.updates_pattern : t.updates_tag, saved.ref) }}</template>
+        <template v-else-if="mode !== 'auto' && !shown && data.ci_name">{{ format(t.updates_gone, data.ci_name) }}</template>
+        <template v-else>
+          {{ hint(mode) }}<template v-if="mode === 'auto' && shown">. {{ format(t.updates_now, shown.number) }} {{ t.updates_promoted }} <relative-time :datetime="iso(shown.when_unix)" prefix=""/>{{ shown.by ? ` ${format(t.updates_promoted_by, shown.by)}` : '' }}</template>
+        </template>
+        <template v-if="data.history_link"> · <a :href="data.history_link">{{ t.version_history }}</a></template>
+      </div>
+    </div>
+    <template v-if="data.params_hidden || !paramsKnown || form.params.length">
+      <div class="pb-use-k">{{ t.settings }}</div>
+      <div class="pb-use-v">
+        <div v-if="data.params_hidden" class="pb-use-hint">{{ t.settings_hidden }}</div>
+        <div v-else-if="!paramsKnown" class="pb-use-hint">{{ t.settings_unknown }}</div>
+        <div v-else class="pb-use-set">
+          <template v-for="(p, i) in form.params" :key="p.name">
+            <label class="tw-font-mono" :for="`pb-param-${p.name}`">{{ p.name }}{{ p.required ? ' *' : '' }}</label>
+            <div>
+              <select v-if="p.type === 'choice'" :id="`pb-param-${p.name}`" v-model="p.value" :class="['pb-in tw-font-mono', {changed: p.value !== saved.params[i]?.value}]" :disabled="!editable">
+                <option value=""/>
+                <option v-for="c in p.choices ?? []" :key="c" :value="c">{{ c }}</option>
+              </select>
+              <select v-else-if="p.type === 'boolean'" :id="`pb-param-${p.name}`" v-model="p.value" :class="['pb-in tw-font-mono', {changed: p.value !== saved.params[i]?.value}]" :disabled="!editable">
+                <option value="true">true</option>
+                <option value="false">false</option>
+              </select>
+              <input v-else :id="`pb-param-${p.name}`" v-model="p.value" :class="['pb-in tw-font-mono', {changed: p.value !== saved.params[i]?.value}]" :type="p.type === 'number' ? 'number' : 'text'" :disabled="!editable" :title="p.description">
+              <div v-if="fieldErrors[`params.${p.name}`]" class="pb-warn">{{ fieldErrors[`params.${p.name}`] }}</div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </template>
+    <label class="pb-use-k" for="pb-shared-status">{{ t.tab_status }}</label>
+    <div class="pb-use-v">
+      <div :class="['pb-prefixed tw-font-mono', {changed: form.name !== saved.name}]"><span>anorak/</span><input id="pb-shared-status" v-model="form.name" class="pb-in tw-font-mono" :disabled="!editable"></div>
+      <div v-if="fieldErrors.name" class="pb-warn">{{ fieldErrors.name }}</div>
+    </div>
+    <label class="pb-use-k" for="pb-shared-newer">{{ t.newer }}</label>
+    <div class="pb-use-v">
+      <select id="pb-shared-newer" class="pb-in" :value="form.cancel_older ? 'cancel' : 'both'" :disabled="!editable || busy" @change="pickNewer(($event.target as HTMLSelectElement).value === 'cancel')">
+        <option value="cancel">{{ t.newer_cancel }}</option>
+        <option value="both">{{ t.newer_both }}</option>
+      </select>
+    </div>
+    <div class="pb-use-foot">
+      <a v-if="editable" :href="data.change_link">{{ t.change }}</a>
+      <a :href="data.activity_link">{{ t.activity }}</a>
+      <a v-if="data.own_rule_link" :href="data.own_rule_link" data-testid="own-rule">{{ t.own_rule }}</a>
+      <span class="tw-flex-1"/>
+      <span v-if="justSaved" class="pb-use-hint" role="status">{{ t.saved }}</span>
+      <button v-if="editable && dirty" type="button" class="pb-btn pb-btn-primary" :disabled="busy || checking" data-testid="shared-save" @click="save()">{{ t.save }}</button>
+      <button v-if="editable" type="button" class="pb-btn link-action" data-modal-confirm="#pb-stop-using-modal" :data-url="data.stop_link" data-testid="stop-using">{{ t.stop_using }}</button>
+    </div>
   </div>
-  <Teleport to="#pb-shared-switch">
-    <span class="pb-faint">{{ on ? t.on : t.off }}</span>
-    <button type="button" :class="['pb-tog', {off: !on}]" role="switch" :aria-checked="on" :aria-label="t.on" :disabled="!editable || switching" @click="flip"/>
-  </Teleport>
 </template>

@@ -65,6 +65,48 @@ func Install(ctx context.Context, c *http.Client, root string, pin agent.ACPAgen
 	if pin.Kind != agent.ACPBinary {
 		return installPackageRecord(ctx, c, root, pin, platform, lim)
 	}
+	return installBinary(ctx, c, root, pin, platform, lim)
+}
+
+// InstallEngine installs an engine's agent.EnginePin under root/<engine> as Install does an agent from the list, as the
+// revision after every one there, so one a launcher still holds stays until it lets go.
+func InstallEngine(ctx context.Context, c *http.Client, root, engine, platform string, lim Limits) (string, error) {
+	pin, ok := agent.EnginePin(engine)
+	if !ok {
+		return "", fmt.Errorf("%q has no pinned download", engine)
+	}
+	if _, ok := pin.Downloads[platform]; !ok {
+		return "", ErrNoDownload
+	}
+	entries, err := os.ReadDir(filepath.Join(root, engine))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if v, rev, ok := strings.CutLast(name, "-r"); ok && revisionRe.MatchString(name) && v == pin.Version {
+			if n, err := strconv.ParseInt(rev, 10, 64); err == nil && n >= pin.Revision {
+				pin.Revision = n + 1
+			}
+		}
+	}
+	return installBinary(ctx, c, root, pin, platform, lim)
+}
+
+// ReuseEngine is the install in use of an engine's agent.EnginePin under root, at any revision, as Reuse is a list
+// agent's.
+func ReuseEngine(root, engine, platform string) (digest string, ok bool) {
+	dir, rec, digest, err := readCurrent(root, engine)
+	if err != nil || rec.Pin.ID != engine || rec.Platform != platform || !agent.IsEnginePin(rec.Pin) {
+		return "", false
+	}
+	if Verify(filepath.Join(dir, FilesDir), rec.Manifest) != nil {
+		return "", false
+	}
+	return digest, true
+}
+
+func installBinary(ctx context.Context, c *http.Client, root string, pin agent.ACPAgent, platform string, lim Limits) (string, error) {
 	d, ok := pin.Downloads[platform]
 	if !ok {
 		return "", ErrNoDownload

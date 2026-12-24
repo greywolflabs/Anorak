@@ -1,0 +1,613 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"><title>Anorak side panels mockup: drag to rearrange both sides, hide cards on the right</title>
+<style>
+.wrap {
+  --bg: #14151b; --box: #1b1c24; --line: #2a2c3a; --line2: #353748; --btn: #252630;
+  --tx: #e6e6ef; --tx1: #c6c7d4; --tx2: #9a9bb0; --tx3: #888aa0;
+  --hover: #f3f3f419; --active: #f3f3f424;
+  --acc: #8a5cf0; --acc2: #b79cf7; --soft: rgba(146, 91, 235, .45); --psurf: rgba(146, 91, 235, .14);
+  --yellow: #cc9903; --red: #cc4848; --green: #87ab63; --blue: #548fca;
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--foreground, inherit);
+  font-size: 13px; line-height: 1.4;
+}
+body { margin: 0; }
+.wrap * { box-sizing: border-box; }
+.cap { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.cap small { font-weight: 400; color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin-left: 6px; }
+.legend { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.5; display: grid; gap: 5px; flex: 1 1 240px; align-content: start; }
+.legend li { display: flex; gap: 8px; align-items: baseline; }
+.legend b { font-weight: 600; }
+.legend .plain { color: var(--muted-foreground, #6d6e84); padding-left: 24px; }
+.n { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: #ff5fa2; color: #14151b; font: 700 10px/1 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); letter-spacing: 0; text-transform: none; z-index: 2; }
+.pair { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-start; margin-bottom: 28px; }
+.col { flex: none; min-width: 0; max-width: 100%; }
+.col.l { width: 286px; }
+.col.r { width: 360px; }
+
+/* a side panel, in the task list's and the task page's own values (agents.css, AgentTaskGit.vue) */
+.win { background: var(--bg); color: var(--tx); padding: 16px; border: 1px solid var(--line2); border-radius: var(--radius, 10px); user-select: none; -webkit-user-select: none; font-size: 13.5px; line-height: 1.4; }
+.win.still { pointer-events: none; }
+
+.sb-top { display: flex; gap: 8px; align-items: center; }
+.sb-new { flex: 1; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; background: var(--active); font-weight: 600; }
+.sb-new kbd { margin-left: auto; font: 10px var(--font-mono, ui-monospace, monospace); color: var(--tx2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; background: var(--bg); }
+.sb-ico { width: 28px; height: 28px; display: grid; place-items: center; color: var(--tx2); }
+.sb-search { padding: 7px 10px; color: var(--tx2); display: flex; gap: 8px; }
+.sec { border-radius: 6px; }
+.sec-head { position: relative; display: flex; align-items: center; gap: 6px; padding: 12px 10px 5px; border-radius: 5px; font-size: 11px; font-weight: 600; line-height: 1; text-transform: uppercase; letter-spacing: .06em; color: var(--tx3); }
+.pill { padding: 2px 6px; border-radius: 99px; background: color-mix(in srgb, var(--yellow) 16%, transparent); color: var(--yellow); font-size: 10px; letter-spacing: 0; }
+.tag { margin-left: auto; font-size: 10px; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--tx3); }
+.tag.mine { color: var(--acc2); }
+.row { position: relative; display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 6px; }
+.row.sel { background: var(--active); }
+.row .t { font-weight: 500; }
+.row .m { font-size: 12px; color: var(--tx2); display: flex; align-items: center; gap: 5px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--yellow); }
+.dot.gr { background: #8b8ca3; }
+.dot.rd { background: var(--red); }
+.sq { width: 8px; height: 8px; border-radius: 2px; flex: none; background: #56b356; }
+.sq.o { background: #e8834a; }
+.sq.b { background: #4a8fd4; }
+.repo { border-radius: 6px; }
+.repo-line { position: relative; display: flex; align-items: center; gap: 8px; padding: 5px 10px 5px 12px; border-radius: 6px; }
+.repo-line:hover, .repo-line.hov { background: var(--hover); }
+.chev { font-size: 9px; color: var(--tx2); width: 10px; }
+.tile { width: 18px; height: 18px; border-radius: 5px; flex: none; background: #234a2c; border: 1px solid #2f6a3c; }
+.tile.o { background: #4a2c1c; border-color: #8a4a22; }
+.tile.b { background: #1d2f52; border-color: #2c4c88; }
+.tile.n { background: #2a2c3a; border-color: #3a3c4c; }
+.rn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ow { font-weight: 400; color: var(--tx1); }
+.cnt { color: var(--yellow); font-weight: 600; font-size: 12px; }
+.sub { padding-left: 19px; display: flex; flex-direction: column; gap: 2px; }
+.sub .row { padding: 5px 10px; }
+.age { margin-left: auto; font-size: 12px; color: var(--tx3); }
+.chips { position: relative; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 10px 4px 29px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 12px; color: var(--tx1); background: var(--bg); }
+.chip.add { border-style: dashed; border-color: var(--soft); color: var(--acc2); }
+.more { padding: 5px 10px 6px 29px; font-size: 12px; color: var(--acc2); }
+.sb-foot { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 10px 0; font-size: 12px; color: var(--acc2); }
+
+/* Customize, at the bottom of each side */
+.cz { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cz button { all: unset; position: relative; cursor: pointer; font-size: 12px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); color: var(--tx1); display: inline-flex; gap: 6px; align-items: center; }
+.cz button:hover { background: var(--hover); }
+.cz button:focus-visible { outline: 2px solid var(--acc2); outline-offset: 1px; }
+.cz .cz-btn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.cz .cz-reset { display: none; }
+.editing .cz .cz-reset { display: inline-flex; }
+.cz-note { position: relative; font-size: 11px; color: var(--tx3); }
+
+/* the task page's cards */
+.cards { display: flex; flex-direction: column; gap: 12px; }
+.card { position: relative; padding: 10px 12px 10px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--box); font-size: 13px; }
+.card-h { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; min-height: 18px; white-space: nowrap; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--tx1); }
+.card.fold .card-h { margin: 0; }
+.sp { flex: 1; }
+.lite { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--tx2); font-size: 12px; }
+.mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; overflow-wrap: anywhere; }
+.muted { color: var(--tx2); }
+.blue { color: var(--blue); }
+.line { display: flex; align-items: center; gap: 8px; }
+.btn { display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--btn); margin-top: 6px; }
+.sep { border-top: 1px solid var(--line); margin: 8px 0 6px; }
+.tabs { display: flex; gap: 16px; flex: 1; }
+.tabs span { padding-bottom: 6px; }
+.tabs .cur { color: var(--tx); box-shadow: inset 0 -2px 0 var(--acc); }
+.eye { all: unset; position: relative; display: none; cursor: pointer; color: var(--tx2); padding: 2px; border-radius: 4px; }
+.eye:hover { background: var(--hover); color: var(--tx); }
+.eye:focus-visible { outline: 2px solid var(--acc2); }
+.editing .eye { display: inline-grid; }
+.eye .e-off, .off .eye .e-on { display: none; }
+.off .eye .e-off { display: block; }
+.card.off, .card.ghost { display: none; }
+.editing .card.off, .editing .card.ghost { display: block; }
+.editing .card { border-color: var(--soft); }
+.editing .card.ghost { border-style: dashed; }
+.editing .card.off { border-color: var(--line); }
+.editing .card.off > .card-h { opacity: .5; }
+.editing .card.off > :not(.card-h):not(.n), .editing .card.ghost > :not(.card-h):not(.n) { display: none; }
+.editing .card.off .card-h, .editing .card.ghost .card-h { margin: 0; }
+
+/* the six dots: shown under the pointer, and on everything that moves while Customize is open */
+.grip { position: absolute; left: 1px; top: 50%; width: 8px; height: 14px; margin-top: -7px; opacity: 0; color: var(--tx1); background: radial-gradient(circle, currentColor 1.1px, transparent 1.4px) 0 0 / 4px 4.67px; pointer-events: none; transition: opacity .12s; }
+.sec-head .grip { top: 9px; margin: 0; }
+.card .grip { left: 3px; top: 12px; margin: 0; }
+.sec-head:hover .grip, .repo-line:hover .grip, .card-h:hover .grip, .pin:hover .grip, .hov .grip, .editing .grip { opacity: .8; }
+.sec-head, .repo-line, .pin, .chip:not(.add), .card-h { cursor: grab; }
+.editing .grip { pointer-events: auto; touch-action: none; } /* in Customize the dots are a button: what a finger drags, what Tab reaches */
+.editing .grip::before { content: ""; position: absolute; inset: -10px -12px; }
+.editing .chip:not(.add) { touch-action: none; } /* a repository's button is its own handle */
+.editing .sec-head { background: rgba(146, 91, 235, .1); }
+.editing .repo-line, .editing .pin { box-shadow: inset 0 0 0 1px rgba(146, 91, 235, .3); }
+.editing .chip:not(.add) { border-color: var(--soft); }
+.editing .grip:focus-visible { outline: 2px solid var(--acc2); outline-offset: 4px; opacity: 1; }
+.editing .chip:focus-visible { outline: 2px solid var(--acc2); outline-offset: 1px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.drag { outline: 2px solid var(--acc); outline-offset: 1px; background-color: var(--psurf); }
+body.dragging, body.dragging * { cursor: grabbing !important; }
+
+/* a phone */
+.phone { position: relative; flex: none; width: 300px; padding: 12px; border: 1px solid var(--line2); border-radius: 22px; background: var(--bg); color: var(--tx); font-size: 13px; line-height: 1.4; }
+.ph-top { display: flex; align-items: center; gap: 10px; padding: 2px 2px 10px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.ph-logo { font: 800 18px/1 var(--font-sans, system-ui, sans-serif); color: var(--acc); }
+.ph-ai { padding: 3px 8px; border-radius: 6px; background: var(--btn); font-weight: 600; font-size: 12px; }
+.ph-title { font-weight: 600; font-size: 14px; margin: 0 0 8px; }
+.ph-list { display: flex; flex-direction: column; gap: 8px; }
+.fold-line { position: relative; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--box); color: var(--tx1); }
+.fold-line > span:first-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cz-row { position: relative; display: flex; align-items: center; gap: 10px; white-space: nowrap; padding: 9px 10px; border: 1px solid var(--soft); border-radius: 6px; background: var(--box); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--tx1); }
+.cz-row .grip { position: static; margin: 0; opacity: .8; flex: none; }
+.cz-row .eye { display: inline-grid; }
+.cz-row.off { opacity: .5; }
+.cz-row.ghost { border-style: dashed; }
+.ph-chat { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--box); color: var(--tx2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="currentColor"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 16 16"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10" cy="4.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="11.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+</svg>
+
+<template id="t-eye"><button type="button" class="eye" aria-label="Show or hide this card"><svg class="e-on" width="15" height="15"><use href="#i-eye"/></svg><svg class="e-off" width="15" height="15"><use href="#i-eye-off"/></svg></button></template>
+
+<template id="t-left">
+  <div class="win" data-side="left">
+    <div class="sb-top">
+      <div class="sb-new"><span>+</span><span>New task</span><kbd>⌘K</kbd></div>
+      <div class="sb-ico">◧</div>
+    </div>
+    <div class="sb-search"><span>⌕</span><span>Search tasks</span></div>
+
+    <div class="secs" data-list>
+      <div class="sec" data-sec="pinned">
+        <div class="sec-head" data-handle><i class="grip"></i>Pinned</div>
+        <div class="pins" data-list>
+          <div class="row pin" data-handle><i class="grip"></i><span class="dot gr"></span><div><div class="t">Nightly backup check</div><div class="m"><span class="sq b"></span>deploy-sentinel · 3d</div></div></div>
+          <div class="row pin" data-handle><i class="grip"></i><span class="dot gr"></span><div><div class="t">Tidy the README</div><div class="m"><span class="sq o"></span>example-go-app · 6d</div></div></div>
+        </div>
+      </div>
+      <div class="sec" data-sec="needs">
+        <div class="sec-head" data-handle><i class="grip"></i>Needs you <span class="pill">2</span></div>
+        <div class="row sel"><span class="dot"></span><div><div class="t">Pipeline failures visibility</div><div class="m"><span class="sq"></span>pipeline-repo · 4d</div></div></div>
+        <div class="row"><span class="dot"></span><div><div class="t">Go build and deploy template</div><div class="m"><span class="sq"></span>pipeline-repo · 15d</div></div></div>
+      </div>
+      <div class="sec" data-sec="review">
+        <div class="sec-head" data-handle><i class="grip"></i>Ready to review</div>
+        <div class="row"><span class="dot gr"></span><div><div class="t">Create hello.txt</div><div class="m"><span class="sq o"></span>example-go-app · PR #6 · 10d</div></div></div>
+      </div>
+      <div class="sec" data-sec="repos">
+        <div class="sec-head" data-handle><i class="grip"></i>Repositories <span class="tag repo-sort">automatic order</span></div>
+        <div class="repos" data-list>
+          <div class="repo" data-repo="pipeline"><div class="repo-line" data-handle><i class="grip"></i><span class="chev">▶</span><span class="tile"></span><span class="rn"><span class="ow">admin1/</span>pipeline-repo</span><span class="cnt">2</span></div></div>
+          <div class="repo" data-repo="example"><div class="repo-line" data-handle><i class="grip"></i><span class="chev">▶</span><span class="tile o"></span><span class="rn"><span class="ow">admin1/</span>example-go-app</span></div></div>
+          <div class="repo" data-repo="sentinel"><div class="repo-line" data-handle><i class="grip"></i><span class="chev">▶</span><span class="tile b"></span><span class="rn"><span class="ow">admin1/</span>deploy-sentinel</span></div></div>
+          <div class="repo" data-repo="real">
+            <div class="repo-line" data-handle><i class="grip"></i><span class="chev">▼</span><span class="tile n"></span><span class="rn"><span class="ow">admin1/</span>real-cli-check-48697799331-1</span></div>
+            <div class="sub">
+              <div class="row"><span class="dot"></span><span>codex restart probe</span><span class="age">9d</span></div>
+              <div class="row"><span class="dot"></span><span>claude restart probe</span><span class="age">9d</span></div>
+              <div class="row"><span class="dot rd"></span><span>claude stop probe</span><span class="age">9d</span></div>
+            </div>
+            <div class="chips" data-list>
+              <span class="chip" data-handle>Code</span><span class="chip" data-handle>Issues</span><span class="chip" data-handle>Pulls</span><span class="chip" data-handle>Pipelines</span><span class="chip" data-handle>Drive</span><span class="chip" data-handle>Memory</span><span class="chip" data-handle>Terminal</span><span class="chip add">+</span>
+            </div>
+            <div class="more">All tasks in real-cli-check… →</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sb-foot"><span>+ New repository</span><span>Import</span><span>Git dashboard</span></div>
+    <div class="cz">
+      <button type="button" class="cz-btn"><svg width="14" height="14"><use href="#i-sliders"/></svg><span class="cz-label">Customize</span></button>
+      <button type="button" class="cz-reset">Reset</button>
+    </div>
+  </div>
+</template>
+
+<template id="t-right">
+  <div class="win" data-side="right">
+    <div class="cards" data-list>
+      <div class="card" data-card="issues">
+        <div class="card-h" data-handle><i class="grip"></i>Linked issues<span class="sp"></span></div>
+        <div class="line"><span style="color:var(--acc2)">◉</span><span>#32 Pipeline failures visibility</span><span class="sp"></span><span class="muted">✕</span></div>
+        <div class="muted" style="padding-left:22px">☑ Close on merge</div>
+        <div class="btn">Link issue</div>
+      </div>
+      <div class="card" data-card="branch">
+        <div class="card-h" data-handle><i class="grip"></i>Branch<span class="sp"></span></div>
+        <div class="mono">task/6-can-you-see-pipelines-and-failures ← <span class="blue">main</span></div>
+        <div class="muted">The branch is missing.</div>
+      </div>
+      <div class="card" data-card="commits">
+        <div class="card-h" data-handle><i class="grip"></i>Commits<span class="sp"></span></div>
+        <div>ci: remove draft prompt node test</div>
+        <div class="muted"><span class="mono blue">96392e0e71</span> · 5 days ago · Work turn 7</div>
+        <div style="margin-top:6px">ci: draft prompt node test</div>
+        <div class="muted"><span class="mono blue">5c9c801535</span> · 5 days ago · Work turn 7</div>
+      </div>
+      <div class="card" data-card="changes">
+        <div class="card-h" data-handle style="margin-bottom:0"><i class="grip"></i><div class="tabs"><span class="cur">Changes <span class="lite">0</span></span><span class="muted">Files</span></div></div>
+        <div class="sep" style="margin-top:0"></div>
+        <div><span style="color:var(--green)">+0</span> <span style="color:var(--red)">−0</span> &nbsp;0 files</div>
+        <div class="sep"></div>
+        <div class="muted">No changes yet.</div>
+      </div>
+      <div class="card" data-card="pull">
+        <div class="card-h" data-handle><i class="grip"></i>Pull request<span class="sp"></span></div>
+        <div class="line"><span class="dot gr"></span><span>No checks on the head yet</span><span class="mono muted">96392e0e71</span></div>
+        <div class="sep"></div>
+        <div class="muted">A pull request needs the task's branch.</div>
+      </div>
+      <div class="card fold" data-card="agents">
+        <div class="card-h" data-handle><i class="grip"></i>Agents <span class="lite">· 5 used</span><span class="sp"></span><span class="lite">⌄</span></div>
+      </div>
+      <div class="card fold" data-card="context">
+        <div class="card-h" data-handle><i class="grip"></i>Context used <span class="lite">Turn 10 · 1 loaded</span><span class="sp"></span><span class="lite">⌄</span></div>
+      </div>
+      <div class="card ghost" data-card="runs">
+        <div class="card-h" data-handle><i class="grip"></i>Pipeline runs <span class="lite">· when the task has any</span><span class="sp"></span></div>
+      </div>
+      <div class="card ghost" data-card="artifacts">
+        <div class="card-h" data-handle><i class="grip"></i>Artifacts <span class="lite">· when the task has any</span><span class="sp"></span></div>
+      </div>
+    </div>
+    <div class="cz">
+      <button type="button" class="cz-btn"><svg width="14" height="14"><use href="#i-sliders"/></svg><span class="cz-label">Customize</span></button>
+      <button type="button" class="cz-reset">Reset</button>
+      <span class="cz-note"></span>
+    </div>
+  </div>
+</template>
+
+<section id="try">
+<p class="cap">0 · Try it <small>this scene is live: drag with a mouse, or open Customize at the bottom of a side and Tab to the dots</small></p>
+<div class="pair">
+  <div class="col l" data-panel="left" data-live></div>
+  <div class="col r" data-panel="right" data-live></div>
+  <p class="sr" id="say" aria-live="polite"></p>
+  <ul class="legend">
+    <li class="plain" style="padding-left:0">Settled with TJ on 2026-12-20: things move <b>any time</b>, with no button to click first, and a repository order made by hand <b>sticks</b>. Customize is for hiding cards, for Reset, and for moving things on a phone or with the keyboard.</li>
+    <li class="plain" style="padding-left:0">Left: section titles, pinned tasks, repositories and the buttons under an open repository move. Right: every card moves, and Customize hides cards.</li>
+  </ul>
+</div>
+</section>
+
+<section id="right-rest">
+<p class="cap">1 · The right side <small>the pointer is on the Commits card's title</small></p>
+<div class="pair">
+  <div class="col r" data-panel="right" data-state="right-rest"></div>
+  <ul class="legend">
+    <li><span class="n">1</span><span><b>The title is the handle.</b> Point at a card's title and six dots show at its left edge. Press on the title and drag. A plain click still does what it did before: open or close the card, switch its tab.</span></li>
+    <li><span class="n">2</span><span><b>Customize</b> sits under the last card: hide and show cards, Reset, and the way to move cards on a phone or with the keyboard.</span></li>
+    <li class="plain">Every card of the column moves: Artifacts, Epic, Linked issues, Repos (on a task with added repositories) or Branch, Commits, Changes and Files, Pull request, Pipeline change, Upstream, Pipeline runs, Agents, Context used, This repo's MCP servers.</li>
+  </ul>
+</div>
+</section>
+
+<section id="right-drag">
+<p class="cap">2 · Dragging a card <small>Pull request on its way up</small></p>
+<div class="pair">
+  <div class="col r" data-panel="right" data-state="right-drag"></div>
+  <ul class="legend">
+    <li><span class="n">3</span><span><b>The card moves as you drag</b> and the others make room. Let go and that is the new order: saved with your account, for every task, on every device.</span></li>
+    <li class="plain">Nothing else happens while you drag: the column doesn't refresh under the pointer, and Esc puts the card back.</li>
+  </ul>
+</div>
+</section>
+
+<section id="right-customize">
+<p class="cap">3 · Customize on the right side <small>Commits is hidden</small></p>
+<div class="pair">
+  <div class="col r" data-panel="right" data-state="right-customize"></div>
+  <ul class="legend">
+    <li><span class="n">4</span><span><b>The eye hides a card</b> or brings it back.</span></li>
+    <li><span class="n">5</span><span><b>A hidden card</b> stays in its place while Customize is open, dimmed and folded to its title. After Done it is gone from the column.</span></li>
+    <li><span class="n">6</span><span><b>Cards that show only when the task has something for them</b> (here Pipeline runs and Artifacts) are listed with a dashed edge, so they can be placed or hidden before they first appear.</span></li>
+    <li><span class="n">7</span><span><b>Done</b> closes Customize. <b>Reset</b> shows every card again, in Anorak's own order.</span></li>
+    <li class="plain">The dots show on every card while Customize is open, and there they are a button: a finger drags a card by them, and with the keyboard Tab reaches them and the up and down arrow keys move the card.</li>
+  </ul>
+</div>
+</section>
+
+<section id="right-hidden">
+<p class="cap">4 · After Done <small>Commits and Context used are hidden</small></p>
+<div class="pair">
+  <div class="col r" data-panel="right" data-state="right-hidden"></div>
+  <ul class="legend">
+    <li><span class="n">8</span><span><b>"2 hidden"</b> beside Customize says cards are hidden. It is the same on every task. A hidden card stays hidden, also when it has news.</span></li>
+  </ul>
+</div>
+</section>
+
+<section id="left-rest">
+<p class="cap">5 · The left side <small>the pointer is on deploy-sentinel</small></p>
+<div class="pair">
+  <div class="col l" data-panel="left" data-state="left-rest"></div>
+  <ul class="legend">
+    <li><span class="n">9</span><span><b>Sections move</b> by their titles: Pinned, Needs you, Ready to review, Running and Repositories swap places.</span></li>
+    <li><span class="n">10</span><span><b>Pinned tasks move</b> inside Pinned: that list is your own.</span></li>
+    <li><span class="n">11</span><span><b>Tasks under Needs you, Ready to review and Running don't move.</b> Anorak sorts them by what needs you, and an order made by hand would be wrong the moment a status changes.</span></li>
+    <li><span class="n">12</span><span><b>"automatic order":</b> until you drag a repository, Anorak orders them as today: the ones with a task that needs you first, then the ones with a running task, then by latest change.</span></li>
+    <li><span class="n">13</span><span><b>Repositories move.</b> An open one takes its tasks and buttons along. A click still opens or closes it.</span></li>
+    <li><span class="n">14</span><span><b>The buttons under a repository move</b> too. The + still picks which ones show.</span></li>
+    <li class="plain">New task, the search box and the links at the bottom stay where they are. Nothing is hidden on this side.</li>
+  </ul>
+</div>
+</section>
+
+<section id="left-drag">
+<p class="cap">6 · Dragging a repository <small>deploy-sentinel on its way to the top</small></p>
+<div class="pair">
+  <div class="col l" data-panel="left" data-state="left-drag"></div>
+  <ul class="legend">
+    <li><span class="n">15</span><span><b>The repository moves as you drag.</b> Let go and the order is saved with your account.</span></li>
+    <li><span class="n">16</span><span><b>"your order":</b> once you drag one, the order is yours and it sticks. A repository that is new to the list shows up on top. Reset in Customize goes back to the automatic order.</span></li>
+  </ul>
+</div>
+</section>
+
+<section id="left-customize">
+<p class="cap">7 · Customize on the left side</p>
+<div class="pair">
+  <div class="col l" data-panel="left" data-state="left-customize"></div>
+  <ul class="legend">
+    <li><span class="n">17</span><span><b>The dots show on everything that moves.</b> There are no eyes: nothing is hidden on this side.</span></li>
+    <li><span class="n">18</span><span><b>Done</b> and <b>Reset</b>. Reset puts the sections back in Anorak's order and the repositories back in the automatic order. With the keyboard: Tab to the dots of a title, a pinned task or a repository, or to a button under a repository, and the arrow keys move it.</span></li>
+  </ul>
+</div>
+</section>
+
+<section id="phone">
+<p class="cap">8 · On a phone <small>a task's page before and after tapping Customize</small></p>
+<div class="pair">
+  <div class="phone">
+    <div class="ph-top"><span class="ph-logo">A</span><span class="ph-ai">✦ AI 2</span><span class="sp"></span><span class="muted">☰ Tasks</span></div>
+    <p class="ph-title">Pipeline failures visibility</p>
+    <div class="ph-list">
+      <div class="card">
+        <div class="card-h">Linked issues</div>
+        <div class="line"><span style="color:var(--acc2)">◉</span><span>#32 Pipeline failures visibility</span></div>
+      </div>
+      <div class="fold-line"><span>▸ task/6-can-you-see-pipelines-and-failures · 2 commits</span><span class="n" style="position:absolute;top:-8px;right:-8px">21</span></div>
+      <div class="card fold"><div class="card-h">Agents <span class="lite">· 5 used</span><span class="sp"></span><span class="lite">⌄</span></div></div>
+      <div class="card fold"><div class="card-h">Context used <span class="lite">Turn 10 · 1 loaded</span><span class="sp"></span><span class="lite">⌄</span></div></div>
+    </div>
+    <div class="cz" style="margin-top:10px;padding-top:10px">
+      <button type="button" class="cz-btn"><svg width="14" height="14"><use href="#i-sliders"/></svg>Customize<span class="n" style="position:absolute;top:-8px;right:-8px">19</span></button>
+    </div>
+    <div class="ph-chat">The chat follows here…</div>
+  </div>
+  <div class="phone">
+    <div class="ph-top"><span class="ph-logo">A</span><span class="ph-ai">✦ AI 2</span><span class="sp"></span><span class="muted">☰ Tasks</span></div>
+    <p class="ph-title">Pipeline failures visibility</p>
+    <div class="ph-list" id="ph-rows"></div>
+    <div class="cz" style="margin-top:10px;padding-top:10px">
+      <button type="button" class="cz-btn on"><svg width="14" height="14"><use href="#i-sliders"/></svg>Done</button>
+      <button type="button" class="cz-reset" style="display:inline-flex">Reset</button>
+    </div>
+  </div>
+  <ul class="legend">
+    <li><span class="n">19</span><span><b>On a phone nothing moves until you tap Customize.</b> A finger-drag scrolls the page, and press-and-hold already opens a task's menu. In Customize a finger drags by the dots, and the rest of a row still scrolls.</span></li>
+    <li><span class="n">20</span><span><b>Customize lists every card as one row.</b> Drag by the dots, hide with the eye, then Done.</span></li>
+    <li><span class="n">21</span><span><b>Branch, Commits, Changes and Pull request stay folded into one line</b> on a narrow screen, as today. In an order of your own, the ones that sit next to each other share a line, and a card you put between them splits it in two, so your order is the same at every width. Cards you hid are left out.</span></li>
+    <li class="plain">The task list's drawer has the same Customize button at its bottom, with the dots on sections, pinned tasks, repositories and buttons.</li>
+  </ul>
+</div>
+</section>
+
+</div>
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const eye = $('#t-eye').content;
+  const note = (el, n, css = 'top:-8px;right:-8px') => {
+    if (!el.style.position && getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    el.insertAdjacentHTML('beforeend', `<span class="n" style="position:absolute;${css}">${n}</span>`);
+  };
+
+  const keyOf = (h) => (h.classList.contains('chip') ? h : $('.grip', h));
+  const nameOf = (h) => ($('.rn', h) ?? $('.t', h))?.textContent.trim() || $('.tabs .cur', h)?.firstChild.textContent.trim() || [...h.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim())?.textContent.trim() || h.textContent.trim();
+  const say = (text) => { $('#say').textContent = text; };
+  function refresh(win) {
+    const editing = win.classList.contains('editing');
+    $('.cz-btn', win).classList.toggle('on', editing);
+    $('.cz-label', win).textContent = editing ? 'Done' : 'Customize';
+    for (const h of $$('[data-handle]', win)) { // the keyboard reaches the dots (a repository's button: itself) only while Customize is open
+      const key = keyOf(h);
+      if (editing) key.setAttribute('tabindex', '0');
+      else key.removeAttribute('tabindex');
+    }
+    const n = $('.cz-note', win);
+    if (n) {
+      const hidden = $$('.card.off:not(.ghost)', win).length;
+      const mark = $('.n', n);
+      n.textContent = hidden ? `${hidden} hidden` : '';
+      if (mark) n.append(mark);
+    }
+  }
+  const setRepoSort = (win, mine) => {
+    const tag = $('.repo-sort', win);
+    tag.textContent = mine ? 'your order' : 'automatic order';
+    tag.classList.toggle('mine', mine);
+  };
+
+  // the drawn scenes
+  const states = {
+    'right-rest'(w) {
+      $('[data-card=commits] .card-h', w).classList.add('hov');
+      note($('[data-card=commits]', w), 1, 'top:10px;left:-9px');
+      note($('.cz-btn', w), 2);
+    },
+    'right-drag'(w) {
+      const c = $('[data-card=pull]', w);
+      $('.cards', w).insertBefore(c, $('[data-card=branch]', w));
+      c.classList.add('drag');
+      $('.card-h', c).classList.add('hov');
+      note(c, 3);
+    },
+    'right-customize'(w) {
+      w.classList.add('editing');
+      $('[data-card=commits]', w).classList.add('off');
+      note($('[data-card=issues] .eye', w), 4, 'top:-9px;right:-9px');
+      note($('[data-card=commits]', w), 5, 'top:10px;left:-9px');
+      note($('[data-card=runs]', w), 6, 'top:10px;left:-9px');
+      note($('.cz-reset', w), 7);
+    },
+    'right-hidden'(w) {
+      $('[data-card=commits]', w).classList.add('off');
+      $('[data-card=context]', w).classList.add('off');
+      refresh(w);
+      note($('.cz-note', w), 8, 'top:-10px;right:-20px');
+    },
+    'left-rest'(w) {
+      $('[data-repo=sentinel] .repo-line', w).classList.add('hov');
+      note($('[data-sec=pinned] .sec-head', w), 9, 'top:8px;left:62px');
+      note($('.pin', w), 10, 'top:8px;right:6px');
+      note($('[data-sec=needs] .row:not(.sel)', w), 11, 'bottom:6px;right:6px');
+      note($('.repo-sort', w), 12, 'top:-18px;right:0');
+      note($('[data-repo=sentinel] .repo-line', w), 13, 'top:6px;right:-10px');
+      note($('.chips', w), 14, 'top:-4px;right:8px');
+    },
+    'left-drag'(w) {
+      const r = $('[data-repo=sentinel]', w);
+      $('.repos', w).prepend(r);
+      r.classList.add('drag');
+      $('.repo-line', r).classList.add('hov');
+      setRepoSort(w, true);
+      note($('.repo-line', r), 15, 'top:6px;right:-10px');
+      note($('.repo-sort', w), 16, 'top:-18px;right:0');
+    },
+    'left-customize'(w) {
+      w.classList.add('editing');
+      note($('[data-sec=pinned] .sec-head', w), 17, 'top:8px;left:62px');
+      note($('.cz-reset', w), 18);
+    },
+  };
+
+  // the live scene: drag with a mouse any time; a finger or the keyboard moves things while Customize is open
+  const firstOrder = new Map();
+  function sortable(list, itemSel, handleSel, axis, moved) {
+    firstOrder.set(list, [...list.children]);
+    const win = list.closest('.win');
+    list.addEventListener('pointerdown', (e) => {
+      if (e.button || e.target.closest('button')) return;
+      const handle = e.target.closest(handleSel);
+      const item = handle && handle.closest(itemSel);
+      if (!item || item.parentElement !== list) return;
+      if (e.pointerType === 'touch' && !(win.classList.contains('editing') && keyOf(handle).contains(e.target))) return; // a finger drags by the dots, in Customize
+      const sx = e.clientX, sy = e.clientY;
+      const before = [...list.children];
+      let on = false;
+      const move = (ev) => {
+        if (!on) {
+          if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return; // a click stays a click
+          on = true;
+          item.classList.add('drag');
+          document.body.classList.add('dragging');
+        }
+        const over = document.elementsFromPoint(ev.clientX, ev.clientY).map((x) => x.closest(itemSel)).find((x) => x && x !== item && x.parentElement === list);
+        if (!over) return;
+        const r = over.getBoundingClientRect();
+        const after = axis === 'x' ? ev.clientX > r.left + r.width / 2 : ev.clientY > r.top + r.height / 2;
+        list.insertBefore(item, after ? over.nextElementSibling : over);
+      };
+      const end = (put) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+        window.removeEventListener('keydown', key);
+        item.classList.remove('drag');
+        document.body.classList.remove('dragging');
+        if (!put) for (const el of before) list.append(el); // Esc puts it back
+        else if (on && moved && before.some((el, i) => el !== list.children[i])) moved();
+      };
+      const up = () => end(true);
+      const cancel = () => end(false);
+      const key = (ev) => { if (ev.key === 'Escape') end(false); };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', cancel);
+      window.addEventListener('keydown', key);
+    });
+    const prev = axis === 'x' ? 'ArrowLeft' : 'ArrowUp';
+    const next = axis === 'x' ? 'ArrowRight' : 'ArrowDown';
+    list.addEventListener('keydown', (e) => {
+      if (!win.classList.contains('editing') || (e.key !== prev && e.key !== next)) return;
+      const handle = e.target.closest(handleSel);
+      const item = handle && keyOf(handle) === e.target && handle.closest(itemSel);
+      if (!item || item.parentElement !== list) return;
+      e.preventDefault();
+      const items = $$(`:scope > ${itemSel}`, list);
+      const at = items.indexOf(item);
+      const to = items[at + (e.key === prev ? -1 : 1)];
+      if (!to) {
+        say(`${nameOf(handle)} is already ${e.key === prev ? 'first' : 'last'}`);
+        return;
+      }
+      list.insertBefore(item, e.key === prev ? to : to.nextElementSibling);
+      e.target.focus();
+      say(`${nameOf(handle)}, ${at + (e.key === prev ? 0 : 2)} of ${items.length}`);
+      moved?.();
+    });
+  }
+
+  function live(win) {
+    if (win.dataset.side === 'left') {
+      sortable($('.secs', win), '.sec', '.sec-head', 'y');
+      sortable($('.pins', win), '.pin', '.pin', 'y');
+      sortable($('.repos', win), '.repo', '.repo-line', 'y', () => setRepoSort(win, true));
+      sortable($('.chips', win), '.chip:not(.add)', '.chip:not(.add)', 'x');
+    } else {
+      sortable($('.cards', win), '.card', '.card-h', 'y');
+    }
+    $('.cz-btn', win).addEventListener('click', () => { win.classList.toggle('editing'); refresh(win); });
+    $('.cz-reset', win).addEventListener('click', () => {
+      for (const list of $$('[data-list]', win)) for (const el of firstOrder.get(list)) list.append(el);
+      for (const c of $$('.card.off', win)) c.classList.remove('off');
+      if (win.dataset.side === 'left') setRepoSort(win, false);
+      refresh(win);
+    });
+    for (const b of $$('.eye', win)) b.addEventListener('click', () => { b.closest('.card').classList.toggle('off'); refresh(win); });
+  }
+
+  for (const slot of $$('[data-panel]')) {
+    slot.append($(`#t-${slot.dataset.panel}`).content.cloneNode(true));
+    const win = $('.win', slot);
+    for (const h of $$('.card-h', win)) h.append(eye.cloneNode(true));
+    for (const h of $$('[data-handle]', win)) {
+      const key = keyOf(h);
+      if (key !== h) key.setAttribute('role', 'button');
+      key.setAttribute('aria-label', `Move ${nameOf(h)}`);
+    }
+    if (slot.hasAttribute('data-live')) {
+      live(win);
+    } else {
+      win.classList.add('still');
+      states[slot.dataset.state](win);
+    }
+    refresh(win);
+  }
+
+  // the phone's Customize list
+  const rows = [['Linked issues'], ['Branch'], ['Commits', 'off'], ['Changes and Files'], ['Pull request'], ['Agents'], ['Context used'], ['Pipeline runs', 'ghost']];
+  for (const [name, cls] of rows) {
+    const row = document.createElement('div');
+    row.className = `cz-row ${cls ?? ''}`;
+    row.innerHTML = `<i class="grip"></i><span>${name}</span>${cls === 'ghost' ? '<span class="lite">· if any</span>' : ''}<span class="sp"></span>`;
+    row.append(eye.cloneNode(true));
+    $('#ph-rows').append(row);
+  }
+  note($$('#ph-rows .cz-row')[1], 20);
+})();
+</script>
+</body>
+</html>

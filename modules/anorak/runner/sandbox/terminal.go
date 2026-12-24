@@ -130,7 +130,19 @@ func (u *UnixUser) terminalServer(k Key) error {
 	if err != nil {
 		return err
 	}
+	var pr *proofs // the windows' apps' connections it proves, when the host runs apps
+	if u.PreviewsAvailable() {
+		in, toServer, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		cmd.Stdin, pr = in, newProofs(toServer)
+	}
 	if err := cmd.Start(); err != nil {
+		if pr != nil {
+			pr.close()
+		}
 		return err
 	}
 	done, ready := make(chan struct{}), make(chan error, 1)
@@ -139,15 +151,24 @@ func (u *UnixUser) terminalServer(k Key) error {
 	}
 	u.terms.servers[k.OSUser] = done
 	go func() {
-		line, err := bufio.NewReader(io.LimitReader(stdout, 64)).ReadString('\n')
-		if err == nil && line != "ready\n" {
-			err = fmt.Errorf("the terminal server answered %q", line)
+		lines := bufio.NewScanner(stdout)
+		lines.Buffer(make([]byte, 0, 4096), 1024*1024)
+		var err error
+		switch {
+		case !lines.Scan():
+			err = cmp.Or(lines.Err(), io.ErrUnexpectedEOF)
+		case lines.Text() != "ready":
+			err = fmt.Errorf("the terminal server answered %.64q", lines.Text())
 		}
 		ready <- err
-		_, _ = io.Copy(io.Discard, stdout)
+		u.followTerminalPorts(k.OSUser, k.UID, done, lines, pr)
+		_, _ = io.Copy(io.Discard, stdout) // after a line too long, the rest, which the server must still write
 	}()
 	u.terms.wg.Go(func() {
 		_ = cmd.Wait()
+		if pr != nil {
+			pr.close()
+		}
 		close(done)
 	})
 	select {

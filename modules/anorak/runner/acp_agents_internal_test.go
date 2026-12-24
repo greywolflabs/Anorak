@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/anorak/runner/acpinstall"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,9 +36,19 @@ type acpTestSandbox struct {
 	installed func(string) (ACPInstall, bool)
 	changed   func(string)
 	checked   ACPInstall
+	pinned    []string
+	cpu       error
 }
 
 func (s *acpTestSandbox) ACPAgents() (bool, bool) { return true, false }
+
+func (s *acpTestSandbox) PinnedEngines() []string { return s.pinned }
+
+func (s *acpTestSandbox) CPUReady(string) error { return s.cpu }
+
+func (s *acpTestSandbox) People() ([]agent.HostUser, error) {
+	return []agent.HostUser{{ID: 1, OSUser: "ada"}}, nil
+}
 
 func (s *acpTestSandbox) StartACPCheck(_ context.Context, person int64, _ io.Writer, _ string, in ACPInstall, _ ...string) (*Process, error) {
 	if person == 9 {
@@ -228,4 +240,77 @@ func TestACPCheck(t *testing.T) {
 	assert.Equal(t, agent.ACPCheckNoDownload, check(1, bad).Problem)
 	bad.Downloads = map[string]agent.ACPDownload{"linux-x86_64": {URL: srv.URL + "/a.tar.gz", SHA256: hex.EncodeToString(sum[:]), Source: agent.SourceList, Cmd: "./bin/goose"}}
 	assert.Equal(t, agent.ACPCheckNoProgram, check(1, bad).Problem)
+}
+
+func TestPinnedEngine(t *testing.T) {
+	archive := agentArchive(t)
+	sum := sha256.Sum256(archive)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(archive) }))
+	defer srv.Close()
+	platform := acpinstall.Platform()
+	downloads := map[string]agent.ACPDownload{platform: {URL: srv.URL + "/a.tar.gz", SHA256: hex.EncodeToString(sum[:]), Source: agent.SourceAdmin, Cmd: "goose"}}
+	defer test.MockVariableValue(&agent.EnginePin, func(name string) (agent.ACPAgent, bool) {
+		pin := agent.ACPAgent{ID: agent.EngineAntigravity, Name: "Antigravity", Version: "1.0.0", Revision: 1, Kind: agent.ACPBinary, Downloads: downloads}
+		return pin, name == agent.EngineAntigravity
+	})()
+	spec, _ := agent.EngineByName(agent.EngineAntigravity)
+	dir := t.TempDir()
+	start := func(sb *acpTestSandbox) *Runner {
+		r := New(&Config{SpoolDir: t.TempDir(), ACPAgentsDir: dir, MaxParallel: 1}, []Engine{listEngine{spec}}, io.Discard)
+		r.sandbox = sb
+		r.WithACPAgents(func(e agent.Engine) Engine { return listEngine{e} })
+		r.acp.client = srv.Client()
+		return r
+	}
+	problem := func(r *Runner) string {
+		c := r.capabilities()
+		require.NoError(t, c.Validate())
+		p, ok := engineProblem(c, agent.EngineAntigravity)
+		require.True(t, ok)
+		return p
+	}
+	sb := &acpTestSandbox{pinned: []string{agent.EngineAntigravity}}
+	r := start(sb)
+	r.acpRound(t.Context())
+	assert.Equal(t, agent.EngineNotInstalled, problem(r), "installed only when someone connects it")
+	assert.True(t, r.mapped(1))
+	assert.False(t, r.mapped(9), "an unmapped person's sign-in installs nothing")
+
+	assert.True(t, r.connectPinned(agent.EngineAntigravity))
+	assert.True(t, r.connectPinned(agent.EngineAntigravity), "asked twice: still the one install")
+	assert.Equal(t, agent.EngineInstalling, problem(r))
+	r.setACPAgents([]agent.ACPAgent{})
+	r.acpRound(t.Context())
+	assert.Empty(t, problem(r), "the list's pins don't touch it")
+	in, ok := sb.installed(agent.EngineAntigravity)
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(dir, enginePinsDir), in.Root)
+	assert.False(t, r.connectPinned(agent.EngineAntigravity), "installed: the sign-in opens")
+
+	held, err := acpinstall.Open(in.Root, agent.EngineAntigravity, in.Digest, func(string, fs.FileInfo) error { return nil })
+	require.NoError(t, err, "a turn runs it")
+	sb.changed(agent.EngineAntigravity)
+	assert.Equal(t, agent.EngineInstallFailed, problem(r))
+	r.acpRound(t.Context())
+	assert.Equal(t, agent.EngineInstallFailed, problem(r), "not installed again by itself")
+	assert.True(t, r.connectPinned(agent.EngineAntigravity))
+	r.acpRound(t.Context())
+	assert.Empty(t, problem(r))
+	_, err = os.Stat(filepath.Join(dir, enginePinsDir, agent.EngineAntigravity, "1.0.0-r2", "files", "goose"))
+	require.NoError(t, err, "installed again as the next revision, beside the one still held")
+	held.Release()
+	r.acpRound(t.Context())
+	_, err = os.Stat(filepath.Join(dir, enginePinsDir, agent.EngineAntigravity, "1.0.0-r1"))
+	assert.ErrorIs(t, err, fs.ErrNotExist, "removed once let go")
+
+	r = start(&acpTestSandbox{pinned: []string{agent.EngineAntigravity}})
+	r.acpRound(t.Context())
+	assert.Empty(t, problem(r), "a restarted host reuses its install")
+
+	r = start(&acpTestSandbox{pinned: []string{agent.EngineAntigravity}, cpu: errors.New("no PCLMUL")})
+	assert.Equal(t, agent.EngineBadCPU, problem(r))
+	assert.False(t, r.connectPinned(agent.EngineAntigravity))
+	downloads = map[string]agent.ACPDownload{"plan9-mips": downloads[platform]}
+	r = start(&acpTestSandbox{pinned: []string{agent.EngineAntigravity}})
+	assert.Equal(t, agent.EngineNoDownload, problem(r))
 }

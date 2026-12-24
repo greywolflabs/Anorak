@@ -63,7 +63,7 @@ test('a long press opens the menu, and swallows only the click that ends it', ()
     clicks++;
     e.preventDefault();
   });
-  const click = () => one.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+  const click = (el: Element = one) => el.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
 
   touch('pointerdown', one);
   touch('pointermove', one, 20, 5);
@@ -97,6 +97,29 @@ test('a long press opens the menu, and swallows only the click that ends it', ()
   click(); // too late to be the long press's own
   expect(clicks).toBe(3);
   key('Escape');
+
+  touch('pointerdown', one);
+  vi.advanceTimersByTime(500);
+  touch('pointerup', one);
+  click(document.body); // it can land beside the menu, outside the list
+  expect(clicks).toBe(3);
+  key('Escape');
+  touch('pointerdown', one);
+  vi.advanceTimersByTime(500);
+  touch('pointerup', one);
+  touch('pointerdown', document.body); // a quick tap elsewhere has a click of its own
+  click(document.body);
+  expect(clicks).toBe(4);
+
+  touch('pointerdown', one);
+  vi.advanceTimersByTime(500);
+  touch('pointerup', document.body); // lifted outside the list
+  key('Enter'); // at once, on the menu's first item
+  expect(ran).toEqual(['rename One']);
+  expect(clicks).toBe(5);
+  vi.advanceTimersByTime(401);
+  click();
+  expect(clicks).toBe(6);
 });
 
 test('an open menu holds live refreshes off its row, and Tab closes it and moves on', () => {

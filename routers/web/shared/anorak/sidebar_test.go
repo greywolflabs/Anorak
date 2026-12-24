@@ -56,7 +56,7 @@ func TestSidebarRepoList(t *testing.T) {
 		{RepoID: 2, Status: agent.StatusRunning, UpdatedUnix: 40},
 		{RepoID: 5, Status: agent.StatusIdle, UpdatedUnix: 50}, // a task to review is the repo's latest change
 	}
-	got, cut := sidebarRepoList(listed, page, access_model.Permission{}, needsYou, open)
+	got, cut := sidebarRepoList(listed, &anorak_service.HomeRepo{Repo: page}, needsYou, open)
 	assert.False(t, cut)
 	ids, counts := []int64{}, []int{}
 	for _, r := range got {
@@ -86,12 +86,15 @@ func TestSidebarLinkChoice(t *testing.T) {
 	}
 
 	assert.Equal(t, []string{"code", "issues", "pulls", "drive", "shell"}, shown(nil), "the shipped links until a choice")
-	assert.Equal(t, []string{"code", "settings"}, shown(map[int64]*anorak_model.AgentRepoSetup{
+	assert.Equal(t, []string{"settings", "code"}, shown(map[int64]*anorak_model.AgentRepoSetup{
 		7: {LinksSet: true, Links: []string{"settings", "gone", "packages", "code"}},
-	}), "in the parts' order; unknown and missing parts left out")
+	}), "in the choice's order; unknown and missing parts left out")
 	starting := &anorak_model.AgentRepoSetup{LinksSet: true, Links: []string{"releases"}}
 	assert.Equal(t, []string{"releases"}, shown(map[int64]*anorak_model.AgentRepoSetup{0: starting}), "the person's starting set")
 	assert.Equal(t, []string{"code"}, shown(map[int64]*anorak_model.AgentRepoSetup{0: starting, 7: {LinksSet: true, Links: []string{"code"}}}), "the repo's own choice first")
 	assert.Equal(t, []string{"releases"}, shown(map[int64]*anorak_model.AgentRepoSetup{0: starting, 7: {}}), "a row without links of its own")
 	assert.Empty(t, shown(map[int64]*anorak_model.AgentRepoSetup{7: {LinksSet: true}}), "all unticked")
+	project := &anorak_model.Project{Name: "Home lab plans"}
+	assert.Equal(t, []string{"code", "releases"}, shown(map[int64]*anorak_model.AgentRepoSetup{0: starting, 7: {Project: project}}), "a project keeps its Files whatever the starting set says")
+	assert.Equal(t, []string{"drive"}, shown(map[int64]*anorak_model.AgentRepoSetup{0: starting, 7: {Project: project, LinksSet: true, Links: []string{"drive"}}}), "but not whatever its own says")
 }

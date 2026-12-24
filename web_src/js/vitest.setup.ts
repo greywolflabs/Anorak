@@ -16,4 +16,5 @@ window.config = {
   i18n: {},
   engines: [{name: 'claude', display: 'Claude', letter: 'C', from_list: false, plans: true}, {name: 'codex', display: 'Codex', letter: 'X', from_list: false, plans: true}],
   frontendInited: false,
+  signedUserId: 1,
 };

@@ -140,6 +140,7 @@ type agentRepoUse struct {
 	Coding        bool    `json:"coding"`
 	Reviewer      bool    `json:"reviewer"`
 	ReviewersLeft []int64 `json:"reviewers_left"`
+	PullReviews   bool    `json:"pull_reviews,omitzero"`
 }
 
 func answerUses(ctx *context.Context, uses *anorak_service.AgentProfileUses, card *agentProfilesCard) {
@@ -150,7 +151,7 @@ func answerUses(ctx *context.Context, uses *anorak_service.AgentProfileUses, car
 	}
 	out := &agentUses{AgentProfileUses: common.ToAPIAgentProfileUses(uses), Repos: make([]agentRepoUse, 0, len(named))}
 	for _, u := range named {
-		out.Repos = append(out.Repos, agentRepoUse{Repository: repos[u.RepoID].FullName(), Coding: u.Coding, Reviewer: u.Reviewer, ReviewersLeft: u.ReviewersLeft})
+		out.Repos = append(out.Repos, agentRepoUse{Repository: repos[u.RepoID].FullName(), Coding: u.Coding, Reviewer: u.Reviewer, ReviewersLeft: u.ReviewersLeft, PullReviews: u.PullReviews})
 	}
 	ctx.JSON(http.StatusOK, map[string]any{"uses": out, "state": card})
 }

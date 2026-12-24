@@ -214,7 +214,7 @@ func repoEditWords(names map[string]string, body map[string]any) string {
 	return editWords("Change "+names["repo"], "Archive "+names["repo"], "Unarchive "+names["repo"], body, map[string]string{
 		"name": "rename it to %s", "private": "", "default_branch": "default branch %s", "description": "description %s",
 		"website": "website %s", "template": "template %s", "has_issues": "issues %s", "has_wiki": "wiki %s",
-		"has_pull_requests": "pull requests %s", "has_actions": "Actions %s", "has_projects": "projects %s",
+		"has_pull_requests": "pull requests %s", "has_actions": "Actions %s", "has_projects": "boards %s",
 		"has_packages": "packages %s", "has_releases": "releases %s", "mirror_interval": "mirror interval %s",
 	})
 }

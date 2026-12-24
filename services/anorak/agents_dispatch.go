@@ -109,6 +109,7 @@ const (
 	PausedServerKey      = "server_key"       // the key of the turn's model server can't be read
 	PausedForbidden      = "forbidden"        // the driver may no longer run the repo's agents
 	PausedUpgrading      = "upgrading"        // an upgrade waits for people's turns to end before it restarts their hosts
+	PausedHostTooOld     = "host_too_old"     // a same-files chat, which the host doesn't run
 )
 
 // dispatchEligible finds the connection a host would run the task's turn on: the turn's credential owner's, on this
@@ -156,6 +157,9 @@ func placement(ctx context.Context, runner *anorak_model.AgentRunner, repo *repo
 		turn.Fix != nil && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionReviewFixes) ||
 		turnInstructions(turn) != "" && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionAgentInstructions) {
 		return nil, PausedHostCantRun, nil
+	}
+	if task.WorkspaceMode == agent.WorkspaceSameFiles && !hostRunsSameFiles(host) { // it would run the chat with no branch to push to
+		return nil, PausedHostTooOld, nil
 	}
 	if b, err := taskReposBlocker(ctx, repo, task, turn, host); err != nil || b != nil {
 		return nil, cmp.Or(b, &RepoBlocker{}).Code, err
@@ -254,6 +258,9 @@ func grantDispatched(ctx context.Context, runner *anorak_model.AgentRunner, repo
 	lease, err := leaseOf(ctx, repo, attemptID, gen, expires, author)
 	if err == nil && lease.Mode != agent.PhaseNode && lease.ModelServer == nil && slices.Contains(runner.Capabilities.Extensions, agent.ExtensionHistorySummary) {
 		lease.HistorySummary = agent.HistorySummaryModel(lease.Engine) // a model the server may not have
+	}
+	if err == nil {
+		lease.KeepSessions = runner.KeepsSessions()
 	}
 	return lease, err
 }
@@ -363,8 +370,12 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 	if err != nil {
 		return nil, err
 	}
+	project, err := anorak_model.IsProject(ctx, repo.ID)
+	if err != nil {
+		return nil, err
+	}
 	pipelines := true // in a pipeline repo, its runs-here files' start rules
-	leaseRepo := agent.LeaseRepo{ID: repo.ID, Owner: repo.OwnerName, Name: repo.Name, CloneURL: repo_model.ComposeHTTPSCloneURL(ctx, repo.OwnerName, repo.Name), CIRepo: ciRepo}
+	leaseRepo := agent.LeaseRepo{ID: repo.ID, Owner: repo.OwnerName, Name: repo.Name, CloneURL: repo_model.ComposeHTTPSCloneURL(ctx, repo.OwnerName, repo.Name), CIRepo: ciRepo, Project: project}
 	if err := leaseCILinks(ctx, &leaseRepo, turn.Identity.CredentialOwnerID); err != nil {
 		return nil, err
 	}
@@ -412,6 +423,10 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 	if err != nil {
 		return nil, err
 	}
+	appTools, err := leaseAppTools(ctx, repo, task, turn, attempt.RunnerID)
+	if err != nil {
+		return nil, err
+	}
 	if turn.Mode == agent.PhaseNode { // it reads the run's repository alone, and no other task
 		readToken, tasks, issues, pullLines, epic = "", nil, nil, "", nil
 		if turn.Node != nil && turn.Node.NoWorkspace { // nothing to clone, and nothing to call
@@ -424,7 +439,7 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 		Task: task.Index, Turn: turn.TurnID, Mode: turn.Mode, Engine: turn.Identity.Engine, Login: turn.Identity.Login, Model: turn.Identity.ModelRequested,
 		CredentialOwner: turn.Identity.CredentialOwnerID,
 		BaseBranch:      task.BaseBranch, Branch: task.Branch, BaseSHA: attempt.BaseSHA, GitToken: gitToken, ReadToken: readToken, Author: author, Head: attempt.Seq, Decisions: agent.ApprovalOptions(),
-		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: !ciRepo, DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: artifactLimits.File, RunnerTemplates: runnerTemplates, FleetDrafts: fleetDrafts, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, SetSteps: setSteps, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true, WithdrawApprovals: true, AddRepo: addRepo, UnsavedChanges: leaseHistoryRepos(task, turn),
+		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, KeptSessions: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: !ciRepo && task.WorkspaceMode != agent.WorkspaceSameFiles, DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: artifactLimits.File, RunnerTemplates: runnerTemplates, FleetDrafts: fleetDrafts, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, SetSteps: setSteps, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true, WithdrawApprovals: true, AddRepo: addRepo, AppTools: appTools, UnsavedChanges: leaseHistoryRepos(task, turn),
 		WorkspaceMode: task.WorkspaceMode.OrDefault(), Review: turn.Review, Fix: turn.Fix, Node: turn.Node, NodeTools: nodeToolSpecs(turn.Node), Tasks: tasks,
 		Issues: issues, PullLines: pullLines, Epic: epic, ModelServer: server, Repos: repos,
 	}, nil

@@ -211,3 +211,41 @@ func TestSetAnorakBlock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(content), string(out))
 }
+
+func TestEventCondRows(t *testing.T) {
+	const cond = "github.event.sender_can_write && !github.event.sender_is_admin && github.event.command.name == '/it''s && x' && " +
+		"github.event.comment.user.login != 'bot' && contains(github.event.issue.labels.*.name, 'a, b') && !github.event.is_pull"
+	rows, ok := EventCondRows("issue_comment", "${{ "+cond+" }}")
+	require.True(t, ok)
+	assert.Equal(t, []EventCondRow{
+		{"who", CondCan, "write"},
+		{"who", CondCannot, "admin"},
+		{"command", CondIs, "/it's && x"},
+		{"commenter", CondIsNot, "bot"},
+		{"labels", CondContains, "a, b"},
+		{"on_pull", CondIs, "false"},
+	}, rows)
+	text, err := EventCondText("issue_comment", rows)
+	require.NoError(t, err)
+	assert.Equal(t, cond, text)
+
+	for _, raw := range []string{"github.event.is_pull || github.event.sender_can_write", "github.event.is_pull == 'x'", "github.event.other == 'x'", "startsWith(github.actor, 'a')", "true"} {
+		_, ok := EventCondRows("issue_comment", raw)
+		assert.False(t, ok, raw)
+	}
+	for _, r := range []EventCondRow{{"who", CondIs, "write"}, {"who", CondCan, "x"}, {"labels", CondIs, "a"}, {"on_pull", CondIs, "maybe"}, {"draft", CondIs, "true"}, {}} {
+		_, err := EventCondText("issue_comment", []EventCondRow{r})
+		assert.Error(t, err, "%v", r)
+	}
+
+	content := []byte("on:\n  issue_comment:\n    if: ${{ !github.event.is_pull }}\n    inputs:\n      env: ${{ github.event.command.args }}\n  issues:\n    if: failure()\n    inputs: [a]\n  workflow_call:\n    inputs:\n      env:\n        type: string\n        default: dev\n" + onJobs)
+	v := PipelineOn.Read(content)
+	require.Len(t, v.Events, 2)
+	assert.Equal(t, []any{"failure()", true}, []any{v.Events[0].If, v.Events[0].IfRaw})
+	assert.Equal(t, []EventCondRow{{"on_pull", CondIs, "false"}}, v.Events[1].IfRows)
+	assert.Equal(t, []OnSetting{{"env", "${{ github.event.command.args }}"}}, v.Events[1].Settings)
+	assert.ElementsMatch(t, []string{"issues.inputs", "workflow_call"}, v.Kept)
+	require.Len(t, v.Params, 1)
+	assert.Equal(t, "dev", v.Params[0].Default)
+	assert.Contains(t, WorkflowOn.Read(content).Kept, "issue_comment.if", "a workflow has no such condition")
+}

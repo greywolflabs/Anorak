@@ -316,6 +316,18 @@ func turnPhase(t *anorak_model.AgentTurn, firstReview int64) int {
 	return HoursBuild
 }
 
+// TurnSeconds is how long the turn ran up to now, less the time it waited on an answer, as agent hours count it.
+func TurnSeconds(t *anorak_model.AgentTurn, now int64) int64 {
+	if t.StartedUnix == 0 { // from before turns kept their times, which agent hours leave out too
+		return 0
+	}
+	var n int64
+	for _, s := range activeSpans(t, t.StartedUnix, now) {
+		n += s.to - s.from
+	}
+	return n
+}
+
 // activeSpans is the time the turn ran within [start, end): from its start to its end, or end while it runs, less
 // its waits.
 func activeSpans(t *anorak_model.AgentTurn, start, end int64) []span {

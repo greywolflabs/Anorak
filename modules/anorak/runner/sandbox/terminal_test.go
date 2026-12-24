@@ -6,6 +6,7 @@
 package sandbox
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -60,7 +61,7 @@ func tmuxForTest(t *testing.T) string {
 func TestTerminalSocketLength(t *testing.T) {
 	limit := len(unix.RawSockaddrUnix{}.Path) // 108 bytes on Linux, 104 on macOS, with the NUL
 	l := layout{root: "/" + strings.Repeat("r", limit)}
-	err := l.terminalServer(t.Context(), &AdminConfig{Tmux: "/usr/bin/tmux"}, "nobody", os.Getpid(), io.Discard)
+	err := l.terminalServer(t.Context(), &AdminConfig{Tmux: "/usr/bin/tmux"}, "nobody", os.Getpid(), bufio.NewReader(strings.NewReader("")), io.Discard)
 	require.ErrorContains(t, err, fmt.Sprintf("this system takes under %d: give the account a shorter home", limit))
 }
 

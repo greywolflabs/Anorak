@@ -37,8 +37,8 @@ func MayAttach(ctx context.Context, doer *user_model.User, perm access_model.Per
 }
 
 // messageAttachments are a message's attachments, each one of the doer's uploads in the repo that nothing holds yet:
-// no issue, release or comment, and no task.
-func messageAttachments(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, uuids []string) ([]agent.AttachmentRef, error) {
+// no issue, release or comment, no task, and no waiting message but the one named queued.
+func messageAttachments(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, uuids []string, queued string) ([]agent.AttachmentRef, error) {
 	if len(uuids) == 0 {
 		return nil, nil
 	}
@@ -64,6 +64,11 @@ func messageAttachments(ctx context.Context, repo *repo_model.Repository, doer *
 		} else if linked {
 			return nil, errAttachment
 		}
+		if waits, err := queuedElsewhere(ctx, repo.ID, doer.ID, uuid, queued); err != nil {
+			return nil, err
+		} else if waits {
+			return nil, errAttachment
+		}
 		refs = append(refs, agent.AttachmentRef{ID: a.UUID, Name: a.Name, Size: a.Size})
 	}
 	return refs, nil
@@ -82,29 +87,38 @@ func createAttachments(ctx context.Context, repo *repo_model.Repository, doer *u
 	if host == nil || !slices.Contains(host.Capabilities.Extensions, agent.ExtensionFirstTurnAttachments) {
 		return nil, agentErr(http.StatusUnprocessableEntity, "host_too_old", "the repository's agent host can't take files with a task's first instruction; update it to attach files")
 	}
-	return messageAttachments(ctx, repo, doer, uuids)
+	return messageAttachments(ctx, repo, doer, uuids, "")
 }
 
-// RemoveUnsentAttachment removes one of the doer's uploads to the repo that no message sent, reporting whether there
-// was one. It holds the repo's agent lock, so it can't remove a file a create or message checked and is about to link.
+// RemoveUnsentAttachment removes one of the doer's uploads to the repo that no message sent or waits with, reporting
+// whether there was one. It holds the repo's agent lock, so it can't remove a file a create or message checked and is
+// about to link.
 func RemoveUnsentAttachment(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, uuid string) (removed bool, err error) {
 	err = globallock.LockAndDo(ctx, anorak_model.AgentRepoLockKey(repo.ID), func(ctx context.Context) error {
-		a, err := repo_model.GetAttachmentByUUID(ctx, uuid)
-		if repo_model.IsErrAttachmentNotExist(err) {
-			return nil
-		} else if err != nil {
+		if waits, err := queuedElsewhere(ctx, repo.ID, doer.ID, uuid, ""); err != nil || waits {
 			return err
 		}
-		if a.RepoID != repo.ID || a.UploaderID != doer.ID || a.IssueID != 0 || a.ReleaseID != 0 || a.CommentID != 0 {
-			return nil
-		}
-		if _, linked, err := anorak_model.GetAgentAttachment(ctx, a.ID); err != nil || linked {
-			return err
-		}
-		removed = true
-		return repo_model.DeleteAttachment(ctx, a, true)
+		removed, err = removeUnsent(ctx, repo, doer.ID, uuid)
+		return err
 	})
 	return removed, err
+}
+
+// removeUnsent is RemoveUnsentAttachment for a caller that holds the lock and knows no waiting message has the file.
+func removeUnsent(ctx context.Context, repo *repo_model.Repository, uploaderID int64, uuid string) (bool, error) {
+	a, err := repo_model.GetAttachmentByUUID(ctx, uuid)
+	if repo_model.IsErrAttachmentNotExist(err) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if a.RepoID != repo.ID || a.UploaderID != uploaderID || a.IssueID != 0 || a.ReleaseID != 0 || a.CommentID != 0 {
+		return false, nil
+	}
+	if _, linked, err := anorak_model.GetAgentAttachment(ctx, a.ID); err != nil || linked {
+		return false, err
+	}
+	return true, repo_model.DeleteAttachment(ctx, a, true)
 }
 
 // linkMessageAttachments links a message's attachments to its task, as its projection: one that isn't the sender's

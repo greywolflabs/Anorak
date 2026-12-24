@@ -1,35 +1,39 @@
 {{with .AgentSidebar}}
-{{if .Pinned}}
-<div class="agent-sidebar-group">
-	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.pinned"}}</div>
-	{{range .Pinned}}{{template "repo/agents/sidebar_row" .}}{{end}}
+{{$s := .}}
+<div class="agent-sidebar-sections{{if .OwnLayout}} mine{{end}}">{{/* in the person's order; list-layout.ts moves them */}}
+	{{range .Sections}}
+	{{$name := ctx.Locale.Tr .Title}}
+	<div class="agent-sidebar-section{{if eq .ID "projects"}} agent-sidebar-projects{{else if ne .ID "repos"}} agent-sidebar-group{{end}}{{if .Empty}} ghost{{end}}{{if .Folded}} folded{{end}}" data-section="{{.ID}}" data-name="{{$name}}">
+		<div class="agent-sidebar-head">{{/* a click outside the dots folds or opens the section */}}{{template "repo/agents/sidebar_grip" (dict "ID" (print "section-" .ID) "Name" $name)}}<button type="button" class="agent-sidebar-fold" aria-expanded="{{not .Folded}}"><span class="agent-sidebar-chev" aria-hidden="true">{{if .Folded}}▶{{else}}▼{{end}}</span>{{$name}}</button>
+			{{- if .Empty}} <span class="agent-sidebar-when">· {{ctx.Locale.Tr "agents.sidebar.section_empty"}}</span>
+			{{- else if eq .ID "needs"}} <span class="agent-sidebar-count-pill">{{$s.NeedsYouCount}}</span>
+			{{- else if .Count}} <span class="agent-sidebar-when agent-sidebar-folded-count">· {{.Count}}</span>
+			{{- else if eq .ID "repos"}}
+			{{- $automatic := ctx.Locale.Tr "agents.sidebar.order_automatic"}}{{$own := ctx.Locale.Tr "agents.sidebar.order_own"}} <span class="agent-sidebar-order{{if $s.OwnOrder}} mine{{end}}" data-automatic="{{$automatic}}" data-own="{{$own}}">{{if $s.OwnOrder}}{{$own}}{{else}}{{$automatic}}{{end}}</span>
+			{{- end}}</div>
+		{{if eq .ID "pinned"}}
+		<div class="agent-sidebar-pins">{{range $s.Pinned}}<div class="agent-sidebar-pinned" data-pin="{{.Pin}}" data-name="{{.Title}}">{{template "repo/agents/sidebar_grip" (dict "ID" (print "pin-" .Pin) "Name" .Title)}}{{template "repo/agents/sidebar_row" .}}</div>{{end}}</div>
+		{{else if eq .ID "needs"}}
+		{{range $s.Updates}}{{template "repo/agents/sidebar_update_row" .}}{{end}}
+		{{range $s.NeedsYou}}{{template "repo/agents/sidebar_row" .}}{{end}}
+		{{else if eq .ID "review"}}
+		{{range $s.Review}}{{template "repo/agents/sidebar_row" .}}{{end}}
+		{{else if eq .ID "running"}}
+		{{range $s.Running}}{{template "repo/agents/sidebar_row" .}}{{end}}
+		{{else if eq .ID "projects"}}
+		{{range $s.Projects}}{{template "repo/agents/sidebar_repo" .}}{{end}}
+		{{if $s.NewProject}}<div class="agent-sidebar-more agent-sidebar-new-links"><button type="button" id="agent-sidebar-new-project" data-new-project aria-haspopup="dialog">+ {{ctx.Locale.Tr "agents.project.new"}}</button></div>{{end}}
+		{{if $s.MoreProjects}}<p class="agent-sidebar-empty">{{ctx.Locale.Tr "agents.project.more" (print AppSubUrl "/user/dashboard")}}</p>{{end}}
+		{{else}}
+		<div class="agent-sidebar-repos">{{range $s.Repos}}{{template "repo/agents/sidebar_repo" .}}{{end}}</div>
+		{{if $s.MoreRepos}}<p class="agent-sidebar-empty">{{ctx.Locale.Tr "agents.home.more_repos" (print AppSubUrl "/user/dashboard")}}</p>{{end}}
+		{{end}}
+	</div>
+	{{end}}
 </div>
-{{end}}
-{{if .NeedsYouCount}}
-<div class="agent-sidebar-group">
-	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.needs_you"}} <span class="agent-sidebar-count-pill">{{.NeedsYouCount}}</span></div>
-	{{range .Updates}}{{template "repo/agents/sidebar_update_row" .}}{{end}}
-	{{range .NeedsYou}}{{template "repo/agents/sidebar_row" .}}{{end}}
-</div>
-{{end}}
-{{if .Review}}
-<div class="agent-sidebar-group">
-	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.review"}}</div>
-	{{range .Review}}{{template "repo/agents/sidebar_row" .}}{{end}}
-</div>
-{{end}}
-{{if .Running}}
-<div class="agent-sidebar-group">
-	<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.running"}}</div>
-	{{range .Running}}{{template "repo/agents/sidebar_row" .}}{{end}}
-</div>
-{{end}}
-<div class="agent-sidebar-head">{{ctx.Locale.Tr "agents.sidebar.repos"}}</div>
-{{range .Repos}}{{template "repo/agents/sidebar_repo" .}}{{end}}
 <div class="agent-sidebar-more agent-sidebar-new-links">
 	<a href="{{AppSubUrl}}/repo/create">+ {{ctx.Locale.Tr "agents.home.new_repo"}}</a>
 	{{if .Migrations}}<a href="{{AppSubUrl}}/repo/migrate">{{ctx.Locale.Tr "agents.home.import"}}</a>{{end}}
 	<a href="{{AppSubUrl}}/user/dashboard">{{ctx.Locale.Tr "agents.home.git_dashboard"}}</a>
 </div>
-{{if .MoreRepos}}<p class="agent-sidebar-empty">{{ctx.Locale.Tr "agents.home.more_repos" (print AppSubUrl "/user/dashboard")}}</p>{{end}}
 {{end}}

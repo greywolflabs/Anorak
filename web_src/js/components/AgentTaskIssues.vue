@@ -89,7 +89,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 
 <template>
   <section class="agent-issues" :aria-label="texts.issues_title">
-    <h3 class="agent-issues-head"><SvgIcon name="octicon-issue-opened" :size="14"/> {{ texts.issues_title }}</h3>
+    <h3 class="agent-issues-head agent-side-handle"><SvgIcon name="octicon-issue-opened" :size="14"/> {{ texts.issues_title }}</h3>
     <ul v-if="issues.length" class="agent-issues-list">
       <li v-for="issue in issues" :key="issue.issue_id">
         <div class="flex-text-block tw-items-start">
@@ -162,7 +162,6 @@ onBeforeUnmount(() => clearTimeout(timer));
   border-radius: var(--border-radius);
   background: var(--color-box-body);
   font-size: 13px;
-  margin-bottom: 12px;
 }
 
 .agent-issues-head {

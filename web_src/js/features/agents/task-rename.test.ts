@@ -123,6 +123,7 @@ test('the menu offers Rename and Delete as each row allows, and a deleted row is
   vi.mocked(deleteTaskAt).mockResolvedValueOnce(false); // cancelled or refused
   document.querySelector<HTMLElement>('[role="menuitem"]')!.click();
   await vi.waitFor(() => expect(deleteTaskAt).toHaveBeenCalledWith(two, '/o/r/agents/2/delete'));
+  await new Promise((resolve) => { setTimeout(resolve, 0) }); // the first question is over
   expect(deleted).not.toHaveBeenCalled();
 
   vi.mocked(deleteTaskAt).mockResolvedValueOnce(true);
@@ -145,6 +146,7 @@ test('the menu completes after asking and archives at once, handing the row to o
   };
   vi.mocked(confirmModal).mockResolvedValueOnce(false);
   pick('Complete');
+  pick('Complete'); // while the first is still asking
   await vi.waitFor(() => expect(confirmModal).toHaveBeenCalledTimes(1));
   expect(runCommand).not.toHaveBeenCalled();
 
@@ -177,6 +179,6 @@ test('Pin and Unpin lead the menu, also on a row with nothing else, and hand ove
   expect(pinned).not.toHaveBeenCalled();
 
   menu(one)[0].click();
-  await vi.waitFor(() => expect(pinned).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(pinned.mock.calls).toEqual([[{url: '/o/r/agents/1', pinned: true}]]));
   expect(runCommand).toHaveBeenLastCalledWith('/o/r/agents/1/pin', {});
 });

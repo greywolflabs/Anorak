@@ -17,12 +17,18 @@ takes files (agents-home-composer.ts); the repos the task changes besides it are
 			<span class="agents-home-repo-tile">{{with .Repo}}{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}{{end}}</span>
 			<div class="text">{{if .Repo}}{{.Repo.Short}}{{end}}</div>
 			<span class="agent-prompt-caret" aria-hidden="true">▾</span>
+			{{$projects := .NewProject}}{{range .Repos}}{{if .Project}}{{$projects = true}}{{end}}{{end}}
 			<div class="menu">
 				<div class="ui search input">
-					<input name="repo_filter" placeholder="{{ctx.Locale.Tr "agents.home.start_filter"}}" aria-label="{{ctx.Locale.Tr "agents.home.start_filter"}}">
+					{{$filter := Iif $projects (ctx.Locale.Tr "agents.project.picker_find") (ctx.Locale.Tr "agents.home.start_filter")}}
+					<input name="repo_filter" placeholder="{{$filter}}" aria-label="{{$filter}}">
 				</div>
-				<div class="scrolling menu agents-home-repo-items">
-					{{range .Repos}}<div class="item" data-value="{{.ID}}" data-text="{{.Short}}">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}<span class="gt-ellipsis">{{.Name}}</span>{{if .Note}}<small>{{.Note}}</small>{{end}}</div>{{end}}
+				<div class="scrolling menu agents-home-repo-items">{{/* as agents-home-composer.ts draws them after a refresh */}}
+					{{if $projects}}<div class="header agents-home-projects-head">{{ctx.Locale.Tr "agents.project.picker_projects"}}</div>{{end}}
+					{{range .Repos}}{{if .Project}}{{template "shared/anorak/start_repo_item" .}}{{end}}{{end}}
+					{{if $projects}}<div class="header agents-home-repos-head">{{ctx.Locale.Tr "agents.project.picker_repos"}}</div>{{end}}
+					{{range .Repos}}{{if not .Project}}{{template "shared/anorak/start_repo_item" .}}{{end}}{{end}}
+					{{if .NewProject}}<div class="item flex-text-block unfilterable agents-home-new-project" data-value="new">{{svg "octicon-plus" 13}}{{ctx.Locale.Tr "agents.project.picker_new"}}</div>{{end}}
 				</div>
 			</div>
 		</div>
@@ -39,6 +45,16 @@ takes files (agents-home-composer.ts); the repos the task changes besides it are
 				<div class="scrolling menu agent-prompt-branch-items">
 					{{range .Branches}}<div class="item" data-value="{{.}}"><span class="gt-ellipsis">{{.}}</span></div>{{end}}
 				</div>
+			</div>
+		</div>
+		<div class="ui dropdown custom agent-prompt-chip agent-prompt-where ays-ignore" aria-label="{{ctx.Locale.Tr "agents.project.where_label"}}">{{/* a project's in the branch chip's place */}}
+			<input type="hidden" name="workspace_mode" value="">
+			<div class="text"></div>
+			<span class="agent-prompt-caret" aria-hidden="true">▾</span>
+			<div class="menu">
+				{{template "shared/anorak/where_item" (dict "Mode" "same_files" "Icon" "octicon-file")}}
+				{{template "shared/anorak/where_item" (dict "Mode" "own_branch" "Icon" "octicon-git-branch")}}
+				<div class="agent-prompt-where-foot">{{ctx.Locale.Tr "agents.project.where_remembered"}}</div>
 			</div>
 		</div>
 		<span class="agent-prompt-break" aria-hidden="true"></span>

@@ -177,6 +177,22 @@ func (c *Client) DialTerminalStream(ctx context.Context, attachment string) (*we
 	return c.dialTerminal(ctx, agent.TerminalStreamPath+attachment)
 }
 
+// DialPreviewStream opens the stream of a preview's connection the server asked for, with the host's credentials.
+func (c *Client) DialPreviewStream(ctx context.Context, conn string) (*websocket.Conn, error) {
+	if !agent.ValidTerminalAttachment(conn) {
+		return nil, errors.New("not a connection")
+	}
+	return c.dialTerminal(ctx, agent.PreviewStreamPath+conn)
+}
+
+// DialAppOutput opens the stream of an app's output the server asked to read, with the host's credentials.
+func (c *Client) DialAppOutput(ctx context.Context, read string) (*websocket.Conn, error) {
+	if !agent.ValidTerminalAttachment(read) {
+		return nil, errors.New("not a read")
+	}
+	return c.dialTerminal(ctx, agent.PreviewOutputPath+read)
+}
+
 // Register registers a new runner with a single-use registration token.
 func Register(ctx context.Context, serverURL string, req *agent.RegisterRequest) (*agent.RegisterResponse, error) {
 	var resp agent.RegisterResponse
@@ -989,4 +1005,42 @@ func writeSaveParts(mw *multipart.Writer, manifest []byte, bundle io.Reader) err
 		return err
 	}
 	return mw.Close()
+}
+
+// SaveTurn sends a same-files Work turn's save: its commit's metadata, the turn's held turn.completed, and size bytes
+// of its bundle with their SHA-256. A save the server takes ends the turn.
+func (c *Client) SaveTurn(ctx context.Context, attempt string, gen int64, meta *agent.TurnSaveMetadata, completed *agent.RunnerEvent, size int64, checksum string, bundle io.Reader) (*agent.TurnSaveResult, error) {
+	var head bytes.Buffer
+	mw := multipart.NewWriter(&head)
+	for _, p := range []struct {
+		name string
+		v    any
+	}{{agent.SavePartMetadata, meta}, {agent.SavePartCompleted, completed}} {
+		b, err := json.Marshal(p.v)
+		if err != nil {
+			return nil, err
+		}
+		part, err := mw.CreateFormFile(p.name, p.name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := part.Write(b); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := mw.CreateFormFile(agent.SavePartBundle, agent.SavePartBundle); err != nil {
+		return nil, err
+	}
+	tail := "\r\n--" + mw.Boundary() + "--\r\n" // what mw.Close writes after the bundle
+	ctx, cancel := context.WithTimeout(ctx, saveUploadTimeout)
+	defer cancel()
+	x := exchange{hc: c.saves, header: http.Header{}, want: http.StatusOK, limit: 64 * 1024}
+	x.header.Set(agent.SaveChecksumHeader, checksum)
+	x.header.Set(agent.SaveSizeHeader, strconv.FormatInt(size, 10))
+	path := "/leases/" + url.PathEscape(attempt) + agent.LeaseSavePath + "?gen=" + strconv.FormatInt(gen, 10)
+	var result agent.TurnSaveResult
+	if _, err := c.send(ctx, x, http.MethodPost, path, mw.FormDataContentType(), io.MultiReader(&head, io.LimitReader(bundle, size), strings.NewReader(tail)), &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
 }

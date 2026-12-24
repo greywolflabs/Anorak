@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -41,56 +39,10 @@ var (
 // side of the terminal itself, until either end's reading ends, a write fails, a way's queue would pass its bounds,
 // or the terminal's closed frame went through. It answers why, ErrTerminalEnded for the last.
 func PumpTerminal(ctx context.Context, toTerminal, fromTerminal TerminalEnd) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	var wg sync.WaitGroup
-	carry := func(src, dst TerminalEnd) {
-		queue := make(chan TerminalFrame, TerminalQueueFrames)
-		var queued atomic.Int64
-		wg.Go(func() {
-			defer close(queue)
-			for {
-				f, err := src.ReadFrame(ctx)
-				if err != nil {
-					cancel(err)
-					return
-				}
-				if queued.Add(int64(len(f.Data))) > TerminalQueueBytes {
-					cancel(ErrTerminalOverflow)
-					return
-				}
-				select {
-				case queue <- f:
-				default:
-					cancel(ErrTerminalOverflow)
-					return
-				}
-				if f.Type == TerminalClosed {
-					return // the last a terminal sends
-				}
-			}
-		})
-		wg.Go(func() {
-			for f := range queue {
-				writeCtx, stop := context.WithTimeout(ctx, TerminalWriteTimeout)
-				err := dst.WriteFrame(writeCtx, f)
-				stop()
-				queued.Add(-int64(len(f.Data)))
-				if err != nil {
-					cancel(err)
-					return
-				}
-				if f.Type == TerminalClosed {
-					cancel(ErrTerminalEnded)
-					return
-				}
-			}
-		})
-	}
-	carry(toTerminal, fromTerminal)
-	carry(fromTerminal, toTerminal)
-	wg.Wait()
-	return context.Cause(ctx)
+	return pumpFrames(ctx, toTerminal, fromTerminal, pumpRules[TerminalFrame]{
+		size: func(f TerminalFrame) int { return len(f.Data) },
+		last: func(f TerminalFrame) bool { return f.Type == TerminalClosed },
+	})
 }
 
 // TerminalSocketEnd is a stream WebSocket as an end, one frame per binary message, taking only the frames accept

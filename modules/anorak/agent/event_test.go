@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -183,6 +184,11 @@ func TestKindCatalogue(t *testing.T) {
 		KindMergeAllStarted:    {"", false, false},
 		KindMergeAllStopped:    {"", false, false},
 		KindMergeAllFinished:   {"", false, false},
+		KindPullReviewPosted:   {"", false, false},
+		KindPullReviewDropped:  {"", false, false},
+		KindPullReplyRequested: {TriggerPullReplyRequested, false, false},
+		KindPullReplied:        {"", false, true},
+		KindPullReplyPosted:    {"", false, false},
 		KindDeltaMessage:       {"", true, true},
 		KindDeltaThinking:      {"", true, true},
 		KindDeltaToolOutput:    {"", true, true},
@@ -214,6 +220,42 @@ func TestTriggerOfPayload(t *testing.T) {
 
 	_, _, err := TriggerOf(&Envelope{Kind: KindLeaseLost, Data: json.Value(`[`)})
 	assert.ErrorIs(t, err, ErrDamaged)
+}
+
+func TestPullReviewTriggers(t *testing.T) {
+	created := triggerOf(t, KindTaskCreated, ActorUser, `{"origin":{"pull":{"id":3,"index":7}}}`)
+	assert.Equal(t, TriggerCreatedIdle, created)
+	status, err := Next("", created)
+	require.NoError(t, err)
+	assert.Equal(t, StatusIdle, status, "a pull request's task starts idle")
+	assert.False(t, created.StartsTurn(""), "and without a turn")
+	assert.Equal(t, TriggerCreated, triggerOf(t, KindTaskCreated, ActorUser, `{"origin":{"run_id":1,"job_id":2}}`))
+
+	review := triggerOf(t, KindReviewRequested, ActorSystem, `{"pull":{"number":7}}`)
+	assert.Equal(t, TriggerPullReviewRequested, review)
+	for _, from := range []Status{StatusIdle, StatusStopped, StatusFailed} {
+		status, err := Next(from, review)
+		require.NoError(t, err, from)
+		assert.Equal(t, StatusQueued, status)
+	}
+	_, err = Next(StatusStopped, triggerOf(t, KindReviewRequested, ActorSystem, `{}`))
+	assert.Error(t, err, "a task's own review queues only right after its build turn")
+
+	both := NodeOrigin{RunID: 1, JobID: 2, Pull: &PullOrigin{ID: 3, Index: 7}}
+	assert.Error(t, both.Check())
+	assert.NoError(t, (&NodeOrigin{Pull: &PullOrigin{ID: 3, Index: 7}}).Check())
+}
+
+func TestRequestIDs(t *testing.T) {
+	ids := make([]string, MaxRequestIDs+1)
+	for i := range ids {
+		ids[i] = "comment:" + strconv.Itoa(i+1)
+	}
+	require.NoError(t, CheckRequestIDs(ids[:MaxRequestIDs]))
+	assert.Error(t, CheckRequestIDs(ids), "51 requests")
+	require.NoError(t, CheckRequestIDs([]string{"key:" + digest, "auto:" + strings.Repeat("a", 40) + ":3"}))
+	assert.Error(t, CheckRequestIDs([]string{"comment:" + strings.Repeat("1", 101)}), "over 100 bytes")
+	assert.Error(t, CheckRequestIDs([]string{"comment:1", "comment:1"}), "twice")
 }
 
 func TestAttemptStartedExpiry(t *testing.T) {
@@ -286,4 +328,30 @@ func TestHistoryContextItems(t *testing.T) {
 	assert.False(t, (&ContextItem{Kind: ContextHistoryLeftOut, FromSeq: 40, ToSeq: 3}).Valid())
 	assert.False(t, (&ContextItem{Kind: ContextHistoryLeftOut, FromSeq: 3, ToSeq: 40, FromTurn: 4, ToTurn: 1}).Valid())
 	assert.False(t, (&ContextItem{Kind: ContextHistoryLeftOut, FromSeq: 3, ToSeq: 40, Path: "x"}).Valid())
+}
+
+// TestSessionContextItems: a session item says continued, or new with known reasons; a compaction its trigger and
+// figures; only task and issue items say kept; none of their fields goes on another kind.
+func TestSessionContextItems(t *testing.T) {
+	assert.True(t, (&ContextItem{Kind: ContextSession, Reason: SessionContinued}).Valid())
+	assert.True(t, (&ContextItem{Kind: ContextSession, Reason: SessionNew, Why: []string{"first"}}).Valid())
+	assert.True(t, (&ContextItem{Kind: ContextSession, Reason: SessionNew}).Valid(), "every code was a later host's")
+	assert.False(t, (&ContextItem{Kind: ContextSession, Reason: SessionNew, Why: []string{"pause", "pause"}}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextSession, Reason: SessionNew, Why: []string{"later"}}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextSession, Reason: SessionContinued, Why: []string{"pause"}}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextSession, Reason: SessionContinued, Path: "x"}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextSession, Reason: SessionContinued, AfterTokens: 3}).Valid())
+	assert.True(t, (&ContextItem{Kind: ContextCompaction, Trigger: "auto", BeforeTokens: 967_000, AfterTokens: 31_000}).Valid())
+	assert.True(t, (&ContextItem{Kind: ContextCompaction}).Valid(), "an engine that says nothing more")
+	assert.False(t, (&ContextItem{Kind: ContextCompaction, Trigger: "Auto"}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextCompaction, BeforeTokens: -1}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextCompaction, Reason: "compact"}).Valid())
+	assert.True(t, (&ContextItem{Kind: ContextTasksSnapshot, Count: 2, Reason: ContextKept}).Valid())
+	assert.True(t, (&ContextItem{Kind: ContextIssue, Issue: 4, Reason: ContextKept}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextIssue, Issue: 4, Reason: "nested"}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextTasksList, Reason: ContextKept}).Valid())
+	assert.False(t, (&ContextItem{Kind: "instructions", Path: "AGENTS.md", Reason: ContextKept}).Valid())
+	assert.False(t, (&ContextItem{Kind: ContextIssue, Issue: 4, Why: []string{"first"}}).Valid())
+	assert.False(t, (&ContextItem{Kind: "skill", Name: "s", Scope: ContextScopeRepo, Trigger: "auto"}).Valid())
+	assert.Equal(t, []string{"pause", "state"}, KnownSessionReasons([]string{"pause", "later", "state", "pause"}))
 }

@@ -34,6 +34,10 @@ func initAgents() error {
 	if section.HasKey("ENABLED") {
 		anorak_model.AgentsINI = optional.Some(section.Key("ENABLED").MustBool(false))
 	}
+	anorak_model.PreviewsINI = optional.None[bool]()
+	if section.HasKey("PREVIEWS") {
+		anorak_model.PreviewsINI = optional.Some(section.Key("PREVIEWS").MustBool(false))
+	}
 	anorak_model.AgentsBlocked = ""
 	if !git.DefaultFeatures().CheckVersionAtLeast(agentsMinGitVersion) {
 		if anorak_model.AgentsINI.ValueOrDefault(false) {

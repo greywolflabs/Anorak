@@ -5,6 +5,9 @@ package integration
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
 	anorak_model "gitea.dev/models/anorak"
@@ -16,6 +19,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/memory"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/tests"
@@ -56,9 +60,10 @@ func TestAnorakSidebarAcrossRepos(t *testing.T) {
 	assert.Contains(t, all, `data-rename-url="/user2/repo2/agents/1/title"`, "acting on its own repo")
 	assert.Contains(t, all, `<span class="agent-sidebar-where gt-ellipsis"><span class="repo-sq repo-c-grey" aria-hidden="true" data-tooltip-content="repo2"></span>repo2 · `, "grey until picked")
 	assert.Contains(t, all, ` · <span class="agent-sidebar-waits">plan</span>`, "a pin waiting on the doer says why")
-	assert.Contains(t, all, `Needs you <span class="agent-sidebar-count-pill">1</span>`, "counted as Home counts it, though pinned")
+	assert.Contains(t, all, `Needs you</button> <span class="agent-sidebar-count-pill">1</span>`, "counted as Home counts it, though pinned")
 	assert.NotContains(t, all, "Not mine to run", "not in a repo where the doer can't run agents")
 	assert.Contains(t, all, `href="/user5/repo4/agents/2" data-title="Pinned elsewhere" data-unpin-url="/user5/repo4/agents/2/unpin"`, "a pin of a repo the doer reads, no rename")
+	assert.Contains(t, all, `<span class="agent-dot agent-dot-done" aria-hidden="true"><svg `, "a finished task has a tick, no colour")
 	assert.Contains(t, all, `data-open-url="/user2/repo2/agents/sidebar/open"`)
 	assert.Contains(t, all, `href="/user2/repo1/agents/shell"`, "the page's repo opened, with its parts")
 	assert.NotContains(t, all, "Older private task", "a closed repo shows no tasks")
@@ -82,6 +87,82 @@ func TestAnorakSidebarAcrossRepos(t *testing.T) {
 	user2.MakeRequest(t, NewRequest(t, "POST", "/user2/repo2/agents/sidebar/open"), http.StatusBadRequest)
 	user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo2/agents/sidebar/open", map[string]string{"open": "true"}), http.StatusNoContent)
 	assert.Contains(t, get(user2, "/user2/repo1/agents/sidebar"), `href="/user2/repo2/agents/2"`, "an opened repo shows its tasks")
+
+	fold := func(values map[string]string, status int) {
+		user2.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/agents/sidebar/fold", values), status)
+	}
+	fold(map[string]string{"section": "needs"}, http.StatusBadRequest)
+	fold(map[string]string{"section": "nope", "folded": "true"}, http.StatusBadRequest)
+	folded := func(doc *HTMLDoc, id string) bool {
+		return doc.Find(`[data-section="` + id + `"]`).HasClass("folded")
+	}
+	for _, id := range []string{"pinned", "repos"} {
+		fold(map[string]string{"section": id, "folded": "true"}, http.StatusNoContent)
+	}
+	doc := NewHTMLParser(t, strings.NewReader(get(user2, "/")))
+	assert.True(t, folded(doc, "pinned"), "remembered on every page with the list")
+	assert.Equal(t, "false", doc.Find(`[data-section="pinned"] .agent-sidebar-fold`).AttrOr("aria-expanded", ""))
+	assert.Equal(t, "· 2", doc.Find(`[data-section="pinned"] .agent-sidebar-folded-count`).Text(), "its tasks counted beside its title")
+	assert.Equal(t, 2, doc.Find(`[data-section="pinned"] .agent-sidebar-task`).Length(), "still listed, for the search")
+	assert.True(t, folded(doc, "repos"))
+	assert.False(t, folded(doc, "needs"))
+	fold(map[string]string{"section": "pinned", "folded": "false"}, http.StatusNoContent)
+	doc = NewHTMLParser(t, strings.NewReader(get(user2, "/user2/repo1/agents/sidebar")))
+	assert.False(t, folded(doc, "pinned"))
+	assert.True(t, folded(doc, "repos"))
+}
+
+// heldAnswer holds its request before the first byte of the page, until release.
+type heldAnswer struct {
+	*httptest.ResponseRecorder
+	once             sync.Once
+	started, release chan struct{}
+}
+
+func (h *heldAnswer) Write(b []byte) (int, error) {
+	h.once.Do(func() {
+		close(h.started)
+		<-h.release
+	})
+	return h.ResponseRecorder.Write(b)
+}
+
+// TestAnorakSidebarOpenDuringRefresh opens and closes a repo while a refresh that read the list before is still being
+// answered.
+func TestAnorakSidebarOpenDuringRefresh(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	for _, repo := range []int64{1, 2} {
+		enableAnorakAgents(t, repo)
+	}
+	session := loginUser(t, "user2")
+	for _, open := range []string{"true", "false"} {
+		t.Run("open="+open, func(t *testing.T) {
+			refresh := NewRequest(t, "GET", "/user2/repo1/agents/sidebar").Request
+			refresh.RemoteAddr = "test-mock:12345"
+			refresh.AddCookie(session.GetRawCookie(setting.SessionConfig.CookieName))
+			held := &heldAnswer{ResponseRecorder: httptest.NewRecorder(), started: make(chan struct{}), release: make(chan struct{})}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				testWebRoutes.ServeHTTP(held, refresh)
+			}()
+			finish := sync.OnceFunc(func() {
+				close(held.release)
+				<-done
+			})
+			defer finish()
+			select {
+			case <-held.started:
+			case <-done:
+				require.FailNow(t, "the refresh answered nothing", "status %d", held.Code)
+			}
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo2/agents/sidebar/open", map[string]string{"open": open}), http.StatusNoContent)
+			finish()
+			assert.Equal(t, http.StatusOK, held.Code)
+			list := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/sidebar"), http.StatusOK).Body.String()
+			assert.Contains(t, list, `aria-expanded="`+open+`" data-open-url="/user2/repo2/agents/sidebar/open"`)
+		})
+	}
 }
 
 // TestAnorakSidebarOtherRepos lists, past the repos the doer may run agents in, those where they have saved work or a
@@ -210,7 +291,7 @@ func TestAnorakSidebarLinks(t *testing.T) {
 }
 
 // TestAnorakSidebarRepoMarks gives a repo a colour and an icon from its popup, for the person who picked them alone:
-// its sidebar row, its tasks' rows and search results, Home's inbox and prompt box, and its header show them
+// its sidebar row, its tasks' rows and search results, Home's prompt box, and its header show them
 //.
 func TestAnorakSidebarRepoMarks(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
@@ -241,7 +322,6 @@ func TestAnorakSidebarRepoMarks(t *testing.T) {
 	assert.Contains(t, sidebar, "octicon-rocket")
 	assert.Contains(t, get(user2, "/user2/repo1/agents/sidebar/search?q=build"), square+" · ", "a task's row in search results")
 	home := get(user2, "/")
-	assert.Contains(t, home, `<span class="agents-inbox-repo" title="user2/repo1">`+square+`</span>`, "Home's inbox")
 	assert.Contains(t, home, `&#34;color&#34;:&#34;blue&#34;,&#34;icon&#34;:&#34;octicon-rocket&#34;`, "the prompt box's repos")
 	assert.Contains(t, home, `<span class="agents-home-repo-tile">`+tile, "its chip")
 	assert.Contains(t, get(user2, "/user2/repo1/issues"), `<span class="repo-tile repo-c-blue big"`, "the repo's header")

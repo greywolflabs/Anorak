@@ -11,9 +11,9 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 // getWatchedRepos returns the repos that the user with the specified userID is watching
@@ -41,7 +41,7 @@ func getWatchedRepos(ctx *context.APIContext, user *user_model.User, private boo
 		if err != nil {
 			return nil, 0, err
 		}
-		repos[i] = convert.ToRepo(ctx, watched, permission)
+		repos[i] = shared.ToRepo(ctx, watched, permission)
 	}
 	return repos, total, nil
 }

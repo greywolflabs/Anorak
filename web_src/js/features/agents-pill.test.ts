@@ -10,9 +10,9 @@ test('each copy of the pill follows its fragment, hidden while it is empty', () 
   const [el, url, events, onMorph] = vi.mocked(liveFragment).mock.calls[0];
   expect([url, events]).toEqual(['/user/agents/pill', ['agent-connections']]);
   el.innerHTML = '<span class="agents-pill">Agents ok</span>';
-  onMorph!();
+  onMorph!('');
   expect(el.classList.contains('tw-hidden')).toBe(false);
   el.replaceChildren();
-  onMorph!();
+  onMorph!('');
   expect(el.classList.contains('tw-hidden')).toBe(true);
 });

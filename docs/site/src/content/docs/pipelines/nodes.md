@@ -319,8 +319,9 @@ deploy:
 While it waits, the trace shows the node amber, **waiting for approval**. The approval job's page (the Actions run
 page in the code repository), and the node's page under **Pipelines** (under **Last run**), show the card: the
 message, who can approve, when it gives up, a comment box, and **Approve** and **Reject**. Each approver who can decide
-now also finds it on **Agents home**, under **Waiting for your approval**: the repository, the node, the message and the
-time left, linking to the card. An open Home shows a new or decided approval the next time it refreshes. Someone who
+now also finds it in Home's [Overview](/getting-started/#overview), under **Waiting for your approval**: the repository,
+the node, the message and the time left, linking to the card, and while Overview is closed a line above Home's prompt
+box says it waits for them. An open Home shows a new or decided approval the next time it refreshes. Someone who
 can't use agents lands on the dashboard instead of Home, so the email below or the run itself is how they find it.
 
 When mail is set up on your Anorak, each approver who can decide also gets one email when the node starts waiting:

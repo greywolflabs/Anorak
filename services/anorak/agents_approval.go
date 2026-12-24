@@ -18,6 +18,7 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/util"
 )
@@ -88,7 +89,20 @@ func CheckAgentApprovalDecision(ctx context.Context, attemptID string, run *acti
 // taskOwnsActionRun reports whether an Actions run is the agent task's own: on its branch or pull request in its repo,
 // on one of its branches in a linked CI repo, or of a trigger run it started by hand, or a re-run of one.
 func taskOwnsActionRun(ctx context.Context, task *anorak_model.AgentTask, run *actions_model.ActionRun) (bool, error) {
-	if run.RepoID == task.RepoID && taskRef(task, run.Ref) {
+	main := ""
+	if task.WorkspaceMode == agent.WorkspaceSameFiles {
+		repo, err := repo_model.GetRepositoryByID(ctx, task.RepoID)
+		if err != nil {
+			return false, err
+		}
+		main = repo.DefaultBranch
+		if run.RepoID == task.RepoID && run.CommitSHA != "" { // a run of one of its saves, also after the main branch was renamed
+			if saved, err := anorak_model.IsTaskSave(ctx, task.ID, run.Ref, run.CommitSHA); err != nil || saved {
+				return saved, err
+			}
+		}
+	}
+	if run.RepoID == task.RepoID && taskRef(task, main, run.Ref) {
 		return true, nil
 	}
 	branches, err := anorak_model.ListAgentCIBranches(ctx, task.ID)
@@ -106,7 +120,7 @@ func taskOwnsActionRun(ctx context.Context, task *anorak_model.AgentTask, run *a
 	}
 	for range maxRerunChain {
 		if r.RepoID == task.RepoID {
-			if taskRef(task, r.Ref) {
+			if taskRef(task, main, r.Ref) {
 				return true, nil
 			}
 			started, err := anorak_model.RunAgentTasks(ctx, r.RepoID, r.TriggerID, []int64{r.ID})
@@ -128,8 +142,12 @@ func taskOwnsActionRun(ctx context.Context, task *anorak_model.AgentTask, run *a
 	return false, nil
 }
 
-// taskRef reports whether ref is the task's branch or its pull request's.
-func taskRef(task *anorak_model.AgentTask, ref string) bool {
+// taskRef reports whether ref is the task's branch or its pull request's, or for a same-files chat, whose saves land
+// there, the project's main branch.
+func taskRef(task *anorak_model.AgentTask, main, ref string) bool {
+	if task.WorkspaceMode == agent.WorkspaceSameFiles {
+		return ref == git.RefNameFromBranch(main).String()
+	}
 	return task.Branch != "" && ref == git.RefNameFromBranch(task.Branch).String() ||
 		task.PRIndex != 0 && ref == git.RefNameFromPullIndex(task.PRIndex).String()
 }

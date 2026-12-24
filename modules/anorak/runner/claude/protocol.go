@@ -16,6 +16,9 @@ const (
 	TypeStreamEvent   = "stream_event"
 	TypeResult        = "result"
 	SubtypeInit       = "init"
+	SubtypeTaskStart  = "task_started"
+	SubtypeTaskNotify = "task_notification"
+	SubtypeCompacted  = "compact_boundary"
 	ResultSuccess     = "success"
 	ResultErrorDuring = "error_during_execution" // also what an interrupted turn ends with
 )
@@ -79,10 +82,17 @@ type ContentBlock struct {
 
 // Usage is what a message or a result used.
 type Usage struct {
-	InputTokens              int64 `json:"input_tokens"`
-	OutputTokens             int64 `json:"output_tokens"`
-	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+	InputTokens              int64         `json:"input_tokens"`
+	OutputTokens             int64         `json:"output_tokens"`
+	CacheCreationInputTokens int64         `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64         `json:"cache_read_input_tokens"`
+	CacheCreation            CacheCreation `json:"cache_creation"`
+}
+
+// CacheCreation splits a request's cache writes by how long they live without a read.
+type CacheCreation struct {
+	Ephemeral5m int64 `json:"ephemeral_5m_input_tokens"`
+	Ephemeral1h int64 `json:"ephemeral_1h_input_tokens"`
 }
 
 // AssistantMessage is a whole message of the model's. With partial messages on, its text has streamed before it.
@@ -102,8 +112,58 @@ type UserMessage struct {
 	Message struct {
 		Content json.Value `json:"content"` // a string or blocks
 	} `json:"message"`
-	ParentToolUseID string `json:"parent_tool_use_id"`
-	SessionID       string `json:"session_id"`
+	ParentToolUseID string     `json:"parent_tool_use_id"`
+	SessionID       string     `json:"session_id"`
+	ToolUseResult   json.Value `json:"tool_use_result,omitzero"` // the CLI's own account of the result: an object or a string
+}
+
+// AgentToolResult is the tool_use_result of a sub-agent call's result: in the foreground its end and answer, in the
+// background (IsAsync) its launch.
+type AgentToolResult struct {
+	Status            string     `json:"status"` // completed, or async_launched
+	AgentID           string     `json:"agentId"`
+	ResolvedModel     string     `json:"resolvedModel"`
+	TotalTokens       int64      `json:"totalTokens"`
+	TotalDurationMS   int64      `json:"totalDurationMs"`
+	TotalToolUseCount int64      `json:"totalToolUseCount"`
+	IsAsync           bool       `json:"isAsync"`
+	Content           json.Value `json:"content,omitzero"` // the answer: a string or blocks
+}
+
+// TaskStarted is the system message a sub-agent's (or a background command's) start sends.
+type TaskStarted struct {
+	TaskID         string `json:"task_id"` // a sub-agent's agent ID
+	ToolUseID      string `json:"tool_use_id"`
+	TaskType       string `json:"task_type"` // local_agent for a sub-agent, local_bash for a background command
+	IsBackgrounded bool   `json:"is_backgrounded"`
+	SpawnDepth     int    `json:"spawn_depth"`
+}
+
+// TaskUsage is what a task used, as its notification reports it.
+type TaskUsage struct {
+	TotalTokens int64 `json:"total_tokens"`
+	ToolUses    int64 `json:"tool_uses"`
+	DurationMS  int64 `json:"duration_ms"`
+}
+
+// TaskNotification is the system message a task's end sends.
+type TaskNotification struct {
+	TaskID    string    `json:"task_id"`
+	ToolUseID string    `json:"tool_use_id"`
+	Status    string    `json:"status"` // completed, stopped, ...
+	Summary   string    `json:"summary"`
+	Usage     TaskUsage `json:"usage"`
+}
+
+// Compacted is the system message the CLI writes when it compacted the session: what it summarized ends there, and a
+// user message holding the summary follows.
+type Compacted struct {
+	ParentToolUseID string `json:"parent_tool_use_id"` // a sub-agent's, were it to write one
+	Metadata        struct {
+		Trigger string `json:"trigger"` // auto or manual
+		Pre     int64  `json:"pre_tokens"`
+		Post    int64  `json:"post_tokens"`
+	} `json:"compact_metadata"`
 }
 
 // Blocks are the message's content blocks; text content comes back as one text block.
@@ -166,6 +226,8 @@ type Result struct {
 	Usage             Usage                 `json:"usage"`
 	ModelUsage        map[string]ModelUsage `json:"modelUsage"`
 	PermissionDenials []PermissionDenial    `json:"permission_denials"`
+	// StartupFailureReason is why the CLI ended before its session started, such as resume_target_not_found
+	StartupFailureReason string `json:"startup_failure_reason"`
 }
 
 // decode decodes the message as the given type, after checking it is one.
@@ -195,6 +257,18 @@ func (m *Message) StreamEvent() (*StreamEvent, error) {
 }
 
 func (m *Message) Result() (*Result, error) { return decode[Result](m, TypeResult, "") }
+
+func (m *Message) TaskStarted() (*TaskStarted, error) {
+	return decode[TaskStarted](m, TypeSystem, SubtypeTaskStart)
+}
+
+func (m *Message) TaskNotification() (*TaskNotification, error) {
+	return decode[TaskNotification](m, TypeSystem, SubtypeTaskNotify)
+}
+
+func (m *Message) Compacted() (*Compacted, error) {
+	return decode[Compacted](m, TypeSystem, SubtypeCompacted)
+}
 
 // UnexpectedMessageError is a message decoded as a type it isn't.
 type UnexpectedMessageError struct{ Want, Got string }
@@ -236,6 +310,7 @@ type CanUseTool struct {
 	Description    string     `json:"description"`
 	DecisionReason string     `json:"decision_reason"`
 	BlockedPath    string     `json:"blocked_path"`
+	AgentID        string     `json:"agent_id"` // the sub-agent whose call this is
 	// Suggestions are the permission updates the CLI offers to keep, as it sends them.
 	Suggestions json.Value `json:"permission_suggestions,omitzero"`
 }
@@ -272,6 +347,7 @@ type HookInput struct {
 	ToolName       string     `json:"tool_name"`
 	ToolInput      json.Value `json:"tool_input"`
 	ToolUseID      string     `json:"tool_use_id"`
+	AgentID        string     `json:"agent_id"` // the sub-agent whose call this is
 	// InstructionsLoaded's
 	FilePath   string `json:"file_path"`
 	MemoryType string `json:"memory_type"` // User, Project, Local or Managed

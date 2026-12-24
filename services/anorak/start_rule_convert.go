@@ -313,6 +313,18 @@ func writeOnEvents(content []byte, events []*anorak_model.EventConfig) ([]byte, 
 				return nil, err
 			}
 		}
+		if content, err = pipeline.SetEventIf(content, ev.Type, ev.If); err != nil {
+			return nil, err
+		}
+		for _, entry := range ev.Inputs {
+			name, value, err := ParseEventInput(entry)
+			if err != nil {
+				return nil, err
+			}
+			if content, err = pipeline.SetEventInput(content, ev.Type, name, value); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return content, nil
 }

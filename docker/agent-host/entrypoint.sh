@@ -176,7 +176,7 @@ chown "$uid:$uid" "$rundir/runner.json"
 
 jq -n --arg owner "$owner" --arg user "$user" --arg path "$path" --arg claude "$claude" --arg codex "$codex" \
   --arg opencode "$opencode" --arg gemini "$gemini" --arg antigravity "$antigravity" --argjson env "$engine_env" \
-  '{mode: "account", users: {($owner): $user}, path: $path, tmux: "/usr/bin/tmux", acp_agents: true,
+  '{mode: "account", users: {($owner): $user}, path: $path, tmux: "/usr/bin/tmux", acp_agents: true, previews: true,
     engines: ({claude: $claude, codex: $codex, opencode: $opencode, gemini: $gemini, antigravity: $antigravity}
       | with_entries(select(.value != "")))} + (if $env == {} then {} else {engine_env: $env} end)' >"$sandbox_conf.new"
 chmod 0644 "$sandbox_conf.new"

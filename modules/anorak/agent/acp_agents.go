@@ -48,8 +48,11 @@ const (
 )
 
 // ACPBuiltins are the ACP list's ids of agents Anorak runs as engines of its own, with settings it checked, so the list
-// can't add them a second time.
-var ACPBuiltins = []string{"claude-acp", "codex-acp", "opencode", "opencode-v2", "gemini", "github-copilot-cli", "antigravity-acp"}
+// can't add them a second time, each with its engine's name; empty for one Anorak has no engine for.
+var ACPBuiltins = map[string]string{
+	"claude-acp": EngineClaude, "codex-acp": EngineCodex, "opencode": EngineOpenCode, "opencode-v2": EngineOpenCode, "gemini": EngineGemini,
+	"github-copilot-cli": "", "antigravity-acp": EngineAntigravity,
+}
 
 // ACPAgent is an agent from the ACP list as a site admin allowed it: one version, with the checksum of every file a host
 // runs of it. Its ID, the list's, is also its engine's name.
@@ -109,6 +112,11 @@ var envDenied = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "
 
 var envDeniedPrefix = []string{"LD_", "DYLD_", "NPM_CONFIG_", "PYTHON", "UV_", "GIT_", "SSH_", "ANORAK"}
 
+func isBuiltin(id string) bool {
+	_, ok := ACPBuiltins[id]
+	return ok
+}
+
 // ValidACPID reports whether id is the form of an ACP list id Anorak takes.
 func ValidACPID(id string) bool { return acpIDRe.MatchString(id) }
 
@@ -122,7 +130,7 @@ func (a *ACPAgent) Validate() error { return a.validate(false) }
 func (a *ACPAgent) ValidateCandidate() error { return a.validate(true) }
 
 func (a *ACPAgent) validate(candidate bool) error {
-	if !acpIDRe.MatchString(a.ID) || slices.Contains(ACPBuiltins, a.ID) || slices.ContainsFunc(engines, func(e Engine) bool { return e.Name == a.ID }) {
+	if !acpIDRe.MatchString(a.ID) || isBuiltin(a.ID) || slices.ContainsFunc(engines, func(e Engine) bool { return e.Name == a.ID }) {
 		return fmt.Errorf("%q isn't an id Anorak takes from the ACP list", a.ID)
 	}
 	if a.Name == "" || len(a.Name) > 64 || !utf8.ValidString(a.Name) || strings.ContainsFunc(a.Name, unicode.IsControl) {

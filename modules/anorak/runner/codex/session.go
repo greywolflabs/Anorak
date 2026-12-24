@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -45,6 +46,7 @@ type session struct {
 	conn          *Conn
 	out           chan runner.Output
 	requests      chan func()
+	loopDone      chan struct{}
 	stopped       chan struct{}
 	stop          sync.Once
 	tools         map[string]runner.Tool
@@ -56,6 +58,15 @@ type session struct {
 	st    state
 	store interface{ Save(json.Value) error } // the attempt's spool
 
+	keep     bool         // the thread may be kept at the turn's end, so its state says what it was given
+	records  bool         // the lease takes the record of a turn's session
+	log      *slog.Logger // the attempt's, nil for none
+	had      []string     // the reference blocks a continued thread has as they are
+	resumed  bool         // the thread is an earlier one's, which may report an earlier turn's request again
+	lastSize int64        // the loop's: the thread's latest request's tokens, an earlier turn's until this one's
+	at       time.Time    // the loop's: when this turn's latest request was answered
+	sent     int64        // the loop's: this turn's requests
+
 	mu          sync.Mutex
 	threadID    string
 	turnID      string
@@ -63,6 +74,7 @@ type session struct {
 	effort      string          // the turn's, asked for or the thread's
 	asked       string          // the approval the server waits for an answer to
 	askedCtx    context.Context // its request's, which ends when Codex resolves it itself
+	askedSub    *subThread      // the sub-agent it is from, nil for the main agent
 	askedTool   string
 	askedInput  json.Value
 	offered     []agent.ApprovalDecision // the answers it takes
@@ -77,10 +89,14 @@ type session struct {
 	// context items begin found, for the loop to send before the turn's first output
 	pendingContext []agent.ContextItem
 
-	// the loop's
-	streams      map[string]agent.Kind // item ID → the delta kind it streams
-	called       map[string]bool       // items shown as tool calls
+	// the loop's, by an item's key (subThread.key)
+	streams      map[string]stream
+	called       map[string]bool   // items shown as tool calls
+	callIDs      map[string]string // the items' IDs in the journal
+	usedIDs      map[string]bool
+	subs         subThreads
 	usage        agent.Usage
+	cacheWrite   int64
 	context      agent.ContextWindow // as this turn's latest request left it
 	plan         string              // the plan item's text
 	planNumber   int
@@ -89,17 +105,24 @@ type session struct {
 	exit         *time.Timer
 }
 
+// stream is an item's open delta stream; callID is a tool output's.
+type stream struct {
+	kind   agent.Kind
+	callID string
+}
+
 func newSession(turn *runner.Turn, h *conversation.History, proc *runner.Process, version string) *session {
 	s := &session{
 		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, modelServer: turn.Lease.ModelServer != nil, now: time.Now, version: version, proc: proc, store: turn.State,
-		out: make(chan runner.Output), requests: make(chan func()), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
+		keep: turn.Keep, records: turn.Lease.KeptSessions && !turn.MemoryReview, log: turn.Log,
+		out: make(chan runner.Output), requests: make(chan func()), loopDone: make(chan struct{}), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
 		tools: map[string]runner.Tool{}, settled: map[string]bool{}, grants: h.Grants, never: h.Never, decisions: turn.Lease.Decisions, withdraws: turn.Lease.WithdrawApprovals, denied: map[string]bool{},
-		streams: map[string]agent.Kind{}, called: map[string]bool{}, planNumber: h.PlanNumber, planID: h.PlanID,
+		streams: map[string]stream{}, called: map[string]bool{}, callIDs: map[string]string{}, usedIDs: map[string]bool{}, subs: newSubThreads(), planNumber: h.PlanNumber, planID: h.PlanID,
 	}
 	if turn.OneShot != nil {
 		s.oneShot = turn.OneShot.Limit
 	}
-	for _, t := range turn.Tools {
+	for _, t := range slices.Concat(turn.Later, turn.Tools) { // a kept thread may hold a later turn's tool, whose call it refuses
 		s.tools[t.Name] = t
 	}
 	return s
@@ -155,11 +178,16 @@ func (s *session) Answer(_ context.Context, requestID string, decision agent.App
 	case agent.AllowAll:
 		s.grants.AddAll()
 	}
-	s.asked, s.askedCtx, s.askedTool, s.askedInput, s.offered = "", nil, "", nil, nil
+	s.clearAsked()
 	s.settled[requestID] = true
 	s.answer <- decision // buffered, and nobody may wait for it anymore when Codex gave the request up
 	<-s.slot
 	return nil
+}
+
+// clearAsked forgets the approval that waits; the caller holds mu.
+func (s *session) clearAsked() {
+	s.asked, s.askedCtx, s.askedSub, s.askedTool, s.askedInput, s.offered = "", nil, nil, "", nil, nil
 }
 
 // givenUp settles the card of a request Codex resolved itself and frees the slot, and takes the card off the person's
@@ -172,7 +200,7 @@ func (s *session) givenUp() {
 		return
 	}
 	id := s.asked
-	s.asked, s.askedCtx, s.askedTool, s.askedInput, s.offered = "", nil, "", nil, nil
+	s.clearAsked()
 	s.settled[id] = true
 	<-s.slot
 	s.mu.Unlock()
@@ -184,6 +212,33 @@ func (s *session) Interrupt(ctx context.Context) error {
 	s.interrupted = true
 	thread, turn := s.threadID, s.turnID
 	s.mu.Unlock()
+	s.interruptSubs(ctx)
+	held := make(chan bool, 1)
+	endHeld := func() { // the main agent has no turn to stop while the turn waits for its sub-agents
+		waiting := s.subs.waiting != nil && s.exit == nil
+		if waiting {
+			s.end(s.subs.waiting)
+		}
+		held <- waiting
+	}
+	requests, busy := s.requests, time.After(askTimeout)
+	for looking := true; looking; {
+		select {
+		case requests <- endHeld:
+			requests, busy = nil, nil
+		case waiting := <-held:
+			if waiting {
+				return nil
+			}
+			looking = false
+		case <-busy: // a loop that can't take it doesn't keep the main agent running
+			looking = false
+		case <-s.loopDone:
+			looking = false
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+	}
 	return s.conn.Call(ctx, MethodTurnInterrupt, &TurnInterruptParams{ThreadID: thread, TurnID: turn}, nil)
 }
 
@@ -217,6 +272,8 @@ func (s *session) send(o runner.Output) {
 func (s *session) run() {
 	defer close(s.out)
 	defer func() {
+		close(s.loopDone)
+		s.stopGrace()
 		_ = s.conn.Close()
 		if s.exit == nil {
 			_ = s.proc.Stop() // the output ended before the turn did: nothing more can come from the server
@@ -231,7 +288,7 @@ func (s *session) run() {
 		select {
 		case n, ok := <-msgs:
 			if !ok {
-				s.endStreams()
+				s.endStreams("")
 				return
 			}
 			s.handle(&n)
@@ -260,18 +317,19 @@ func (s *session) inOrder(ctx context.Context, f func()) error {
 	return nil
 }
 
-// ours reports whether a notification is about this session's thread, not a subagent's.
-func (s *session) ours(params json.Value) bool {
-	var n struct {
+func (s *session) handle(n *Notification) {
+	var about struct {
 		ThreadID string `json:"threadId"`
 	}
-	return json.Unmarshal(params, &n) == nil && n.ThreadID != "" && n.ThreadID == s.thread()
-}
-
-func (s *session) handle(n *Notification) {
-	if !s.ours(n.Params) || s.exit != nil {
+	if s.exit != nil || json.Unmarshal(n.Params, &about) != nil {
 		return
 	}
+	if about.ThreadID == "" || about.ThreadID != s.thread() {
+		s.handleOther(about.ThreadID, n)
+		s.settle()
+		return
+	}
+	defer s.settle()
 	s.flushContext()
 	if slices.Contains(streamProgress, n.Method) {
 		s.downSince = time.Time{}
@@ -281,6 +339,10 @@ func (s *session) handle(n *Notification) {
 		var t TurnNotification
 		if json.Unmarshal(n.Params, &t) == nil {
 			s.mu.Lock()
+			if s.subs.waiting != nil { // Codex went on by itself: the turn isn't over
+				s.subs.waiting, s.turnID = nil, ""
+				s.stopGrace()
+			}
 			s.turnID = cmp.Or(s.turnID, t.Turn.ID)
 			s.mu.Unlock()
 		}
@@ -293,36 +355,45 @@ func (s *session) handle(n *Notification) {
 			s.mu.Unlock()
 		}
 	case NotifyMessageDelta, NotifyPlanDelta:
-		s.delta(n.Params, agent.KindDeltaMessage, false)
+		s.delta(nil, n.Params, agent.KindDeltaMessage, false)
 	case NotifyReasoningDelta, NotifySummaryDelta:
-		s.delta(n.Params, agent.KindDeltaThinking, false)
+		s.delta(nil, n.Params, agent.KindDeltaThinking, false)
 	case NotifyCommandOutput:
-		s.delta(n.Params, agent.KindDeltaToolOutput, true)
+		s.delta(nil, n.Params, agent.KindDeltaToolOutput, true)
 	case NotifyItemStarted:
 		var it ItemNotification
 		if json.Unmarshal(n.Params, &it) == nil {
-			s.started(&it.Item)
+			s.agentItem(nil, &it.Item, false)
+			s.started(nil, &it.Item)
 		}
 	case NotifyItemCompleted:
 		var it ItemNotification
 		if json.Unmarshal(n.Params, &it) == nil {
-			s.completed(&it.Item)
+			s.agentItem(nil, &it.Item, true)
+			s.completed(nil, &it.Item)
 		}
 	case NotifyTokenUsage:
 		var u TokenUsageNotification
 		if json.Unmarshal(n.Params, &u) == nil {
+			s.mu.Lock()
+			current := u.TurnID != "" && u.TurnID == s.turnID // a resumed thread reports an earlier turn's latest request again
+			s.mu.Unlock()
+			if !current && s.resumed {
+				break
+			}
 			l := u.TokenUsage.Last
 			s.usage.InputTokens += l.InputTokens - l.CachedInputTokens
 			s.usage.CacheReadTokens += l.CachedInputTokens
 			s.usage.OutputTokens += l.OutputTokens
-			s.mu.Lock()
-			current := u.TurnID != "" && u.TurnID == s.turnID // a resumed thread may report an older request first
-			s.mu.Unlock()
+			s.cacheWrite += l.CacheWriteInputTokens
+			if l.InputTokens > 0 { // a compaction reports none
+				s.sent++
+			}
 			if w := u.TokenUsage.ModelContextWindow; current && w != nil && *w > 0 {
 				s.context.WindowTokens = *w
 			}
 			if used := cmp.Or(l.TotalTokens, l.InputTokens+l.OutputTokens); current && used > 0 {
-				s.context.UsedTokens = used
+				s.context.UsedTokens, s.lastSize, s.at = used, used, s.now()
 				report := s.context
 				s.send(runner.Output{Context: &report})
 			}
@@ -335,9 +406,14 @@ func (s *session) handle(n *Notification) {
 	case NotifyRequestResolved: // the request's context ended before this was queued
 		s.givenUp()
 	case NotifyError:
-		if s.modelServer && unreachable(n.Params) && s.serverDown() {
-			s.result(&Turn{Status: TurnFailed, Error: &TurnError{CodexErrorInfo: json.Value(`"modelServerUnreachable"`)}})
-		}
+		s.modelServerError(n.Params)
+	}
+}
+
+// modelServerError fails the turn when Codex has failed to reach its model server for long enough.
+func (s *session) modelServerError(params json.Value) {
+	if s.modelServer && unreachable(params) && s.serverDown() {
+		s.result(&Turn{Status: TurnFailed, Error: &TurnError{CodexErrorInfo: json.Value(`"modelServerUnreachable"`)}})
 	}
 }
 
@@ -382,36 +458,37 @@ func unreachable(params json.Value) bool {
 }
 
 // delta streams a piece of an item's text, opening its stream at the first.
-func (s *session) delta(params json.Value, kind agent.Kind, tool bool) {
+func (s *session) delta(t *subThread, params json.Value, kind agent.Kind, tool bool) {
 	var d DeltaNotification
 	if json.Unmarshal(params, &d) != nil || d.Delta == "" {
 		return
 	}
-	callID := ""
-	if tool {
-		callID = safeName(d.ItemID)
-	}
-	if _, open := s.streams[d.ItemID]; !open {
-		s.streams[d.ItemID] = kind
-		s.send(runner.Output{Delta: &runner.Delta{Kind: kind, CallID: callID, Start: true}})
-	}
-	s.send(runner.Output{Delta: &runner.Delta{Kind: kind, CallID: callID, Text: d.Delta}})
-}
-
-func (s *session) endStream(id string) {
-	if kind, open := s.streams[id]; open {
-		delete(s.streams, id)
-		callID := ""
-		if kind == agent.KindDeltaToolOutput {
-			callID = safeName(id)
+	key := t.key(d.ItemID)
+	st, open := s.streams[key]
+	if !open {
+		st.kind = kind
+		if tool {
+			st.callID = s.callID(t, d.ItemID)
 		}
-		s.send(runner.Output{Delta: &runner.Delta{Kind: kind, CallID: callID, End: true}})
+		s.streams[key] = st
+		s.send(runner.Output{Delta: &runner.Delta{Kind: kind, CallID: st.callID, Start: true}})
+	}
+	s.send(runner.Output{Delta: &runner.Delta{Kind: kind, CallID: st.callID, Text: d.Delta}})
+}
+
+func (s *session) endStream(key string) {
+	if st, open := s.streams[key]; open {
+		delete(s.streams, key)
+		s.send(runner.Output{Delta: &runner.Delta{Kind: st.kind, CallID: st.callID, End: true}})
 	}
 }
 
-func (s *session) endStreams() {
-	for id := range s.streams {
-		s.endStream(id)
+// endStreams ends the streams whose items' keys start with prefix.
+func (s *session) endStreams(prefix string) {
+	for key := range s.streams {
+		if strings.HasPrefix(key, prefix) {
+			s.endStream(key)
+		}
 	}
 }
 
@@ -443,22 +520,31 @@ func call(it *Item) (tool, title string, input json.Value, ok bool) {
 	return "", "", nil, false
 }
 
-func (s *session) started(it *Item) {
+func (s *session) started(sub *subThread, it *Item) {
 	tool, title, input, ok := call(it)
-	if !ok || s.called[it.ID] {
+	if !ok || s.called[sub.key(it.ID)] {
 		return
 	}
-	s.called[it.ID] = true
+	s.called[sub.key(it.ID)] = true
 	if t, own := s.tools[tool]; own {
 		input = t.JournalInput(input)
 	}
-	s.emit(agent.KindToolCall, agent.ToolCall{CallID: safeName(it.ID), Tool: safeName(tool), Title: conversation.Cut(cmp.Or(firstLine(title), tool), 200), Input: input})
+	s.emit(agent.KindToolCall, agent.ToolCall{CallID: s.callID(sub, it.ID), Tool: safeName(tool), Title: conversation.Cut(cmp.Or(firstLine(title), tool), 200), Input: input, Parent: sub.under()})
 }
 
-func (s *session) completed(it *Item) {
-	s.endStream(it.ID)
+func (s *session) completed(sub *subThread, it *Item) {
+	s.endStream(sub.key(it.ID))
 	switch it.Type {
 	case "agentMessage":
+		if sub != nil { // its last one is its answer, the others stay out
+			if strings.TrimSpace(it.Text) != "" {
+				sub.said = it.Text
+				if it.Phase == "final_answer" {
+					sub.final = it.Text
+				}
+			}
+			return
+		}
 		if s.oneShot > 0 && it.Phase != "commentary" {
 			s.keepOneShotAnswer(it.Text)
 		}
@@ -467,6 +553,9 @@ func (s *session) completed(it *Item) {
 		}
 		return
 	case "reasoning":
+		if sub != nil {
+			return
+		}
 		text := strings.Join(it.Summary, "\n\n")
 		if strings.TrimSpace(text) == "" {
 			text = strings.Join(it.Content, "\n\n")
@@ -476,16 +565,23 @@ func (s *session) completed(it *Item) {
 		}
 		return
 	case "plan":
-		s.plan = it.Text
+		if sub == nil {
+			s.plan = it.Text
+		}
+		return
+	case "contextCompaction":
+		if sub == nil {
+			s.compacted()
+		}
 		return
 	}
 	if _, _, _, ok := call(it); !ok {
 		return
 	}
-	s.started(it) // an item that never said it started
+	s.started(sub, it) // an item that never said it started
 	status := agent.ToolOK
 	s.mu.Lock()
-	denied := s.denied[it.ID]
+	denied := s.denied[sub.key(it.ID)]
 	s.mu.Unlock()
 	switch {
 	case denied || it.Status == "declined":
@@ -493,7 +589,7 @@ func (s *session) completed(it *Item) {
 	case it.Status == "failed" || it.Success != nil && !*it.Success || it.Error != nil:
 		status = agent.ToolError
 	}
-	s.emit(agent.KindToolResult, agent.ToolResult{CallID: safeName(it.ID), Status: status, Output: output(it)})
+	s.emit(agent.KindToolResult, agent.ToolResult{CallID: s.callID(sub, it.ID), Status: status, Output: output(it)})
 }
 
 // output is a tool item's output as text.
@@ -529,9 +625,48 @@ func texts(items []ContentItem) string {
 	return strings.Join(parts, "\n")
 }
 
+// compacted notes that Codex compacted the thread: the summary it goes on with may lack what Anorak told it, so a
+// thread that may be kept starts new at the folder's next turn. Kept at once, for a resume after a restart.
+func (s *session) compacted() {
+	item := agent.ContextItem{Kind: agent.ContextCompaction, BeforeTokens: s.lastSize} // Codex says no figures: its latest request's
+	if s.log != nil {
+		s.log.Info("the engine compacted the session", "before", s.lastSize)
+	}
+	if s.records { // whatever the switch: it explains the context figure's drop
+		s.emit(agent.KindContextLoaded, agent.ContextLoaded{Items: []agent.ContextItem{item}})
+	}
+	if !s.keep {
+		return
+	}
+	s.stMu.Lock()
+	s.st.Compacted = true // also when this save fails, so the turn's end keeps it
+	s.stMu.Unlock()
+	if err := s.update(func(*state) {}); err != nil && s.log != nil {
+		s.log.Warn("keep that the session compacted", "err", err)
+	}
+}
+
+// KeptBlocks are the reference blocks a continued thread has as they are, which its turn didn't give again.
+func (s *session) KeptBlocks() []string { return s.had }
+
+// result takes the end of the main agent's turn: the turn ends with it, or once the sub-agents it left running end too.
 func (s *session) result(t *Turn) {
-	s.endStreams()
 	s.givenUp()
+	s.mu.Lock()
+	held := t.Status == TurnCompleted && !s.interrupted && (s.asked == "" || s.askedSub != nil)
+	s.mu.Unlock()
+	if working, ending := s.subsLeft(); held && (working || ending) {
+		s.subs.waiting = t
+		return // settle ends it
+	}
+	s.end(t)
+}
+
+func (s *session) end(t *Turn) {
+	s.endStreams("")
+	s.givenUp()
+	s.voidSub(nil)
+	s.answerLeft()
 	s.mu.Lock()
 	interrupted, unanswered, model := s.interrupted, s.asked != "", s.model
 	s.mu.Unlock()
@@ -550,6 +685,19 @@ func (s *session) result(t *Turn) {
 		s.mu.Lock()
 		effort := s.effort
 		s.mu.Unlock()
+		if s.log != nil { // as Claude Code's, for the kept sessions' trial
+			s.log.Info("the turn's tokens", "input", usage.InputTokens, "cache_write", s.cacheWrite, "cache_read", usage.CacheReadTokens, "output", usage.OutputTokens, "requests", s.sent)
+		}
+		if s.keep {
+			if err := s.update(func(st *state) {
+				st.Ended = true
+				if !s.at.IsZero() { // a turn that made no request keeps the kept thread's
+					st.At, st.Context = s.at, s.context.UsedTokens
+				}
+			}); err != nil && s.log != nil {
+				s.log.Warn("keep the thread's latest request; the folder's next turn starts a new session", "err", err)
+			}
+		}
 		claims := &agent.RunnerClaims{ModelReported: model, EngineVersion: s.version, Usage: &usage}
 		if agent.ValidEffort(effort) { // the server refuses claims it can't read
 			claims.EffortReported = effort
@@ -655,7 +803,7 @@ func (s *session) callTool(ctx context.Context, p *ToolCallParams) *ToolCallResu
 	}
 	if t.Asks {
 		allowed, err := t.Ask(ctx, p.CallID, args, func(a runner.Asked) (string, bool, error) {
-			return s.request(ctx, p.CallID, t.Name, args, a, []agent.ApprovalDecision{agent.AllowOnce, agent.Deny})
+			return s.request(ctx, nil, p.CallID, t.Name, args, a, agent.ToolOptions(t.Name))
 		})
 		if err != nil || !allowed {
 			s.deny(p.CallID)
@@ -674,10 +822,14 @@ func (s *session) callTool(ctx context.Context, p *ToolCallParams) *ToolCallResu
 }
 
 // approve asks the person about a command or file change the account's rules didn't allow, and waits for their answer.
-// A planning turn refuses it: nothing changes before the person approves the plan.
+// A planning turn refuses it: nothing changes before the person approves the plan. A sub-agent's goes the same way.
 func (s *session) approve(ctx context.Context, method string, p *ApprovalParams) (*ApprovalResult, error) {
+	var sub *subThread
 	if p.ThreadID != s.thread() {
-		return nil, errors.New("not this session's thread")
+		var ok bool
+		if sub, ok = s.followed(ctx, p.ThreadID); !ok {
+			return nil, errors.New("not this session's thread")
+		}
 	}
 	tool, input := "Edit", json.Value(`{}`)
 	if method == RequestCommandApproval {
@@ -687,14 +839,14 @@ func (s *session) approve(ctx context.Context, method string, p *ApprovalParams)
 		if s.oneShot > 0 {
 			s.spoilOneShot()
 		}
-		s.deny(p.ItemID)
+		s.deny(sub.key(p.ItemID))
 		return &ApprovalResult{Decision: Decline}, nil
 	}
 	if s.never {
-		s.deny(p.ItemID)
+		s.deny(sub.key(p.ItemID))
 		return &ApprovalResult{Decision: Decline}, nil
 	}
-	_, allowed, err := s.request(ctx, p.ItemID, tool, input, runner.Asked{Summary: cmp.Or(p.Command, p.Reason, "Change files")}, agent.Offered(s.decisions))
+	_, allowed, err := s.request(ctx, sub, p.ItemID, tool, input, runner.Asked{Summary: cmp.Or(p.Command, p.Reason, "Change files")}, agent.Offered(s.decisions))
 	if err != nil {
 		return nil, err
 	}
@@ -703,7 +855,7 @@ func (s *session) approve(ctx context.Context, method string, p *ApprovalParams)
 
 // request asks the person about a call, once the server takes another approval, and waits for their answer; a grant
 // that covers it answers for them. A denied call is reported as denied.
-func (s *session) request(ctx context.Context, callID, tool string, input json.Value, a runner.Asked, options []agent.ApprovalDecision) (string, bool, error) {
+func (s *session) request(ctx context.Context, sub *subThread, callID, tool string, input json.Value, a runner.Asked, options []agent.ApprovalDecision) (string, bool, error) {
 	select {
 	case s.slot <- struct{}{}:
 	case <-ctx.Done():
@@ -713,7 +865,7 @@ func (s *session) request(ctx context.Context, callID, tool string, input json.V
 	var wait chan agent.ApprovalDecision
 	unsaved, over, asks := false, false, false
 	err := s.inOrder(ctx, func() {
-		if ctx.Err() != nil || s.exit != nil { // Codex resolved it, or the turn ended, while it waited for the loop
+		if ctx.Err() != nil || s.exit != nil || sub != nil && !sub.open { // Codex resolved it, or its turn ended, while it waited
 			over = true
 			return
 		}
@@ -728,10 +880,10 @@ func (s *session) request(ctx context.Context, callID, tool string, input json.V
 		id = uuid.Must(uuid.NewV7()).String()
 		wait = make(chan agent.ApprovalDecision, 1)
 		s.mu.Lock()
-		s.asked, s.askedCtx, s.askedTool, s.askedInput, s.offered, s.answer = id, ctx, tool, input, options, wait
+		s.asked, s.askedCtx, s.askedSub, s.askedTool, s.askedInput, s.offered, s.answer = id, ctx, sub, tool, input, options, wait
 		s.mu.Unlock()
 		s.emit(agent.KindApprovalRequested, agent.ApprovalRequested{
-			RequestID: id, CallID: safeName(callID), Tool: tool, Summary: conversation.Cut(a.Summary, 1024),
+			RequestID: id, CallID: s.callID(sub, callID), Parent: sub.under(), Tool: tool, Summary: conversation.Cut(a.Summary, 1024),
 			Options: options, Permission: a.Permission, PermissionPin: a.PermissionPin, Pin: a.Pin, Seal: a.Seal, Edit: a.Edit,
 		})
 	})
@@ -754,7 +906,7 @@ func (s *session) request(ctx context.Context, callID, tool string, input json.V
 		if d.Allows() { // Answer keeps an allow_task's or allow_all's grant
 			return id, true, nil
 		}
-		s.deny(callID)
+		s.deny(sub.key(callID))
 		return id, false, nil
 	case <-ctx.Done():
 		return id, false, context.Cause(ctx)

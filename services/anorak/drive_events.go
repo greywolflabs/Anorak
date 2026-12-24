@@ -366,6 +366,9 @@ func matchDriveChanges(ctx context.Context, repoID int64, changes []*anorak_mode
 				matched = append(matched, f)
 			}
 		}
+		configs := matchingEvents(t.Events, func(ev *anorak_model.EventConfig) bool {
+			return slices.ContainsFunc(matched, func(f *driveEventFile) bool { return matchDriveConfig(ev, f) })
+		})
 		if len(matched) == 0 {
 			continue
 		}
@@ -396,9 +399,11 @@ func matchDriveChanges(ctx context.Context, repoID int64, changes []*anorak_mode
 			e.cause = func() (int64, error) { return cause, nil }
 		}
 		req := &RunRequest{Doer: doer, Ref: ref, CommitSHA: sha, Payload: drivePayloadFunc(ctx, repo, doer, matched), NeedApproval: e.needApproval}
-		if fillRequest(ctx, req, repo, t, driveEvent, ciRepos) {
+		start := startOf(ctx, repo, req, driveEvent, configs)
+		if start == nil || fillRequest(ctx, req, repo, t, driveEvent, ciRepos) {
 			continue
 		}
+		start.apply(req)
 		guardLoops(ctx, repo, e, []*RunRequest{req})
 		req.NoStatus, req.History = true, eventHistory(req, e)
 		executeRun(ctx, req)

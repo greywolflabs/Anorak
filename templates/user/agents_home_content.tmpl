@@ -1,67 +1,48 @@
-{{$running := index .HomeGroups 0}}{{$needs := index .HomeGroups 1}}{{$review := index .HomeGroups 2}}
 <div class="agents-home-grid">
 	<div class="agents-home-main">
 		{{range .HomeAlerts}}
 		<div class="agents-home-alert" role="status"><span aria-hidden="true">●</span><span><b>{{.Title}}</b><br>{{.Line}}{{if .Link}} · <a href="{{.Link}}">{{.LinkText}}</a>{{end}}</span></div>
 		{{end}}
-		<div class="agents-home-head">
-			<h1>{{ctx.Locale.Tr "agents.home.title"}}</h1>
-			<span class="agents-home-sum">
-				{{- if $needs.Count}}<b>{{ctx.Locale.TrN $needs.Count "agents.home.needs_you_1" "agents.home.needs_you_n" $needs.Count}}</b>{{end -}}
-				{{- if $review.Rows}}<span>{{ctx.Locale.TrN (len $review.Rows) "agents.home.review_1" "agents.home.review_n" (len $review.Rows)}}</span>{{end -}}
-				{{- if $running.Rows}}<span>{{ctx.Locale.TrN (len $running.Rows) "agents.home.running_1" "agents.home.running_n" (len $running.Rows)}}</span>{{end -}}
-			</span>
+		{{if .HomeWaits}}
+		<div class="agents-home-need" role="status"><span class="agents-home-wait-dot" aria-hidden="true"></span>
+			{{- if gt .HomeWaits 1}}<span>{{ctx.Locale.Tr "agents.home.waits_n" .HomeWaits}}</span><button type="button" class="agents-home-need-act" data-overview-toggle aria-controls="agents-home-overview" aria-expanded="false">{{ctx.Locale.Tr "agents.home.open_overview"}}</button>
+			{{- else if .HomeApprovals}}{{with index .HomeApprovals 0}}<span>{{ctx.Locale.Tr "agents.home.waits_approval" .Node .Repo}} <span class="agents-home-need-ag">· <relative-time format="micro" tense="future" datetime="{{.Deadline.AsTime.Format "2006-01-02T15:04:05Z07:00"}}" data-tooltip-content data-tooltip-interactive="true">{{DateUtils.AbsoluteShort .Deadline}}</relative-time> {{ctx.Locale.Tr "agents.home.waits_left"}}</span></span><a class="agents-home-need-act" href="{{.Link}}">{{ctx.Locale.Tr "agents.home.waits_open"}}</a>{{end}}
+			{{- else}}{{with index .HomeMCPNeeds 0}}<span>{{ctx.Locale.Tr "agents.home.waits_sign_in" .Server}}</span><button type="button" class="agents-home-need-act" data-mcp-connect="{{JsonUtils.EncodeToString .Connect}}" data-replace-header="{{ctx.Locale.Tr "agents.mcp.replace_header"}}">{{ctx.Locale.Tr "agents.mcp.connect"}}</button>{{end}}{{end -}}
 		</div>
+		{{end}}
+		{{/* kept across refreshes: it names what the prompt box picks (agents-home.ts) */}}
+		<h1 class="agents-home-ask" id="agents-home-ask" data-live-keep data-ask="{{ctx.Locale.Tr "agents.home.ask"}}" data-ask-any="{{ctx.Locale.Tr "agents.home.ask_any"}}">{{if .HomeStartRepo}}{{ctx.Locale.Tr "agents.home.ask" .HomeStartRepo.Short}}{{else}}{{ctx.Locale.Tr "agents.home.ask_any"}}{{end}}</h1>
 		{{template "user/agents_home_composer" .}}
 		{{with .HomeNoStart}}
 		<p class="agents-home-nostart tw-flex tw-items-center tw-gap-2" role="status">{{svg "octicon-git-commit" 16}}<span>{{if .One}}{{ctx.Locale.Tr "agents.home.no_start_1" .Name}}{{else}}{{ctx.Locale.Tr "agents.home.no_start_n"}}{{end}} <a href="{{.Link}}">{{ctx.Locale.Tr "agents.home.no_start_link" .Name}}</a></span></p>
-		{{end}}
-		<div class="agents-inbox-head">
-			<h2>{{ctx.Locale.Tr "agents.home.inbox"}}</h2>
-			<div class="agents-inbox-keys">
-				<span><kbd>j</kbd><kbd>k</kbd> {{ctx.Locale.Tr "agents.home.key_move"}}</span>
-				<span><kbd>⏎</kbd> {{ctx.Locale.Tr "agents.home.key_open"}}</span>
-				<span><kbd>e</kbd> {{ctx.Locale.Tr "agents.home.key_done"}}</span>
-			</div>
-		</div>
-		{{range .HomeGroups}}{{if .Count}}
-		<section class="agents-inbox-group" id="agents-inbox-{{.Key}}">
-			{{if eq .Key "needs_you"}}
-			<h3 class="agents-inbox-sh agents-inbox-sh-need">{{ctx.Locale.Tr "agents.home.group.needs_you"}} <span class="agents-inbox-cnt">{{.Count}}</span></h3>
-			{{else}}
-			<h3 class="agents-inbox-sh">{{ctx.Locale.Tr (print "agents.home.group." .Key)}} <span class="agents-inbox-plain">{{.Count}}</span></h3>
-			{{end}}
-			{{range .Updates}}{{template "user/agents_home_update_row" .}}{{end}}
-			{{range .Rows}}{{template "user/agents_home_row" .}}{{end}}
-		</section>
+		{{else}}{{if not .HomeRepos}}
+		<p class="agents-home-nostart">{{ctx.Locale.Tr "agents.home.no_repos_desc"}}</p>
 		{{end}}{{end}}
-		{{if .HomeQuiet.Rows}}
-		<details class="agents-inbox-group agents-inbox-quiet" id="agents-inbox-quiet">
-			<summary class="agents-inbox-sh">{{ctx.Locale.Tr "agents.home.group.quiet"}} <span class="agents-inbox-plain">{{len .HomeQuiet.Rows}}</span>
-				<span class="agents-inbox-tog"><span class="agents-inbox-show">{{ctx.Locale.Tr "agents.home.show"}} ↓</span><span class="agents-inbox-hide">{{ctx.Locale.Tr "agents.home.hide"}} ↑</span></span>
-			</summary>
-			{{range .HomeQuiet.Rows}}{{template "user/agents_home_row" .}}{{end}}
-			{{if .HomeQuietMore}}<div class="agents-inbox-qprev">{{ctx.Locale.Tr "agents.home.quiet_more"}}</div>{{end}}
-		</details>
-		{{end}}
-		{{if not (or $needs.Count $review.Rows $running.Rows .HomeQuiet.Rows)}}
-		<p class="agents-inbox-empty">{{if .HomeNoStart}}{{ctx.Locale.Tr "agents.home.empty_no_start"}}{{else if .HomeRepos}}{{ctx.Locale.Tr "agents.home.empty"}}{{else}}{{ctx.Locale.Tr "agents.home.no_repos_desc"}}{{end}}</p>
-		{{end}}
 	</div>
-	<aside class="agents-home-side">
+	<div class="agents-home-edge">
+		<button type="button" class="agents-home-tab" data-overview-toggle aria-controls="agents-home-overview" aria-expanded="false">{{svg "octicon-sidebar-expand" 13}}<span class="agents-home-tab-t">{{ctx.Locale.Tr "agents.home.overview"}}</span>
+			{{- if .HomeWaits}}<span class="agents-home-cnt" aria-hidden="true">{{.HomeWaits}}</span><span class="tw-sr-only">, {{ctx.Locale.TrN .HomeWaits "agents.home.waits_1" "agents.home.waits_n" .HomeWaits}}</span>{{end -}}
+		</button>
+	</div>
+	<aside class="agents-home-side" id="agents-home-overview" aria-labelledby="agents-home-overview-t">
+		<div class="agents-home-side-head">
+			<button type="button" class="agents-home-side-back" data-overview-toggle aria-controls="agents-home-overview" aria-expanded="true">‹ {{ctx.Locale.Tr "agents.home.title"}}</button>
+			<h2 id="agents-home-overview-t">{{ctx.Locale.Tr "agents.home.overview"}}</h2>
+			<button type="button" class="agents-home-side-x" data-overview-toggle aria-controls="agents-home-overview" aria-expanded="true" aria-label="{{ctx.Locale.Tr "agents.home.overview_close"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.overview_close"}}">{{svg "octicon-sidebar-collapse" 13}}</button>
+		</div>
 		{{if .HomeMCPNeeds}}
 		<div>
-			<h2>{{ctx.Locale.Tr "agents.home.mcp_needs"}}</h2>
+			<h3>{{ctx.Locale.Tr "agents.home.mcp_needs"}}</h3>
 			{{range .HomeMCPNeeds}}
-			<div class="agents-home-need" data-mcp-need="{{.URL}}">
+			<div class="agents-home-mcp" data-mcp-need="{{.URL}}">
 				{{$server := .Server}}
 				{{range $i, $n := .Nodes}}
-				<div class="agents-home-need-node" data-mcp-need-node>
+				<div class="agents-home-mcp-node" data-mcp-need-node>
 					<span class="agents-home-si-t">{{if eq $i 0}}<strong>{{$server}}</strong> {{end}}{{ctx.Locale.Tr "agents.home.mcp_need_for" $n.Where}}<span class="agents-home-si-sub">{{if $n.RunIndex}}{{ctx.Locale.Tr "agents.home.mcp_need_run" $n.RunIndex}} {{end}}{{template "user/agents_home_age" $n.Updated}}</span></span>
-					<button type="button" class="agents-home-need-x" data-mcp-dismiss="{{AppSubUrl}}/user/settings/agents/mcp/needs/{{$n.ID}}/dismiss" aria-label="{{ctx.Locale.Tr "agents.home.mcp_need_dismiss"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.mcp_need_dismiss"}}">×</button>
+					<button type="button" class="agents-home-mcp-x" data-mcp-dismiss="{{AppSubUrl}}/user/settings/agents/mcp/needs/{{$n.ID}}/dismiss" aria-label="{{ctx.Locale.Tr "agents.home.mcp_need_dismiss"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.home.mcp_need_dismiss"}}">×</button>
 				</div>
 				{{end}}
-				<div class="agents-home-need-b">
+				<div class="agents-home-mcp-b">
 					<button type="button" class="ui tiny primary button" data-mcp-connect="{{JsonUtils.EncodeToString .Connect}}" data-replace-header="{{ctx.Locale.Tr "agents.mcp.replace_header"}}">{{ctx.Locale.Tr "agents.mcp.connect"}}</button>
 					{{with index .Nodes 0}}{{if .RunLink}}<a class="ui tiny basic button" href="{{.RunLink}}">{{ctx.Locale.Tr "agents.home.mcp_need_open_run"}}</a>{{end}}{{end}}
 				</div>
@@ -71,7 +52,7 @@
 		{{end}}
 		{{if .HomeApprovals}}
 		<div>
-			<h2>{{ctx.Locale.Tr "agents.home.approvals"}}</h2>
+			<h3>{{ctx.Locale.Tr "agents.home.approvals"}}</h3>
 			{{range .HomeApprovals}}
 			<a class="agents-home-si" href="{{.Link}}"><span class="agents-home-wait" aria-hidden="true">●</span><span class="agents-home-si-t">{{ctx.Locale.Tr "agents.home.approval_row" .Repo .Node}}{{if .Line}}<span class="agents-home-si-sub" title="{{.Message}}">{{.Line}}</span>{{end}}</span><span class="agents-home-si-r"><relative-time format="relative" format-style="narrow" tense="future" datetime="{{.Deadline.AsTime.Format "2006-01-02T15:04:05Z07:00"}}" data-tooltip-content data-tooltip-interactive="true">{{DateUtils.AbsoluteShort .Deadline}}</relative-time></span></a>
 			{{end}}
@@ -79,7 +60,7 @@
 		{{end}}
 		{{if .HomePulls}}
 		<div>
-			<h2>{{ctx.Locale.Tr "agents.home.pulls"}}</h2>
+			<h3>{{ctx.Locale.Tr "agents.home.pulls"}}</h3>
 			{{range .HomePulls}}
 			<a class="agents-home-si" href="{{.Pull.Link}}">{{svg "octicon-git-pull-request" 14 (Iif (or (eq .Pull.Checks "failure") (eq .Pull.Checks "error")) "agents-home-pri agents-home-fail" "agents-home-pri")}}<span class="agents-home-si-t">{{.Task.Title}}</span><span class="agents-home-si-r">#{{.Pull.Index}}</span></a>
 			{{end}}
@@ -87,14 +68,14 @@
 		{{end}}
 		{{if .HomeFailing}}
 		<div>
-			<h2>{{ctx.Locale.Tr "agents.home.failing"}}</h2>
+			<h3>{{ctx.Locale.Tr "agents.home.failing"}}</h3>
 			{{range .HomeFailing}}
 			<a class="agents-home-si" href="{{.Link}}"><span class="agents-home-fail" aria-hidden="true">✕</span><span class="agents-home-si-t">{{ctx.Locale.Tr "agents.home.failing_row" .Repo .Name .Branch}}</span><span class="agents-home-si-r">{{template "user/agents_home_age" .Created}}</span></a>
 			{{end}}
 		</div>
 		{{end}}
 		<div>
-			<h2>{{ctx.Locale.Tr "agents.home.hosts"}}</h2>
+			<h3>{{ctx.Locale.Tr "agents.home.hosts"}}</h3>
 			{{range $h, $host := .HomeHosts}}
 			<div class="agents-home-host">
 				<span class="agents-home-dot{{if not $host.Online}} agents-home-dot-off{{end}}" aria-hidden="true"></span>{{if $host.Online}}<span class="tw-sr-only">{{ctx.Locale.Tr "agents.home.online"}}</span>{{end}}
@@ -104,10 +85,10 @@
 				{{if and (eq $h 0) $.HomeConnected}}<a href="{{AppSubUrl}}/user/settings/agents">{{ctx.Locale.Tr "agents.home.sign_ins"}}</a>{{end}}
 			</div>
 			{{else}}
-			<div class="agents-inbox-qprev">{{ctx.Locale.Tr "agents.connections.no_hosts"}}</div>
+			<div class="agents-home-faint">{{ctx.Locale.Tr "agents.connections.no_hosts"}}</div>
 			{{end}}
 			{{if and .HomeHosts (not .HomeConnected)}}
-			<div class="agents-inbox-qprev">{{ctx.Locale.Tr "agents.home.connect_desc"}}</div>
+			<div class="agents-home-faint">{{ctx.Locale.Tr "agents.home.connect_desc"}}</div>
 			<a class="agents-home-si agents-home-si-link" href="{{AppSubUrl}}/user/settings/agents">{{ctx.Locale.Tr "agents.connections.connect"}}</a>
 			{{end}}
 		</div>

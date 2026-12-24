@@ -50,6 +50,19 @@ function addFile(form: HTMLFormElement, name: string) {
   input.dispatchEvent(new Event('change'));
 }
 
+test('Enter held down since the jump box sends nothing, pressed again it does', () => {
+  const {form, text} = composer();
+  const submitted = vi.fn((e: Event) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  });
+  form.addEventListener('submit', submitted, {capture: true});
+  text.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', repeat: true, bubbles: true, cancelable: true}));
+  expect(submitted).not.toHaveBeenCalled();
+  text.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+  expect(submitted).toHaveBeenCalledTimes(1);
+});
+
 test('the agent the chip picks, the mode and the branch never ask before leaving, only an instruction does', () => {
   const start = {agents: [{id: 7, name: 'Go backend', engine: 'claude', model: '', effort: '', model_server: '', model_server_source: ''}], engines: [{name: 'claude', connected: true, signed_in: true, models: [], efforts: []}], repo: 'o/r', default_agent: 0};
   document.body.innerHTML = `<form class="agent-task-form" data-action="/o/r/agents" data-task-url="#task-" data-texts='{"signed_in":"signed in","default_model":"default model","default_for":"Default for %[1]s"}'>

@@ -1,13 +1,13 @@
 <aside class="agent-sidebar" id="agent-sidebar" aria-label="{{ctx.Locale.Tr "agents.sidebar.label"}}"
-	data-url="{{.AgentSidebar.Base}}/agents/sidebar?sel={{.AgentSidebarSel}}&at={{.AgentSidebar.At}}{{if .AgentSidebar.Focus}}&repo={{.AgentSidebar.Focus}}{{if .AgentSidebar.FocusOpened}}&opened=1{{end}}{{end}}" data-search-url="{{.AgentSidebar.Base}}/agents/sidebar/search"
+	data-url="{{.AgentSidebar.Base}}/agents/sidebar?sel={{.AgentSidebarSel}}&at={{.AgentSidebar.At}}{{if .AgentSidebar.Focus}}&repo={{.AgentSidebar.Focus}}{{if .AgentSidebar.FocusOpened}}&opened=1{{end}}{{end}}" data-search-url="{{.AgentSidebar.Base}}/agents/sidebar/search" data-fold-url="{{AppSubUrl}}/user/agents/sidebar/fold"
 	data-rename="{{ctx.Locale.Tr "agents.task.rename"}}" data-rename-label="{{ctx.Locale.Tr "agents.task.rename_label"}}" data-rename-failed="{{ctx.Locale.Tr "agents.task.rename_failed"}}"
 	data-delete="{{ctx.Locale.Tr "agents.tasks.delete"}}" data-delete-header="{{ctx.Locale.Tr "agents.tasks.delete_header"}}" data-delete-body="{{ctx.Locale.Tr "agents.tasks.delete_body"}}" data-delete-branch="{{ctx.Locale.Tr "agents.tasks.delete_branch"}}"
 	data-delete-active="{{ctx.Locale.Tr "agents.tasks.delete_active"}}" data-delete-held="{{ctx.Locale.Tr "agents.tasks.delete_held"}}" data-delete-pull-open="{{ctx.Locale.Tr "agents.tasks.delete_pull_open"}}"
 	data-delete-branch-kept="{{ctx.Locale.Tr "agents.tasks.delete_branch_kept"}}" data-delete-failed="{{ctx.Locale.Tr "agents.tasks.delete_failed"}}"
-	data-pin="{{ctx.Locale.Tr "agents.task.pin"}}" data-unpin="{{ctx.Locale.Tr "agents.task.unpin"}}" data-complete="{{ctx.Locale.Tr "agents.chat.close"}}" data-archive="{{ctx.Locale.Tr "agents.chat.archive"}}" data-complete-header="{{ctx.Locale.Tr "agents.chat.close_header"}}" data-complete-body="{{ctx.Locale.Tr "agents.chat.close_body"}}" data-command-failed="{{ctx.Locale.Tr "agents.tasks.command_failed"}}" data-setup-failed="{{ctx.Locale.Tr "agents.sidebar.setup_failed"}}"
+	data-pin="{{ctx.Locale.Tr "agents.task.pin"}}" data-unpin="{{ctx.Locale.Tr "agents.task.unpin"}}" data-complete="{{ctx.Locale.Tr "agents.chat.close"}}" data-archive="{{ctx.Locale.Tr "agents.chat.archive"}}" data-complete-header="{{ctx.Locale.Tr "agents.chat.close_header"}}" data-complete-body="{{ctx.Locale.Tr "agents.chat.close_body"}}" data-project-complete-body="{{ctx.Locale.Tr "agents.project.close_body"}}" data-project-delete-body="{{ctx.Locale.Tr "agents.project.delete_body"}}" data-project-not-in="{{ctx.Locale.Tr "agents.project.not_in_yet"}}" data-project-unknown="{{ctx.Locale.Tr "agents.project.not_in_unknown"}}" data-command-failed="{{ctx.Locale.Tr "agents.tasks.command_failed"}}" data-reply-failed="{{ctx.Locale.Tr "agents.home.reply_failed"}}" data-stop="{{ctx.Locale.Tr "agents.chat.stop"}}" data-fix="{{ctx.Locale.Tr "agents.home.ask_fix"}}" data-not-now="{{ctx.Locale.Tr "agents.home.update_not_now"}}" data-setup-failed="{{ctx.Locale.Tr "agents.sidebar.setup_failed"}}"
 >
 	<div class="agent-sidebar-top">
-		<a class="agent-sidebar-new" href="{{.AgentSidebar.NewLink}}"{{if .PageIsAgentHome}} aria-current="page"{{end}}>{{svg "octicon-plus"}} <span class="tw-flex-1">{{ctx.Locale.Tr "agents.tasks.new"}}</span><kbd class="agent-sidebar-kbd" hidden></kbd></a>
+		<a class="agent-sidebar-new" href="{{.AgentSidebar.NewLink}}"{{if .PageIsAgentHome}} aria-current="page"{{end}}>{{svg "octicon-plus"}} <span class="tw-flex-1">{{ctx.Locale.Tr "agents.tasks.new"}}</span></a>
 		<button type="button" class="btn interact-bg agent-sidebar-collapse" aria-controls="agent-sidebar" aria-label="{{ctx.Locale.Tr "agents.sidebar.collapse"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.sidebar.collapse"}}">{{svg "octicon-sidebar-expand"}}</button>{{/* octicons draw a right-hand panel, so the arrows read reversed here, as in the diff file tree */}}
 	</div>
 	<label class="agent-sidebar-search">
@@ -18,4 +18,21 @@
 	<div class="agent-setup" id="agent-setup" role="dialog" aria-modal="true" aria-labelledby="agent-setup-title" hidden></div>{{/* outside the refreshed rows, which leave it be; repo-setup.ts fills it */}}
 	<div class="agent-sidebar-matches"></div>
 	<p class="agent-sidebar-no-match tw-hidden">{{ctx.Locale.Tr "agents.sidebar.no_match"}}</p>
+	<div class="agent-side-cz agent-sidebar-cz" data-url="{{AppSubUrl}}/user/agents/layout"
+		data-place="{{ctx.Locale.Tr "agents.sidebar.place"}}" data-first="{{ctx.Locale.Tr "agents.sidebar.first"}}" data-last="{{ctx.Locale.Tr "agents.sidebar.last"}}"
+		data-link-keys="{{ctx.Locale.Tr "agents.sidebar.link_keys"}}"
+		data-reset-header="{{ctx.Locale.Tr "agents.sidebar.reset_header"}}" data-reset-body="{{ctx.Locale.Tr "agents.sidebar.reset_body"}}" data-reset-done="{{ctx.Locale.Tr "agents.sidebar.reset_done"}}"
+	>{{/* outside the refreshed rows, so it stays open through a refresh; list-layout.ts runs it */}}
+		<button type="button" class="agent-side-cz-btn agent-sidebar-customize" data-customize="{{ctx.Locale.Tr "agents.sidebar.customize"}}" data-done="{{ctx.Locale.Tr "agents.sidebar.customize_done"}}">
+			<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+				<path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+				<circle cx="10" cy="4.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="11.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+			</svg><span>{{ctx.Locale.Tr "agents.sidebar.customize"}}</span>
+		</button>
+		<button type="button" class="agent-side-cz-btn agent-sidebar-reset tw-hidden">{{ctx.Locale.Tr "agents.sidebar.reset"}}</button>
+		<span class="agent-side-cz-note agent-sidebar-not-saved tw-hidden">{{ctx.Locale.Tr "agents.sidebar.not_saved"}}</span>
+		<span class="agent-side-cz-note tw-w-full tw-hidden" id="agent-sidebar-cz-why">{{ctx.Locale.Tr "agents.sidebar.search_first"}}</span>
+		<span class="tw-hidden" id="agent-sidebar-link-keys"></span>{{/* what a repo's links are read with, filled while Customize is open */}}
+	</div>
+	<p class="agent-sidebar-said tw-sr-only" aria-live="polite"></p>
 </aside>

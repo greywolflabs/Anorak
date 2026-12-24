@@ -167,7 +167,8 @@ func TestDriveTriggers(t *testing.T) {
 	defer test.MockVariableValue(&executeRun, func(_ context.Context, req *RunRequest) { got = append(got, req) })()
 	addDriveTrigger(t, "content", &anorak_model.EventConfig{Type: "drive", ActivityTypes: []string{"uploaded", "changed"}})
 	addDriveTrigger(t, "specs", &anorak_model.EventConfig{Type: "drive", ActivityTypes: []string{"uploaded", "changed", "moved", "deleted"}, Paths: []string{"specs/**"}, DriveKinds: []string{"doc"}})
-	addDriveTrigger(t, "images", &anorak_model.EventConfig{Type: "drive", ActivityTypes: []string{"uploaded", "changed"}, MediaTypes: []string{"image/*"}})
+	addDriveTrigger(t, "images", &anorak_model.EventConfig{Type: "drive", ActivityTypes: []string{"uploaded", "changed"}, MediaTypes: []string{"image/*"}, If: "contains(github.event.files.*.path, 'img/x.png')"})
+	addDriveTrigger(t, "never", &anorak_model.EventConfig{Type: "drive", ActivityTypes: []string{"uploaded", "changed"}, If: "github.event.total > 100"})
 	addDriveTrigger(t, "gone artifacts", &anorak_model.EventConfig{Type: "drive", ActivityTypes: []string{"deleted"}, DriveKinds: []string{"artifact"}})
 	addDriveTrigger(t, "pushes", &anorak_model.EventConfig{Type: "push"})
 
@@ -198,6 +199,7 @@ func TestDriveTriggers(t *testing.T) {
 		payload, err := req.Payload()
 		require.NoError(t, err)
 		assert.Equal(t, "drive", payload.TriggerEvent)
+		checkEventFields(t, payload.TriggerEvent, payload.JSON)
 		var p struct {
 			Files []struct {
 				Path     string `json:"path"`

@@ -1,0 +1,182 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak kept sessions switch mockup</title>
+<!-- issue 1558. Shots: node kept-sessions/shot.cjs <chrome-headless-shell> kept-sessions-switch.html . -->
+<style>
+  /* web_src/css/themes/theme-gitea-dark.css, modules/checkbox.css (the toggle), shared/flex-list.css, and the host page as built */
+  :root{--body:#14151b;--box-header:#22232d;--box-body:#1b1c24;--secondary:#2a2c3a;--nav:#101117;--button:#252630;
+    --text:#e6e6ef;--light:#c6c7d4;--light2:#9a9bb0;--light3:#888aa0;--primary:#4183c4;--green:#87ab63;--red:#cc4848;--orange:#cc580c;
+    --toggle:#2a2c3a;--warn-bg:#342e1f;--warn-border:#5f481a;--warn-text:#d29922;--ok-text:#3fb950;--info-bg:#1b283a;--info-border:#254a7e}
+  body{margin:0;background:#0d0e12;color:var(--text);font:14px/1.5 -apple-system,"Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif}
+  *{box-sizing:border-box}
+  .mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}
+  .page{display:flex;flex-direction:column;gap:36px;padding:24px}
+  .cap{font-weight:600;font-size:12px;color:var(--light2);letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px 2px}
+  .note{color:var(--light2);margin:8px 2px 0;max-width:1180px}
+  .note b{color:var(--text)}
+  .shot{width:1280px;background:var(--body);border:1px solid var(--secondary);border-radius:8px;overflow:hidden}
+  .shot.card{width:900px;padding:16px}
+  .shot.phone{width:390px;padding:12px}
+  .navbar{display:flex;align-items:center;gap:30px;height:49px;padding:0 22px;background:var(--nav);border-bottom:1px solid var(--secondary)}
+  .logo{font:800 26px/1 system-ui;color:#925beb;letter-spacing:-2px}
+  .navbar .sp{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--secondary);border-radius:99px;padding:2px 10px;font-size:12px;color:var(--light)}
+  .gdot{width:7px;height:7px;border-radius:50%;background:var(--ok-text);display:inline-block}
+  .avatar{width:28px;height:28px;border-radius:4px;background:#2b2c33 url(avatar.png) center/cover}
+  .wrap{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;padding:16px 32px 24px}
+  .menu{border:1px solid var(--secondary);border-radius:6px;background:var(--box-body);align-self:start;overflow:hidden}
+  .menu div{padding:10px 16px;border-top:1px solid var(--secondary);color:var(--text)}
+  .menu .h{border-top:0;font-size:16px;font-weight:500;padding:14px 18px;background:var(--box-header)}
+  .box{border:1px solid var(--secondary);border-radius:6px;overflow:hidden;margin-bottom:16px;background:var(--box-body)}
+  .shot.card .box,.shot.phone .box{margin:0}
+  .box>.hd{padding:10px 14px;background:var(--box-header);border-bottom:1px solid var(--secondary);font-weight:600}
+  .box>.bd{padding:12px 14px}
+  .box>.bd>p:first-child{margin-top:0}
+  .crumb a{color:var(--text);text-decoration:none}
+  .dim{color:var(--light2)} .faint{color:var(--light3)} .small{font-size:12px}
+  .row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--secondary)}
+  .row .t{flex:1;min-width:0}
+  .row .t small{display:block;font-size:12px;color:var(--light)}
+  .tile{width:24px;height:24px;border-radius:4px;display:inline-grid;place-items:center;font-weight:600;color:#fff;flex:none;font-size:13px}
+  .srv{background:#2f3a52;color:#9ec3ea;font-size:12px}
+  .state{white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+  .ok{color:var(--green)}
+  .d{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--secondary);background:var(--button);color:var(--text);border-radius:4px;padding:7px 18px;font-size:13px;line-height:1.2;white-space:nowrap}
+  .btn.red{color:var(--red);border-color:var(--red)}
+  .facts{display:flex;gap:40px;flex-wrap:wrap}
+  .facts .k{color:var(--light2);font-size:13px}
+  .msg{border:1px solid;border-radius:4px;padding:10px 12px;margin:10px 0 0}
+  .msg.warn{background:var(--warn-bg);border-color:var(--warn-border)}
+  .msg.info{background:var(--info-bg);border-color:var(--info-border)}
+  code{background:#f3f3f428;border-radius:4px;padding:1px 5px;font-size:12.5px}
+  /* the toggle row: flex-divided-list items-with-main, as on Configuration's toggles */
+  .item{display:flex;gap:16px;align-items:flex-start;padding:4px 0}
+  .item-main{display:flex;flex-direction:column;flex:1;min-width:0}
+  .item-title{font-size:14px;font-weight:600}
+  .item-body{font-size:13px;color:var(--light)}
+  .toggle{position:relative;width:49px;height:21px;border-radius:500rem;background:var(--toggle);flex:none;margin-top:1px}
+  .toggle::after{content:"";position:absolute;top:1.5px;left:1.5px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:1px 1px 4px 1px #0008}
+  .toggle.on{background:var(--primary)} .toggle.on::after{left:29px}
+  .tip{position:absolute;left:-14px;top:28px;background:#2e3040;border:1px solid #44465a;border-radius:4px;padding:3px 8px;font-size:12px;white-space:nowrap;color:var(--text)}
+  .tip::before{content:"";position:absolute;left:30px;top:-5px;width:8px;height:8px;background:#2e3040;border-left:1px solid #44465a;border-top:1px solid #44465a;transform:rotate(45deg)}
+  table.sum{border-collapse:collapse;width:100%;max-width:1180px}
+  table.sum td{border-top:1px solid var(--secondary);padding:7px 10px;vertical-align:top}
+  table.sum td:first-child{color:var(--light2);width:280px}
+</style></head>
+<body>
+<div class="page">
+
+  <div>
+    <div class="cap">1 · Site Administration → Agents → workstation: the new card, under the model server for everyone (off, as it is by default)</div>
+    <div class="shot mk-shot" data-name="switch-page">
+      <div class="navbar"><span class="logo">A</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span><span class="sp"></span><span class="chip"><span class="gdot"></span>Agents ok</span><span>+ ▾</span><span class="avatar"></span></div>
+      <div class="wrap">
+        <div class="menu"><div class="h">Site Administration</div><div>Dashboard</div><div>Identity &amp; Access</div><div>Code Assets</div><div>Integrations</div><div style="background:var(--box-header);font-weight:600;box-shadow:inset 2px 0 var(--primary)">Agents</div><div>Actions</div><div>Configuration</div><div>Monitoring</div></div>
+        <div>
+          <div class="box"><div class="hd crumb"><a>Agent hosts</a> / workstation</div><div class="bd">
+            <div class="facts"><div><div class="k">Status</div><span class="ok">● Online</span></div><div><div class="k">Level</div>Instance</div><div><div class="k">People</div>4</div><div><div class="k">Engines</div>claude, codex, opencode</div><div><div class="k">Version</div>0.2.0-beta.19</div><div><div class="k">Last online</div>now</div></div>
+          </div></div>
+          <div class="box"><div class="hd">Model server for everyone on this host</div><div class="bd">
+            <p>Everyone who runs agents on workstation can use this server's models with no setup. They see it as <b>From your admin</b>, can turn it off for themselves, and can add their own.</p>
+            <div class="row">
+              <span class="tile srv">≋</span>
+              <div class="t"><b>Team GPU box</b> <span class="mono dim small">http://10.1.2.9:8000</span><small>2 models · for Claude, Codex · answered now · API key set · used by 3 of 4 people</small></div>
+              <span class="state ok"><span class="d"></span>Answers</span><span class="btn">Edit</span><span class="btn red">Remove</span>
+            </div>
+          </div></div>
+          <div class="box"><div class="hd">Kept sessions</div><div class="bd">
+            <div class="item">
+              <span class="toggle"></span>
+              <div class="item-main">
+                <div class="item-title">Continue each task's agent session</div>
+                <div class="item-body">A task's next message continues its agent's session instead of starting it again with the conversation so far, so the agent still has what it read and did, and the message usually costs less. For everyone on this host, from its next message, with no restart. Agents that can't continue a session start again with every message, as before.</div>
+              </div>
+            </div>
+          </div></div>
+          <p class="faint small" style="margin:0">Hosts that belong to an organization or a repository have the same card on the host's page in their settings, for whoever manages the host. A person's own container on a multi-user install has none.</p>
+        </div>
+      </div>
+    </div>
+    <p class="note">One click saves it: no Save button, no terminal, no restart. The host takes it with its next message
+      (each message's lease carries it), so a message already running finishes as it started.</p>
+  </div>
+
+  <div>
+    <div class="cap">2 · Turned on</div>
+    <div class="shot card mk-shot" data-name="switch-on">
+      <div class="box"><div class="hd">Kept sessions</div><div class="bd">
+        <div class="item">
+          <span class="toggle on"><span class="tip">Saved</span></span>
+          <div class="item-main">
+            <div class="item-title">Continue each task's agent session</div>
+            <div class="item-body">A task's next message continues its agent's session instead of starting it again with the conversation so far, so the agent still has what it read and did, and the message usually costs less. For everyone on this host, from its next message, with no restart. Agents that can't continue a session start again with every message, as before.</div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <p class="note"><b>Saved</b> shows for a moment after the click. If it can't be saved, the switch flips back and says
+      why in the same place.</p>
+  </div>
+
+  <div>
+    <div class="cap">3 · The host's own file decides</div>
+    <div class="shot card mk-shot" data-name="switch-file">
+      <div class="box"><div class="hd">Kept sessions</div><div class="bd">
+        <div class="item">
+          <span class="toggle"></span>
+          <div class="item-main">
+            <div class="item-title">Continue each task's agent session</div>
+            <div class="item-body">A task's next message continues its agent's session instead of starting it again with the conversation so far, so the agent still has what it read and did, and the message usually costs less. For everyone on this host, from its next message, with no restart. Agents that can't continue a session start again with every message, as before.</div>
+          </div>
+        </div>
+        <div class="msg warn">This host's own file turns kept sessions <b>on</b>, whatever this switch says. To use the switch, take <code>"keep_sessions"</code> out of <code>agent-host/runner.json</code> in Anorak's data folder and restart the host.</div>
+      </div></div>
+    </div>
+    <p class="note">Whoever runs the machine has the last word: a file that says <code>"keep_sessions": true</code> or
+      <code>false</code> wins, and the page says which. The file is named as the host finds it: the built-in host's
+      <code>agent-host/runner.json</code>, another host's <code>.anorak-runner.json</code> in the folder it runs from. The
+      switch still saves, and applies once the line is gone.</p>
+  </div>
+
+  <div>
+    <div class="cap">4 · A host that runs an older version</div>
+    <div class="shot card mk-shot" data-name="switch-older">
+      <div class="box"><div class="hd">Kept sessions</div><div class="bd">
+        <div class="item">
+          <span class="toggle on"></span>
+          <div class="item-main">
+            <div class="item-title">Continue each task's agent session</div>
+            <div class="item-body">A task's next message continues its agent's session instead of starting it again with the conversation so far, so the agent still has what it read and did, and the message usually costs less. For everyone on this host, from its next message, with no restart. Agents that can't continue a session start again with every message, as before.</div>
+          </div>
+        </div>
+        <div class="msg info">This host's version reads kept sessions only from its own file. Update the host to use this switch: until then it changes nothing there.</div>
+      </div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">5 · On a phone (a repository's host, under Settings → Agents)</div>
+    <div class="shot phone mk-shot" data-name="switch-phone">
+      <div class="box"><div class="hd">Kept sessions</div><div class="bd">
+        <div class="item">
+          <span class="toggle on"></span>
+          <div class="item-main">
+            <div class="item-title">Continue each task's agent session</div>
+            <div class="item-body">A task's next message continues its agent's session instead of starting it again with the conversation so far, so the agent still has what it read and did, and the message usually costs less. For everyone on this host, from its next message, with no restart. Agents that can't continue a session start again with every message, as before.</div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">What changes where</div>
+    <table class="sum">
+      <tr><td>Agent host page (site, organization or repository settings)</td><td>New card <b>Kept sessions</b> with one switch, for whoever manages the host (site admins, the organization's owners, the repository's admins). Not on a person's own container, nor on a host being removed.</td></tr>
+      <tr><td>The host's own file</td><td><code>"keep_sessions": true</code> keeps working and wins over the switch, and so does <code>false</code>. With no line, the switch decides.</td></tr>
+      <tr><td>Step 12 (on by default)</td><td>A host whose switch nobody touched keeps sessions; one an admin turned off stays off.</td></tr>
+    </table>
+  </div>
+
+</div>
+</body></html>

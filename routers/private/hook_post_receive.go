@@ -88,6 +88,11 @@ func HookPostReceive(ctx *gitea_context.PrivateContext) {
 	// In the post-receive hook, the git repo has received all changes,
 	// So even if any error happens, nothing can be stopped or undone, so the errors should be skipped
 	repo := ctx.Repo.Repository
+	if opts.ProjectOp != "" {
+		if err := anorak_service.ProjectOpLanded(ctx, repo, opts.ProjectOp, opts.NewCommitIDs); err != nil { // settled from the branch then
+			log.Error("ProjectOpLanded(%s): %v", repo.FullName(), err)
+		}
+	}
 	wasEmpty := repo.IsEmpty
 	updates := hookPostReceiveCollectPushUpdates(opts, repo)
 	hookPostReceiveUpdateRepoByOptions(ctx, opts, repo) // push options are only honored while the repo is still empty

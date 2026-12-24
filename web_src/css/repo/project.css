@@ -1,0 +1,125 @@
+/* a project's History, drawn as its Files list (ProjectFiles.vue) */
+.project-history {
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
+}
+
+.project-history-line,
+.project-history-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--color-secondary);
+  color: var(--color-text-light);
+}
+
+.project-history-line {
+  border-top: 0;
+  background: var(--color-box-header);
+  color: var(--color-text-light-2);
+  border-radius: var(--border-radius) var(--border-radius) 0 0;
+}
+
+.project-history-end,
+.project-history-when {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--color-text-light-3);
+  white-space: nowrap;
+}
+
+.project-history-line .project-history-end {
+  color: inherit;
+}
+
+.project-history-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 160px;
+  color: var(--color-text);
+}
+
+.project-history-what {
+  color: var(--color-text);
+}
+
+.project-history-files {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-text-light-2);
+}
+
+.project-history-who a,
+.project-history-files a {
+  color: inherit; /* names, not calls to action: the row itself opens */
+}
+
+.project-history-older {
+  color: var(--color-primary);
+}
+
+@media (max-width: 640px) { /* a phone: who and when, then what and its files */
+  .project-history-row:not(.project-history-none, .project-history-older) {
+    display: grid;
+    grid-template: "who who when" "what files files" / auto minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    align-items: baseline;
+  }
+  .project-history-who {
+    grid-area: who;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .project-history-when {
+    grid-area: when;
+  }
+  .project-history-what {
+    grid-area: what;
+  }
+  .project-history-files {
+    grid-area: files;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* the Code card in a project's Settings: what Add code does, and its button */
+.ui.segment.project-add-code {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 14px;
+  align-items: start;
+}
+
+.project-add-code ul {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding-left: 17px;
+  color: var(--color-text-light);
+}
+
+.project-add-code > .button {
+  margin: 0;
+}
+
+@media (max-width: 640px) { /* a phone: the lines, then the button the card's width */
+  .ui.segment.project-add-code {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) { /* a project's four tabs share one row */
+  .ui.secondary.pointing.menu.project-tabs .overflow-menu-items .item {
+    padding-left: 8px !important; /* over base.css's pointing menu padding */
+    padding-right: 8px !important;
+  }
+  overflow-menu.project-tabs .overflow-menu-items .item-flex-space {
+    display: none;
+  }
+}

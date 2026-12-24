@@ -36,6 +36,7 @@ type RepoUse struct {
 	Coding        bool
 	Reviewer      bool
 	ReviewersLeft []int64
+	PullReviews   bool // ticked to review the repository's pull requests
 }
 
 // MayStartTasks reports whether the doer may start tasks in the repo, as Home lists repos.
@@ -377,15 +378,23 @@ func repoUsesOf(ctx context.Context, ownerID, id int64) ([]RepoUse, error) {
 	if err != nil {
 		return nil, err
 	}
+	pulls, err := pullReviewRepos(ctx, ownerID, id)
+	if err != nil {
+		return nil, err
+	}
 	var uses []RepoUse
 	for _, r := range rows {
-		u := RepoUse{RepoID: r.RepoID, Coding: r.CodingAgent == id, Reviewer: r.OnlyReviewers && slices.Contains(r.Reviewers, id)}
+		u := RepoUse{RepoID: r.RepoID, Coding: r.CodingAgent == id, Reviewer: r.OnlyReviewers && slices.Contains(r.Reviewers, id), PullReviews: pulls[r.RepoID]}
 		if u.Reviewer {
 			u.ReviewersLeft = slices.DeleteFunc(slices.Clone(r.Reviewers), func(v int64) bool { return v == id })
 		}
-		if u.Coding || u.Reviewer {
+		delete(pulls, r.RepoID)
+		if u.Coding || u.Reviewer || u.PullReviews {
 			uses = append(uses, u)
 		}
+	}
+	for repoID := range pulls {
+		uses = append(uses, RepoUse{RepoID: repoID, PullReviews: true})
 	}
 	return uses, nil
 }

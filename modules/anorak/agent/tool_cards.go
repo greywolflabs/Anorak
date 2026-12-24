@@ -49,4 +49,7 @@ type ToolCard struct {
 	// Edit is the name an add_repo card shows a more open repo's branch and pull request by, which the page offers to
 	// change; sealed with the words when set.
 	Edit string `json:"edit,omitzero"`
+	// Granted is a card the driver's Always for this task already covers (ServerGranted tools): the call sends the
+	// request without asking.
+	Granted bool `json:"granted,omitzero"`
 }

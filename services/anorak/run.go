@@ -47,7 +47,7 @@ func startRun(ctx context.Context, req *RunRequest) *anorak_model.Run {
 
 // insertRun saves a run request's run, and its history row in the same transaction, so neither is kept without the other.
 func insertRun(ctx context.Context, req *RunRequest) (*anorak_model.Run, error) {
-	payload, err := req.Payload()
+	payload, err := eventPayload(ctx, req.Repo, req)
 	if err != nil {
 		return nil, fmt.Errorf("event payload: %w", err)
 	}
@@ -242,10 +242,8 @@ func insertActionRun(ctx context.Context, run *anorak_model.Run, path string) er
 		if actionRun.EventPayload, err = dispatchPayload(ctx, repo, doer, path, run.Ref, inputs); err != nil {
 			return err
 		}
-		if run.TriggerEvent == webhookEvent {
-			if actionRun.EventPayload, err = withWebhookFields(actionRun.EventPayload, run.EventPayload); err != nil {
-				return err
-			}
+		if actionRun.EventPayload, err = withEventFields(actionRun.EventPayload, run.EventPayload); err != nil {
+			return err
 		}
 	}
 	if prefix := draftConcurrencyPrefix(run); prefix != "" { // its run file isn't in yet while Actions evaluates the groups of the jobs it starts at once

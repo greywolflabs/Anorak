@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -92,8 +93,39 @@ func draftStartRules(ctx context.Context, doer *user_model.User, store *repo_mod
 // be used in one of them is a finding of its file, naming the repository: a status another pipeline there posts, a
 // workflow_run waiting for a pipeline nobody there posts, or one of another repository doer can't read. Linking
 // repositories doer can't read aren't checked, so nothing of theirs shows. It answers what starts each changed
-// pipeline file and what changes in it, unless nothing starts it before or after.
+// pipeline file and what changes in it, unless nothing starts it before or after. A file whose rule the change leaves as
+// it was, such as one whose cards only moved, keeps the problems it already had without holding the change up.
 func startRulesCheck(ctx context.Context, doer *user_model.User, store *repo_model.Repository, gitRepo *git.Repository, before, after map[string]*StartRule, complete bool, changes []DraftChange) (startRulesOutcome, []ProposalFinding, error) {
+	out, findings, err := checkStartRules(ctx, doer, store, gitRepo, before, after, complete, changes)
+	if err != nil || len(findings) == 0 {
+		return out, findings, err
+	}
+	var same []DraftChange
+	now := map[string]string{} // a same rule's path before the change to its path after
+	for _, c := range changes {
+		from := cmp.Or(c.From, c.Path)
+		if c.Op != "delete" && before[from] != nil && after[c.Path] != nil && reflect.DeepEqual(before[from], after[c.Path]) {
+			same = append(same, DraftChange{Path: from, Op: "update"})
+			now[from] = c.Path
+		}
+	}
+	if len(same) == 0 {
+		return out, findings, nil
+	}
+	_, had, err := checkStartRules(ctx, doer, store, gitRepo, before, before, complete, same)
+	if err != nil {
+		return out, nil, err
+	}
+	old := map[ProposalFinding]bool{}
+	for _, f := range had {
+		f.File = now[f.File]
+		old[f] = true
+	}
+	return out, slices.DeleteFunc(findings, func(f ProposalFinding) bool { return old[f] }), nil
+}
+
+// checkStartRules is startRulesCheck's check, with every problem of a changed file's rule.
+func checkStartRules(ctx context.Context, doer *user_model.User, store *repo_model.Repository, gitRepo *git.Repository, before, after map[string]*StartRule, complete bool, changes []DraftChange) (startRulesOutcome, []ProposalFinding, error) {
 	then := map[string]string{}
 	for _, c := range changes {
 		if c.Op == "rename" {

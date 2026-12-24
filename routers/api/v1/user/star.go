@@ -12,9 +12,9 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 // getStarredRepos returns the repos that the user with the specified userID has
@@ -46,7 +46,7 @@ func getStarredRepos(ctx *context.APIContext, user *user_model.User, private boo
 		if !permission.HasAnyUnitAccessOrPublicAccess() {
 			continue
 		}
-		repos = append(repos, convert.ToRepo(ctx, starred, permission))
+		repos = append(repos, shared.ToRepo(ctx, starred, permission))
 	}
 	return repos, nil
 }

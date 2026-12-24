@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	anorak_model "gitea.dev/models/anorak"
@@ -145,6 +146,45 @@ func TestInboxFoldSeqStaysBehind(t *testing.T) {
 	assert.EqualValues(t, 8, caught.FoldSeq)
 }
 
+func TestInboxFoldNotice(t *testing.T) {
+	task := &anorak_model.AgentTask{DriverID: 2}
+	seq := int64(0)
+	apply := func(kind agent.Kind, actor agent.Actor) int64 {
+		seq++
+		applyInboxEvent(task, &agent.Envelope{Kind: kind, Seq: seq, Actor: actor})
+		return task.NoticeSeq
+	}
+	driver, other, runner := agent.Actor{Type: agent.ActorUser, UserID: 2}, agent.Actor{Type: agent.ActorUser, UserID: 3}, agent.Actor{Type: agent.ActorRunner, RunnerID: 1}
+	assert.Zero(t, apply(agent.KindTaskCreated, driver))
+	assert.Zero(t, apply(agent.KindMessageAgent, runner), "what streams during a turn waits for its end")
+	assert.EqualValues(t, 3, apply(agent.KindTurnCompleted, runner))
+	assert.EqualValues(t, 3, apply(agent.KindMessageUser, driver), "the driver's own message")
+	assert.EqualValues(t, 3, apply(agent.KindPlanRevised, driver), "and their own plan edit")
+	assert.EqualValues(t, 6, apply(agent.KindComment, other), "someone else's comment")
+	assert.EqualValues(t, 7, apply(agent.KindTurnFailed, runner))
+	assert.EqualValues(t, 7, apply(agent.KindToolCall, runner))
+	assert.EqualValues(t, 7, apply(agent.KindPROpened, driver))
+	assert.EqualValues(t, 10, apply(agent.KindPROpened, other))
+
+	stop := func(actor agent.Actor, reason string) int64 {
+		seq++
+		data, _ := json.Marshal(agent.TaskStopped{Reason: reason})
+		applyInboxEvent(task, &agent.Envelope{Kind: agent.KindTaskStopped, Seq: seq, Actor: actor, Data: data})
+		return task.NoticeSeq
+	}
+	system := agent.Actor{Type: agent.ActorSystem}
+	assert.EqualValues(t, 10, stop(system, "archived"), "an archive's stop follows the person's action")
+	assert.EqualValues(t, 10, stop(driver, "driver"))
+	assert.EqualValues(t, 13, stop(system, anorak_model.StopAccessRevoked), "the server tells the driver something")
+	assert.EqualValues(t, 14, stop(other, "admin"))
+	assert.EqualValues(t, 14, apply(agent.KindTaskClosed, system), "the server's close follows a merge or a counted turn")
+	assert.Zero(t, apply(agent.KindTaskTakeover, other), "the new driver starts from what they saw")
+
+	unreadSince = time.Now()
+	t.Cleanup(func() { unreadSince = time.Time{} })
+	assert.Zero(t, apply(agent.KindTurnCompleted, runner), "from before unread marks began: a rebuild or the backfill never brings it back")
+}
+
 func TestInboxFoldFailReason(t *testing.T) {
 	task := &anorak_model.AgentTask{Status: agent.StatusRunning}
 	apply := func(kind agent.Kind, data any) {
@@ -193,6 +233,7 @@ func TestInboxFoldProjectsAndBackfills(t *testing.T) {
 	}
 	projected := f.task(index)
 	check(projected)
+	assert.Equal(t, projected.HeadSeq, projected.NoticeSeq, "the turn's end marks it unread for its driver")
 
 	done := f.create()
 	f.must(done, AgentCommand{Op: OpStop})
@@ -201,10 +242,18 @@ func TestInboxFoldProjectsAndBackfills(t *testing.T) {
 		_, err = db.GetEngine(f.ctx).ID(id).Cols(inboxCols...).Update(&anorak_model.AgentTask{})
 		require.NoError(t, err, "rows from before the inbox fold")
 	}
+	unreadSince = time.Now().Add(time.Hour) // the tasks changed before unread marks began
+	t.Cleanup(func() { unreadSince = time.Time{} })
 	inboxBackfillCursor.Store(0)
 	require.NoError(t, BackfillAgentInbox(f.ctx))
 	backfilled := f.task(index)
 	check(backfilled)
 	assert.Equal(t, projected.StatusSince, backfilled.StatusSince)
+	assert.Zero(t, backfilled.NoticeSeq, "its turn came before unread marks began")
 	assert.Zero(t, f.task(done).FoldVersion, "a completed task waits until it is reopened")
+
+	unreadSince = time.Time{} // an older process completed it after they began
+	inboxBackfillCursor.Store(0)
+	require.NoError(t, BackfillAgentInbox(f.ctx))
+	assert.Equal(t, inboxFoldVersion, f.task(done).FoldVersion, "so it may hold a mark the older process missed")
 }

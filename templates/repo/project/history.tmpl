@@ -1,0 +1,10 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository project-history-page">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		<div id="project-history" class="project-history"{{if .ProjectHistoryLive}} data-global-init="initProjectHistory" data-live-url="{{.ProjectHistoryLive}}"{{end}}>
+			{{template "repo/project/history_rows" .}}
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

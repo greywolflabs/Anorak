@@ -30,6 +30,7 @@ import (
 	"gitea.dev/routers/common"
 	shared_anorak "gitea.dev/routers/web/shared/anorak"
 	anorak_service "gitea.dev/services/anorak"
+	"gitea.dev/services/anorak/preview"
 	"gitea.dev/services/context"
 	"gitea.dev/services/gitdiff"
 
@@ -71,15 +72,17 @@ type agentUser struct {
 
 // agentMay is what the doer may do with the task, for the page to offer; the server checks every operation anyway.
 type agentMay struct {
-	Drive      bool `json:"drive"`       // send instructions, edit and approve the plan, answer approvals, resume
-	Comment    bool `json:"comment"`     // add commentary the agent never sees
-	TakeOver   bool `json:"take_over"`   // become the driver
-	Manage     bool `json:"manage"`      // stop and close
-	Delete     bool `json:"delete"`      // now, while nothing runs it
-	Reopen     bool `json:"reopen"`      // a completed task, in a repo that still runs agents
-	Rename     bool `json:"rename"`      // change the title
-	DeleteSoon bool `json:"delete_soon"` // once the host lets go of a damaged task
-	LinkIssues bool `json:"link_issues"` // link and unlink issues, change whether they close on merge
+	Drive          bool `json:"drive"`           // send instructions, edit and approve the plan, answer approvals, resume
+	Comment        bool `json:"comment"`         // add commentary the agent never sees
+	TakeOver       bool `json:"take_over"`       // become the driver
+	Manage         bool `json:"manage"`          // stop and close
+	Delete         bool `json:"delete"`          // now, while nothing runs it
+	Reopen         bool `json:"reopen"`          // a completed task, in a repo that still runs agents
+	Rename         bool `json:"rename"`          // change the title
+	DeleteSoon     bool `json:"delete_soon"`     // once the host lets go of a damaged task
+	LinkIssues     bool `json:"link_issues"`     // link and unlink issues, change whether they close on merge
+	Terminal       bool `json:"terminal"`        // open a terminal in the task's folder, which is the driver's alone
+	TerminalTheirs bool `json:"terminal_theirs"` // may run the repo's agents but the task's folder is its driver's: the button shows greyed
 }
 
 func agentInternalError(ctx *context.Context, err error) {
@@ -141,6 +144,7 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 		may = agentMay{
 			Drive: drives && canRun && person, Rename: drives && canRun && person, Comment: anorak_service.AgentsEligible(ctx, ctx.Repo.Repository) && person,
 			TakeOver: canRun && !drives && person, Manage: (drives || ctx.Repo.Permission.IsAdmin()) && person, Delete: deletable[task.Index],
+			Terminal: drives && canRun && person, TerminalTheirs: !drives && canRun && person,
 		}
 		may.Reopen = may.Manage && task.Status == agent.StatusDone && anorak_service.AgentsEligible(ctx, ctx.Repo.Repository)
 		may.LinkIssues = canRun && person && anorak_service.AgentsEligible(ctx, ctx.Repo.Repository)
@@ -158,7 +162,20 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 	if err != nil {
 		return nil, err
 	}
-	state := map[string]any{"task": common.ToAPIAgentTask(task, pending, ctx.Doer, ctx.Repo.Permission, live), "may": may, "users": users}
+	shown := common.ToAPIAgentTask(task, pending, ctx.Doer, ctx.Repo.Permission, live)
+	project, err := common.AgentTaskProjectOf(ctx, ctx.Doer, ctx.Repo.Repository)
+	if err != nil {
+		return nil, err
+	}
+	project.Fill(shown)
+	if ctx.IsSigned {
+		pinned, err := anorak_model.AgentTasksPinned(ctx, ctx.Doer.ID, []*anorak_model.AgentTask{task})
+		if err != nil {
+			return nil, err
+		}
+		shown.Pinned = pinned[task.ID]
+	}
+	state := map[string]any{"task": shown, "may": may, "users": users}
 	if task.NodeRunID != 0 {
 		ended, err := anorak_service.NodeTaskEnded(ctx, task)
 		if err != nil {
@@ -170,6 +187,11 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 		return nil, err
 	} else if has {
 		state["blocked_host"] = blocked
+	}
+	if p, err := preview.PageState(ctx, ctx.Doer, ctx.Repo.Repository, task); err != nil {
+		return nil, err
+	} else if p != nil {
+		state["preview"] = p
 	}
 	issues, err := agentTaskIssues(ctx, task)
 	if err != nil {
@@ -191,6 +213,11 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 	if len(runs.Runs) > 0 {
 		state["pipeline_runs"] = runs
 	}
+	used, err := anorak_service.TaskAgentsUsed(ctx, task, 1, anorak_service.SubAgentsFirstPage, time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	state["agents"] = common.ToAPIAgentsUsed(used)
 	artifacts, err := agentTaskArtifacts(ctx, task)
 	if err != nil {
 		return nil, err
@@ -205,7 +232,11 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 			state["repo_mcp"] = map[string]any{"servers": mcp.Servers, "digest": mcp.Digest, "invalid": mcp.Invalid}
 		}
 	}
-	if may.Drive { // the driver's own picks for the next turns
+	if ctx.IsSigned && task.DriverID == ctx.Doer.ID && task.Queued != nil { // nobody else's to see, a repo admin's neither
+		state["queued"] = map[string]any{"id": task.QueuedID, "text": task.Queued.Text, "mode": task.Queued.Mode, "attachments": task.Queued.Attachments, "held": anorak_service.QueuedHeld(task)}
+	}
+	if may.Drive { // the driver's own picks for the next turns, and the turn a message of theirs waits for or stops
+		state["turn"] = task.TurnID
 		if engines, err := anorak_service.RepoAgentEngines(ctx, ctx.Repo.Repository, ctx.Doer); err != nil {
 			log.Error("agent task engines: %v", err) // the page still shows the task, without the picks
 		} else {
@@ -505,6 +536,21 @@ func AgentTaskDiffRows(ctx *context.Context) {
 	ctx.JSON(http.StatusOK, file)
 }
 
+// AgentTaskDiffChanged is the lines of one changed file the task added, which an open file of Files marks.
+func AgentTaskDiffChanged(ctx *context.Context) {
+	task, ok := agentWebTask(ctx)
+	if !ok {
+		return
+	}
+	lines, err := anorak_service.AgentTaskDiffChanged(ctx, ctx.Repo.Permission, ctx.Repo.Repository, task, ctx.FormString("sha"), ctx.FormString("path"),
+		ctx.FormString("whitespace") == "ignore")
+	if err != nil {
+		agentWebFailed(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, lines)
+}
+
 // AgentTaskDiffLines unfolds unchanged lines of a changed file, from a gap one of its rows gave.
 func AgentTaskDiffLines(ctx *context.Context) {
 	task, ok := agentWebTask(ctx)
@@ -521,6 +567,49 @@ func AgentTaskDiffLines(ctx *context.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, rows)
+}
+
+// AgentTaskFiles is a folder of the commit the task's Files tab shows, as the page read it.
+func AgentTaskFiles(ctx *context.Context) {
+	task, ok := agentWebTask(ctx)
+	if !ok {
+		return
+	}
+	folder, err := anorak_service.AgentTaskFiles(ctx, ctx.Repo.Permission, ctx.Repo.Repository, task, ctx.FormString("sha"), ctx.FormString("path"),
+		ctx.FormInt("skip"), ctx.Req.URL.Query()["open"])
+	if err != nil {
+		agentWebFailed(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, folder)
+}
+
+// AgentTaskFileRows is one file of the commit the task's Files tab shows, as the page opens it.
+func AgentTaskFileRows(ctx *context.Context) {
+	task, ok := agentWebTask(ctx)
+	if !ok {
+		return
+	}
+	file, err := anorak_service.AgentTaskFileRows(ctx, ctx.Repo.Permission, ctx.Repo.Repository, task, ctx.FormString("sha"), ctx.FormString("path"), ctx.Locale)
+	if err != nil {
+		agentWebFailed(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, file)
+}
+
+// AgentTaskFileList is every file path of the commit the task's Files tab shows, for its filter.
+func AgentTaskFileList(ctx *context.Context) {
+	task, ok := agentWebTask(ctx)
+	if !ok {
+		return
+	}
+	list, err := anorak_service.AgentTaskFileNames(ctx, ctx.Repo.Permission, ctx.Repo.Repository, task, ctx.FormString("sha"), ctx.FormInt("skip"))
+	if err != nil {
+		agentWebFailed(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, list)
 }
 
 // agentWebTask is the path's task, or false once it answered.
@@ -961,7 +1050,21 @@ func agentWebOp[T any](command func(*context.Context, *T) anorak_service.AgentCo
 	}
 }
 
-// The chat page's operations, each as the API's of the same name.
+// agentWebMessage is the API's message, and when the page wants it sent: "queue" once the turn it shows ends, "now"
+// stopping that turn first and taking the waiting message it shows along, else as the API sends it.
+type agentWebMessage struct {
+	api.AgentMessageOption
+	When   string `json:"when"`
+	Turn   string `json:"turn"`
+	Queued string `json:"queued"`
+}
+
+type agentWebUnqueue struct {
+	Queued    string `json:"queued"`
+	KeepFiles bool   `json:"keep_files"`
+}
+
+// The chat page's operations, each as the API's of the same name but where noted.
 var (
 	AgentTaskSettings = agentWebOp(func(_ *context.Context, o *api.AgentSettingsOption) anorak_service.AgentCommand {
 		return anorak_service.AgentCommand{Op: anorak_service.OpSettings, Agent: o.Agent, Engine: o.Engine, Model: o.Model, Reviewers: common.FromAPIReviewerIDs(o.Reviewers), Reviews: o.Reviews, MCPAllowed: o.MCPAllowed}
@@ -969,8 +1072,18 @@ var (
 	AgentTaskRename = agentWebOp(func(_ *context.Context, o *api.AgentTitleOption) anorak_service.AgentCommand {
 		return anorak_service.AgentCommand{Op: anorak_service.OpRename, Title: o.Title}
 	})
-	AgentTaskMessage = agentWebOp(func(_ *context.Context, o *api.AgentMessageOption) anorak_service.AgentCommand {
-		return anorak_service.AgentCommand{Op: anorak_service.OpMessage, Text: o.Text, Mode: agent.Phase(o.Mode), AfterSeq: o.AfterSeq, Attachments: o.Attachments}
+	AgentTaskMessage = agentWebOp(func(_ *context.Context, o *agentWebMessage) anorak_service.AgentCommand {
+		cmd := anorak_service.AgentCommand{Op: anorak_service.OpMessage, Text: o.Text, Mode: agent.Phase(o.Mode), AfterSeq: o.AfterSeq, Attachments: o.Attachments}
+		switch o.When {
+		case "queue":
+			cmd.Op, cmd.Turn = anorak_service.OpQueue, o.Turn
+		case "now":
+			cmd.Now, cmd.Turn, cmd.Queued = true, o.Turn, o.Queued
+		}
+		return cmd
+	})
+	AgentTaskUnqueue = agentWebOp(func(_ *context.Context, o *agentWebUnqueue) anorak_service.AgentCommand {
+		return anorak_service.AgentCommand{Op: anorak_service.OpUnqueue, Queued: o.Queued, KeepFiles: o.KeepFiles}
 	})
 	AgentTaskComment = agentWebOp(func(_ *context.Context, o *api.AgentCommentOption) anorak_service.AgentCommand {
 		return anorak_service.AgentCommand{Op: anorak_service.OpComment, Text: o.Text}
@@ -1018,6 +1131,9 @@ func AgentTaskCreate(ctx *context.Context) {
 		Op: anorak_service.OpCreate, Title: strings.TrimSpace(o.Title), BaseBranch: o.BaseBranch, Agent: o.Agent, Engine: o.Engine, Model: o.Model, Text: o.Text,
 		Mode: agent.Phase(o.Mode), Attachments: o.Attachments, Reviewers: common.FromAPIReviewerIDs(o.Reviewers), Issues: common.FromAPIIssueLinks(o.Issues),
 		Repos: common.FromAPITaskRepos(o.Repos),
+	}
+	if ctx.Repo.Project != nil { // a code repo's form has no such field
+		cmd.WorkspaceMode, cmd.Pick = util.Iif(o.WorkspaceMode == anorak_service.PickOwnBranch, "", agent.WorkspaceMode(o.WorkspaceMode)), o.WorkspaceMode
 	}
 	if cmd.Title == "" {
 		cmd.Title, cmd.AutoTitle, cmd.TitleFromIssue = agent.TitleFromText(o.Text, ctx.Locale.TrString("agents.new.untitled")), true, true
@@ -1075,6 +1191,24 @@ func AgentTaskOpenPull(ctx *context.Context) {
 	common.AgentCommandResult(ctx.Base, anorak_service.OpOpenPR, result)
 }
 
+// AgentTaskAddToProject adds the task's branch to its project, as the API's.
+func AgentTaskAddToProject(ctx *context.Context) {
+	index, ok := agentWebIndex(ctx)
+	if !ok {
+		return
+	}
+	opt, ok := common.DecodeAgentBody[api.AgentAddToProjectOption](ctx.Base)
+	if !ok {
+		return
+	}
+	result, err := anorak_service.AddToProject(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, index, common.FromAPIAddToProject(ctx.Base, opt))
+	if err != nil {
+		agentWebFailed(ctx, err)
+		return
+	}
+	common.AgentCommandResult(ctx.Base, anorak_service.OpAddToProject, result)
+}
+
 // AgentTaskClose completes the task, until it is reopened.
 func AgentTaskClose(ctx *context.Context) {
 	runAgentWebCommand(ctx, anorak_service.AgentCommand{Op: anorak_service.OpClose})
@@ -1113,6 +1247,27 @@ func agentTaskSetPinned(ctx *context.Context, pin bool) {
 		return
 	}
 	ctx.JSON(http.StatusOK, map[string]bool{"pinned": pin})
+}
+
+// AgentTaskSeen records how far the doer has seen the task (seq), from its open page as events arrive.
+func AgentTaskSeen(ctx *context.Context) {
+	index, ok := agentWebIndex(ctx)
+	if !ok {
+		return
+	}
+	task, has, err := anorak_model.GetAgentTask(ctx, ctx.Repo.Repository.ID, index)
+	if err != nil {
+		agentInternalError(ctx, err)
+		return
+	} else if !has {
+		ctx.JSON(http.StatusNotFound, api.AgentError{Error: "not_found", Message: "no such task"})
+		return
+	}
+	if err := anorak_service.SeeAgentTask(ctx, ctx.Doer.ID, task, ctx.FormInt64("seq")); err != nil {
+		agentInternalError(ctx, err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
 }
 
 // AgentTaskReopen reopens a completed or archived task.

@@ -171,21 +171,72 @@ type state struct {
 	ThreadID  string `json:"thread_id"`
 	Submitted bool   `json:"submitted,omitzero"`
 	Published bool   `json:"published,omitzero"`
+	// Ended says the turn's end saved At and Context: only such a state is continued.
+	Ended bool `json:"ended,omitzero"`
+	// Told are the digests of what a thread that may be kept was given, by name: its rules' parts and reference blocks
+	// (conversation.KeptStart) and its tools ("tool." and the tool's name), which Codex fixes at the thread's start.
+	Told map[string]string `json:"told,omitzero"`
+	// At and Context are, as a kept thread's turn ended, when its latest request was answered and that request's
+	// tokens, its output included.
+	At      time.Time `json:"at,omitzero"`
+	Context int64     `json:"context,omitzero"`
+	// Compacted says Codex compacted the thread: its summary may lack what the thread was told, so it isn't continued.
+	Compacted bool `json:"compacted,omitzero"`
+}
+
+// pauseContext is the context, in tokens, past which a thread whose prompt cache ran out starts new rather than
+// continue: Codex then reads all of it uncached, more than a new thread's start, about 40,000 tokens.
+const pauseContext = 45_000
+
+// cacheLife is how long Codex's prompt cache of a thread is known to last unread: the longest pause measured
+//, longer ones untested
+//.
+const cacheLife = time.Hour
+
+// pauseWhy is why a kept thread can't continue at now for its age or size: "state" when either isn't known (or it
+// ended after now), "pause" when its cache ran out and its context is past pauseContext.
+func pauseWhy(kept state, now time.Time) string {
+	switch age := now.Sub(kept.At); {
+	case kept.At.IsZero() || kept.Context <= 0 || age < 0:
+		return "state"
+	case age > cacheLife && kept.Context > pauseContext:
+		return "pause"
+	}
+	return ""
+}
+
+const toldTool = "tool."
+
+// toolDigest is the digest of what Codex has of a dynamic tool.
+func toolDigest(t runner.Tool) string {
+	return conversation.Digest(t.Name + "\n" + t.Description + "\n" + string(t.InputSchema))
+}
+
+// input is a turn's message, with its attachments' images.
+func input(prompt string, attachments []runner.Attachment) []UserInput {
+	in := []UserInput{{Type: "text", Text: prompt}}
+	for _, img := range runner.Images(attachments) {
+		in = append(in, UserInput{Type: "image", URL: "data:" + img.MediaType + ";base64," + base64.StdEncoding.EncodeToString(img.Data)})
+	}
+	return in
 }
 
 // Start starts a new thread for the turn, with the repo's other tasks and the task's conversation as its first
 // message.
 func (e *Engine) Start(ctx context.Context, turn *runner.Turn) (runner.Session, error) {
 	if turn.MemoryReview {
-		return e.open(ctx, turn, &conversation.History{}, "", []UserInput{{Type: "text", Text: conversation.ReviewPrompt(turn.Conversation, turn.Memory)}})
+		return e.open(ctx, turn, &conversation.History{}, state{}, false, []UserInput{{Type: "text", Text: conversation.ReviewPrompt(turn.Conversation, turn.Memory)}})
 	}
 	h := conversation.Read(turn.Conversation)
-	prompt := conversation.Memory(turn.Memory) + conversation.OtherTasks(turn.Tasks) + conversation.LinkedIssues(turn.Lease) + conversation.Epic(turn.Lease) + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
-	input := []UserInput{{Type: "text", Text: prompt}}
-	for _, img := range runner.Images(turn.Attachments) {
-		input = append(input, UserInput{Type: "image", URL: "data:" + img.MediaType + ";base64," + base64.StdEncoding.EncodeToString(img.Data)})
+	var st state
+	opening := conversation.References(turn)
+	if turn.Keep {
+		opening, st.Told = conversation.KeptStart(turn, planRule, reviewRule)
+		for _, t := range slices.Concat(turn.Tools, turn.Later) {
+			st.Told[toldTool+t.Name] = toolDigest(t)
+		}
 	}
-	return e.open(ctx, turn, h, "", input)
+	return e.open(ctx, turn, h, st, false, input(opening+h.Prompt+runner.AttachmentsPrompt(turn.Attachments), turn.Attachments))
 }
 
 // Resume continues the thread the attempt started before the runner restarted, once the turn reached it. One that
@@ -196,26 +247,97 @@ func (e *Engine) Resume(ctx context.Context, turn *runner.Turn) (runner.Session,
 	if raw := turn.State.Saved(); len(raw) == 0 || json.Unmarshal(raw, &st) != nil || st.ThreadID == "" || !st.Submitted || st.Published {
 		return nil, runner.ErrResumeUnsupported
 	}
-	return e.open(ctx, turn, conversation.Read(turn.Conversation), st.ThreadID, []UserInput{{Type: "text", Text: resumePrompt}})
+	st.Ended = false // the resumed turn's own end saves it
+	return e.open(ctx, turn, conversation.Read(turn.Conversation), st, false, []UserInput{{Type: "text", Text: resumePrompt}})
 }
 
-func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.History, threadID string, input []UserInput) (runner.Session, error) {
+// Continue continues the thread the folder's last turn ended,
+// with the turn's own rules, the reference blocks that changed and what happened since as its message. Codex keeps a
+// thread's developer instructions and tools whatever a resume passes, so a turn whose session rules differ, that lost
+// a block or that offers a tool the thread lacks can't: it answers why by the log's names.
+func (e *Engine) Continue(ctx context.Context, turn *runner.Turn) (runner.Session, error) {
+	var kept state
+	if turn.Kept == nil || turn.MemoryReview || json.Unmarshal(turn.Kept.State, &kept) != nil {
+		return nil, &runner.NoContinue{Why: []string{"state"}}
+	}
+	var why []string
+	if kept.ThreadID == "" || !kept.Ended {
+		why = append(why, "state")
+	}
+	h, ok := conversation.Since(turn.Conversation, turn.Kept.Turn, turn.Lease.Turn)
+	if !ok {
+		why = append(why, "conversation")
+	}
+	if kept.Compacted {
+		why = append(why, "compacted")
+	}
+	if w := pauseWhy(kept, time.Now()); w != "" && !slices.Contains(why, w) {
+		why = append(why, w)
+	}
+	c := conversation.KeptContinue(turn, planRule, reviewRule, kept.Told)
+	for _, w := range c.Why {
+		if !slices.Contains(why, w) {
+			why = append(why, w)
+		}
+	}
+	for k, d := range kept.Told { // a tool the turn doesn't offer stays in the thread, and its calls are refused
+		if strings.HasPrefix(k, toldTool) {
+			c.Told[k] = d
+		}
+	}
+	for _, t := range turn.Tools {
+		if d := toolDigest(t); kept.Told[toldTool+t.Name] != d {
+			why = append(why, "tools")
+			break
+		}
+	}
+	if len(why) > 0 {
+		return nil, &runner.NoContinue{Why: why}
+	}
+	st := state{ThreadID: kept.ThreadID, Told: c.Told, At: kept.At, Context: kept.Context} // nothing of this attempt's is published yet
+	s, err := e.open(ctx, turn, h, st, true, input(c.Opening+h.Prompt+runner.AttachmentsPrompt(turn.Attachments), turn.Attachments))
+	if cs, ok := s.(*session); ok && err == nil {
+		cs.had = c.Had
+		c.LogContinued(turn)
+	}
+	return s, err
+}
+
+// gone reports whether Codex refused to resume a thread because it no longer has it.
+func gone(err error) bool {
+	rpcErr, ok := errors.AsType[*RPCError](err)
+	return ok && rpcErr.Code == rpcInvalidRequest && strings.HasPrefix(rpcErr.Message, "no rollout found for thread id")
+}
+
+const rpcInvalidRequest = -32600
+
+// open starts the app-server on the thread st names, new when it names none, and starts the turn with input. With late,
+// a continue's, everything before the turn's start fails as unsent, and st reaches the spool only once Codex took the
+// turn: a restart then never resumes a kept thread without its turn.
+func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.History, st state, late bool, input []UserInput) (runner.Session, error) {
+	unsent := func(err error) error {
+		if late {
+			return fmt.Errorf("%w: %w", runner.ErrContinueUnsent, err)
+		}
+		return err
+	}
 	if turn.Worktree == nil {
-		return nil, errors.New("the Codex engine runs only in a sandbox")
+		return nil, unsent(errors.New("the Codex engine runs only in a sandbox"))
 	}
 	if effort := turn.Lease.Effort; effort != "" && !slices.Contains(efforts, effort) {
-		return nil, fmt.Errorf("%w: codex takes no effort %q", runner.ErrEffortUnsupported, effort)
+		return nil, unsent(fmt.Errorf("%w: codex takes no effort %q", runner.ErrEffortUnsupported, effort))
 	}
 	proc, err := turn.Worktree.Start(ctx, Name, "app-server")
 	if err != nil {
-		return nil, err
+		return nil, unsent(err)
 	}
 	s := newSession(turn, h, proc, e.Version())
+	s.st, s.resumed, s.lastSize = st, st.ThreadID != "", st.Context
 	s.conn = NewConn(proc.Stdin, proc.Stdout, s.serve)
 	go s.run()
 	sctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	if err := s.begin(sctx, turn, threadID, input, e.ClientVersion); err != nil {
+	if err := s.begin(sctx, turn, st.ThreadID, late, input, e.ClientVersion); err != nil {
 		_ = s.Stop()
 		for range s.out { // the loop ends with the server
 		}
@@ -232,89 +354,26 @@ func (s *session) developerInstructions(turn *runner.Turn) string {
 		return turn.OneShot.System
 	case s.memoryReview:
 		return conversation.ReviewSystemPrompt
+	case turn.Keep: // Codex keeps a thread's first ones at a resume; the rest goes in its messages
+		return conversation.SessionRules(turn, planRule, reviewRule)
 	}
 	return conversation.SystemPrompt(turn, planRule, reviewRule)
 }
 
-// begin connects, opens the thread and starts the turn.
-func (s *session) begin(ctx context.Context, turn *runner.Turn, threadID string, input []UserInput, clientVersion string) error {
-	var init InitializeResult
-	if err := s.conn.Call(ctx, MethodInitialize, &InitializeParams{
-		ClientInfo:   ClientInfo{Name: "Anorak", Title: "Anorak", Version: clientVersion},
-		Capabilities: Capabilities{ExperimentalAPI: true},
-	}, &init); err != nil {
+// begin connects, opens the thread and starts the turn. A continue's (late) failure before the turn's start is unsent,
+// or the thread gone when Codex no longer has it; from turn/start on Codex may have the message.
+func (s *session) begin(ctx context.Context, turn *runner.Turn, threadID string, late bool, input []UserInput, clientVersion string) error {
+	init, thread, err := s.openThread(ctx, turn, threadID, late, clientVersion)
+	switch {
+	case err != nil && late && gone(err):
+		return fmt.Errorf("%w: %w", runner.ErrSessionGone, err)
+	case err != nil && late:
+		return fmt.Errorf("%w: %w", runner.ErrContinueUnsent, err)
+	case err != nil:
 		return err
-	}
-	if s.version == "" { // "Anorak/<version> (...)"
-		if _, rest, ok := strings.Cut(init.UserAgent, "/"); ok {
-			if v, _, _ := strings.Cut(rest, " "); len(v) <= 64 {
-				s.version = v
-			}
-		}
-	}
-	if err := s.conn.Notify(ctx, MethodInitialized, nil); err != nil {
-		return err
-	}
-	if s.mode == agent.PhaseNode && !nodeChecked(s.version) {
-		return fmt.Errorf("%w: Codex %s isn't one Anorak checked runs nothing in a node turn", runner.ErrNodeUnsupported, s.version)
-	}
-	params := &ThreadParams{ThreadID: threadID, Model: turn.Lease.Model, DeveloperInstructions: s.developerInstructions(turn)}
-	if s.mode.ReadOnly() || s.memoryReview { // a memory review's folder is empty, and it may change nothing else either
-		config, err := s.planConfig(ctx)
-		if err != nil {
-			return err
-		}
-		params.Sandbox, params.ApprovalPolicy, params.Config = "read-only", "never", config
-		if s.memoryReview || s.mode == agent.PhaseReview || s.mode == agent.PhaseNode { // nothing read from the change leaves through a search
-			config["web_search"] = "disabled"
-		}
-		if s.mode == agent.PhaseNode {
-			if err := s.nodeFeatures(ctx, config); err != nil {
-				return err
-			}
-		}
-		params.Ephemeral = s.memoryReview || s.mode == agent.PhaseNode && turn.Lease.Node != nil && turn.Lease.Node.NoWorkspace // a prompt node's attempt never resumes
-	} else { // reads run unasked; a write or the network asks the person, whatever the account's configuration says
-		params.Sandbox, params.ApprovalPolicy, params.ApprovalsReviewer = "read-only", "on-request", "user"
-	}
-	if server := turn.Lease.ModelServer; server != nil {
-		if params.Config == nil {
-			params.Config = map[string]any{}
-		}
-		maps.Copy(params.Config, agent.CodexServerConfig(server))
-	}
-	var thread ThreadResult
-	if threadID == "" {
-		for _, t := range turn.Tools {
-			params.DynamicTools = append(params.DynamicTools, DynamicTool{Type: "function", Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
-		}
-		if err := s.conn.Call(ctx, MethodThreadStart, params, &thread); err != nil {
-			return err
-		}
-	} else if err := s.conn.Call(ctx, MethodThreadResume, params, &thread); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	s.threadID, s.model = thread.Thread.ID, thread.Model
-	s.mu.Unlock()
-	if err := checkApplied(params, &thread); err != nil {
-		return err
-	}
-	if s.mode.ReadOnly() || s.memoryReview {
-		if err := s.checkNoMCP(ctx); err != nil {
-			return err
-		}
-	}
-	if s.mode == agent.PhaseNode {
-		if err := s.checkNodeFeatures(ctx); err != nil {
-			return err
-		}
-	}
-	if err := s.update(func(st *state) { st.ThreadID = thread.Thread.ID }); err != nil {
-		return fmt.Errorf("keep the thread's ID: %w", err)
 	}
 	if turn.Lease.ContextItems && !s.memoryReview {
-		items := s.contextItems(ctx, init.CodexHome, &thread)
+		items := s.contextItems(ctx, init.CodexHome, thread)
 		s.mu.Lock()
 		s.pendingContext = items
 		s.mu.Unlock()
@@ -341,6 +400,94 @@ func (s *session) begin(ctx context.Context, turn *runner.Turn, threadID string,
 	s.turnID = cmp.Or(s.turnID, started.Turn.ID)
 	s.mu.Unlock()
 	return s.reachedThread()
+}
+
+// openThread connects and starts the thread, or resumes the one threadID names, with the turn's settings, and keeps
+// its ID in the spool unless late.
+func (s *session) openThread(ctx context.Context, turn *runner.Turn, threadID string, late bool, clientVersion string) (*InitializeResult, *ThreadResult, error) {
+	var init InitializeResult
+	if err := s.conn.Call(ctx, MethodInitialize, &InitializeParams{
+		ClientInfo:   ClientInfo{Name: "Anorak", Title: "Anorak", Version: clientVersion},
+		Capabilities: Capabilities{ExperimentalAPI: true},
+	}, &init); err != nil {
+		return nil, nil, err
+	}
+	if s.version == "" { // "Anorak/<version> (...)"
+		if _, rest, ok := strings.Cut(init.UserAgent, "/"); ok {
+			if v, _, _ := strings.Cut(rest, " "); len(v) <= 64 {
+				s.version = v
+			}
+		}
+	}
+	if err := s.conn.Notify(ctx, MethodInitialized, nil); err != nil {
+		return nil, nil, err
+	}
+	if s.mode == agent.PhaseNode && !nodeChecked(s.version) {
+		return nil, nil, fmt.Errorf("%w: Codex %s isn't one Anorak checked runs nothing in a node turn", runner.ErrNodeUnsupported, s.version)
+	}
+	params := &ThreadParams{ThreadID: threadID, Model: turn.Lease.Model, DeveloperInstructions: s.developerInstructions(turn)}
+	if s.mode.ReadOnly() || s.memoryReview { // a memory review's folder is empty, and it may change nothing else either
+		config, err := s.planConfig(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		params.Sandbox, params.ApprovalPolicy, params.Config = "read-only", "never", config
+		if s.memoryReview || s.mode == agent.PhaseReview || s.mode == agent.PhaseNode { // nothing read from the change leaves through a search
+			config["web_search"] = "disabled"
+		}
+		if s.mode == agent.PhaseNode {
+			if err := s.nodeFeatures(ctx, config); err != nil {
+				return nil, nil, err
+			}
+		}
+		params.Ephemeral = s.memoryReview || s.mode == agent.PhaseNode && turn.Lease.Node != nil && turn.Lease.Node.NoWorkspace // a prompt node's attempt never resumes
+	} else { // reads run unasked; a write or the network asks the person, whatever the account's configuration says
+		params.Sandbox, params.ApprovalPolicy, params.ApprovalsReviewer = "read-only", "on-request", "user"
+	}
+	if server := turn.Lease.ModelServer; server != nil {
+		if params.Config == nil {
+			params.Config = map[string]any{}
+		}
+		maps.Copy(params.Config, agent.CodexServerConfig(server))
+	}
+	var thread ThreadResult
+	if threadID == "" {
+		tools := turn.Tools
+		if turn.Keep { // so a later turn that offers them can continue the thread
+			tools = slices.Concat(tools, turn.Later)
+		}
+		for _, t := range tools {
+			params.DynamicTools = append(params.DynamicTools, DynamicTool{Type: "function", Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+		}
+		if err := s.conn.Call(ctx, MethodThreadStart, params, &thread); err != nil {
+			return nil, nil, err
+		}
+	} else if err := s.conn.Call(ctx, MethodThreadResume, params, &thread); err != nil {
+		return nil, nil, err
+	}
+	s.mu.Lock()
+	s.threadID, s.model = thread.Thread.ID, thread.Model
+	s.mu.Unlock()
+	if err := checkApplied(params, &thread); err != nil {
+		return nil, nil, err
+	}
+	if s.mode.ReadOnly() || s.memoryReview {
+		if err := s.checkNoMCP(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
+	if s.mode == agent.PhaseNode {
+		if err := s.checkNodeFeatures(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
+	if late {
+		return &init, &thread, nil
+	}
+	if err := s.update(func(st *state) { st.ThreadID = thread.Thread.ID }); err != nil {
+		return nil, nil, fmt.Errorf("keep the thread's ID: %w", err)
+	}
+	return &init, &thread, nil
 }
 
 // checkApplied fails a thread whose sandbox or approvals Codex didn't take as asked, rather than run the turn with

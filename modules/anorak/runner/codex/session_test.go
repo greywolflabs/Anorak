@@ -6,6 +6,7 @@ package codex
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -189,4 +190,129 @@ func TestCallToolAnswers(t *testing.T) {
 	assert.Equal(t, `"Pipelines and Actions" is set to Never: agents don't do this for you.`, r.ContentItems[0].Text)
 	r = call("create_pipeline")
 	assert.False(t, r.Success, "Ask me: refused without a card the driver allowed")
+}
+
+// TestLaterToolRefused: a session answers a later turn's tool, which a kept or resumed thread may hold, with its
+// refusal, and the turn's own tool of that name wins.
+func TestLaterToolRefused(t *testing.T) {
+	refuse := runner.Tool{Name: "dispute_finding", Call: func(context.Context, json.Value) (string, error) { return "", errors.New("only for a fix turn") }}
+	call := func(turn *runner.Turn) *ToolCallResult {
+		s := newSession(turn, &conversation.History{}, nil, "")
+		s.threadID = "th"
+		return s.callTool(t.Context(), &ToolCallParams{ThreadID: "th", CallID: "c", Tool: "dispute_finding"})
+	}
+	r := call(&runner.Turn{Lease: &agent.Lease{Mode: agent.PhaseBuild}, Later: []runner.Tool{refuse}})
+	assert.False(t, r.Success)
+	assert.Equal(t, "only for a fix turn", r.ContentItems[0].Text)
+	own := runner.Tool{Name: "dispute_finding", Call: func(context.Context, json.Value) (string, error) { return "noted", nil }}
+	r = call(&runner.Turn{Lease: &agent.Lease{Mode: agent.PhaseBuild}, Tools: []runner.Tool{own}, Later: []runner.Tool{refuse}})
+	assert.True(t, r.Success)
+}
+
+// subNote is a notification about a sub-agent's thread, or the item on thread-1 that starts or ends it.
+func subNote(method, thread, rest string) *Notification {
+	return &Notification{Method: method, Params: json.Value(`{"threadId":"` + thread + `",` + rest + `}`)}
+}
+
+// TestStraysHeld plays what a thread sent before the item that announces it only within holdFor, and follows no thread
+// for its own word.
+func TestStraysHeld(t *testing.T) {
+	step := subNote(NotifyItemCompleted, "sub", `"item":{"type":"commandExecution","id":"exec-1","command":"ls","status":"completed"}`)
+	announced := subNote(NotifyItemStarted, "thread-1", `"item":{"type":"subAgentActivity","id":"call_a","kind":"started","agentThreadId":"sub","agentPath":"/root/a"}`)
+	run := func(after time.Duration, want ...agent.Kind) {
+		s, _, kinds := idleSession(t)
+		clock := time.Unix(1_800_000_000, 0)
+		require.NoError(t, s.inOrder(t.Context(), func() {
+			s.now = func() time.Time { return clock }
+			s.handle(step)
+			clock = clock.Add(after)
+			s.handle(announced)
+			s.subs.byID["sub"].read = true
+			s.place(s.subs.byID["sub"])
+		}))
+		assert.Eventually(t, func() bool { return slices.Equal(kinds(), want) }, 5*time.Second, 10*time.Millisecond, "after %s", after)
+	}
+	run(time.Second, agent.KindToolCall, agent.KindToolCall, agent.KindToolResult)
+	run(holdFor+time.Second, agent.KindToolCall) // too long ago
+
+	s, _, kinds := idleSession(t)
+	require.NoError(t, s.inOrder(t.Context(), func() {
+		for i := range maxStrays + 5 {
+			for range maxStrayNotes + 5 {
+				s.handle(subNote(NotifyItemCompleted, fmt.Sprintf("x%d", i), `"item":{"type":"commandExecution","id":"e","command":"ls"}`))
+			}
+		}
+		assert.Len(t, s.subs.strays, maxStrays)
+		assert.Len(t, s.subs.strays["x0"].held, maxStrayNotes)
+		assert.Empty(t, s.subs.byID)
+	}))
+	assert.Empty(t, kinds())
+}
+
+// TestInterruptBusy: an interrupt keeps to its caller's time while the loop can't take it and a sub-agent's doesn't answer.
+func TestInterruptBusy(t *testing.T) {
+	s, _, _ := idleSession(t)
+	release, taken := make(chan struct{}), make(chan struct{})
+	go s.post(func() {
+		s.mu.Lock()
+		s.subs.byID["sub"] = &subThread{id: "sub", turnID: "t1", open: true}
+		s.mu.Unlock()
+		close(taken)
+		<-release
+	})
+	t.Cleanup(func() { close(release) })
+	<-taken
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() { ended <- s.Interrupt(ctx) }()
+	select {
+	case err := <-ended:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	case <-time.After(askTimeout / 2):
+		t.Fatal("the interrupt outlives its caller")
+	}
+}
+
+// TestUnannouncedAsks refuses what a thread nobody announced asks, whatever the task's grants, and the turn doesn't wait
+// for it.
+func TestUnannouncedAsks(t *testing.T) {
+	before := holdFor
+	holdFor = 50 * time.Millisecond
+	t.Cleanup(func() { holdFor = before })
+	s, _, kinds := idleSession(t)
+	s.grants.AddAll()
+	require.NoError(t, s.inOrder(t.Context(), func() {
+		s.handle(subNote(NotifyTurnStarted, "x", `"turn":{"id":"t1","status":"inProgress"}`))
+	}))
+	_, err := s.approve(t.Context(), RequestCommandApproval, &ApprovalParams{ThreadID: "x", ItemID: "exec-x", Command: "rm -rf build"})
+	require.Error(t, err)
+	require.NoError(t, s.inOrder(t.Context(), func() {
+		s.handle(subNote(NotifyTurnCompleted, "thread-1", `"turn":{"id":"t0","status":"completed"}`))
+	}))
+	assert.Eventually(t, func() bool { return slices.Equal(kinds(), []agent.Kind{agent.KindTurnCompleted}) }, 5*time.Second, 10*time.Millisecond)
+}
+
+// TestMissingEnd ends a turn whose agents all stopped when Codex never says that a sub-agent ended, with its answer.
+func TestMissingEnd(t *testing.T) {
+	before := settleGrace
+	settleGrace = 100 * time.Millisecond
+	t.Cleanup(func() { settleGrace = before })
+	s, _, kinds := idleSession(t)
+	require.NoError(t, s.inOrder(t.Context(), func() {
+		s.handle(subNote(NotifyItemStarted, "thread-1", `"item":{"type":"subAgentActivity","id":"call_a","kind":"started","agentThreadId":"sub","agentPath":"/root/a"}`))
+		s.subs.byID["sub"].read = true
+		s.place(s.subs.byID["sub"])
+		s.handle(subNote(NotifyTurnStarted, "sub", `"turn":{"id":"t1","status":"inProgress"}`))
+		s.handle(subNote(NotifyTurnCompleted, "thread-1", `"turn":{"id":"t0","status":"completed"}`))
+		assert.Nil(t, s.subs.grace, "it works: nothing bounds that")
+		s.handle(subNote(NotifyTurnCompleted, "sub", `"turn":{"id":"t1","status":"completed"}`))
+		assert.NotNil(t, s.subs.grace)
+		s.handle(subNote(NotifyTurnStarted, "thread-1", `"turn":{"id":"t2","status":"inProgress"}`))
+		assert.Nil(t, s.subs.grace, "the main agent went on: its next end gets a wait of its own")
+		s.handle(subNote(NotifyTurnCompleted, "thread-1", `"turn":{"id":"t2","status":"completed"}`))
+	}))
+	assert.Eventually(t, func() bool {
+		return slices.Equal(kinds(), []agent.Kind{agent.KindToolCall, agent.KindToolResult, agent.KindTurnCompleted})
+	}, 5*time.Second, 10*time.Millisecond)
 }

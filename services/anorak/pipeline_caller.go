@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"maps"
 	"strconv"
 	"strings"
 
@@ -19,7 +20,13 @@ const pipelineCallerJob = "pipeline"
 func pipelineCaller(path, event string, inputs map[string]any) ([]byte, error) {
 	job := map[string]any{"uses": "./" + path, "secrets": "inherit"}
 	if len(inputs) > 0 {
-		job["with"] = inputs
+		with := maps.Clone(inputs)
+		for name, v := range with {
+			if s, ok := v.(string); ok && strings.Contains(s, "${{") { // Actions evaluates with:, and a comment or title isn't code
+				with[name] = "${{ '" + strings.ReplaceAll(s, "'", "''") + "' }}"
+			}
+		}
+		job["with"] = with
 	}
 	return yaml.Marshal(map[string]any{"on": event, "jobs": map[string]any{pipelineCallerJob: job}})
 }

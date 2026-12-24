@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import {
-  clampSpot, columnWidth, dropSpot, edge, focusFirstItem, gridStep, layoutPipeline, maxScale, menuKeydown, minScale, pipelineZoom, wireFocusMoves, wireTargets, nodeHeight, nodeWidth,
+  clampSpot, columnWidth, dropSpot, edge, fitScale, focusFirstItem, gridStep, layoutPipeline, maxScale, menuKeydown, minScale, pipelineZoom, wireFocusMoves, wireTargets, nodeHeight, nodeWidth,
   pipelineNodeEngine, pipelineNodeSummary, pipelineIcons, snapWithin, traceGlyphs, traceSubtitle, type MenuItem, type NodeRun, type PipelineGraphData, type PipelineLayout, type PipelineNode, type Point,
 } from './PipelineGraph.utils.ts';
 import {format} from './PipelineNodeEditor.utils.ts';
@@ -74,14 +74,21 @@ const iconFor = (kind: string) => icons[kind] ?? icons.workflow;
 
 const canvas = ref<HTMLElement | null>(null);
 const canvasWidth = ref(600);
-const room = ref(0); // the screen's height below the canvas's top, which the canvas fills
+const room = ref(0); // the height below the canvas's top that the canvas fills: its pane's where that scrolls by itself, else the screen's
+let pane: HTMLElement | null = null; // pipelines-builder.css makes it scroll by itself where the page fills the window
+const paned = ref(false);
 function measureRoom() {
   if (props.fitted) return;
-  const px = window.innerHeight - canvas.value!.getBoundingClientRect().top - window.scrollY - 16;
-  if (Math.abs(px - room.value) >= 2) room.value = px; // sub-pixel moves leave the canvas be
+  const own = pane && getComputedStyle(pane).overflowY === 'auto' ? pane : null;
+  paned.value = Boolean(own);
+  const [bottom, scrolled] = own ? [own.getBoundingClientRect().bottom, own.scrollTop] : [window.innerHeight - 16, window.scrollY];
+  const top = canvas.value!.getBoundingClientRect().top + scrolled; // where the canvas starts with nothing scrolled, so scrolling resizes nothing
+  const px = Math.floor(bottom - top);
+  if (px < room.value || px - room.value >= 2) room.value = px; // a sub-pixel more leaves the canvas be, and it never outgrows its room
 }
 let observer: ResizeObserver | null = null;
 let headObserver: ResizeObserver | null = null;
+let paneObserver: ResizeObserver | null = null;
 let workspace: HTMLElement | null = null;
 onMounted(() => {
   observer = new ResizeObserver(([entry]) => canvasWidth.value = entry.contentRect.width - 10);
@@ -89,7 +96,13 @@ onMounted(() => {
   document.addEventListener('click', closeMenu);
   document.addEventListener('click', clearSelection);
   if (props.fitted) return;
+  pane = canvas.value!.closest<HTMLElement>('.pb-canvas');
   measureRoom();
+  if (pane) { // its box follows the window, the title and the save bar; the graph's parent what's drawn above the canvas
+    paneObserver = new ResizeObserver(() => requestAnimationFrame(measureRoom)); // a frame later: the canvas it resizes is inside both
+    paneObserver.observe(pane);
+    paneObserver.observe(canvas.value!.parentElement!.parentElement!);
+  }
   window.addEventListener('resize', measureRoom);
   workspace = canvas.value!.closest<HTMLElement>('.pb-ws'); // its sides moving rewrap the header above the canvas
   workspace?.addEventListener('pb-resized', measureRoom);
@@ -106,6 +119,7 @@ onBeforeUnmount(() => {
   observer?.disconnect();
   workspace?.removeEventListener('pb-resized', measureRoom);
   headObserver?.disconnect();
+  paneObserver?.disconnect();
   window.removeEventListener('resize', measureRoom);
   document.removeEventListener('click', closeMenu);
   document.removeEventListener('click', clearSelection);
@@ -117,10 +131,10 @@ const marks = computed(() => props.data.marks?.nodes ?? {});
 const removed = computed(() => props.data.marks?.removed ?? []);
 const startedBy = computed(() => props.data.startedBy ?? 0);
 const hasStart = computed(() => Boolean(props.data.startsOn) || calledBy.value.length > 0 || startedBy.value > 0 || Boolean(props.data.startedByName)); // as the mockups: a workflow's Starts on, Called by when other files call it, else Started by its triggers
-const minArea = computed(() => (props.fitted ? 0 : Math.max(props.minHeight ?? 300, room.value)));
+const minArea = computed(() => (props.fitted ? 0 : Math.max(paned.value ? 300 : props.minHeight ?? 300, room.value))); // a pane is as tall as it is, and the page's list opens over it
 const topScale = computed(() => (props.fitted ? 1 : maxScale));
 const natural = computed(() => layoutPipeline(nodes.value, hasStart.value, columnWidth, props.moved)); // the least room the cards need
-const zoom = computed(() => pipelineZoom(natural.value, canvasWidth.value, minArea.value - 34, topScale.value));
+const zoom = computed(() => pipelineZoom(natural.value, canvasWidth.value, minArea.value - 34, topScale.value, paned.value ? fitScale : 1));
 const base = computed(() => layoutPipeline(nodes.value, hasStart.value, Math.max(canvasWidth.value / zoom.value, columnWidth), props.moved));
 // a card being moved is drawn over the layout its move started from, so nothing else shifts while it moves
 type Moving = {id: string; from: PipelineLayout; at: Point; dragged: boolean; floor: number}; // floor: the lowest a card may go
@@ -450,8 +464,11 @@ onBeforeUnmount(() => clearTimeout(keyTimer));
       </div>
       <slot name="overlay"/>
       <span v-if="placing" class="tw-sr-only" aria-live="polite">{{ announce }}</span>
-      <div v-if="!fitted" class="pb-legend">
-        <span v-for="k in kinds" :key="k"><i :class="`pb-legend-${k}`"/>{{ texts[k] }}</span>
+      <div v-if="!fitted" class="pb-canvas-foot">
+        <slot name="foot"/>
+        <div class="pb-legend">
+          <span v-for="k in kinds" :key="k"><i :class="`pb-legend-${k}`"/>{{ texts[k] }}</span>
+        </div>
       </div>
     </div>
   </div>

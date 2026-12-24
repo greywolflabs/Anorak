@@ -6,6 +6,7 @@ package agent
 import (
 	"cmp"
 	"slices"
+	"time"
 )
 
 // The engines Anorak has adapters for.
@@ -28,6 +29,9 @@ type Engine struct {
 	Homes []Home
 	// NodeVersions are the version prefixes (ending in a dot) or whole versions checked to run nothing in a node turn with the adapter's settings.
 	NodeVersions []string
+	// PullReviewVersions are the versions, in NodeVersions' form, checked to review a pull request end to end; none yet
+	// (issue 1462 fills them).
+	PullReviewVersions []string
 	// Review, Title and Summary are the models of a memory review, a task's title and a history summary; an engine
 	// without a Model makes no such call.
 	Review, Title, Summary ModelPick
@@ -49,6 +53,24 @@ type ACP struct {
 	PlanVersions   []string // PlanMode changes nothing, so a planning turn runs in it
 	PlanMode       string   // the planning mode's id, or the fragment of a URL id
 	ResumeVersions []string // resumes its own session after a runner restart
+	// ContinueVersions continue the session a folder's last turn kept:
+	// the version passed the hand tests docs/anorak/agents.md names, and the measurement that follows takes it off again
+	// unless it finds a gain. Never an agent's from the ACP list.
+	ContinueVersions []string
+	// SessionGone is a regular expression on the message of the refusal session/resume or session/load answers for a
+	// session the program no longer has.
+	SessionGone string
+	// CompactionMeta is the _meta key of a session_info_update by which the program says it compacted its session,
+	// with status "completed".
+	CompactionMeta string
+	// CompactionDrop says the program compacts its session without saying so: a usage_update whose context is under
+	// half the latest one known, the kept session's at a continue, counts as a compaction.
+	CompactionDrop bool
+	// CacheLife is how long its model's prompt cache of a session is known to last unread, five minutes when unset, and
+	// PauseContext the context, in tokens, past which a kept session older than that starts new, 45,000 when unset:
+	// each from the engine's own measurement.
+	CacheLife    time.Duration
+	PauseContext int64
 	// NodeArgs are added in a node turn, to turn every tool of the program's own off, as its engine step checked on the
 	// engine's NodeVersions, so the node runs with Anorak's tools alone.
 	NodeArgs []string
@@ -143,6 +165,7 @@ var engines = []Engine{
 		ACP: &ACP{
 			Args: []string{"acp"}, Efforts: []string{"low", "medium", "high"}, EffortVersions: []string{"2.5."},
 			PlanVersions: []string{"2.5."}, PlanMode: "plan", ResumeVersions: []string{"2.5."},
+			ContinueVersions: []string{"2.5.0"}, SessionGone: `^Invalid params: session not found: `, CompactionMeta: "opencode/compaction", // #1525's hand tests
 			VersionArgs: []string{"--version"}, MinVersion: "2.5.0",
 			Status: SignInStatus{Args: []string{"auth", "list", "--standalone", "--format", "json"}, Rules: []SignInRule{
 				{Match: `"method":\s*"key"`, Login: LoginAPIKey},
@@ -178,6 +201,7 @@ var engines = []Engine{
 		ACP: &ACP{
 			Args: []string{"acp"}, Efforts: []string{"low", "medium", "high"}, EffortVersions: []string{"1.5.27"},
 			PlanVersions: []string{"1.5.27"}, PlanMode: "plan", ResumeVersions: []string{"1.5.27"},
+			SessionGone: `^Failed to read session `, CompactionDrop: true, // #1525's hand tests; continues if #1571 finds it gains
 			VersionArgs: []string{"--version"}, MinVersion: "1.5.27",
 			// signed out it says "Please sign in" on its standard error and exits 1, and an account Google doesn't let
 			// use it "Eligibility check failed", as for an age not verified; its signed-in answer, a JSON object, is
@@ -215,12 +239,14 @@ func EngineByName(name string) (Engine, bool) {
 
 func (e Engine) clone() Engine {
 	e.SignIn, e.SignOut, e.NodeVersions, e.Homes = slices.Clone(e.SignIn), slices.Clone(e.SignOut), slices.Clone(e.NodeVersions), slices.Clone(e.Homes)
+	e.PullReviewVersions = slices.Clone(e.PullReviewVersions)
 	e.SignOutFiles = slices.Clone(e.SignOutFiles)
 	e.FallbackModels, e.RepoFiles.SkillDirs = slices.Clone(e.FallbackModels), slices.Clone(e.RepoFiles.SkillDirs)
 	if e.ACP != nil {
 		acp := *e.ACP
 		acp.Args, acp.Efforts, acp.EffortVersions = slices.Clone(acp.Args), slices.Clone(acp.Efforts), slices.Clone(acp.EffortVersions)
 		acp.PlanVersions, acp.ResumeVersions, acp.NodeArgs = slices.Clone(acp.PlanVersions), slices.Clone(acp.ResumeVersions), slices.Clone(acp.NodeArgs)
+		acp.ContinueVersions = slices.Clone(acp.ContinueVersions)
 		acp.VersionArgs, acp.Status.Args, acp.Status.Rules = slices.Clone(acp.VersionArgs), slices.Clone(acp.Status.Args), slices.Clone(acp.Status.Rules)
 		e.ACP = &acp
 	}
@@ -232,6 +258,20 @@ func (e Engine) clone() Engine {
 func Reviews(name string) bool {
 	e, ok := EngineByName(name)
 	return !ok || !e.FromList
+}
+
+// ReviewsPulls reports whether the engine may review pull requests: it runs review turns and has versions checked for it.
+func ReviewsPulls(name string) bool {
+	e, ok := EngineByName(name)
+	return ok && !e.FromList && len(e.PullReviewVersions) > 0
+}
+
+// MockPullReviewVersions gives the engine those versions, for other packages' tests; it answers the undo.
+func MockPullReviewVersions(name string, versions []string) func() {
+	i := slices.IndexFunc(engines, func(e Engine) bool { return e.Name == name })
+	was := engines[i].PullReviewVersions
+	engines[i].PullReviewVersions = versions
+	return func() { engines[i].PullReviewVersions = was }
 }
 
 // NodeEngines are the names of the engines that run pipeline nodes, the first the default.

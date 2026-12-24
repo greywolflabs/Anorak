@@ -92,7 +92,7 @@ type packageEvent struct {
 }
 
 // matchTriggers produces at most one run request per trigger, however many of its event configs match. filtered are the triggers
-// with a config for e's event whose branch, tag or path filters left e out.
+// with a config for e's event whose branch, tag or path filters left e out; one whose condition is false is in neither.
 func matchTriggers(ctx context.Context, repo *repo_model.Repository, e *matchEvent, newRequest func() *RunRequest) (requests []*RunRequest, filtered []*anorak_model.Trigger, _ error) {
 	triggers, err := anorak_model.ListTriggers(ctx, repo.ID)
 	if err != nil || len(triggers) == 0 {
@@ -115,7 +115,8 @@ func matchTriggers(ctx context.Context, repo *repo_model.Repository, e *matchEve
 		if !t.Enabled || !runnableIn(t, repo, isPipelineRepo) {
 			continue
 		}
-		if !slices.ContainsFunc(t.Events, func(ev *anorak_model.EventConfig) bool { return matchEventConfig(ev, e) }) {
+		matched := matchingEvents(t.Events, func(ev *anorak_model.EventConfig) bool { return matchEventConfig(ev, e) })
+		if len(matched) == 0 {
 			if slices.ContainsFunc(t.Events, func(ev *anorak_model.EventConfig) bool { return matchEventType(ev, e) }) {
 				filtered = append(filtered, t)
 			}
@@ -125,9 +126,11 @@ func matchTriggers(ctx context.Context, repo *repo_model.Repository, e *matchEve
 			continue
 		}
 		req := newRequest()
-		if fillRequest(ctx, req, repo, t, e.typ, ciRepos) {
+		start := startOf(ctx, repo, req, e.typ, matched)
+		if start == nil || fillRequest(ctx, req, repo, t, e.typ, ciRepos) {
 			continue
 		}
+		start.apply(req)
 		requests = append(requests, req)
 	}
 	return requests, filtered, nil

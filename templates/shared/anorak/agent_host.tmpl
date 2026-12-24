@@ -26,6 +26,29 @@
 	</div>
 </div>
 {{end}}
+{{with .AgentHostKeepSessions}}
+<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.keep_sessions.title"}}</h4>
+<div class="ui attached segment">
+	<div class="flex-divided-list items-with-main">
+		<div class="item tw-py-1">
+			<div class="item-leading">
+				<div class="ui toggle checkbox">
+					<input type="checkbox" id="agent-host-keep-sessions" aria-label="{{ctx.Locale.Tr "agents.keep_sessions.switch"}}" data-url="{{$.AgentHostKeepSessionsURL}}" data-saved="{{ctx.Locale.Tr "agents.keep_sessions.saved"}}"{{if .On}} checked{{end}}><label></label>
+				</div>
+			</div>
+			<div class="item-main tw-gap-0">
+				<div class="item-title tw-text-14">{{ctx.Locale.Tr "agents.keep_sessions.switch"}}</div>
+				<div class="item-body tw-text-13">{{ctx.Locale.Tr "agents.keep_sessions.help"}}</div>
+			</div>
+		</div>
+	</div>
+	{{if .File}}
+	<div class="ui warning message">{{ctx.Locale.Tr (Iif .Builtin "agents.keep_sessions.file_builtin" "agents.keep_sessions.file_other") (HTMLFormat "<strong>%s</strong>" (ctx.Locale.Tr (print "agents.keep_sessions." .File)))}}</div>
+	{{else if .Older}}
+	<div class="ui info message">{{ctx.Locale.Tr "agents.keep_sessions.older"}}</div>
+	{{end}}
+</div>
+{{end}}
 {{if or $host.BlockedWorkspaces (and $host.Blockers $host.Blockers.Total)}}
 <h4 class="ui top attached header" id="needs-admin">{{ctx.Locale.Tr "agents.host.needs_admin"}}</h4>
 {{if not $host.Blockers}}

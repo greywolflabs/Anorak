@@ -63,6 +63,8 @@ type PipelineTrigger struct {
 	Triggers        []string `json:"triggers,omitzero"`
 	Results         []string `json:"results,omitzero"`
 	EventTypes      []string `json:"event_types,omitzero"`
+	If              []string `json:"if,omitzero"`     // one condition on the event
+	Inputs          []string `json:"inputs,omitzero"` // the params the event fills, as name=value
 }
 
 // PipelineRunRef is a pipeline's run, with the page that shows it.
@@ -73,7 +75,7 @@ type PipelineRunRef struct {
 }
 
 // Pipeline is one pipeline with its triggers' settings and what the reader may do with it. Params, the values its runs
-// start with, are left out unless the reader may run or edit it, as its pages show them only then.
+// start with, and the triggers' Inputs are left out unless the reader may run or edit it, as its pages show them only then.
 type Pipeline struct {
 	PipelineSummary
 	Version     int64          `json:"version"` // moves at every edit but enabling or disabling it

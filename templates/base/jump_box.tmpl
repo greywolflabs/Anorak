@@ -1,0 +1,31 @@
+{{/* the jump box (web_src/js/features/jump-box.ts), on every page for whoever gets the AI button; its rows come from
+/user/agents/jump (templates/user/agents_jump.tmpl) each time it opens */}}
+<dialog id="jump-box" class="jump-box" aria-label="{{ctx.Locale.Tr "agents.jump.label"}}" data-url="{{AppSubUrl}}/user/agents/jump" data-home="{{AppSubUrl}}/">
+	<div class="jump-input">
+		{{svg "octicon-search" 15}}
+		<input type="text" role="combobox" aria-expanded="true" aria-controls="jump-box-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="256" placeholder="{{ctx.Locale.Tr "agents.jump.placeholder"}}" aria-label="{{ctx.Locale.Tr "agents.jump.placeholder"}}">
+		<kbd>Esc</kbd>
+	</div>
+	<div class="jump-not-kept tw-hidden" role="alert">{{ctx.Locale.Tr "agents.jump.not_carried"}}</div>
+	<div class="jump-list" id="jump-box-list" role="listbox" tabindex="-1" aria-label="{{ctx.Locale.Tr "agents.jump.list"}}">
+		<a class="jump-row jump-new" role="option" tabindex="-1" href="{{.Link}}" data-new-task><span class="jump-icon">{{svg "octicon-plus" 13}}</span><span class="jump-title"><b>{{ctx.Locale.Tr "agents.tasks.new"}}</b></span><kbd class="jump-enter" aria-hidden="true">⏎</kbd></a>
+		<div class="jump-group jump-task tw-hidden" role="group" aria-labelledby="jump-box-task-head">{{/* on a task's page, filled by it (web_src/js/features/agents/task-actions.ts) */}}
+			<div class="jump-head" id="jump-box-task-head" aria-hidden="true">{{ctx.Locale.Tr "agents.jump.this_task"}} <span class="jump-of"></span></div>
+			<div class="jump-task-rows" role="presentation"></div>
+		</div>
+		<div class="jump-row jump-keys tw-hidden" id="jump-box-keys" role="option" tabindex="-1" aria-selected="false" data-words="{{ctx.Locale.Tr "agents.jump.keys_words"}}"><span class="jump-icon">{{svg "octicon-command-palette" 13}}</span><span class="jump-title">{{ctx.Locale.Tr "agents.keys.title"}}</span><kbd aria-hidden="true">?</kbd><kbd class="jump-enter" aria-hidden="true">⏎</kbd></div>
+		<div class="jump-groups"></div>
+		<div class="jump-none jump-failed tw-hidden">{{ctx.Locale.Tr "agents.jump.load_failed"}}</div>
+		{{/* not links: a link opened by itself would leave the words behind */}}
+		{{$words := HTMLFormat `<span class="jump-quote">%s<span class="jump-words"></span>%s</span>` "“" "”"}}
+		<div class="jump-sep tw-hidden" aria-hidden="true"></div>
+		<div class="jump-row jump-search tw-hidden" id="jump-box-search" role="option" tabindex="-1" aria-selected="false"><span class="jump-icon">{{svg "octicon-comment" 13}}</span><span class="jump-title">{{ctx.Locale.Tr "agents.jump.search_conversations" $words}}</span><kbd class="jump-enter" aria-hidden="true">⏎</kbd></div>
+		<div class="jump-row jump-start tw-hidden" id="jump-box-start" role="option" tabindex="-1" aria-selected="false"><span class="jump-icon">{{svg "octicon-plus" 13}}</span><span class="jump-title">{{ctx.Locale.Tr "agents.jump.new_task_with" $words}}</span><kbd class="jump-enter" aria-hidden="true">⏎</kbd></div>
+	</div>
+	<div class="jump-foot">
+		<span aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> {{ctx.Locale.Tr "agents.jump.key_move"}}</span>
+		<span aria-hidden="true"><kbd>⏎</kbd> {{ctx.Locale.Tr "agents.jump.key_open"}}</span>
+		<span aria-hidden="true"><kbd>Esc</kbd> {{ctx.Locale.Tr "agents.jump.key_close"}}</span>
+		<button type="button" class="jump-keys-link">{{ctx.Locale.Tr "agents.keys.title"}}<kbd aria-hidden="true">?</kbd></button>
+	</div>
+</dialog>

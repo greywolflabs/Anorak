@@ -27,7 +27,7 @@ Changes on the page join your unsaved changes like any other edit and go live wh
 pipeline says what starts it in the version you're looking at, or *not started*, or *called by 2* when
 other pipelines call it.
 
-![The Starts on page of a pipeline: Push and Pull request cards, + Add an event, the status and newer-run row, and the On switch](../../../assets/pipelines-starts-on.png)
+![The Starts on page of a pipeline: the Starts in card with a linked repository's On switch, and the Push and Pull request cards with their filters and Only if](../../../assets/pipelines-starts-on.png)
 
 In a shared pipeline repository, a pipeline's events start it in each code repository that
 [links](/pipelines/shared/#links) the pipeline repository, and in the pipeline repository itself when it
@@ -74,6 +74,11 @@ on:
     labels: [deploy-preview]   # Anorak's filter
   drive:                       # Anorak's event
     paths: ["specs/**"]
+  issue_comment:
+    commands: [/deploy]
+    if: github.event.sender_can_write                # start only if this holds
+    inputs:
+      env: ${{ github.event.command.args }}          # fills the setting env
   workflow_call:               # other pipelines may call it; its inputs are its settings
     inputs:
       env:
@@ -88,13 +93,15 @@ anorak:
   names the REST API and the agents' tools use: `labels` on pull requests and issues, `review_states`, `branches` and
   `paths` on reviews, `package_types`, `package_names` and `package_versions`, `commands` on comments, the `drive` event
   with `paths`, `media_types` and `drive_kinds`, and `workflow_run` with `triggers` (the status names of the pipelines it
-  waits for) and `results`. Every event and filter under [Events](#events) can be written.
+  waits for) and `results`. Every event and filter under [Events](#events) can be written. Every event but `schedule`
+  also takes `if:` and `inputs:`, see [Conditions and settings from the event](#conditions-and-settings-from-the-event).
 - `workflow_dispatch:` is kept as written, inputs and all, but the Starts on page doesn't show it: [▶ Run now](#run-now)
   runs a pipeline whatever its events. Removing a pipeline's last event on the page leaves `workflow_dispatch:` so
   ▶ Run now still runs it. A file with only `workflow_call` is started by nothing: other pipelines call it. A file
   without `on:` starts nothing either.
-- An event runs the pipeline with its settings' defaults: a setting that is required and has no default is a problem,
-  unless only ▶ Run now runs it, whose form asks for it. To run the
+- An event runs the pipeline with its settings' defaults, or with what its `inputs:` fill in: a setting that is
+  required and has no default is a problem unless every event fills it, or only ▶ Run now runs the pipeline, whose
+  form asks for it. To run the
   same pipeline twice with different settings, copy it, or call it from a second small pipeline with a workflow node.
 - Gitea's own Actions never start these files, so only Anorak reads these words.
 
@@ -224,9 +231,9 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
   each with `path`, `old_path` (moved), `activity` (`uploaded`, `changed`, `moved` or `deleted`), `kind` (`doc` or
   `artifact`), `task` (an artifact's task number), `media_type`, `size` and `revision` (the version number), plus
   `total` (how many files), `truncated` (only the first 1000 are listed), `repository` and `sender` (who made the
-  last change). Read them with `${{ toJSON(github.event.files) }}`. A file with params runs as `workflow_dispatch`
-  and loses them, as for every event: give such a file `on: workflow_call` with `inputs:`, whose jobs keep
-  `github.event`. Agents publish artifacts as the person they work for, so these runs start at once; an artifact
+  last change). Read them with `${{ toJSON(github.event.files) }}`. A file whose
+  settings are `workflow_dispatch` inputs keeps these fields too, but sees `github.event_name` as `workflow_dispatch`, as
+  for every event; one with `on: workflow_call` and `inputs:` sees `drive`. Agents publish artifacts as the person they work for, so these runs start at once; an artifact
   a pipeline's [agent node](/pipelines/nodes/#agent-nodes) publishes counts as that run's write for the
   [loop guard](/pipelines/nodes/#the-loop-guard). In a file it's `on: drive:` with `types`, `paths`, `media_types` and `drive_kinds`; a workflow moved from the code
   can't hold it, since Actions has no Drive event.
@@ -307,7 +314,7 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
   (`path`), and `repository` is this repository. Anorak adds `trigger_run`: its `id`, `trigger`, `repository`,
   `result`, `commit`, `ref`, `event` and `url` (its page in **Runs**). In a file it's `on: workflow_run:` with `triggers` (the status names it waits for) and `results`.
 - **Webhook**, when something outside Anorak calls the pipeline's own secret URL, such as an Uptime Kuma or Home
-  Assistant notification, a script or another CI. The URL is on the pipeline's page (its Starts on page, or a shared pipeline's page), for repository admins:
+  Assistant notification, a script or another CI. The URL is on the pipeline's page (its Starts on page, or a shared pipeline's **This repo** tab), for repository admins:
   **Create URL** makes it and shows it once, with **Copy**; a shared pipeline saved with this event shows it right away. Afterwards the card shows only its last four characters; **Regenerate**
   (asks first) makes a new URL and the old one stops working at once. Removing the event deletes the URL. The URL is the only
   credential, so keep it as you would a password: anyone who has it can start the pipeline. Anorak keeps only a hash
@@ -325,7 +332,8 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
   - `ref` picks the branch, `release/1.2` or `refs/heads/release/1.2`. Without it the run is on the default
     branch. Another branch must match the card's **Branches** (patterns, `!` excludes); with none, only the default
     branch runs.
-  - `inputs` sets the pipeline's settings for this run, over its saved values, checked as **▶ Run** checks them.
+  - `inputs` sets the pipeline's settings for this run, over its saved values and those the event's own
+    [`inputs:`](#conditions-and-settings-from-the-event) fill, checked as **▶ Run** checks them.
   - `event_type` names the call. With **Event types** set, only calls naming one of them run.
 
   It runs on that branch's latest commit with **no commit status**. Nobody starts it, as for a schedule: it never
@@ -333,7 +341,7 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
   call is its own run: a newer call never cancels an earlier one's.
 
   The answer is JSON: `202` with `run_id` for a started run; `200` with `"started": false` when **Event types**
-  leaves the call out; `400` for a body that isn't JSON, `413` past 64 KiB, `422` for a bad `ref`, `inputs` or
+  or the event's condition leaves the call out; `400` for a body that isn't JSON, `413` past 64 KiB, `422` for a bad `ref`, `inputs` or
   `event_type` (with `errors`), `404` for a URL no pipeline has, `409` when the pipeline is off or the
   repository can't run pipelines, and `429` (with `Retry-After`) past the limits: 10 calls a minute with unknown
   URLs from one address (behind a reverse proxy, set `REVERSE_PROXY_TRUSTED_PROXIES` so Anorak sees the caller's),
@@ -359,6 +367,72 @@ without `types` all ten, and `issue_comment` without `types` all three, as Actio
 filters; a workflow [moved from the code](/pipelines/workflows/#move-them-to-anorak-pipelines) can't bring either, since Actions
 waits for workflows by their `name:` and Anorak for pipelines.
 
+## Conditions and settings from the event
+
+An event can look at what happened before it starts anything, and hand parts of it to the pipeline, so one pipeline
+serves many cases: `/deploy staging` and `/deploy production` run the same file with another `environment`. In a
+pipeline file both go under the event:
+
+```yaml
+on:
+  issue_comment:
+    commands: [/deploy]
+    if: github.event.sender_can_write && github.event.is_pull
+    inputs:
+      environment: ${{ github.event.command.args }}
+  registry_package:
+    package_types: [container]
+    if: "!contains(github.event.package.version, '-rc')"
+    inputs:
+      environment: staging
+      version: ${{ github.event.package.version }}
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+      version:
+        default: latest
+```
+
+- **`if:`** is one condition, as a job's `if:`, with or without `${{ }}`. When it's false the event starts nothing:
+  no run, no status and no line in **Runs** or its Activity, as for a comment that isn't one of its commands. A
+  status branch protection requires then stays pending, so don't put a condition on a pipeline whose status is
+  required, or let another event post it.
+- **`inputs:`** fill the pipeline's settings, each with text, `${{ }}` parts of the event, or both. They go over the
+  setting's default (or a shared pipeline's saved value). When the result is empty, such as a `/deploy` with nothing
+  after it, the setting keeps that value. A value the setting doesn't take, such as `/deploy prdo` for a choice, gives
+  a failed run that says so.
+- Both read the event and nothing else: `github.event`, `github.event_name`, `github.ref`, `github.ref_name`,
+  `github.sha`, `github.actor` and `github.repository`. Secrets, variables, `env` and other jobs aren't known yet.
+  [Events](#events) lists each event's fields.
+- Anorak adds two fields to every event, for these and for the pipeline's own jobs: `github.event.sender_can_write`,
+  whether whoever caused the event can write the repository's code, and `github.event.sender_is_admin`, whether they
+  manage the repository. Both are false when nobody did, as for a webhook.
+
+On the Starts on page, and in an event's card on a shared pipeline's page, each event has both as a form:
+
+- **Only if** has a row per condition, and all must be true: what to look at (who did it, the command, a title, a
+  label), how to compare it, and with what. **+ condition** adds one. A condition the rows can't show, such as one with
+  `||`, stays as text in one field.
+- **Settings for this event** lists the pipeline's settings, each with a choice: its usual value, a part of the event
+  such as **Words after the command**, **A fixed value…** or **Write it yourself…**, which takes `${{ }}` text. A line
+  under them says when the picked text can come from anyone.
+
+![The Comment card: a /deploy command, two Only if rows, who did it can write the code and on a pull request is yes, and the setting environment filled with the words after the command](../../../assets/pipelines-event-conditions.png)
+
+A condition only holds runs back. Runs of people who can't write the code still wait for approval, and a fork's still
+get no secrets, whatever it says.
+
+**Text from outside.** Anyone who can comment or open an issue writes the text of a comment, a title or a command. As a
+setting it's plain text, never an expression, but a step that pastes `${{ inputs.environment }}` into a `run:` script
+runs it as part of the script. Pass it through `env:` and read `"$ENVIRONMENT"`, or give the setting `type: choice`, or
+a condition on `github.event.sender_can_write`.
+
+A [shared pipeline](/pipelines/shared/#use-a-shared-pipeline)'s events can have both too: they're copied from its file
+with the events, you change them on its page, and the REST API and the agents' tools set them as `if` (one condition) and `inputs` (each
+`name=value`). A schedule has neither, since it has no event to read, and neither has a workflow in the code: Actions
+doesn't know them.
+
 ## Scheduled runs
 
 A pipeline that starts on **Schedule** runs on the default branch's latest commit at the times its cron
@@ -370,8 +444,8 @@ expressions name, and posts its `anorak/<name>` status there, as a push would.
   refuses entries that together would run more often in the coming week, and a cron that never runs.
 - Nobody starts a scheduled run, so its agent, prompt and tool nodes run as
   [the node's `when-no-starter:` person](/pipelines/nodes/#who-an-agent-node-runs-as). The pipeline file sees `github.event_name` as
-  `schedule` and the cron expression as `github.event.schedule`, as in Gitea Actions, unless it has params: then it runs
-  as `workflow_dispatch`, as it does for a push.
+  `schedule` and the cron expression as `github.event.schedule`, as in Gitea Actions; with `workflow_dispatch` inputs
+  `github.event_name` is `workflow_dispatch`, as for a push.
 - A run that's still going when the next time comes makes that time pass without a run.
 - Times missed while the server was down, or while the pipeline was off, don't pile up: after a restart an overdue
   pipeline runs once, and a re-enabled one waits for its next time.

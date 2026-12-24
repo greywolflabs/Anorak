@@ -61,8 +61,11 @@ func TestDriveCopyToShare(t *testing.T) {
 	write("budget.xlsx", "theirs")
 	write("budget (from Anorak).xlsx", "theirs too")
 	write("Guides/old.md", "old")
+	write("Re\u0301sume\u0301s/cv.md", "cv") // as macOS writes it, in NFD
 	d := RepoDrive(f.repo)
 	_, _, err := f.put(f.owner, "budget.xlsx", "ours")
+	require.NoError(t, err)
+	_, _, err = f.put(f.owner, "R\u00e9sum\u00e9s/mine.md", "mine")
 	require.NoError(t, err)
 	_, first, err := f.put(f.owner, "guides/a.md", "a1")
 	require.NoError(t, err)
@@ -80,7 +83,7 @@ func TestDriveCopyToShare(t *testing.T) {
 	assert.Equal(t, 1, r.ClashCount)
 
 	row := f.connectWithFiles(share, false)
-	assert.EqualValues(t, 3, row.CopyTotal, "Deleted files count too")
+	assert.EqualValues(t, 4, row.CopyTotal, "Deleted files count too")
 	_, _, err = f.put(f.owner, "new.txt", "n")
 	require.ErrorIs(t, err, ErrDriveShareCopying)
 	list, err := ListDriveFolder(ctx, d, "")
@@ -100,15 +103,19 @@ func TestDriveCopyToShare(t *testing.T) {
 	assert.Equal(t, "theirs too", read("budget (from Anorak).xlsx"))
 	assert.Equal(t, "ours", read("budget (from Anorak 2).xlsx"))
 	assert.Equal(t, "a2", read("Guides/a.md"), "into the share's own spelling of the folder")
+	assert.Equal(t, "mine", read("Re\u0301sume\u0301s/mine.md"), "in any Unicode form")
+	assert.NoDirExists(t, filepath.Join(share, "R\u00e9sum\u00e9s"))
 	assert.NoFileExists(t, filepath.Join(share, "gone.txt"), "a Deleted file moves as a row")
-	assert.ElementsMatch(t, []string{"budget.xlsx", "budget (from Anorak).xlsx", "budget (from Anorak 2).xlsx", "Guides/a.md", "Guides/old.md"},
-		f.drivePaths(docs.KindDoc))
+	assert.ElementsMatch(t, []string{
+		"budget.xlsx", "budget (from Anorak).xlsx", "budget (from Anorak 2).xlsx", "Guides/a.md", "Guides/old.md",
+		"R\u00e9sum\u00e9s/cv.md", "R\u00e9sum\u00e9s/mine.md",
+	}, f.drivePaths(docs.KindDoc))
 	assert.Equal(t, []string{"gone.txt"}, f.drivePaths(docs.KindBin))
 
 	v, err := GetDriveStorage(ctx, admin, d)
 	require.NoError(t, err)
 	require.NotNil(t, v.Backup, "kept as a backup")
-	assert.EqualValues(t, 2, v.Backup.Files)
+	assert.EqualValues(t, 3, v.Backup.Files)
 	kept, err := anorak_model.GetDocRevision(ctx, a.ID, first.ID)
 	require.NoError(t, err)
 	assert.True(t, kept.Stored(), "history intact")

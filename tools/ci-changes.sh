@@ -46,5 +46,5 @@ else
 fi
 
 docs=false
-grep -qE '^(docs/site/|\.github/workflows/ci\.yml$|\.github/actions/node-setup/)' <<<"$files" && docs=true
+grep -qE '^(docs/site/|\.github/workflows/ci\.yml$|\.github/actions/node-setup/|tools/docs-local\.sh$)' <<<"$files" && docs=true
 report "$code" "$docs"

@@ -25,38 +25,35 @@ account that runs agents ([Using Anorak with a team](/install-and-upgrade/#using
 ## 2. Home
 
 After you sign in, Anorak opens **Home**: the [AI workspace](/ai-workspace/) with no task open. On the left is
-[the task list](/ai-workspace/#the-task-list) every AI page shows, with all your repositories; **New task** at its
+[the task list](/ai-workspace/#the-task-list) every AI page shows, with your [projects](/ai-workspace/projects/) and all your repositories; **New task** at its
 top is Home's own prompt box. Click a repository's icon there to give it a colour and an icon, for you alone, so a
-list that mixes repositories is easy to scan ([Set up a repository](/ai-workspace/#set-up-a-repository)). In the
-middle is one inbox of the open tasks in the repositories where you can run agents,
-your own, ones you collaborate on and your organizations', among the 100 most recently updated (archived ones and
-mirrors left out), plus any other repository where a task of yours waits for you, so Home's count matches the task
-list's **Needs you** and the **AI** button's. The tasks are grouped by what each needs from you:
+list that mixes repositories is easy to scan ([Set up a repository](/ai-workspace/#set-up-a-repository)). The task list
+is the one list of your tasks: **Needs you**, **Ready to review** and **Running** at its top, and each repository's
+tasks under it. Hover a task for why it waits and the agent's last line; right-click it to stop it or ask its agent to
+fix failing checks ([The task list](/ai-workspace/#the-task-list)).
 
-- **Running**: what each running agent is doing right now. It comes first, right under the prompt box, so a task you
-  start shows up there.
-- **Needs you**: the agent asked you something, wants a plan approved or a tool allowed, its review loop stopped for
-  you, or its turn failed in the last three days. A [shared pipeline](/pipelines/shared/#a-shared-pipelines-page)
-  set to **Ask me** shows here too when a newer version is out, for the repository's admins who can read its pipeline
-  repository: tagged *update*, with the new version's note and the one the repository runs. Click it to open its
-  update box (the changes, then **Update**); hover or select it for **Try it first** (the box, ready to try the new version), **Update** and **×** for "not now", which hides it
-  until an even newer version comes out.
-- **Ready to review**: the agent finished and its pull request is open, with whether CI passed and how many lines it
-  adds and removes.
-- **Quiet**: everything else, folded.
+The middle of Home is just a question, "What should we build in webapp?", and the prompt box under it, in the middle
+of the page the way other AI chat apps start. The question names the project or repository picked in the box and
+follows it when you pick another; with nothing to start in, it asks "What should we build?".
 
-Above the inbox, a prompt box [starts a task](/ai-workspace/#start-a-task) without leaving Home: type what the agent
-should do, pick the repository, the branch, the agent and **Work** or **Plan**, and press **Start task** or `Enter`.
+The prompt box [starts a task](/ai-workspace/#start-a-task) without leaving Home: type what the agent
+should do, pick the project or repository, the branch, the agent and **Work** or **Plan**, and press **Start task** or `Enter`.
 The branch chip starts on the repository's default branch and lists its other branches; picking another repository
-puts it back on that one's default. Under the box, suggestions for the picked repository offer a start from its newest
+puts it back on that one's default. With a project picked, a **Same files** or **Own branch** chip takes its place and
+says [where the chat works](/ai-workspace/projects/#where-a-chat-works). Under the box, suggestions for the picked repository offer a start from its newest
 open issue, pull request or failing run, or a question about it. **+** attaches files when the picked repository's
 agent host takes them; pick another repository and they go with the task there, or the box asks you to remove them
 when its host takes none. The box starts on the repository of your latest task, or on the repository you were in when
-you clicked **AI** in the top bar, and lists the same repositories as the task list, without empty ones. If the repository can't run a task for you yet, for
+you clicked **AI** in the top bar, else on the first it lists, and lists the same repositories as the task list, without empty ones. If the repository can't run a task for you yet, for
 example because it has no agent host or you aren't signed in to an engine there, the box says why under it, with a link
-to fix it when you can. When every repository Home lists is empty, Home shows no box. It says instead that a task
-needs a commit to start from, with a link to an empty repository, where **New File** or **Upload File** adds the first
-one.
+to fix it when you can.
+
+The first time you open Home, Anorak makes you one project, **General questions**
+([Your first project](/ai-workspace/projects/#your-first-project)). With nothing else to start in, it's picked in the
+box, so your first question needs no setup: type it and press `Enter`. If you have repositories already, the box starts
+where it did and the project waits in the task list. Without it (your administrator switched it off, or you can't
+make repositories), when every repository Home lists is empty, Home shows no box. It says instead that a task needs a commit to start from, with a link to an empty repository, where **New
+File** or **Upload File** adds the first one.
 
 The agent chip shows the engine and name of the agent the task runs as. It starts on your
 [default for the repository](/agent-hosts/#repository-defaults) when you have one, else on the first of your
@@ -71,27 +68,36 @@ a task.
 
 ![The agent chip's menu on Home: Claude agents with their model and effort, a Codex agent greyed out with Sign in to Codex, and Default for user2/repo1 ticked](../../assets/home-agent-chip.png)
 
-Each task is one row: a dot for its state (amber needs you, green or red for its pull request's CI, purple while it
-runs), its title (with a pin after it when you [pinned](/ai-workspace/#pin-a-task) it), one line from the
-agent, its repository and how long ago it changed, in the task list's short style: **now**, **5m**, **3h**, **2d**,
-**1y**; hover the age for the date. The line is the question the
-agent is asking or what it did, as the agent sums it up at the end of its turn, or what it's doing right now while it
-runs; a review row shows its pull request instead, and Quiet rows show just the title. The engine shows next to the
-title only when it isn't your default agent's for that repository, or else your first coding agent's. Click a row to open its chat, where you answer
-the agent or approve a plan; the task list stays as it was, as wide and with the same repositories open. Hover a row, or select it, for **Done**, **Archive**, **Stop** while it runs, and **Ask agent to fix**
-when its pull request's CI failed. Press `j` and `k` to move, `Enter` to open a task, `e` to complete it (on an update: "not now") and `/` to type in the prompt
-box. Repositories past those 100 are on the **Git dashboard**.
+Press `/` to type in the prompt box from anywhere on Home; `?` lists every key
+([Keyboard shortcuts](/ai-workspace/keyboard-shortcuts/)). The box lists the repositories where you can run agents,
+your own, ones you collaborate on and your organizations', among the 100 most recently updated (archived ones and
+mirrors left out), plus any other repository where a task of yours waits for you. Repositories past those 100 are on
+the **Git dashboard**.
 
-Beside the inbox, **Waiting for your approval** lists up to ten [approval nodes](/pipelines/nodes/#approval-nodes) you can
-decide now, each with its repository, node, message and time left, linking to its card. **Agent pull requests** lists the open pull requests of your tasks, red when CI failed, and
-**Failing pipelines** the workflows and pipelines that failed on a repository's default branch in the last 30 days
-and haven't passed there since, each only where you can see its runs. **Agent hosts** shows, on one line per host,
-whether it is online and which of its engines are connected, with **Sign-ins** to manage them.
+### Overview
+
+The tab on Home's right edge opens **Overview**, a panel beside the prompt box with what else needs a look. It starts
+closed, and this browser remembers whether you leave it open or closed. Its button at the top, or `Esc`, closes it
+again. When an approval or a sign-in waits for you, the tab carries an amber number, and while Overview is closed a
+line above the question says so: one approval with its time left and **Open**, one sign-in with **Connect**, or
+"2 wait for you" with **Open Overview**. On a phone, **Overview** is a button beside **Tasks** and opens full screen;
+**‹ Home** goes back. In a narrow window it opens over the page instead of beside the box.
+
+- **Needs your connection** lists the [MCP servers that sign each person in](/pipelines/mcp-tools/#servers-that-sign-each-person-in)
+  a pipeline node needed you to connect, one per server, with **Connect**, **Open run** and **×** on each node.
+- **Waiting for your approval** lists up to ten [approval nodes](/pipelines/nodes/#approval-nodes) you can decide now,
+  each with its repository, node, message and time left, linking to its card.
+- **Agent pull requests** lists the open pull requests of your tasks, red when CI failed.
+- **Failing pipelines** lists the workflows and pipelines that failed on a repository's default branch in the last 30
+  days and haven't passed there since, each only where you can see its runs.
+- **Agent hosts** shows, on one line per host, whether it is online and which of its engines are connected, with
+  **Sign-ins** to manage them, or **Connect** when nothing is connected yet.
 
 On every page, a pill in the top bar sums up your agent hosts: **Agents ok** while one that's online has Claude or
 Codex connected, **Host offline** when the hosts you're signed in on are all offline, and **Not signed in** when a
 host is online but nothing is connected. Hover it for each host, or click it to manage your sign-ins. It covers the
-hosts you may sign in on, and catches up within about two minutes when a host stops answering.
+hosts you may sign in on, and catches up within about two minutes when a host stops answering. In a narrow window its
+words can be cut short; hovering it still tells you each host's state.
 
 Also on every page, **AI** in the top bar is the way back to Home. It's the first button after the logo, and the
 number on it is how many tasks need you across all your repositories, the same number as **Needs you** in the task
@@ -99,14 +105,15 @@ list. It changes by itself when a task starts or stops needing you. Clicked from
 run agents, it opens Home with that repository already picked in the prompt box and its group open in the task list.
 
 When a task of yours is queued but its agent host can't start it, for example because the host is offline or you
-aren't signed in to the engine there, its row says why, and a red line at the top of Home names the problem and how
-many tasks it holds up. A task that only waits for the host to finish others isn't paused.
+aren't signed in to the engine there, a red line at the top of Home, above everything else, names the problem and how
+many tasks it holds up; the task's own page says why too. A task that only waits for the host to finish others isn't paused.
 
-Your repositories are in the task list's **Repositories**, up to 30 of them, the ones with tasks that need you first.
+Your repositories are in the task list's **Repositories**, up to 30 of them, the ones with tasks that need you first,
+or [in your own order](/ai-workspace/#put-the-list-in-your-order) once you drag one.
 Under them are **New repository**, **Import** and **Git dashboard**, Gitea's own dashboard with your activity feed and
 every repository you can see.
 
-![Home: the task list on the left with each repository's colour and icon, the prompt box on webapp's blue rocket and the inbox with one task running, three that need you and one to review in the middle, each with its repository's coloured square, agent pull requests and hosts on the right](../../assets/home.png)
+![Home: the task list on the left with three projects above the repositories, each with its colour and icon, the question "What should we build in webapp?" above the prompt box on webapp's blue rocket in the middle, and the Overview tab on the right edge](../../assets/home.png)
 
 People who don't use agents get Gitea's dashboard instead of Home.
 
@@ -119,11 +126,12 @@ Anorak runs each tool's own sign-in on the agent host, and the tool keeps its si
 account's home folder there: `~/.claude` for Claude Code, `~/.codex` for Codex, `~/.local/share/opencode` for
 OpenCode, `~/.gemini` for Gemini CLI and `~/.gemini/antigravity-cli` for Antigravity, or where your login shell's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or
 `GEMINI_CLI_HOME` pointed when the install ran. OpenCode is there only if the install was run with `--opencode`, and
-Gemini CLI only with `--gemini`, Antigravity only with `--antigravity`.
+Gemini CLI only with `--gemini`. Antigravity installs itself the first time you click **Connect** next to it (or ahead
+of time with `--antigravity`).
 Anorak's server never gets your tokens: it keeps only whether you're connected, the kind of sign-in and plan, and
 when it last checked.
 
-1. Open **Settings → AI → Agents**, or click **Connect** under **Agent hosts** on Home.
+1. Open **Settings → AI → Agents**, or click **Connect** under **Agent hosts** in Home's [Overview](#overview).
 2. Under **Built-in**, the agent host that came with your install, click **Connect** next to Claude, Codex, OpenCode, Gemini CLI or Antigravity.
 3. A terminal opens on the page and runs that tool's sign-in. Click **Open the sign-in page** above the terminal
    and sign in there.
@@ -132,7 +140,9 @@ when it last checked.
    - OpenCode asks in the terminal which provider to use, then for its API key or its own sign-in.
    - Gemini CLI asks for the code the sign-in page gives you. Paste it into the terminal, and once Gemini CLI has
      started, type `/quit`.
-   - Antigravity asks for the code the sign-in page gives you. Paste it into the terminal; it ends by itself.
+   - Antigravity asks for the code the sign-in page gives you. Paste it into the terminal; it ends by itself. If it
+     isn't installed yet, the page says **Installing Antigravity** first, for a minute or two, and opens its sign-in
+     when that's done.
 4. When the sign-in program ends, the page shows **Connected** within a few seconds.
 
 ![Claude connected on the built-in host, with Reconnect and Disconnect](../../assets/settings-agents-connected.png)
@@ -142,7 +152,10 @@ Your sign-in is yours: other people's agents on that host never use it. To sign 
 
 ## 4. Create or import a repository
 
-Click **New repository** or **Import** under the task list's repositories. Importing works as in Gitea, from GitHub, GitLab, another Gitea
+No code yet, just something to ask or plan? [Make a project](/ai-workspace/projects/#make-a-project) from a name instead:
+click **+ New project** in the task list, and skip to the [first task](#5-start-a-first-task).
+
+For code, click **New repository** or **Import** under the task list's repositories. Importing works as in Gitea, from GitHub, GitLab, another Gitea
 and more (see Gitea's [migration docs](https://docs.gitea.com/28/usage/repository/migration/)).
 
 Workflows in the code run as they are. Anorak pipelines live in a pipeline repository that the code repository links:
@@ -159,7 +172,11 @@ name, under the task's title, opens its code and tabs.
 
 ## 5. Start a first task
 
+Your first question needs nothing set up: on Home, **General questions** is picked in the prompt box while you have
+nothing else, so type the question and press `Enter`. For a repository:
+
 1. In the repository, click **AI** in the top bar: Home opens with the repository picked in its prompt box.
+   For a project, pick it in the box; one you just made is picked already.
 2. Describe what you want, in your own words.
 3. Pick **Work** to have the agent change the code, or **Plan** to have it read the code, answer and suggest a plan
    first.

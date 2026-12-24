@@ -71,6 +71,53 @@ Many linters can fix issues automatically with `make lint-fix` (or the scoped
 `make lint-backend-fix` / `make lint-frontend-fix`). The combined consistency
 checks that CI runs are available as `make checks`.
 
+### Security checks
+
+CI also fails a change on three security checks, which you can run yourself:
+
+- `make security-check` runs govulncheck, which fails when Anorak's code calls a
+  function with a known vulnerability, in a dependency or in Go itself. Update the
+  dependency (or the `toolchain` line in `go.mod`) to the fixed version.
+- `make lint-go` also runs gosec, but only on the lines changed since `origin/develop`,
+  because the Gitea code underneath was never written to pass it. A finding that is
+  safe gets `//nolint:gosec // <why it is safe>` on its line.
+- `make lint-secrets` runs gitleaks over the commits on your branch
+  (`origin/develop..HEAD`, or set `GITLEAKS_LOG_OPTS`). A made-up token that trips it
+  goes in `.gitleaks.toml`'s allow-list with its reason, or gets a `gitleaks:allow`
+  comment on its line. A real secret has to come out of the branch's history, not just
+  its last commit, and the secret itself must be changed.
+
+### SonarQube scan
+
+`develop` is scanned on TJ's SonarQube server once a night, at 06:00 UTC,
+in the project `anorak`, by `.github/workflows/sonarqube.yml`, unless it already scanned
+`develop`'s latest commit. To scan it sooner, run
+that workflow by hand on `develop` from the Actions tab. The scan is a report only and
+never fails a run.
+
+Pull requests from this repository (not forks, which get no secrets) aren't scanned
+unless they carry the `sonar-scan` label, for trying a change to the scan before it
+reaches `develop`. Adding the label runs the scan alone, and once the pull request is
+ready, each CI run scans it too. Those scans go into a
+separate project, `anorak-pr`, so `develop`'s history stays its own.
+
+- **New code** counts from the project's first scan, so the Gitea code underneath
+  shows in the overall numbers but not in the new-code ones. That needs the project's
+  **New Code** setting (Project Settings, New Code) on **Previous version**, and the
+  fixed `sonar.projectVersion` in `sonar-project.properties`: changing it would restart
+  that count. A number of days would count old code as new whenever it changes.
+- **Coverage** comes from the CI run that tested `develop`'s latest code: the `test` job's
+  Go unit tests (`services/anorak`, `models/anorak`, `modules/anorak`,
+  `build/release`) and the `frontend` job's Vitest run with `--coverage.enabled`.
+  When a merge's push run skips those jobs because the pull request's run already
+  tested the same tree, the scan reads that run's coverage, kept on the NAS for
+  seven days. Keeping it never fails the tests: a scan without it warns that the
+  coverage is missing. Run `make test-frontend VITEST_FLAGS=--coverage.enabled` with
+  `PLAYWRIGHT_BROWSERS=chromium` to get the same `coverage/lcov.info` locally.
+- **What is scanned** is set in `sonar-project.properties`: built and vendored
+  files, locales, docs and generated code are left out, and test files count as
+  tests.
+
 ## Building and adding SVGs
 
 SVG icons are built with `make svg`, which compiles the icon sources into

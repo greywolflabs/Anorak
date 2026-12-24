@@ -36,6 +36,20 @@ type spoolFile struct {
 	TasksRecorded bool `json:"tasks_recorded,omitzero"`
 	// IssuesRecorded says the same of the lease's linked issues.
 	IssuesRecorded bool `json:"issues_recorded,omitzero"`
+	// Held is a same-files Work turn's turn.completed, which goes out with its save, or after it when nothing is saved.
+	Held *agent.RunnerEvent `json:"held,omitzero"`
+	Save *turnSave          `json:"save,omitzero"`
+}
+
+// turnSave is where a same-files Work turn's save stands, written before each step, so a restart carries it on.
+type turnSave struct {
+	Title string `json:"title"` // the chat's, the commit's subject
+	Tries int    `json:"tries"` // the main branch moved under this many
+	// Built is the commit whose bundle the spool keeps beside the attempt, with its size and SHA-256.
+	Built    *TurnSaveBuilt `json:"built,omitzero"`
+	Size     int64          `json:"size,omitzero"`
+	Checksum string         `json:"checksum,omitzero"`
+	Taken    bool           `json:"taken,omitzero"` // the server took it: only the folder's update is left
 }
 
 type spool struct{ dir string }
@@ -96,8 +110,12 @@ func (s *spool) save(f *spoolFile) error {
 func (s *spool) remove(attempt string) {
 	if path, err := s.path(attempt); err == nil {
 		_ = os.Remove(path)
+		_ = os.Remove(saveBundlePath(path))
 	}
 }
+
+// saveBundlePath is where the bundle of the attempt whose spool is at path waits for its save call.
+func saveBundlePath(path string) string { return strings.TrimSuffix(path, ".json") + ".bundle" }
 
 // load reads the attempts a previous run left, refusing a directory or file others could have changed.
 func (s *spool) load() ([]*spoolFile, error) {

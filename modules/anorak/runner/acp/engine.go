@@ -199,7 +199,45 @@ type state struct {
 	SessionID string `json:"session_id"`
 	Submitted bool   `json:"submitted,omitzero"`
 	Published bool   `json:"published,omitzero"`
+	// Ended says the turn's end saved At and Context, on a version checked to continue: only such a state is continued.
+	Ended bool `json:"ended,omitzero"`
+	// Told are the digests of what a session that may be kept was told, by name (conversation.KeptStart).
+	Told map[string]string `json:"told,omitzero"`
+	// At and Context are, as a kept session's turn ended, when its prompt was answered and its latest request's
+	// tokens, its output included, as the agent's latest usage_update says.
+	At      time.Time `json:"at,omitzero"`
+	Context int64     `json:"context,omitzero"`
+	// Compacted says the agent compacted the session, which drops the first prompt with Anorak's instructions.
+	Compacted bool `json:"compacted,omitzero"`
 }
+
+// The pause rule's figures for an engine whose own measurement set none: past the shortest prompt cache life of the
+// engines' providers, a kept session bigger than a new one's start starts new.
+const (
+	defaultCacheLife    = 5 * time.Minute
+	defaultPauseContext = 45_000
+)
+
+// pauseWhy is why a kept session can't continue at now for its age or size: "state" when either isn't known (or it
+// ended after now), "pause" when its cache ran out and its context is past the engine's limit.
+func (e *Engine) pauseWhy(kept state, now time.Time) string {
+	switch age := now.Sub(kept.At); {
+	case kept.At.IsZero() || kept.Context <= 0 || age < 0:
+		return "state"
+	case age > cmp.Or(e.Spec.ACP.CacheLife, defaultCacheLife) && kept.Context > cmp.Or(e.Spec.ACP.PauseContext, defaultPauseContext):
+		return "pause"
+	}
+	return ""
+}
+
+// continues reports whether the engine continues kept sessions on a version: one the engine list says was checked to,
+// never an agent's from the ACP list.
+func continues(spec agent.Engine, version string) bool {
+	return !spec.FromList && checked(version, spec.ACP.ContinueVersions)
+}
+
+// Continues reports whether the engine's turns continue kept sessions, on its version at its last check or start.
+func (e *Engine) Continues() bool { return continues(e.Spec, e.Version()) }
 
 // Start starts a new session for the turn, with Anorak's instructions, the repo's other tasks and the task's
 // conversation as its first prompt.
@@ -211,10 +249,22 @@ func (e *Engine) Start(ctx context.Context, turn *runner.Turn) (runner.Session, 
 		return nil, fmt.Errorf("%s makes no memory reviews or one-shot calls", e.Spec.Display)
 	}
 	h := conversation.Read(turn.Conversation)
-	text := "<anorak_instructions>\n" + conversation.SystemPrompt(turn, planRule, reviewRule) + "\n</anorak_instructions>\n\n" +
-		conversation.Memory(turn.Memory) + conversation.OtherTasks(turn.Tasks) + conversation.LinkedIssues(turn.Lease) +
-		conversation.Epic(turn.Lease) + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
-	return e.open(ctx, turn, h, "", text, runner.Images(turn.Attachments))
+	var st state
+	rules, opening := conversation.SystemPrompt(turn, planRule, reviewRule), conversation.References(turn)
+	if turn.Keep { // the session keeps its first prompt's instructions; the turn's own open every prompt
+		rules = conversation.SessionRules(turn, planRule, reviewRule)
+		opening, st.Told = conversation.KeptStart(turn, planRule, reviewRule)
+	}
+	text := "<anorak_instructions>\n" + rules + "\n</anorak_instructions>\n\n" + opening + h.Prompt + runner.AttachmentsPrompt(turn.Attachments)
+	return session0(e.open(ctx, turn, h, st, false, text, runner.Images(turn.Attachments)))
+}
+
+// session0 is open's answer as a runner.Session, nil without one.
+func session0(s *session, err error) (runner.Session, error) {
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // Resume continues the session the attempt opened before the runner restarted, once the turn reached it, on a version
@@ -229,10 +279,70 @@ func (e *Engine) Resume(ctx context.Context, turn *runner.Turn) (runner.Session,
 	if turn.Lease.Mode == agent.PhaseNode || turn.Lease.Mode == agent.PhaseReview {
 		return nil, runner.ErrResumeUnsupported
 	}
-	return e.open(ctx, turn, conversation.Read(turn.Conversation), st.SessionID, resumePrompt, nil)
+	st.Ended = false // the resumed turn's own end saves it
+	return session0(e.open(ctx, turn, conversation.Read(turn.Conversation), st, false, resumePrompt, nil))
 }
 
-func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.History, sessionID, text string, images []runner.Attachment) (runner.Session, error) {
+// Continue continues the session the folder's last turn kept,
+// on a version the engine list says was checked to, with the turn's own rules, the reference blocks that changed and
+// what happened since as its prompt. The session keeps its first prompt's instructions, so a turn whose session rules
+// differ or that lost a block can't: it answers why by the log's names.
+func (e *Engine) Continue(ctx context.Context, turn *runner.Turn) (runner.Session, error) {
+	var kept state
+	if turn.Kept == nil || turn.MemoryReview || json.Unmarshal(turn.Kept.State, &kept) != nil {
+		return nil, &runner.NoContinue{Why: []string{"state"}}
+	}
+	var why []string
+	if kept.SessionID == "" || !kept.Ended || !e.Continues() || !continues(e.Spec, turn.Kept.Version) {
+		why = append(why, "state")
+	}
+	h, ok := conversation.Since(turn.Conversation, turn.Kept.Turn, turn.Lease.Turn)
+	if !ok {
+		why = append(why, "conversation")
+	}
+	if kept.Compacted {
+		why = append(why, "compacted")
+	}
+	if w := e.pauseWhy(kept, time.Now()); w != "" && !slices.Contains(why, w) {
+		why = append(why, w)
+	}
+	c := conversation.KeptContinue(turn, planRule, reviewRule, kept.Told)
+	for _, w := range c.Why {
+		if !slices.Contains(why, w) {
+			why = append(why, w)
+		}
+	}
+	if len(why) > 0 {
+		return nil, &runner.NoContinue{Why: why}
+	}
+	st := state{SessionID: kept.SessionID, Told: c.Told, At: kept.At, Context: kept.Context} // nothing of this attempt's is published yet
+	s, err := e.open(ctx, turn, h, st, true, c.Opening+h.Prompt+runner.AttachmentsPrompt(turn.Attachments), runner.Images(turn.Attachments))
+	switch {
+	case err != nil && e.gone(err):
+		return nil, fmt.Errorf("%w: %w", runner.ErrSessionGone, err)
+	case err != nil:
+		return nil, fmt.Errorf("%w: %w", runner.ErrContinueUnsent, err)
+	}
+	s.had = c.Had
+	c.LogContinued(turn)
+	return s, nil
+}
+
+// gone reports whether the agent refused to open a session again because it no longer has it, as the engine list's
+// SessionGone says it answers.
+func (e *Engine) gone(err error) bool {
+	rpcErr, ok := errors.AsType[*RPCError](err)
+	if !ok || e.Spec.ACP.SessionGone == "" {
+		return false
+	}
+	re, rerr := regexp.Compile(e.Spec.ACP.SessionGone)
+	return rerr == nil && re.MatchString(rpcErr.Message)
+}
+
+// open starts the program and opens the session st names, a new one when it names none, and sends the turn's prompt.
+// With late, a continue's, st reaches the spool only once the agent took the prompt: a restart then never resumes a kept
+// session without its turn.
+func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.History, st state, late bool, text string, images []runner.Attachment) (*session, error) {
 	if turn.Worktree == nil {
 		return nil, fmt.Errorf("%s runs only in a sandbox", e.Spec.Display)
 	}
@@ -271,10 +381,12 @@ func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.Hi
 	go s.run()
 	sctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	if sessionID != "" {
-		s.st = state{SessionID: sessionID, Submitted: true}
+	sessionID := st.SessionID
+	if sessionID != "" && !late {
+		st.Submitted = true
 	}
-	err = s.begin(sctx, turn, sessionID, e.ClientVersion)
+	s.st = st
+	err = s.begin(sctx, turn, sessionID, late, e.ClientVersion)
 	if s.version != "" {
 		e.mu.Lock()
 		e.version = s.version
@@ -358,8 +470,9 @@ func errorName(err error) string {
 	return data.ErrorName
 }
 
-// begin connects, opens the session and sets its model, effort and mode.
-func (s *session) begin(ctx context.Context, turn *runner.Turn, sessionID, clientVersion string) error {
+// begin connects, opens the session and sets its model, effort and mode. A continue (late) opens the kept session on
+// a version checked to continue it.
+func (s *session) begin(ctx context.Context, turn *runner.Turn, sessionID string, late bool, clientVersion string) error {
 	var init InitializeResult
 	if err := s.conn.Call(ctx, MethodInitialize, &InitializeParams{
 		ProtocolVersion: ProtocolVersion, ClientInfo: Implementation{Name: "Anorak", Title: "Anorak", Version: clientVersion},
@@ -382,6 +495,10 @@ func (s *session) begin(ctx context.Context, turn *runner.Turn, sessionID, clien
 			return fmt.Errorf("%s %s is older than %s, the oldest checked", s.spec.Display, v, floor)
 		}
 	}
+	s.keep = turn.Keep && continues(s.spec, s.version) // the version a check before the start knew may differ
+	if late && !s.keep {
+		return fmt.Errorf("nobody checked %s %s continues a kept session", s.spec.Display, s.version)
+	}
 	s.images = init.AgentCapabilities.PromptCapabilities.Image
 	acp := s.spec.ACP
 	effort := turn.Lease.Effort
@@ -400,7 +517,11 @@ func (s *session) begin(ctx context.Context, turn *runner.Turn, sessionID, clien
 		params.MCPServers = []any{mcpServer(s.bridge)}
 	}
 	if sessionID != "" {
-		if err := s.reopen(ctx, &init, params, sessionID, &res); err != nil {
+		versions := acp.ResumeVersions
+		if late {
+			versions = acp.ContinueVersions
+		}
+		if err := s.reopen(ctx, &init, params, sessionID, versions, &res); err != nil {
 			return err
 		}
 		res.SessionID = sessionID
@@ -417,8 +538,10 @@ func (s *session) begin(ctx context.Context, turn *runner.Turn, sessionID, clien
 	s.sessionID = res.SessionID
 	s.mu.Unlock()
 	s.settings(&res)
-	if err := s.update(func(st *state) { st.SessionID = res.SessionID }); err != nil {
-		return fmt.Errorf("keep the session's ID: %w", err)
+	if !late { // a continue's reaches the spool at the agent's first update for the prompt
+		if err := s.update(func(st *state) { st.SessionID = res.SessionID }); err != nil {
+			return fmt.Errorf("keep the session's ID: %w", err)
+		}
 	}
 	if model := turn.Lease.Model; model != "" {
 		if turn.Lease.ModelServer != nil {
@@ -451,11 +574,12 @@ func (s *session) readOnlyMode() bool {
 	return s.mode == agent.PhasePlan || s.mode == agent.PhaseReview
 }
 
-// reopen opens the attempt's session again after a restart: with session/resume where the agent takes it, else with
-// session/load, whose replay of the session's history is dropped, as the conversation already has it.
-func (s *session) reopen(ctx context.Context, init *InitializeResult, params *SessionParams, sessionID string, res *SessionResult) error {
-	if !checked(s.version, s.spec.ACP.ResumeVersions) {
-		return fmt.Errorf("%w: nobody checked %s %s resumes its sessions", runner.ErrResumeUnsupported, s.spec.Display, s.version)
+// reopen opens a session again, after a restart or for a continue, on a version in versions: with session/resume
+// where the agent takes it, else with session/load, whose replay of the session's history is dropped, as the
+// conversation already has it.
+func (s *session) reopen(ctx context.Context, init *InitializeResult, params *SessionParams, sessionID string, versions []string, res *SessionResult) error {
+	if !checked(s.version, versions) {
+		return fmt.Errorf("%w: nobody checked %s %s opens its sessions again", runner.ErrResumeUnsupported, s.spec.Display, s.version)
 	}
 	params.SessionID = sessionID
 	s.mu.Lock()

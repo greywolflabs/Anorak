@@ -553,8 +553,21 @@ func hasChecks(ctx context.Context, pr *issues_model.PullRequest) bool {
 // A part it can't read degrades rather than failing the whole answer.
 func AgentTaskGit(ctx context.Context, doer *user_model.User, perm access_model.Permission, repo *repo_model.Repository, task *anorak_model.AgentTask) (*api.AgentTaskGit, error) {
 	out := &api.AgentTaskGit{Commits: []*api.AgentGitCommit{}, Blocker: openPullNotReady(task), Settling: task.Status.IsActive()}
+	if task.WorkspaceMode == agent.WorkspaceSameFiles {
+		return sameFilesGit(ctx, repo, task, out)
+	}
 	_, _, upstreamRepo := upstreamOf(repo) // its pull requests open upstream, through Send upstream
+	project, err := projectGit(ctx, doer, perm, repo, task)
+	if err != nil {
+		return nil, err
+	}
+	out.Project, out.Settling = project, out.Settling || project != nil && project.State == "unknown"
 	if task.Branch == "" {
+		var err error
+		if out.Files, err = startFiles(ctx, repo, task); err != nil && !errors.Is(err, errNoFiles) {
+			log.Error("AgentTaskGit: start of task %d in repo %d: %v", task.Index, repo.ID, err)
+		}
+		projectLinks(repo, task, out)
 		switch {
 		case upstreamRepo:
 			out.Blocker = "upstream"
@@ -586,9 +599,13 @@ func AgentTaskGit(ctx context.Context, doer *user_model.User, perm access_model.
 	}
 	base, head, withMerge, pushed := r.base, r.head, r.withMerge, r.pushed
 	branch.State, branch.HeadSHA, branch.BaseUpstream = r.state, head, r.baseUpstream
+	if out.Files = filesOf(task, r); out.Files != nil {
+		out.Files.EditURL = taskEditBase(ctx, doer, perm, repo, task, r, pr, hasPull)
+	}
 	if r.fromPull {
 		branch.CommitsURL = pr.Issue.Link() + "/commits"
 	}
+	projectLinks(repo, task, out)
 
 	asked, known := head != "" && base != "", false
 	if asked {
@@ -777,4 +794,26 @@ func recordTaskPull(ctx context.Context, pr *issues_model.PullRequest) error {
 		return err
 	}
 	return syncTaskPullLines(ctx, &repo, written.task.Index)
+}
+
+// projectLinks points a project chat's links at the project's own pages, none of which is a code page.
+func projectLinks(repo *repo_model.Repository, task *anorak_model.AgentTask, out *api.AgentTaskGit) {
+	if out.Project == nil {
+		return
+	}
+	if b := out.Branch; b != nil {
+		b.URL = ProjectStateLink(repo, "files", &ProjectState{Chat: task})
+		b.CompareURL, b.CommitsURL = ProjectCompareLink(repo, task.Index), ProjectCompareLink(repo, task.Index)
+		b.BaseURL = repo.Link()
+	}
+	if f := out.Files; f != nil {
+		s := &ProjectState{}
+		if f.Of == "branch" {
+			s.Chat = task
+			if out.Branch == nil || f.SHA != out.Branch.HeadSHA {
+				s.At = f.SHA
+			}
+		}
+		f.URL = ProjectStateLink(repo, "files", s)
+	}
 }

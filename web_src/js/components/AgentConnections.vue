@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {onBeforeUnmount, onMounted, shallowRef, useTemplateRef} from 'vue';
+import {nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef} from 'vue';
 import SvgIcon from './SvgIcon.vue';
 import AgentTerminal from './AgentTerminal.vue';
 import AgentModelServerForm from './AgentModelServerForm.vue';
@@ -11,6 +11,7 @@ import {confirmModal} from '../features/comp/ConfirmModal.ts';
 import type {TerminalState} from '../features/agents/terminal-connection.ts';
 import {engineLetter, engineName, tileClass} from '../features/agents/agent-profiles.ts';
 import {acpTileClass} from '../modules/acp-agents.ts';
+import {installStep, type InstallWait} from '../features/agents/engine-install.ts';
 import {ownHostPolls, pendingSignIn, setPendingSignIn, type OwnHost, type OwnHostError} from '../features/agents/own-host.ts';
 
 // services/anorak/agents_connections.go
@@ -24,7 +25,8 @@ export type HostConnections = {
   id: number, name: string, builtin: boolean, own?: boolean, online: boolean, sign_in: boolean, engines: EngineConnection[],
   server_engines: Array<{name: string, kind: string}>, model_servers: ModelServerRow[],
 };
-type SignIn = {host: HostConnections, engine: string, action: 'login' | 'logout', key: number};
+type Install = InstallWait & {failed: string}; // a sign-in waiting for the host to install the engine
+type SignIn = {host: HostConnections, engine: string, action: 'login' | 'logout', key: number, install?: Install};
 type Editing = {host: number, server: number}; // server 0 adds one
 
 const props = defineProps<{
@@ -60,11 +62,15 @@ const pending = shallowRef(props.ownHost ? pendingSignIn(props.userId) : '');
 const hostName = (host: HostConnections) => host.own ? props.texts.your_host : host.name || props.texts.unnamed;
 const format = (text: string, ...args: string[]) => args.reduce((t, a, i) => t.replace(`%[${i + 1}]s`, () => a), text);
 const label = (text: string, host: HostConnections, engine: string) => format(text, engineName(engine), hostName(host));
-const canSignIn = (host: HostConnections, engine: EngineConnection) => host.online && host.sign_in && !engine.problem && !engine.no_sign_in;
+const installable = ['not_installed', 'install_failed']; // an engine the host installs when someone connects it
+const canSignIn = (host: HostConnections, engine: EngineConnection) => host.online && host.sign_in && !engine.no_sign_in &&
+  (!engine.problem || !engine.from_list && installable.includes(engine.problem));
 const listProblems = ['installing', 'install_failed', 'no_download', 'blocked']; // an agent from the ACP list on its host
+const pinProblems: Record<string, string> = {not_installed: 'not_installed', installing: 'pin_installing', install_failed: 'pin_install_failed', no_download: 'no_download'};
 const canSignOut = (host: HostConnections, engine: EngineConnection) => host.online && host.sign_in && engine.problem !== 'missing' && !engine.from_list; // an old program still signs out; Anorak knows no sign-out of a list agent's
 function problem(e: EngineConnection): string {
   if (e.problem === 'blocked') return props.texts.not_available;
+  if (!e.from_list && pinProblems[e.problem]) return props.texts[pinProblems[e.problem]];
   if (listProblems.includes(e.problem)) return props.texts.missing;
   if (e.problem === 'too_old') return format(props.texts.too_old, e.version, e.min_version);
   if (e.problem === 'unsupported_cpu') return props.texts.unsupported_cpu;
@@ -105,6 +111,7 @@ async function refresh() {
 function show(list: HostConnections[]) {
   hosts.value = list;
   openPending();
+  followInstall();
   pace();
   const connected = [...new Set(list.flatMap((h) => h.engines.filter((e) => e.connection?.runnable).map((e) => e.name)))];
   document.dispatchEvent(new CustomEvent('agent-connections-changed', {detail: {connected}})); // the Your agents card's Add menu
@@ -152,6 +159,23 @@ function openPending() {
   setPending('');
   if (canSignIn(host, engine)) open(host, engine.name, 'login');
 }
+// followInstall opens the sign-in once the host installed the engine it waits for, or says why it can't
+function followInstall() {
+  const s = signIn.value;
+  if (!s?.install || s.install.failed) return;
+  const host = hosts.value.find((h) => h.id === s.host.id);
+  const engine = host?.engines.find((e) => e.name === s.engine);
+  const fail = (text: string) => {
+    signIn.value = {...s, install: {...s.install!, failed: text}};
+  };
+  const step = installStep(s.install, host, engine?.problem, Date.now());
+  if (step === 'open') open(host!, s.engine, 'login');
+  else if (step === 'seen') signIn.value = {...s, install: {...s.install, seen: true}};
+  else if (step === 'gone') fail(props.texts.missing);
+  else if (step === 'offline') fail(props.texts.offline);
+  else if (step === 'failed') fail(problem(engine!));
+}
+
 function setPending(engine: string) {
   pending.value = engine;
   setPendingSignIn(props.userId, engine);
@@ -180,7 +204,8 @@ let every = 0;
 let live = document.documentElement.getAttribute('data-user-events-connected') === 'true';
 // pace asks often while the person's own host gets ready, else as live updates allow
 function pace() {
-  const want = ownHost.value && ownHostPolls(ownHost.value.state) ? 3000 : live ? 60000 : 10000;
+  const installing = signIn.value?.install && !signIn.value.install.failed;
+  const want = installing || ownHost.value && ownHostPolls(ownHost.value.state) ? 3000 : live ? 60000 : 10000;
   if (want !== every) startRefresh(want);
 }
 function startRefresh(ms: number) {
@@ -210,12 +235,41 @@ function socketUrl(s: SignIn): string {
 // once the engine's program ends, the host checks the sign-in at once and reports it; an unchanged sign-in sends no
 // event, and a changed one's may be missed, so ask while that check is likely done
 function onTerminalState(state: TerminalState) {
+  if (state === 'installing' && signIn.value) {
+    signIn.value = {...signIn.value, install: {since: Date.now(), seen: false, failed: ''}};
+    pace();
+    refresh();
+    return;
+  }
   if (state !== 'ended') return;
   for (const t of afterEnd) clearTimeout(t);
   afterEnd = [setTimeout(refresh, 3000), setTimeout(refresh, 10000)];
 }
 
+// openWanted opens the Connect a link asked for (the ACP list's built-in cards): at once on the one host that runs the
+// engine, else its rows stand out, or a note says no host runs it yet
+const wanted = shallowRef('');
+const noneRuns = shallowRef('');
+function openWanted() {
+  const params = new URLSearchParams(window.location.search);
+  const engine = params.get('connect');
+  if (!engine) return;
+  params.delete('connect');
+  const rest = params.toString();
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+  const runs = hosts.value.filter((h) => h.engines.some((e) => e.name === engine));
+  if (!runs.length) {
+    noneRuns.value = engine;
+    return;
+  }
+  wanted.value = engine;
+  const only = runs.length === 1 ? runs[0].engines.find((e) => e.name === engine)! : null;
+  if (only && !signedIn(only) && canSignIn(runs[0], only)) open(runs[0], engine, 'login');
+  nextTick(() => document.querySelector(`.agent-host[data-host="${runs[0].id}"] .agent-engine[data-engine="${CSS.escape(engine)}"]`)?.scrollIntoView({block: 'center'}));
+}
+
 onMounted(() => {
+  openWanted();
   unsubscribe.push(
     onUserEvent('agent-connections', refresh),
     onUserEvent('worker-connected', () => {
@@ -248,6 +302,10 @@ onBeforeUnmount(() => {
       :admin-url="adminUrl" :texts="ownTexts" @sign-in="ensureOwnHost" @start="ensureOwnHost()"
     />
     <div v-if="!hosts.length && !ownHost" class="tw-text-text-light">{{ texts.no_hosts }}</div>
+    <div v-if="noneRuns" class="ui info message">
+      <div class="header">{{ format(texts.connect_none, engineName(noneRuns)) }}</div>
+      <p>{{ texts.connect_none_help }}</p>
+    </div>
     <div v-for="host in hosts" :key="host.id" class="agent-host" :data-host="host.id">
       <div class="agent-host-head flex-text-block">
         <SvgIcon name="octicon-server"/>
@@ -257,7 +315,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="!host.sign_in" class="agent-host-note tw-text-text-light">{{ texts.no_sign_in }}</div>
       <div v-if="!host.engines.length" class="agent-host-note tw-text-text-light">{{ texts.no_engines }}</div>
-      <div v-for="engine in host.engines" :key="engine.name" class="agent-engine flex-text-block tw-flex-wrap" :data-engine="engine.name">
+      <div v-for="engine in host.engines" :key="engine.name" class="agent-engine flex-text-block tw-flex-wrap" :class="{'agent-engine-wanted': engine.name === wanted}" :data-engine="engine.name">
         <span v-if="engine.from_list" class="acp-tile" :class="acpTileClass(engine.name)" aria-hidden="true">{{ engineLetter(engine.name) }}</span>
         <span v-else class="agent-engine-icon" :class="tileClass(engine.name)" aria-hidden="true">{{ engineLetter(engine.name) }}</span>
         <div class="agent-engine-info">
@@ -283,7 +341,8 @@ onBeforeUnmount(() => {
           <div v-if="noteLine(engine)" class="agent-engine-note tw-text-12">{{ noteLine(engine) }}</div>
         </div>
         <div class="flex-text-block tw-flex-wrap">
-          <span v-if="engine.problem && engine.from_list" class="agent-engine-state" :class="engine.problem === 'blocked' ? 'tw-text-yellow' : 'tw-text-text-light'"><SvgIcon name="octicon-dot-fill"/> {{ problem(engine) }}</span>
+          <span v-if="engine.problem === 'not_installed' || engine.problem === 'installing' && !engine.from_list" class="agent-engine-state tw-text-text-light"><SvgIcon name="octicon-dot-fill"/> {{ problem(engine) }}</span>
+          <span v-else-if="engine.problem && engine.from_list" class="agent-engine-state" :class="engine.problem === 'blocked' ? 'tw-text-yellow' : 'tw-text-text-light'"><SvgIcon name="octicon-dot-fill"/> {{ problem(engine) }}</span>
           <span v-else-if="engine.problem" class="agent-engine-state tw-text-yellow"><SvgIcon name="octicon-alert"/> {{ problem(engine) }}</span>
           <span v-else-if="engine.connection?.unusable" class="agent-engine-state tw-text-yellow"><SvgIcon name="octicon-alert"/> {{ texts.unusable }}</span>
           <span v-else-if="engine.connection?.connected || engine.servers.length" class="agent-engine-state tw-text-green"><SvgIcon name="octicon-dot-fill"/> {{ texts.connected }}</span>
@@ -321,8 +380,15 @@ onBeforeUnmount(() => {
           <span class="tw-flex-1">{{ label(signIn.action === 'login' ? texts.sign_in_to : texts.sign_out_of, host, signIn.engine) }}</span>
           <button ref="closeButton" class="ui small basic button" type="button" @click="signIn = null"><SvgIcon name="octicon-x"/> {{ texts.close }}</button>
         </div>
+        <div v-if="signIn.install" class="agent-install tw-text-13">
+          <div class="flex-text-block">
+            <template v-if="signIn.install.failed"><SvgIcon name="octicon-alert" class="tw-text-yellow"/> {{ signIn.install.failed }}</template>
+            <template v-else><SvgIcon name="octicon-download"/> {{ label(texts.installing_on, host, signIn.engine) }}</template>
+          </div>
+          <div v-if="!host.own && !host.builtin" class="tw-text-text-light tw-text-12 tw-mt-1">{{ texts.install_shared }}</div>
+        </div>
         <AgentTerminal
-          :key="signIn.key" :socket-url="socketUrl(signIn)" task="" :sign-in-url="loginUrl" :texts="terminalTexts" compact
+          v-else :key="signIn.key" :socket-url="socketUrl(signIn)" task="" :sign-in-url="loginUrl" :texts="terminalTexts" compact
           :once="signIn.action === 'logout'" :hints="signIn.action === 'login'"
           @state="onTerminalState" @leave="closeButton!.focus()"
         />
@@ -432,6 +498,14 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
   overflow: hidden;
+}
+
+.agent-install {
+  padding: 10px;
+}
+
+.agent-engine-wanted {
+  background: var(--color-hover);
 }
 
 .agent-sign-in-head {

@@ -17,7 +17,35 @@ export type TaskGit = {
   branch: GitBranch | null, commits: GitCommit[], more: number, merge?: GitMerge, checks?: GitChecks, pull?: GitPull,
   blocker?: string, settling: boolean, commit_checks?: Record<string, {state: string, context?: string}>,
   ci_branches?: GitCIBranch[], fleet_draft?: GitFleetDraft, repos?: GitTaskRepo[], repos_merged?: boolean, merge_all?: GitMergeAll,
+  files?: GitFiles, project?: GitProject, same_files?: GitSameFiles,
 };
+
+// A same-files chat's saves to its project, newest first, and the work a turn left that no save took yet.
+export type GitSameFiles = {
+  saves: Array<{commit: string, parent: string, time: string, files: {added: number, changed: number, deleted: number}, skipped?: number, build: number}>,
+  unsaved?: {reason: string, paths?: string[], message?: string, time: string},
+  history_url: string,
+};
+
+// changesHead is the commit Changes shows: the branch's head, or a same-files chat's latest save; '' before either
+export function changesHead(git: Pick<TaskGit, 'branch' | 'same_files'> | null | undefined): string {
+  return git?.branch?.head_sha ?? git?.same_files?.saves[0]?.commit ?? '';
+}
+
+// Whether a chat's branch is in its project, only in a project, where nothing opens a pull request.
+export type GitProject = {
+  state: 'no_branch' | 'not_added' | 'added' | 'nothing' | 'unknown', head?: string, base?: string, files: number, changed_at?: string, compare_url?: string, blocker?: string,
+  added?: {head: string, commit: string, time: string, files: {added: number, changed: number, deleted: number}, on_clash?: ClashSide},
+};
+// Why the last Add added nothing: the refusal's code, the hook's words, the files a clash is in.
+export type ClashSide = 'chat' | 'project';
+export type AddFailure = {error: string, message?: string, clash?: Clash};
+// A clash is between two heads, so an answer is for those: kept is the one that clashed again.
+export type Clash = {head: string, base: string, paths: string[], kept?: ClashSide};
+export const maxClashPaths = 20; // the server names no more
+
+// The commit the Files tab shows: the task's branch, or before it has one the branch its first Work turn starts from.
+export type GitFiles = {of: 'branch' | 'base', name: string, sha: string, upstream?: boolean, pushed_at?: string, edit_url?: string, url?: string};
 
 // Merge all of a task with added repos as the reader sees it: Order and Merged are every repo only when Complete.
 export type GitMergeAll = {
@@ -53,8 +81,14 @@ export type GitFleetDraft = {
 };
 
 // The task's changes since its branch left its base, at the head the git answered.
-export type DiffFile = {path: string, old_path?: string, status: string, additions: number, deletions: number, binary?: boolean, submodule?: boolean};
+export type DiffFile = {path: string, old_path?: string, status: string, additions: number, deletions: number, binary?: boolean, submodule?: boolean, link?: boolean};
 export type TaskDiff = {base_sha: string, head_sha: string, compare_url: string, files: DiffFile[], more: number, additions: number, deletions: number};
+
+// offersPull is whether the task's pull request can be opened now
+export const offersPull = (git: TaskGit | null) => Boolean(git?.branch && !git.project && !git.pull && !git.blocker);
+
+// offersAdd is whether the chat's work can be added to its project now
+export const offersAdd = (git: TaskGit | null) => git?.project?.state === 'not_added' && !git.project.blocker;
 
 // checkSeconds is how long a check's latest run took, when it ended
 export function checkSeconds(c: GitCheck): number | null {
@@ -97,7 +131,7 @@ const minGap = 1500; // between reads, whatever pokes them
 const failuresBeforeIdle = 4; // then a task that can't be read is asked as seldom as an idle one
 
 // kinds after which the task's git may have moved
-export const gitKinds = new Set(['checkpoint', 'turn.completed', 'turn.failed', 'attempt.started', 'plan.approved', 'message.user', 'pr.opened', 'task.takeover', 'task.closed', 'ci_pull.merged', 'repo_pr.opened', 'repo_pr.merged', 'repo.added', 'repo.removed', 'repo.branch_made', 'merge.ordered', 'merge_all.started', 'merge_all.stopped', 'merge_all.finished', 'pipeline_draft.ready', 'fleet_draft.ready']);
+export const gitKinds = new Set(['checkpoint', 'turn.completed', 'turn.failed', 'attempt.started', 'plan.approved', 'message.user', 'pr.opened', 'task.takeover', 'task.closed', 'ci_pull.merged', 'repo_pr.opened', 'repo_pr.merged', 'repo.added', 'repo.removed', 'repo.branch_made', 'merge.ordered', 'merge_all.started', 'merge_all.stopped', 'merge_all.finished', 'pipeline_draft.ready', 'fleet_draft.ready', 'x.project.added', 'x.project.saved', 'x.project.unsaved']);
 
 export class TaskGitFeed {
   private opts: TaskGitOptions;
@@ -105,8 +139,8 @@ export class TaskGitFeed {
   private failed = false;
   private failures = 0;
   private lastRead = 0;
-  private fetching = false;
-  private again = false;
+  private reading: Promise<void> | null = null;
+  private next: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pokeTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
@@ -138,14 +172,32 @@ export class TaskGitFeed {
     }, Math.max(pokeDelay, this.lastRead + minGap - Date.now()));
   }
 
-  // refresh reads the git now, or once more after the read on its way, so answers arrive in order
+  // refresh reads the git now, or once more after the read on its way, so answers arrive in order. It ends with that read.
   async refresh() {
-    if (this.stopped) return;
-    if (this.fetching) {
-      this.again = true;
-      return;
+    if (this.reading) await (this.next ??= this.readNext(this.reading));
+    else await (this.reading = this.read());
+  }
+
+  private async readNext(before: Promise<void>) {
+    try {
+      await before;
+    } finally {
+      this.next = null;
+      await this.refresh();
     }
-    this.fetching = true;
+  }
+
+  private async read() {
+    try {
+      await this.readNow();
+    } finally {
+      this.reading = null;
+    }
+    if (!this.next) this.schedule();
+  }
+
+  private async readNow() {
+    if (this.stopped) return;
     this.lastRead = Date.now();
     let git: TaskGit | null = null;
     try {
@@ -154,8 +206,6 @@ export class TaskGitFeed {
       git = await resp.json();
     } catch {
       // failed below, with the last answer kept
-    } finally {
-      this.fetching = false;
     }
     if (this.stopped) return;
     if (git) {
@@ -166,12 +216,6 @@ export class TaskGitFeed {
     } else {
       this.failures++;
       this.setFailed(true);
-    }
-    if (this.again) {
-      this.again = false;
-      this.refresh();
-    } else {
-      this.schedule();
     }
   }
 

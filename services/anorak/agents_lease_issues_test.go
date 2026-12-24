@@ -42,6 +42,7 @@ func TestAgentLeaseIssues(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, index, lease.Task)
 	assert.True(t, lease.IssueReferences)
+	assert.True(t, lease.KeptSessions)
 	at := func(sec int64) time.Time { return time.Unix(sec, 0).UTC() }
 	assert.Equal(t, []agent.LinkedIssue{
 		{IssueID: 1, Repo: "user2/repo1", Number: 1, Title: "issue1", State: "open", Body: "content for the first issue", Comments: []agent.IssueComment{
@@ -62,6 +63,6 @@ func TestAgentLeaseIssues(t *testing.T) {
 	turn := f.task(index).TurnID
 	_, err = IngestRunnerBatch(f.ctx, f.repo, index, host.ID, lease.Attempt, lease.Gen, []RunnerEvent{runnerEvent(agent.KindContextLoaded, turn, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: agent.ContextIssue, Issue: secret.ID}}})})
 	assertAgentErr(t, err, "invalid")
-	_, err = IngestRunnerBatch(f.ctx, f.repo, index, host.ID, lease.Attempt, lease.Gen, []RunnerEvent{runnerEvent(agent.KindContextLoaded, turn, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: agent.ContextIssue, Issue: 1}, {Kind: agent.ContextIssue, Issue: 4}}})})
+	_, err = IngestRunnerBatch(f.ctx, f.repo, index, host.ID, lease.Attempt, lease.Gen, []RunnerEvent{runnerEvent(agent.KindContextLoaded, turn, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: agent.ContextIssue, Issue: 1}, {Kind: agent.ContextIssue, Issue: 4, Reason: agent.ContextKept}}})})
 	require.NoError(t, err)
 }

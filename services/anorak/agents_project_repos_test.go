@@ -128,15 +128,17 @@ func TestAgentAddedReposReplay(t *testing.T) {
 			f.repo.ID: homePin, 3: {PRID: 11, Index: 5, Head: repoSHA2, Base: "main"},
 		}}),
 		repoEvent(agent.KindRepoPRMerged, repoUser, agent.RepoPRMerged{RepoID: 3, Index: 5, SHA: repoSHA3, Run: run}),
+		repoEvent(agent.KindRepoPRMerged, repoUser, agent.RepoPRMerged{RepoID: f.repo.ID, Index: 1, SHA: repoSHA3, Run: run}),
 		repoEvent(agent.KindMergeAllFinished, repoSystem, agent.MergeAllFinished{Run: run}),
 		repoEvent(agent.KindMergeOrdered, repoSystem, agent.MergeOrdered{Repos: []int64{f.repo.ID, 3, 4}}),
 		repoEvent(agent.KindMergeAllStarted, repoUser, agent.MergeAllStarted{Run: rest, Order: []int64{f.repo.ID}, By: 2, PRs: map[int64]agent.MergePR{f.repo.ID: homePin}}),
+		repoEvent(agent.KindRepoPRMerged, repoUser, agent.RepoPRMerged{RepoID: f.repo.ID, Index: 1, SHA: repoSHA2}), // by someone else, meanwhile
 		repoEvent(agent.KindMergeAllStopped, repoSystem, agent.MergeAllStopped{Run: rest, RepoID: f.repo.ID, Reason: "checks"}),
 	))
 	stopped := func() {
 		task := f.task(index)
-		assert.Equal(t, []any{rest, agent.MergeStopped, int64(2), []int64{f.repo.ID}, map[int64]agent.MergePR{f.repo.ID: homePin}, f.repo.ID, "checks"},
-			[]any{task.MergeRun, task.MergeState, task.MergeBy, task.MergeOrder, task.MergePins, task.MergeStoppedAt, task.MergeReason})
+		assert.Equal(t, []any{rest, agent.MergeStopped, int64(2), []int64{f.repo.ID}, map[int64]agent.MergePR{f.repo.ID: homePin}, f.repo.ID, "checks", repoSHA2},
+			[]any{task.MergeRun, task.MergeState, task.MergeBy, task.MergeOrder, task.MergePins, task.MergeStoppedAt, task.MergeReason, task.MergeHomeSHA})
 	}
 	stopped()
 
@@ -218,6 +220,8 @@ func TestAgentAddedReposDamage(t *testing.T) {
 			repoEvent(agent.KindMergeAllStarted, repoUser, agent.MergeAllStarted{Run: run, Order: []int64{f.repo.ID, 3}, By: 2, PRs: pins}),
 			repoEvent(agent.KindMergeAllFinished, repoSystem, agent.MergeAllFinished{Run: run}),
 		},
+		"home's merge outside a run":    {repoEvent(agent.KindRepoPRMerged, repoUser, agent.RepoPRMerged{RepoID: f.repo.ID, Index: 1, SHA: repoSHA1})},
+		"home's merge a run didn't pin": {started, repoEvent(agent.KindRepoPRMerged, repoUser, agent.RepoPRMerged{RepoID: f.repo.ID, Index: 2, SHA: repoSHA1, Run: run})},
 		"a run's merge it didn't pin": {
 			added, repoEvent(agent.KindRepoPROpened, repoUser, agent.RepoPROpened{RepoID: 3, Index: 5}), started,
 			repoEvent(agent.KindRepoPRMerged, repoUser, agent.RepoPRMerged{RepoID: 3, Index: 5, SHA: repoSHA1, Run: run}),

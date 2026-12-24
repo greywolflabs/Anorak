@@ -106,20 +106,20 @@ func planStartRules(store *repo_model.Repository, rules map[string]*StartRule, c
 		if !rule.HasRow() {
 			continue
 		}
+		if plan.Rows[p] == nil { // a use by hand of the same file is no problem, even under the same name: it runs the file
+			if i := slices.IndexFunc(others, func(t *anorak_model.Trigger) bool { return blocksFile(t, store) == p }); i >= 0 {
+				plan.Blocked[p] = others[i].Name
+				if _, ok := taken[rule.Name]; !ok {
+					taken[rule.Name] = p
+				}
+				continue
+			}
+		}
 		if who, ok := taken[rule.Name]; ok {
 			rule.Problems = append(rule.Problems, fmt.Sprintf("%s already posts anorak/%s: set another anorak.status", who, rule.Name))
 			continue
 		}
 		taken[rule.Name] = p
-		if plan.Rows[p] != nil {
-			continue
-		}
-		for _, t := range others {
-			if blocksFile(t, store) == p {
-				plan.Blocked[p] = t.Name
-				break
-			}
-		}
 	}
 	return plan
 }

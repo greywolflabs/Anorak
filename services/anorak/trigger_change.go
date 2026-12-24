@@ -30,7 +30,7 @@ var eventFilterHints = map[EventFilter]string{
 	FilterPackageNames: "to match every package", FilterPackageVersions: "to match every version",
 	FilterMediaTypes: "to match every media type", FilterDriveKinds: "to match docs and artifacts",
 	FilterCommands: "to match every comment", FilterTriggers: "to keep the triggers it waits for", FilterResults: "for success only",
-	FilterEventTypes: "to match every event type",
+	FilterEventTypes: "to match every event type", FilterIf: "to start whatever the event holds", FilterInputs: "to keep the settings' own values",
 }
 
 // ParseEventSettings reads settings as the pipeline tools give them, entries trimmed as in the Edit form. An empty list
@@ -77,7 +77,7 @@ func (s EventSettings) apply(ev *anorak_model.EventConfig) error {
 	var errs pipeline.FieldErrors
 	for _, filter := range slices.Sorted(maps.Keys(s)) {
 		values := s[filter]
-		if values == nil && et != nil && !slices.Contains(et.Filters, filter) {
+		if values == nil && et != nil && !et.TakesFilter(filter) {
 			errs = append(errs, pipeline.FieldError{Field: "settings." + string(filter), Message: "is not allowed for " + et.Name})
 			continue
 		}
@@ -114,6 +114,13 @@ func (s EventSettings) apply(ev *anorak_model.EventConfig) error {
 			ev.Results = values
 		case FilterEventTypes:
 			ev.EventTypes = values
+		case FilterIf:
+			if len(values) > 1 {
+				errs = append(errs, pipeline.FieldError{Field: "settings.if", Message: "is one condition: join them with &&"})
+			}
+			ev.If = strings.Join(values, " && ")
+		case FilterInputs:
+			ev.Inputs = values
 		}
 	}
 	if len(errs) > 0 {

@@ -60,8 +60,8 @@ func (d *pipelineDriver) runRef(ctx context.Context, ref string) (git.RefName, s
 	invalid := func(format string, args ...any) (git.RefName, string, error) {
 		return "", "", agentErr(http.StatusUnprocessableEntity, "invalid", format, args...)
 	}
-	if ref = strings.TrimSpace(ref); ref == "" && d.task == 0 {
-		ref = d.repo.DefaultBranch // as the Run form starts
+	if ref = strings.TrimSpace(ref); ref == "" && (d.task == 0 || d.lease != nil && d.lease.task.WorkspaceMode == agent.WorkspaceSameFiles) {
+		ref = d.repo.DefaultBranch // as the Run form starts; a same-files chat's work is there
 	}
 	if ref == "" {
 		if d.branch == "" {

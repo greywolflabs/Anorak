@@ -60,6 +60,11 @@ func MarkPipelineRepoFor(ctx context.Context, repo *repo_model.Repository, creat
 		if err != nil || has {
 			return err
 		}
+		if is, err := IsProject(ctx, repo.ID); err != nil {
+			return err
+		} else if is {
+			return ErrIsProject
+		}
 		if err := DeleteCILinksTo(ctx, repo.ID); err != nil { // one an add raced in after an unmark doesn't come back
 			return err
 		}

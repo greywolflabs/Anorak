@@ -43,6 +43,30 @@ If the server has no free place for another person, the card says so: ask a site
 container doesn't start, Anorak keeps trying every 10 seconds, and **Try again** asks at once; a site administrator can
 see why in **Site Administration → Agents**, which lists every person's agent host with its state, image and disk.
 
+## Preview on an agent host
+
+A task's [Preview](/ai-workspace/preview/) shows an app that runs on the task's agent host. The built-in host and each
+person's container on a multi-user install run apps from the install on, and an upgrade turns it on for theirs too:
+the install writes `"previews": true` into their sandbox config. [Another host](#add-another-agent-host) runs apps only
+once its config says so too; until then a task there says **The agent host this task works on can't run apps yet**.
+
+- **Where apps run**: as the driver's account, in the task's folder, like the driver's own terminal, so they use the
+  machine's CPU, memory and disk as anything run there does (on a multi-user install, inside the person's container
+  and its limits). The app listens on whatever port it picks on the host's own `localhost`. Nothing on the host needs
+  opening: the host reaches Anorak, as it does for terminals, and only ever connects to a port a process of that app
+  holds, never one of Anorak's own.
+- **How many**: one per task, four running per person across all hosts, and 16 on a host at once, counting apps
+  started in terminals. Set another cap for a host with `"preview_max_apps"` (1 to 64) in its sandbox config.
+- **When they stop**: when the driver or the agent stops them, the task is completed or archived, nobody looked for
+  two hours (`PREVIEW_IDLE` on the server, see [Preview](/install-and-upgrade/#preview)), someone takes the task over,
+  a turn moves the folder or it's saved or removed, or the host itself stops or restarts. An app started in a terminal
+  only loses its Preview then: it keeps running in the terminal until it's stopped there.
+- **Linux, macOS and Windows (WSL2)** work the same. A host finds an app's ports in `/proc` on Linux and WSL2, and with
+  `lsof` on macOS.
+
+To keep apps off a whole server, a site admin switches Preview off (see [Preview](/install-and-upgrade/#preview)); a
+repository's admins can switch it off for their repository under **Settings → Agents**.
+
 ## Connect Claude, Codex, OpenCode, Gemini CLI or Antigravity
 
 Each person signs in with their own account, on each host that runs their agents:
@@ -60,6 +84,13 @@ Each person signs in with their own account, on each host that runs their agents
 
 4. When the sign-in ends, the page shows **Connected**, with the kind of sign-in (**Subscription** or **API key**),
    the plan, and when the host last checked.
+
+Antigravity doesn't need installing first. On a host that takes [agents from the ACP list](#on-each-host) and has no
+Antigravity of its own, it shows **Not installed on this host yet: Connect installs it**. **Connect** then has the host
+download Antigravity 1.5.27, check it and install it, which takes a minute or two, and opens the sign-in when that's
+done. On a host shared by several people, it's installed once for everyone there, and each person still signs in with
+their own account. A host whose processor can't run it, or with no Antigravity build for its kind of machine (an
+Intel Mac, or Linux with musl), says so instead. If the install fails, **Connect** tries again.
 
 A few minutes after you connect, the model pickers list the models the engine offers you. For OpenCode that's the
 models of the providers you signed in to it with, each named after its provider and model and with its own
@@ -170,8 +201,10 @@ Anorak runs Antigravity with settings of its own for each turn, so it works like
   `GEMINI.md`, `AGENTS.md`, rules and skills still reach Antigravity.
 - Your own Antigravity settings can't loosen these rules. If your own Antigravity MCP servers include one named
   `anorak`, rename it: its name is taken by Anorak's tools.
-- Antigravity's own updates are off, also in the host's terminal: the host's admin updates it, and running the
-  install script again with `--antigravity` puts back the checked release if it moved. A newer version than the one Anorak was checked with
+- Antigravity's own updates are off, also in the host's terminal: a newer one comes with the Anorak upgrade that was
+  checked with it. When the install script put it in place (`--antigravity`), running the script again puts back the
+  checked release if it moved; when the host installed it on **Connect**, the host checks its files before every
+  start and installs it again on the next **Connect** if they changed. A newer version than the one Anorak was checked with
   (1.5.27) runs build turns, and its planning, review and pipeline turns, effort and picking up a turn after a restart wait until Anorak is checked with it.
 
 Antigravity needs a processor with PCLMUL. Most do, but a virtual machine whose CPU type doesn't pass it on (for
@@ -190,7 +223,8 @@ person's own private space on the host, with the same approval questions.
 1. Open **Site Administration → Agents**. The box **Agents from the ACP list** shows the agents allowed so far.
    Site admins also find **Add from the ACP list** under **Settings → AI → Agents**, next to their engines.
 2. Click **Add from the ACP list** and pick an agent. Anorak's own engines show as **Built in** and can't be added a
-   second time.
+   second time: their **Connect** opens their row in **Settings → AI → Agents** (and their sign-in, when only one of
+   your hosts runs them), or says that none of your hosts runs them yet.
 3. Read who makes it, its license, the version (Anorak pins it: hosts install this one and only this one), where its
    files come from and their checksum, a fingerprint that tells whether a host got the right file. When the list gives
    no checksum for a download, paste one from its makers' release page: it's pinned and checked the same way, but it's
@@ -223,7 +257,9 @@ from the install, and [another host](#add-another-agent-host) needs `"acp_agents
 Anorak brings its own Node.js (26 LTS) and uv, pinned and checked the same way, so the host needs neither; there's no
 Node.js for Linux with musl (like Alpine), so npm agents don't run there. A host installs an agent as
 soon as an admin allows it, checks the download against its checksum, and checks every installed file again before
-each start, so an agent that changed its own files is stopped. It never updates one by itself.
+each start, so an agent that changed its own files is stopped. It never updates one by itself. Such a host also
+installs Antigravity, the same way, the first time someone connects it there, unless its settings file already names an
+Antigravity program.
 
 The box shows, for each agent, how many hosts have it installed. **Hosts** opens its state on each host:
 **Installed**, **Not installed** (still downloading, the download failed and the host tries again, or the list has no
@@ -456,8 +492,8 @@ again through another app replaces that connection, and Anorak asks first, namin
 
 Pipeline nodes that run as you use your connection when they call a server that signs in each person: when you start or
 approve the run, or when nobody starts it and the node has your Run as OK. A node whose person hasn't connected the
-server, or whose connection needs reconnecting, fails at once and shows up on that person's Home under **Needs your
-connection**, with **Connect**. See [servers that sign each person in](/pipelines/mcp-tools/#servers-that-sign-each-person-in).
+server, or whose connection needs reconnecting, fails at once and shows up in that person's Home
+[Overview](/getting-started/#overview) under **Needs your connection**, with **Connect**. See [servers that sign each person in](/pipelines/mcp-tools/#servers-that-sign-each-person-in).
 
 ### In your chat tasks
 
@@ -615,13 +651,15 @@ root:
    Accounts**) to their OS user, and names the root folder and the programs:
 
    ```json
-   {"users": {"2": "anorak-alex"}, "root": "/srv/anorak-sandboxes", "engines": {"claude": "/usr/local/bin/claude"}, "path": "/usr/local/bin:/usr/bin:/bin", "tmux": "/usr/bin/tmux"}
+   {"users": {"2": "anorak-alex"}, "root": "/srv/anorak-sandboxes", "engines": {"claude": "/usr/local/bin/claude"}, "path": "/usr/local/bin:/usr/bin:/bin", "tmux": "/usr/bin/tmux", "previews": true}
    ```
 
    `engines` names each engine's program by the engine: `claude`, `codex`, `opencode`, `gemini` or `antigravity`. OpenCode must be 2.5.0 or
    later; its installer puts it in the home of the user that runs it, so install it somewhere every person can run,
    for example `curl -fsSL https://opencode.ai/v2/install | HOME=/opt/opencode bash -s -- --version 2.5.0 --no-modify-path`
-   gives `/opt/opencode/.opencode/bin/opencode`. Gemini CLI must be 0.73.0 or later and needs Node.js 20 or later on `path`, for
+   gives `/opt/opencode/.opencode/bin/opencode`. Gemini CLI must be 0.73.0 or later and needs Node.js 20 or later on `path`: the
+   machine's own, or Anorak's, which `anorak agent-runner node-setup --dir /opt/anorak-node` downloads, checks and
+   keeps in `/opt/anorak-node/current/bin`. For
    example `npm install -g --prefix /opt/gemini @google/gemini-cli@0.73.0` gives `/opt/gemini/bin/gemini`; then run
    `anorak agent-runner gemini-setup` as root, which writes Anorak's settings for every Gemini CLI on the machine.
    Antigravity must be 1.5.27 or later: download `agy_cli_linux_x64.tar.gz` (or `_arm64`) of its
@@ -629,12 +667,17 @@ root:
    SHA-512 below, and install the `antigravity` file it holds as, for example, `/opt/antigravity/agy`: x64
    `10e4b681c388e020d56f25e07c1838d5dee2a23a57b2cd36bc354c02a58d212b6cbc3b0b7e713c8acd697ac1e74317abbd60aeebb6351ae21c3a158c7ecef8be`,
    arm64 `a3fd0c0844122e9c49471dca97064a34767291243466465be87ade0a258c2f3f36b206b3d0b3c4d281464a8541f56f8675c179952bb258b75d018b95e4d2bf23`.
+   Or leave `antigravity` out of `engines` and set `"acp_agents": true` (below): the host then installs Antigravity
+   1.5.27 itself the first time someone connects it, once for everyone on the machine.
 
    Agents a site admin allows from the ACP list run only on a host whose config also says `"acp_agents": true`. The
    host downloads and installs them in `acp-agents` next to its `.anorak-runner.json` (step 5), or the folder
    `acp_agents_dir` names in that file. Every person's account runs them from there, so every folder on the way needs
    `o+x`; when the host runs from a private folder, set `acp_agents_dir` to one such as `/var/lib/anorak-agents`, owned
    by the host's account. Until the people's accounts can reach it, the host installs none and its log says why.
+
+   `"previews": true` lets the host run tasks' apps for the [Preview](#preview-on-an-agent-host); leave it out and
+   tasks on this host have none.
 
 4. **Let the host start the sandbox as each person**, with a sudo rule for the account the host runs as (here
    `anorak-runner`):
@@ -661,6 +704,133 @@ root:
 The host shows **Online** once it reports in, and the people its config maps under **People**. The
 [agents spec](https://github.com/greywolflabs/Anorak/blob/main/docs/anorak/agents.md#the-sandbox) describes the
 rest of the sandbox config.
+
+## A task's next message continues its agent's session
+
+A task's next message continues the agent's own session, Claude Code's session, Codex's thread or OpenCode's session,
+instead of starting the agent again with the task's conversation so far. So the agent still has what it read and did,
+and a long chat usually costs far less: in our measurements of a task of 20 messages, about two thirds less with Claude
+Code on Sonnet, and with Codex and OpenCode well under half the new input. It depends on the model and how big the
+session gets: long tasks on Haiku cost more (see [How long a session lasts](#how-long-a-session-lasts)). It's on for
+every agent host, people's own containers on a multi-user install included, and for Claude Code, Codex and OpenCode
+(version 2.5.0, the one Anorak installs). Agents of the other engines, and those an admin added from the ACP list, start
+again with every message.
+
+### Turn it off
+
+Open the host's page and click the switch under **Kept sessions**. The switch isn't on the list of hosts: a site admin
+opens **Site Administration → Agents** and clicks the host's name under **Instance agent hosts**, such as **Built-in**,
+or for a person's container its **Last online** time under **People's agent hosts**; an organization's owners and a
+repository's admins open the host's page under **Settings**, for their hosts. It's for everyone on the host, from
+its next message, with no restart: a message already running finishes as it started. Click it again to turn it back
+on. With it off, every message starts the agent again with the conversation so far.
+
+Scripts and agents can do the same through the REST API, as the same people: each host that
+`GET /api/v1/admin/agents/hosts` (or an organization's or repository's `agents/hosts`) lists says under
+`keep_sessions` whether it keeps sessions from its next message (`on`), what decides it (`source`: the `switch`, the
+host's own `file`, or `older_host`), the switch as the page shows it and what the file says. `PUT
+.../agents/hosts/<id>/keep-sessions` with `{"on": false}` or `{"on": true}` turns the switch off or on.
+
+![The host page's Kept sessions card: the switch Continue each task's agent session, and what it does](../../assets/admin-agent-host-kept-sessions.png)
+
+Whoever runs the host's machine can also decide it in the host's own file (not in a person's container, whose file
+Anorak writes each time it starts), which then wins over the switch:
+`"keep_sessions": false` turns it off and `"keep_sessions": true` on, read when the host starts. While the file
+decides, the card says so; take the line out and restart the host to use the switch again. An
+[agent host you added](#add-another-agent-host) on an older version than the server ignores the switch and keeps
+sessions only if its own file turns them on; its card says so until you update it.
+
+| Host | Its file | Restart it with |
+|---|---|---|
+| The built-in host on Linux, and on Windows inside Ubuntu (WSL2) | `/var/lib/anorak/agent-host/runner.json` | `sudo systemctl restart anorak-agent-host` |
+| The built-in host on a Mac | `/var/lib/anorak/agent-host/runner.json` | `sudo launchctl kickstart -k system/sh.anorak.agent-host` |
+| [Another agent host](#add-another-agent-host) | `.anorak-runner.json` in the folder the host runs from | however you run it, such as its systemd service |
+
+The built-in host's file belongs to the account Anorak runs as, which edits it without `sudo`, and an upgrade keeps it.
+
+### What is kept, and where
+
+Next to the built-in host's file, `runner.json.spool/workspace-records` holds the host's note of each folder's kept
+session. The folders themselves are in that account's `~/.anorak`, and the agent's own files of a session in its home
+too, as with the switch off: `~/.claude/projects` for Claude Code, `~/.codex/sessions` for Codex and
+`~/.local/share/opencode` for OpenCode, on every system.
+
+A multi-user install keeps a person's session in their own container's files, both Anorak's note of it and the
+agent's own, so it carries on after the container restarts, such as after an upgrade of Anorak. After **Delete
+files**, or once the host was removed and the person signed in again, the next message starts a new session, as it
+does when the agent's own files of the session are gone.
+
+### When a message starts a new session
+
+A message continues the session when it comes from the same person as the one before, runs on the same host, in the
+same folder and with the same engine again, and nothing happened in the task since that Anorak can't tell the session in
+words. The rules Anorak gives the agent that can change from one message to the next, such as naming the task, its
+branch, the issues linked to it or commits not pushed yet, come with every message, and one a message leaves out no
+longer applies, so they don't start the session over. Otherwise it starts a new session with the conversation so far,
+as with the switch off:
+
+- after a takeover, or after a turn that failed or was stopped
+- when planning turns to building, since each has its own folder
+- when the folder was made again or brought to another commit
+- when what holds for the whole session changed, such as the agent's own instructions after someone edited them
+- with Codex, when the message offers the agent a tool its session wasn't given, such as one a setting changed since:
+  Codex keeps the tools a session started with
+- after a long pause, when the session has grown big: the engine keeps what a session has read ready for a while after
+  its last request, Claude Code an hour or five minutes depending on how it caches for the account, Codex at least an
+  hour, so Anorak counts an hour for it, and OpenCode five minutes. Continuing after that means paying to load all of it again, which for a big
+  session costs more than starting new (5 times as much for a session of about 160,000 tokens, measured with Claude Code
+  and Sonnet). So once that time has passed, a session over 45,000 tokens starts new and a smaller one continues. The
+  new session gets the conversation so far, but not everything the agent read, so it may read a file again
+- after the engine shortened the session by itself: when a session nears the most the model can hold (with Claude
+  Code about 967,000 tokens of a million; Codex has its own limit per model), the engine replaces what came before
+  with a summary and goes on. The summary may leave out what Anorak told the agent, such as your memory, so the next
+  message starts a new session that gets your memory and the conversation so far again, as with the switch off. The
+  message that was running when it happened finishes on the summary
+- when the engine can't continue the session, such as one it no longer keeps: when it starts, Claude Code deletes the
+  sessions it hasn't written to for 30 days (its `cleanupPeriodDays` setting on the host), and Codex can't continue a
+  thread whose file is gone from its home folder on the host, nor OpenCode a session gone from `~/.local/share/opencode`
+  there. The message then starts a new session right away,
+  without an error
+
+### What the task page says
+
+The task page says it under the message box, after the context figure, for the latest message: **Continued its
+session**, or **New session** with the first reason, such as **New session · after a long pause**. A planning or
+building's first message says **New session** alone. When the engine shortened the session, it also says **Shortened
+its session**. Point at it to see every reason. The **Context used** card in the side column says the same first in
+**This task**, for each message, with every reason in words and the size the session was shortened at, and marks the
+other tasks and linked issues a continued session already had as **in the session**. With the switch off, only
+**Shortened its session** shows (see [Long tasks](/ai-workspace/#long-tasks)). The host's log also says for each
+message whether it continued, and when it didn't, why.
+
+![A task whose latest message continued its session and then shortened it: under the message box, the context figure, then Continued its session · Shortened its session, and the Context used card with both first in This task, the second at 967k tokens](../../assets/kept-session-line.png)
+
+### How long a session lasts
+
+A long session has no size limit of Anorak's own. We measured two long Claude Code tasks of big file reads and
+changes, with the switch off and on. At Sonnet's prices both cost less kept, though not at every size; on Haiku as
+billed the kept task cost far more:
+
+- with small changes on Sonnet, the whole task cost a third less kept, up to half of what the model can hold. The kept
+  session also answered a question about a file it had read early on without reading it again
+- with bigger changes of six to nine requests each on Haiku, priced at Sonnet's prices, the whole task cost nearly 40%
+  less kept. But past about 280,000 tokens each such change cost more in the kept session than in a new one
+- in both, we estimate from the measured tokens that starting the session over once, somewhere between 230,000 and
+  330,000 tokens, and then continuing the new one would have made the whole task about a sixth cheaper still. The new
+  session gets only the start of each file read earlier, so the agent may have to read files again
+- on Haiku 5.5 as billed, the kept task cost almost four times the task with the switch off: Haiku's price per token
+  rises once a request passes 100,000 tokens, and once a kept session is that big, every request in it is. So if a
+  host's long tasks run on Haiku 5.5, [turn kept sessions off](#turn-it-off) on that host
+
+So apart from the engine shortening it, a session's size doesn't end it. Besides the cases above, time limits how long
+a session can be continued:
+
+- a session over 45,000 tokens starts new once more time has passed since its last request than the engine keeps it
+  ready (Claude Code an hour or five minutes, Codex an hour, OpenCode five minutes), however often it was continued before that
+- Claude Code keeps a session 30 days after it last wrote to it, unless its `cleanupPeriodDays` setting on the host
+  says otherwise; Codex keeps a thread as long as its file stays in its home folder on the host (`~/.codex/sessions`)
+- the task's folder must still be there: it goes when the task is deleted, or once the task has been completed and
+  unchanged for 7 days
 
 ## When an agent doesn't start
 

@@ -69,7 +69,7 @@ func taskPush(events []agent.Envelope, final agent.Status, driverID int64) (webp
 // pushTaskWrite queues the push a committed write asks for, for the task's driver.
 func pushTaskWrite(repo *repo_model.Repository, task *anorak_model.AgentTask, events []agent.Envelope) {
 	event, ok := taskPush(events, task.Status, task.DriverID)
-	if !ok {
+	if !ok || event == webpush_service.EventFinished && task.QueuedID != "" && endedWell(task) { // its waiting message is sent next
 		return
 	}
 	tag := webpush_service.TaskTag(repo.ID, task.Index)

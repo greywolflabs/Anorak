@@ -10,7 +10,9 @@ import (
 	"slices"
 
 	anorak_model "gitea.dev/models/anorak"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
@@ -28,18 +30,6 @@ const (
 	tplAgentsSidebarRows    templates.TplName = "repo/agents/sidebar_rows"
 	tplAgentsSidebarMatches templates.TplName = "repo/agents/sidebar_matches"
 )
-
-// homeRow is an inbox row as the page shows it.
-type homeRow struct {
-	*anorak_service.InboxRow
-	shared_anorak.TaskRow
-	Paused      string // why its host can't start it yet, for a queued task the doer drives
-	Key         string // its group's, for the state its dot shows
-	RepoName    string // without the owner when it's the doer's
-	OtherEngine bool   // its engine isn't the one the doer's tasks there start on
-	Pinned      bool
-	Mark        anorak_model.AgentRepoMark
-}
 
 // homeNoStart is why Home has no prompt box though it lists repos: all are empty, so none has a branch to start a task
 // from. Link is one of them, whose page offers a first commit.
@@ -61,7 +51,7 @@ type homeAlert struct {
 func pausedText(ctx *context.Context, prefix, reason, engine, host, repo string) string {
 	var args []any
 	switch reason {
-	case anorak_service.PausedNotSignedIn, anorak_service.PausedHostCantRun, anorak_service.PausedNoServer, anorak_service.PausedServerKey:
+	case anorak_service.PausedNotSignedIn, anorak_service.PausedHostCantRun, anorak_service.PausedNoServer, anorak_service.PausedServerKey, anorak_service.PausedHostTooOld:
 		args = []any{engine, host}
 	case anorak_service.PausedAddedReposHost:
 		args = []any{engine, host, setting.AppVer}
@@ -79,21 +69,6 @@ func pausedText(ctx *context.Context, prefix, reason, engine, host, repo string)
 // engineName is how pages name an engine (templates/repo/agents/engine_name.tmpl).
 func engineName(name string) string {
 	return agent.EngineDisplay(name)
-}
-
-// homeGroup is one section of the inbox.
-type homeGroup struct {
-	Key     string // the locale key's last part and the section's id
-	Rows    []homeRow
-	Updates []homeUpdate // Needs you's shared pipeline updates, above its tasks
-	Count   int
-}
-
-// homeUpdate is an Ask me offer's line in Needs you.
-type homeUpdate struct {
-	*anorak_service.HomeUpdate
-	RepoName string
-	Mark     anorak_model.AgentRepoMark
 }
 
 // ShowsAgentsHome reports whether signing in lands the doer on the agents home: agents are on and the instance's
@@ -161,8 +136,20 @@ func sidebarFocus(focus *anorak_service.HomeRepo, opened bool) *shared_anorak.Si
 }
 
 // AgentsHome is the signed-in home of docs/anorak/agents.md ("Home"), like T3 Code's: the AI workspace with no task
-// open, its sidebar listing every repo, the prompt box and the inbox in the middle, the agent hosts' status beside.
+// open, its sidebar listing every repo, a question and the prompt box in the middle, and Overview behind a tab on the
+// right edge.
 func AgentsHome(ctx *context.Context) {
+	if ctx.Req.Method == http.MethodGet { // before the sidebar, which then lists it
+		about := ctx.Locale.TrString("agents.project.starter_about", templates.NewAnorakUtils(ctx).DocsURL("ai-workspace/projects/"))
+		made, err := anorak_service.EnsureStarterProject(ctx, ctx.Doer, ctx.Locale.TrString("agents.project.starter_name"), about)
+		if err != nil {
+			log.Error("EnsureStarterProject %d: %v", ctx.Doer.ID, err) // Home works without it, and the next visit tries again
+		} else if made != 0 {
+			if err := shared_anorak.SetSidebarOpen(ctx, made, true); err != nil { // opened, as a project made in the popup
+				log.Error("SetSidebarOpen %d: %v", made, err) // made all the same, only folded
+			}
+		}
+	}
 	ask, ok := homeAskOf(ctx)
 	if !ok {
 		return
@@ -202,6 +189,25 @@ func AgentsSidebar(ctx *context.Context) {
 	}
 	ctx.Data["AgentSidebar"] = sidebar
 	ctx.HTML(http.StatusOK, tplAgentsSidebarRows)
+}
+
+// AgentsSidebarFold remembers a section of the doer's sidebar folded (folded=true) or opened, on every page that has it.
+func AgentsSidebarFold(ctx *context.Context) {
+	folded := ctx.FormOptionalBool("folded")
+	if !folded.Has() {
+		ctx.HTTPError(http.StatusBadRequest)
+		return
+	}
+	known, err := shared_anorak.SetSidebarFolded(ctx, ctx.FormString("section"), folded.Value())
+	if err != nil {
+		ctx.ServerError("SetSidebarFolded", err)
+		return
+	}
+	if !known {
+		ctx.HTTPError(http.StatusBadRequest)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
 }
 
 // AgentsSidebarSearch is the doer's tasks of every repo whose title holds q and the past tasks whose conversation
@@ -244,6 +250,17 @@ type homeStartRepo struct {
 	Color  string                     `json:"color"`          // the doer's colour and icon for it
 	Icon   string                     `json:"icon"`
 	Mark   anorak_model.AgentRepoMark `json:"-"`
+
+	Project bool   `json:"project,omitempty"` // Short is its name
+	Seen    string `json:"seen,omitempty"`    // a project's: anorak_model.SeenByOnlyYou or SeenByOthers
+}
+
+// Label is how the picker lists it.
+func (r homeStartRepo) Label() string {
+	if r.Project {
+		return r.Short
+	}
+	return r.Name
 }
 
 // prepareAgentsHome reads the home; the full page also reads its prompt box's first repo, which the refreshes keep.
@@ -256,81 +273,33 @@ func prepareAgentsHome(ctx *context.Context, full bool, ask homeAsk) bool {
 	}
 	if focus := ask.focus; focus != nil {
 		ctx.Data["HomeFocus"] = focus.Repo.FullName()
-		if !slices.ContainsFunc(home.Repos, func(r *anorak_service.HomeRepo) bool { return r.Repo.ID == focus.Repo.ID }) {
-			home.Repos = append(home.Repos, focus)
+		list := &home.Repos
+		if focus.Project {
+			list = &home.Projects
+		}
+		if !slices.ContainsFunc(*list, func(r *anorak_service.HomeRepo) bool { return r.Repo.ID == focus.Repo.ID }) {
+			*list = append(*list, focus)
 		}
 	}
-	var tasks []*anorak_model.AgentTask
-	for _, rows := range home.Inbox.Groups {
-		for _, row := range rows {
-			tasks = append(tasks, row.Task)
-		}
-	}
-	taskRows, err := shared_anorak.TaskRows(ctx, tasks)
-	if err != nil {
-		ctx.ServerError("TaskRows", err)
-		return false
-	}
-	pinned, err := anorak_model.AgentTasksPinned(ctx, ctx.Doer.ID, tasks)
-	if err != nil {
-		ctx.ServerError("AgentTasksPinned", err)
-		return false
-	}
-	perRepo, fallback, err := anorak_service.DefaultEngines(ctx, ctx.Doer.ID)
-	if err != nil {
-		ctx.ServerError("DefaultEngines", err)
-		return false
-	}
+	offered := slices.Concat(home.Projects, home.Repos) // as the prompt box lists them
 	updates, err := anorak_service.HomeUpdates(ctx, ctx.Doer, 0)
 	if err != nil {
 		ctx.ServerError("HomeUpdates", err)
 		return false
 	}
-	repoIDs := make([]int64, 0, len(tasks)+len(updates)+len(home.Repos))
-	for _, t := range tasks {
-		repoIDs = append(repoIDs, t.RepoID)
-	}
-	for _, u := range updates {
-		repoIDs = append(repoIDs, u.Repo.ID)
-	}
-	for _, r := range home.Repos {
-		repoIDs = append(repoIDs, r.Repo.ID)
-	}
-	setups, err := anorak_model.AgentRepoSetupsOf(ctx, ctx.Doer.ID, repoIDs) // the doer's colours and icons, for every row and the prompt box
-	if err != nil {
-		ctx.ServerError("AgentRepoSetupsOf", err)
-		return false
-	}
-	var groups [4]homeGroup
-	for i, key := range []string{"needs_you", "review", "running", "quiet"} {
-		groups[i].Key = key
-		for _, row := range home.Inbox.Groups[i] {
-			r := homeRow{InboxRow: row, TaskRow: taskRows[0], Key: key, RepoName: row.Repo.FullName(), Pinned: pinned[row.Task.ID], Mark: setups[row.Repo.ID].Mark()}
-			if row.Repo.OwnerID == ctx.Doer.ID {
-				r.RepoName = row.Repo.Name
-			}
-			if engine := cmp.Or(perRepo[row.Repo.ID], fallback); engine != "" && row.Task.Engine != engine {
-				r.OtherEngine = true
-			}
-			if reason := home.Paused[row.Task.ID]; reason.Code != "" {
-				r.Paused = pausedText(ctx, "agents.home.paused_", reason.Code, engineName(row.Task.Engine), "", reason.Repo)
-			}
-			groups[i].Rows = append(groups[i].Rows, r)
-			taskRows = taskRows[1:]
-		}
-	}
-	for _, u := range updates {
-		row := homeUpdate{HomeUpdate: u, RepoName: u.Repo.FullName(), Mark: setups[u.Repo.ID].Mark()}
-		if u.Repo.OwnerID == ctx.Doer.ID {
-			row.RepoName = u.Repo.Name
-		}
-		groups[anorak_service.InboxNeedsYou].Updates = append(groups[anorak_service.InboxNeedsYou].Updates, row)
+	for _, u := range updates { // a shared pipeline update needs the doer too, as the task list counts it
 		if r := slices.IndexFunc(home.Repos, func(r *anorak_service.HomeRepo) bool { return r.Repo.ID == u.Repo.ID }); r >= 0 {
 			home.Repos[r].NeedsYou++
 		}
 	}
-	for i := range groups {
-		groups[i].Count = len(groups[i].Rows) + len(groups[i].Updates)
+	repoIDs := make([]int64, len(offered))
+	for i, r := range offered {
+		repoIDs[i] = r.Repo.ID
+	}
+	setups, err := anorak_model.AgentRepoSetupsOf(ctx, ctx.Doer.ID, repoIDs) // the doer's colours and icons, for the prompt box
+	if err != nil {
+		ctx.ServerError("AgentRepoSetupsOf", err)
+		return false
 	}
 	connected := false
 	for _, h := range home.Hosts {
@@ -338,16 +307,20 @@ func prepareAgentsHome(ctx *context.Context, full bool, ask homeAsk) bool {
 			connected = connected || e.Connection != nil && e.Connection.Connected || len(e.Servers) > 0
 		}
 	}
-	ctx.Data["HomeGroups"] = []homeGroup{groups[anorak_service.InboxRunning], groups[anorak_service.InboxNeedsYou], groups[anorak_service.InboxReview]} // TJ: running first, under the prompt box that starts them
-	ctx.Data["HomeQuiet"] = groups[3]
-	ctx.Data["HomeQuietMore"] = home.Inbox.QuietMore
-	ctx.Data["HomeRepos"] = home.Repos
+	ctx.Data["HomeRepos"] = offered
+	canMakeProjects, err := anorak_service.CanMakeProjects(ctx, ctx.Doer)
+	if err != nil {
+		ctx.ServerError("CanMakeProjects", err)
+		return false
+	}
+	ctx.Data["HomeNewProject"] = canMakeProjects
 	ctx.Data["HomeHosts"] = home.Hosts
 	ctx.Data["HomeConnected"] = connected
 	ctx.Data["HomePulls"] = home.Pulls
 	ctx.Data["HomeFailing"] = home.Failing
 	ctx.Data["HomeApprovals"] = home.Approvals
 	ctx.Data["HomeMCPNeeds"] = home.MCPNeeds
+	ctx.Data["HomeWaits"] = len(home.Approvals) + len(home.MCPNeeds) // one per sign-in's server, as Overview groups them
 	alerts := make([]homeAlert, 0, len(home.Alerts))
 	for _, a := range home.Alerts {
 		host := ""
@@ -367,33 +340,52 @@ func prepareAgentsHome(ctx *context.Context, full bool, ask homeAsk) bool {
 		alerts = append(alerts, alert)
 	}
 	ctx.Data["HomeAlerts"] = alerts
-	repos, byID := homeStartRepos(ctx, home, setups) // a refresh hands the kept prompt box these too
+	repos, byID, err := homeStartRepos(ctx, offered, setups) // a refresh hands the kept prompt box these too
+	if err != nil {
+		ctx.ServerError("homeStartRepos", err)
+		return false
+	}
 	ctx.Data["HomeStartRepos"] = repos
-	if len(home.Repos) > 0 && !slices.ContainsFunc(home.Repos, func(r *anorak_service.HomeRepo) bool { return !r.Repo.IsEmpty }) {
-		empty := home.Repos[0].Repo // the box hides: say why, and where a first commit fixes it
+	if len(offered) > 0 && !slices.ContainsFunc(offered, func(r *anorak_service.HomeRepo) bool { return !r.Repo.IsEmpty }) {
+		empty := offered[0].Repo // the box hides: say why, and where a first commit fixes it
 		ctx.Data["HomeNoStart"] = homeNoStart{
 			Name: util.Iif(empty.OwnerID == ctx.Doer.ID, empty.Name, empty.FullName()), Link: empty.Link(),
-			One: len(home.Repos) == 1 && !home.More,
+			One: len(offered) == 1 && !home.More,
 		}
 	}
 	return !full || prepareHomeStart(ctx, repos, byID, ask)
 }
 
-// homeStartRepos are the repos the prompt box can start a task in: Home's, leaving out those a task can't start from.
-func homeStartRepos(ctx *context.Context, home *anorak_service.AgentHome, setups map[int64]*anorak_model.AgentRepoSetup) ([]homeStartRepo, map[int64]*anorak_service.HomeRepo) {
-	repos := make([]homeStartRepo, 0, len(home.Repos))
+// homeStartRepos are the projects and repos the prompt box can start a task in: Home's, leaving out those a task can't
+// start from.
+func homeStartRepos(ctx *context.Context, offered []*anorak_service.HomeRepo, setups map[int64]*anorak_model.AgentRepoSetup) ([]homeStartRepo, map[int64]*anorak_service.HomeRepo, error) {
+	var projects []*repo_model.Repository
+	for _, r := range offered {
+		if r.Project {
+			projects = append(projects, r.Repo)
+		}
+	}
+	seen, err := anorak_model.ReposSeenBy(ctx, ctx.Doer, projects...)
+	if err != nil {
+		return nil, nil, err
+	}
+	repos := make([]homeStartRepo, 0, len(offered))
 	byID := map[int64]*anorak_service.HomeRepo{}
-	for _, r := range home.Repos {
+	for _, r := range offered {
 		if r.Repo.IsEmpty || r.Repo.DefaultBranch == "" {
 			continue
 		}
-		mark := setups[r.Repo.ID].Mark()
+		setup := setups[r.Repo.ID]
+		mark := setup.Mark()
 		start := homeStartRepo{
 			ID: r.Repo.ID, Name: r.Repo.FullName(), Short: r.Repo.FullName(), Link: r.Repo.Link(), Branch: r.Repo.DefaultBranch,
-			Color: mark.ColorName(), Icon: mark.Octicon("octicon-repo"), Mark: mark,
+			Color: mark.ColorName(), Icon: mark.Octicon("octicon-repo"), Mark: mark, Project: r.Project, Seen: seen[r.Repo.ID],
 		}
 		if r.Repo.OwnerID == ctx.Doer.ID {
 			start.Short = r.Repo.Name
+		}
+		if r.Project {
+			start.Short = cmp.Or(setup.ProjectName(), start.Short)
 		}
 		if r.NeedsYou > 0 {
 			start.Note = string(ctx.Locale.TrN(r.NeedsYou, "agents.home.needs_you_1", "agents.home.needs_you_n", r.NeedsYou))
@@ -402,7 +394,7 @@ func homeStartRepos(ctx *context.Context, home *anorak_service.AgentHome, setups
 		}
 		repos, byID[r.Repo.ID] = append(repos, start), r
 	}
-	return repos, byID
+	return repos, byID, nil
 }
 
 // prepareHomeStart gives the full page's prompt box its texts and the repo it starts on: the one asked for, else the
@@ -411,6 +403,19 @@ func prepareHomeStart(ctx *context.Context, repos []homeStartRepo, byID map[int6
 	texts := shared_anorak.TaskFormTexts(ctx)
 	for _, name := range []string{"no_host", "no_host_link", "no_host_ask", "no_own_host", "no_own_host_link", "not_connected", "connect", "check_failed", "retry"} {
 		texts["home_"+name] = ctx.Locale.TrString("agents.home.start_" + name)
+	}
+	for _, name := range []string{"no_host", "no_host_ask", "no_own_host", "not_connected", "check_failed"} {
+		texts["project_"+name] = ctx.Locale.TrString("agents.project.start_" + name)
+	}
+	texts["seen_repo"] = ctx.Locale.TrString("agents.workspace.visibility")
+	for _, by := range []string{anorak_model.SeenByOnlyYou, anorak_model.SeenByOthers} {
+		texts["seen_"+by] = ctx.Locale.TrString("agents.project.seen_" + by)
+	}
+	for _, name := range []string{"projects", "repos"} {
+		texts["picker_"+name] = ctx.Locale.TrString("agents.project.picker_" + name)
+	}
+	for _, mode := range []string{anorak_service.PickSameFiles, anorak_service.PickOwnBranch} {
+		texts["where_"+mode] = ctx.Locale.TrString("agents.project.where_" + mode)
 	}
 	texts["not_mapped"] = ctx.Locale.TrString("agents.new.error_not_mapped")
 	texts["invalid"] = ctx.Locale.TrString("agents.workspace.error_invalid") // the box asks no title
@@ -434,6 +439,12 @@ func prepareHomeStart(ctx *context.Context, repos []homeStartRepo, byID map[int6
 		ids[i] = r.ID
 	}
 	picked := repos[0]
+	if starter, err := anorak_service.StarterProjectID(ctx, ctx.Doer.ID); err != nil {
+		ctx.ServerError("StarterProjectID", err)
+		return false
+	} else if i := slices.IndexFunc(repos, func(r homeStartRepo) bool { return r.ID != starter || !r.Project }); i >= 0 {
+		picked = repos[i] // the starter only when there's nothing else, so the box keeps where it started before
+	}
 	if ask.focus != nil {
 		picked = repos[slices.IndexFunc(repos, func(r homeStartRepo) bool { return r.ID == ask.focus.Repo.ID })]
 	} else if latest, err := anorak_service.LatestDrivenTaskRepo(ctx, ctx.Doer.ID, ids); err != nil {

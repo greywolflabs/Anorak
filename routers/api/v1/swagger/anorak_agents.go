@@ -26,6 +26,20 @@ type swaggerResponseAgentTaskGit struct {
 	Body api.AgentTaskGit `json:"body"`
 }
 
+// ProjectHistory
+// swagger:response ProjectHistory
+type swaggerResponseProjectHistory struct {
+	// in:body
+	Body api.ProjectHistory `json:"body"`
+}
+
+// AgentProjectPick
+// swagger:response AgentProjectPick
+type swaggerResponseAgentProjectPick struct {
+	// in:body
+	Body api.AgentProjectPick `json:"body"`
+}
+
 // AgentTaskDiff
 // swagger:response AgentTaskDiff
 type swaggerResponseAgentTaskDiff struct {
@@ -45,6 +59,20 @@ type swaggerResponseAgentTaskDiffFile struct {
 type swaggerResponseAgentEventPage struct {
 	// in:body
 	Body api.AgentEventPage `json:"body"`
+}
+
+// AgentTaskAgents
+// swagger:response AgentTaskAgents
+type swaggerResponseAgentTaskAgents struct {
+	// in:body
+	Body api.AgentTaskAgents `json:"body"`
+}
+
+// AgentSubAgentDetail
+// swagger:response AgentSubAgentDetail
+type swaggerResponseAgentSubAgentDetail struct {
+	// in:body
+	Body api.AgentSubAgentDetail `json:"body"`
 }
 
 // AgentCommandResult
@@ -208,6 +236,13 @@ type swaggerResponseAgentRepoWorkspace struct {
 	Body api.AgentRepoWorkspace `json:"body"`
 }
 
+// AgentRepoPullReviews
+// swagger:response AgentRepoPullReviews
+type swaggerResponseAgentRepoPullReviews struct {
+	// in:body
+	Body api.AgentRepoPullReviews `json:"body"`
+}
+
 // AgentRepoUpstream
 // swagger:response AgentRepoUpstream
 type swaggerResponseAgentRepoUpstream struct {
@@ -291,6 +326,8 @@ type swaggerAnorakAgentBodies struct {
 	// in:body
 	AgentOpenPROption api.AgentOpenPROption
 	// in:body
+	AgentAddToProjectOption api.AgentAddToProjectOption
+	// in:body
 	AgentSendUpstreamOption api.AgentSendUpstreamOption
 	// in:body
 	AgentMemoryNoteOption api.AgentMemoryNoteOption
@@ -299,9 +336,19 @@ type swaggerAnorakAgentBodies struct {
 	// in:body
 	AgentRepoUpstreamOption api.AgentRepoUpstreamOption
 	// in:body
+	AgentRepoPullReviewsOption api.AgentRepoPullReviewsOption
+	// in:body
 	AgentRepoDefaultOption api.AgentRepoDefaultOption
 	// in:body
+	CreateAgentProjectOption api.CreateAgentProjectOption
+	// in:body
+	RenameProjectOption api.RenameProjectOption
+	// in:body
+	AgentProjectPickOption api.AgentProjectPick
+	// in:body
 	ForgetAgentRunnerOption api.ForgetAgentRunnerOption
+	// in:body
+	SetAgentRunnerKeepSessionsOption api.SetAgentRunnerKeepSessionsOption
 	// in:body
 	AddPipelineTriggerOption api.AddPipelineTriggerOption
 	// in:body

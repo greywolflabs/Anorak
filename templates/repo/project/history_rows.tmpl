@@ -1,0 +1,33 @@
+<div class="project-history-line flex-text-block">
+	{{svg "octicon-history" 14}}
+	<span>{{if .ProjectHistoryChat}}{{ctx.Locale.Tr "agents.project.history_chat" .ProjectHistoryChat}}{{else}}{{ctx.Locale.Tr "agents.project.history_title"}}{{end}}</span>
+	{{if .ProjectHistoryPath}}
+		<a class="ui small basic label" href="{{.ProjectHistoryAll}}" aria-label="{{ctx.Locale.Tr "agents.project.history_every_file"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.project.history_every_file"}}">{{ctx.Locale.Tr "agents.project.history_only" .ProjectHistoryPath}} {{svg "octicon-x" 12}}</a>
+	{{end}}
+	<a class="project-history-end" href="{{.ProjectHistoryBack}}">{{ctx.Locale.Tr "agents.project.history_back"}}</a>
+</div>
+{{range .ProjectHistory}}
+<div class="project-history-row">
+	<span class="project-history-who">
+		{{if .Chat}}
+			<a class="flex-text-inline" href="{{.Chat.URL}}">{{svg "octicon-comment" 14}}"{{.Chat.Title}}"</a>
+		{{else if .Author}}
+			{{if .Author.Avatar}}<img class="ui avatar tw-align-middle" src="{{.Author.Avatar}}" width="16" height="16" alt="">{{end}}
+			{{if .Author.URL}}<a href="{{.Author.URL}}">{{.Author.Name}}</a>{{else}}{{.Author.Name}}{{end}}
+		{{end}}
+	</span>
+	<a class="project-history-what" href="{{.Link}}" data-tooltip-content="{{ctx.Locale.Tr "agents.project.history_open"}}">
+		{{- if .Chat}}{{if eq .Chat.How "added"}}{{ctx.Locale.Tr "agents.project.history_added"}}{{else}}{{ctx.Locale.Tr "agents.project.history_saved"}}{{end}}{{else}}{{.Message}}{{end -}}
+	</a>
+	<span class="project-history-files">
+		{{if eq .Count 1}}{{ctx.Locale.Tr "agents.project.history_file_one"}}{{else}}{{ctx.Locale.Tr "agents.project.history_files" .Count}}{{end}}
+		{{- if .Paths}} ·{{range $i, $p := .Paths}}{{if $i}},{{end}} {{if $p.Link}}<a href="{{$p.Link}}">{{$p.Name}}</a>{{else}}<del>{{$p.Name}}</del>{{end}}{{end}}{{if gt .More 0}} {{ctx.Locale.Tr "agents.project.history_more" .More}}{{end}}{{end}}
+	</span>
+	<span class="project-history-when">{{DateUtils.TimeSince .Time}}</span>
+</div>
+{{else}}
+<div class="project-history-row project-history-none">{{ctx.Locale.Tr "agents.project.history_none"}}</div>
+{{end}}
+{{if .ProjectHistoryOlder}}
+<a class="project-history-row project-history-older" href="{{.ProjectHistoryOlder}}">{{ctx.Locale.Tr "agents.project.history_older"}}</a>
+{{end}}

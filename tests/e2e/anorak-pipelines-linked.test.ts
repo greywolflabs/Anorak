@@ -1,7 +1,7 @@
 import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-import {apiCreateFiles, apiCreateRepo, apiDeleteRepo, assertNoJsError, login, randomString} from './utils.ts';
+import {apiCreateFiles, apiCreateRepo, apiDeleteRepo, apiHeaders, assertNoJsError, baseUrl, login, randomString} from './utils.ts';
 
 async function confirmLink(page: Page, name: string) {
   const modal = page.locator('.ui.modal.visible');
@@ -61,4 +61,46 @@ test('a code repository links its pipeline repositories from its Pipelines tab a
   await apiDeleteRepo(request, user, code);
   await apiDeleteRepo(request, user, `${code}-pipelines`);
   await apiDeleteRepo(request, user, second);
+});
+
+test('a linked file the repository uses with its own settings keeps them on the This repo tab', async ({page, request}) => {
+  const user = env.GITEA_TEST_E2E_USER;
+  const ci = `e2e-use-${randomString(6)}`;
+  const code = `${ci}-code`;
+  await apiCreateRepo(request, {name: ci});
+  await apiCreateRepo(request, {name: code});
+  await apiCreateFiles(request, user, ci, [{path: 'deploy.yaml', content: 'on: workflow_dispatch\njobs:\n  deploy:\n    runs-on: pmox-runner\n    steps: [{run: make deploy}]\n'}]);
+  await login(page);
+  await page.goto(`/${user}/${ci}/settings/pipelines`);
+  const settings = page.locator('form', {has: page.locator('input[name="pipeline_repo"]')});
+  await settings.locator('input[name="pipeline_repo"] + label').click();
+  await settings.getByRole('button', {name: 'Update Settings'}).click();
+  await expect(page.locator('.flash-success')).toBeVisible();
+  const api = `${baseUrl()}/api/v1/repos/${user}/${code}/pipelines`;
+  const used = await request.post(api, {headers: apiHeaders(), data: {name: 'ship', source: {repo: `${user}/${ci}`, pipelines: 'deploy.yaml'}, triggers: [{type: 'push'}]}});
+  expect(used.status(), await used.text()).toBe(201);
+  const linked = await request.put(`${api}/links/${user}/${ci}`, {headers: apiHeaders()});
+  expect(linked.ok(), await linked.text()).toBe(true);
+
+  await page.setViewportSize({width: 1920, height: 1080});
+  await page.goto(`/${user}/${code}/pipelines?ci=${encodeURIComponent(`${user}/${ci}`)}&file=deploy.yaml`);
+  await expect(page.locator('.pb-title')).toHaveText('deploy.yaml');
+  await expect(page.locator('.pb-hchips')).toContainText('Push'); // the repository's own events, not the file's on:
+  const graph = page.locator('#pipeline-graph');
+  await expect(graph.locator('.pb-node', {hasText: 'deploy'})).toContainText('make deploy');
+  expect((await graph.boundingBox())!.height).toBeGreaterThan(500); // the settings no longer take the graph's room
+
+  const tab = page.getByRole('tabpanel', {name: 'This repo'});
+  await graph.locator('a.pb-start').click(); // Starts on's Edit
+  await expect(page.getByRole('tab', {name: 'This repo'})).toHaveAttribute('aria-selected', 'true');
+  await expect(tab.getByRole('switch', {name: 'Runs here'})).toBeChecked();
+  await expect(tab.getByTestId('stop-using')).toBeVisible();
+  await expect(graph).toBeHidden();
+  await page.getByRole('tab', {name: 'Graph'}).click();
+  await expect(graph.locator('a.pb-start')).toBeVisible();
+  await expect(tab).toBeHidden();
+  await assertNoJsError(page);
+
+  await apiDeleteRepo(request, user, code);
+  await apiDeleteRepo(request, user, ci);
 });

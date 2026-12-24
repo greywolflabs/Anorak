@@ -155,9 +155,8 @@ func TestRepoPipelines(t *testing.T) {
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.Trigger{ID: trigger.ID}).Enabled)
 
 		body = sess.MakeRequest(t, NewRequest(t, "GET", listURL), http.StatusOK).Body.String()
-		row := NewHTMLParser(t, strings.NewReader(body)).Find(fmt.Sprintf(`.pb-shared-list [data-use="%d"]`, trigger.ID))
-		assert.Contains(t, row.Text(), "from user2/repo2", "the list's Shared section names where it comes from")
-		assert.Contains(t, row.Find(".pb-ftag-shared").Text(), "shared")
+		row := NewHTMLParser(t, strings.NewReader(body)).Find(fmt.Sprintf(`[data-pb-use-group="user2/repo2"] + .pb-file-list [data-use="%d"]`, trigger.ID))
+		assert.Equal(t, 1, row.Length(), "the list groups it under where it comes from")
 		assert.Contains(t, body, newURL)
 
 		events, _, err := audit_model.FindEvents(t.Context(), &audit_model.EventSearchOptions{
@@ -340,7 +339,7 @@ func TestRepoPipelines(t *testing.T) {
 	t.Run("ReaderCanOnlyView", func(t *testing.T) {
 		sess := loginUser(t, "user4") // not a collaborator on the public user2/repo1
 		body := sess.MakeRequest(t, NewRequest(t, "GET", listURL), http.StatusOK).Body.String()
-		assert.Equal(t, 1, NewHTMLParser(t, strings.NewReader(body)).Find(fmt.Sprintf(`.pb-shared-list [data-use="%d"]`, triggerID)).Length(), "readers see what the repo uses")
+		assert.Equal(t, 1, NewHTMLParser(t, strings.NewReader(body)).Find(fmt.Sprintf(`.pb-file-list [data-use="%d"]`, triggerID)).Length(), "readers see what the repo uses")
 		assert.NotContains(t, body, newURL)
 		sess.MakeRequest(t, NewRequest(t, "GET", newURL), http.StatusNotFound)
 		sess.MakeRequest(t, NewRequestWithURLValues(t, "POST", newURL, form(nil)), http.StatusNotFound)

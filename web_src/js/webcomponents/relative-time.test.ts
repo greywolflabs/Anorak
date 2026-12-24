@@ -120,6 +120,12 @@ test('format=micro renders short ages', async () => {
   expect(els.map(getText)).toEqual(['now', '5m', '3h', '1d', '1y', 'now']);
 });
 
+test('format=micro with tense=future counts down', async () => {
+  const el = createRelativeTime(new Date(Date.now() + 2 * 60 * 60 * 1000 + 60 * 1000).toISOString(), {format: 'micro', tense: 'future'});
+  await Promise.resolve();
+  expect(getText(el)).toBe('2h');
+});
+
 test('format=datetime renders formatted date', async () => {
   const el = createRelativeTime(new Date().toISOString(), {format: 'datetime', lang: 'en-US'});
   await Promise.resolve();

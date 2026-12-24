@@ -73,7 +73,7 @@ const askFix = () => {
 
 <template>
   <section class="agent-git-card agent-repos-card">
-    <h3 class="agent-git-head">
+    <h3 class="agent-git-head agent-side-handle">
       <SvgIcon name="octicon-stack" :size="14"/> {{ texts.repos_card_title }}
       <span class="vs">· <template v-if="mergeAll?.complete !== false">{{ format(texts.repos_card_count, rows.length) }}</template><template v-else>{{ texts.repos_card_order }}</template></span>
       <AgentRepoAddMenu

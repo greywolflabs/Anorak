@@ -183,6 +183,7 @@ type ACPAddEntry struct {
 	Repository  string            `json:"repository"`
 	Source      string            `json:"source,omitzero"` // where its downloads come from: GitHub, or the download's host
 	BuiltIn     bool              `json:"built_in,omitzero"`
+	Engine      string            `json:"engine,omitzero"` // a built-in one's engine, which Connect opens
 	Added       bool              `json:"added,omitzero"`
 	Package     string            `json:"package,omitzero"` // an npm or PyPI agent's package, name and version
 	Kind        string            `json:"kind"`
@@ -222,9 +223,10 @@ func GetACPAddList(ctx context.Context, doer int64) (*ACPAddList, error) {
 		e := &listing.Entries[i]
 		a := ACPAddEntry{
 			ID: e.ID, Name: e.Name, Letter: letterOf(e.Name), Version: e.Version, Description: e.Description, Authors: strings.Join(e.Authors, ", "),
-			License: e.License, Repository: e.Repository, BuiltIn: e.BuiltIn(), Platforms: []string{}, Sums: map[string]string{},
+			License: e.License, Repository: e.Repository, Platforms: []string{}, Sums: map[string]string{},
 			Added: slices.ContainsFunc(pins, func(p agent.ACPAgent) bool { return p.ID == e.ID }),
 		}
+		a.Engine, a.BuiltIn = e.BuiltIn()
 		for _, p := range agent.ACPPlatforms() {
 			if d, ok := e.Distribution.Binary[p]; ok {
 				if a.Source == "" {

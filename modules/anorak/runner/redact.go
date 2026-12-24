@@ -70,6 +70,16 @@ func (r *redactor) unregister(secret string) {
 	r.mu.Unlock()
 }
 
+// forget drops an ended turn's secrets, but for its model server's key when the turn may have started an app: that app
+// may print the key while no turn uses it, and the key stays good. A lease's own tokens have a built-in rule.
+func (r *redactor) forget(lease *agent.Lease) {
+	for _, s := range leaseSecrets(lease) {
+		if s != "" && !(lease.AppTools && lease.ModelServer != nil && s == lease.ModelServer.Key) {
+			r.unregister(s)
+		}
+	}
+}
+
 func (r *redactor) sanitizer() (*agent.Sanitizer, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

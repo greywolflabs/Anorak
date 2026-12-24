@@ -25,6 +25,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/agent/agenttest"
 	"gitea.dev/modules/commitstatus"
@@ -525,6 +526,13 @@ func TestAPIAnorakAgents(t *testing.T) {
 			})
 			require.NoError(t, err)
 			assert.Equal(t, "plan_ready", get().Status)
+			planned := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git")).AddTokenAuth(token), http.StatusOK), &api.AgentTaskGit{})
+			master := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/branches/master").AddTokenAuth(token), http.StatusOK), &api.Branch{})
+			assert.Nil(t, planned.Branch)
+			require.NotNil(t, planned.Files)
+			assert.Equal(t, [3]string{"base", "master", master.Commit.ID}, [3]string{planned.Files.Of, planned.Files.Name, planned.Files.SHA}, "Files shows where the first build turn will start")
+			start := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/agents/%d/git/files/rows?sha=%s&path=README.md", index, planned.Files.SHA)), http.StatusOK), &anorak_service.AgentTaskFile{})
+			assert.Equal(t, "text", start.Kind, "a task that has only planned opens the start branch's files")
 			events := MakeRequest(t, NewRequest(t, "GET", base+op("events")), http.StatusOK).Body.String()
 			assert.Contains(t, events, "plan.revised")
 			agenttest.AssertNoSecrets(t, events)
@@ -600,6 +608,53 @@ func TestAPIAnorakAgents(t *testing.T) {
 			assert.Contains(t, patch.Patch, "+dark")
 			assert.False(t, patch.Truncated)
 			MakeRequest(t, NewRequest(t, "GET", base+op("git/diff/file")+"?sha="+g.Branch.HeadSHA+"&path=README.md"), http.StatusNotFound) // only a listed file
+			require.NotNil(t, g.Files)
+			assert.NotNil(t, g.Files.PushedAt)
+			assert.Equal(t, api.AgentGitFiles{Of: "branch", Name: task.Branch, SHA: g.Branch.HeadSHA, PushedAt: g.Files.PushedAt, EditURL: "/user2/repo1/_edit/" + task.Branch + "/"}, *g.Files, "Files shows the head Changes does; its driver may edit the branch")
+			pageFiles := fmt.Sprintf("/user2/repo1/agents/%d/git/files", index)
+			fileNames := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageFiles+"/list?sha="+g.Files.SHA), http.StatusOK), &anorak_service.AgentTaskFileList{})
+			assert.Equal(t, []string{"dark-mode.txt", "README.md"}, fileNames.Files, "the commit's files alone: the agent's journals are in the agents store")
+			assert.Zero(t, fileNames.More)
+			folder := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageFiles+"?sha="+g.Files.SHA), http.StatusOK), &anorak_service.AgentTaskFolder{})
+			require.Len(t, folder.Nodes, 2)
+			assert.Equal(t, [2]string{"dark-mode.txt", "blob"}, [2]string{folder.Nodes[0].FullPath, folder.Nodes[0].EntryMode})
+			assert.NotEmpty(t, folder.Nodes[0].EntryIcon)
+			for _, query := range []string{"/list?sha=0000", "?sha=0000"} {
+				moved := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageFiles+query), http.StatusConflict), &api.AgentError{})
+				assert.Equal(t, [2]any{"stale", g.Files.SHA}, [2]any{moved.Error, moved.Current["sha"]}, query)
+			}
+			for _, dir := range []string{"README.md", "nope", "../x"} { // a file, nothing, outside the tree
+				MakeRequest(t, NewRequest(t, "GET", pageFiles+"?sha="+g.Files.SHA+"&path="+url.QueryEscape(dir)), http.StatusNotFound)
+			}
+			fileRows := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageFiles+"/rows?sha="+g.Files.SHA+"&path=dark-mode.txt"), http.StatusOK), &anorak_service.AgentTaskFile{})
+			assert.Equal(t, [3]any{"text", 1, int64(4)}, [3]any{fileRows.Kind, fileRows.Lines, fileRows.Size}, "the file the task added, opened in Files")
+			require.Len(t, fileRows.Rows, 1)
+			assert.Contains(t, string(fileRows.Rows[0]), "dark")
+			assert.Equal(t, "/user2/repo1/raw/commit/"+g.Files.SHA+"/dark-mode.txt", fileRows.RawURL)
+			anonymous := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/agents/%d/git", index)), http.StatusOK), &api.AgentTaskGit{})
+			assert.Empty(t, anonymous.Files.EditURL, "an anonymous reader can't edit the branch")
+			moved = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageFiles+"/rows?sha=0000&path=dark-mode.txt"), http.StatusConflict), &api.AgentError{})
+			assert.Equal(t, [2]any{"stale", g.Files.SHA}, [2]any{moved.Error, moved.Current["sha"]})
+			for _, p := range []string{"nope.txt", "", "../README.md"} { // nothing, no path, outside the tree
+				assert.Equal(t, "not_found", DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageFiles+"/rows?sha="+g.Files.SHA+"&path="+url.QueryEscape(p)), http.StatusNotFound), &api.AgentError{}).Error, p)
+			}
+			code := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: repo.ID, Type: unit_model.TypeCode})
+			_, err = db.DeleteByID[repo_model.RepoUnit](ctx, code.ID)
+			require.NoError(t, err)
+			restored := false
+			restoreCode := func() {
+				if !restored {
+					restored = true
+					require.NoError(t, db.Insert(context.Background(), code))
+				}
+			}
+			t.Cleanup(restoreCode) // also when a request below fails
+			reads := []string{"?sha=", "/list?sha=", "/rows?path=dark-mode.txt&sha="}
+			for _, query := range reads { // a reader who may not read the code, as for /git/diff
+				MakeRequest(t, NewRequest(t, "GET", pageFiles+query+g.Files.SHA), http.StatusNotFound)
+			}
+			MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/agents/%d/git/diff/changed?path=dark-mode.txt&sha=%s", index, g.Branch.HeadSHA)), http.StatusNotFound)
+			restoreCode()
 			addFile := func(branch, path, content string) {
 				MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/contents/"+path, api.CreateFileOptions{
 					FileOptions: api.FileOptions{BranchName: branch, Message: "add " + path}, ContentBase64: base64.StdEncoding.EncodeToString([]byte(content)),
@@ -622,11 +677,36 @@ func TestAPIAnorakAgents(t *testing.T) {
 			require.Len(t, rows.Rows, 2, "the page reads the file as rendered rows")
 			assert.Equal(t, [2]any{"add", 1}, [2]any{rows.Rows[1].Kind, rows.Rows[1].New})
 			assert.Contains(t, string(rows.Rows[1].HTML), "star")
+			changed := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageDiff+"/changed?sha="+g.Branch.HeadSHA+"&path="+url.QueryEscape("a*b.txt")), http.StatusOK), &anorak_service.AgentTaskChangedLines{})
+			assert.Equal(t, [][2]int{{1, 1}}, changed.Lines, "the lines the rows add")
+			MakeRequest(t, NewRequest(t, "GET", pageDiff+"/changed?sha="+g.Branch.HeadSHA+"&path=README.md"), http.StatusNotFound) // only a listed file
+			MakeRequest(t, NewRequest(t, "GET", pageDiff+"/changed?sha=0000&path="+url.QueryEscape("a*b.txt")), http.StatusConflict)
 			MakeRequest(t, NewRequest(t, "GET", pageDiff+"?sha="+g.Branch.HeadSHA+"&whitespace=ignore"), http.StatusOK)
 			MakeRequest(t, NewRequest(t, "GET", pageDiff+"/lines?sha="+g.Branch.HeadSHA+"&path="+url.QueryEscape("a*b.txt")+"&last_left=0&last_right=0&left=2&right=2&direction=up"), http.StatusBadRequest) // an added file has no gaps
 			web := gitOf(fmt.Sprintf("/user2/repo1/agents/%d/git", index), "")
 			assert.Equal(t, "driver_only", web.Blocker, "the page's route answers as the API does, here to an anonymous reader")
 			assert.Equal(t, g.Commits, web.Commits)
+			// every kind of file the Files tab tells apart, opened through its route
+			png := "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+			add := func(path, content string) *api.ChangeFileOperation {
+				return &api.ChangeFileOperation{Operation: "create", Path: path, ContentBase64: base64.StdEncoding.EncodeToString([]byte(content))}
+			}
+			MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/contents", &api.ChangeFilesOptions{
+				FileOptions: api.FileOptions{BranchName: task.Branch, Message: "add files of each kind"},
+				Files:       []*api.ChangeFileOperation{add("logo.png", png), add("data.bin", "\x00\x01\x02"), add("dir/a b#c.txt", "<script>x</script>\n")},
+			}).AddTokenAuth(token), http.StatusCreated)
+			g = gitOf(base+op("git"), token)
+			openFile := func(path string) *anorak_service.AgentTaskFile {
+				t.Helper()
+				return DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", pageFiles+"/rows?sha="+g.Files.SHA+"&path="+url.QueryEscape(path)), http.StatusOK), &anorak_service.AgentTaskFile{})
+			}
+			escaped := openFile("dir/a b#c.txt")
+			assert.NotContains(t, string(escaped.Rows[0]), "<script>", "escaped")
+			assert.Equal(t, "/user2/repo1/raw/commit/"+g.Files.SHA+"/dir/a%20b%23c.txt", escaped.RawURL)
+			assert.Equal(t, [2]string{"image", "binary"}, [2]string{openFile("logo.png").Kind, openFile("data.bin").Kind})
+			restoreSize := test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 2)
+			assert.Equal(t, "too_large", openFile("dir/a b#c.txt").Kind)
+			restoreSize()
 			assert.Equal(t, "invalid", errorOf(op("pull"), "pull-other", api.AgentOpenPROption{PRIndex: 2}, http.StatusUnprocessableEntity)["error"], "a pull request from another branch")
 			// the linked issues go into the task's pull request as lines the driver can write
 			no := false
@@ -802,9 +882,10 @@ func TestAPIAnorakAgents(t *testing.T) {
 			g = gitOf(base+op("git"), token)
 			require.NotNil(t, g.Pull)
 			assert.Equal(t, []any{first.Index, "merged", "merged", "pull_exists"}, []any{g.Pull.Index, g.Pull.State, g.Branch.State, g.Blocker})
+			assert.Equal(t, g.Branch.HeadSHA, g.Files.SHA, "a merged branch's Files show what it held")
 			diff = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+op("git/diff")+"?sha="+g.Branch.HeadSHA), http.StatusOK), &api.AgentTaskDiff{})
 			compare := loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", diff.CompareURL), http.StatusOK)
-			inspectCompare(t, NewHTMLParser(t, compare.Body), 2, []string{"a*b.txt", "dark-mode.txt"})
+			inspectCompare(t, NewHTMLParser(t, compare.Body), 5, []string{"a*b.txt", "dark-mode.txt", "logo.png"}) // with the files of each kind Files opened
 			addFile(task.Branch, "dispatch.txt", "manual\n")
 			g = gitOf(base+op("git"), token)
 			assert.Equal(t, []any{"ok", 1, "driver_only"}, []any{g.Branch.State, g.Branch.Ahead, g.Blocker}, "the new work, with room for its pull request")
@@ -826,5 +907,221 @@ func TestAPIAnorakAgents(t *testing.T) {
 		})
 
 		checkLogs()
+	})
+}
+
+// TestAPIAnorakAgentsUsed reads who worked on a task: its agents, a sub-agent with the one it started, and that
+// sub-agent's events page by page, as each reader may see them.
+func TestAPIAnorakAgentsUsed(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		enableAnorakAgents(t, 1)
+		require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.AgentRunner), new(anorak_model.AgentRunnerToken), new(anorak_model.AgentConnection), new(anorak_model.AgentHostUser), new(anorak_model.AgentRepoSetting)))
+		_, asRunner := registerAnorakHost(t, "user2/repo1", 2)
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		perm, err := access_model.GetDoerRepoPermission(ctx, repo, user2)
+		require.NoError(t, err)
+		created, err := anorak_service.RunAgentCommand(ctx, user2, perm, repo, 0, anorak_service.AgentCommand{Op: anorak_service.OpCreate, IdempotencyKey: "used", Title: "Look around", BaseBranch: "master", Engine: "claude", Text: "read the code", Mode: agent.PhaseBuild})
+		require.NoError(t, err)
+		lease := DecodeJSON(t, MakeRequest(t, asRunner(NewRequest(t, "POST", agent.RunnerAPIPrefix+"/poll")), http.StatusOK), &agent.Lease{})
+		send := func(events ...agent.RunnerEvent) []int64 {
+			t.Helper()
+			var seqs []int64
+			for len(events) > 0 {
+				n := min(len(events), 100)
+				batch := agent.EventBatch{Gen: lease.Gen, Events: events[:n]}
+				acks := DecodeJSON(t, MakeRequest(t, asRunner(NewRequestWithJSON(t, "POST", fmt.Sprintf("%s/leases/%s/events", agent.RunnerAPIPrefix, lease.Attempt), batch)), http.StatusOK), &agent.EventAcks{})
+				for _, a := range acks.Acks {
+					seqs = append(seqs, a.Seq)
+				}
+				events = events[n:]
+			}
+			return seqs
+		}
+		event := func(kind agent.Kind, data any) agent.RunnerEvent {
+			b, err := json.Marshal(data)
+			require.NoError(t, err)
+			return agent.RunnerEvent{ID: uuid.Must(uuid.NewV7()).String(), Kind: kind, Turn: lease.Turn, Data: b}
+		}
+		prompt := func(p string) json.Value {
+			b, err := json.Marshal(map[string]string{"prompt": p})
+			require.NoError(t, err)
+			return b
+		}
+		token := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
+		base := fmt.Sprintf("/api/v1/repos/user2/repo1/agents/tasks/%d", created.Index)
+
+		started := send(
+			event(agent.KindToolCall, agent.ToolCall{CallID: "a", Tool: "Agent", Title: "Agent · Reader", Input: prompt("read it"), SubAgent: &agent.SubAgentCall{Name: "Reader", Type: "Explore"}}),
+			event(agent.KindToolCall, agent.ToolCall{CallID: "n", Tool: "Agent", Title: "Agent · Inner", Input: prompt("look closer"), Parent: "a", SubAgent: &agent.SubAgentCall{Name: "Inner"}}),
+			event(agent.KindToolCall, agent.ToolCall{CallID: "m", Tool: "Read", Title: "Read go.mod"}), // the main agent's
+			event(agent.KindToolCall, agent.ToolCall{CallID: "mem", Tool: agent.MemoryTool, Title: "Read the note about keys", Input: json.Value(`{"action":"view","note":"keys"}`), Parent: "a"}),
+		)
+		aSeq, mainSeq, memSeq := started[0], started[2], started[3]
+		task := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base).AddTokenAuth(token), http.StatusOK), &api.AgentTask{})
+		assert.Equal(t, 2, task.SubAgentsRunning)
+
+		var steps []agent.RunnerEvent
+		for i := range 210 {
+			id := fmt.Sprintf("s%d", i)
+			steps = append(steps, event(agent.KindToolCall, agent.ToolCall{CallID: id, Tool: "Read", Title: fmt.Sprintf("Read file %d", i), Parent: "a"}))
+			if i < 209 {
+				steps = append(steps, event(agent.KindToolResult, agent.ToolResult{CallID: id, Status: agent.ToolOK, Output: "x"}))
+			}
+		}
+		stepSeqs := send(steps...)
+		ended := send(
+			event(agent.KindToolResult, agent.ToolResult{CallID: "mem", Status: agent.ToolOK, Output: "the note"}),
+			event(agent.KindToolResult, agent.ToolResult{CallID: "n", Status: agent.ToolOK, Output: "it's **fine** <script>x()</script> ![shot](https://outside.example/x.png)"}),
+			event(agent.KindToolResult, agent.ToolResult{CallID: "a", Status: agent.ToolOK, Output: "it is small", SubAgent: &agent.SubAgentResult{Model: "claude-haiku", Tokens: 900}}),
+			event(agent.KindToolResult, agent.ToolResult{CallID: "s209", Status: agent.ToolOK, Output: "late"}), // after its sub-agent's result
+		)
+		want := append(append(append([]int64{}, started[0], started[1], started[3]), stepSeqs...), ended...)
+
+		used := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+"/agents").AddTokenAuth(token), http.StatusOK), &api.AgentTaskAgents{})
+		assert.Empty(t, used.SubAgents.Running)
+		assert.EqualValues(t, 2, used.SubAgents.Total)
+		assert.EqualValues(t, 1, used.SubAgents.PreviousTotal)
+		require.Len(t, used.SubAgents.Previous, 1)
+		reader := used.SubAgents.Previous[0]
+		assert.Equal(t, aSeq, reader.Seq)
+		assert.Equal(t, "Reader", reader.Name)
+		assert.Equal(t, "claude-haiku", reader.Model)
+		assert.Equal(t, "ran", reader.ModelSource)
+		assert.Equal(t, 1, reader.Turn)
+		assert.Equal(t, "build", reader.TurnMode)
+		assert.Equal(t, "Read file 209", reader.LastStep, "never the memory call's title")
+		require.Len(t, reader.Children, 1)
+		assert.Equal(t, "Inner", reader.Children[0].Name)
+		require.Len(t, used.Agents, 1)
+		assert.Equal(t, []string{"coding"}, used.Agents[0].Roles)
+		assert.True(t, used.Agents[0].Running)
+		var shape struct {
+			SubAgents struct {
+				Previous []map[string]json.Value `json:"previous"`
+			} `json:"sub_agents"`
+		}
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base+"/agents").AddTokenAuth(token), http.StatusOK), &shape)
+		require.Len(t, shape.SubAgents.Previous, 1)
+		first := shape.SubAgents.Previous[0]
+		for _, key := range []string{"seq", "parent_seq", "turn_agent", "model_source", "failed_steps", "last_step", "children", "tokens"} {
+			assert.Contains(t, first, key)
+		}
+
+		// its events, page by page, as the API and the page give them
+		var seen []int64
+		var detail api.AgentSubAgentDetail
+		for after := int64(0); ; {
+			detail = api.AgentSubAgentDetail{}
+			DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/sub-agents/%d?after=%d", base, aSeq, after)).AddTokenAuth(token), http.StatusOK), &detail)
+			for _, e := range detail.Events {
+				seq, _ := e["seq"].(float64)
+				seen = append(seen, int64(seq))
+			}
+			if detail.Next == 0 {
+				break
+			}
+			assert.Len(t, detail.Events, 200)
+			after = detail.Next
+		}
+		assert.Equal(t, want, seen, "every event of it and the one it started, once, in order")
+		assert.Equal(t, &api.AgentSubAgentAsked{Prompt: "read it", State: "given"}, detail.Asked)
+		assert.Equal(t, "build", detail.SubAgent.TurnMode)
+		assert.Equal(t, &api.AgentSubAgentAnswered{Status: "ok", Output: "it is small"}, detail.Answered)
+		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/sub-agents/%d", base, mainSeq)).AddTokenAuth(token), http.StatusNotFound)
+
+		titleOf := func(req *RequestWrapper) string {
+			var page api.AgentSubAgentDetail
+			DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &page)
+			for _, e := range page.Events {
+				if seq, _ := e["seq"].(float64); int64(seq) == memSeq {
+					data, _ := e["data"].(map[string]any)
+					title, _ := data["title"].(string)
+					return title
+				}
+			}
+			return ""
+		}
+		path := fmt.Sprintf("%s/sub-agents/%d", base, aSeq)
+		assert.Equal(t, "Read the note about keys", titleOf(NewRequest(t, "GET", path).AddTokenAuth(token)), "the turn's own person reads its memory call")
+		assert.Equal(t, agent.MemoryTool, titleOf(NewRequest(t, "GET", path)), "anyone else gets it hidden, as in the chat")
+
+		session := loginUser(t, "user2")
+		var state struct {
+			Agents *api.AgentTaskAgents `json:"agents"`
+		}
+		DecodeJSON(t, session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/agents/%d/state", created.Index)), http.StatusOK), &state)
+		require.NotNil(t, state.Agents)
+		assert.Equal(t, used.SubAgents.Previous[0].Seq, state.Agents.SubAgents.Previous[0].Seq)
+		var page struct {
+			api.AgentSubAgentDetail
+			Users      map[int64]any `json:"users"`
+			AnswerHTML string        `json:"answer_html"`
+		}
+		DecodeJSON(t, session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/agents/%d/sub-agents/%d", created.Index, started[1])), http.StatusOK), &page)
+		assert.Equal(t, "look closer", page.Asked.Prompt)
+		assert.NotNil(t, page.Users)
+		assert.Contains(t, page.AnswerHTML, "<strong>fine</strong>")
+		assert.NotContains(t, page.AnswerHTML, "<script")
+		assert.NotContains(t, page.AnswerHTML, "<img", "an outside image is a link")
+
+		// the task's agents: one changed between turns, a deleted one, two one-off picks apart by effort, a node's
+		live := &anorak_model.AgentProfile{OwnerID: 2, Name: "Coder", LowerName: "coder", Engine: "claude"}
+		require.NoError(t, db.Insert(ctx, live))
+		dbTask, _, err := anorak_model.GetAgentTask(ctx, repo.ID, created.Index)
+		require.NoError(t, err)
+		turn := func(seq int64, mode agent.Phase, as *agent.Copy, from, to int64) *anorak_model.AgentTurn {
+			return &anorak_model.AgentTurn{
+				OwnerID: repo.OwnerID, RepoID: repo.ID, TaskID: dbTask.ID, TurnID: uuid.NewString(), Mode: mode, Seq: seq, StartedUnix: from, EndedUnix: to,
+				Identity: agent.TurnIdentity{Engine: "claude", Agent: as},
+			}
+		}
+		coder := func(model string) *agent.Copy {
+			return &agent.Copy{ID: live.ID, Name: "Coder", AIModel: agent.AIModel{Engine: "claude", Model: model}, Instructions: "secret instructions"}
+		}
+		gone := turn(10002, agent.PhaseReview, &agent.Copy{ID: live.ID + 1000, Name: "Gone", AIModel: agent.AIModel{Engine: "codex"}}, 300, 330)
+		gone.Answer = &agent.ReviewCompleted{Verdict: agent.VerdictChangesNeeded, Summary: "fix it", Findings: []agent.ReviewFinding{{Severity: "high", Text: "x"}}}
+		node := turn(10005, agent.PhaseNode, nil, 500, 520)
+		node.Identity = agent.TurnIdentity{Engine: "codex", ModelRequested: "gpt-node"}
+		require.NoError(t, db.Insert(ctx,
+			turn(10000, agent.PhaseBuild, coder("sonnet"), 100, 200),
+			turn(10001, agent.PhaseBuild, coder("opus"), 200, 260),
+			gone,
+			turn(10003, agent.PhaseBuild, &agent.Copy{AIModel: agent.AIModel{Engine: "codex", Model: "gpt", Effort: "high"}}, 400, 410),
+			turn(10004, agent.PhaseBuild, &agent.Copy{AIModel: agent.AIModel{Engine: "codex", Model: "gpt", Effort: "low"}}, 410, 420),
+			node,
+		))
+		resp := MakeRequest(t, NewRequest(t, "GET", base+"/agents").AddTokenAuth(token), http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), "secret instructions")
+		used = DecodeJSON(t, resp, &api.AgentTaskAgents{})
+		require.Len(t, used.Agents, 6)
+		named := used.Agents[1]
+		assert.Equal(t, "opus", named.Model, "its latest copy")
+		assert.Equal(t, 2, named.Turns)
+		assert.EqualValues(t, 160, named.WorkedSeconds)
+		assert.False(t, named.Deleted)
+		assert.Equal(t, []string{"high", "low"}, []string{used.Agents[2].Effort, used.Agents[3].Effort})
+		reviewer := used.Agents[4]
+		assert.Equal(t, "Gone", reviewer.Name)
+		assert.True(t, reviewer.Deleted)
+		assert.Equal(t, []string{"reviewer"}, reviewer.Roles)
+		assert.Equal(t, "changes_needed", reviewer.Verdict)
+		assert.Equal(t, new(1), reviewer.Findings)
+		assert.Equal(t, []string{"node"}, used.Agents[5].Roles)
+
+		// who may read: no Code read is no task; a node task needs Actions read
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo2/agents/tasks/1/agents").AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeReadRepository)), http.StatusNotFound)
+		actions := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: 1, Type: unit_model.TypeActions})
+		_, err = db.DeleteByID[repo_model.RepoUnit](ctx, actions.ID)
+		require.NoError(t, err)
+		dbTask.NodeRunID = 1
+		require.NoError(t, anorak_model.UpdateAgentTaskCols(ctx, dbTask, "node_run_id"))
+		MakeRequest(t, NewRequest(t, "GET", base+"/agents").AddTokenAuth(token), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token), http.StatusNotFound)
+		dbTask.NodeRunID = 0
+		require.NoError(t, anorak_model.UpdateAgentTaskCols(ctx, dbTask, "node_run_id"))
+		actions.ID = 0
+		require.NoError(t, db.Insert(ctx, actions))
 	})
 }

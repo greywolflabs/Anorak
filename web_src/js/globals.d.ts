@@ -61,6 +61,7 @@ interface Window {
     i18n: Record<string, string>,
     engines: Array<{name: string, display: string, letter: string, from_list: boolean, plans: boolean}>,
     frontendInited: boolean,
+    signedUserId: number,
   },
   $: JQueryStatic,
   jQuery: JQueryStatic,

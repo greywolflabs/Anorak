@@ -346,7 +346,7 @@ func clashName(name string, n int) string {
 	return stem + " (" + note + ")" + ext
 }
 
-// names lists a folder of the share once a run, by lower name; a folder not there yet has none.
+// names lists a folder of the share once a run, by shareKey; a folder not there yet has none.
 func (j *copyJob) names(ctx context.Context, folder string) (container.Set[string], error) {
 	lower := strings.ToLower(folder)
 	if set, ok := j.shareNames[lower]; ok {
@@ -358,7 +358,7 @@ func (j *copyJob) names(ctx context.Context, folder string) (container.Set[strin
 		return nil, err
 	}
 	for _, e := range list {
-		set.Add(strings.ToLower(e.Name))
+		set.Add(shareKey(e.Name))
 	}
 	if j.shareNames == nil {
 		j.shareNames = map[string]container.Set[string]{}
@@ -382,8 +382,9 @@ func driveTaken(list []*anorak_model.Doc) container.Set[string] {
 	return taken
 }
 
-// target picks the name Anorak's copy of doc takes in the share's folder: its own unless the share has it in any
-// case, else the first free "(from Anorak N)" one that no other file or folder of the Drive has either.
+// target picks the name Anorak's copy of doc takes in the share's folder (as the share spells it): its own unless the
+// share has it in any case or Unicode form, else the first free "(from Anorak N)" one that no other file or folder of
+// the Drive has either.
 func (j *copyJob) target(ctx context.Context, doc *anorak_model.Doc, folder string) (string, error) {
 	onShare, err := j.names(ctx, folder)
 	if err != nil {
@@ -395,8 +396,8 @@ func (j *copyJob) target(ctx context.Context, doc *anorak_model.Doc, folder stri
 			name = clashName(doc.Name, n)
 		}
 		p := docs.Path{Folder: folder, Name: name}
-		lower := p.Lower()
-		if onShare.Contains(strings.ToLower(name)) || (lower != doc.LowerPath && j.taken.Contains(lower)) {
+		lower := lowerSharePath(p.String())
+		if onShare.Contains(shareKey(name)) || (lower != doc.LowerPath && j.taken.Contains(lower)) {
 			continue
 		}
 		if _, err := docs.NormalizePath(p.String()); err != nil {
@@ -421,7 +422,7 @@ func (j *copyJob) toShare(ctx context.Context) error {
 	j.taken = driveTaken(list)
 	for _, c := range files {
 		if c.TargetPath != "" {
-			j.taken.Add(strings.ToLower(c.TargetPath))
+			j.taken.Add(lowerSharePath(c.TargetPath))
 		}
 	}
 	done, err := j.run(ctx, files, j.copyFileToShare)
@@ -487,7 +488,7 @@ func (j *copyJob) copyFileToShare(ctx context.Context, c *anorak_model.DriveCopy
 func (j *copyJob) takeName(p string) {
 	folder, name := docsParent(p), path.Base(p)
 	if set, ok := j.shareNames[strings.ToLower(folder)]; ok {
-		set.Add(strings.ToLower(name))
+		set.Add(shareKey(name))
 	}
 }
 
@@ -631,39 +632,37 @@ func (j *copyJob) checkTargets(ctx context.Context, files []*anorak_model.DriveC
 
 // finalPaths checks that the Drive's files, at the names the copy gave them, are each one path, none in another's
 // folder, as the Drive's own rules want; it answers the first file that breaks it, else 0.
-func finalPaths(list []*anorak_model.Doc, files []*anorak_model.DriveCopy) (map[int64]docs.Path, int64, error) {
+func finalPaths(list []*anorak_model.Doc, files []*anorak_model.DriveCopy) (int64, error) {
 	byDoc := map[int64]*anorak_model.DriveCopy{}
 	for _, c := range files {
 		byDoc[c.DocID] = c
 	}
-	out := map[int64]docs.Path{}
 	var lowers []string
 	for _, d := range list {
 		p := d.Path()
 		if c := byDoc[d.ID]; c != nil && c.TargetPath != "" {
 			np, err := docs.NormalizePath(c.TargetPath)
 			if err != nil {
-				return nil, d.ID, err
+				return d.ID, err
 			}
 			p = np
 		}
-		out[d.ID] = p
 		lowers = append(lowers, p.Lower())
 	}
 	seen := container.Set[string]{}
 	for i, l := range lowers {
 		if !seen.Add(l) {
-			return nil, list[i].ID, ErrDocExists
+			return list[i].ID, ErrDocExists
 		}
 	}
 	for n, l := range lowers {
 		for i := range len(l) {
 			if l[i] == '/' && seen.Contains(l[:i]) {
-				return nil, list[n].ID, ErrDocFolderClash
+				return list[n].ID, ErrDocFolderClash
 			}
 		}
 	}
-	return out, 0, nil
+	return 0, nil
 }
 
 // cutoverToShare points every file at its copy on the share in one transaction, once all are checked again.
@@ -688,7 +687,7 @@ func (j *copyJob) cutoverToShare(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		paths, clash, err := finalPaths(list, files)
+		clash, err := finalPaths(list, files)
 		if err != nil {
 			for _, c := range files {
 				if c.DocID == clash {
@@ -712,9 +711,11 @@ func (j *copyJob) cutoverToShare(ctx context.Context) error {
 				if c == nil || c.TargetPath == "" || c.RevisionID != doc.LatestRevisionID {
 					return util.NewNotExistErrorf("A file isn't in the copy as it is now.")
 				}
-				p := paths[doc.ID]
-				doc.Folder, doc.Name, doc.LowerPath, doc.Outside = p.Folder, p.Name, p.Lower(), anorak_model.DocOutsideNone
-				if _, err := db.GetEngine(ctx).ID(doc.ID).Cols("folder", "name", "lower_path", "outside").Update(doc); err != nil {
+				if err := setDocSharePath(doc, c.TargetPath); err != nil {
+					return err
+				}
+				doc.Outside = anorak_model.DocOutsideNone
+				if _, err := db.GetEngine(ctx).ID(doc.ID).Cols(append(docSharePathCols, "outside")...).Update(doc); err != nil {
 					return err
 				}
 				if err := j.addShareRevision(ctx, doc, c); err != nil {
@@ -901,7 +902,7 @@ func (j *copyJob) syncBack(ctx context.Context) ([]*anorak_model.DriveCopy, erro
 			for _, doc := range append(list, bin...) {
 				keep.Add(doc.ID)
 				c := byDoc[doc.ID]
-				if c != nil && c.RevisionID == doc.LatestRevisionID && c.SourcePath == doc.Path().String() {
+				if c != nil && c.RevisionID == doc.LatestRevisionID && c.SourcePath == doc.SharePath() {
 					continue
 				}
 				if c != nil {
@@ -914,7 +915,7 @@ func (j *copyJob) syncBack(ctx context.Context) ([]*anorak_model.DriveCopy, erro
 				}
 				n := &anorak_model.DriveCopy{
 					StorageID: j.row.ID, Direction: anorak_model.DriveCopyBack, DocID: doc.ID, RevisionID: doc.LatestRevisionID,
-					SourcePath: doc.Path().String(), State: anorak_model.DriveCopyPending,
+					SourcePath: doc.SharePath(), State: anorak_model.DriveCopyPending,
 				}
 				if doc.Kind == docs.KindBin || !doc.OnShare() {
 					n.State = anorak_model.DriveCopyVerified
@@ -1110,7 +1111,7 @@ func (j *copyJob) storeBack(ctx context.Context, doc *anorak_model.Doc, c *anora
 		}
 		doc.Size = info.Size()
 	}
-	doc.ShareToken, doc.Outside = "", anorak_model.DocOutsideNone
-	_, err := db.GetEngine(ctx).ID(doc.ID).Cols("share_token", "outside", "size", "latest_revision_id", "revisions").Update(doc)
+	doc.ShareToken, doc.Outside, doc.ShareSpelled = "", anorak_model.DocOutsideNone, ""
+	_, err := db.GetEngine(ctx).ID(doc.ID).Cols("share_token", "outside", "size", "latest_revision_id", "revisions", "share_spelled").Update(doc)
 	return err
 }

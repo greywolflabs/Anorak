@@ -34,24 +34,37 @@ export type PlanStep = {title: string, text?: string};
 // event names the call of, or the person's own note of the repo
 export type MemoryCard = {note: 'repo' | 'mine', added: string[], removed: string[], commit: string};
 
+// SubAgentCall is what the call that starts a sub-agent says of it, and what its result claims (docs/anorak/agents.md, "Sub-agents")
+export type SubAgentCall = {
+  name: string, type: string, engine: string, // name: empty when the turn's size limit left it out
+  asked: string, askedState: 'given' | 'not_given' | 'omitted',
+  steps: number, durationMs: number, // the engine's own report, 0 when it gave none
+  launched: boolean, // its result was only its launch in the background, on an engine that doesn't say when it ends
+};
+
 export type ChatItem =
   {type: 'user', key: string, time: string, userId: number, text: string, mode: string, attachments: AttachmentRef[]} |
   {type: 'comment', key: string, time: string, userId: number, text: string} |
   {type: 'agent', key: string, time: string, id: string, text: string, agent?: TurnAgent, reviewer?: TurnAgent} |
   {type: 'thinking', key: string, time: string, text: string} |
-  {type: 'tool', key: string, time: string, end: string, callId: string, tool: string, title: string, input: string, status: string, output: string, omitted: number, memory?: MemoryCard} |
+  {type: 'tool', key: string, time: string, end: string, callId: string, tool: string, title: string, input: string, status: string, output: string, omitted: number, memory?: MemoryCard,
+    turn: string, under?: string, sub?: SubAgentCall, over?: boolean} | // under: the key of the sub-agent's call it was made under; over: its turn or attempt ended without its result
   {type: 'plan', key: string, id: string, revisionId: string, number: number, text: string, steps: PlanStep[], latest: boolean, approvedBy: number, approvedAt: string, branch: string} |
-  {type: 'approval', key: string, time: string, end: string, requestId: string, callId: string, tool: string, summary: string, options: string[], state: 'pending' | 'answered' | 'voided', decision: string, reason: string, permission: PermissionCard | null, edit: string} |
+  {type: 'approval', key: string, time: string, end: string, requestId: string, callId: string, tool: string, summary: string, options: string[], state: 'pending' | 'answered' | 'voided', decision: string, reason: string, permission: PermissionCard | null, edit: string, turn: string, under?: string} |
   {type: 'checkpoint', key: string, time: string, sha: string, branch: string, adopted: boolean} |
   {type: 'review', key: string, time: string, reviewer?: TurnAgent, verdict: string, summary: string, findings: ReviewFinding[]} |
   {type: 'system', key: string, time: string, kind: string, userId: number, data: any} |
   {type: 'artifact', key: string, time: string, docId: number, revisionId: number, number: number, path: string, title: string, mediaType: string, size: number, latest: boolean, gone: boolean, deletedBy: number} |
   {type: 'pipeline_draft', key: string, time: string, repo: string, branch: string, head: string, files: string[], note: string, latest: boolean} |
   {type: 'fleet_draft', key: string, time: string, branch: string, head: string, files: {path: string, op: string}[], counts: string[], note: string, latest: boolean} |
+  {type: 'app', key: string, time: string, run: string, ports: number[], source: string, ended: '' | 'stopped' | 'crashed'} |
   {type: 'streaming', key: string, kind: 'message' | 'thinking', text: string, agent?: TurnAgent, reviewer?: TurnAgent};
+type ToolItem = Extract<ChatItem, {type: 'tool'}>;
+type ApprovalItem = Extract<ChatItem, {type: 'approval'}>;
 export type ArtifactItem = Extract<ChatItem, {type: 'artifact'}>;
 export type PipelineDraftItem = Extract<ChatItem, {type: 'pipeline_draft'}>;
 export type FleetDraftItem = Extract<ChatItem, {type: 'fleet_draft'}>;
+export type AppItem = Extract<ChatItem, {type: 'app'}>;
 
 // the kinds of docs/anorak/agents.md that show as a line of their own; bookkeeping and context.loaded (#85) show none
 const systemKinds = new Set(['turn.failed', 'lease.lost', 'workspace.saved', 'task.stopped', 'task.resumed', 'task.takeover', 'task.closed', 'task.reopened', 'pr.opened', 'task.settings', 'memory.reviewed', 'review.requested', 'review.skipped', 'review.fixes', 'review.disputed', 'review.stalled', 'upstream.sent', 'ci_pull.merged', 'history.summarized',
@@ -59,19 +72,29 @@ const systemKinds = new Set(['turn.failed', 'lease.lost', 'workspace.saved', 'ta
 // what ends every attempt's live text: the lease ended, or a new attempt began
 const endsAllDeltas = new Set(['turn.failed', 'lease.lost', 'task.stopped', 'task.takeover', 'task.closed', 'attempt.started']);
 
+// what ends the running turn or attempt, as EndsLease in modules/anorak/agent/status.go
+const endsLease = new Set(['turn.completed', 'turn.failed', 'lease.lost', 'task.stopped', 'task.takeover', 'task.closed']);
+
+// isOmitted tells the marker left in place of a text the turn's size limit dropped, as IsOmitted in modules/anorak/agent/redact.go
+export const isOmitted = (text: string) => text.startsWith('[anorak: omitted ');
+
 // the runner's memory tool, as either engine names it
 export const isMemoryTool = (tool: unknown) => typeof tool === 'string' && /^(mcp__anorak__)?memory$/.test(tool);
 
 // the runner's suggest_replies, as either engine names it
 const isSuggestReplies = (tool: unknown) => typeof tool === 'string' && /^(mcp__anorak__)?suggest_replies$/.test(tool);
 
-type DeltaText = {kind: string, callId: string, text: string, offset: number};
+// callKey names a call inside its turn, since an engine may use a call_id again in another
+const callKey = (turn: string, callId: string | undefined) => (callId ? `${turn}\n${callId}` : '');
+
+type DeltaText = {kind: string, stream: string, callId: string, text: string, offset: number};
 
 export class ChatModel {
   events: AgentEvent[] = []; // durable, in seq order, each once
   private deltas = new Map<string, DeltaText>(); // by stream, kind and call
   private built: ChatItem[] = []; // the durable events' items, rebuilt only when events come
   private builtFor = 0;
+  private attemptTools = new Map<string, ToolItem>(); // the built items' calls, by attempt and call_id
   private latest: {agent?: TurnAgent, reviewer?: TurnAgent} = {}; // the latest turn's, which live text is of
 
   get head(): number {
@@ -98,7 +121,7 @@ export class ChatModel {
     const key = `${e.stream}\n${kind}\n${callId}`;
     const d = this.deltas.get(key);
     if (d && (e.offset ?? 0) <= d.offset) return false;
-    this.deltas.set(key, {kind, callId, text: (d?.text ?? '') + (e.data?.text ?? ''), offset: e.offset ?? 0});
+    this.deltas.set(key, {kind, stream: e.stream, callId, text: (d?.text ?? '') + (e.data?.text ?? ''), offset: e.offset ?? 0});
     return true;
   }
 
@@ -125,22 +148,28 @@ export class ChatModel {
       this.built = this.build();
       this.builtFor = this.events.length;
     }
-    const outputs = new Map<string, string>();
+    const outputs = new Map<ChatItem, string>();
     const streaming: ChatItem[] = [];
     for (const [key, d] of this.deltas) {
-      if (d.kind === 'tool_output') outputs.set(d.callId, d.text);
+      const tool = d.kind === 'tool_output' ? this.attemptTools.get(callKey(d.stream, d.callId)) : undefined;
+      if (tool) outputs.set(tool, d.text);
       else if (d.kind === 'message' || d.kind === 'thinking') streaming.push({type: 'streaming', key: `d${key}`, kind: d.kind, text: d.text, ...this.latest});
     }
-    const items = outputs.size ? this.built.map((i) => (i.type === 'tool' && !i.status && outputs.has(i.callId) ? {...i, output: outputs.get(i.callId)!} : i)) : [...this.built];
+    const items = outputs.size ? this.built.map((i) => (i.type === 'tool' && !i.status && outputs.has(i) ? {...i, output: outputs.get(i)!} : i)) : [...this.built];
     items.push(...streaming);
     return items;
   }
 
   private build(): ChatItem[] {
     const items: ChatItem[] = [];
-    const tools = new Map<string, Extract<ChatItem, {type: 'tool'}>>();
+    this.attemptTools.clear();
+    const tools = new Map<string, ToolItem>();
+    const turnTools = new Map<string, ToolItem>(); // by turn and call_id
+    const subs = new Map<string, ToolItem>(); // the calls that started a sub-agent, by turn and call_id
+    const open = new Set<ToolItem>(); // the sub-agents' calls and steps without a result
+    let over = false; // no turn runs, so what a sub-agent's call or step waits for doesn't come
     const plans = new Map<string, Extract<ChatItem, {type: 'plan'}>>();
-    const approvals = new Map<string, Extract<ChatItem, {type: 'approval'}>>();
+    const approvals = new Map<string, ApprovalItem>();
     let latestPlan: Extract<ChatItem, {type: 'plan'}> | undefined;
     const reviewers = new Map<string, TurnAgent>(); // review turns, by turn
     const agents = new Map<string, TurnAgent>(); // every turn's, by turn
@@ -151,12 +180,20 @@ export class ChatModel {
     const linked = new Map<number, boolean>(); // each linked issue's closes
     const artifacts = new Map<number, ArtifactItem[]>(); // each artifact's publishes, by doc
     const drafts = new Map<string, PipelineDraftItem>(); // each pipeline repository's latest draft card
+    const apps = new Map<string, AppItem>(); // each app run's card, by run
     let fleetDraft: FleetDraftItem | undefined; // the task's latest fleet draft card
     let summarized: any; // the latest history.summarized's data
     const sharedLines = new Map<string, Extract<ChatItem, {type: 'system'}>>(); // x.memory.shared lines, by the call they name
     const reviewedLines = new Map<string, Extract<ChatItem, {type: 'system'}>>(); // memory.reviewed lines, by event
     for (const e of this.events) {
-      const key = `e${e.seq}`, d = e.data ?? {}, userId = e.actor.user_id ?? 0;
+      const key = `e${e.seq}`, d = e.data ?? {}, userId = e.actor.user_id ?? 0, turn = e.turn ?? '';
+      if (e.kind === 'attempt.started' || e.kind === 'turn.started') over = false;
+      if (endsLease.has(e.kind)) {
+        over = true;
+        for (const tool of open) {
+          if (!tool.over) Object.assign(tool, {over, end: e.time}); // still open, for a result that comes late
+        }
+      }
       switch (e.kind) {
         case 'turn.started':
           if (e.turn && d.identity?.effort_requested) requestedEfforts.set(e.turn, d.identity.effort_requested);
@@ -227,15 +264,35 @@ export class ChatModel {
           break;
         case 'tool.call': {
           if (isSuggestReplies(d.tool)) break; // its replies show by the composer, not as a tool
-          const tool = {type: 'tool' as const, key, time: e.time, end: '', callId: d.call_id ?? '', tool: d.tool ?? '', title: d.title ?? '',
-            input: d.input === undefined ? '' : JSON.stringify(d.input, null, 2), status: '', output: '', omitted: 0};
+          const tool: ToolItem = {type: 'tool', key, time: e.time, end: '', callId: d.call_id ?? '', tool: d.tool ?? '', title: d.title ?? '',
+            input: d.input === undefined ? '' : JSON.stringify(d.input, null, 2), status: '', output: '', omitted: 0, turn, under: subs.get(callKey(turn, d.parent))?.key};
+          if (d.sub_agent && tool.callId && !subs.has(callKey(turn, tool.callId))) { // a call_id used again in a turn is only a step, as in the server's list
+            tool.sub = subAgentCall(d, agents.get(turn)?.engine ?? '');
+            subs.set(callKey(turn, tool.callId), tool);
+          }
+          if (tool.sub || tool.under) {
+            if (over) Object.assign(tool, {over, end: e.time});
+            open.add(tool);
+          }
           tools.set(tool.callId, tool);
+          turnTools.set(callKey(turn, tool.callId), tool);
+          this.attemptTools.set(callKey(e.attempt ?? '', tool.callId), tool);
           items.push(tool);
           break;
         }
         case 'tool.result': {
-          const tool = tools.get(d.call_id);
-          if (tool) Object.assign(tool, {end: e.time, status: d.status ?? '', output: d.output ?? '', omitted: d.omitted_bytes ?? 0});
+          // as the server's list: it ends the turn's sub-agent with its call_id, and answers the open step with it under the
+          // sub-agent that started first, nearly always the same call
+          const sub = subs.get(callKey(turn, d.call_id)), starter = (t: ToolItem) => Number(t.under!.slice(1));
+          const [step] = open.values().filter((t) => t.under && t.turn === turn && t.callId === d.call_id).toArray().sort((a, b) => starter(a) - starter(b));
+          const ended = new Set([sub && !sub.status ? sub : undefined, step].filter((t) => t !== undefined));
+          const own = turnTools.get(callKey(turn, d.call_id));
+          if (!ended.size && own) ended.add(own);
+          for (const tool of ended) {
+            Object.assign(tool, {end: e.time, status: d.status ?? '', output: d.output ?? '', omitted: d.omitted_bytes ?? 0, ...(tool.over && {over: false})});
+            open.delete(tool);
+            if (tool === sub && d.sub_agent) Object.assign(sub.sub!, {steps: d.sub_agent.steps ?? 0, durationMs: d.sub_agent.duration_ms ?? 0, launched: d.sub_agent.launched_only === true});
+          }
           break;
         }
         case 'plan.revised': {
@@ -254,7 +311,7 @@ export class ChatModel {
         }
         case 'approval.requested': {
           const approval = {type: 'approval' as const, key, time: e.time, end: '', requestId: d.request_id ?? '', callId: d.call_id ?? '', tool: d.tool ?? '', summary: d.summary ?? '',
-            options: d.options ?? [], state: 'pending' as const, decision: '', reason: '', permission: d.permission ?? null, edit: d.edit ?? ''};
+            options: d.options ?? [], state: 'pending' as const, decision: '', reason: '', permission: d.permission ?? null, edit: d.edit ?? '', turn, under: subs.get(callKey(turn, d.parent))?.key};
           approvals.set(approval.requestId, approval);
           items.push(approval);
           break;
@@ -285,6 +342,22 @@ export class ChatModel {
           items.push(fleetDraft);
           break;
         }
+        case 'x.preview.started': { // the card, where the other preview kinds stay lines
+          const a: AppItem = {type: 'app', key, time: e.time, run: d.run ?? '', ports: d.ports ?? [], source: d.source ?? '', ended: ''};
+          apps.set(a.run, a);
+          items.push(a);
+          break;
+        }
+        case 'x.preview.ports': // none for the moment (a dev server restarting) is the Preview tab's to say
+          if (d.ports?.length) items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
+          break;
+        case 'x.preview.stopped':
+        case 'x.preview.crashed': {
+          const a = apps.get(d.run);
+          if (a) a.ended = e.kind === 'x.preview.crashed' ? 'crashed' : 'stopped';
+          items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
+          break;
+        }
         case 'artifact.deleted':
           for (const a of artifacts.get(d.doc_id) ?? []) Object.assign(a, {gone: true, deletedBy: userId});
           break;
@@ -312,6 +385,7 @@ export class ChatModel {
             items.push(item);
             break;
           }
+          if (e.kind === 'x.project.adding') break; // says only that an Add began
           if (systemKinds.has(e.kind) || e.kind.startsWith('x.') || (e.kind === 'task.renamed' && e.actor.type === 'user')) { // an automatic title stays silent
             items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: e.kind === 'turn.failed' ? {...d, turn: e.turn} : d});
           }
@@ -345,6 +419,12 @@ export class ChatModel {
   }
 }
 
+function subAgentCall(d: any, engine: string): SubAgentCall {
+  const name = d.sub_agent.name ?? '', asked = d.input?.prompt;
+  return {name: isOmitted(name) ? '' : name, type: d.sub_agent.type ?? '', engine, steps: 0, durationMs: 0, launched: false,
+    ...(typeof asked === 'string' ? isOmitted(asked) ? {asked: '', askedState: 'omitted'} : {asked, askedState: 'given'} : {asked: '', askedState: 'not_given'})};
+}
+
 function turnAgent(identity: any): TurnAgent {
   const a = identity.agent;
   const server = identity.model_server ? {server: identity.model_server} : {};
@@ -367,12 +447,39 @@ export function agentName(a: TurnAgent, deleted: ReadonlySet<number>, deletedTex
   return a.id && deleted.has(a.id) ? deletedText.replace('%[1]s', () => a.name!) : a.name;
 }
 
-type ToolItem = Extract<ChatItem, {type: 'tool'}>;
-type ApprovalItem = Extract<ChatItem, {type: 'approval'}>;
-export type WorkStep = {key: string, item: ChatItem, approval?: ApprovalItem};
-export type WorkCounts = {read: number, edit: number, command: number, other: number, checkpoint: number, failed: number};
+// WorkStep is a step of a run; steps, only on the call that started a sub-agent, are the ones made under it; askedBy, on
+// a step with an approval a sub-agent asked for, is that sub-agent's
+export type WorkStep = {key: string, item: ChatItem, approval?: ApprovalItem, steps?: WorkStep[], askedBy?: WorkStep};
+export type WorkCounts = {read: number, edit: number, command: number, other: number, checkpoint: number, sub_agent: number, failed: number};
 export type WorkRun = {type: 'work', key: string, steps: WorkStep[], start: string, end: string, counts: WorkCounts};
 export type ChatRow = ChatItem | WorkRun;
+
+// allSteps lists steps and, after each sub-agent's, the ones made under it
+export const allSteps = (steps: WorkStep[]): WorkStep[] => steps.flatMap((s) => (s.steps ? [s, ...allSteps(s.steps)] : [s]));
+
+// runOfStep is the row that shows the item with key: itself, or the work run it is a step of; -1 when none does
+export const runOfStep = (rows: ChatRow[], key: string) => rows.findIndex((r) => r.key === key || (r.type === 'work' && allSteps(r.steps).some((s) => s.key === key)));
+
+// stepCount is how many calls were made under a sub-agent, also by those it started, else the engine's count when it
+// sent none of them, as the Agents card counts
+export const stepCount = (step: WorkStep): number => allSteps(step.steps ?? []).filter((s) => s.item.type === 'tool').length || (step.item.type === 'tool' && step.item.sub?.steps) || 0;
+
+// memorySteps are the memory saves among steps, with the note each went to
+export const memorySteps = (steps: WorkStep[]) => allSteps(steps).flatMap((s) => (s.item.type === 'tool' && s.item.memory ? [{key: s.key, memory: s.item.memory}] : []));
+
+const byKey = (a: WorkStep, b: WorkStep) => Number(a.key.slice(1)) - Number(b.key.slice(1)); // tool calls', in journal order
+// latestStep is the newest call made under a sub-agent that the Agents card names too: no memory call, none without its title
+export const latestStep = (step: WorkStep): WorkStep | undefined => allSteps(step.steps ?? []).filter((s) => s.item.type === 'tool' && !isMemoryTool(s.item.tool) && s.item.title.trim() && !isOmitted(s.item.title)).sort(byKey).at(-1);
+
+const isRunning = (s: WorkStep) => s.item.type === 'tool' && !s.item.status && !s.item.over;
+export const runningSubAgents = (rows: ChatRow[]): WorkStep[] => rows.flatMap((r) => (r.type === 'work' ? allSteps(r.steps).filter((s) => s.steps && isRunning(s)) : []));
+
+// runningCall is the newest call still running: of the last run, or under a sub-agent that runs beside later work
+export function runningCall(rows: ChatRow[]): WorkStep | undefined {
+  const last = rows.at(-1);
+  const steps = [...(last?.type === 'work' ? last.steps : []), ...runningSubAgents(rows).flatMap((s) => [s, ...s.steps!])].filter(isRunning);
+  return steps.sort(byKey).at(-1);
+}
 
 // the agent's work, which folds between the replies: thinking, tool calls, approvals already answered and checkpoints
 function isWork(i: ChatItem): boolean {
@@ -380,21 +487,48 @@ function isWork(i: ChatItem): boolean {
     (i.type === 'streaming' && i.kind === 'thinking') || (i.type === 'approval' && i.state !== 'pending');
 }
 
-// chatRows folds each run of work into one row, keyed after the row before it so it keeps its key as it grows; an
-// answered approval shows on its tool call, whichever came first; an artifact published, or a pipeline draft made ready,
-// during a run shows after it
-export function chatRows(items: ChatItem[]): ChatRow[] {
-  const calls = new Set(items.filter((i): i is ToolItem => i.type === 'tool' && i.callId !== '').map((i) => i.callId));
-  const decided = new Map<string, ApprovalItem>();
-  for (const i of items) {
-    if (i.type === 'approval' && i.state !== 'pending' && calls.has(i.callId)) decided.set(i.callId, i);
+// approvalCalls pairs each approval with the call it asks about, in its turn: of the calls with its call_id, those made
+// under the sub-agent it names, else all; the last before it, else the first after it, as an engine can ask before its
+// call shows
+export function approvalCalls(items: ChatItem[]): Map<ApprovalItem, ToolItem> {
+  const calls = new Map<string, {tool: ToolItem, at: number}[]>(); // by turn and call_id
+  for (const [at, tool] of items.entries()) {
+    if (tool.type !== 'tool' || !tool.callId) continue;
+    const key = callKey(tool.turn, tool.callId);
+    calls.set(key, [...calls.get(key) ?? [], {tool, at}]);
   }
+  const paired = new Map<ApprovalItem, ToolItem>();
+  for (const [at, i] of items.entries()) {
+    if (i.type !== 'approval') continue;
+    const all = calls.get(callKey(i.turn, i.callId)) ?? [], named = all.filter((c) => i.under && c.tool.under === i.under);
+    const own = named.length ? named : all, call = own.findLast((c) => c.at < at) ?? own[0];
+    if (call) paired.set(i, call.tool);
+  }
+  return paired;
+}
+
+// askedBy is the key of the call that started the sub-agent an approval was asked for: the one the approval names, else
+// the one its call was made under; none for the main agent's, or a sub-agent the page doesn't have
+export const askedBy = (a: ApprovalItem, paired: ReadonlyMap<ApprovalItem, ToolItem>): string | undefined => a.under ?? paired.get(a)?.under;
+
+// chatRows folds each run of work into one row, keyed after the row before it so it keeps its key as it grows; an
+// answered approval shows on its tool call, whichever came first; an artifact published, a pipeline draft made ready,
+// or an app started during a run shows after it. A sub-agent's steps go under its call, wherever that is, and neither start
+// nor end a run
+export function chatRows(items: ChatItem[]): ChatRow[] {
+  const paired = approvalCalls(items);
+  const decided = new Map<ToolItem, ApprovalItem>();
+  for (const [a, tool] of paired) {
+    if (a.state !== 'pending') decided.set(tool, a); // in journal order, so a call asked about again keeps the latest
+  }
+  const answered = new Set(decided.values());
+  const subAgents = new Map<string, WorkStep>(); // by key
   const rows: ChatRow[] = [];
   let run: WorkRun | undefined;
   let before = '';
-  let published: (ArtifactItem | PipelineDraftItem | FleetDraftItem)[] = [];
+  let published: (ArtifactItem | PipelineDraftItem | FleetDraftItem | AppItem)[] = [];
   for (const item of items) {
-    if (run && (item.type === 'artifact' || item.type === 'pipeline_draft' || item.type === 'fleet_draft')) {
+    if (run && (item.type === 'artifact' || item.type === 'pipeline_draft' || item.type === 'fleet_draft' || item.type === 'app')) {
       published.push(item);
       continue;
     }
@@ -405,12 +539,24 @@ export function chatRows(items: ChatItem[]): ChatRow[] {
       before = item.key;
       continue;
     }
-    if (item.type === 'approval' && decided.get(item.callId) === item) continue;
+    if (item.type === 'approval' && answered.has(item)) continue;
+    const step: WorkStep = {key: item.key, item, approval: item.type === 'tool' ? decided.get(item) : undefined};
+    const approval = item.type === 'approval' ? item : step.approval, asker = approval && askedBy(approval, paired);
+    if (asker) step.askedBy = subAgents.get(asker);
+    if (item.type === 'tool' && item.sub) {
+      step.steps = [];
+      subAgents.set(item.key, step);
+    }
+    const starter = (item.type === 'tool' || item.type === 'approval') && item.under ? subAgents.get(item.under) : undefined;
+    if (starter) {
+      starter.steps!.push(step);
+      continue;
+    }
     if (!run) {
-      run = {type: 'work', key: `w${before}`, steps: [], start: '', end: '', counts: {read: 0, edit: 0, command: 0, other: 0, checkpoint: 0, failed: 0}};
+      run = {type: 'work', key: `w${before}`, steps: [], start: '', end: '', counts: {read: 0, edit: 0, command: 0, other: 0, checkpoint: 0, sub_agent: 0, failed: 0}};
       rows.push(run);
     }
-    run.steps.push({key: item.key, item, approval: item.type === 'tool' ? decided.get(item.callId) : undefined});
+    run.steps.push(step);
   }
   rows.push(...published);
   for (const row of rows) {
@@ -441,12 +587,14 @@ function turnStarts(rows: ChatRow[], loadedHead: number): number[] {
 }
 
 function sumUp(run: WorkRun) {
-  const times: string[] = [];
-  for (const {item, approval} of run.steps) {
+  const times: string[] = [], own = new Set(run.steps);
+  for (const step of allSteps(run.steps)) {
+    const {item, approval} = step;
     if (item.type === 'tool') {
       const kind = toolKind(item.tool);
-      run.counts[kind === 'search' || kind === 'fetch' ? 'read' : kind === 'write' ? 'edit' : kind === 'mcp' ? 'other' : kind]++;
-      if (item.status && item.status !== 'ok') run.counts.failed++;
+      if (item.sub) run.counts.sub_agent++; // its steps count in its row
+      else if (own.has(step)) run.counts[kind === 'search' || kind === 'fetch' ? 'read' : kind === 'write' ? 'edit' : kind === 'mcp' ? 'other' : kind]++;
+      if (item.status && item.status !== 'ok' && (item.sub || own.has(step))) run.counts.failed++;
       times.push(item.time, item.end, approval?.time ?? '', approval?.end ?? '');
     } else if (item.type === 'checkpoint') {
       run.counts.checkpoint++;
@@ -496,7 +644,8 @@ function dropRepeat(items: ChatItem[], text: string) {
 // ciPullMergedReply is what the task suggests once its pull request in a CI repo merged, as CIPullMergedReply in Go
 export const ciPullMergedReply = "It's live: carry on";
 
-export function suggestedReplies(events: AgentEvent[]): {seq: number, replies: string[]} {
+// mergeReply, when given, is what a same-files chat suggests after the project changed the lines its save had changed
+export function suggestedReplies(events: AgentEvent[], mergeReply = ''): {seq: number, replies: string[]} {
   const none = {seq: 0, replies: [] as string[]};
   let completed = false;
   for (let i = events.length - 1; i >= 0; i--) {
@@ -504,6 +653,7 @@ export function suggestedReplies(events: AgentEvent[]): {seq: number, replies: s
     if (e.kind === 'turn.completed') completed = true;
     if (['message.user', 'task.created', 'plan.approved', 'attempt.started', 'task.closed', 'task.stopped', 'task.takeover'].includes(e.kind)) return none;
     if (e.kind === 'ci_pull.merged') return {seq: e.seq!, replies: [ciPullMergedReply]}; // as soon as it merged, no turn needed
+    if (e.kind === 'x.project.unsaved' && e.data?.reason === 'clash' && completed && mergeReply) return {seq: e.seq!, replies: [mergeReply]};
     if (e.kind === 'tool.call' && isSuggestReplies(e.data?.tool)) {
       const replies = e.data?.input?.replies;
       if (!completed || !Array.isArray(replies)) return none;

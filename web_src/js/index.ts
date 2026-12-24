@@ -15,6 +15,7 @@ import {initMarkupAnchors} from './markup/anchors.ts';
 import {initNotificationCount} from './features/notification.ts';
 import {initServiceWorker} from './features/service-worker.ts';
 import {initPushSettings, initPushSignOut, initPushViewing} from './features/push.ts';
+import {initDraftsSignedOut} from './features/agents/drafts.ts';
 import {initRepoIssueContentHistory} from './features/repo-issue-content.ts';
 import {initStopwatch} from './features/stopwatch.ts';
 import {initRepoFileSearch} from './features/repo-findfile.ts';
@@ -62,14 +63,19 @@ import {initRepoPipelineTriggerForm} from './features/repo-pipelines.ts';
 import {initRepoAgentTerminal} from './features/repo-agents-terminal.ts';
 import {initRepoPipelinesBuilder, initRepoPipelinesVersions} from './features/repo-pipelines-builder.ts';
 import {initAdminFleetPage} from './features/admin-fleet.ts';
+import {initProjectFilesPage} from './features/project-files.ts';
 import {initUserSettingsAgents} from './features/user-settings-agents.ts';
 import {initAgentHostModelServer} from './features/agent-host-model-server.ts';
+import {initAgentHostKeepSessions} from './features/agent-host-keep-sessions.ts';
 import {initAdminACPAgents} from './features/admin-acp-agents.ts';
 import {initSettingsNav} from './features/settings-nav.ts';
 import {initAgentsHome} from './features/agents-home.ts';
 import {initMCPConnectButtons} from './features/mcp-connect.ts';
 import {initAgentsPill} from './features/agents-pill.ts';
 import {initNavbarAI} from './features/navbar-ai.ts';
+import {initJumpBox} from './features/jump-box.ts';
+import {initKeyList} from './features/key-list.ts';
+import {initNewProject} from './features/agents/new-project.ts';
 import {initRepoAgentsSidebar} from './features/repo-agents-sidebar.ts';
 import {initRepoAgentTaskNew} from './features/repo-agents-new.ts';
 import {initAgentModelPickers} from './features/agents/model-pickers.ts';
@@ -139,6 +145,7 @@ const initPerformanceTracer = callInitFunctions([
   initServiceWorker,
   initPushSettings,
   initPushSignOut,
+  initDraftsSignedOut,
   initPushViewing,
 
   initOrgTeam,
@@ -189,15 +196,20 @@ const initPerformanceTracer = callInitFunctions([
   initRepoPipelinesBuilder,
   initRepoPipelinesVersions,
   initAdminFleetPage,
+  initProjectFilesPage,
   initRepoAgentTerminal,
   initUserSettingsAgents,
   initAgentHostModelServer,
+  initAgentHostKeepSessions,
   initAdminACPAgents,
   initSettingsNav,
   initAgentsHome,
   initMCPConnectButtons,
   initAgentsPill,
   initNavbarAI,
+  initJumpBox,
+  initKeyList,
+  initNewProject,
   initRepoAgentsSidebar,
   initRepoAgentTaskNew,
   initAgentModelPickers,

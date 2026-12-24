@@ -57,7 +57,8 @@ type Conn struct {
 	next    int
 	pending map[string]chan responseBody
 	inbound map[string]context.CancelFunc
-	err     error // why the output ended, set before done closes
+	err     error  // why the output ended, set before done closes
+	failure string // a result's startup_failure_reason, kept also when nobody received it
 }
 
 // NewConn starts reading out, the CLI's standard output; in is its standard input.
@@ -78,6 +79,14 @@ func (c *Conn) Messages() <-chan Message { return c.msgs }
 
 // Done closes when the CLI's output ends.
 func (c *Conn) Done() <-chan struct{} { return c.done }
+
+// StartupFailure waits for the CLI's output to end and answers why it said it couldn't start, empty when it didn't.
+func (c *Conn) StartupFailure() string {
+	<-c.done
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.failure
+}
 
 // Err is why the CLI's output ended, nil at its end; it is set once Done closes.
 func (c *Conn) Err() error {
@@ -290,8 +299,14 @@ func (c *Conn) readLines(out io.Reader) error {
 				cancel()
 			}
 		default:
+			m := Message{Type: env.Type, Subtype: env.Subtype, SessionID: env.SessionID, Raw: raw}
+			if r, err := m.Result(); err == nil && r.StartupFailureReason != "" {
+				c.mu.Lock()
+				c.failure = r.StartupFailureReason
+				c.mu.Unlock()
+			}
 			select {
-			case c.msgs <- Message{Type: env.Type, Subtype: env.Subtype, SessionID: env.SessionID, Raw: raw}:
+			case c.msgs <- m:
 			case <-c.stopped:
 			}
 		}

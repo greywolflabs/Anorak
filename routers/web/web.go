@@ -236,7 +236,7 @@ func verifyAuthWithOptionsWeb(options *common.VerifyOptions) func(ctx *context.C
 			return
 		}
 
-		if !options.SignOutRequired && !options.DisableCrossOriginProtection {
+		if !options.DisableCrossOriginProtection { // the sign-in forms too: a page elsewhere mustn't sign a browser in
 			if err := crossOriginProtection.Check(ctx.Req); err != nil {
 				http.Error(ctx.Resp, err.Error(), http.StatusForbidden)
 				return
@@ -545,6 +545,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Get("/checks/{id}", shared_anorak.AgentHostModelServerCheck)
 				m.Post("/delete", shared_anorak.AgentHostModelServerDeletePost)
 			})
+			m.Post("/hosts/{host_id}/keep-sessions", shared_anorak.AgentHostKeepSessionsPost)
 		}, shared_anorak.AgentsOn)
 	}
 
@@ -629,7 +630,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("/sign_up", auth.SignUp)
 		m.Post("/sign_up", web.Bind[*forms.RegisterForm](), auth.SignUpPost)
 		m.Get("/invite/{token}", auth.Invite)
-		m.Post("/invite/{token}", crossOriginProtect, web.Bind[*forms.AnorakJoinForm](), auth.InvitePost) // sign-out routes skip the check
+		m.Post("/invite/{token}", web.Bind[*forms.AnorakJoinForm](), auth.InvitePost)
 		m.Get("/link_account", auth.LinkAccount)
 		m.Post("/link_account_signin", web.Bind[*forms.SignInForm](), auth.LinkAccountPostSignIn)
 		m.Post("/link_account_signup", web.Bind[*forms.RegisterForm](), auth.LinkAccountPostRegister)
@@ -857,6 +858,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/restore", repo.DocsRestore)
 				m.Post("/move-folder", repo.DocsMoveFolder)
 				m.Post("/delete-folder", repo.DocsDeleteFolder)
+				m.Get("/folder-files", repo.DocsFolderFiles)
 				m.Post("/new-folder", repo.DocsNewFolder)
 			}, repo.DocsWriter)
 		}, repo.PersonalDriveAssignment)
@@ -882,9 +884,15 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("/agents/home", reqSignIn, user.AgentsHomeContent)
 		m.Get("/agents/sidebar", reqSignIn, user.AgentsSidebar)
 		m.Get("/agents/sidebar/search", reqSignIn, user.AgentsSidebarSearch)
+		m.Post("/agents/sidebar/fold", reqSignIn, user.AgentsSidebarFold)
+		m.Get("/agents/layout", reqSignIn, user.AgentsLayout)
+		m.Post("/agents/layout", reqSignIn, user.AgentsLayoutPost)
+		m.Get("/agents/jump", reqSignIn, user.AgentsJump)
 		m.Get("/agents/pill", reqSignIn, user.AgentsPill)
 		m.Get("/agents/needs-you", reqSignIn, user.AgentsNeedsYou)
 		m.Get("/agents/repo-picker", reqSignIn, user.AgentsRepoPicker)
+		m.Combo("/agents/projects/new", reqSignIn).Get(user.AgentsNewProject).Post(user.AgentsNewProjectPost)
+		m.Get("/agents/projects/address", reqSignIn, user.AgentsProjectAddress)
 		m.Get("/search_candidates", optExploreSignIn, user.SearchCandidates)
 		m.Group("/oauth2", func() {
 			m.Get("/{provider}", auth.SignInOAuth)
@@ -1357,6 +1365,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Combo("").Get(repo_setting.Settings).
 				Post(web.Bind[*forms.RepoSettingForm](), repo_setting.SettingsPost)
 		}, repo_setting.SettingsCtxData)
+		m.Post("/add-code", repo_setting.AddCodePost)
 		m.Post("/avatar", web.Bind[*forms.AvatarForm](), repo_setting.SettingsAvatar)
 		m.Post("/avatar/delete", repo_setting.SettingsDeleteAvatar)
 
@@ -1445,6 +1454,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/host", shared_anorak.RepoAgentHostPost)
 				m.Post("/workspace", shared_anorak.RepoAgentWorkspacePost)
 				m.Post("/issues", shared_anorak.RepoAgentIssuesPost)
+				m.Post("/previews", shared_anorak.RepoAgentPreviewsPost)
 				m.Post("/upstream", shared_anorak.RepoAgentUpstreamPost)
 				m.Post("/upstream/delete", shared_anorak.RepoAgentUpstreamDeletePost)
 				m.Post("/upstream/fetch", shared_anorak.RepoAgentUpstreamFetchPost)
@@ -1504,7 +1514,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.PathGroup("/compare/*", func(g *web.RouterPathGroup) {
 			g.MatchPath("GET", "/<basehead:*>.diff", repo.MustBeNotEmpty, repo.DownloadCompareDiff)
 			g.MatchPath("GET", "/<basehead:*>.patch", repo.MustBeNotEmpty, repo.DownloadComparePatch)
-			g.MatchPath("GET", "/<*:*>", repo.MustBeNotEmpty, repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.CompareDiff)
+			g.MatchPath("GET", "/<*:*>", repo.MustBeNotEmpty, repo.ProjectCompareRedirect, repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.CompareDiff)
 			g.MatchPath("POST", "/<*:*>", repo.MustBeNotEmpty, repo.SetEditorconfigIfExists, reqSignIn, context.RepoMustNotBeArchived(), reqUnitPullsReader, repo.MustAllowPulls, web.Bind[*forms.CreateIssueForm](), repo.SetWhitespaceBehavior, repo.CompareAndPullRequestPost)
 		})
 		m.Get("/pulls/new/*", repo.PullsNewRedirect)
@@ -1579,6 +1589,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/restore", repo.DocsRestore)
 				m.Post("/move-folder", repo.DocsMoveFolder)
 				m.Post("/delete-folder", repo.DocsDeleteFolder)
+				m.Get("/folder-files", repo.DocsFolderFiles)
 				m.Post("/new-folder", repo.DocsNewFolder)
 				m.Post("/artifacts/copy", repo.DocsArtifactCopy)
 				m.Post("/artifacts/delete", repo.DocsArtifactDelete)
@@ -1592,8 +1603,18 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("", repo.AgentSavedWork)
 		m.Get("/{id}/download", repo.AgentSavedWorkDownload)
 	}, reqSignIn, context.RepoAssignment)
+	m.Get("/{username}/{reponame}/files", optSignIn, context.RepoAssignment, repo.ProjectFiles)
+	m.Get("/{username}/{reponame}/files/*", optSignIn, context.RepoAssignment, repo.ProjectFiles)
+	m.Get("/{username}/{reponame}/history", optSignIn, context.RepoAssignment, repo.ProjectHistoryPage)
+	m.Group("/{username}/{reponame}/files/-", func() {
+		m.Get("/head", repo.ProjectFilesHead)
+		m.Get("/folder", repo.ProjectFilesFolder)
+		m.Get("/file", repo.ProjectFilesFile)
+		m.Get("/names", repo.ProjectFilesNames)
+	}, optSignIn, context.RepoAssignment, repo.AgentsJSONReadable)
 	m.Combo("/{username}/{reponame}/agents/memory", reqSignIn, context.RepoAssignment, repo.AgentsWebReadable).Get(repo.AgentMemory).Post(repo.AgentMemoryPost)
 	m.Get("/{username}/{reponame}/agents/shell", reqSignIn, context.RepoAssignment, repo.AgentTerminalPage)
+	m.Get("/{username}/{reponame}/agents/shell/task", reqSignIn, context.RepoAssignment, repo.AgentTerminalTaskFacts)
 	m.Group("/{username}/{reponame}/agents", func() {
 		m.Get("", repo.AgentHome)
 		m.Get("/all", repo.AgentTasks)
@@ -1603,6 +1624,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Post("/sidebar/open", reqSignIn, repo.AgentSidebarOpen)
 		m.Combo("/sidebar/setup", reqSignIn).Get(repo.AgentSidebarSetup).Post(repo.AgentSidebarSetupPost)
 		m.Get("/{index}", repo.AgentTaskVisible, repo.AgentTaskPage)
+		m.Get("/{index}/compare", repo.ProjectComparePage)
 	}, optSignIn, context.RepoAssignment, repo.AgentsWebReadable)
 	m.Group("/{username}/{reponame}/agents", func() {
 		m.Post("", reqSignIn, repo.AgentTaskCreate)
@@ -1613,16 +1635,23 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Group("/{index}", func() {
 			m.Get("/state", repo.AgentTaskState)
 			m.Get("/events", repo.AgentTaskEvents)
+			m.Get("/agents", repo.AgentTaskAgents)
+			m.Get("/sub-agents/{seq}", repo.AgentTaskSubAgent)
 			m.Get("/git", repo.AgentTaskGit)
 			m.Get("/git/diff", repo.AgentTaskDiff)
 			m.Get("/git/diff/rows", repo.AgentTaskDiffRows)
 			m.Get("/git/diff/lines", repo.AgentTaskDiffLines)
+			m.Get("/git/diff/changed", repo.AgentTaskDiffChanged)
+			m.Get("/git/files", repo.AgentTaskFiles)
+			m.Get("/git/files/list", repo.AgentTaskFileList)
+			m.Get("/git/files/rows", repo.AgentTaskFileRows)
 			m.Get("/upstream", repo.AgentTaskUpstream)
 			m.Get("/attachments/{uuid}", repo.AgentTaskAttachment)
 			m.Group("", func() {
 				m.Post("/attachments", repo.AgentTaskUploadAttachment)
 				m.Post("/attachments/{uuid}/remove", repo.AgentTaskRemoveAttachment)
 				m.Post("/messages", repo.AgentTaskMessage)
+				m.Post("/queue/remove", repo.AgentTaskUnqueue)
 				m.Post("/comments", repo.AgentTaskComment)
 				m.Post("/plan", repo.AgentTaskEditPlan)
 				m.Post("/plan/approve", repo.AgentTaskApprovePlan)
@@ -1630,6 +1659,11 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/stop", repo.AgentTaskStop)
 				m.Post("/resume", repo.AgentTaskResume)
 				m.Post("/takeover", repo.AgentTaskTakeOver)
+				m.Post("/preview", repo.AgentTaskPreview)
+				m.Post("/preview/stop", repo.AgentTaskPreviewStop)
+				m.Post("/preview/look", repo.AgentTaskPreviewLook)
+				m.Post("/preview/reopen", repo.AgentTaskPreviewReopen)
+				m.Get("/preview/output", repo.AgentTaskPreviewOutput)
 				m.Post("/settings", repo.AgentTaskSettings)
 				m.Post("/issues", repo.AgentTaskLinkIssue)
 				m.Post("/issues/{issue_id}/unlink", repo.AgentTaskUnlinkIssue)
@@ -1637,6 +1671,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/repos/remove", repo.AgentTaskRemoveRepo)
 				m.Post("/repos/restore", repo.AgentTaskRestoreRepo)
 				m.Post("/merge-order", repo.AgentTaskMergeOrder)
+				m.Post("/add", repo.AgentTaskAddToProject)
 				m.Post("/merge-all", repo.AgentTaskMergeAll)
 				m.Post("/epic/autopilot", repo.AgentTaskEpicAutopilot)
 				m.Post("/epic/single", repo.AgentTaskEpicSingle)
@@ -1646,6 +1681,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/archive", repo.AgentTaskArchive)
 				m.Post("/pin", repo.AgentTaskPin)
 				m.Post("/unpin", repo.AgentTaskUnpin)
+				m.Post("/seen", repo.AgentTaskSeen)
 				m.Post("/reopen", repo.AgentTaskReopen)
 				m.Post("/delete", repo.AgentTaskDelete)
 				m.Post("/upstream", repo.AgentTaskSendUpstream)
@@ -2099,23 +2135,23 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		}, repo.MustBeNotEmpty)
 
 		m.Group("/commits", func() {
-			m.Get("/branch/*", context.RepoRefByType(git.RefTypeBranch), repo.RefCommits)
-			m.Get("/tag/*", context.RepoRefByType(git.RefTypeTag), repo.RefCommits)
-			m.Get("/commit/*", context.RepoRefByType(git.RefTypeCommit), repo.RefCommits)
-			m.Get("/*", context.RepoRefByType(""), repo.RefCommits) // "/*" route is deprecated, and kept for backward compatibility
+			m.Get("/branch/*", context.RepoRefByType(git.RefTypeBranch), repo.ProjectCommitsRedirect, repo.RefCommits)
+			m.Get("/tag/*", context.RepoRefByType(git.RefTypeTag), repo.ProjectCommitsRedirect, repo.RefCommits)
+			m.Get("/commit/*", context.RepoRefByType(git.RefTypeCommit), repo.ProjectCommitsRedirect, repo.RefCommits)
+			m.Get("/*", context.RepoRefByType(""), repo.ProjectCommitsRedirect, repo.RefCommits) // "/*" route is deprecated, and kept for backward compatibility
 		}, repo.MustBeNotEmpty)
 
 		m.Group("/blame", func() {
-			m.Get("/branch/*", context.RepoRefByType(git.RefTypeBranch), repo.RefBlame)
-			m.Get("/tag/*", context.RepoRefByType(git.RefTypeTag), repo.RefBlame)
-			m.Get("/commit/*", context.RepoRefByType(git.RefTypeCommit), repo.RefBlame)
+			m.Get("/branch/*", context.RepoRefByType(git.RefTypeBranch), repo.ProjectCodeRedirect, repo.RefBlame)
+			m.Get("/tag/*", context.RepoRefByType(git.RefTypeTag), repo.ProjectCodeRedirect, repo.RefBlame)
+			m.Get("/commit/*", context.RepoRefByType(git.RefTypeCommit), repo.ProjectCodeRedirect, repo.RefBlame)
 		}, repo.MustBeNotEmpty)
 
 		m.Get("/blob_excerpt/{sha}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.ExcerptBlob)
 
 		m.Group("", func() {
 			m.Get("/graph", repo.Graph)
-			m.Get("/commit/{sha:([a-f0-9]{7,64})$}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.Diff)
+			m.Get("/commit/{sha:([a-f0-9]{7,64})$}", repo.ProjectCommitRedirect, repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.Diff)
 			m.Get("/commit/{sha:([a-f0-9]{7,64})$}/load-branches-and-tags", repo.LoadBranchesAndTags)
 
 			// FIXME: this route `/cherry-pick/{sha}` doesn't seem useful or right, the new code always uses `/_cherrypick/` which could handle branch name correctly

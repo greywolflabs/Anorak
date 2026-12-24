@@ -89,10 +89,11 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await page.getByRole('option', {name: 'sonnet', exact: true}).click();
     await expect(chat.getByText(/set the next turns to Claude · sonnet · default effort/)).toBeVisible(); // a one-off pick runs at the engine's effort
 
-    // the home follows the task without a reload
+    // Home's task list follows the task without a reload, its hover text saying what it waits for
     const home = await page.context().newPage();
     await home.goto('/');
-    await expect(home.locator('#agents-inbox-needs_you')).toContainText('Plan ready');
+    const homeRow = home.locator('#agent-sidebar .agent-sidebar-task', {hasText: 'Add dark mode'}).first();
+    await expect(homeRow).toHaveAttribute('data-tooltip-content', /^plan/);
     await expect(home.locator('html')).toHaveAttribute('data-user-events-connected', 'true'); // so only the event refreshes it in time
 
     // a question while planning gets an answer, not a plan, and the plan stays to work on
@@ -102,6 +103,7 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(chat.getByText('In local storage, under the theme key.')).toBeVisible({timeout: 30000 * timeoutFactor});
     await expect(head.getByText('Your turn')).toBeVisible({timeout: 30000 * timeoutFactor});
     await expect(chat.locator('.agent-plan')).toHaveCount(1);
+    await expect(side).toContainText('No task branch yet. These are the files on'); // Files, before the first Work turn
 
     // working on the plan starts a Work turn, whose command waits on the driver's answer
     await chat.locator('.agent-plan').getByRole('button', {name: 'Work on this plan'}).click();
@@ -110,7 +112,7 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     const approval = chat.locator('.agent-approval').last();
     await expect(approval).toContainText('pnpm test', {timeout: 30000 * timeoutFactor});
     await expect(head.getByText('Needs you')).toBeVisible({timeout: 30000 * timeoutFactor});
-    await expect(home.locator('#agents-inbox-needs_you')).toContainText('Waiting for your approval', {timeout: 30000 * timeoutFactor});
+    await expect(homeRow).toHaveAttribute('data-tooltip-content', /^approval/, {timeout: 30000 * timeoutFactor});
     await home.close();
     await expect(approval.getByRole('button', {name: 'Allow once'})).toBeVisible(); // this test host's engine asks whatever the grants
     // the agent pushes to its branch while the turn runs, here through the API, which the host records as a checkpoint
@@ -140,7 +142,7 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(page.locator('.agent-meter')).toHaveText('61% · 122k / 200k'); // and how full its context got
 
     // the side panel widens by its handle, with the mouse or the keys, keeps its width, and Expand widens it at once
-    const changes = side.locator('.agent-git-card', {has: page.getByRole('heading', {name: /^Changes/})});
+    const changes = side.locator('.agent-git-card', {has: page.getByRole('tablist', {name: 'Changes and files'})});
     await expect(changes).toContainText('dark-mode.txt', {timeout: 30000 * timeoutFactor});
     const resize = page.getByRole('separator', {name: 'Resize the side panel'});
     const panel = page.locator('#agent-task-side');
@@ -157,7 +159,7 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(resize).toHaveAttribute('aria-valuenow', '416');
     await resize.press('Shift+ArrowRight');
     await expect(resize).toHaveAttribute('aria-valuenow', '352');
-    await changes.getByRole('button', {name: 'Expand changes'}).click();
+    await changes.getByRole('button', {name: 'Widen the panel'}).click();
     await expect.poll(async () => await width(panel) - await width(main)).toBeGreaterThan(0);
     const file = changes.locator('.agent-changes-files').getByRole('button', {name: /dark-mode\.txt/});
     await expect(file).toHaveAttribute('aria-expanded', 'true'); // the only changed file opens by itself
@@ -176,7 +178,7 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(added).toBeVisible();
     await changes.getByRole('button', {name: "Restore the panel's width"}).click();
     await expect(resize).toHaveAttribute('aria-valuenow', '352');
-    const fullScreenWide = changes.getByRole('button', {name: 'Show changes full screen'}); // room for side by side
+    const fullScreenWide = changes.getByRole('button', {name: 'Show full screen'}); // room for side by side
     await fullScreenWide.click();
     const wideDialog = page.getByRole('dialog', {name: 'Changes'});
     await wideDialog.getByRole('button', {name: 'Side by side'}).click();
@@ -187,11 +189,59 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(resize).toHaveAttribute('aria-valuenow', '352');
     await expect(changes).toContainText('dark-mode.txt', {timeout: 30000 * timeoutFactor});
 
+    // Files: the whole branch with the task's file marked, the filter finds a file, and the tab is kept
+    await changes.getByRole('tab', {name: 'Files'}).click();
+    const tree = changes.getByRole('tree');
+    await expect(tree.getByRole('treeitem', {name: /README\.md/})).toBeVisible({timeout: 30000 * timeoutFactor});
+    await expect(tree.getByRole('treeitem', {name: /dark-mode\.txt/})).toContainText('Added');
+    await changes.getByRole('searchbox', {name: 'Filter files'}).fill('dark');
+    await expect(tree.getByRole('treeitem')).toHaveCount(1);
+    await expect(tree.getByRole('treeitem')).toHaveAttribute('href', /\/src\/commit\/[\da-f]{40}\/dark-mode\.txt$/);
+    await page.reload();
+    await expect(changes.getByRole('tab', {name: 'Files'})).toHaveAttribute('aria-selected', 'true');
+
+    // a file opens next to the chat in the widened panel, stays open over a reload, and Escape goes back to its row
+    const readme = tree.getByRole('treeitem', {name: /README\.md/});
+    await readme.click();
+    const opened = changes.getByRole('region', {name: 'README.md', exact: true});
+    await expect(opened).toContainText('Not changed in this task');
+    await expect(opened.locator('.agent-file-line').first()).toBeVisible();
+    await expect(page).toHaveURL(/[?&]file=README\.md/);
+    await expect.poll(async () => await width(panel)).toBeGreaterThan(352);
+    await page.reload();
+    await expect(opened.locator('.agent-file-line').first()).toBeVisible();
+    await expect(opened.getByRole('link', {name: 'Edit', exact: true})).toHaveAttribute('href', new RegExp(`/_edit/${branch}/README\\.md$`));
+    // Ask about this file: its path under what was typed, the cursor after it, nothing sent, the file still open
+    await composer.fill('Look at the intro.');
+    await opened.getByRole('button', {name: 'Ask about this file'}).click();
+    await expect(composer).toHaveValue('Look at the intro.\nAbout `README.md`: ');
+    await expect(composer).toBeFocused();
+    expect(await composer.evaluate((el: HTMLTextAreaElement) => el.selectionStart === el.value.length)).toBe(true);
+    await expect(opened).toBeVisible();
+    await composer.fill('');
+    await opened.getByRole('region', {name: 'Lines of README.md'}).press('Escape');
+    await expect(readme).toBeFocused();
+    await expect(resize).toHaveAttribute('aria-valuenow', '352');
+    await expect(page).not.toHaveURL(/[?&]file=/);
+    await changes.getByRole('tab', {name: 'Changes'}).click();
+    // Open file on a row of Changes opens it in Files
+    await changes.locator('.agent-changes-files .agent-changes-head').first().hover();
+    await changes.getByRole('button', {name: 'Open file'}).click();
+    await expect(changes.getByRole('tab', {name: 'Files'})).toHaveAttribute('aria-selected', 'true');
+    const darkMode = changes.getByRole('region', {name: 'dark-mode.txt', exact: true});
+    await expect(darkMode).toContainText('Added');
+    await darkMode.getByRole('button', {name: 'See changes'}).click(); // and back to it in Changes, unfolded
+    await expect(changes.getByRole('tab', {name: 'Changes'})).toHaveAttribute('aria-selected', 'true');
+    await expect(file).toHaveAttribute('aria-expanded', 'true');
+    await changes.getByRole('tab', {name: 'Files'}).click();
+    await darkMode.getByRole('region', {name: 'Lines of dark-mode.txt'}).press('Escape');
+    await changes.getByRole('tab', {name: 'Changes'}).click();
+
     // stacked, the changes open full screen and close with Escape or when the page widens, focus back on the button
     const viewport = page.viewportSize()!;
     await page.setViewportSize({width: 400, height: viewport.height});
-    await side.locator('.agent-git-summary').click(); // the panel folds into one line
-    const fullScreen = changes.getByRole('button', {name: 'Show changes full screen'});
+    await side.locator('.agent-side-fold-line').click(); // the panel folds into one line
+    const fullScreen = changes.getByRole('button', {name: 'Show full screen'});
     const dialog = page.getByRole('dialog', {name: 'Changes'});
     await fullScreen.click();
     await expect(dialog).toBeVisible();
@@ -204,18 +254,45 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(dialog).toBeHidden();
     await expect(fullScreen).toBeFocused();
     await expect(changes).toContainText('dark-mode.txt');
+    // a phone's file opens full screen; See changes in the line under its path goes to Changes in the same dialog, the
+    // file unfolded, and closing it stays on Changes
+    const fullCard = page.locator('dialog.agent-git-changes-dialog');
+    await changes.getByRole('tab', {name: 'Files'}).click();
+    await changes.getByRole('treeitem', {name: /dark-mode\.txt/}).click();
+    const phoneFile = fullCard.getByRole('region', {name: 'dark-mode.txt', exact: true});
+    await expect(phoneFile).toContainText('Added');
+    await phoneFile.getByRole('button', {name: 'See changes'}).click();
+    await expect(fullCard.getByRole('tab', {name: 'Changes'})).toHaveAttribute('aria-selected', 'true');
+    const fullRow = fullCard.locator('.agent-changes-files').getByRole('button', {name: /dark-mode\.txt/});
+    await expect(fullRow).toHaveAttribute('aria-expanded', 'true');
+    await expect(fullRow).toBeFocused();
+    await fullCard.getByRole('button', {name: 'Close full screen'}).click();
+    await expect(fullCard).toBeHidden();
+    await expect(fullScreen).toBeFocused();
+    await expect(changes.getByRole('tab', {name: 'Changes'})).toHaveAttribute('aria-selected', 'true');
     await fullScreen.click();
     await expect(dialog).toContainText('dark-mode.txt');
     await page.setViewportSize(viewport);
     await expect(dialog).toBeHidden();
-    await expect(changes.getByRole('button', {name: 'Expand changes'})).toBeFocused();
+    await expect(changes.getByRole('button', {name: 'Widen the panel'})).toBeFocused();
 
-    // the composer floats at the bottom of the window wherever the conversation is scrolled
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await expect(page.getByLabel('Reply to Anorak')).toBeInViewport();
+    // the page never scrolls beside the task list: the chat scrolls by itself, and the composer under it stays put,
+    // also when the side panel stacks under the chat and scrolls with it
+    const reply = page.getByLabel('Reply to Anorak');
+    const replyAt = await reply.boundingBox();
+    await page.locator('.agent-task-main').evaluate((el) => el.scrollTo(0, 0));
+    await page.evaluate(() => window.scrollTo(0, 9999));
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await reply.boundingBox()).toEqual(replyAt);
+    await expect(reply).toBeInViewport();
+    await page.setViewportSize({width: 900, height: viewport.height});
+    const stackedAt = await reply.boundingBox();
+    await page.locator('.agent-task-pane').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    expect(await reply.boundingBox()).toEqual(stackedAt);
+    await expect(reply).toBeInViewport();
+    await page.setViewportSize(viewport);
 
     // a reply, sent with Enter after a new line with Shift+Enter, starts the next Work turn; denying its command leaves it unrun
-    const reply = page.getByLabel('Reply to Anorak');
     await page.locator('.agent-composer input[type=file]').setInputFiles({name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('use pnpm')});
     await expect(page.locator('.agent-upload', {hasText: 'notes.txt'})).toBeVisible();
     await reply.fill('Run the tests');
@@ -235,8 +312,9 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(head.getByText('Your turn')).toBeVisible({timeout: 30000 * timeoutFactor});
 
     // a task starts working right away, on a branch of its own, without a plan
-    await head.locator('.agent-task-status').click(); // Ctrl+K from outside a text field opens the composer
     await page.keyboard.press('Control+k');
+    await expect(page.getByRole('dialog', {name: 'Jump box'}).getByRole('option', {name: 'New task'})).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
     await page.waitForURL(/\/\?repo=[^&]+$/); // Home's box, on the task's repo
     await page.getByLabel('What an agent should do').fill('Add a font switch\nAdd a font size switch.');
     await expect(page.getByRole('group', {name: 'How the first turn runs'}).getByRole('button', {name: 'Work'})).toHaveAttribute('aria-pressed', 'true');
@@ -247,16 +325,29 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(page.locator('.agent-chat').getByText('Switching the font sizes')).toBeVisible({timeout: 30000 * timeoutFactor}); // its turn runs until it's stopped
     await expect(taskStatus).toHaveText('Running');
 
-    // a message sent while the turn runs stops it and goes ahead; with the box empty, the send button is Stop
+    // a message sent while the turn runs waits for it, until its driver stops the turn for it; with the box empty, the
+    // send button is Stop
     const box = page.locator('.agent-composer');
-    const stopSend = box.getByRole('button', {name: 'Stop'});
+    const stopSend = box.getByRole('button', {name: 'Stop', exact: true});
     const stoppedLines = page.locator('.agent-chat').getByText('Stopped (by its driver)');
-    await expect(box).toContainText('Sending stops this turn and your message goes ahead.');
     await expect(stopSend).toBeVisible();
-    await page.getByLabel('Reply to Anorak').fill('Use rem units instead.');
+    await reply.fill('Use rem units');
+    await expect(box).toContainText('Enter queues it');
     await expect(stopSend).toBeHidden();
-    await page.getByLabel('Reply to Anorak').press('Enter');
-    await expect(page.locator('.agent-chat .agent-bubble', {hasText: 'Use rem units instead.'})).toBeVisible();
+    await reply.press('Enter');
+    const queuedCard = box.getByRole('group', {name: 'Queued'});
+    await expect(queuedCard).toContainText('Use rem units');
+    await expect(taskStatus).toHaveText('Running');
+    await queuedCard.getByRole('button', {name: 'Edit'}).click(); // back in the box
+    await expect(queuedCard).toBeHidden();
+    await expect(reply).toHaveValue('Use rem units');
+    await reply.press('Enter');
+    await expect(queuedCard).toContainText('Use rem units');
+    const more = page.getByRole('textbox', {name: 'Add to your queued message'});
+    await more.fill('instead.');
+    await more.press('Control+Enter'); // on a Mac too
+    await expect(page.locator('.agent-chat .agent-bubble', {hasText: 'Use rem units'})).toContainText('instead.');
+    await expect(queuedCard).toBeHidden();
     await expect(stoppedLines).toHaveCount(1);
     await expect(page.locator('.agent-chat').getByText('Switching to rem units')).toBeVisible({timeout: 30000 * timeoutFactor}); // the message's turn runs
     await expect(taskStatus).toHaveText('Running');

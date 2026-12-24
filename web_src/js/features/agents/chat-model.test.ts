@@ -1,5 +1,5 @@
 import replyVectors from './suggested-replies.vectors.json' with {type: 'json'};
-import {ChatModel, agentName, askedMode, chatRows, failedLine, firstShownRow, turnsShown, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, inReviewLoop, reviewFindings} from './chat-model.ts';
+import {ChatModel, agentName, approvalCalls, askedBy, askedMode, allSteps, chatRows, failedLine, firstShownRow, latestStep, memorySteps, runOfStep, runningCall, runningSubAgents, stepCount, turnsShown, shortPath, statusView, suggestedReplies, toolKind, type AgentEvent, type ChatRow, type WorkStep, inReviewLoop, reviewFindings} from './chat-model.ts';
 
 let seq = 0;
 function ev(kind: string, data: any = {}, more: Partial<AgentEvent> = {}): AgentEvent {
@@ -288,6 +288,11 @@ test('suggestedReplies come from the latest completed turn, until the driver ans
   expect(suggestedReplies([suggest(['Yes']), ev('turn.failed', {reason: 'x'})]).replies).toEqual([]);
   expect(suggestedReplies([suggest(['Yes']), done, ev('task.takeover', {})]).replies).toEqual([]);
   expect(suggestedReplies([suggest(['Yes'], 'mcp__github__suggest_replies'), done]).replies).toEqual([]); // only the runner's
+  const clash = ev('x.project.unsaved', {reason: 'clash', paths: ['plan.md']});
+  expect(suggestedReplies([clash, done], 'Merge them').replies).toEqual(['Merge them']);
+  expect(suggestedReplies([clash], 'Merge them').replies).toEqual([]); // the turn still runs
+  expect(suggestedReplies([clash, done, ev('message.user', {text: 'Merge them'})], 'Merge them').replies).toEqual([]);
+  expect(suggestedReplies([ev('x.project.unsaved', {reason: 'busy'}), done], 'Merge them').replies).toEqual([]); // saves with the next turn by itself
   const first = suggest(['Yes']);
   const again = suggest(['Yes']);
   expect(suggestedReplies([first, done]).seq).toBe(first.seq);
@@ -382,7 +387,7 @@ test('the agent work between replies folds into runs, with answered approvals on
   expect(run.key).toBe('we1');
   expect(run.steps.map((s) => s.item.type)).toEqual(['thinking', 'tool', 'checkpoint', 'tool', 'tool']);
   expect(run.steps[1].approval).toMatchObject({decision: 'allow_once'});
-  expect(run.counts).toEqual({read: 0, edit: 1, command: 2, other: 0, checkpoint: 1, failed: 1});
+  expect(run.counts).toEqual({read: 0, edit: 1, command: 2, other: 0, checkpoint: 1, sub_agent: 0, failed: 1});
   expect([run.start, run.end]).toEqual(['2026-11-21T10:00:01Z', '2026-11-21T10:00:10Z']);
 
   m.addEvents([ev('approval.answered', {request_id: 'r3', decision: 'deny'}, at(12)), ev('tool.result', {call_id: 'c3', status: 'denied'}, at(12)),
@@ -406,6 +411,162 @@ test('a run keeps its key while live thinking turns durable', () => {
   expect(rows[1].type === 'work' && rows[1].steps.map((s) => s.item.type), 'an approval without its call is a step').toEqual(['thinking', 'approval']);
   m.addEvents([ev('plan.revised', {revision_id: 'p', number: 1, text: 'Plan'}), ev('turn.failed', {reason: 'x'})]);
   expect(chatRows(m.items()).map((r) => r.type), 'plans and failures stay rows').toEqual(['user', 'work', 'plan', 'system']);
+});
+
+// a turn's events with sub-agents, as a host that tells them apart sends them
+function subAgents(turn = 't1') {
+  const at = (s: number) => ({turn, time: `2026-11-21T10:0${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}Z`});
+  return {
+    at,
+    call: (id: string, tool: string, title: string, s: number, parent?: string) => ev('tool.call', {call_id: id, tool, title, ...(parent && {parent})}, at(s)),
+    start: (id: string, name: string, s: number, parent?: string, prompt?: string) => ev('tool.call', {call_id: id, tool: 'Agent', title: `Agent · ${name}`, input: {prompt: prompt ?? `Do ${name}`}, sub_agent: {name, type: 'Explore'}, ...(parent && {parent})}, at(s)),
+    result: (id: string, s: number, status = 'ok', more = {}) => ev('tool.result', {call_id: id, status, output: `${id} says`, ...more}, at(s)),
+  };
+}
+// tree draws steps as nested lists of their titles
+const tree = (steps: WorkStep[]): unknown[] => steps.flatMap((s) => (s.steps ? [(s.item as any).sub.name, tree(s.steps)] : [(s.item as any).title ?? s.item.type]));
+const runs = (rows: ChatRow[]) => rows.filter((r) => r.type === 'work');
+
+test("a sub-agent's steps go under its call, also a sub-agent's of its own, and count apart", () => {
+  const m = new ChatModel(), {call, start, result} = subAgents();
+  m.addEvents([
+    ev('message.user', {text: 'map it'}, {actor: {type: 'user', user_id: 2}}),
+    ev('turn.started', {identity: {engine: 'claude'}}, {turn: 't1'}),
+    call('r1', 'Read', 'agents.md', 0), result('r1', 1),
+    start('a', 'Map code', 2), call('a1', 'Read', 'view.go', 3, 'a'), result('a1', 4, 'error'),
+    start('b', 'Check tests', 5), call('b1', 'Bash', 'pnpm test', 6, 'b'),
+    start('a2', 'Find icons', 7, 'a'), call('a21', 'Grep', 'icon', 8, 'a2'), result('a21', 9), result('a2', 10, 'error'),
+    call('x1', 'Bash', 'make', 11, 'gone'), result('x1', 12), // names no sub-agent of the turn: flat, as before
+    result('a', 62, 'ok', {sub_agent: {steps: 9, duration_ms: 60000}}),
+    call('e1', 'Edit', 'cards.go', 63), result('e1', 64),
+  ]);
+  const rows = chatRows(m.items());
+  const [run] = runs(rows);
+  expect(rows.map((r) => r.type)).toEqual(['user', 'work']);
+  expect(tree(run.steps)).toEqual(['agents.md', 'Map code', ['view.go', 'Find icons', ['icon']], 'Check tests', ['pnpm test'], 'make', 'cards.go']);
+  expect(run.counts, "a sub-agent's own steps and their failures count in its row").toEqual({read: 1, edit: 1, command: 1, other: 0, checkpoint: 0, sub_agent: 3, failed: 1});
+  expect([run.start, run.end]).toEqual(['2026-11-21T10:00:00Z', '2026-11-21T10:01:04Z']);
+  const [, map, tests] = run.steps;
+  expect(map.item).toMatchObject({status: 'ok', output: 'a says', sub: {name: 'Map code', type: 'Explore', engine: 'claude', asked: 'Do Map code', askedState: 'given', steps: 9, durationMs: 60000}});
+  expect([stepCount(map), stepCount(map.steps![1]), stepCount(tests)]).toEqual([3, 1, 1]);
+  expect(latestStep(map)!.item).toMatchObject({title: 'icon'});
+  expect(runOfStep(rows, map.steps![1].steps![0].key), 'a nested step is found in its run').toBe(1);
+  expect(runningSubAgents(rows).map((s) => s.key)).toEqual([tests.key]);
+  expect(runningCall(rows)!.item).toMatchObject({title: 'pnpm test'});
+});
+
+test('a journal without the fields draws flat, and a mixed one keeps every step', () => {
+  const events = (tagged: boolean) => {
+    seq = 0;
+    const {call, start, result, at} = subAgents();
+    const all = [start('a', 'Map code', 1), call('a1', 'Read', 'view.go', 2, 'a'), call('a2', 'Bash', 'ls', 3), result('a1', 4), result('a', 5),
+      ev('approval.requested', {request_id: 'q', call_id: 'a2', tool: 'Bash', summary: 'ls'}, at(6)), ev('approval.answered', {request_id: 'q', decision: 'deny'}), ev('turn.completed', {}, at(7))];
+    if (!tagged) {
+      for (const e of all) for (const field of ['sub_agent', 'parent']) delete e.data[field];
+    }
+    const m = new ChatModel();
+    m.addEvents(all);
+    return runs(chatRows(m.items()))[0];
+  };
+  const flat = events(false);
+  expect(flat.steps.map((s) => (s.item as any).title)).toEqual(['Agent · Map code', 'view.go', 'ls']);
+  expect(flat.counts).toEqual({read: 1, edit: 0, command: 1, other: 1, checkpoint: 0, sub_agent: 0, failed: 0});
+  expect(flat.steps.every((s) => !s.steps && !(s.item as any).over), 'nothing of a sub-agent, and an open call stays as it was').toBe(true);
+  const mixed = events(true);
+  expect(tree(mixed.steps)).toEqual(['Map code', ['view.go'], 'ls']);
+  expect(mixed.steps[1].approval).toMatchObject({decision: 'deny'});
+});
+
+test('a call_id used again in another turn stays with its own turn', () => {
+  const m = new ChatModel(), one = subAgents('t1'), two = subAgents('t2');
+  const ask = (id: string, at: object, parent?: string) => ev('approval.requested', {request_id: id, call_id: 's', tool: 'Bash', summary: id, parent}, at);
+  m.addEvents([
+    one.start('a', 'First', 1), one.call('s', 'Bash', 'one', 2, 'a'), ask('q1', one.at(2), 'a'), ev('approval.answered', {request_id: 'q1', decision: 'allow_once'}), one.result('s', 3), one.result('a', 4),
+    ev('turn.completed', {}, one.at(5)), ev('message.user', {text: 'again'}, {actor: {type: 'user', user_id: 2}}), ev('attempt.started', {}, two.at(6)),
+    two.call('s', 'Bash', 'two', 7, 'a'), // no sub-agent of its turn is named a yet
+    two.start('a', 'Second', 8), two.call('t', 'Read', 'three', 9, 'a'), ask('q2', two.at(9)), ev('approval.answered', {request_id: 'q2', decision: 'deny'}), two.result('a', 10, 'error'),
+  ]);
+  const [first, second] = runs(chatRows(m.items()));
+  expect(tree(first.steps)).toEqual(['First', ['one']]);
+  expect(tree(second.steps)).toEqual(['two', 'Second', ['three']]);
+  expect(first.steps[0].item).toMatchObject({status: 'ok'});
+  expect(second.steps[1].item).toMatchObject({status: 'error'});
+  expect([first.steps[0].steps![0].approval, second.steps[0].approval]).toMatchObject([{requestId: 'q1'}, {requestId: 'q2'}]);
+});
+
+test('a late result answers the call of its own turn, also without sub-agents', () => {
+  const m = new ChatModel(), one = subAgents('t1'), two = subAgents('t2');
+  m.addEvents([one.call('x', 'Bash', 'one', 1), two.call('x', 'Bash', 'two', 2), one.result('x', 3), one.result('gone', 4)]);
+  expect(runs(chatRows(m.items()))[0].steps.map((s) => s.item)).toMatchObject([{title: 'one', status: 'ok', output: 'x says'}, {title: 'two', status: '', output: ''}]);
+});
+
+test('live output shows on the call of its own attempt', () => {
+  const m = new ChatModel(), one = subAgents('t1'), two = subAgents('t2');
+  m.addEvents([one.start('a', 'Map', 1), one.call('x', 'Bash', 'one', 2, 'a'), ev('turn.completed', {}, one.at(3)), {...two.call('x', 'Bash', 'two', 4), attempt: 'a2'}]);
+  m.addDelta({...delta('delta.tool_output', '3 passed', 0, 4, 'x'), stream: 'a2'});
+  expect(m.items().filter((i) => i.type === 'tool')).toMatchObject([{title: 'Agent · Map'}, {title: 'one', output: ''}, {title: 'two', output: '3 passed'}]);
+});
+
+test('the latest step is the one the Agents card names: no memory call, none without its title', () => {
+  const m = new ChatModel(), {start, call} = subAgents();
+  m.addEvents([start('a', 'Map', 1), call('r', 'Read', 'view.go', 2, 'a'), call('m', 'mcp__anorak__memory', 'memory', 3, 'a'), call('o', 'Bash', '[anorak: omitted 900 bytes]', 4, 'a'), call('e', 'Bash', ' ', 5, 'a')]);
+  const [map] = runs(chatRows(m.items()))[0].steps;
+  expect([stepCount(map), latestStep(map)!.item]).toMatchObject([4, {title: 'view.go'}]);
+});
+
+test('a call_id used twice in a turn: results and approvals go where the server\'s list puts them', () => {
+  const m = new ChatModel(), {call, start, result, at} = subAgents();
+  const ask = (id: string, s: number, parent?: string) => [ev('approval.requested', {request_id: id, call_id: 'x', tool: 'Bash', summary: id, parent}, at(s)), ev('approval.answered', {request_id: id, decision: 'allow_once'})];
+  m.addEvents([
+    start('a', 'First', 1), start('b', 'Second', 2), call('x', 'Bash', 'under b', 3, 'b'), call('x', 'Bash', 'under a', 4, 'a'), ...ask('qb', 5, 'b'), ...ask('latest', 6),
+    result('x', 7, 'error'), result('x', 8), start('n', 'Nested', 9, 'a'), result('n', 10), result('a', 11), result('b', 12),
+  ]);
+  const [run] = runs(chatRows(m.items()));
+  const [first, second] = run.steps;
+  expect(first.steps!.map((s) => s.item), 'the first result is the one of the sub-agent that started first').toMatchObject([{title: 'under a', status: 'error'}, {status: 'ok', output: 'n says'}]);
+  expect(second.steps![0].item).toMatchObject({title: 'under b', status: 'ok'});
+  expect([second.steps![0].approval, first.steps![0].approval]).toMatchObject([{requestId: 'qb'}, {requestId: 'latest'}]);
+  expect(allSteps(run.steps)).toHaveLength(5);
+});
+
+test("a sub-agent's row keeps its place and its steps while the main agent goes on, or waits for an answer", () => {
+  const m = new ChatModel(), {call, start, result, at} = subAgents();
+  m.addEvents([ev('message.user', {text: 'go'}, {actor: {type: 'user', user_id: 2}}), start('a', 'Map code', 1), call('a1', 'Bash', 'rm', 2, 'a'),
+    ev('approval.requested', {request_id: 'q', call_id: 'a1', parent: 'a', tool: 'Bash', summary: 'rm'}, at(2)),
+    start('b', 'Check tests', 3), call('a2', 'Read', 'later.go', 4, 'a')]);
+  let rows = chatRows(m.items());
+  expect(rows.map((r) => r.type), 'the question stays out of the folded row').toEqual(['user', 'work', 'approval', 'work']);
+  expect(runs(rows).map((r) => tree(r.steps))).toEqual([['Map code', ['rm', 'later.go']], ['Check tests', []]]);
+  m.addEvents([ev('approval.answered', {request_id: 'q', decision: 'allow_once'}), ev('message.agent', {text: 'Both work on it.'}, at(5)), call('a3', 'Read', 'last.go', 6, 'a'),
+    ev('approval.requested', {request_id: 'q3', call_id: 'unseen', parent: 'a', tool: 'Bash', summary: 'ls'}, at(6)), ev('approval.voided', {request_id: 'q3', reason: 'given_up'})]);
+  rows = chatRows(m.items());
+  expect(rows.map((r) => r.type), 'steps after a message go to their row, and make no run of their own').toEqual(['user', 'work', 'agent']);
+  expect(tree(runs(rows)[0].steps)).toEqual(['Map code', ['rm', 'later.go', 'last.go', 'approval'], 'Check tests', []]);
+  expect(runs(rows)[0].steps[0].steps![0].approval).toMatchObject({decision: 'allow_once'});
+  expect(runningSubAgents(rows)).toHaveLength(2);
+  expect(runningCall(rows)!.item, 'also of one started before the last message').toMatchObject({title: 'last.go'});
+  m.addEvents([call('m', 'memory', 'memory', 7, 'b'), result('m', 8), ev('x.memory.shared', {action: 'add', added: ['x'], call: 'm'}, {actor: {type: 'system'}})]);
+  expect(memorySteps(runs(chatRows(m.items()))[0].steps), 'a memory save inside one is found').toMatchObject([{memory: {note: 'repo'}}]);
+});
+
+test.each(['turn.completed', 'turn.failed', 'lease.lost', 'task.stopped', 'task.takeover', 'task.closed'])('a sub-agent without an answer when %s comes is unanswered, until a late one', (kind) => {
+  const m = new ChatModel(), {call, start, result, at} = subAgents();
+  m.addEvents([ev('attempt.started', {}, at(0)), start('a', 'Map code', 1), call('a1', 'Read', 'view.go', 2, 'a'), call('own', 'Bash', 'make', 3), ev(kind, {}, at(40)), start('late', 'Late', 41)]);
+  const step = (id: string) => allSteps(runs(chatRows(m.items())).flatMap((r) => r.steps)).find((s) => s.item.type === 'tool' && s.item.callId === id)!.item;
+  expect([step('a'), step('a1')]).toMatchObject([{over: true, status: '', end: '2026-11-21T10:00:40Z'}, {over: true}]);
+  expect(step('late'), 'no turn runs any more').toMatchObject({over: true});
+  expect((step('own') as any).over, "the main agent's steps draw as before").toBeUndefined();
+  expect(runningSubAgents(chatRows(m.items()))).toEqual([]);
+  m.addEvents([result('a', 42), ev('attempt.started', {}, at(50)), start('b', 'Again', 51)]);
+  expect(step('a')).toMatchObject({over: false, status: 'ok', end: '2026-11-21T10:00:42Z'});
+  expect(step('a1')).toMatchObject({over: true, end: '2026-11-21T10:00:40Z'});
+  expect(runningSubAgents(chatRows(m.items()))).toHaveLength(1);
+});
+
+test('what a sub-agent was asked: left out by the size limit, or never said', () => {
+  const m = new ChatModel(), {start, at} = subAgents();
+  m.addEvents([start('a', '[anorak: omitted 8 bytes]', 1, undefined, '[anorak: omitted 900 bytes]'), ev('tool.call', {call_id: 'b', tool: 'spawn', sub_agent: {name: 'count'}}, at(2))]);
+  expect(m.items()).toMatchObject([{sub: {name: '', asked: '', askedState: 'omitted'}}, {sub: {name: 'count', type: '', askedState: 'not_given'}}]);
 });
 
 test('each publish is a card after the work it was published in; a deleted artifact strikes its cards through', () => {
@@ -437,6 +598,33 @@ test('each publish is a card after the work it was published in; a deleted artif
   const cards = m.items().filter((i) => i.type === 'artifact');
   expect(cards.map((c) => [c.docId, c.gone, c.deletedBy]), 'a live delete updates every card of it, and shows no line').toEqual([[1, true, 4], [1, true, 4], [2, true, 0], [3, false, 0]]);
   expect(m.items().at(-1)!.type).toBe('agent');
+});
+
+test('an app started is a card after its work; its end marks the card and stays a line', () => {
+  const m = new ChatModel();
+  const sys = {actor: {type: 'system'}};
+  m.addEvents([
+    ev('message.user', {text: 'can I see it?'}, {actor: {type: 'user', user_id: 2}}),
+    ev('tool.call', {call_id: 'c1', tool: 'start_app'}),
+    ev('x.preview.started', {run: 'r1', ports: [5173], path: '/settings', source: 'agent', driver: 2}, sys),
+    ev('tool.result', {call_id: 'c1', status: 'ok'}),
+    ev('message.agent', {text: 'It runs.'}),
+  ]);
+  const rows = chatRows(m.items());
+  expect(rows.map((r) => r.type)).toEqual(['user', 'work', 'app', 'agent']);
+  expect(rows[2]).toMatchObject({run: 'r1', ports: [5173], source: 'agent', ended: ''});
+  m.addEvents([ev('x.preview.ports', {run: 'r1', ports: []}, sys), ev('x.preview.ports', {run: 'r1', ports: [5174]}, sys)]);
+  expect(m.items().filter((i) => i.type === 'system').map((i) => i.data.ports)).toEqual([[5174]]);
+  m.addEvents([ev('x.preview.crashed', {run: 'r1', status: '1'}, sys), ev('x.preview.started', {run: 'r2', ports: [3000], source: 'terminal'}, sys), ev('x.preview.stopped', {run: 'r2', reason: 'driver'}, sys)]);
+  const items = m.items();
+  expect(items.filter((i) => i.type === 'app').map((i) => [i.run, i.ended])).toEqual([['r1', 'crashed'], ['r2', 'stopped']]);
+  expect(items.filter((i) => i.type === 'system').map((i) => i.kind)).toEqual(['x.preview.ports', 'x.preview.crashed', 'x.preview.stopped']);
+});
+
+test('adding to the project shows once it is added, not when it began', () => {
+  const m = new ChatModel();
+  m.addEvents([ev('x.project.adding', {op: 'o1'}, {actor: {type: 'user', user_id: 2}}), ev('x.project.added', {files: {added: 1, changed: 2, deleted: 0}}, {actor: {type: 'user', user_id: 2}})]);
+  expect(m.items().map((i) => (i.type === 'system' ? [i.kind, i.userId] : i.type))).toEqual([['x.project.added', 2]]);
 });
 
 test('a pipeline draft made ready is a card after its work; a later one of the same repository takes over', () => {
@@ -510,4 +698,33 @@ test('the chat starts at the last turns the page opened with, keeping what waits
 test('statusView shows a done task put away as Archived', () => {
   expect(statusView('done', 'build', true)).toEqual({key: 'archived', color: 'grey'});
   expect(statusView('done', 'build')).toEqual({key: 'done', color: 'grey'});
+});
+
+test('an approval names the sub-agent it was asked for: its own parent, else its call\'s, in its turn', () => {
+  const m = new ChatModel(), one = subAgents('t1'), two = subAgents('t2');
+  const ask = (id: string, call: string, at: object, parent?: string) => ev('approval.requested', {request_id: id, call_id: call, tool: 'Bash', summary: id, parent}, at);
+  m.addEvents([
+    one.start('a', 'First', 1), one.start('b', 'Second', 2), one.call('x', 'Bash', 'under a', 3, 'a'), one.call('x', 'Bash', 'under b', 4, 'b'),
+    ask('named', 'x', one.at(5), 'b'), ask('before', 'y', one.at(6)), one.call('y', 'Bash', 'asked first', 7, 'a'),
+    ask('main', 'z', one.at(8)), one.call('z', 'Bash', 'own', 8), ask('unplaced', 'w', one.at(9), 'gone'),
+    ev('turn.completed', {}, one.at(10)), ev('attempt.started', {}, two.at(11)), ask('again', 'x', two.at(12)), two.call('x', 'Bash', 'own again', 13),
+  ]);
+  const items = m.items(), paired = approvalCalls(items);
+  const of = (id: string) => askedBy(items.find((i) => i.type === 'approval' && i.requestId === id) as any, paired);
+  const key = (title: string) => items.find((i) => i.type === 'tool' && i.title === title)!.key;
+  expect(['named', 'before', 'main', 'unplaced', 'again'].map(of)).toEqual([key('Agent · Second'), key('Agent · First'), undefined, undefined, undefined]);
+});
+
+test('an answered approval keeps the sub-agent that asked, on its step or as a step of its own', () => {
+  const m = new ChatModel(), {call, start, result, at} = subAgents();
+  const answered = (id: string, callId: string, s: number, parent?: string) => [ev('approval.requested', {request_id: id, call_id: callId, tool: 'Bash', summary: id, parent}, at(s)), ev('approval.answered', {request_id: id, decision: 'allow_task'})];
+  m.addEvents([
+    start('a', 'Map', 1), ...answered('q1', 'n', 2, 'a'), start('n', 'Nested', 3, 'a'), call('s', 'Bash', 'make', 4, 'n'), ...answered('q2', 's', 5),
+    ...answered('q3', 'never', 6, 'n'), ...answered('q4', 'o', 7), call('o', 'Bash', 'own', 8), result('o', 9),
+  ]);
+  const [run] = runs(chatRows(m.items()));
+  const [map, own] = run.steps, nested = map.steps![0];
+  const asker = (step: WorkStep) => step.askedBy && (step.askedBy.item as any).sub.name;
+  expect([asker(nested), asker(nested.steps![0]), asker(nested.steps![1]), asker(own)]).toEqual(['Map', 'Nested', 'Nested', undefined]);
+  expect(nested.steps![1].item).toMatchObject({type: 'approval', requestId: 'q3'});
 });

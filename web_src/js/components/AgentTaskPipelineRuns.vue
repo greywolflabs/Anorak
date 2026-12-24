@@ -22,7 +22,7 @@ const onToggle = (e: Event) => { if (!wide.value) unfolded.value = (e.target as 
       {{ texts.pipeline_runs }} · <span role="img" :aria-label="runs.runs[0].status_label"><ActionStatusIcon :status="runs.runs[0].status" icon-variant="circle-fill" :size="12"/></span> {{ runs.runs[0].pipeline }} #{{ runs.runs[0].id }}
     </summary>
     <section class="agent-runs-card">
-      <h3 class="agent-runs-head"><SvgIcon name="octicon-history" :size="14"/> {{ texts.pipeline_runs }}</h3>
+      <h3 class="agent-runs-head agent-side-handle"><SvgIcon name="octicon-history" :size="14"/> {{ texts.pipeline_runs }}</h3>
       <ul class="agent-runs-list">
         <li v-for="run in runs.runs" :key="run.id" class="flex-text-block">
           <span role="img" :aria-label="run.status_label" :data-tooltip-content="run.status_label"><ActionStatusIcon :status="run.status" icon-variant="circle-fill" :size="14"/></span>
@@ -40,10 +40,6 @@ const onToggle = (e: Event) => { if (!wide.value) unfolded.value = (e.target as 
 </template>
 
 <style scoped>
-.agent-runs {
-  margin-top: 12px;
-}
-
 .agent-runs-summary {
   cursor: pointer;
   padding: 8px 12px;

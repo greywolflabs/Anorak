@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"gitea.dev/modules/anorak/runner"
 	"gitea.dev/modules/anorak/runner/acp"
 	"gitea.dev/modules/anorak/runner/acp/acptest"
+	"gitea.dev/modules/anorak/runner/conversation"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/util"
 
@@ -636,6 +638,297 @@ func TestACPResume(t *testing.T) {
 			require.Eventually(t, func() bool { return strings.Contains(log.String(), "the engine can't resume") }, 5*time.Second, 10*time.Millisecond)
 			assert.Empty(t, args, "the agent never started")
 		})
+	}
+}
+
+// TestACPKeptSession: on a version the engine list says was checked to continue, the folder's next turn of the task
+// continues the kept session with session/resume, its prompt the turn's rules and what happened since. A completed
+// compaction, a long pause, changed instructions or a state the turn's end didn't save start new; a session the agent
+// no longer has, or a version nobody checked, starts new in the same attempt. An agent from the ACP list never continues.
+func TestACPKeptSession(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+	sb := &fakeSandbox{}
+	var conv []agent.Envelope
+	add := func(turn string, kind agent.Kind, actor agent.ActorType, data any) {
+		e := envelope(kind, actor, data)
+		e.Turn, e.Seq = turn, int64(len(conv)+1)
+		conv = append(conv, e)
+	}
+	add("", agent.KindTaskCreated, agent.ActorUser, agent.TaskCreated{Title: "Find the bug", AutoTitle: true, Text: "Find the bug", Mode: agent.PhaseBuild})
+	note, instructions, records, mode := "Prefers short PRs.", "", true, agent.PhaseBuild
+	plain := func(turn *acptest.Turn, _ string) {
+		turn.Usage(1080, 200_000)
+		turn.PromptUsage(acp.Usage{InputTokens: 400, CachedReadTokens: 600, OutputTokens: 80})
+		turn.Message("Done.")
+	}
+	compaction := func(meta any) map[string]any { return map[string]any{"fake/compaction": meta} }
+	fake := &acptest.Fake{Resume: true, Turn: plain}
+	engineFor := func(spec agent.Engine) *acp.Engine {
+		spec.ACP.VersionArgs, spec.ACP.Status.Args = []string{"--version"}, []string{"status"}
+		e := &acp.Engine{Spec: spec, Logins: []agent.Login{agent.LoginSubscription}, ClientVersion: "1.2.3"}
+		_, _ = e.CheckConnection(t.Context(), func(context.Context, bool, ...string) ([]byte, error) { return []byte("fake 1.0.0"), nil }) // as a host's check at its start
+		return e
+	}
+	spec := fakeACPSpec()
+	spec.ACP.ContinueVersions, spec.ACP.SessionGone, spec.ACP.CompactionMeta = []string{"1.0."}, "^session not found", "fake/compaction"
+	engine := engineFor(spec)
+	var items []agent.ContextItem
+	type ran struct {
+		methods []string // of the sessions it opened
+		said    string   // its first prompt
+		log     string
+	}
+	// run runs the task's next build turn, for the person's message text, on a host with the switch or without
+	run := func(keep bool, text string) ran {
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.Branch, f.lease.BaseBranch, f.lease.CredentialOwner = mode, "task/1-fix", "main", 2
+		f.lease.Instructions, f.lease.KeptSessions, f.lease.TaskReferences = instructions, records, true
+		f.lease.Engine = engine.Spec.Name
+		f.lease.Tasks = &agent.TaskSnapshot{Tasks: []agent.TaskSummary{{Index: 2, Title: "Add a cache", Status: agent.StatusRunning}}}
+		f.memory = &agent.MemorySnapshot{Head: "abc", Notes: []agent.MemoryNote{{Note: "user", Entries: []string{note}, Gauge: "USER 1% — 18/1,375"}}}
+		if text != "" {
+			add("", agent.KindMessageUser, agent.ActorUser, agent.MessageUser{Text: text, Mode: mode})
+		}
+		add(f.lease.Turn, agent.KindTurnStarted, agent.ActorSystem, agent.TurnStarted{Mode: mode})
+		f.conversation = slices.Clone(conv)
+		sb.start = func([]string) (*runner.Process, error) {
+			stdin, stdout, wait := fake.Pipe()
+			return runner.NewProcess(stdin, stdout, wait, func() error { return kill(stdin, stdout) }), nil
+		}
+		sessions, prompts := len(fake.Sessions()), len(fake.Prompts())
+		cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool"), KeepSessions: new(keep)}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		var out syncWriter
+		go func() {
+			done <- runner.New(cfg, []runner.Engine{engine}, &out).WithSandbox(sb).WithHistory(conversation.Rules{}).Run(ctx)
+		}()
+		end := waitEnd(t, f)
+		cancel()
+		require.NoError(t, <-done)
+		require.Equal(t, agent.KindTurnCompleted, end, out.String())
+		items = nil
+		for _, c := range sent[agent.ContextLoaded](f, agent.KindContextLoaded) {
+			items = append(items, c.Items...)
+		}
+		completed := sent[agent.TurnCompleted](f, agent.KindTurnCompleted)
+		require.Len(t, completed, 1)
+		assert.Equal(t, agent.Usage{InputTokens: 400, CacheReadTokens: 600, OutputTokens: 80}, *completed[0].Claims.Usage)
+		add(f.lease.Turn, agent.KindTurnCompleted, agent.ActorRunner, agent.TurnCompleted{Title: "Bug fix"})
+		var r ran
+		for _, s := range fake.Sessions()[sessions:] {
+			var method string
+			require.NoError(t, json.Unmarshal(s["method"], &method))
+			r.methods = append(r.methods, method)
+		}
+		require.Len(t, fake.Prompts()[prompts:], 1, "a single prompt of a single session got the message")
+		r.said, r.log = fake.Prompts()[prompts][0].Text, out.String()
+		return r
+	}
+	// told is the names of what the folder's kept session was told
+	told := func() []string {
+		require.NotNil(t, sb.session)
+		assert.Equal(t, "fakeacp", sb.session.Engine)
+		var st struct {
+			SessionID string            `json:"session_id"`
+			Ended     bool              `json:"ended"`
+			Told      map[string]string `json:"told"`
+		}
+		require.NoError(t, json.Unmarshal(sb.session.State, &st))
+		assert.Equal(t, "sess-1", st.SessionID)
+		assert.True(t, st.Ended)
+		return slices.Sorted(maps.Keys(st.Told))
+	}
+	of := func(kind string) (found []agent.ContextItem) {
+		for _, item := range items {
+			if item.Kind == kind {
+				found = append(found, item)
+			}
+		}
+		return found
+	}
+	// recorded asserts the turn's session item: continued, or new for why
+	recorded := func(why ...string) {
+		t.Helper()
+		want := agent.ContextItem{Kind: agent.ContextSession, Reason: agent.SessionContinued}
+		if len(why) > 0 {
+			want = agent.ContextItem{Kind: agent.ContextSession, Reason: agent.SessionNew, Why: why}
+		}
+		assert.Equal(t, []agent.ContextItem{want}, of(agent.ContextSession))
+	}
+	turnRules := func(said string) (string, string) {
+		require.True(t, strings.HasPrefix(said, "Anorak's rules for this turn, as binding as those of your system prompt."), said)
+		r, rest, ok := strings.Cut(said, "</turn_rules>\n\n")
+		require.True(t, ok, said)
+		return r, rest
+	}
+	edit := func(change func(st map[string]any)) {
+		var st map[string]any
+		require.NoError(t, json.Unmarshal(sb.session.State, &st))
+		change(st)
+		sb.session.State, _ = json.Marshal(st)
+	}
+
+	r := run(true, "")
+	assert.Equal(t, []string{"session/new"}, r.methods)
+	assert.Subset(t, told(), []string{"memory", "rules.task", "rules.mode", "turn.branch", "turn.title"})
+	session, opening, ok := strings.Cut(r.said, "</anorak_instructions>\n\n")
+	require.True(t, ok, r.said)
+	assert.Contains(t, session, "This is a build turn")
+	assert.NotContains(t, session, "task/1-fix", "the branch is the turn's rules")
+	rules, rest := turnRules(opening)
+	assert.Contains(t, rules, "The task's branch is task/1-fix, from main")
+	assert.True(t, strings.HasPrefix(rest, "Your memory of the person"), rest)
+	assert.Contains(t, r.log, "session=new\n")
+	assert.Regexp(t, `the turn's tokens".* input=400 cache_write=0 cache_read=600 output=80 prompts=1\n`, r.log)
+	recorded("first")
+
+	add("", agent.KindCheckpoint, agent.ActorRunner, agent.Checkpoint{SHA: "abc", Branch: "task/1-fix"})
+	records = false
+	r = run(true, "Now add a test")
+	assert.Equal(t, []string{"session/resume"}, r.methods)
+	assert.Empty(t, of(agent.ContextSession), "an older server takes none of the record")
+	rules, rest = turnRules(r.said)
+	assert.Contains(t, rules, "The task's branch is task/1-fix")
+	assert.Equal(t, "What happened in the task since your last turn, oldest first.\n\n<conversation>\n[checkpoint: abc on task/1-fix]\n</conversation>\n\nNow add a test", rest)
+	assert.Contains(t, r.log, "session=continued")
+	assert.Regexp(t, `the kept session continues"[^\n]* gone=rules\.title\n`, r.log)
+
+	records, note = true, "Prefers long PRs."
+	fake.Turn = func(turn *acptest.Turn, text string) {
+		turn.SessionInfo(compaction(map[string]any{"status": "started", "reason": "auto"}))
+		turn.SessionInfo(compaction(map[string]any{"status": "failed", "reason": "auto"}))
+		turn.SessionInfo(compaction("compacted"))
+		turn.SessionInfo(map[string]any{"other/compaction": map[string]any{"status": "completed"}})
+		plain(turn, text)
+	}
+	r = run(true, "And the docs")
+	assert.Equal(t, []string{"session/resume"}, r.methods)
+	recorded()
+	assert.Empty(t, of(agent.ContextCompaction), "only a compaction it says it finished, under its own key")
+	tasks := of(agent.ContextTasksSnapshot)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, agent.ContextKept, tasks[0].Reason, "the session has the task list, which the turn didn't give again")
+	_, rest = turnRules(r.said)
+	assert.True(t, strings.HasPrefix(rest, "Your memory of the person"), rest)
+	assert.Regexp(t, `the kept session continues"[^\n]* changed=block\.memory\n`, r.log)
+
+	fake.Turn = func(turn *acptest.Turn, text string) {
+		turn.Usage(150_000, 200_000)
+		turn.SessionInfo(compaction(map[string]any{"status": "completed", "reason": "auto", "messageId": "msg-1"}))
+		plain(turn, text)
+	}
+	r = run(true, "Read the logs")
+	assert.Equal(t, []string{"session/resume"}, r.methods)
+	assert.Regexp(t, `the engine compacted the session"[^\n]* trigger=auto before=150000\n`, r.log)
+	assert.Equal(t, []agent.ContextItem{{Kind: agent.ContextCompaction, Trigger: "auto", BeforeTokens: 150_000}}, of(agent.ContextCompaction))
+	fake.Turn = plain
+	r = run(true, "Next")
+	assert.Equal(t, []string{"session/new"}, r.methods, "the summary dropped the first prompt's instructions")
+	assert.Contains(t, r.said, "The task's conversation so far")
+	assert.Contains(t, r.log, `session="new, not continued" why=compacted`+"\n")
+	recorded("compacted")
+
+	edit(func(st map[string]any) {
+		assert.EqualValues(t, 1080, st["context"], "the latest usage_update's")
+		delete(st, "at")
+	})
+	r = run(true, "Look again")
+	assert.Equal(t, []string{"session/new"}, r.methods, "a session of unknown age starts new")
+	recorded("state")
+	edit(func(st map[string]any) { st["at"], st["context"] = time.Now().Add(-6*time.Minute), 46_000 })
+	r = run(true, "After lunch")
+	assert.Equal(t, []string{"session/new"}, r.methods, "a big session whose cache ran out starts new")
+	assert.Contains(t, r.log, `session="new, not continued" why=pause`+"\n")
+	recorded("pause")
+	edit(func(st map[string]any) { st["at"], st["context"] = time.Now().Add(-6*time.Minute), 44_000 })
+	r = run(true, "Small one")
+	assert.Equal(t, []string{"session/resume"}, r.methods, "a small one continues")
+
+	engine.Spec.ACP.CompactionDrop = true
+	fake.Turn = func(turn *acptest.Turn, text string) {
+		plain(turn, text)
+		turn.Usage(100_000, 200_000)
+	}
+	r = run(true, "Read it all")
+	assert.Equal(t, []string{"session/resume"}, r.methods)
+	assert.Empty(t, of(agent.ContextCompaction))
+	fake.Turn, fake.ResumeUsage = plain, 150
+	r = run(true, "Then this")
+	fake.ResumeUsage = 0
+	assert.Equal(t, []string{"session/resume"}, r.methods)
+	assert.Equal(t, []agent.ContextItem{{Kind: agent.ContextCompaction, BeforeTokens: 100_000, AfterTokens: 1080}}, of(agent.ContextCompaction), "the kept session's context, which its agent shortened without saying so, not one it gave before the prompt")
+	assert.Regexp(t, `the engine compacted the session"[^\n]* before=100000\n`, r.log)
+	r = run(true, "And this")
+	assert.Equal(t, []string{"session/new"}, r.methods)
+	recorded("compacted")
+
+	mode = agent.PhasePlan
+	r = run(true, "Plan the next part")
+	assert.Equal(t, []string{"session/new"}, r.methods, "a session keeps the agent it started as, which an ACP engine may pick by the mode")
+	assert.Contains(t, r.log, `session="new, not continued" why=rules.mode`+"\n")
+	recorded("rules")
+	r = run(true, "Plan more")
+	assert.Equal(t, []string{"session/resume"}, r.methods)
+	recorded()
+	mode = agent.PhaseBuild
+	r = run(true, "Build it")
+	assert.Equal(t, []string{"session/new"}, r.methods)
+	recorded("rules")
+
+	instructions = "Answer in haiku."
+	r = run(true, "Check it")
+	assert.Equal(t, []string{"session/new"}, r.methods, "the session keeps its first prompt's instructions")
+	session, _, _ = strings.Cut(r.said, "</anorak_instructions>")
+	assert.True(t, strings.HasSuffix(session, "Answer in haiku.\n"), session)
+	assert.Contains(t, r.log, `session="new, not continued" why=rules.instructions`)
+	recorded("instructions")
+
+	edit(func(st map[string]any) { delete(st, "ended") })
+	r = run(true, "Once more")
+	assert.Equal(t, []string{"session/new"}, r.methods, "a state the turn's end didn't save isn't continued")
+	recorded("state")
+
+	fake.Gone = "session not found: sess-1"
+	r = run(true, "And again")
+	assert.Equal(t, []string{"session/resume", "session/new"}, r.methods)
+	assert.Contains(t, r.said, "The task's conversation so far")
+	assert.Contains(t, r.log, `session="new after a failed continue"`)
+	recorded("gone")
+	fake.Gone = "Internal error"
+	r = run(true, "Read it")
+	assert.Equal(t, []string{"session/resume", "session/new"}, r.methods)
+	recorded("continue_failed")
+	fake.Gone = ""
+
+	fake.Version = "1.1.0"
+	r = run(true, "Upgraded")
+	assert.Equal(t, []string{"session/new"}, r.methods, "the agent's version since the host's check was never checked to continue")
+	recorded("continue_failed")
+	var st map[string]any
+	require.NoError(t, json.Unmarshal(sb.session.State, &st))
+	assert.Nil(t, st["ended"], "nor does its session keep its end")
+	r = run(true, "Still upgraded")
+	assert.Equal(t, []string{"session/new"}, r.methods)
+	assert.Empty(t, of(agent.ContextSession), "an engine that doesn't continue sends no record")
+	assert.Nil(t, sb.session)
+	fake.Version = ""
+
+	r = run(false, "Last")
+	assert.Equal(t, []string{"session/new"}, r.methods)
+	assert.NotContains(t, r.said, "<turn_rules>", "without the switch the rules are all the first prompt's, as before")
+	assert.Nil(t, sb.session, "a turn on a host without the switch keeps no session")
+	assert.Empty(t, of(agent.ContextSession), "nor says how its session started")
+
+	listed, list := spec, *spec.ACP
+	listed.FromList, listed.ACP = true, &list
+	engine = engineFor(listed)
+	for _, text := range []string{"From the list", "Again from the list"} {
+		r = run(true, text)
+		assert.Equal(t, []string{"session/new"}, r.methods, "an agent from the ACP list never continues")
+		assert.NotContains(t, r.said, "<turn_rules>")
+		assert.Empty(t, of(agent.ContextSession))
+		assert.Nil(t, sb.session)
 	}
 }
 

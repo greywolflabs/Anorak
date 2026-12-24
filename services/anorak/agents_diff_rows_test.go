@@ -24,7 +24,7 @@ index 1111111..2222222 100644
 -var page = "<script>alert(1)</script>"
 +var page = "<script>alert(2)</script>"
  // end
-@@ -40,2 +40,3 @@ func run() {
+@@ -40,2 +40,3 @@ func run() { // it's <b>
  	x := 1
 +	y := 2
  	return
@@ -60,7 +60,7 @@ func TestDiffFileRows(t *testing.T) {
 
 	assert.Equal(t, &AgentDiffGap{LastLeft: 3, LastRight: 3, Left: 40, Right: 40, LeftSize: 2, RightSize: 3, Expand: "updown"}, rows[5].Gap,
 		"36 hidden lines unfold from either end")
-	assert.Equal(t, "@@ -40,2 +40,3 @@ func run() {", string(rows[5].HTML))
+	assert.Equal(t, "@@ -40,2 +40,3 @@ func run() { // it&#39;s &lt;b&gt;", string(rows[5].HTML), "a header is escaped once, as every row is")
 
 	_, cut = parsedRows(t, rowsPatch, 4)
 	assert.True(t, cut, "past the line cap")

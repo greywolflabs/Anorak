@@ -30,6 +30,8 @@ canvas and save live, with agent, approval and tool steps. This page lists what'
 - **[The Git column](/ai-workspace/changes/#the-git-column)** beside the chat: the task's branch, commits, diff, pull
   request with its checks and reviews, pipeline runs, and what each turn's engine loaded. **Open pull request** opens
   one from the task's branch, and a merged pull request offers to complete the task.
+- **[Preview](/ai-workspace/preview/)**: the web app a task's agent runs, live beside the chat for the task's driver,
+  at phone or computer width, with **Ask about this page** to send the agent a picture of it.
 - **[Send work upstream](/ai-workspace/changes/#send-work-upstream).** A repository imported from GitHub can push a
   task's work back there and open a pull request on GitHub, then follow its state, checks and reviews.
 - **[Memory](/ai-workspace/memory/).** Short notes each person's agents keep across tasks: about you, about your
@@ -42,10 +44,10 @@ canvas and save live, with agent, approval and tool steps. This page lists what'
   **Take over** one. Work a removed folder still held shows under
   **[Saved work](/ai-workspace/changes/#saved-work)** as a Git bundle.
 - **Ask Anorak** in the code view opens Home's prompt box on the branch, folder or file you're looking at.
-- **Home**, the page you land on when you use agents: one inbox of your open tasks, grouped as **Needs you**,
-  **Ready to review**, **Running** and **Quiet**, with keyboard shortcuts, a box to start a task in any of your
-  repositories, approvals waiting for you, your agents' pull requests, failing pipelines, and whether each agent host
-  is online and signed in (see [Getting started](/getting-started/#2-home)). A pill in the top bar of every page
+- **Home**, the page you land on when you use agents: one question, "What should we build?", over a box to start a
+  task in any of your repositories, with your tasks in the task list beside it. **Overview**, a tab on the page's
+  edge, holds approvals and sign-ins waiting for you, your agents' pull requests, failing pipelines, and whether each
+  agent host is online and signed in (see [Getting started](/getting-started/#2-home)). A pill in the top bar of every page
   sums up your agent hosts, and an **AI** button there leads back to Home and counts the tasks that need you.
 
 ### Agent hosts and the terminal
@@ -139,9 +141,12 @@ reference at `/api/swagger` on your server):
 - **Where you land.** People who use agents land on **Home**. Gitea's dashboard is still there, under
   **Git dashboard**.
 - **The repository header.** **[Drive](/drive/)** comes right after Code, next to Issues and Pull Requests
-  comes **[Pipelines](/pipelines/#the-pipelines-tab)**, then Projects, Releases, Packages, Activity
+  comes **[Pipelines](/pipelines/#the-pipelines-tab)**, then Boards, Releases, Packages, Activity
   and Wiki. Tabs that don't fit the window fold into the **⋯** button, the last ones first, while Settings stays on
   the right (on a phone it folds too).
+- **Boards, not Projects.** Gitea's issue boards, the kanban boards of issues and pull requests it calls Projects,
+  are named **Boards**: the tab of a repository, a person and an organization, the issue sidebar and filters, the
+  settings, and what an agent's request says. The addresses (`/projects`) and the API keep their names.
 - **[One Pipelines tab](/pipelines/#the-pipelines-tab) instead of Actions.** Every repository's pipelines,
   workflows and runs are on its **Pipelines** tab: **Pipelines** (its pipelines, the shared ones it uses, and its
   workflows, with **Run**, **Disable workflow** and the status badge), **Runs** and **History**. Gitea's Actions run pages, badges and addresses keep

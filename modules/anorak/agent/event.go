@@ -87,6 +87,13 @@ const (
 	KindMergeAllStopped    Kind = "merge_all.stopped"
 	KindMergeAllFinished   Kind = "merge_all.finished"
 
+	// The kinds of a pull request's reviews (docs/anorak/agents.md, "Pull request review journal kinds").
+	KindPullReviewPosted   Kind = "pull.review_posted"
+	KindPullReviewDropped  Kind = "pull.review_dropped"
+	KindPullReplyRequested Kind = "pull.reply_requested"
+	KindPullReplied        Kind = "pull.replied"
+	KindPullReplyPosted    Kind = "pull.reply_posted"
+
 	KindDeltaMessage    Kind = "delta.message"
 	KindDeltaThinking   Kind = "delta.thinking"
 	KindDeltaToolOutput Kind = "delta.tool_output"
@@ -159,6 +166,11 @@ var kinds = map[Kind]kindInfo{
 	KindMergeAllStarted:    {},
 	KindMergeAllStopped:    {},
 	KindMergeAllFinished:   {},
+	KindPullReviewPosted:   {},
+	KindPullReviewDropped:  {},
+	KindPullReplyRequested: {},
+	KindPullReplied:        {runner: true},
+	KindPullReplyPosted:    {},
 	KindDeltaMessage:       {live: true, runner: true},
 	KindDeltaThinking:      {live: true, runner: true},
 	KindDeltaToolOutput:    {live: true, runner: true},
@@ -169,7 +181,7 @@ const ExtensionPrefix = "x."
 
 func (k Kind) IsCore() bool     { _, ok := kinds[k]; return ok }
 func (k Kind) IsLive() bool     { return kinds[k].live }
-func (k Kind) FromRunner() bool { return kinds[k].runner }
+func (k Kind) FromRunner() bool { return kinds[k].runner || k == KindProjectUnsaved }
 
 // IsExtension reports whether k has the form x.<extension>.<name>.
 func (k Kind) IsExtension() bool {
@@ -296,6 +308,13 @@ func (e *Envelope) Validate() error {
 func TriggerOf(e *Envelope) (Trigger, bool, error) {
 	switch e.Kind {
 	case KindTaskCreated:
+		var d TaskCreated
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return "", false, fmt.Errorf("%w: %s: %w", ErrDamaged, e.Kind, err)
+		}
+		if d.Origin != nil && d.Origin.Pull != nil {
+			return TriggerCreatedIdle, true, nil // a pull request's reviews start with their round
+		}
 		return TriggerCreated, true, nil
 	case KindAttemptStarted:
 		return TriggerAttemptStarted, true, nil
@@ -358,9 +377,18 @@ func TriggerOf(e *Envelope) (Trigger, bool, error) {
 	case KindTaskReopened:
 		return TriggerReopened, true, nil
 	case KindReviewRequested:
+		var d ReviewRequested
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return "", false, fmt.Errorf("%w: %s: %w", ErrDamaged, e.Kind, err)
+		}
+		if d.Pull != nil {
+			return TriggerPullReviewRequested, true, nil
+		}
 		return TriggerReviewRequested, true, nil
 	case KindReviewFixes:
 		return TriggerReviewFixes, true, nil
+	case KindPullReplyRequested:
+		return TriggerPullReplyRequested, true, nil
 	}
 	return "", false, nil
 }
@@ -385,7 +413,7 @@ type TaskCreated struct {
 	Reviews       bool            `json:"reviews,omitzero"`        // whether they do; on when there are reviewers
 	Attachments   []AttachmentRef `json:"attachments,omitempty"`   // the files sent with the first instruction
 	AutoTitle     bool            `json:"auto_title,omitzero"`     // the title came from the instruction, so the agent may rename the task once
-	Origin        *NodeOrigin     `json:"origin,omitzero"`         // a node task's pipeline run and job
+	Origin        *NodeOrigin     `json:"origin,omitzero"`         // a node task's pipeline run and job, or a pull request's
 	Issues        []IssueLink     `json:"issues,omitempty"`        // the issues the task starts linked to
 	Permissions   Permissions     `json:"permissions,omitempty"`   // the driver's answers for what agents may do, every group
 	Autopilot     bool            `json:"autopilot,omitzero"`      // an epic's auto pilot started it for its step
@@ -498,6 +526,14 @@ type MessageUser struct {
 	BranchSHA   string          `json:"branch_sha,omitzero"` // the base branch's head the branch is created at, set with Branch
 	// RepoBranches are the branches of the added repos that have none yet, set with Branch
 	RepoBranches map[int64]RepoBranch `json:"repo_branches,omitempty"`
+	Queued       string               `json:"queued,omitzero"` // the waiting message it sends, which its projection clears
+}
+
+// QueuedMessage is the driver's message waiting for the agent's turn to end, kept off the journal until it is sent.
+type QueuedMessage struct {
+	Text        string          `json:"text"`
+	Mode        Phase           `json:"mode"`
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
 }
 
 // AttachmentRef is a file a person sent with a message, kept as one of the repo's attachments.
@@ -553,6 +589,10 @@ type ToolCall struct {
 	Tool   string     `json:"tool"`
 	Title  string     `json:"title"`
 	Input  json.Value `json:"input,omitzero"`
+	// Parent is the call_id of the earlier sub-agent call of the turn this call was made under, empty for the main
+	// agent's; SubAgent marks the call that starts a sub-agent
+	Parent   string        `json:"parent,omitzero"`
+	SubAgent *SubAgentCall `json:"sub_agent,omitzero"`
 }
 
 type ToolStatus string
@@ -568,6 +608,8 @@ type ToolResult struct {
 	Status       ToolStatus `json:"status"`
 	Output       string     `json:"output"`
 	OmittedBytes int64      `json:"omitted_bytes,omitzero"`
+	// SubAgent is the engine's own report on the sub-agent whose call this result ends, claims like a turn's
+	SubAgent *SubAgentResult `json:"sub_agent,omitzero"`
 }
 
 type ApprovalDecision string
@@ -620,6 +662,8 @@ type ApprovalRequested struct {
 	Seal string `json:"seal,omitzero"`
 	// Edit is an add_repo card's public name (ToolCard.Edit), sealed with it.
 	Edit string `json:"edit,omitzero"`
+	// Parent is the sub-agent call the asking call was made under, when the host knows it.
+	Parent string `json:"parent,omitzero"`
 }
 
 type ApprovalAnswered struct {
@@ -680,7 +724,41 @@ const (
 	// ContextHistoryLeftOut is earlier turns the turn's replay left out without a summary: FromSeq, ToSeq, FromTurn and
 	// ToTurn of the lines it dropped
 	ContextHistoryLeftOut = "history_left_out"
+	// ContextSession is how the attempt's session started (docs/anorak/agents.md, "The record of a turn's session"):
+	// Reason continued, or new with Why
+	ContextSession = "session"
+	// ContextCompaction is the engine shortening its session by itself: Trigger, BeforeTokens and AfterTokens
+	ContextCompaction = "compaction"
 )
+
+// The reasons of a session item, and the one of a task or issue item a continued session had from an earlier turn.
+const (
+	SessionContinued = "continued"
+	SessionNew       = "new"
+	ContextKept      = "kept"
+)
+
+// SessionReasons are why a turn's session started new, in the order a session item names them.
+var SessionReasons = []string{
+	"first", "takeover", "unfinished", "between", "too_much", "engine", "model_server", "other_task", "instructions",
+	"rules", "references", "pause", "compacted", "state", "gone", "continue_failed", "folder", "none",
+}
+
+// KnownSessionReasons are the codes of why this server knows, each once, in the order given: a later host's are dropped.
+func KnownSessionReasons(why []string) []string {
+	var known []string
+	for _, code := range why {
+		if slices.Contains(SessionReasons, code) && !slices.Contains(known, code) {
+			known = append(known, code)
+		}
+	}
+	return known
+}
+
+// MaxCompactionTokens bounds a compaction item's figures.
+const MaxCompactionTokens = 100_000_000
+
+var compactionTriggerRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // MaxContextItems bounds one context.loaded.
 const MaxContextItems = 64
@@ -741,6 +819,12 @@ type ContextItem struct {
 	// the account's, or those past an engine's cap; for tasks_snapshot, the tasks it named.
 	Count   int `json:"count,omitzero"`
 	LeftOut int `json:"left_out,omitzero"` // tasks_snapshot only: the repo's tasks it left out
+	// Why is a new session's reasons, from SessionReasons
+	Why []string `json:"why,omitzero"`
+	// Trigger, BeforeTokens and AfterTokens are a compaction's, each as the engine says it, zero when it doesn't
+	Trigger      string `json:"trigger,omitzero"`
+	BeforeTokens int64  `json:"before_tokens,omitzero"`
+	AfterTokens  int64  `json:"after_tokens,omitzero"`
 }
 
 type ContextLoaded struct {
@@ -902,6 +986,7 @@ type RepoPROpened struct {
 	Index  int64 `json:"index"`
 }
 
+// RepoPRMerged is the merge of an added repo's pull request, or of home's while a Merge all run merges it.
 type RepoPRMerged struct {
 	RepoID int64  `json:"repo_id"`
 	Index  int64  `json:"index"`
@@ -1126,6 +1211,11 @@ func repoPath(p string) bool {
 func (item *ContextItem) Valid() bool {
 	taskFields := item.Task != 0 || item.FromSeq != 0 || item.ToSeq != 0 || item.Issue != 0 || item.FromTurn != 0 || item.ToTurn != 0 || item.SummarySeq != 0
 	fileFields := item.Name != "" || item.Scope != "" || item.Reason != "" || item.Order != 0 || item.Status != "" || item.Transport != ""
+	kept := item.Name == "" && item.Scope == "" && (item.Reason == "" || item.Reason == ContextKept) && item.Order == 0 && item.Status == "" && item.Transport == ""
+	compactionFields := item.Trigger != "" || item.BeforeTokens != 0 || item.AfterTokens != 0
+	if (len(item.Why) > 0 || compactionFields) && item.Kind != ContextSession && item.Kind != ContextCompaction {
+		return false
+	}
 	switch item.Kind {
 	case "instructions", "skill", "mcp", "plugin", "config":
 		var one int // of path, name and count
@@ -1144,7 +1234,7 @@ func (item *ContextItem) Valid() bool {
 			item.Order >= 0 && mcpFields && (item.Status == "" || contextStatusRe.MatchString(item.Status)) &&
 			(item.Transport == "" || ContextTransports[item.Transport]) && !taskFields && item.LeftOut == 0
 	case ContextTasksSnapshot:
-		return item.Path == "" && item.SHA == "" && !taskFields && !fileFields && item.Count >= 0 && item.LeftOut >= 0
+		return item.Path == "" && item.SHA == "" && !taskFields && kept && item.Count >= 0 && item.LeftOut >= 0
 	case ContextTasksList:
 		return item.Path == "" && item.SHA == "" && !taskFields && !fileFields && item.Count == 0 && item.LeftOut == 0
 	case ContextTaskConversation:
@@ -1156,7 +1246,15 @@ func (item *ContextItem) Valid() bool {
 		return item.Path == "" && item.SHA == "" && item.Task == 0 && item.Issue == 0 && item.FromSeq > 0 && item.FromSeq <= item.ToSeq && item.SummarySeq == 0 &&
 			item.FromTurn >= 0 && item.FromTurn <= item.ToTurn && !fileFields && item.Count == 0 && item.LeftOut == 0
 	case ContextIssue:
-		return item.Path == "" && item.SHA == "" && item.Issue > 0 && item.Task == 0 && item.FromSeq == 0 && item.ToSeq == 0 && item.FromTurn == 0 && item.ToTurn == 0 && item.SummarySeq == 0 && !fileFields && item.Count == 0 && item.LeftOut == 0
+		return item.Path == "" && item.SHA == "" && item.Issue > 0 && item.Task == 0 && item.FromSeq == 0 && item.ToSeq == 0 && item.FromTurn == 0 && item.ToTurn == 0 && item.SummarySeq == 0 && kept && item.Count == 0 && item.LeftOut == 0
+	case ContextSession:
+		why := item.Reason == SessionContinued && len(item.Why) == 0 || item.Reason == SessionNew && slices.Equal(KnownSessionReasons(item.Why), item.Why)
+		return item.Path == "" && item.SHA == "" && !taskFields && why && item.Name == "" && item.Scope == "" && item.Order == 0 && item.Status == "" && item.Transport == "" &&
+			!compactionFields && item.Count == 0 && item.LeftOut == 0
+	case ContextCompaction:
+		return item.Path == "" && item.SHA == "" && !taskFields && !fileFields && item.Count == 0 && item.LeftOut == 0 && len(item.Why) == 0 &&
+			(item.Trigger == "" || compactionTriggerRe.MatchString(item.Trigger)) &&
+			item.BeforeTokens >= 0 && item.BeforeTokens <= MaxCompactionTokens && item.AfterTokens >= 0 && item.AfterTokens <= MaxCompactionTokens
 	}
 	return false
 }

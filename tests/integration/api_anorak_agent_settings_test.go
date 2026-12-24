@@ -5,6 +5,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,9 +17,14 @@ import (
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/memory"
 	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -169,4 +175,118 @@ func TestAPIAnorakAgentSettings(t *testing.T) {
 	call(token2, "PUT", "/repos/user2/repo1/agents/upstream", api.AgentRepoUpstreamOption{Token: "ghp_x", AppID: 1, AppKey: "k"}, http.StatusUnprocessableEntity)
 	call(token4, "GET", "/repos/user2/repo1/agents/upstream", nil, http.StatusForbidden)
 	call(token2, "DELETE", "/repos/user2/repo1/agents/upstream", nil, http.StatusNoContent)
+}
+
+// TestAPIAnorakPullReviewSettings: a repository's pull request review settings over the API, with the spec's refusals,
+// a takeover in one request, and an agent's token that only switches reviews off.
+func TestAPIAnorakPullReviewSettings(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	require.NoError(t, db.TruncateBeans(t.Context(), new(anorak_model.AgentInstance)))
+	t.Cleanup(func() { require.NoError(t, db.TruncateBeans(context.Background(), new(anorak_model.AgentInstance))) })
+	require.NoError(t, anorak_model.SetAgentInstance(t.Context(), 0, 2, anorak_model.AgentPolicyWriters))
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	_, err := anorak_service.SetAgentPermissions(t.Context(), user2, map[string]string{"repo_settings": "do"})
+	require.NoError(t, err)
+	agentToken := anorakAPITaskToken(t) // agents on in user2/repo1, and a task of user2's
+	scopes := []auth_model.AccessTokenScope{auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteRepository}
+	token2 := getTokenForLoggedInUser(t, loginUser(t, "user2"), scopes...)
+	token4 := getTokenForLoggedInUser(t, loginUser(t, "user4"), scopes...)
+	token5 := getTokenForLoggedInUser(t, loginUser(t, "user5"), scopes...)
+	const path = "/api/v1/repos/user2/repo1/agents/pull-reviews"
+	put := func(token string, opt api.AgentRepoPullReviewsOption, status int) *api.AgentRepoPullReviews {
+		t.Helper()
+		return DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "PUT", path, opt).AddTokenAuth(token), status), &api.AgentRepoPullReviews{})
+	}
+	refused := func(token string, opt api.AgentRepoPullReviewsOption, status int) string {
+		t.Helper()
+		return DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "PUT", path, opt).AddTokenAuth(token), status), &api.AgentError{}).Error
+	}
+	reviewers := func(token string) (claude, codex int64) { // a reviewer on each engine, both in the person's Reviewers
+		t.Helper()
+		var ids []int64
+		for _, engine := range []string{"claude", "codex"} {
+			var p api.AgentProfile
+			body := api.CreateAgentProfileOption{Name: "PR " + engine, Engine: engine}
+			DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/user/agents/profiles", body).AddTokenAuth(token), http.StatusCreated), &p)
+			ids = append(ids, p.ID)
+		}
+		MakeRequest(t, NewRequestWithJSON(t, "PUT", "/api/v1/user/agents/lists", api.AgentLists{Coding: []int64{}, Reviewers: ids}).AddTokenAuth(token), http.StatusOK)
+		return ids[0], ids[1]
+	}
+	runAs := func(s *api.AgentRepoPullReviews) string {
+		if s.RunAs == nil {
+			return ""
+		}
+		return s.RunAs.UserName
+	}
+	ids := func(s *api.AgentRepoPullReviews) []int64 {
+		out := []int64{}
+		for _, r := range s.Reviewers {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	on, off, user2Name, user4Name, nobody := true, false, "user2", "user4", "nobody"
+
+	MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token2), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token5), http.StatusNotFound) // not an admin either
+	put(token2, api.AgentRepoPullReviewsOption{Enabled: &off}, http.StatusNotFound)
+	defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
+	c2, x2 := reviewers(token2)
+	put(token2, api.AgentRepoPullReviewsOption{Enabled: &on, Reviewers: &[]int64{c2}}, http.StatusUnprocessableEntity) // no engine reviews pull requests yet
+	defer agent.MockPullReviewVersions("claude", []string{"2.5."})()
+
+	s := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token2), http.StatusOK), &api.AgentRepoPullReviews{})
+	assert.Equal(t, api.AgentRepoPullReviews{Reviewers: []*api.AgentPullReviewer{}, SkipDrafts: true, ReviewNewCommits: true}, *s, "a repository without a row reads as off")
+	MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token5), http.StatusForbidden)
+	// no reviewer, codex has no versions, a reviewer twice, someone else as Reviews run as
+	for _, opt := range []api.AgentRepoPullReviewsOption{{Enabled: &on}, {Enabled: &on, Reviewers: &[]int64{x2}}, {Enabled: &on, Reviewers: &[]int64{c2, c2}}, {RunAs: &user4Name}} {
+		assert.Equal(t, "invalid", refused(token2, opt, http.StatusUnprocessableEntity))
+	}
+	s = put(token2, api.AgentRepoPullReviewsOption{Enabled: &on, Reviewers: &[]int64{c2}, CountApproval: &on}, http.StatusOK)
+	assert.True(t, s.Enabled && s.CountApproval)
+	assert.Equal(t, "user2", runAs(s), "switching on with nobody picked saves the saver")
+	assert.Equal(t, []int64{c2}, ids(s))
+	assert.NotZero(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRepoSetting{RepoID: 1}).PullReviewsSince)
+	assert.Equal(t, "invalid", refused(token2, api.AgentRepoPullReviewsOption{Reviewers: &[]int64{}}, http.StatusUnprocessableEntity), "the last reviewer while on")
+	MakeRequest(t, NewRequestWithJSON(t, "PUT", path, api.AgentRepoPullReviewsOption{Enabled: &off}).AddTokenAuth(token5), http.StatusForbidden)
+
+	// a second admin: switches off and changes options, never user2's picks, and takes over in one request
+	MakeRequest(t, NewRequestWithJSON(t, "PUT", "/api/v1/repos/user2/repo1/collaborators/user4", api.AddCollaboratorOption{Permission: new(api.RepoWritePermission("admin"))}).AddTokenAuth(token2), http.StatusNoContent)
+	c4, _ := reviewers(token4)
+	assert.Equal(t, "invalid", refused(token2, api.AgentRepoPullReviewsOption{Reviewers: &[]int64{c4}}, http.StatusUnprocessableEntity), "not user2's reviewer")
+	for _, opt := range []api.AgentRepoPullReviewsOption{{Reviewers: &[]int64{c4}}, {CountApproval: &off}, {Enabled: &off, CountApproval: &off}} {
+		assert.Equal(t, "not_yours", refused(token4, opt, http.StatusForbidden))
+	}
+	s = put(token4, api.AgentRepoPullReviewsOption{SkipDrafts: &off}, http.StatusOK)
+	assert.False(t, s.SkipDrafts)
+	assert.True(t, s.Enabled && s.CountApproval, "still on, with user2's approval")
+	assert.Equal(t, []int64{c2}, ids(s))
+	assert.Equal(t, "invalid", refused(token4, api.AgentRepoPullReviewsOption{RunAs: &user4Name}, http.StatusUnprocessableEntity), "a takeover while on brings reviewers")
+	s = put(token4, api.AgentRepoPullReviewsOption{RunAs: &user4Name, Reviewers: &[]int64{c4}}, http.StatusOK)
+	assert.True(t, s.Enabled, "taken over, still on")
+	assert.False(t, s.CountApproval, "the approval was user2's")
+	assert.Equal(t, "user4", runAs(s))
+	assert.Equal(t, []int64{c4}, ids(s))
+	s = put(token2, api.AgentRepoPullReviewsOption{Enabled: &off}, http.StatusOK)
+	assert.False(t, s.Enabled)
+	assert.Equal(t, "user4", runAs(s), "switching off keeps whose they were")
+	assert.Equal(t, "invalid", refused(token2, api.AgentRepoPullReviewsOption{Enabled: &on}, http.StatusUnprocessableEntity), "switching on user4's reviews takes them over, with user2's reviewers")
+
+	// an agent's token only switches reviews off
+	for _, opt := range []api.AgentRepoPullReviewsOption{{Enabled: &on}, {RunAs: &user2Name}, {RunAs: &nobody}, {CountApproval: &off}} {
+		assert.Equal(t, "refused", refused(agentToken, opt, http.StatusForbidden))
+	}
+	put(token4, api.AgentRepoPullReviewsOption{Enabled: &on}, http.StatusOK)
+	for _, opt := range []api.AgentRepoPullReviewsOption{{SkipDrafts: &on}, {Enabled: &off, Reviewers: &[]int64{}}} {
+		assert.Equal(t, "refused", refused(agentToken, opt, http.StatusForbidden))
+	}
+	s = put(agentToken, api.AgentRepoPullReviewsOption{Enabled: &off, SkipDrafts: &off, Reviewers: &[]int64{c4}}, http.StatusOK) // unchanged fields of user4's pass
+	assert.False(t, s.Enabled)
+
+	// a deleted agent leaves the ticked reviewers
+	MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/user/agents/profiles/%d", c4)).AddTokenAuth(token4), http.StatusOK)
+	s = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token2), http.StatusOK), &api.AgentRepoPullReviews{})
+	assert.Empty(t, s.Reviewers)
+	assert.Equal(t, []int64{}, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRepoSetting{RepoID: 1}).ReviewReviewers)
 }

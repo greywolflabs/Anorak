@@ -10,13 +10,17 @@ import (
 	"time"
 
 	anorak_model "gitea.dev/models/anorak"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/memory"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/routers/common"
 	anorak_service "gitea.dev/services/anorak"
+	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
+	"gitea.dev/services/convert"
 )
 
 // A repository's agent settings and its memory notes over the API, with their pages' checks (docs/anorak/agents.md,
@@ -609,4 +613,124 @@ func FetchAgentRepoUpstream(ctx *context.APIContext) {
 		return
 	}
 	writeAgentRepoUpstream(ctx)
+}
+
+// PullReviewsOn answers 404 while pull request reviews are switched off.
+func PullReviewsOn(ctx *context.APIContext) {
+	if !setting.AnorakAgents.PullReviews {
+		ctx.APIErrorNotFound()
+	}
+}
+
+func writeAgentRepoPullReviews(ctx *context.APIContext) {
+	s, err := anorak_service.GetRepoPullReviews(ctx, ctx.Repo.Repository)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	out := api.AgentRepoPullReviews{
+		Enabled: s.Enabled, Reviewers: make([]*api.AgentPullReviewer, 0, len(s.Reviewers)),
+		CountApproval: s.CountApproval, SkipDrafts: s.SkipDrafts, ReviewNewCommits: s.ReviewNewCommits,
+	}
+	if s.RunAs != nil {
+		out.RunAs = convert.ToUser(ctx, s.RunAs, ctx.Doer)
+	}
+	for _, p := range s.Reviewers {
+		out.Reviewers = append(out.Reviewers, &api.AgentPullReviewer{ID: p.ID, Name: p.Name, Engine: p.Engine, Model: p.Model})
+	}
+	ctx.JSON(http.StatusOK, out)
+}
+
+// GetAgentRepoPullReviews gets how the repository reviews its pull requests
+func GetAgentRepoPullReviews(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/agents/pull-reviews repository repoGetAgentPullReviews
+	// ---
+	// summary: Get how the repository reviews its pull requests
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentRepoPullReviews"
+	//   "403":
+	//     "$ref": "#/responses/forbidden"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	writeAgentRepoPullReviews(ctx)
+}
+
+// SetAgentRepoPullReviews changes how the repository reviews its pull requests
+func SetAgentRepoPullReviews(ctx *context.APIContext) {
+	// swagger:operation PUT /repos/{owner}/{repo}/agents/pull-reviews repository repoSetAgentPullReviews
+	// ---
+	// summary: Change how the repository reviews its pull requests
+	// description: Reviews run only as you, and only that person picks the reviewers and whether Looks good counts as
+	//   their approval. Naming yourself as run_as takes reviews over, with the reviewers and approval the same request
+	//   names, as does switching on someone else's. Switching off is open to every repository admin; an agent's token
+	//   only switches off.
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/AgentRepoPullReviewsOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentRepoPullReviews"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	opt, ok := decodeAgentBody[api.AgentRepoPullReviewsOption](ctx)
+	if !ok {
+		return
+	}
+	attemptID, _ := ctx.Data[auth_service.AnorakPushAttemptKey].(string)
+	change := &anorak_service.PullReviewChange{
+		Enabled: opt.Enabled, CountApproval: opt.CountApproval, SkipDrafts: opt.SkipDrafts, ReviewNewCommits: opt.ReviewNewCommits,
+		Reviewers: opt.Reviewers, Agent: attemptID != "",
+	}
+	if opt.RunAs != nil && change.Agent {
+		change.RunAs = &user_model.User{Name: *opt.RunAs} // refused whoever it names
+	} else if opt.RunAs != nil {
+		u, err := user_model.GetUserByName(ctx, *opt.RunAs)
+		if user_model.IsErrUserNotExist(err) {
+			ctx.JSON(http.StatusUnprocessableEntity, api.AgentError{Error: "invalid", Message: "no user " + *opt.RunAs})
+			return
+		} else if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		change.RunAs = u
+	}
+	if err := anorak_service.SetRepoPullReviews(ctx, ctx.Doer, ctx.Repo.Repository, change); err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	writeAgentRepoPullReviews(ctx)
 }

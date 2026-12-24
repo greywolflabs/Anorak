@@ -32,6 +32,10 @@ type ACPSandbox interface {
 	// StartACPCheck starts an agent installed apart, for an admin's check of it, as the person, as StartReview starts
 	// an engine; ErrCheckUnmapped when the person has no OS user on the host.
 	StartACPCheck(ctx context.Context, person int64, stderr io.Writer, engine string, in ACPInstall, args ...string) (*Process, error)
+	// PinnedEngines are the engines with an agent.EnginePin it runs from their install when its config names no
+	// program for them, and CPUReady refuses one the host's processor can't run.
+	PinnedEngines() []string
+	CPUReady(engine string) error
 }
 
 // ACPInstall is where an agent from the ACP list is installed, and the sha256 of its record there.
@@ -83,8 +87,11 @@ type acpAgents struct {
 	digest string // of the pins the server sent since the runner started
 	states map[string]*acpState
 	gone   map[string]bool // removed, their folders still to sweep
-	wake   chan struct{}
-	checks chan struct{} // held by the check that runs
+	// pinned are the engines installed from their agent.EnginePin under pinRoot, which the server's pins never change
+	pinned  map[string]*acpState
+	pinRoot string
+	wake    chan struct{}
+	checks  chan struct{} // held by the check that runs
 }
 
 type acpState struct {
@@ -93,6 +100,7 @@ type acpState struct {
 	install   ACPInstall
 	failed    time.Time
 	purge     bool // its install was found changed: removed before installing again
+	probe     bool // a pinned engine whose install a restarted host may reuse
 	checked   time.Time
 	sessionAt map[int64]time.Time
 }
@@ -110,8 +118,9 @@ func (r *Runner) WithACPAgents(newEngine func(agent.Engine) Engine) *Runner {
 	}
 	r.acp = &acpAgents{
 		root: cmp.Or(r.cfg.ACPAgentsDir, filepath.Join(filepath.Dir(r.cfg.SpoolDir), "acp-agents")), platform: acpinstall.Platform(), shared: shared, newEngine: newEngine,
-		client: acpinstall.Client(), lim: acpinstall.DefaultLimits, states: map[string]*acpState{}, gone: map[string]bool{}, wake: make(chan struct{}, 1), checks: make(chan struct{}, agent.MaxACPChecks),
+		client: acpinstall.Client(), lim: acpinstall.DefaultLimits, states: map[string]*acpState{}, gone: map[string]bool{}, wake: make(chan struct{}, 1), checks: make(chan struct{}, agent.MaxACPChecks), pinned: map[string]*acpState{},
 	}
+	r.acp.usePinnedEngines(sb)
 	sb.UseACPAgents(r.acp.installed, r.acpChanged)
 	return r
 }
@@ -175,7 +184,7 @@ func (m *acpAgents) poke() {
 func (m *acpAgents) installed(engine string) (ACPInstall, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := m.states[engine]
+	s := cmp.Or(m.states[engine], m.pinned[engine])
 	if s == nil || s.problem != "" {
 		return ACPInstall{}, false
 	}
@@ -189,6 +198,9 @@ func (r *Runner) acpChanged(engine string) {
 	if s := m.states[engine]; s != nil && s.problem == "" {
 		s.problem, s.install, s.purge = agent.EngineBlocked, ACPInstall{}, true
 		r.log.Warn("an agent from the ACP list changed its installed files: blocked until an admin tries again", "agent", engine)
+	} else if s := m.pinned[engine]; s != nil && s.problem == "" {
+		s.problem, s.install, s.purge = agent.EngineInstallFailed, ACPInstall{}, true
+		r.log.Warn("an engine's pinned install changed its files: installed again when someone connects it", "engine", engine)
 	}
 	m.mu.Unlock()
 	m.poke()
@@ -203,13 +215,13 @@ func (r *Runner) acpProblem(engine string) (string, time.Time) {
 	}
 	r.acp.mu.Lock()
 	defer r.acp.mu.Unlock()
-	if s := r.acp.states[engine]; s != nil {
+	if s := cmp.Or(r.acp.states[engine], r.acp.pinned[engine]); s != nil {
 		return s.problem, s.checked
 	}
 	return "", time.Time{}
 }
 
-// acpPending reports whether engine is an agent from the list that isn't installed now.
+// acpPending reports whether engine is an agent from the list, or a pinned engine, that isn't installed now.
 func (r *Runner) acpPending(engine string) bool {
 	p, _ := r.acpProblem(engine)
 	return p != ""
@@ -222,7 +234,7 @@ func (r *Runner) acpStarted(engine string) {
 	}
 	r.acp.mu.Lock()
 	defer r.acp.mu.Unlock()
-	if s := r.acp.states[engine]; s != nil {
+	if s := cmp.Or(r.acp.states[engine], r.acp.pinned[engine]); s != nil {
 		s.checked = time.Now()
 	}
 }
@@ -265,6 +277,7 @@ func (r *Runner) installACPAgents(ctx context.Context) {
 }
 
 func (r *Runner) acpRound(ctx context.Context) {
+	r.pinnedRound(ctx)
 	m := r.acp
 	m.mu.Lock()
 	gone := slices.Sorted(maps.Keys(m.gone))

@@ -42,6 +42,20 @@ type EventPayload struct {
 // payloadFunc builds an event's payload on first use, since most events match no trigger.
 type payloadFunc = func() (*EventPayload, error)
 
+// withEventFields adds an event's own fields to the workflow_dispatch payload a file with settings gets instead.
+func withEventFields(dispatch, event string) (string, error) {
+	var fields, own map[string]json.Value
+	if err := json.Unmarshal([]byte(event), &fields); err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal([]byte(dispatch), &own); err != nil {
+		return "", err
+	}
+	maps.Copy(fields, own)
+	b, err := json.MarshalDeterministic(fields)
+	return string(b), err
+}
+
 // releasePayloadFunc is a release event's payload, its action the activity: edited carries Gitea's updated action, as
 // its Actions does.
 func releasePayloadFunc(ctx context.Context, doer *user_model.User, rel *repo_model.Release, activity string) payloadFunc {
@@ -242,6 +256,9 @@ func issuesPayloadFunc(ctx context.Context, doer *user_model.User, issue *issues
 func issueCommentPayloadFunc(ctx context.Context, doer *user_model.User, c *issues_model.Comment, act *commentActivity) payloadFunc {
 	return sync.OnceValues(func() (*EventPayload, error) {
 		issue := c.Issue
+		if err := c.LoadPoster(ctx); err != nil {
+			return nil, err
+		}
 		p := &api.IssueCommentPayload{
 			Action:     api.HookIssueCommentAction(act.name),
 			Issue:      convert.ToAPIIssue(ctx, doer, issue),

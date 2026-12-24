@@ -5,6 +5,7 @@ package anorak
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -121,6 +122,9 @@ func ReconcileAgents(ctx context.Context) error {
 			checked[task.ID] = true
 		}
 	}
+	if err := endAppsWithoutHost(ctx); err != nil {
+		return err
+	}
 	reconcileTaskRepos(ctx, checked)
 	reconcileAddedPulls(ctx)
 	resumeMergeRuns(ctx)
@@ -143,6 +147,9 @@ func ReconcileAgents(ctx context.Context) error {
 		return err
 	}
 
+	if err := settleStaleProjectOps(ctx); err != nil {
+		return err
+	}
 	notifyAgentSaves(ctx, 0)
 	if err := expireAgentLeases(ctx); err != nil {
 		return err
@@ -170,7 +177,10 @@ func ReconcileAgents(ctx context.Context) error {
 			logAgentError("journal", repo, task.Index, err)
 			continue
 		}
-		result, err := resultFromCommit(ctx, j, task.Index, e.Commit)
+		result, err := writtenResult(ctx, repo, j, task, e)
+		if err == nil && result == nil {
+			continue
+		}
 		if err == nil {
 			result.Replayed = false
 			_, err = finishReceipt(ctx, r, result)
@@ -179,6 +189,23 @@ func ReconcileAgents(ctx context.Context) error {
 	}
 	_, err = db.GetEngine(ctx).Where("state = ? AND done_unix < ?", anorak_model.ReceiptDone, time.Now().Add(-24*time.Hour).Unix()).Delete(new(anorak_model.AgentReceipt))
 	return err
+}
+
+// writtenResult is the result a receipt's written command gives: from its commit, or for an Add to the project, whose
+// event is only its start, from its row, nil until that is settled.
+func writtenResult(ctx context.Context, repo *repo_model.Repository, j *agentJournal, task *anorak_model.AgentTask, e *anorak_model.AgentEvent) (*AgentCommandResult, error) {
+	opID, err := projectOpOf(ctx, repo, task, e)
+	if err != nil {
+		return nil, err
+	}
+	if opID == "" {
+		return resultFromCommit(ctx, j, task.Index, e.Commit)
+	}
+	result, err := projectOpResult(ctx, task, opID)
+	if errors.Is(err, errAgentsBusy) {
+		return nil, nil //nolint:nilnil // a later pass settles it
+	}
+	return result, err
 }
 
 // writePendingStop writes the task.stopped a database transaction decided, for a transfer or an archive.

@@ -11,6 +11,7 @@ import (
 	git_model "gitea.dev/models/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -273,6 +274,6 @@ func GetCombinedCommitStatusByRef(ctx *context.APIContext) {
 	ctx.SetTotalCountHeader(count)
 
 	combiStatus := convert.ToCombinedStatus(ctx, refCommit.Commit.ID.String(), statuses,
-		convert.ToRepo(ctx, repo, ctx.Repo.Permission))
+		shared.ToRepo(ctx, repo, ctx.Repo.Permission))
 	ctx.JSON(http.StatusOK, combiStatus)
 }

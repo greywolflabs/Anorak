@@ -20,6 +20,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/api/v1/user"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
@@ -582,7 +583,7 @@ func GetTeamRepos(ctx *context.APIContext) {
 		if !permission.HasAnyUnitAccessOrPublicAccess() {
 			continue
 		}
-		repos = append(repos, convert.ToRepo(ctx, repo, permission))
+		repos = append(repos, shared.ToRepo(ctx, repo, permission))
 	}
 	ctx.SetLinkHeader(count, listOptions.PageSize)
 	ctx.SetTotalCountHeader(count)
@@ -642,7 +643,7 @@ func GetTeamRepo(ctx *context.APIContext) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, convert.ToRepo(ctx, repo, *permission))
+	ctx.JSON(http.StatusOK, shared.ToRepo(ctx, repo, *permission))
 }
 
 // getRepositoryByParams get repository by a team's organization ID and repo name

@@ -96,7 +96,9 @@ type AgentMemoryReview struct {
 // AgentRepoDefault is your coding agent and reviewers for one repository
 type AgentRepoDefault struct {
 	RepoID      int64  `json:"repo_id"`
-	Repository  string `json:"repository"`   // owner/name
+	Repository  string `json:"repository"` // owner/name
+	Project     bool   `json:"project"`    // whether the repository is a project
+	ProjectName string `json:"project_name,omitempty"`
 	CodingAgent int64  `json:"coding_agent"` // 0 for your default
 	// Reviewers are the repository's own, null for your Reviewers
 	Reviewers []int64 `json:"reviewers"`
@@ -105,10 +107,53 @@ type AgentRepoDefault struct {
 	ReviewersGone string `json:"reviewers_gone,omitempty"`
 }
 
+// CreateAgentProjectOption makes a project
+type CreateAgentProjectOption struct {
+	// Name is one line of 1 to 100 characters
+	// required: true
+	Name string `json:"name"`
+	// Color and Icon are how it shows in your task list, as for a repository; left out, none is picked
+	Color string `json:"color,omitempty"`
+	Icon  string `json:"icon,omitempty"`
+}
+
 // AgentRepoDefaultOption changes your defaults for one repository; what it leaves out stays
 type AgentRepoDefaultOption struct {
 	CodingAgent *int64 `json:"coding_agent"` // 0 for your default
 	// ReviewersMode is yours (your Reviewers) or only (the reviewers given)
 	ReviewersMode string  `json:"reviewers_mode"`
 	Reviewers     []int64 `json:"reviewers"`
+}
+
+// AgentRepoPullReviews is how a repository reviews its pull requests
+type AgentRepoPullReviews struct {
+	Enabled bool `json:"enabled"`
+	// RunAs is the person whose AI login the reviews use and whose name they post under, null while nobody was picked
+	RunAs     *User                `json:"run_as"`
+	Reviewers []*AgentPullReviewer `json:"reviewers"`
+	// CountApproval counts a review's Looks good as the run_as person's approval
+	CountApproval    bool `json:"count_approval"`
+	SkipDrafts       bool `json:"skip_drafts"`
+	ReviewNewCommits bool `json:"review_new_commits"`
+}
+
+// AgentPullReviewer is one of the run_as person's agents that reviews pull requests
+type AgentPullReviewer struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Engine string `json:"engine"`
+	Model  string `json:"model"`
+}
+
+// AgentRepoPullReviewsOption changes a repository's pull request reviews; fields left out stay as they are
+type AgentRepoPullReviewsOption struct {
+	Enabled *bool `json:"enabled"`
+	// RunAs is a user name, and only ever your own
+	RunAs *string `json:"run_as"`
+	// Reviewers are IDs of your agents in your Reviewers list, at most 8; only the run_as person sets them
+	Reviewers *[]int64 `json:"reviewers"`
+	// CountApproval is only the run_as person's to set
+	CountApproval    *bool `json:"count_approval"`
+	SkipDrafts       *bool `json:"skip_drafts"`
+	ReviewNewCommits *bool `json:"review_new_commits"`
 }

@@ -94,6 +94,22 @@ type Record struct {
 	// Terminal is the folder's terminal window, while its launcher may run. Unlike Execs, it holds no turn back.
 	Terminal *TerminalWindow `json:"terminal,omitempty"`
 	Clear    *ClearState     `json:"clear,omitempty"`
+	// App is the folder's app run, from before its launcher starts. Like Terminal, it holds no turn back.
+	App *AppRun `json:"app,omitempty"`
+	// AppsBefore are the ended runs App replaced, newest first: each until the server confirmed it, and the newest
+	// always, with their output.
+	AppsBefore []*AppRun `json:"apps_before,omitempty"`
+	// Session is the engine's session the folder's last turn ended, for its next turn to continue; every turn that
+	// prepares the folder takes it first.
+	Session *runner.KeptSession `json:"session,omitzero"`
+}
+
+// appRuns are the record's app runs, its current one first.
+func (r *Record) appRuns() []*AppRun {
+	if r.App == nil {
+		return r.AppsBefore
+	}
+	return append([]*AppRun{r.App}, r.AppsBefore...)
 }
 
 // ClearState is the host's admin's clear of a blocked entry (agent-runner clear), kept on its record once the runner

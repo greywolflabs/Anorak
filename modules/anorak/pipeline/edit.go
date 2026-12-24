@@ -356,7 +356,7 @@ func (e *editor) render(b *strings.Builder, entries []kv, indent int, first stri
 		} else {
 			b.WriteString(strings.Repeat(" ", indent))
 		}
-		b.WriteString(en.key + ":")
+		b.WriteString(keyText(en.key) + ":")
 		switch v := en.value.(type) {
 		case nil: // an empty value, as `push:`
 			b.WriteString(e.t.nl)
@@ -432,6 +432,19 @@ func (e *editor) valueText(s string, indent int, flow bool) (string, error) {
 		return "", e.refuse("is written in flow style, where a value can't span lines")
 	}
 	return " " + e.blockText(s, indent, ""), nil
+}
+
+// keyText writes a mapping key as YAML: plain when it reads back as itself, else quoted.
+func keyText(key string) string {
+	var m map[string]any
+	if yaml.Unmarshal([]byte(key+": 1"), &m) == nil && len(m) == 1 && m[key] == 1 {
+		return key
+	}
+	text, _ := scalarValue(key)
+	if text == key {
+		return singleQuoted(key)
+	}
+	return text
 }
 
 // scalarValue writes a one-line string as YAML: plain when it reads back as itself, or as the number or boolean it

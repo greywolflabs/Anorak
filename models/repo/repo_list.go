@@ -213,6 +213,8 @@ type SearchRepoOptions struct {
 	OnlyShowRelevant bool
 	// HideHiddenRepos leaves out the repositories Anorak keeps out of lists (hiddenrepo), as lists people see do
 	HideHiddenRepos bool
+	// AnorakProject keeps only the projects (true) or leaves them out (false)
+	AnorakProject optional.Option[bool]
 }
 
 func (opts *SearchRepoOptions) ApplyPublicOnly(publicOnly bool) {
@@ -564,6 +566,14 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 
 	if opts.HideHiddenRepos {
 		cond = cond.And(NotHiddenRepoCond())
+	}
+	if opts.AnorakProject.Has() {
+		projects := builder.Select("repo_id").From("anorak_project")
+		if opts.AnorakProject.Value() {
+			cond = cond.And(builder.In("`repository`.id", projects))
+		} else {
+			cond = cond.And(builder.NotIn("`repository`.id", projects))
+		}
 	}
 
 	return cond

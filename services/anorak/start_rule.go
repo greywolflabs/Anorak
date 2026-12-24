@@ -86,10 +86,12 @@ func StartRuleOf(path string, content []byte) *StartRule {
 	} else if err != nil {
 		r.Problems = append(r.Problems, err.Error())
 	} else if slices.ContainsFunc(events, func(e *anorak_model.EventConfig) bool { return e.Type != "workflow_dispatch" }) { // ▶ Run now asks for the settings
-		if errs, ok := errors.AsType[pipeline.FieldErrors](pipeline.ValidateParams(p.Params, map[string]any{})); ok {
-			for _, e := range errs { // an event runs it with the settings' defaults
-				r.Problems = append(r.Problems, fmt.Sprintf("setting %s: %s, and a start rule runs with the defaults: give it a default", e.Field, e.Message))
-			}
+		settings, inputs := checkEventParams(p.Params, map[string]any{}, events) // an event runs it with the settings' defaults
+		for _, e := range settings {
+			r.Problems = append(r.Problems, fmt.Sprintf("setting %s: %s, and a start rule runs with the defaults: give it a default, or fill it in every event's inputs", e.Field, e.Message))
+		}
+		for _, e := range inputs {
+			r.Problems = append(r.Problems, "on: "+eventFieldName(e.Field, events)+": "+e.Message)
 		}
 	}
 	return r

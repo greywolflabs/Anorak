@@ -11,7 +11,7 @@
 </p>
 
 Anorak is a self-hosted forge that oversees the whole of your development: your code and its history, every review,
-issue and project, every pipeline run, and AI agents that plan, write and review code. One server, one database,
+issue and board, every pipeline run, and AI agents that plan, write and review code. One server, one database,
 one place to look.
 
 The user docs, at [docs.anorak.sh](https://docs.anorak.sh/), cover what Anorak adds
@@ -21,7 +21,7 @@ to Gitea.
 
 - **Code and review.** Git hosting over HTTP and SSH, branches, tags and releases, pull requests with line comments,
   reviews and protected branches.
-- **Issues and projects.** Issues with labels, milestones and assignees, and project boards to plan the work.
+- **Issues and boards.** Issues with labels, milestones and assignees, and boards to plan the work.
 - **Pipelines.** Kept apart from the code, in a pipeline repository the code repository links. Build one on a canvas,
   with agent, approval and tool steps, try it first, and save it live; every save is a version you can restore. Each
   pipeline says what starts it and reports one commit status `anorak/<name>`, and one pipeline repository can hold

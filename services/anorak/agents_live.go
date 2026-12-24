@@ -28,16 +28,31 @@ func AgentTaskTopic(repoID, index int64) string {
 // gitHint is the live message that tells a task page its branch moved, so it reads the task's git again.
 var gitHint = []byte(`{"type":"git"}`)
 
-// publishGitHint sends gitHint to the pages of the repo's tasks working on branch.
+// publishGitHint sends gitHint to the pages of the repo's tasks working on branch, and of a project's open ones when its
+// main branch moved.
 func publishGitHint(ctx context.Context, repo *repo_model.Repository, branch string) error {
 	tasks := make([]*anorak_model.AgentTask, 0, 1)
-	if err := db.GetEngine(ctx).Where("repo_id = ? AND branch = ?", repo.ID, branch).Cols("`index`").Find(&tasks); err != nil {
+	sess := db.GetEngine(ctx).Where("repo_id = ? AND branch = ?", repo.ID, branch)
+	if branch == repo.DefaultBranch {
+		if project, err := anorak_model.IsProject(ctx, repo.ID); err != nil {
+			return err
+		} else if project { // every chat's card says whether its work is in the project, and a same-files chat works on main
+			sess = db.GetEngine(ctx).Where("repo_id = ? AND (branch <> '' OR workspace_mode = ?) AND status <> ?", repo.ID, agent.WorkspaceSameFiles, agent.StatusDone)
+		}
+	}
+	if err := sess.Cols("`index`").Find(&tasks); err != nil {
 		return err
 	}
 	for _, t := range tasks {
-		pubsub.DefaultBroker.Publish(AgentTaskTopic(repo.ID, t.Index), gitHint)
+		publishGitHints(repo.ID, t.Index)
 	}
 	return nil
+}
+
+func publishGitHints(repoID int64, indexes ...int64) {
+	for _, index := range indexes {
+		pubsub.DefaultBroker.Publish(AgentTaskTopic(repoID, index), gitHint)
+	}
 }
 
 // stateHint tells a task page to read the task's state again, for a change that writes no event: a command's receipt

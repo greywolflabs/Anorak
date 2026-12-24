@@ -10,9 +10,9 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 // listUserRepos - List the repositories owned by the given user.
@@ -47,7 +47,7 @@ func listUserRepos(ctx *context.APIContext, u *user_model.User, private bool) {
 			return
 		}
 		if ctx.IsSigned && ctx.Doer.IsAdmin || permission.HasAnyUnitAccess() {
-			apiRepos = append(apiRepos, convert.ToRepo(ctx, repos[i], permission))
+			apiRepos = append(apiRepos, shared.ToRepo(ctx, repos[i], permission))
 		}
 	}
 
@@ -133,7 +133,7 @@ func ListMyRepos(ctx *context.APIContext) {
 			ctx.APIErrorInternal(err)
 			return
 		}
-		results[i] = convert.ToRepo(ctx, repo, permission)
+		results[i] = shared.ToRepo(ctx, repo, permission)
 	}
 
 	ctx.SetLinkHeader(count, opts.ListOptions.PageSize)

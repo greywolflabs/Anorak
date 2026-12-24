@@ -3,10 +3,15 @@ import {fomanticQuery} from '../modules/fomantic/base.ts';
 import {onUserEvent} from '../modules/worker.ts';
 import {toggleElem} from '../utils/dom.ts';
 import {initAgentChip, type ChipAgent, type ChipEngine} from './agents/agent-chip.ts';
+import {keepHomeDraft} from './agents/drafts.ts';
+import {focusComposer} from './agents/compose.ts';
+import {openNewProject} from './agents/new-project.ts';
+import {applyAreYouSure} from '../modules/are-you-sure.ts';
 import {svg, type SvgName} from '../svg.ts';
 
 // a repo the box can start a task in, and what GET {repo}/agents/start answers for it
-export type StartRepo = {id: number, name: string, short: string, link: string, branch: string, note?: string, color: string, icon: SvgName};
+export type StartRepo = {id: number, name: string, short: string, link: string, branch: string, note?: string, color: string, icon: SvgName,
+  project?: boolean, seen?: 'only_you' | 'others'};
 
 // repoTile is the repo's colour and icon as the doer picked them, as templates/shared/anorak/repo_tile.tmpl draws it
 export function repoTile(repo: StartRepo): HTMLElement {
@@ -17,16 +22,20 @@ export function repoTile(repo: StartRepo): HTMLElement {
   return tile;
 }
 export type StartSuggestion = {kind: string, title: string, prompt: string};
+export type WorkspacePick = 'same_files' | 'own_branch';
 export type StartAnswer = {engines: ChipEngine[], agents: ChipAgent[], repo: string, default_agent: number, base_branch: string, branches: string[], suggestions: StartSuggestion[],
-  error: string, link?: string, attach?: {accept: string, max_files: number}};
+  error: string, link?: string, attach?: {accept: string, max_files: number}, workspace_mode?: WorkspacePick};
+const pickIcons: Record<WorkspacePick, SvgName> = {same_files: 'octicon-file', own_branch: 'octicon-git-branch'};
+const phoneWidth = window.matchMedia('(max-width: 640px)'); // agents.css's phone rules for the prompt box
 
-// what the box says under itself for an answer's code, a link last when the doer can fix it
-export function blockedText(answer: StartAnswer, texts: Record<string, string>): {text: string, link?: string, linkText?: string} | null {
+// what the box says under itself for an answer's code, a link last when the doer can fix it; project: about a project
+export function blockedText(answer: StartAnswer, texts: Record<string, string>, project = false): {text: string, link?: string, linkText?: string} | null {
+  const of = project ? 'project' : 'home';
   switch (answer.error) {
     case '': return null;
-    case 'no_host': return answer.link ? {text: texts.home_no_host, link: answer.link, linkText: texts.home_no_host_link} : {text: `${texts.home_no_host} ${texts.home_no_host_ask}`};
-    case 'no_own_host': return {text: texts.home_no_own_host, link: answer.link, linkText: texts.home_no_own_host_link};
-    case 'not_connected': return {text: texts.home_not_connected, link: answer.link, linkText: texts.home_connect};
+    case 'no_host': return answer.link ? {text: texts[`${of}_no_host`], link: answer.link, linkText: texts.home_no_host_link} : {text: `${texts[`${of}_no_host`]} ${texts[`${of}_no_host_ask`]}`};
+    case 'no_own_host': return {text: texts[`${of}_no_own_host`], link: answer.link, linkText: texts.home_no_own_host_link};
+    case 'not_connected': return {text: texts[`${of}_not_connected`], link: answer.link, linkText: texts.home_connect};
     default: return {text: texts[answer.error] ?? texts.failed};
   }
 }
@@ -36,14 +45,16 @@ const staleCodes = new Set(['no_host', 'no_own_host', 'not_mapped', 'not_connect
 
 // The prompt box of Home (templates/user/agents_home_composer.tmpl): it starts a task through the form code of
 // repo-agents-new.ts in the picked repo, and blocks sending while that repo's state is read or says no task can
-// start. A refresh of the page keeps it and hands it the repos again (reconcile).
-export function initHomeComposer(wrap: HTMLElement): {reconcile: () => void} | null {
+// start. A refresh of the page keeps it and hands it the repos again (reconcile); a project just made is picked (add).
+export function initHomeComposer(wrap: HTMLElement, onPick: (repo: StartRepo | undefined) => void = () => {}): {reconcile: () => void, add: (repo: StartRepo) => void} | null {
   const form = wrap.querySelector<HTMLFormElement>('form');
   if (!form) return null;
   const texts: Record<string, string> = JSON.parse(form.getAttribute('data-texts')!);
   const repoPick = form.querySelector<HTMLElement>('.agents-home-repo')!;
   const branchPick = form.querySelector<HTMLElement>('.agent-prompt-branch')!;
   const agentPick = form.querySelector<HTMLElement>('.agent-pick')!;
+  const wherePick = form.querySelector<HTMLElement>('.agent-prompt-where')!;
+  const whereInput = wherePick.querySelector<HTMLInputElement>('input[name=workspace_mode]')!;
   const attachButton = form.querySelector<HTMLElement>('.agent-attach')!;
   const attachInput = form.querySelector<HTMLInputElement>('.agent-attach-input')!;
   const repoInput = repoPick.querySelector<HTMLInputElement>('input[name=repo]')!;
@@ -54,11 +65,18 @@ export function initHomeComposer(wrap: HTMLElement): {reconcile: () => void} | n
   const suggestions = form.querySelector<HTMLElement>('.agents-home-suggestions')!;
   const stateBox = form.querySelector<HTMLElement>('.agents-home-start-state')!;
   const errorBox = form.querySelector<HTMLElement>('.agent-task-new-error')!;
+  const draft = keepHomeDraft(text);
+  if (text.value.trim()) {
+    toggleElem(suggestions, false);
+    applyAreYouSure(form); // what's kept is no unsaved change
+  }
+  form.addEventListener('agent-task-started', draft.sent);
   let repos: StartRepo[] = JSON.parse(wrap.getAttribute('data-repos')!);
   let current = repos.find((r) => String(r.id) === repoInput.value);
   let seq = 0; // only the latest read applies
   let listed = ''; // the repo, engines and agents the agent menu lists, which a re-read leaves alone when they're the same
   let offered = false; // the repo's host has engines, so the chip opens
+  let wherePicked = false; // the person picked how the project's chat works since they picked the project, which a re-read keeps
   const busy = () => form.hasAttribute('aria-busy');
   const edited = () => form.dispatchEvent(new Event('change')); // a programmatic pick is a new send, with a new key
 
@@ -138,6 +156,25 @@ export function initHomeComposer(wrap: HTMLElement): {reconcile: () => void} | n
     form.setAttribute('data-max-files', String(attach.max_files));
     form.setAttribute('data-attach-url', `${repo.link}/agents/attachments`);
   };
+  const showWhere = (mode: WorkspacePick | '') => { // the dropdown sets no text with an action of its own
+    const sent = whereInput.value;
+    whereInput.value = mode;
+    const label = wherePick.querySelector<HTMLElement>(':scope > .text')!;
+    if (mode) {
+      const name = document.createElement('span');
+      name.textContent = texts[`where_${mode}`];
+      label.innerHTML = svg(pickIcons[mode], 14);
+      label.append(name);
+    } else {
+      label.replaceChildren();
+    }
+    for (const item of wherePick.querySelectorAll<HTMLElement>('.agent-prompt-where-item')) {
+      const on = item.getAttribute('data-value') === mode;
+      item.classList.toggle('active', on);
+      item.setAttribute('aria-selected', String(on)); // the hidden input makes the dropdown a listbox of options
+    }
+    if (whereInput.value !== sent) edited();
+  };
   // asked is the branch a re-read asked about, which the answer keeps while it exists
   const apply = (answer: StartAnswer, asked = '') => {
     const sentBranch = branchInput.value;
@@ -156,7 +193,8 @@ export function initHomeComposer(wrap: HTMLElement): {reconcile: () => void} | n
     offered = answer.engines.length > 0;
     attachTo(current, answer.attach);
     agentPick.classList.toggle('disabled', busy() || !offered);
-    const blocked = blockedText(answer, texts);
+    if (current!.project && !wherePicked) showWhere(answer.workspace_mode ?? 'same_files');
+    const blocked = blockedText(answer, texts, current!.project);
     showState(blocked);
     block(Boolean(blocked));
     if (branchInput.value !== sentBranch || picked) edited(); // a re-read that changes nothing keeps a retry's key
@@ -173,22 +211,36 @@ export function initHomeComposer(wrap: HTMLElement): {reconcile: () => void} | n
       const answer: StartAnswer = await resp.json();
       if (mine === seq) apply(answer, asked);
     } catch {
-      if (mine === seq) showState({text: texts.home_check_failed, retry: () => { read(repo, again) }});
+      if (mine === seq) showState({text: repo.project ? texts.project_check_failed : texts.home_check_failed, retry: () => { read(repo, again) }});
     }
   };
   const chipTile = repoPick.querySelector<HTMLElement>('.agents-home-repo-tile')!;
+  const showOnChip = (repo: StartRepo) => { // the dropdown sets no text with an action of its own
+    chipTile.replaceChildren(repoTile(repo));
+    repoPick.querySelector(':scope > .text')!.textContent = repo.short;
+  };
+  const seenText = form.querySelector<HTMLElement>('.agents-home-seen')!;
+  const markKind = (repo: StartRepo | undefined) => { // a project has no issues to link, takes no other repos, and says who sees its tasks
+    form.toggleAttribute('data-project', Boolean(repo?.project));
+    if (!repo?.project) showWhere(''); // a code repo's chat has no such pick, and its form sends none
+    seenText.textContent = repo?.project ? texts[`seen_${repo.seen}`] : texts.seen_repo;
+  };
   const pick = (repo: StartRepo | undefined) => {
     current = repo;
-    chipTile.replaceChildren(...(repo ? [repoTile(repo)] : []));
+    onPick(repo);
+    wherePicked = false; // the project's own pick comes with its read
+    markKind(repo);
     toggleElem(errorBox, false); // a refusal was the other repo's
     attachTo(undefined, undefined); // until the repo's read says its host takes files
     if (!repo) {
+      chipTile.replaceChildren();
       seq++; // a read on its way no longer counts
       block(true);
       form.removeAttribute('data-repo-id');
       form.removeAttribute('data-repo');
       return;
     }
+    showOnChip(repo);
     form.setAttribute('data-action', `${repo.link}/agents`);
     form.setAttribute('data-repo-id', String(repo.id)); // the linked issues' refs and search follow it
     form.setAttribute('data-repo', repo.name);
@@ -200,20 +252,60 @@ export function initHomeComposer(wrap: HTMLElement): {reconcile: () => void} | n
     read(repo);
   };
 
-  fomanticQuery(repoPick).dropdown({fullTextSearch: true});
+  const newProject = repoItems.querySelector<HTMLElement>('.agents-home-new-project'); // for whoever may make one
+  fomanticQuery(repoPick).dropdown({
+    fullTextSearch: true,
+    selectOnKeydown: false, // the arrow keys go past repos to New project without picking them
+    action(_text: string, value: string, item: HTMLElement | ArrayLike<HTMLElement>) {
+      const el = item instanceof HTMLElement ? item : item[0]; // a click passes the item, a key its jQuery set
+      if (el !== newProject) fomanticQuery(repoPick).dropdown('set selected', value);
+      else if (current) fomanticQuery(repoPick).dropdown('set selected', String(current.id), undefined, true); // where the next arrow key starts
+      fomanticQuery(repoPick).dropdown('hideAndClear');
+      if (el === newProject) openNewProject(repoPick);
+    },
+  });
   fomanticQuery(branchPick).dropdown({fullTextSearch: true});
+  const whereMenu = wherePick.querySelector<HTMLElement>(':scope > .menu')!;
+  fomanticQuery(wherePick).dropdown({
+    selectOnKeydown: false,
+    action(_text: string, value: string) {
+      wherePicked = true;
+      showWhere(value as WorkspacePick);
+      fomanticQuery(wherePick).dropdown('hide');
+    },
+    onShow() { // on a phone a sheet of the screen, which the AI pages' size container would otherwise hold
+      if (!phoneWidth.matches) {
+        whereMenu.removeAttribute('popover');
+        return;
+      }
+      whereMenu.popover = 'manual';
+      whereMenu.showPopover();
+    },
+    onHide() {
+      if (whereMenu.matches(':popover-open')) whereMenu.hidePopover();
+    },
+  });
+  const scrim = document.createElement('div'); // the phone sheet's dimmed page: a tap there closes it and reaches nothing under it, which ::backdrop doesn't stop
+  scrim.className = 'agent-prompt-where-scrim';
+  whereMenu.prepend(scrim);
+  scrim.addEventListener('click', (e) => {
+    e.stopPropagation();
+    fomanticQuery(wherePick).dropdown('hide');
+  });
+  phoneWidth.addEventListener('change', () => fomanticQuery(wherePick).dropdown('hide')); // a turned phone gets the computer's menu
   repoInput.addEventListener('change', () => { // the hidden input's change, which bubbles to the form's
     if (!busy() && repoInput.value !== String(current?.id)) pick(repos.find((r) => String(r.id) === repoInput.value));
   });
-  const settle = () => { // once nothing is on its way, the picked repo follows Home's list: gone, it gives way to the first; moved or on a new default branch, it's picked again
+  const settle = () => { // once nothing is on its way, the picked repo follows Home's list: gone, it gives way to the first; moved, on a new default branch or a project given code pages, it's picked again
     if (busy()) return;
     const still = repos.find((r) => r.id === current?.id);
     if (!still) pick(repos[0]);
-    else if (still.link !== current!.link || still.branch !== current!.branch) pick(still);
+    else if (still.link !== current!.link || still.branch !== current!.branch || Boolean(still.project) !== Boolean(current!.project)) pick(still);
   };
   new MutationObserver(() => { // what's on its way keeps the repo and agent it asked for, and the form the mode
     repoPick.classList.toggle('disabled', busy());
     branchPick.classList.toggle('disabled', busy());
+    wherePick.classList.toggle('disabled', busy());
     agentPick.classList.toggle('disabled', busy() || !offered);
     settle();
   }).observe(form, {attributes: true, attributeFilter: ['aria-busy']});
@@ -235,30 +327,56 @@ export function initHomeComposer(wrap: HTMLElement): {reconcile: () => void} | n
     block(true);
   }
 
+  const itemOf = (r: StartRepo) => {
+    const item = document.createElement('div');
+    item.className = r.project ? 'item agents-home-project' : 'item';
+    item.setAttribute('data-value', String(r.id));
+    item.setAttribute('data-text', r.short); // what the filter reads
+    const name = document.createElement('span');
+    name.className = 'gt-ellipsis';
+    name.textContent = r.project ? r.short : r.name;
+    item.append(repoTile(r), name);
+    if (r.note) {
+      const note = document.createElement('small');
+      note.textContent = r.note;
+      item.append(note);
+    }
+    return item;
+  };
+  const headOf = (kind: 'projects' | 'repos') => {
+    const head = document.createElement('div');
+    head.className = `header agents-home-${kind}-head`;
+    head.textContent = texts[`picker_${kind}`];
+    return head;
+  };
+  const list = () => { // projects first, as templates/shared/anorak/task_prompt.tmpl draws them
+    toggleElem(wrap, repos.length > 0);
+    const projects = repos.filter((r) => r.project);
+    const grouped = projects.length > 0 || Boolean(newProject);
+    repoItems.replaceChildren(
+      ...(grouped ? [headOf('projects')] : []), ...projects.map(itemOf),
+      ...(grouped ? [headOf('repos')] : []), ...repos.filter((r) => !r.project).map(itemOf),
+      ...(newProject ? [newProject] : []),
+    );
+    fomanticQuery(repoPick).dropdown('refresh');
+  };
+
   return {
+    add(repo: StartRepo) {
+      repos = [repo, ...repos.filter((r) => r.id !== repo.id)];
+      list();
+      if (busy()) return; // what's on its way keeps the repo it asked for, and a refusal its text and reason
+      pick(repo);
+      focusComposer();
+    },
     reconcile() {
       repos = JSON.parse(wrap.getAttribute('data-repos')!);
-      toggleElem(wrap, repos.length > 0);
-      repoItems.replaceChildren(...repos.map((r) => {
-        const item = document.createElement('div');
-        item.className = 'item';
-        item.setAttribute('data-value', String(r.id));
-        item.setAttribute('data-text', r.short); // what the chip shows once it's picked
-        const name = document.createElement('span');
-        name.className = 'gt-ellipsis';
-        name.textContent = r.name;
-        item.append(repoTile(r), name);
-        if (r.note) {
-          const note = document.createElement('small');
-          note.textContent = r.note;
-          item.append(note);
-        }
-        return item;
-      }));
-      fomanticQuery(repoPick).dropdown('refresh');
+      list();
       const still = repos.find((r) => r.id === current?.id);
       if (still) {
-        chipTile.replaceChildren(repoTile(still)); // a new colour or icon
+        showOnChip(still); // a new colour or icon
+        onPick(still); // or name
+        markKind(still);
         fomanticQuery(repoPick).dropdown('set selected', String(current!.id), undefined, true);
       }
       settle();

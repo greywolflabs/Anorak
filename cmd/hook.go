@@ -207,6 +207,7 @@ Gitea or set your environment appropriately.`, "")
 		UserExtDoerData: os.Getenv(repo_module.EnvPusherExtDoerData),
 
 		AnorakAttempt: os.Getenv(agent.PushAttemptEnv),
+		ProjectOp:     os.Getenv(agent.ProjectOpEnv),
 	}
 
 	scanner := bufio.NewScanner(os.Stdin)
@@ -371,6 +372,8 @@ Gitea or set your environment appropriately.`, "")
 		UserID:          pusherID,
 		UserName:        os.Getenv(repo_module.EnvPusherName),
 		UserExtDoerData: os.Getenv(repo_module.EnvPusherExtDoerData),
+
+		ProjectOp: os.Getenv(agent.ProjectOpEnv),
 	}
 
 	oldCommitIDs := make([]string, 0, hookBatchSize)

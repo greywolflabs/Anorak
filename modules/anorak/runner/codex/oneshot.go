@@ -24,7 +24,7 @@ var (
 // in a read-only sandbox that approves nothing, with the account's MCP servers, plugins, connectors and web search off,
 // no tools, and the call's message as its one message. Only the model's final answers count.
 func (e *Engine) OneShot(ctx context.Context, ws runner.Workspace, call *runner.OneShot) (string, error) {
-	started, err := e.open(ctx, runner.OneShotTurn(ws, call), &conversation.History{}, "", []UserInput{{Type: "text", Text: call.Text}})
+	started, err := e.open(ctx, runner.OneShotTurn(ws, call), &conversation.History{}, state{}, false, []UserInput{{Type: "text", Text: call.Text}})
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()

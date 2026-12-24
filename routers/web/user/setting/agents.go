@@ -29,6 +29,7 @@ var agentsTexts = []string{
 	"disconnect_header", "disconnect_body", "no_hosts", "connect_label", "reconnect_label", "disconnect_label", "missing", "too_old", "needs_setup", "unsupported_cpu",
 	"from_list", "signed_in", "not_signed_in", "work_only", "not_available", "blocked", "installing", "install_failed", "no_download",
 	"terminal_sign_in", "your_host", "unusable", "unusable_why", "unusable_says", "check_failed", "check_failed_says",
+	"not_installed", "pin_installing", "pin_install_failed", "installing_on", "install_shared", "connect_none", "connect_none_help",
 }
 
 // mayConnectAgents answers for the doer who may not use agents as for a page that isn't there.

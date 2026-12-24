@@ -41,6 +41,7 @@ type (
 var engineOutput = map[agent.Kind]bool{
 	agent.KindMessageAgent: true, agent.KindAgentThinking: true, agent.KindToolCall: true, agent.KindToolResult: true,
 	agent.KindApprovalRequested: true, agent.KindPlanRevised: true, agent.KindReviewCompleted: true, agent.KindReviewDisputed: true,
+	agent.KindPullReplied: true,
 }
 
 // receivedDigest is over the deterministic JSON of the event as received, so whitespace or key order in a retry does
@@ -134,6 +135,7 @@ func IngestRunnerBatch(ctx context.Context, repo *repo_model.Repository, index, 
 		logAgentError("task issue", repo, index, syncTaskIssue(ctx, repo, index))
 	}
 	syncEpicIfMaking(ctx, repo, index) // after the task's issue, which becomes the epic
+	logAgentError("send the waiting message", repo, index, sendQueued(ctx, repo, task))
 	acks = acks[:0]
 	for i := range batch {
 		row, has, err := anorak_model.GetAgentEventByKey(ctx, task.ID, batch[i].ID)
@@ -291,7 +293,7 @@ func planRunnerEvents(ctx context.Context, repo *repo_model.Repository, task *an
 		}
 		events = append(events, e)
 		var completed agent.TurnCompleted
-		if in.Kind == agent.KindTurnCompleted && json.Unmarshal(data, &completed) == nil && completed.Close {
+		if in.Kind == agent.KindTurnCompleted && json.Unmarshal(data, &completed) == nil && completed.Close && task.QueuedID == "" { // a waiting message keeps the task open
 			closed, _ := json.Marshal(agent.TaskClosed{Reason: "agent"})
 			if state.status, err = agent.Next(state.status, agent.TriggerClosed); err != nil {
 				return nil, nil, agentErr(http.StatusConflict, "invalid_transition", "event %s: %v", in.ID, err)
@@ -308,6 +310,11 @@ func planRunnerEvents(ctx context.Context, repo *repo_model.Repository, task *an
 		}
 		if err := follow(after); err != nil {
 			return nil, nil, err
+		}
+		if state.status == agent.StatusIdle {
+			if err := follow(queuedAfterTurn(ctx, repo, task, events)); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	if state.status == agent.StatusFailed && slices.ContainsFunc(events, failedOnServer) {
@@ -414,11 +421,19 @@ func grantLease(ctx context.Context, repo *repo_model.Repository, index, runnerI
 // checkTaskBranch applies the contract's branch rules before a build turn is dispatched. Before the first build
 // attempt the branch must be at branch_sha, which a missing branch is first created at; from then on any head is
 // adopted, and a missing branch fails the turn. A planning turn starts from the task branch once it exists, else from
-// the base branch. It returns the head to start from, or the failure reason.
+// the base branch. A same-files chat's turns start from the project's main branch. It returns the head to start from,
+// or the failure reason.
 func checkTaskBranch(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask) (string, string, error) {
 	turn, has, err := anorak_model.GetAgentTurn(ctx, task.TurnID)
 	if err != nil || !has {
 		return "", "", err
+	}
+	if task.WorkspaceMode == agent.WorkspaceSameFiles { // a Work turn as a Plan turn: from the project as last saved
+		head, err := taskBranchHead(ctx, repo, repo.DefaultBranch)
+		if err != nil || head != "" {
+			return head, "", err
+		}
+		return "", "base_missing", nil
 	}
 	if turn.Mode != agent.PhaseBuild {
 		for _, branch := range []string{task.Branch, task.BaseBranch} {
@@ -485,13 +500,8 @@ func RenewLease(ctx context.Context, repo *repo_model.Repository, index, runnerI
 	if beforeRenewUpdate != nil {
 		beforeRenewUpdate()
 	}
-	now := time.Now()
-	expires := now.Add(agent.LeaseTTL).Truncate(time.Millisecond)
-	n, err := db.GetEngine(ctx).Table(new(anorak_model.AgentLease)).
-		Where("task_id = ? AND runner_id = ? AND attempt_id = ? AND gen = ? AND state = ? AND expires_at > ?", task.ID, runnerID, attemptID, gen, anorak_model.LeaseActive, now.UnixMilli()).
-		And("NOT EXISTS (SELECT 1 FROM anorak_agent_task WHERE id = ? AND (pending_stop <> '' OR damaged = ?))", task.ID, true).
-		And("EXISTS (SELECT 1 FROM anorak_agent_runner WHERE id = ? AND state <> ?)", runnerID, anorak_model.HostRetiring).
-		Update(map[string]any{"expires_at": expires.UnixMilli()})
+	expires := time.Now().Add(agent.LeaseTTL).Truncate(time.Millisecond)
+	n, err := renewLeaseRow(ctx, task.ID, runnerID, attemptID, gen, expires)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -499,6 +509,16 @@ func RenewLease(ctx context.Context, repo *repo_model.Repository, index, runnerI
 		return time.Time{}, errFenced
 	}
 	return expires, nil
+}
+
+// renewLeaseRow is a renewal's conditional update, which the expiry's opposite one excludes: the attempt and generation
+// hold an active, unexpired lease, with no stop pending, on a host that isn't retiring. It reports the rows it renewed.
+func renewLeaseRow(ctx context.Context, taskID, runnerID int64, attemptID string, gen int64, expires time.Time) (int64, error) {
+	return db.GetEngine(ctx).Table(new(anorak_model.AgentLease)).
+		Where("task_id = ? AND runner_id = ? AND attempt_id = ? AND gen = ? AND state = ? AND expires_at > ?", taskID, runnerID, attemptID, gen, anorak_model.LeaseActive, time.Now().UnixMilli()).
+		And("NOT EXISTS (SELECT 1 FROM anorak_agent_task WHERE id = ? AND (pending_stop <> '' OR damaged = ?))", taskID, true).
+		And("EXISTS (SELECT 1 FROM anorak_agent_runner WHERE id = ? AND state <> ?)", runnerID, anorak_model.HostRetiring).
+		Update(map[string]any{"expires_at": expires.UnixMilli()})
 }
 
 // ExpireLease ends a lease the server sees past its expiry. It first moves the row from active to expiring, which
@@ -654,8 +674,11 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		if err := decode(&d); err != nil {
 			return nil, err
 		}
-		if !callIDRe.MatchString(d.CallID) || !toolRe.MatchString(d.Tool) {
-			return nil, errors.New("call_id and tool must be short names")
+		if !callIDRe.MatchString(d.CallID) || !toolRe.MatchString(d.Tool) || d.Parent != "" && !callIDRe.MatchString(d.Parent) {
+			return nil, errors.New("call_id, tool and parent must be short names")
+		}
+		if err := d.SubAgent.Check(); err != nil {
+			return nil, err
 		}
 	case agent.KindToolResult:
 		var d agent.ToolResult
@@ -666,14 +689,17 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		if !callIDRe.MatchString(d.CallID) || d.Status != agent.ToolOK && d.Status != agent.ToolError && d.Status != agent.ToolDenied || d.OmittedBytes < 0 {
 			return nil, errors.New("call_id, status or omitted_bytes is invalid")
 		}
+		if err := d.SubAgent.Check(); err != nil {
+			return nil, err
+		}
 	case agent.KindApprovalRequested:
 		var d agent.ApprovalRequested
 		typed = &d
 		if err := decode(&d); err != nil {
 			return nil, err
 		}
-		if !agent.ValidID(d.RequestID) || !callIDRe.MatchString(d.CallID) || !toolRe.MatchString(d.Tool) || len(d.Options) == 0 {
-			return nil, errors.New("request_id, call_id, tool or options is invalid")
+		if !agent.ValidID(d.RequestID) || !callIDRe.MatchString(d.CallID) || !toolRe.MatchString(d.Tool) || len(d.Options) == 0 || d.Parent != "" && !callIDRe.MatchString(d.Parent) {
+			return nil, errors.New("request_id, call_id, tool, options or parent is invalid")
 		}
 		if st.turn.Mode == agent.PhaseNode {
 			return nil, errors.New("a node turn has no one to ask")
@@ -737,6 +763,15 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 			d.Steps = nil
 		}
 		st.revisions[d.RevisionID], st.latestRevision, st.latestRevisionID = true, d.Number, d.RevisionID
+	case agent.KindProjectUnsaved:
+		var d agent.ProjectUnsaved
+		typed = &d
+		if err := decode(&d); err != nil {
+			return nil, err
+		}
+		if !d.Valid() || st.task.WorkspaceMode != agent.WorkspaceSameFiles || st.turn.Mode != agent.PhaseBuild {
+			return nil, errors.New("a same-files Work turn says why its work wasn't saved, with at most 20 clashing paths")
+		}
 	case agent.KindCheckpoint:
 		var d agent.Checkpoint
 		typed = &d
@@ -782,11 +817,33 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		if st.turn.Mode != agent.PhaseReview || st.out.answer != nil {
 			return nil, errors.New("a review turn answers once, and only a review turn does")
 		}
-		d.RecoverFindings() // from a host whose runner predates the repair
+		pull := st.turn.Review != nil && st.turn.Review.Pull != nil
+		d.RecoverFindings(pull) // from a host whose runner predates the repair
+		if !pull {
+			d.WithoutPullFields() // never offered outside a pull request's review, so a task's reviews read as before
+		}
 		if err := d.Check(); err != nil {
 			return nil, err
 		}
+		if pull {
+			if err := d.CheckOpen(st.turn.Review.Pull.Open); err != nil {
+				return nil, err
+			}
+		}
 		st.out.answer = &d
+	case agent.KindPullReplied:
+		var d agent.PullReplied
+		typed = &d
+		if err := decode(&d); err != nil {
+			return nil, err
+		}
+		if st.turn.Review == nil || st.turn.Review.Pull == nil || st.turn.Review.Pull.Reply == nil || st.out.replied {
+			return nil, errors.New("a reply turn answers once, and only a reply turn does")
+		}
+		if err := d.Check(); err != nil {
+			return nil, err
+		}
+		st.out.replied = true
 	case agent.KindNodeCompleted:
 		var d agent.NodeCompleted
 		typed = &d
@@ -819,7 +876,11 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		if len(d.Items) > agent.MaxContextItems {
 			return nil, fmt.Errorf("a context.loaded holds at most %d items", agent.MaxContextItems)
 		}
-		for _, item := range d.Items {
+		for i := range d.Items {
+			item := &d.Items[i]
+			if item.Kind == agent.ContextSession {
+				item.Why = agent.KnownSessionReasons(item.Why) // a later host's codes are dropped, never refusing the batch
+			}
 			if !item.Valid() {
 				return nil, errors.New("a context item is a file with its path and an optional commit ID, a skill, MCP server or plugin by name, a count of either, or one of the task and issue kinds with only its own fields")
 			}

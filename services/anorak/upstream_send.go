@@ -90,6 +90,8 @@ func PreviewUpstreamSend(ctx context.Context, doer *user_model.User, perm access
 		p.Blocker = "closed"
 	case !has || row.Kind == "":
 		p.Blocker = "no_sign_in"
+	case task.WorkspaceMode == agent.WorkspaceSameFiles:
+		p.Blocker = "same_files"
 	case task.Branch == "":
 		p.Blocker = "no_branch"
 	}

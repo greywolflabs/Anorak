@@ -79,7 +79,7 @@ func TestAnorakMemberPipelineUse(t *testing.T) {
 		page := fmt.Sprintf("/%s/pipelines/shared/%d", code.FullName(), use.ID)
 		doc = NewHTMLParser(t, sess.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body).doc
 		assert.Contains(t, doc.Find(`[data-testid="shared-use-off"]`).Text(), "stopped sharing with members' own repositories")
-		assert.Equal(t, "Off", doc.Find(fmt.Sprintf(`.pb-f[data-use="%d"] .pb-ftag`, use.ID)).Text())
+		assert.Equal(t, "off", doc.Find(fmt.Sprintf(`.pb-f[data-use="%d"] .pb-ftag`, use.ID)).Text())
 		assert.Equal(t, 0, doc.Find(fmt.Sprintf(`a[href$="/triggers/%d/run"]`, use.ID)).Length(), "nothing to run")
 		sess.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/%s/triggers/%d/enable", code.FullName(), use.ID)), http.StatusOK)
 		flash := sess.GetCookieFlashMessage()

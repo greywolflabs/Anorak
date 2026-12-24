@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	anorak_model "gitea.dev/models/anorak"
@@ -118,6 +119,8 @@ type Repository struct {
 	CommitsCount int64
 
 	PullRequestCtx *PullRequestContext
+
+	Project *anorak_model.Project // the project mark, nil for a code repository
 }
 
 // CanWriteToBranch checks if the branch is writable by the user
@@ -655,6 +658,11 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		return
 	}
 	ctx.Data["IsAnorakPipelineRepo"] = isCI
+	if ctx.Repo.Project, err = anorak_model.ProjectOf(ctx, repo.ID); err != nil {
+		ctx.ServerError("ProjectOf", err)
+		return
+	}
+	ctx.Data["AnorakProject"] = ctx.Repo.Project
 	if isCI {
 		if ctx.Data["AnorakCIUsedBy"], err = readableCILinkUsers(ctx, repo.ID); err != nil {
 			ctx.ServerError("readableCILinkUsers", err)
@@ -686,6 +694,9 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 	ctx.Data["ShowAgentTasks"] = canReadAgents && repo.UnitEnabled(ctx, unit_model.TypeAgents)
 
 	ctx.Data["Title"] = repo.Owner.Name + "/" + repo.Name
+	if ctx.Repo.Project != nil {
+		ctx.Data["Title"] = ctx.Repo.Project.Name
+	}
 	ctx.Data["PageTitleCommon"] = repo.Name + " - " + setting.AppName
 	ctx.Data["Repository"] = repo
 	ctx.Data["Owner"] = ctx.Repo.Repository.Owner
@@ -874,12 +885,35 @@ func RepoAssignment(ctx *Context) {
 		repoAssignmentPrepareBranches,
 		repoAssignmentPreparePullRequests,
 		repoAssignmentPrepareAgentWorkspace,
+		repoAssignmentProjectPages,
 	}
 	for _, f := range funcs {
 		f(ctx, prepareData)
 		if ctx.Written() {
 			return
 		}
+	}
+}
+
+// projectPagelessParts are a repository's code and part pages that a project has no page of: they go to its Files
+// (docs/anorak/agents.md, "The project's page").
+var projectPagelessParts = map[string]bool{
+	"branches": true, "graph": true, "tags": true, "activity": true, "find": true, "search": true, "forks": true, "issues": true,
+	"pulls": true, "milestones": true, "labels": true, "releases": true, "wiki": true, "projects": true, "actions": true,
+	"pipelines": true, "triggers": true, "packages": true,
+}
+
+// repoAssignmentProjectPages sends a project's GET of a page it has none of to its Files; downloads stay.
+func repoAssignmentProjectPages(ctx *Context, _ *repoAssignmentPrepareDataStruct) {
+	if ctx.Repo.Project == nil || ctx.Req.Method != http.MethodGet {
+		return
+	}
+	segs := strings.Split(strings.Trim(strings.TrimPrefix(ctx.Req.URL.Path, setting.AppSubURL), "/"), "/")
+	if len(segs) < 3 || slices.Contains(segs[3:], "download") {
+		return
+	}
+	if projectPagelessParts[segs[2]] || segs[2] == "compare" && len(segs) == 3 {
+		ctx.Redirect(ctx.Repo.RepoLink + "/files")
 	}
 }
 

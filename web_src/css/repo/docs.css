@@ -119,7 +119,10 @@
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
   background: var(--color-box-body);
-  overflow: hidden;
+}
+
+.docs-table:has(> .docs-result) {
+  overflow: hidden; /* search results have no menus, and long metadata must not spill out */
 }
 
 .docs-row {
@@ -137,6 +140,7 @@
 }
 
 .docs-row.docs-head {
+  border-radius: calc(var(--border-radius) - 1px) calc(var(--border-radius) - 1px) 0 0; /* the table can't clip it: row menus must reach past the table */
   background: var(--color-box-header);
   color: var(--color-text-light-2);
   font-size: 12.5px;
@@ -1158,10 +1162,10 @@
   border-radius: 6px;
   background: var(--color-box-body);
   margin-bottom: 14px;
-  overflow: hidden;
 }
 
 .docs-bin-head {
+  border-radius: 5px 5px 0 0; /* the group can't clip it: row menus must reach past the group */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1196,7 +1200,7 @@
 
 .docs-bin-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 190px 120px 70px 92px 150px;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, 190px) minmax(0, 120px) 70px 92px 150px; /* the name keeps 140px, then by and time shrink, so the actions stay inside a narrow frame */
   gap: 12px;
   align-items: center;
   padding: 8px 12px;
@@ -1218,6 +1222,8 @@
   text-overflow: ellipsis;
 }
 
+.docs-bin-row > .docs-by,
+.docs-bin-row > .docs-time,
 .docs-bin-row .docs-name-text {
   white-space: nowrap;
   overflow: hidden;

@@ -90,6 +90,9 @@ func CheckAgentGitAccessBranch(ctx context.Context, repo *repo_model.Repository,
 	if ok, err := CanRunAgents(ctx, doer, perm, taskRepo); err != nil || !ok {
 		return nil, "", cmp.Or[error](err, errPushRefused)
 	}
+	if push && task.WorkspaceMode == agent.WorkspaceSameFiles {
+		return nil, "", errSameFilesNoPush
+	}
 	if push && (turn.Mode != agent.PhaseBuild || task.Branch == "") {
 		return nil, "", agentErr(http.StatusForbidden, "push_refused", "a planning attempt can fetch but not push")
 	}

@@ -168,6 +168,65 @@ func EnsureRuntime(ctx context.Context, c *http.Client, root string, rt Runtime,
 	return filepath.Join(files, f.Dir), nil
 }
 
+// installed answers the folder this version's files are in under root, or "" when it isn't whole there.
+func (rt Runtime) installed(root, platform string) string {
+	f, ok := rt.Files[platform]
+	dir := filepath.Join(root, runtimesDir, rt.folder())
+	b, err := os.ReadFile(filepath.Join(dir, RecordFile))
+	var rec runtimeRecord
+	if !ok || err != nil || json.Unmarshal(b, &rec) != nil || rec.Platform != platform {
+		return ""
+	}
+	files := filepath.Join(dir, FilesDir, f.Dir)
+	if info, err := os.Stat(files); err != nil || !info.IsDir() {
+		return ""
+	}
+	return files
+}
+
+// EnsureCurrentRuntime installs the runtime under root as EnsureRuntime does, for a program that isn't from the ACP list
+// and so has a root of its own, and answers root/current, a link to the runtime's folder that stays as its version
+// moves. A version that is whole there is left as it is, as its owner's npm adds to it. A version it replaced is removed
+// once nothing holds it; one that can't be installed leaves current as it was.
+func EnsureCurrentRuntime(ctx context.Context, c *http.Client, root string, rt Runtime, platform string, lim Limits) (string, error) {
+	dir := rt.installed(root, platform)
+	if dir == "" {
+		var err error
+		if dir, err = EnsureRuntime(ctx, c, root, rt, platform, lim); err != nil {
+			return "", err
+		}
+	}
+	target, err := filepath.Rel(root, dir)
+	if err != nil {
+		return "", err
+	}
+	link := filepath.Join(root, current)
+	if have, _ := os.Readlink(link); have != target {
+		if err := makeCurrent(root, target); err != nil {
+			return "", err
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(root, runtimesDir))
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		old, err := RuntimeFolder(root, e.Name())
+		if err != nil || !e.IsDir() || e.Name() == rt.folder() || !strings.HasPrefix(e.Name(), rt.Name+"-") {
+			continue
+		}
+		release, err := lockExclusive(filepath.Join(old, LockFile))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			continue // held: the next run removes it
+		}
+		_ = os.RemoveAll(old)
+		if release != nil {
+			release()
+		}
+	}
+	return link, nil
+}
+
 // OpenRuntime checks a runtime an agent runs on, as Open checks the agent, holds it until the function it answers
 // runs, and answers its bin folder.
 func OpenRuntime(root, name string, check func(path string, info fs.FileInfo) error) (string, func(), error) {

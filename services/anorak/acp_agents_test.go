@@ -34,7 +34,9 @@ func TestACPList(t *testing.T) {
 	for i := range entries {
 		byID[entries[i].ID] = &entries[i]
 	}
-	assert.True(t, byID["gemini"].BuiltIn())
+	engine, builtIn := byID["gemini"].BuiltIn()
+	assert.True(t, builtIn)
+	assert.Equal(t, agent.EngineGemini, engine, "Connect opens its engine")
 	_, err = ACPCandidate(byID["gemini"], nil)
 	require.Error(t, err)
 	qwen, err := ACPCandidate(byID["qwen-code"], nil)

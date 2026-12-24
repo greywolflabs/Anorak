@@ -14,6 +14,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -92,6 +93,7 @@ type fakeServer struct {
 	register     func() (int, any)
 	refuseEvents func() (int, any)     // a refusal instead of the acks, when it answers a status
 	saved        http.HandlerFunc      // answers the lease's saved-work calls, when set
+	save         http.HandlerFunc      // answers a same-files turn's save calls, when set
 	holdLease    atomic.Bool           // polls find no lease while set
 	controlDials atomic.Int32          // terminal control sockets dialled
 	conversation []agent.Envelope      // what the lease's conversation holds
@@ -174,6 +176,9 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			reply(200, f.lease)
 		}
+	case f.save != nil && strings.HasSuffix(path, agent.LeaseSavePath):
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		f.save(w, r)
 	case f.saved != nil && strings.Contains(path, "/saved"):
 		f.saved(w, r)
 	case strings.Contains(path, "/attachments/"):
@@ -467,8 +472,8 @@ func TestRunnerCommands(t *testing.T) {
 	assert.Empty(t, answers, "a command delivered twice is carried out once")
 }
 
-// TestRunnerSpool starts a runner where a previous one left unacknowledged events: it sends them with their IDs,
-// and with an engine that can't resume, lets the lease run out.
+// TestRunnerSpool starts a runner where a previous one left unacknowledged events: it sends them with their IDs and as
+// they were queued (a sub-agent's fields too), and with an engine that can't resume, lets the lease run out.
 func TestRunnerSpool(t *testing.T) {
 	t.Cleanup(runner.SetTimings(time.Minute, time.Minute, time.Minute, time.Second))
 	f := newFakeServer(t)
@@ -476,7 +481,11 @@ func TestRunnerSpool(t *testing.T) {
 	cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool")}
 	require.NoError(t, os.Mkdir(cfg.SpoolDir, 0o700))
 	left := agent.RunnerEvent{ID: uuid.Must(uuid.NewV7()).String(), Kind: agent.KindMessageAgent, Turn: f.lease.Turn, Data: json.Value(`{"text":"almost done"}`)}
-	b, err := json.Marshal(map[string]any{"lease": f.lease, "events": []agent.RunnerEvent{left}})
+	step := agent.RunnerEvent{
+		ID: uuid.Must(uuid.NewV7()).String(), Kind: agent.KindToolCall, Turn: f.lease.Turn,
+		Data: json.Value(`{"call_id":"toolu_in","tool":"Agent","title":"Look","input":{"prompt":"look"},"parent":"toolu_a","sub_agent":{"name":"Look","background":true}}`),
+	}
+	b, err := json.Marshal(map[string]any{"lease": f.lease, "events": []agent.RunnerEvent{left, step}})
 	require.NoError(t, err)
 	spooled := filepath.Join(cfg.SpoolDir, f.lease.Attempt+".json")
 	require.NoError(t, os.WriteFile(spooled, b, 0o600))
@@ -488,8 +497,10 @@ func TestRunnerSpool(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	require.Len(t, f.events, 1)
+	require.Len(t, f.events, 2)
 	assert.Equal(t, left.ID, f.events[0].ID)
+	assert.Equal(t, step.ID, f.events[1].ID)
+	assert.JSONEq(t, string(step.Data), string(f.events[1].Data), "unchanged")
 	assert.Empty(t, engine.Sessions(), "the engine can't resume, so nothing restarts the turn here")
 }
 
@@ -1045,6 +1056,8 @@ type fakeSandbox struct {
 	dir          string                                            // the workspaces' folder, /sandbox/worktree when empty
 	bridge       bridgeStart                                       // starts the tools bridge, when set
 	startOpts    chan runner.StartOptions                          // gets each program's start options, when set
+	session      *runner.KeptSession                               // the session the workspaces' folder keeps
+	made         bool                                              // the workspaces' prepare made their folder
 }
 
 type bridgeStart func(token string, engine *runner.Process) (*runner.Process, *runner.MCPStdio, error)
@@ -1068,7 +1081,7 @@ func (s *fakeSandbox) Prepare(_ context.Context, lease *agent.Lease, resume bool
 	if !slices.Contains(s.reports, r) {
 		s.reports = append(s.reports, r)
 	}
-	return &fakeWorkspace{dir: cmp.Or(s.dir, "/sandbox/worktree"), stderr: s.stderr, started: s.started, release: s.release, start: s.start, bridge: s.bridge, startOpts: s.startOpts}, s.note, nil
+	return &fakeWorkspace{sb: s, dir: cmp.Or(s.dir, "/sandbox/worktree"), stderr: s.stderr, started: s.started, release: s.release, start: s.start, bridge: s.bridge, startOpts: s.startOpts}, s.note, nil
 }
 
 func (s *fakeSandbox) ImportSavedWork(_ context.Context, lease *agent.Lease, fetch func(io.Writer) (*agent.SavedWorkMetadata, error)) ([]agent.SavedRef, error) {
@@ -1139,6 +1152,7 @@ func (s *fakeSandbox) removedCount() int {
 }
 
 type fakeWorkspace struct {
+	sb          *fakeSandbox
 	dir, stderr string
 	started     chan io.Writer
 	release     chan struct{}
@@ -1155,6 +1169,27 @@ func (w *fakeWorkspace) StartWith(ctx context.Context, stderr io.Writer, opts ru
 }
 
 func (w *fakeWorkspace) Dir() string { return w.dir }
+
+func (w *fakeWorkspace) TakeSession() (*runner.KeptSession, error) {
+	w.sb.mu.Lock()
+	defer w.sb.mu.Unlock()
+	kept := w.sb.session
+	w.sb.session = nil
+	return kept, nil
+}
+
+func (w *fakeWorkspace) Made() bool {
+	w.sb.mu.Lock()
+	defer w.sb.mu.Unlock()
+	return w.sb.made
+}
+
+func (w *fakeWorkspace) KeepSession(s *runner.KeptSession) error {
+	w.sb.mu.Lock()
+	defer w.sb.mu.Unlock()
+	w.sb.session = s
+	return nil
+}
 
 func (w *fakeWorkspace) StartBridge(_ context.Context, _ io.Writer, token string, engine *runner.Process) (*runner.Process, *runner.MCPStdio, error) {
 	if w.bridge == nil {
@@ -1626,6 +1661,84 @@ func TestRunnerTerminalClosures(t *testing.T) {
 	assert.Equal(t, []agent.TerminalWindowReport{project, task}, reported.Load())
 }
 
+// appSandbox is a fakeSandbox that runs apps, reporting the ones it was given and noting the stops and reserved ports.
+type appSandbox struct {
+	*fakeSandbox
+	reports  []agent.AppReport
+	stopped  chan appStops
+	reserved atomic.Value
+	started  atomic.Bool
+}
+
+func (*appSandbox) PreviewsAvailable() bool        { return true }
+func (s *appSandbox) StartApps(context.Context)    { s.started.Store(true) }
+func (*appSandbox) StopApps()                      {}
+func (*appSandbox) SetAppsChanged(func())          {}
+func (s *appSandbox) SetReservedPorts(ports []int) { s.reserved.Store(ports) }
+
+func (s *appSandbox) AppReports(context.Context) ([]agent.AppReport, error) { return s.reports, nil }
+
+func (*appSandbox) AppOutput(context.Context, string) ([]byte, error) {
+	return nil, runner.ErrAppNotFound
+}
+
+func (*appSandbox) DialApp(context.Context, runner.AppDial) (*net.TCPConn, error) {
+	return nil, runner.ErrAppNotFound
+}
+
+type appStops struct {
+	stops []agent.AppStop
+	ended []string
+}
+
+func (s *appSandbox) StopAppRuns(_ context.Context, stops []agent.AppStop, ended []string) error {
+	s.stopped <- appStops{stops, ended}
+	return nil
+}
+
+// TestRunnerApps lists ext:previews for a sandbox that runs apps, reports all its apps in the heartbeat, and passes on
+// the answer's stops, with the ended runs the heartbeat named, and the server's ports, with its address's on this
+// machine.
+func TestRunnerApps(t *testing.T) {
+	t.Cleanup(runner.SetHeartbeat(50 * time.Millisecond))
+	run := uuid.Must(uuid.NewV7()).String()
+	app := agent.AppReport{Run: run, Person: 2, Repo: 7, Kind: agent.WorkspaceBuild, Task: 1, Source: agent.AppSourceAgent, State: agent.AppRunning, Ports: []int{5173}}
+	ended := agent.AppReport{Run: uuid.Must(uuid.NewV7()).String(), Person: 2, Repo: 7, Kind: agent.WorkspaceBuild, Task: 2, Source: agent.AppSourceAgent, State: agent.AppExited, Status: "0", Ended: 1766100000}
+	stop := agent.AppStop{Run: run, Reason: agent.AppStopIdle}
+	f := newFakeServer(t)
+	var reported, extensions atomic.Value
+	var all atomic.Bool
+	f.heartbeat = func(req agent.HeartbeatRequest) (int, any) {
+		reported.Store(req.Apps)
+		all.Store(req.AppsAll)
+		if req.Capabilities != nil {
+			extensions.Store(req.Capabilities.Extensions)
+		}
+		return 200, agent.RunnerConfig{ID: 1, Protocol: 1, StopApps: []agent.AppStop{stop}, ReservedPorts: []int{2222}}
+	}
+	f.holdLease.Store(true)
+	sb := &appSandbox{fakeSandbox: &fakeSandbox{}, reports: []agent.AppReport{app, ended}, stopped: make(chan appStops, 16)}
+	cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool")}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- runner.New(cfg, nil, io.Discard).WithSandbox(sb).Run(ctx) }()
+	select {
+	case got := <-sb.stopped:
+		assert.Equal(t, appStops{[]agent.AppStop{stop}, []string{ended.Run}}, got)
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "no app was stopped")
+	}
+	cancel()
+	require.NoError(t, <-done)
+	assert.True(t, sb.started.Load())
+	assert.Equal(t, []agent.AppReport{app, ended}, reported.Load())
+	assert.True(t, all.Load())
+	assert.Contains(t, extensions.Load(), agent.ExtensionPreviews)
+	port, err := strconv.Atoi(f.srv.URL[strings.LastIndexByte(f.srv.URL, ':')+1:])
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []int{2222, port}, sb.reserved.Load())
+}
+
 // TestRunnerMemory: a turn of a person with memory starts with their notes and the memory tool, whose call reaches the
 // server under one key, tried once more after a failure; any other turn gets neither.
 func TestRunnerMemory(t *testing.T) {
@@ -1758,10 +1871,18 @@ func TestRunnerReviewTurnTools(t *testing.T) {
 	run(t, agent.PhaseReview, true, func(s *runnertest.Session) {
 		_, err := s.Turn.Tools[0].Call(t.Context(), json.Value(review))
 		assert.Error(t, err, "an earlier attempt answered")
+		assert.Empty(t, s.Turn.Later)
 	})
 	run(t, agent.PhaseBuild, false, func(s *runnertest.Session) {
 		assert.NotContains(t, names(s), "submit_review")
 		assert.NotContains(t, names(s), "dispute_finding", "only a fix turn disputes")
+		require.Len(t, s.Turn.Later, 1, "but a thread that keeps its first tools may need it later")
+		assert.Equal(t, "dispute_finding", s.Turn.Later[0].Name)
+		_, err := s.Turn.Later[0].Call(t.Context(), json.Value(`{"finding":1,"reason":"no"}`))
+		assert.ErrorContains(t, err, "only for a fix turn")
+	})
+	run(t, agent.PhasePlan, false, func(s *runnertest.Session) {
+		assert.Empty(t, s.Turn.Later, "a fix turn never continues a planning folder's session")
 	})
 }
 
@@ -1780,6 +1901,7 @@ func TestRunnerFixTurnTools(t *testing.T) {
 		assert.Error(t, err, "no finding 3")
 		_, err = s.Turn.Tools[i].Call(t.Context(), json.Value(`{"finding":2,"reason":"It's fine."}`))
 		assert.NoError(t, err)
+		assert.Empty(t, s.Turn.Later)
 		s.Event(agent.KindTurnCompleted, agent.TurnCompleted{})
 	}}, io.Discard)
 	select {

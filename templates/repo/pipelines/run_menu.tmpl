@@ -1,0 +1,19 @@
+{{/* ▶ Run: a ▶ Run now per trigger the viewer may run, and the canvas's Try. Root is the page's data, Here whether its
+   triggers are this repository's own */}}
+{{$r := .Root}}{{$here := .Here}}
+{{if or $r.RunnableTriggers $r.PipelineCanTry}}
+	<div class="ui dropdown pb-btn pb-bp pb-run-menu{{if not $r.RunnableTriggers}} tw-hidden{{end}}" data-testid="pb-run-menu" data-run-now="{{len $r.RunnableTriggers}}">
+		<span>▶ {{ctx.Locale.Tr "repo.pipelines_builder_run"}}</span>{{svg "octicon-triangle-down" 12}}
+		<div class="left menu">
+			{{$several := gt (len $r.RunnableTriggers) 1}}
+			{{range $r.RunnableTriggers}}
+				<a class="item" href="{{.Repo.Link}}/triggers/{{.Trigger.ID}}/run"><b>▶ {{ctx.Locale.Tr "repo.pipelines_run_now"}}{{if $several}} · {{if not $here}}{{.Repo.FullName}} › {{end}}{{.Trigger.Name}}{{end}}</b><small class="pb-mi-desc">{{.Desc}}</small></a>
+			{{end}}
+			<div id="pb-run-try-slot" class="tw-contents"></div>
+			{{if $r.RunnableTriggers}}
+				<div class="divider"></div>
+				<div class="pb-mi-foot" data-testid="pb-run-foot">{{ctx.Locale.Tr "repo.pipelines_builder_run_one_node" (HTMLFormat "<b>%s</b>" (ctx.Locale.Tr "repo.pipelines_editor_test_node"))}}</div>
+			{{end}}
+		</div>
+	</div>
+{{end}}

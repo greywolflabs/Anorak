@@ -1,4 +1,5 @@
 import {confirmModal, createConfirmModal} from '../comp/ConfirmModal.ts';
+import {leaveBody} from './project-leave.ts';
 import {deleteTask} from './task-commands.ts';
 import {showErrorToast} from '../../modules/toast.ts';
 import {createElementFromHTML} from '../../utils/dom.ts';
@@ -24,8 +25,11 @@ export async function confirmDelete({header, body, branch, branchLabel}: {header
 // element carrying data-delete-header; a refusal shows as a toast. Whether the task is gone.
 export async function deleteTaskAt(el: HTMLElement, url: string, busy?: (on: boolean) => void): Promise<boolean> {
   const texts = el.closest<HTMLElement>('[data-delete-header]')!;
+  busy?.(true);
+  const body = await leaveBody(el, texts, 'delete');
+  busy?.(false);
   const confirmed = await confirmDelete({
-    header: texts.getAttribute('data-delete-header')!, body: texts.getAttribute('data-delete-body')!,
+    header: texts.getAttribute('data-delete-header')!, body,
     branch: el.getAttribute('data-branch') || undefined, branchLabel: texts.getAttribute('data-delete-branch')!,
   });
   if (!confirmed) return false;

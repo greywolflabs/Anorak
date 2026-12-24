@@ -152,7 +152,7 @@ func (fs *FileSystem) transfer(ctx context.Context, src, dst *node, move bool, d
 		}
 	}
 	if move && se.dir && se.listed { // the folder itself on the share goes too, once its files did, only while empty
-		if err := fs.removeMovedFolder(ctx, src, depth, folders); err != nil {
+		if err := fs.removeMovedFolder(ctx, src, folders); err != nil {
 			return err
 		}
 	}
@@ -226,23 +226,12 @@ func (fs *FileSystem) remember(src, dst *node, move bool) error {
 
 // removeMovedFolder deletes a moved folder on a share, only while it holds no file and no folder the move didn't see:
 // anything added there meanwhile stays.
-func (fs *FileSystem) removeMovedFolder(ctx context.Context, src *node, depth int, seen []shareFolder) error {
-	if depth != 0 {
-		now, err := shareFolders(ctx, *src.drive, src.path.String(), "")
-		if err != nil {
-			return err
-		}
-		known := map[string]bool{}
-		for _, f := range seen {
-			known[strings.ToLower(f.rel)] = true
-		}
-		for _, f := range now {
-			if !known[strings.ToLower(f.rel)] {
-				return errShareFolderKept
-			}
-		}
+func (fs *FileSystem) removeMovedFolder(ctx context.Context, src *node, seen []shareFolder) error {
+	rels := make([]string, 0, len(seen))
+	for _, f := range seen {
+		rels = append(rels, f.rel)
 	}
-	kept, err := anorak_service.DeleteEmptyDriveFolder(ctx, *src.drive, fs.writer(), src.path.String())
+	kept, err := anorak_service.DeleteEmptyDriveFolder(ctx, *src.drive, fs.writer(), src.path.String(), rels)
 	if kept || errors.Is(err, anorak_service.ErrDocConflict) {
 		return errShareFolderKept
 	}

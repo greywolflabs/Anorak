@@ -93,6 +93,17 @@ type OnEvent struct {
 	Fields map[string][]string `json:"fields,omitempty"`
 	Locked []string            `json:"locked,omitempty"` // fields written as the page can't edit, or with their -ignore twin
 	Inputs []OnInput           `json:"inputs,omitempty"`
+	If     string              `json:"if,omitempty"`      // a pipeline file's condition on the event
+	IfRows []EventCondRow      `json:"if_rows,omitempty"` // it as rows
+	IfRaw  bool                `json:"if_raw,omitzero"`   // rows can't show it: edit it as text
+	// Settings are what a pipeline file's event fills the pipeline's settings with
+	Settings []OnSetting `json:"settings,omitempty"`
+}
+
+// OnSetting is one of the pipeline's settings an event fills, with a value that may read the event.
+type OnSetting struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // OnView is a workflow's on: as the Starts on page shows it.
@@ -102,6 +113,7 @@ type OnView struct {
 	Kept   []string  `json:"kept,omitempty"`    // what the page leaves as written: other events and fields
 	Locked string    `json:"locked,omitempty"`  // why the page can't edit on: at all
 	Text   string    `json:"text"`              // the on: entry's lines, as the file has them
+	Params []Param   `json:"params,omitempty"`  // a pipeline file's settings, which its events may fill
 }
 
 // ReadOn reads a workflow's on: for the Starts on page.
@@ -122,6 +134,11 @@ func (s *OnSpec) Read(content []byte) OnView {
 	}
 	v.Text = onText(content, root, i)
 	on := root.Content[i+1]
+	if s.File {
+		if v.Params, _ = parseDispatchInputs(on); dispatchInputsNode(on) == nil {
+			v.Params, _ = parseCallInputs(on) // as ParseFile takes them
+		}
+	}
 	if holdsAlias(on) || holdsAnchor(on) {
 		v.Locked = "on: uses YAML anchors or aliases"
 		return v
@@ -213,6 +230,14 @@ func (s *OnSpec) readOnEvent(name string, n *yaml.Node, kept *[]string) OnEvent 
 				} else {
 					ev.Fields[key] = values
 				}
+			case s.File && key == "if" && val.Kind == yaml.ScalarNode:
+				ev.If = strings.TrimSpace(val.Value)
+				rows, ok := EventCondRows(name, ev.If)
+				ev.IfRows, ev.IfRaw = rows, !ok
+			case s.File && key == "inputs" && isEventSettings(val):
+				for k := 0; k+1 < len(val.Content); k += 2 {
+					ev.Settings = append(ev.Settings, OnSetting{val.Content[k].Value, val.Content[k+1].Value})
+				}
 			default:
 				*kept = append(*kept, name+"."+key)
 			}
@@ -227,6 +252,16 @@ func (s *OnSpec) readOnEvent(name string, n *yaml.Node, kept *[]string) OnEvent 
 		ev.Fields = nil
 	}
 	return ev
+}
+
+// isEventSettings reports whether an event's inputs: maps names to scalars, as the page edits them.
+func isEventSettings(n *yaml.Node) bool {
+	for i := 1; i < len(n.Content); i += 2 {
+		if n.Content[i].Kind != yaml.ScalarNode {
+			return false
+		}
+	}
+	return n.Kind == yaml.MappingNode
 }
 
 // hasComments reports whether n or anything in it carries a comment.
@@ -551,6 +586,106 @@ func (s *OnSpec) SetField(content []byte, event, field string, values []string) 
 		if err := e.setFlowList(m, mWant, field, values, orderedAt(m, s.fields[event], field)); err != nil {
 			return nil, err
 		}
+	}
+	return e.finish()
+}
+
+// SetEventIf sets the condition of a pipeline file's event; none removes it.
+func SetEventIf(content []byte, event, cond string) ([]byte, error) {
+	return setEventValue(content, event, "", cond)
+}
+
+// SetEventInput sets what a pipeline file's event fills one of the file's settings with; no value removes it.
+func SetEventInput(content []byte, event, name, value string) ([]byte, error) {
+	if name == "" {
+		return nil, errors.New("give the setting's name")
+	}
+	return setEventValue(content, event, name, value)
+}
+
+// setEventValue sets an event's if:, or its inputs: entry input, which come after its filters.
+func setEventValue(content []byte, event, input, value string) ([]byte, error) {
+	field, key, written := "on."+event+".if", "if", any(value)
+	if input != "" {
+		field, key, written = "on."+event+".inputs."+input, "inputs", []kv{{input, value}}
+	}
+	e, on, want, err := PipelineOn.openOn(content, field)
+	if err != nil {
+		return nil, err
+	}
+	i := -1
+	if e != nil {
+		i = keyIndex(on, event)
+	}
+	if value == "" && (i < 0 || on.Content[i+1].Kind != yaml.MappingNode || keyIndex(on.Content[i+1], key) < 0) {
+		return content, nil
+	} else if i < 0 {
+		return nil, fmt.Errorf("on: has no %s", event)
+	}
+	m, mWant, err := e.eventMap(on, want, event)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		if err := e.replaceScalarWithMap(on, on.Content[i+1], key, written); err != nil {
+			return nil, err
+		}
+		want[event] = wantOf([]kv{{key, written}})
+		return e.finish()
+	}
+	if input == "" && value != "" {
+		if err := e.setKey(m, mWant, key, value, keyIndex(m, "inputs")); err != nil {
+			return nil, err
+		}
+		return e.finish()
+	}
+	inputs := mapGet(m, "inputs")
+	switch {
+	case input == "":
+	case inputs == nil:
+		if err := e.insertEntry(m, -1, key, written); err != nil {
+			return nil, err
+		}
+		mWant[key] = wantOf(written)
+		return e.finish()
+	case isEmpty(inputs):
+		if value == "" {
+			return content, nil
+		}
+		if err := e.replaceScalarWithMap(m, inputs, input, value); err != nil {
+			return nil, err
+		}
+		mWant[key] = wantOf(written)
+		return e.finish()
+	default:
+		inWant, ok := mWant[key].(map[string]any)
+		if inputs.Kind != yaml.MappingNode || !ok || inputs.Style&yaml.FlowStyle != 0 {
+			return nil, e.refuse("is in inputs: that isn't a block mapping")
+		}
+		if err := e.shared(inputs); err != nil {
+			return nil, err
+		}
+		if value != "" {
+			if err := e.setKey(inputs, inWant, input, value, -1); err != nil {
+				return nil, err
+			}
+			return e.finish()
+		}
+		if keyIndex(inputs, input) < 0 {
+			return content, nil
+		}
+		if len(inputs.Content) > 2 {
+			if err := e.removeKey(inputs, inWant, input); err != nil {
+				return nil, err
+			}
+			return e.finish()
+		}
+	}
+	if err := e.removeKey(m, mWant, key); err != nil { // the condition, or the last input with its inputs:
+		return nil, err
+	}
+	if len(mWant) == 0 {
+		want[event] = nil
 	}
 	return e.finish()
 }

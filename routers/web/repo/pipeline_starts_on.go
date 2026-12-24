@@ -66,14 +66,7 @@ func startsOnCard(ctx *context.Context, site *pipelineSite, ref anorak_service.P
 func startsOnSummary(ctx *context.Context, v pipeline.OnView) string {
 	var parts []string
 	for _, ev := range v.Events {
-		label := ev.Name
-		if et := anorak_service.GetEventType(ev.Name); et != nil {
-			label = ctx.Locale.TrString(et.DisplayName)
-		}
-		if detail := slices.Concat(ev.Fields["branches"], ev.Fields["cron"]); len(detail) > 0 {
-			label += ": " + strings.Join(detail, ", ")
-		}
-		parts = append(parts, label)
+		parts = append(parts, startLabel(ctx, ev.Name, ev.Fields["branches"], ev.Fields["tags"], ev.Fields["cron"]))
 	}
 	for _, k := range v.Kept {
 		if !strings.Contains(k, ".") {
@@ -84,6 +77,22 @@ func startsOnSummary(ctx *context.Context, v pipeline.OnView) string {
 		return ctx.Locale.TrString("repo.pipelines_starts_on_none")
 	}
 	return strings.Join(parts, " · ")
+}
+
+// startLabel is an event in a Starts on line: its name with its branches or crons, a push on tags as the tags.
+func startLabel(ctx *context.Context, name string, branches, tags, cron []string) string {
+	label := eventLabel(ctx, name)
+	if detail := slices.Concat(branches, cron); len(detail) > 0 {
+		label += ": " + strings.Join(detail, ", ")
+	}
+	if name != "push" || len(tags) == 0 {
+		return label
+	}
+	tag := ctx.Locale.TrString("repo.pipelines_starts_on_tag", strings.Join(tags, ", "))
+	if len(branches) == 0 {
+		return tag
+	}
+	return label + " · " + tag
 }
 
 // eventLabel is an event type as the trigger form names it.
@@ -101,11 +110,7 @@ func eventsSummary(ctx *context.Context, events []*anorak_model.EventConfig) str
 		if ev.Type == "workflow_dispatch" {
 			continue // ▶ Run now runs every pipeline, so Run by hand says nothing
 		}
-		label := eventLabel(ctx, ev.Type)
-		if detail := slices.Concat(ev.Branches, ev.Cron); len(detail) > 0 {
-			label += ": " + strings.Join(detail, ", ")
-		}
-		parts = append(parts, label)
+		parts = append(parts, startLabel(ctx, ev.Type, ev.Branches, ev.Tags, ev.Cron))
 	}
 	if len(parts) == 0 {
 		return ctx.Locale.TrString("repo.pipelines_files_starts_on_manual") // every pipeline file has a row
@@ -241,6 +246,21 @@ type startsOnEvent struct {
 	Label      string          `json:"label"`
 	Fields     []startsOnField `json:"fields"`
 	Activities []string        `json:"activities,omitempty"`
+	// a pipeline's event: what its condition reads, and what of it may fill a setting; none for a schedule
+	Cond []startsOnCondField `json:"cond,omitempty"`
+	From []startsOnFillField `json:"from,omitempty"`
+}
+
+type startsOnCondField struct {
+	Key   string                  `json:"key"`
+	Label string                  `json:"label"`
+	Kind  pipeline.EventFieldKind `json:"kind"`
+}
+
+type startsOnFillField struct {
+	Expr  string `json:"expr"`
+	Label string `json:"label"`
+	Warn  string `json:"warn,omitempty"` // whose text it is when that may be somebody outside: comment, issue, pull or commit
 }
 
 type startsOnField struct {
@@ -268,6 +288,17 @@ func startsOnEvents(ctx *context.Context, spec *pipeline.OnSpec) []startsOnEvent
 				Options: startsOnFieldOptions(key),
 			})
 		}
+		if spec.File {
+			for _, f := range pipeline.EventFields(name) {
+				label := ctx.Locale.TrString("repo.pipelines_starts_on_from_" + f.Key)
+				if f.Cond {
+					ev.Cond = append(ev.Cond, startsOnCondField{f.Key, label, f.Kind})
+				}
+				if f.Fill {
+					ev.From = append(ev.From, startsOnFillField{f.Expr, label, f.From})
+				}
+			}
+		}
 		events = append(events, ev)
 	}
 	return events
@@ -288,7 +319,7 @@ type startsOnEditorData struct {
 
 // startsOnTexts are the page's strings, each repo.pipelines_starts_on_<key>; the save bar's come from the node page's.
 var startsOnTexts = []string{
-	"remove_x", "add", "add_event", "kept", "kept_note", "edit_as_text", "writes", "writes_note", "locked", "locked_field",
+	"remove_x", "add", "add_event", "tag", "kept", "kept_note", "edit_as_text", "writes", "writes_note", "locked", "locked_field",
 	"manual_hint", "input", "type", "required", "default", "options", "options_hint", "add_input", "input_name",
 	"input_locked", "input_taken", "description", "no_inputs", "none", "unapplied", "gone", "add_an_event", "add_note",
 	"status", "newer", "newer_cancel", "newer_both", "on", "off", "goes_on", "problems", "notes", "also", "nothing_run",
@@ -296,6 +327,9 @@ var startsOnTexts = []string{
 	"runs_here_count_1", "runs_here_count_n", "runs_here_used", "runs_here_unused", "runs_here_see",
 	"starts_in", "starts_in_linked", "starts_in_this", "starts_in_none", "starts_in_pending", "starts_in_blocked",
 	"starts_in_open", "starts_in_switch", "starts_in_switch_confirm", "starts_in_taken", "starts_in_error",
+	"cond", "cond_always", "cond_add", "cond_note", "cond_can", "cond_cannot", "cond_write", "cond_admin", "cond_is", "cond_is_not", "cond_contains",
+	"cond_yes", "cond_no", "cond_remove", "cond_n", "set", "set_default", "set_below", "set_empty", "set_fixed", "set_own",
+	"set_warn_comment", "set_warn_issue", "set_warn_pull", "set_warn_commit",
 }
 
 // startsInRow is a code repository linking the pipeline file's repository, on its Starts in card.
@@ -366,7 +400,7 @@ func PipelineStartsOn(ctx *context.Context, file string) {
 		ctx.NotFound(nil)
 		return
 	}
-	view, ok := readPipelineFileView(ctx, site, ref, file, nil, 0)
+	view, ok := readPipelineFileView(ctx, site, ref, file, nil, 0, nil)
 	if !ok {
 		return
 	}

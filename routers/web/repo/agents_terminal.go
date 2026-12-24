@@ -93,7 +93,7 @@ func terminalCloseFor(why error) (gitea_ws.StatusCode, string) {
 		return closeTerminalUnavailable, "timeout"
 	case errors.Is(why, agent.ErrTerminalOverflow):
 		return closeAgentsResync, "overflow"
-	case isRefused && (refused.Code == agent.TerminalFailureUnmapped || refused.Code == agent.TerminalFailureNoWorkspace):
+	case isRefused && (refused.Code == agent.TerminalFailureUnmapped || refused.Code == agent.TerminalFailureNoWorkspace || refused.Code == agent.TerminalFailureInstalling):
 		return closeTerminalNeedsChange, refused.Code
 	case isRefused:
 		return closeTerminalUnavailable, refused.Code
@@ -112,6 +112,7 @@ type browserTerminalEnd struct {
 	queued atomic.Int64      // and their data's bytes, at most agent.TerminalQueueBytes
 	closed atomic.Int32      // the reason of the closed frame it sent, 0 before
 	e      *agent.TerminalSocketEnd
+	ready  func(ctx gocontext.Context) // called once, as the terminal attached, before the browser hears it
 }
 
 type browserFrame struct {
@@ -159,6 +160,10 @@ func (b *browserTerminalEnd) WriteFrame(ctx gocontext.Context, f agent.TerminalF
 	if err != nil {
 		return err
 	}
+	if b.ready != nil && f.Type == agent.TerminalReady {
+		b.ready(ctx)
+		b.ready = nil
+	}
 	stop := gocontext.AfterFunc(ctx, func() { b.s.close(b.closeFor(gocontext.Cause(ctx))) })
 	defer stop()
 	err = b.s.send(ctx, gitea_ws.MessageBinary, msg)
@@ -186,7 +191,8 @@ func (b *browserTerminalEnd) closeFor(why error) (gitea_ws.StatusCode, string) {
 // both ways, one per binary message: data and resizes from the browser, ready, data and closed to it. The socket
 // authenticates with the session only, takes a handshake only from the site's own origin, and closes on a logout or
 // within 30 seconds once the session ends or the doer may no longer use the terminal, with the code and reason the page
-// shows.
+// shows. A project folder's Terminal, once attached, is opened from that task, which then shows the app the folder's
+// Terminal runs; again is a page's own reconnect, which opens nothing.
 func AgentsTerminal(ctx *context.Context) {
 	repo := ctx.Repo.Repository
 	taskIndex, rows, cols := ctx.FormInt64("task"), ctx.FormInt("rows"), ctx.FormInt("cols")
@@ -197,8 +203,11 @@ func AgentsTerminal(ctx *context.Context) {
 	}
 	defer s.done()
 	req := anorak_service.TerminalRequest{Person: ctx.Doer.ID, Repo: repo.ID, Kind: agent.WorkspaceProjectFolder, Rows: rows, Cols: cols}
+	var task *anorak_model.AgentTask
 	if taskIndex > 0 {
-		task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, taskIndex)
+		var has bool
+		var err error
+		task, has, err = anorak_model.GetAgentTask(ctx, repo.ID, taskIndex)
 		if err != nil || !has || task.NodeRunID != 0 { // a node task's copy is its pipeline run's alone
 			s.close(closeAgentsNotFound, "not found")
 			return
@@ -218,12 +227,24 @@ func AgentsTerminal(ctx *context.Context) {
 		return
 	}
 	attached.Store(host.ID)
-	carryTerminal(s, req)
+	var opened func(gocontext.Context)
+	if req.Kind == agent.WorkspaceProjectFolder && !ctx.FormBool("again") {
+		opened = func(ctx gocontext.Context) {
+			ctx, cancel := gocontext.WithTimeout(gocontext.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if err := anorak_service.NoteFolderTerminalOpened(ctx, host, req.Person, req.Repo, task); err != nil {
+				log.Error("note that user %d opened the terminal of their folder of repo %d: %v", req.Person, req.Repo, err)
+			}
+		}
+	}
+	carryTerminal(s, req, opened)
 }
 
-// carryTerminal carries the terminal req asks for on the socket until either ends, and closes the socket saying why.
-func carryTerminal(s *agentsSocket, req anorak_service.TerminalRequest) {
+// carryTerminal carries the terminal req asks for on the socket until either ends, and closes the socket saying why. It
+// calls ready, if any, once the terminal attached.
+func carryTerminal(s *agentsSocket, req anorak_service.TerminalRequest, ready func(gocontext.Context)) {
 	end := newBrowserTerminalEnd(s) // its reads answer the pings below
+	end.ready = ready
 	s.guard()
 	go func() { // a browser gone without a word, while its terminal is quiet, is found within a ping
 		ticker := time.NewTicker(AgentsLiveInterval)

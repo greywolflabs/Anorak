@@ -474,11 +474,11 @@ func validateTrigger(ctx context.Context, repo *repo_model.Repository, saver *us
 		return triggers[stored].Stages, events, nil
 	}
 	if source.Params != nil {
-		if paramErrs, ok := errors.AsType[pipeline.FieldErrors](pipeline.ValidateParams(source.Params, opts.Params)); ok {
-			for _, e := range paramErrs {
-				errs = append(errs, pipeline.FieldError{Field: "params." + e.Field, Message: e.Message})
-			}
+		settings, inputs := checkEventParams(source.Params, opts.Params, events)
+		for _, e := range settings {
+			errs = append(errs, pipeline.FieldError{Field: "params." + e.Field, Message: e.Message})
 		}
+		errs = append(errs, inputs...)
 	}
 	if len(errs) > 0 {
 		return nil, nil, errs

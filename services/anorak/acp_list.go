@@ -75,8 +75,12 @@ type ACPListPackage struct {
 	Env     map[string]string `json:"env"`
 }
 
-// BuiltIn reports whether Anorak runs the entry's agent as an engine of its own, so it can't be added from the list.
-func (e *ACPListEntry) BuiltIn() bool { return slices.Contains(agent.ACPBuiltins, e.ID) }
+// BuiltIn reports whether Anorak runs the entry's agent as an engine of its own, so it can't be added from the list, and
+// that engine's name, empty when Anorak has none.
+func (e *ACPListEntry) BuiltIn() (engine string, ok bool) {
+	engine, ok = agent.ACPBuiltins[e.ID]
+	return engine, ok
+}
 
 // Missing are the kinds of machine Anorak runs agents on whose download has no checksum on the list.
 func (e *ACPListEntry) Missing() []string {
@@ -167,7 +171,7 @@ func parseACPList(body []byte) ([]ACPListEntry, error) {
 // machines with neither are left out.
 func ACPCandidate(e *ACPListEntry, pasted map[string]string) (agent.ACPAgent, error) {
 	pin := agent.ACPAgent{ID: e.ID, Name: e.Name, Version: e.Version, Revision: 1}
-	if e.BuiltIn() {
+	if _, builtIn := e.BuiltIn(); builtIn {
 		return pin, fmt.Errorf("%s is one of Anorak's own engines", e.Name)
 	}
 	if len(e.Distribution.Binary) == 0 {

@@ -1,0 +1,13 @@
+{{/* a pipeline's page tabs: Graph | YAML when it has them (Views), and This repo on the page of a pipeline this
+   repository uses (Use), which Open shows first and Dot marks for a waiting update */}}
+{{if or .Views .Use}}
+<div class="pb-seg" role="tablist" aria-label="{{.Label}}">
+	{{if .Views}}
+		<button type="button"{{if not .Open}} class="on"{{end}} role="tab" id="pb-tab-graph" aria-controls="pipeline-graph" aria-selected="{{if .Open}}false{{else}}true{{end}}"{{if .Open}} tabindex="-1"{{end}} data-pb-view="graph">{{ctx.Locale.Tr "repo.pipelines_builder_graph"}}</button>
+		<button type="button" role="tab" id="pb-tab-yaml" aria-controls="pb-pane-yaml" aria-selected="false" tabindex="-1" data-pb-view="yaml">{{ctx.Locale.Tr "repo.pipelines_builder_yaml"}}</button>
+	{{end}}
+	{{if .Use}}
+		<button type="button"{{if .Open}} class="on"{{end}} role="tab" id="pb-tab-repo" aria-controls="pb-pane-repo" aria-selected="{{if .Open}}true{{else}}false{{end}}"{{if not .Open}} tabindex="-1"{{end}} data-pb-view="repo">{{ctx.Locale.Tr "repo.pipelines_shared_tab"}}{{if .Dot}}<i class="pb-tab-dot" title="{{ctx.Locale.Tr "repo.pipelines_shared_update_chip" .Dot}}"></i>{{end}}</button>
+	{{end}}
+</div>
+{{end}}

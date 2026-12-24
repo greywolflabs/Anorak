@@ -44,7 +44,11 @@ func ReviewPrompt(turn []agent.Envelope, notes *agent.MemorySnapshot) string {
 		}
 	}
 	var lines strings.Builder
+	var steps agent.StepFilter
 	for i := range turn {
+		if steps.Step(&turn[i]) {
+			continue
+		}
 		if line := historyLine(&turn[i], calls, asked, false); line != "" {
 			lines.WriteString(line + "\n")
 		}

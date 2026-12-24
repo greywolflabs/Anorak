@@ -38,6 +38,10 @@ func TestNext(t *testing.T) {
 		TriggerReopened:          {d: i},
 		TriggerReviewRequested:   {i: q},
 		TriggerReviewFixes:       {i: q},
+
+		TriggerCreatedIdle:         {"": i},
+		TriggerPullReviewRequested: {i: q, s: q, f: q},
+		TriggerPullReplyRequested:  {i: q, s: q, f: q},
 	}
 	for trigger, ok := range allowed {
 		for _, from := range append([]Status{""}, AllStatuses...) {
@@ -61,6 +65,7 @@ func TestStartsTurn(t *testing.T) {
 	assert.True(t, TriggerMessage.StartsTurn(StatusIdle))
 	assert.True(t, TriggerTakeover.StartsTurn(StatusRunning))
 	assert.True(t, TriggerReviewRequested.StartsTurn(StatusIdle))
+	assert.True(t, TriggerPullReplyRequested.StartsTurn(StatusFailed))
 	assert.False(t, TriggerTakeover.StartsTurn(StatusIdle), "taking over a waiting task only changes the driver")
 	assert.False(t, TriggerLeaseLost.StartsTurn(StatusRunning), "a lost lease starts a new attempt of the same turn")
 }

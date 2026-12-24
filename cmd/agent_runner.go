@@ -4,18 +4,21 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"syscall"
 
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/runner"
 	"gitea.dev/modules/anorak/runner/acp"
+	"gitea.dev/modules/anorak/runner/acpinstall"
 	"gitea.dev/modules/anorak/runner/claude"
 	"gitea.dev/modules/anorak/runner/codex"
 	"gitea.dev/modules/anorak/runner/conversation"
@@ -80,6 +83,12 @@ func newAgentRunnerCommand() *cli.Command {
 				Name:   "gemini-setup",
 				Usage:  "Write the system settings Anorak runs Gemini CLI with, for every Gemini CLI on this machine (run as root)",
 				Action: runAgentRunnerGeminiSetup,
+			},
+			{
+				Name:   "node-setup",
+				Usage:  "Download the Node.js Anorak pins into a folder, checked against its checksum, for a program that needs one on a machine without: it is then in <dir>/current/bin",
+				Flags:  []cli.Flag{&cli.StringFlag{Name: "dir", Required: true, Usage: "The folder to keep it in, like ~/.local/share/anorak-node"}},
+				Action: runAgentRunnerNodeSetup,
 			},
 			{
 				Name:   "unregister",
@@ -162,8 +171,8 @@ func runAgentRunnerRun(ctx context.Context, c *cli.Command) error {
 	return r.Run(ctx)
 }
 
-// agentEngines are the adapters of the engines the sandbox's config names a program for; a host without a sandbox
-// runs none.
+// agentEngines are the adapters of the engines the sandbox's config names a program for, and of those the runner installs
+// when someone connects them; a host without a sandbox runs none.
 func agentEngines(sb *sandbox.UnixUser) []runner.Engine {
 	adapters := map[string]func() runner.Engine{
 		claude.Name: func() runner.Engine {
@@ -180,7 +189,7 @@ func agentEngines(sb *sandbox.UnixUser) []runner.Engine {
 				return &acp.Engine{Spec: e, Logins: []agent.Login{agent.LoginSubscription, agent.LoginAPIKey}, ClientVersion: setting.AppVer}
 			}
 		}
-		if sb != nil && adapters[e.Name] != nil && slices.Contains(sb.Engines(), e.Name) {
+		if sb != nil && adapters[e.Name] != nil && (slices.Contains(sb.Engines(), e.Name) || slices.Contains(sb.PinnedEngines(), e.Name)) {
 			engines = append(engines, adapters[e.Name]())
 		}
 	}
@@ -208,6 +217,23 @@ func runAgentRunnerGeminiSetup(_ context.Context, c *cli.Command) error {
 	} else {
 		_, _ = fmt.Fprintf(c.Root().Writer, "%s/settings.json already holds Anorak's settings.\n", agent.GeminiSystemDir)
 	}
+	return nil
+}
+
+func runAgentRunnerNodeSetup(ctx context.Context, c *cli.Command) error {
+	dir, err := filepath.Abs(c.String("dir"))
+	if err != nil {
+		return err
+	}
+	platform := acpinstall.Platform()
+	if _, ok := acpinstall.Node.Files[platform]; !ok {
+		return fmt.Errorf("Node.js %s has no build for this kind of machine (%s)", acpinstall.Node.Version, cmp.Or(platform, runtime.GOOS+"-"+runtime.GOARCH))
+	}
+	node, err := acpinstall.EnsureCurrentRuntime(ctx, acpinstall.Client(), dir, acpinstall.Node, platform, acpinstall.DefaultLimits)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(c.Root().Writer, filepath.Join(node, "bin"))
 	return nil
 }
 

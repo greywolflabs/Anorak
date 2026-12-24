@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted, ref} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref, toRaw} from 'vue';
 import {POST} from '../modules/fetch.ts';
 import PipelineProposeBar from './PipelineProposeBar.vue';
 import {usePipelineDraft} from './pipelineDraft.ts';
@@ -63,6 +63,8 @@ function onReset() {
   error.value = '';
 }
 
+// new event objects draw every field again, so a refused one shows what the draft has
+const resync = () => { view.value = structuredClone(toRaw(view.value)) };
 function edit(ops: OnOp[]) {
   if (!editable) return Promise.resolve();
   return d.queue(async (live, markFailed) => {
@@ -73,6 +75,7 @@ function edit(ops: OnOp[]) {
       if (!resp.ok) {
         markFailed();
         error.value = json.errorMessage ?? resp.statusText;
+        resync();
         return;
       }
       error.value = '';
@@ -81,6 +84,7 @@ function edit(ops: OnOp[]) {
     } catch (err) {
       markFailed();
       error.value = String(err);
+      resync();
     }
   });
 }

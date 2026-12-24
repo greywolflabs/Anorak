@@ -68,7 +68,7 @@ that's ready by itself, and lists the others in order with a link to the task.
 what it waits for. It merges one pull request at a time, in order. If something changes partway, such as someone
 pushing to a base branch, it stops at that pull request. The card then says what merged, why it stopped and what to do:
 **Ask the agent to fix #30** adds a message to your reply, and **Merge the rest** carries on from there. Git can't
-take back what's already merged. The chat records each added repository's merge and the stop.
+take back what's already merged. The chat records each merge, the home repository's too, and the stop.
 
 You only see the rows of repositories whose code you can read. When some are hidden from you, the card leaves out the
 count and Merge all, which only someone who can see every repository can use.

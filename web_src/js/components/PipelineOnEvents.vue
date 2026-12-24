@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue';
+import PipelineEventValues from './PipelineEventValues.vue';
 import {format} from './PipelineNodeEditor.utils.ts';
 
 export type OnInput = {name: string; type?: string; description?: string; required?: boolean; default?: string; options?: string[]; locked?: boolean};
-export type OnEvent = {name: string; fields?: Record<string, string[]>; locked?: string[]; inputs?: OnInput[]};
-export type OnView = {events: OnEvent[]; by_hand?: boolean; kept?: string[]; locked?: string; text: string};
-export type EventSpec = {name: string; label: string; fields: {key: string; label: string; empty: string; options?: string[]}[] | null; activities?: string[]};
-export type OnOp = {op: string; event?: string; field?: string; values?: string[]; input?: OnInput; name?: string; status?: string; cancel_older?: boolean; runs_here?: boolean};
+export type OnEvent = {name: string; fields?: Record<string, string[]>; locked?: string[]; inputs?: OnInput[]; if?: string; if_rows?: EventCondRow[]; if_raw?: boolean; settings?: {name: string; value: string}[]};
+export type EventCondRow = {field: string; op: string; value: string};
+// a pipeline's setting that an event may fill, with the value it has when none does
+export type EventSetting = {name: string; type: string; choices?: string[] | null; value: string};
+export type OnView = {events: OnEvent[]; by_hand?: boolean; kept?: string[]; locked?: string; text: string; params?: {name: string; type: string; choices: string[] | null; default: string}[]};
+export type EventSpec = {name: string; label: string; fields: {key: string; label: string; empty: string; options?: string[]}[] | null; activities?: string[]; cond?: {key: string; label: string; kind: 'text' | 'yesno' | 'list' | 'who'}[]; from?: {expr: string; label: string; warn?: string}[]};
+export type OnOp = {op: string; event?: string; field?: string; values?: string[]; input?: OnInput; name?: string; status?: string; cancel_older?: boolean; runs_here?: boolean; rows?: EventCondRow[]; value?: string};
 
 // the event cards of a Starts on form: a pipeline's start rule, a workflow's on: or a shared pipeline's events here;
-// grid lays them out two by two with + Add an event under them, as a pipeline's page does; only shows one card alone
-const props = defineProps<{view: OnView; events: EventSpec[]; texts: Record<string, string>; editable: boolean; grid: boolean; keepOne: boolean; only?: string}>();
+// grid lays them out two by two with + Add an event under them, as a pipeline's page does; only shows one card alone;
+// settings are a shared pipeline's, with the values set below, else the file's own
+const props = defineProps<{view: OnView; events: EventSpec[]; texts: Record<string, string>; editable: boolean; grid: boolean; keepOne: boolean; only?: string; settings?: EventSetting[]}>();
 const emit = defineEmits<{edit: [ops: OnOp[]]}>();
 const t = props.texts;
 const adding = ref(false);
@@ -28,11 +33,12 @@ function addValue(ev: string, field: string, e: Event) {
   if (v && !values(ev, field).includes(v)) setField(ev, field, [...values(ev, field), v]);
 }
 const removeValue = (ev: string, field: string, v: string) => setField(ev, field, values(ev, field).filter((x) => x !== v));
+const settings = computed<EventSetting[]>(() => props.settings ?? (props.view.params ?? []).map((p) => ({name: p.name, type: p.type, choices: p.choices, value: p.default})));
 const pickList = (spec: EventSpec, key: string) => (key === 'types' ? spec.activities : spec.fields?.find((x) => x.key === key)?.options);
 </script>
 
 <template>
-  <div :class="grid ? 'pb-cmp' : 'tw-contents'">
+  <div :class="grid ? 'pb-cmp pb-on-cards' : 'tw-contents'">
     <div v-for="spec in shown" :key="spec.name" class="pb-card" :data-event="spec.name">
       <div class="pb-card-h pb-row">
         {{ spec.label }}
@@ -54,6 +60,7 @@ const pickList = (spec: EventSpec, key: string) => (key === 'types' ? spec.activ
           <div v-if="isLocked(spec.name, fld.key) && values(spec.name, fld.key).length" class="pb-note">{{ t.locked_field }}</div>
           <datalist v-if="pickList(spec, fld.key)" :id="`pb-acts-${spec.name}-${fld.key}`"><option v-for="a in pickList(spec, fld.key)" :key="a" :value="a"/></datalist>
         </div>
+        <PipelineEventValues v-if="spec.cond" :spec="spec" :event="eventOf(spec.name)" :settings="settings" :below="Boolean(props.settings)" :texts="t" :editable="editable" @edit="(ops: OnOp[]) => emit('edit', ops)"/>
         <slot v-if="spec.name === 'workflow_dispatch'" name="dispatch"/>
       </div>
     </div>

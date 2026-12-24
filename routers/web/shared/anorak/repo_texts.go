@@ -10,7 +10,7 @@ import "gitea.dev/services/context"
 var repoTextNames = []string{
 	"add", "add_title", "add_named", "filter", "picked_head", "add_head", "label_more_private", "label_more_open",
 	"label_same", "vis_public", "vis_internal", "vis_private", "picker_failed", "preview_failed", "retry", "picker_empty", "picker_note",
-	"blocked_not_available", "blocked_pipeline_task", "blocked_project_mode", "why_no_push", "why_no_agents",
+	"blocked_not_available", "blocked_pipeline_task", "blocked_project_mode", "blocked_same_files", "why_no_push", "why_no_agents",
 	"why_private_home_open", "why_archived", "why_mirror", "why_hidden", "why_fleet", "why_pipelines", "why_in_task",
 	"why_too_many", "why_no_base", "why_collision", "why_other", "refused_head", "remove_it", "remove",
 	"warn_private_head", "warn_private_body", "open_head", "open_body", "open_branch", "open_pull", "open_from_issue",

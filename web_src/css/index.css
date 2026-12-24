@@ -29,6 +29,8 @@
 @import "./modules/breadcrumb.css";
 @import "./modules/comment.css";
 @import "./modules/navbar.css";
+@import "./modules/jump-box.css";
+@import "./modules/new-project.css";
 @import "./modules/toast.css";
 @import "./modules/svg.css";
 @import "./modules/flexcontainer.css";
@@ -78,6 +80,7 @@
 @import "./repo/repo-mark.css";
 @import "./repo/agent-hours.css";
 @import "./repo/docs.css";
+@import "./repo/project.css";
 @import "./user/agent-profiles.css";
 @import "./user/agent-permissions.css";
 @import "./repo/pipelines-builder.css";

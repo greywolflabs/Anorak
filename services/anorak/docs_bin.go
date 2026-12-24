@@ -149,8 +149,8 @@ func binRestoreTargets(ctx context.Context, scope anorak_model.DocScope, doc *an
 	return restored, paths, checkDocPaths(ctx, scope, docs.KindDoc, 0, root, targets, nil)
 }
 
-// restoreBinRows puts docs back at their paths, in the caller's transaction; on a share with the version each has
-// there now. It answers the Drive events.
+// restoreBinRows puts docs back at their paths, in the caller's transaction; on a share at the paths as the share
+// spells them, with the version each has there now. It answers the Drive events.
 func restoreBinRows(ctx context.Context, restored []*anorak_model.Doc, paths []docs.Path, tokens []string) ([]*anorak_model.DriveChange, error) {
 	changes := make([]*anorak_model.DriveChange, 0, len(restored))
 	for i, r := range restored {
@@ -158,8 +158,11 @@ func restoreBinRows(ctx context.Context, restored []*anorak_model.Doc, paths []d
 		r.DeletedUnix, r.DeleterID, r.DeleterTaskID, r.DeleteGroup, r.DeletedFolder = 0, 0, 0, 0, ""
 		cols := []string{"kind", "folder", "name", "lower_path", "deleted_unix", "deleter_id", "deleter_task_id", "delete_group", "deleted_folder"}
 		if tokens != nil {
+			if err := setDocSharePath(r, paths[i].String()); err != nil {
+				return nil, err
+			}
 			r.ShareToken, r.Outside, r.DeletedOnShare = tokens[i], anorak_model.DocOutsideNone, false
-			cols = append(cols, "share_token", "outside", "deleted_on_share")
+			cols = append(cols, "share_token", "outside", "deleted_on_share", "share_spelled")
 		}
 		if _, err := db.GetEngine(ctx).ID(r.ID).NoAutoTime().Cols(cols...).Update(r); err != nil {
 			return nil, err

@@ -1,4 +1,4 @@
-<div id="pipeline-graph" class="pb-canvas" data-pb-pane="graph" role="tabpanel" aria-labelledby="pb-tab-graph"
+<div id="pipeline-graph" class="pb-canvas{{if .UseTabOpen}} tw-hidden{{end}}" data-pb-pane="graph" role="tabpanel" aria-labelledby="pb-tab-graph"
 	data-graph="{{.GraphFile.GraphJSON}}"
 	{{if .CanvasEditable}}data-editor="{{.CanvasEditor}}"{{end}}
 	data-node-link="{{.GraphNodeLink}}"

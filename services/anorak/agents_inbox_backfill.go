@@ -32,11 +32,12 @@ var (
 )
 
 // BackfillAgentInbox refolds one batch of open tasks projected with an older inbox fold, or advanced since by a process
-// running one; a completed one waits until it is reopened.
+// running one; a completed one waits until it is reopened, unless it changed since unread marks began, which may have
+// marked it.
 func BackfillAgentInbox(ctx context.Context) error {
 	var tasks []*anorak_model.AgentTask
 	// fold_seq alone catches rows from before fold_seq; fold_version also catches a fold change on a current row
-	if err := db.GetEngine(ctx).Where("id > ? AND (fold_version < ? OR fold_seq <> head_seq) AND damaged = ? AND status <> ?", inboxBackfillCursor.Load(), inboxFoldVersion, false, agent.StatusDone).
+	if err := db.GetEngine(ctx).Where("id > ? AND (fold_version < ? OR fold_seq <> head_seq) AND damaged = ? AND (status <> ? OR updated_unix >= ?)", inboxBackfillCursor.Load(), inboxFoldVersion, false, agent.StatusDone, unreadSince.Unix()).
 		OrderBy("id").Limit(inboxBackfillBatch).Find(&tasks); err != nil {
 		return err
 	}

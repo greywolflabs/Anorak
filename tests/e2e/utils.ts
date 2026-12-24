@@ -165,7 +165,7 @@ export async function createProject(
   await page.getByLabel('Title').fill(title);
 
   // Submit the form
-  await page.getByRole('button', {name: 'Create Project'}).click();
+  await page.getByRole('button', {name: 'Create Board'}).click();
 
   // Wait for redirect to projects list
   await page.waitForURL(new RegExp(`/${owner}/${repo}/projects$`));

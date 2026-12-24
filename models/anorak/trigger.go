@@ -34,6 +34,8 @@ type EventConfig struct {
 	Triggers        []string `json:"triggers,omitempty"`    // workflow_run: a trigger of this repo by name, or of another as owner/repo/name
 	Results         []string `json:"results,omitempty"`     // workflow_run: success, failure, cancelled
 	EventTypes      []string `json:"event_types,omitempty"` // repository_dispatch: the event_type names a call may send
+	If              string   `json:"if,omitempty"`          // a condition on the event: false runs nothing
+	Inputs          []string `json:"inputs,omitempty"`      // the settings the event fills, as name=value
 }
 
 type CIRefType string

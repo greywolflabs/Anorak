@@ -217,8 +217,12 @@ func TestParseRawNumstat(t *testing.T) {
 		":100644 120000 ppp qqq T", "link",
 		":100644 100755 rrr rrr M", "run.sh",
 		":000000 100644 000 e69 A", "empty",
+		":000000 120000 000 sss A", "new link",
+		":120000 100644 ttt uuu T", "was link",
+		":120000 000000 vvv 000 D", "gone link",
 		"3\t1\ta.go", "5\t0\tnew file.txt", "0\t2\told.txt", "0\t0\t", "from.go", "to.go", "-\t-\timg.png", "1\t1\tvendor/lib",
-		"1\t0\ttab\there", "1\t0\tnew\nline", "1\t0\t:colon", "1\t1\tlink", "0\t0\trun.sh", "0\t0\tempty", "",
+		"1\t0\ttab\there", "1\t0\tnew\nline", "1\t0\t:colon", "1\t1\tlink", "0\t0\trun.sh", "0\t0\tempty",
+		"1\t0\tnew link", "1\t1\twas link", "0\t1\tgone link", "",
 	}, "\x00")
 	assert.Equal(t, []*api.AgentDiffFile{
 		{Path: "a.go", Status: "modified", Additions: 3, Deletions: 1},
@@ -230,9 +234,12 @@ func TestParseRawNumstat(t *testing.T) {
 		{Path: "tab\there", Status: "modified", Additions: 1},
 		{Path: "new\nline", Status: "modified", Additions: 1},
 		{Path: ":colon", Status: "modified", Additions: 1},
-		{Path: "link", Status: "typechanged", Additions: 1, Deletions: 1},
+		{Path: "link", Status: "typechanged", Additions: 1, Deletions: 1, Link: true},
 		{Path: "run.sh", Status: "modified"},
 		{Path: "empty", Status: "added"},
+		{Path: "new link", Status: "added", Additions: 1, Link: true},
+		{Path: "was link", Status: "typechanged", Additions: 1, Deletions: 1},
+		{Path: "gone link", Status: "deleted", Deletions: 1},
 	}, parseRawNumstat(out))
 	assert.Empty(t, parseRawNumstat(""))
 }

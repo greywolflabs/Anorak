@@ -127,6 +127,7 @@ func TestPersonalPlacement(t *testing.T) {
 	assert.Empty(t, turns)
 	lease, err := DispatchAgentTurn(f.ctx, mine)
 	require.NoError(t, err, "the driver's own host")
+	assert.True(t, lease.KeepSessions, "its page's switch, on as nobody set it")
 	turns, err = PersonTurnsRunning(f.ctx)
 	require.NoError(t, err)
 	assert.Equal(t, map[int64]int{2: 1}, turns, "what a drain waits for")

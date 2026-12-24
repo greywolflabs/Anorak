@@ -26,6 +26,7 @@ func (c *AdminConfig) useACPAgent(id, root, digest string) (func(), error) {
 	if _, configured := c.Engines[id]; configured || !agent.ValidACPID(id) {
 		return nil, fmt.Errorf("%q isn't an agent from the ACP list", id)
 	}
+	_, pinned := agent.EnginePin(id) // an engine of Anorak's own, installed from its pin, keeps its own settings
 	uid, gid := os.Getuid(), os.Getgid()
 	check := func(p string, info fs.FileInfo) error {
 		if c.Mode == ModeAccount {
@@ -45,9 +46,9 @@ func (c *AdminConfig) useACPAgent(id, root, digest string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if o.Record.Platform != acpinstall.Platform() {
+	if o.Record.Platform != acpinstall.Platform() || pinned && (o.Record.Runtime != "" || !agent.IsEnginePin(o.Record.Pin)) {
 		o.Release()
-		return nil, fmt.Errorf("%s was installed for %s", id, o.Record.Platform)
+		return nil, fmt.Errorf("%s was installed for %s, from another pin", id, o.Record.Platform)
 	}
 	release := o.Release
 	if o.Record.Runtime != "" { // an npm agent runs on Anorak's Node.js, checked the same way
@@ -66,6 +67,8 @@ func (c *AdminConfig) useACPAgent(id, root, digest string) (func(), error) {
 		c.Engines = map[string]string{}
 	}
 	c.Engines[id] = o.Program
-	agent.SetACPAgents([]agent.ACPAgent{o.Record.Pin}, o.Record.Platform)
+	if !pinned {
+		agent.SetACPAgents([]agent.ACPAgent{o.Record.Pin}, o.Record.Platform)
+	}
 	return release, nil
 }

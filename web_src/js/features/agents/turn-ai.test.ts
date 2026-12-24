@@ -19,6 +19,8 @@ test('the latest turn: what it asked for, then what the engine reported, and its
   expect(latestTurnAI(lost, {turn: 't2', used: 30_000, window: 0})?.context, 'the last live report, when the end says none').toEqual({used: 30_000, window: 200_000});
   const windowless = [started(1, 't1', 'opus'), ev(2, 'turn.completed', 't1', {claims: {context_window: {used_tokens: 90_000}}})];
   expect(latestTurnAI(windowless, {turn: 't1', used: 80_000, window: 200_000})?.context, 'the live window, when the end says none').toEqual({used: 90_000, window: 200_000});
+  const compacted = [...second, ev(4, 'turn.completed', 't2', {claims: {context_window: {used_tokens: 40_000, window_tokens: 200_000}}})];
+  expect(latestTurnAI(compacted, {turn: 't2', used: 160_000, window: 200_000})?.context, "the end's smaller figure, after the engine compacted the session").toEqual({used: 40_000, window: 200_000});
   expect(latestTurnAI([], null)).toBeNull();
   expect(latestTurnAI([ev(1, 'turn.started', 't1', {identity: {engine: 'claude', agent: {id: 4, name: 'Go backend', engine: 'claude'}}})], null)?.agent).toBe(4);
 });

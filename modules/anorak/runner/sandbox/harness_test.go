@@ -79,6 +79,10 @@ func useTestHome() {
 
 // TestMain doubles as the launcher: with helperEnv set, the test binary runs Launch on its arguments after "--".
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == testAppName {
+		serveTestApp(os.Args[1:])
+		os.Exit(0)
+	}
 	if os.Getenv(testMCPEnv) != "" {
 		serveTestMCP()
 		os.Exit(0)
@@ -102,6 +106,9 @@ func TestMain(m *testing.M) {
 		useTestHome()
 		if grace, err := time.ParseDuration(os.Getenv(testStopGraceEnv)); err == nil {
 			stopGrace = grace
+		}
+		if grace, err := time.ParseDuration(os.Getenv(testAppGraceEnv)); err == nil {
+			appStopGrace = grace
 		}
 		if limit, err := time.ParseDuration(os.Getenv(testEngineLoginLimitEnv)); err == nil {
 			engineLoginLimit = limit

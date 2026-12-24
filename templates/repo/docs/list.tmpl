@@ -49,7 +49,7 @@
 					<summary aria-label="{{ctx.Locale.Tr "repo.docs.folder_actions"}}"><span class="docs-wide">{{ctx.Locale.Tr "repo.docs.folder_actions"}} {{svg "octicon-triangle-down" 14}}</span><span class="docs-narrow-inline">{{svg "octicon-kebab-horizontal"}}</span></summary>
 					<div class="docs-menu" role="menu">
 						<button type="button" role="menuitem" class="item show-modal" data-modal="#docs-move-folder-modal" data-modal-folder="{{.DocsPath}}" data-modal-to="{{.DocsPath}}">{{svg "octicon-arrow-right"}} {{ctx.Locale.Tr "repo.docs.move_folder"}}</button>
-						<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-delete-folder-modal" data-modal-folder="{{.DocsPath}}" data-modal-docs-delete-folder-name="{{.DocsFolderName}}" data-modal-docs-delete-folder-path="{{.DocsPath}}" data-modal-docs-delete-folder-count="{{.DocsFolderFiles}}" data-modal-docs-delete-folder-button="{{ctx.Locale.Tr "repo.docs.delete_files" .DocsFolderFiles}}">{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete_folder"}}</button>
+						<button type="button" role="menuitem" class="item docs-danger show-modal" data-modal="#docs-delete-folder-modal" data-modal-folder="{{.DocsPath}}" data-modal-docs-delete-folder-name="{{.DocsFolderName}}" data-modal-docs-delete-folder-path="{{.DocsPath}}" {{if .DocsOnShare}}data-modal-docs-delete-folder-count="…" data-modal-docs-delete-folder-button="{{ctx.Locale.Tr "repo.docs.folder_reading"}}"{{else}}data-modal-docs-delete-folder-count="{{.DocsFolderFiles}}" data-modal-docs-delete-folder-button="{{ctx.Locale.Tr "repo.docs.delete_files" .DocsFolderFiles}}"{{end}}>{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.docs.delete_folder"}}</button>
 					</div>
 				</details>
 				{{end}}
@@ -110,12 +110,12 @@
 				<span class="docs-name" role="cell">
 					<span class="docs-icon docs-folder-icon">{{svg "octicon-file-directory-fill"}}</span>
 					<span class="docs-name-text"><span class="docs-name-line"><a href="{{.Link}}">{{.Name}}</a>{{if .AddedOnShare}}<span class="docs-share-tag">{{ctx.Locale.Tr "repo.docs.storage.added_on_share"}}</span>{{end}}</span>
-						<span class="docs-sub">{{ctx.Locale.TrN .Files "repo.docs.files_1" "repo.docs.files_n" .Files}}{{if .Updated}} · {{DateUtils.TimeSince .Updated}}{{end}}</span></span>
+						<span class="docs-sub">{{if .FilesKnown}}{{ctx.Locale.TrN .Files "repo.docs.files_1" "repo.docs.files_n" .Files}}{{if .Updated}} · {{end}}{{end}}{{if .Updated}}{{DateUtils.TimeSince .Updated}}{{end}}</span></span>
 				</span>
-				<span class="docs-size" role="cell">{{ctx.Locale.TrN .Files "repo.docs.files_1" "repo.docs.files_n" .Files}}</span>
+				<span class="docs-size" role="cell">{{if .FilesKnown}}{{ctx.Locale.TrN .Files "repo.docs.files_1" "repo.docs.files_n" .Files}}{{end}}</span>
 				<span class="docs-time" role="cell">{{if .Updated}}{{DateUtils.TimeSince .Updated}}{{end}}</span>
 				<span class="docs-by" role="cell">{{if .ByShare}}<span class="docs-on-share">{{.By.GetDisplayName}}</span>{{else if .By}}{{ctx.AvatarUtils.Avatar .By 18}}{{.By.GetDisplayName}}{{end}}</span>
-				<span role="cell">{{if and $.CanWriteDocs (not $.DocsCopying)}}{{template "repo/docs/folder_menu" dict "Path" .Path "Name" .Name "Files" .Files}}{{end}}</span>
+				<span role="cell">{{if and $.CanWriteDocs (not $.DocsCopying)}}{{template "repo/docs/folder_menu" dict "Path" .Path "Name" .Name "Files" .Files "Known" .FilesKnown}}{{end}}</span>
 			</div>
 			{{end}}
 			{{range .DocsFiles}}

@@ -22,22 +22,27 @@ type AgentRepoSetup struct {
 	UserID      int64              `xorm:"UNIQUE(user_repo) NOT NULL"`
 	RepoID      int64              `xorm:"UNIQUE(user_repo) INDEX NOT NULL"`
 	LinksSet    bool               `xorm:"NOT NULL DEFAULT false"`          // false: the starting set applies
-	Links       []string           `xorm:"TEXT JSON"`                       // the ticked parts' keys
+	Links       []string           `xorm:"TEXT JSON"`                       // the ticked parts' keys, in the person's order
 	Color       string             `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"` // a name of AgentRepoColors, "" until picked
 	Icon        string             `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"` // a name of AgentRepoIcons, "" until picked
 	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
+
+	Project *Project `xorm:"-"` // the repository's, nil for a code repository
 }
 
 // The colours and icons a person can give a repo, by the names stored: themes pick each colour's shade, and the icons
-// are octicons. The first of each is what a repo shows until picked.
+// are octicons. The first of each is what a repo shows until picked; a project shows projectIcon.
 var (
 	AgentRepoColors = []string{"grey", "blue", "teal", "green", "yellow", "orange", "pink", "purple"}
-	AgentRepoIcons  = []string{"repo", "rocket", "package", "server", "globe", "device-mobile", "beaker", "book", "workflow", "zap", "star", "home"}
+	AgentRepoIcons  = []string{"repo", "rocket", "package", "server", "globe", "device-mobile", "beaker", "book", "workflow", "zap", "star", "home", "comment"}
 )
+
+const projectIcon = "comment"
 
 // AgentRepoMark is the colour and icon a person gave a repo; a name Anorak no longer has counts as not picked.
 type AgentRepoMark struct {
 	Color, Icon string
+	Project     bool // a project, whose icon until picked is the speech bubble wherever it shows
 }
 
 // ColorName is the colour's name, grey until picked.
@@ -48,18 +53,21 @@ func (m AgentRepoMark) ColorName() string {
 	return AgentRepoColors[0]
 }
 
-// IconName is the icon's name, the plain repo until picked.
+// IconName is the icon's name, the plain repo or a project's speech bubble until picked.
 func (m AgentRepoMark) IconName() string {
-	if slices.Contains(AgentRepoIcons, m.Icon) {
+	switch {
+	case slices.Contains(AgentRepoIcons, m.Icon):
 		return m.Icon
+	case m.Project:
+		return projectIcon
 	}
 	return AgentRepoIcons[0]
 }
 
 // Octicon is the icon to draw: the picked one, else fallback, a place's own icon for the repo.
 func (m AgentRepoMark) Octicon(fallback string) string {
-	if slices.Contains(AgentRepoIcons, m.Icon) {
-		return "octicon-" + m.Icon
+	if m.Project || slices.Contains(AgentRepoIcons, m.Icon) {
+		return "octicon-" + m.IconName()
 	}
 	return fallback
 }
@@ -69,7 +77,15 @@ func (s *AgentRepoSetup) Mark() AgentRepoMark {
 	if s == nil {
 		return AgentRepoMark{}
 	}
-	return AgentRepoMark{Color: s.Color, Icon: s.Icon}
+	return AgentRepoMark{Color: s.Color, Icon: s.Icon, Project: s.Project != nil}
+}
+
+// ProjectName is the name of the project the repo is, "" for a code repo.
+func (s *AgentRepoSetup) ProjectName() string {
+	if s == nil || s.Project == nil {
+		return ""
+	}
+	return s.Project.Name
 }
 
 func (*AgentRepoSetup) TableName() string { return "anorak_repo_setup" }
@@ -78,7 +94,8 @@ func init() {
 	db.RegisterModel(new(AgentRepoSetup))
 }
 
-// AgentRepoSetupsOf are the person's rows for the repos and their starting set's (RepoID 0), by repo ID.
+// AgentRepoSetupsOf are the person's rows for the repos and their starting set's (RepoID 0), by repo ID. A project always
+// has one, empty when the person never set it up.
 func AgentRepoSetupsOf(ctx context.Context, userID int64, repoIDs []int64) (map[int64]*AgentRepoSetup, error) {
 	var rows []*AgentRepoSetup
 	if err := db.GetEngine(ctx).Where(builder.Eq{"user_id": userID}.And(builder.In("repo_id", append([]int64{0}, repoIDs...)))).Find(&rows); err != nil {
@@ -87,6 +104,16 @@ func AgentRepoSetupsOf(ctx context.Context, userID int64, repoIDs []int64) (map[
 	byRepo := make(map[int64]*AgentRepoSetup, len(rows))
 	for _, r := range rows {
 		byRepo[r.RepoID] = r
+	}
+	projects, err := ProjectsOf(ctx, repoIDs)
+	if err != nil {
+		return nil, err
+	}
+	for id, p := range projects {
+		if byRepo[id] == nil {
+			byRepo[id] = &AgentRepoSetup{UserID: userID, RepoID: id}
+		}
+		byRepo[id].Project = p
 	}
 	return byRepo, nil
 }

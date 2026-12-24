@@ -346,13 +346,6 @@ onBeforeUnmount(() => {
       >
         <template #overlay>
           <div v-if="graph.graph && !nodes.length" class="pb-no-nodes">{{ sidePane ? st.no_nodes : t.no_nodes }}</div>
-          <div v-if="!locked && (!editsOff || kinds.length && !sidePane)" class="pb-canvas-tools">
-            <template v-if="!editsOff">
-              <button type="button" class="pb-btn pb-toggle" :aria-pressed="snapOn" :title="t.snap_title" @click.stop="toggleSnap">{{ t.snap }}</button>
-              <button v-if="hasSpots" type="button" class="pb-btn" :title="t.tidy_title" @click.stop="tidyUp">{{ t.tidy }}</button>
-            </template>
-            <button v-if="kinds.length && !sidePane" ref="fab" type="button" class="pb-btn pb-fab" :disabled="frozen" aria-haspopup="menu" :aria-expanded="palette" @click.stop="palette ? closePalette() : openPalette([], null)">+ {{ t.add_node }}</button>
-          </div>
           <div v-if="palette" ref="paletteMenu" class="pb-pal" :style="palStyle" role="menu" @click.stop @keydown="menuKeydown($event, leavePalette)">
             <template v-for="(k, i) in kinds" :key="k.uses ?? k.kind">
               <div v-if="k.base && !kinds[i - 1]?.base" class="pb-sh pb-pal-sh" role="presentation">{{ editor.nodes_section }}</div>
@@ -366,6 +359,15 @@ onBeforeUnmount(() => {
             </template>
             <div v-if="editor.kinds_note" class="pb-pal-note" role="presentation">{{ editor.kinds_note }}</div>
             <a v-if="editor.move_link" class="pb-pal-move" role="menuitem" :href="editor.move_link">{{ t.move_workflows }} →</a>
+          </div>
+        </template>
+        <template #foot>
+          <div v-if="!locked && (!editsOff || kinds.length && !sidePane)" class="pb-canvas-tools">
+            <template v-if="!editsOff">
+              <button type="button" class="pb-btn pb-toggle" :aria-pressed="snapOn" :title="t.snap_title" @click.stop="toggleSnap">{{ t.snap }}</button>
+              <button v-if="hasSpots" type="button" class="pb-btn" :title="t.tidy_title" @click.stop="tidyUp">{{ t.tidy }}</button>
+            </template>
+            <button v-if="kinds.length && !sidePane" ref="fab" type="button" class="pb-btn pb-fab" :disabled="frozen" aria-haspopup="menu" :aria-expanded="palette" @click.stop="palette ? closePalette() : openPalette([], null)">+ {{ t.add_node }}</button>
           </div>
         </template>
       </PipelineGraph>

@@ -1,0 +1,1 @@
+<div class="item{{if .Project}} agents-home-project{{end}}" data-value="{{.ID}}" data-text="{{.Short}}">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}<span class="gt-ellipsis">{{.Label}}</span>{{if .Note}}<small>{{.Note}}</small>{{end}}</div>

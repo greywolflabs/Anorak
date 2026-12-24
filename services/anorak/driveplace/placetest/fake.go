@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -60,7 +61,9 @@ type Fake struct {
 	slow     time.Duration
 	dropped  bool
 	free     int64
-	Calls    []Op // every call, in order
+	hooks    map[Op][2]func() // run once, outside the lock: before the next call of an op, and after it
+	lost     Op               // the next call of it goes through and answers a broken connection
+	Calls    []Op             // every call, in order
 }
 
 var _ driveplace.Place = (*Fake)(nil)
@@ -86,6 +89,14 @@ func (f *Fake) Put(p string, data []byte) {
 		f.nodes[p] = n
 	}
 	n.data, n.mod, n.ver = slices.Clone(data), time.Unix(0, f.next()), f.next()
+}
+
+// PutSameTime changes a file's bytes, keeping its modified time, as a tool that sets it back does.
+func (f *Fake) PutSameTime(p string, data []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := f.nodes[p]
+	n.data, n.ver = slices.Clone(data), f.next()
 }
 
 // PutLink adds a link, which places report as KindLink.
@@ -155,6 +166,47 @@ func (f *Fake) DropSession() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dropped = true
+}
+
+// Around runs before (when not nil) as the next call of op begins, and after (when not nil) once it is done, each
+// once and outside the fake's lock, so they may call the place themselves.
+func (f *Fake) Around(op Op, before, after func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hooks == nil {
+		f.hooks = map[Op][2]func(){}
+	}
+	f.hooks[op] = [2]func(){before, after}
+}
+
+// around runs the before hook of op, if any, and answers its after hook for the call to defer.
+func (f *Fake) around(op Op) func() {
+	f.mu.Lock()
+	h := f.hooks[op]
+	delete(f.hooks, op)
+	f.mu.Unlock()
+	if h[0] != nil {
+		h[0]()
+	}
+	return func() {
+		if h[1] != nil {
+			h[1]()
+		}
+	}
+}
+
+// LoseRemove makes the next Remove go through and then answer a broken connection, as when the share's answer is lost.
+func (f *Fake) LoseRemove() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lost = OpRemove
+}
+
+// LoseWrite does the same for the next Write.
+func (f *Fake) LoseWrite() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lost = OpWrite
 }
 
 // SetFree sets the free space Free reports, -1 for unknown.
@@ -258,6 +310,7 @@ func (f *Fake) mkdirs(dir string) {
 }
 
 func (f *Fake) Stat(ctx context.Context, p string) (driveplace.Entry, error) {
+	defer f.around(OpStat)()
 	if err := f.begin(ctx, OpStat); err != nil {
 		return driveplace.Entry{}, err
 	}
@@ -274,6 +327,7 @@ func (f *Fake) Stat(ctx context.Context, p string) (driveplace.Entry, error) {
 }
 
 func (f *Fake) List(ctx context.Context, dir string) ([]driveplace.Entry, error) {
+	defer f.around(OpList)()
 	if err := f.begin(ctx, OpList); err != nil {
 		return nil, err
 	}
@@ -325,6 +379,7 @@ func (f *Fake) Open(ctx context.Context, p string) (driveplace.File, driveplace.
 }
 
 func (f *Fake) Write(ctx context.Context, p string, r io.Reader, limit int64, mode driveplace.WriteMode, expect *driveplace.Token) (driveplace.Entry, error) {
+	defer f.around(OpWrite)()
 	if err := f.begin(ctx, OpWrite); err != nil {
 		return driveplace.Entry{}, err
 	}
@@ -364,10 +419,15 @@ func (f *Fake) Write(ctx context.Context, p string, r io.Reader, limit int64, mo
 	}
 	n = &node{id: f.next(), data: data, mod: time.Unix(0, f.next()), ver: f.next()} // a rename over: a new file id
 	f.nodes[p] = n
+	if f.lost == OpWrite {
+		f.lost = ""
+		return driveplace.Entry{}, driveplace.NewError(driveplace.ErrUnreachable, "the connection to the share broke")
+	}
 	return f.entry(p, n), nil
 }
 
 func (f *Fake) Rename(ctx context.Context, from, to string, mode driveplace.WriteMode, expect *driveplace.Token) error {
+	defer f.around(OpRename)()
 	if err := f.begin(ctx, OpRename); err != nil {
 		return err
 	}
@@ -395,17 +455,20 @@ func (f *Fake) Rename(ctx context.Context, from, to string, mode driveplace.Writ
 	if parent := f.nodes[dirOf(to)]; parent == nil || !parent.dir {
 		return notFound(dirOf(to))
 	}
+	moved := map[string]*node{}
 	for p, m := range f.nodes {
 		if p == from || strings.HasPrefix(p, from+"/") {
 			delete(f.nodes, p)
-			m.ver = f.next()
-			f.nodes[to+strings.TrimPrefix(p, from)] = m
+			moved[to+strings.TrimPrefix(p, from)] = m
 		}
 	}
+	maps.Copy(f.nodes, moved)
+	n.ver = f.next() // the renamed entry's change time moves, not that of what's in a renamed folder, as file systems do
 	return nil
 }
 
 func (f *Fake) Remove(ctx context.Context, p string, expect *driveplace.Token) error {
+	defer f.around(OpRemove)()
 	if err := f.begin(ctx, OpRemove); err != nil {
 		return err
 	}
@@ -426,6 +489,10 @@ func (f *Fake) Remove(ctx context.Context, p string, expect *driveplace.Token) e
 		return driveplace.NewError(driveplace.ErrChanged, p+" changed on the share")
 	}
 	delete(f.nodes, p)
+	if f.lost == OpRemove {
+		f.lost = ""
+		return driveplace.NewError(driveplace.ErrUnreachable, "the connection to the share broke")
+	}
 	return nil
 }
 

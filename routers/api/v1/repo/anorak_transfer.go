@@ -7,9 +7,9 @@ import (
 	"net/http"
 
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/routers/api/v1/shared"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 // CancelTransfer cancels the repository's pending transfer.
@@ -46,5 +46,5 @@ func CancelTransfer(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	ctx.JSON(http.StatusOK, convert.ToRepo(ctx, repo, ctx.Repo.Permission))
+	ctx.JSON(http.StatusOK, shared.ToRepo(ctx, repo, ctx.Repo.Permission))
 }

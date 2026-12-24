@@ -75,6 +75,12 @@ func TestAgentRouteFirstMatch(t *testing.T) {
 		{"POST", "/api/v1/repos/Alex/WebApp/Issues", "", agent.GroupEveryday},
 		{"POST", "/api/v1/repos/alex/webapp%2Fissues", "", agent.GroupDelete}, // an escaped slash stays in its segment, as the router reads it
 		{"POST", "/api/v1/repos/alex/webapp/no-such-route", "", agent.GroupDelete},
+		{"POST", "/api/v1/user/agents/projects", `{"name": "Home lab plans"}`, agent.GroupEveryday},
+		{"PATCH", "/api/v1/user/agents/projects", "", routeRefused},
+		{"POST", "/api/v1/user/agents/projects/3", "", routeRefused},
+		{"PATCH", "/api/v1/repos/alex/notes/agents/project", `{"name": "Notes"}`, agent.GroupRepoSettings},
+		{"POST", "/api/v1/repos/alex/notes/agents/project", "", routeRefused},
+		{"PUT", "/api/v1/repos/alex/notes/agents/project/pick", `{"workspace_mode": "own_branch"}`, routeRefused}, // a person picks how their chats work
 	} {
 		t.Run(c.method+c.path, func(t *testing.T) {
 			req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))

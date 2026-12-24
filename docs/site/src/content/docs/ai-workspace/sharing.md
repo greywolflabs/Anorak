@@ -19,7 +19,9 @@ they become its driver, and its next turns use their own sign-in to the engine. 
 theirs, the task goes on with the model it ran on, with no instructions, at the engine's own effort (or, when the new
 driver isn't signed in to that engine there or the host doesn't have it, the default model of an engine they are signed
 in to), and its reviewers become the first 8 of the new driver's Reviewers. They can pick one of their own agents
-from then on. The answers the old driver gave to tool requests don't carry over.
+from then on. The answers the old driver gave to tool requests don't carry over. The task's
+[terminal](/terminal/#from-a-task) follows the driver too: the new driver's Work turns run in a folder of their own,
+from what's on the task's branch, and what the old driver hadn't pushed stays in theirs.
 
 ## Who can see a task
 
@@ -104,14 +106,14 @@ task's agent can work with its runner templates:
   official image at the version those files name. When production changed since the draft started, its changes come
   in first; for a file both changed, the agent picks whose version to keep. Nothing runs and nothing is applied.
 - **Put the draft up for promotion**: the chat shows the draft's card, with the files it changes, the runner counts,
-  **Open draft** (the Fleet page's Edit tab on the task's draft), **▶ Try template** and **Promote to production**.
+  **Open draft** (the Fleet page's Edit tab on the task's draft), **▶ Try template** and **Apply**.
   Under **Ask me** for Pipelines and Actions, it asks you first on a card naming the files, the count changes and what
   Promote will still need. When you aren't a site administrator, the card names who can promote it instead, and leaves
   out which repositories exist and the machine's capacity: a site administrator checks those at Promote.
 
-![A task's chat: the agent says it added a maven template to the task's fleet draft, and the draft's card below lists runners/fleet.yaml with maven: 2 and the new runners/templates/maven.yaml, with Open draft, Try template and Promote to production](../../../assets/agent-fleet-draft-card.png)
+![A task's chat: the agent says it added a maven template to the task's fleet draft, and the draft's card below lists runners/fleet.yaml with maven: 2 and the new runners/templates/maven.yaml, with Open draft, Try template and Apply](../../../assets/agent-fleet-draft-card.png)
 
-**Promote to production** is one click when nothing needs confirming; otherwise it opens the Promote dialog on the Edit
+**Apply** is one click when nothing needs confirming; otherwise it opens the Promote dialog on the Edit
 tab, as [Drafts and Promote](/runner-templates/#drafts-and-promote) describes. The card acts only while the draft is
 what it shows: when the agent changes the draft afterwards, it puts it up again on a new card.
 

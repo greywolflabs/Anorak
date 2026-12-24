@@ -18,6 +18,7 @@ func TestAgentsLiveFilter(t *testing.T) {
 	assert.Equal(t, agentsLiveDrop, f.message([]byte(`{"kind":"delta.message","after":5}`)), "a delta older than what was sent")
 	assert.Equal(t, agentsLiveResync, f.message([]byte(`{"seq":8}`)), "a missed event")
 	assert.Equal(t, agentsLiveDrop, f.message([]byte(`not json`)))
+	assert.Equal(t, agentsLiveForward, f.message([]byte(`{"type":"state"}`)), "a change that writes no event, such as Add code")
 
 	assert.False(t, f.head(7), "an event can still be on its way at one check")
 	assert.True(t, f.head(7), "but not at the next")

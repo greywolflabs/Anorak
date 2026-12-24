@@ -1,6 +1,6 @@
 {{range .Hits}}
 <a class="agent-sidebar-item agent-sidebar-two agent-sidebar-hit{{if .Folded}} agent-sidebar-folded{{end}}" href="{{.Link}}" data-task="{{.Path}}">
-	<span class="agent-dot agent-dot-{{.Dot}}" aria-hidden="true"></span>
+	{{template "shared/anorak/task_dot" .Dot}}
 	<span class="agent-sidebar-title">
 		<span class="agent-sidebar-hit-top"><span class="agent-sidebar-name gt-ellipsis">{{.Title}}</span><span class="agent-sidebar-tag">{{.Age}}</span></span>
 		<span class="agent-sidebar-where gt-ellipsis">{{if .Where}}{{template "shared/anorak/repo_square" (dict "Mark" .Mark "Name" .Where)}}{{.Where}} · {{end}}{{if .Driver}}{{.Driver}} · {{end}}<span class="agent-sidebar-hit-status-{{.Dot}}">{{.Status}}</span></span>

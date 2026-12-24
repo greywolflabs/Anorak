@@ -17,6 +17,7 @@ import (
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/journal"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -211,4 +212,28 @@ func listAgentEventsOnce(ctx context.Context, j *agentJournal, task *anorak_mode
 		return events, 0, nil
 	}
 	return events, end, nil
+}
+
+// DriverBuildTurns is how many build turns a task's driver has had since they took it, leaving out those whose folder
+// the agent host couldn't prepare: the task page's driverBuildTurns, for the Terminal page, which doesn't read the journal.
+func DriverBuildTurns(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask) (int64, error) {
+	since, err := anorak_model.LatestAgentEventSeq(ctx, task.ID, agent.KindTaskTakeover)
+	if err != nil {
+		return 0, err
+	}
+	builds, failed, err := anorak_model.AgentBuildTurnsSince(ctx, task.ID, since)
+	if err != nil {
+		return 0, err
+	}
+	for _, seq := range failed {
+		events, _, err := ListAgentEvents(ctx, repo, task.Index, seq-1, 1)
+		if err != nil {
+			return 0, err
+		}
+		var d agent.TurnFailed
+		if len(events) == 1 && json.Unmarshal(events[0].Data, &d) == nil && strings.HasPrefix(d.Reason, "workspace_") {
+			builds--
+		}
+	}
+	return builds, nil
 }

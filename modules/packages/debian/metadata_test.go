@@ -7,7 +7,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/util"
@@ -50,6 +52,22 @@ func TestParsePackage(t *testing.T) {
 		p, err := ParsePackage(data)
 		assert.Nil(t, p)
 		assert.ErrorIs(t, err, GlobalVars().ErrMissingControlFile)
+	})
+
+	t.Run("NegativeSize", func(t *testing.T) {
+		hdr := fmt.Sprintf("%-16s%-12s%-6s%-6s%-8s%-10s`\n", "control.tar", "0", "0", "0", "644", "-1")
+
+		p, err := ParsePackage(strings.NewReader("!<arch>\n" + hdr))
+		assert.Nil(t, p)
+		assert.ErrorIs(t, err, util.ErrInvalidArgument)
+	})
+
+	t.Run("MissingPadding", func(t *testing.T) {
+		hdr := fmt.Sprintf("%-16s%-12s%-6s%-6s%-8s%-10s`\n", "debian-binary", "0", "0", "0", "644", "3")
+
+		p, err := ParsePackage(strings.NewReader("!<arch>\n" + hdr + "2.0"))
+		assert.Nil(t, p)
+		assert.ErrorIs(t, err, util.ErrInvalidArgument)
 	})
 
 	t.Run("Compression", func(t *testing.T) {
@@ -116,6 +134,14 @@ func TestParsePackage(t *testing.T) {
 				assert.NotNil(t, p)
 				assert.NoError(t, err)
 				assert.Equal(t, "gitea", p.Name)
+
+				t.Run("AfterOddSizedMember", func(t *testing.T) {
+					data := createArchive(map[string][]byte{"debian-binary": []byte("2.0"), "control.tar" + c.Extension: cbuf.Bytes()})
+
+					p, err := ParsePackage(data)
+					assert.NoError(t, err)
+					assert.Equal(t, "gitea", p.Name)
+				})
 
 				t.Run("TrailingSlash", func(t *testing.T) {
 					data := createArchive(map[string][]byte{"control.tar" + c.Extension + "/": cbuf.Bytes()})

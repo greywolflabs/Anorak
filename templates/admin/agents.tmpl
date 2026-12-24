@@ -17,6 +17,14 @@
 					</div>
 					<p class="help">{{if .AgentsBlocked}}{{.AgentsBlocked}}{{else if .AgentsSetInINI}}{{ctx.Locale.Tr "agents.settings.enabled_ini"}}{{else}}{{ctx.Locale.Tr "agents.settings.enabled_desc"}}{{end}}</p>
 				</div>
+				<div class="field">
+					<div class="ui checkbox{{if .PreviewsSetInINI}} disabled{{end}}">
+						<input id="agents-previews" name="previews" type="checkbox"{{if .PreviewsSwitchOn}} checked{{end}}{{if .PreviewsSetInINI}} disabled{{end}}>
+						<label for="agents-previews">{{ctx.Locale.Tr "agents.settings.previews"}}</label>
+					</div>
+					<p class="help">{{if .PreviewsSetInINI}}{{ctx.Locale.Tr "agents.settings.previews_ini"}}{{else}}{{ctx.Locale.Tr "agents.settings.previews_desc"}}{{end}}</p>
+					<p class="help">{{if .PreviewDomain}}{{ctx.Locale.Tr "agents.settings.previews_domain" .PreviewDomain}}{{else if .PreviewsNeedDomain}}{{ctx.Locale.Tr "agents.settings.previews_need_domain"}}{{else}}{{ctx.Locale.Tr "agents.settings.previews_ports" .PreviewPorts .PreviewHost}}{{end}}</p>
+				</div>
 				<div class="grouped fields">
 					<label>{{ctx.Locale.Tr "agents.settings.policy"}}</label>
 					<div class="field">

@@ -670,6 +670,20 @@ func TestAgentRunnerBatchChecks(t *testing.T) {
 	}})
 	_, err = IngestRunnerBatch(f.ctx, f.repo, index, 1, attempt, gen, []RunnerEvent{refs})
 	require.NoError(t, err, "files, skills and MCP servers, counts, and the repo's other tasks the turn read")
+	sessions := runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{
+		{Kind: agent.ContextSession, Reason: agent.SessionNew, Why: []string{"pause", "later_code", "state", "pause"}},
+		{Kind: agent.ContextSession, Reason: agent.SessionContinued},
+		{Kind: agent.ContextCompaction, Trigger: "auto", BeforeTokens: 967_000, AfterTokens: 31_000},
+		{Kind: agent.ContextCompaction},
+		{Kind: agent.ContextTasksSnapshot, Count: 3, Reason: agent.ContextKept},
+	}})
+	_, err = IngestRunnerBatch(f.ctx, f.repo, index, 1, attempt, gen, []RunnerEvent{sessions})
+	require.NoError(t, err, "how the session started, a later host's code dropped, its compactions, and a block it kept")
+	stored, err := journal.Read(f.ctx, f.journal(), index, "", 0)
+	require.NoError(t, err)
+	var loaded agent.ContextLoaded
+	require.NoError(t, json.Unmarshal(stored[len(stored)-1].Events[0].Data, &loaded))
+	assert.Equal(t, []string{"pause", "state"}, loaded.Items[0].Why)
 	tooMany := make([]agent.ContextItem, agent.MaxContextItems+1)
 	for i := range tooMany {
 		tooMany[i] = agent.ContextItem{Kind: agent.ContextTasksList}
@@ -694,6 +708,12 @@ func TestAgentRunnerBatchChecks(t *testing.T) {
 		"a count past the bound":           runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: "skill", Count: 10_001, Scope: agent.ContextScopeUser}}}),
 		"left out turns without a range":   runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: agent.ContextHistoryLeftOut, FromTurn: 1, ToTurn: 2}}}),
 		"left out tasks of a file":         runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: "instructions", Path: "AGENTS.md", LeftOut: 2}}}),
+		"a continued session with reasons": runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: agent.ContextSession, Reason: agent.SessionContinued, Why: []string{"pause"}}}}),
+		"a session of no reason":           runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: agent.ContextSession}}}),
+		"a kept file":                      runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: "instructions", Path: "AGENTS.md", Reason: agent.ContextKept}}}),
+		"a kept page of tasks":             runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: agent.ContextTasksList, Reason: agent.ContextKept}}}),
+		"a compaction's figure on a file":  runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: "instructions", Path: "AGENTS.md", BeforeTokens: 3}}}),
+		"a compaction trigger in words":    runnerEvent(agent.KindContextLoaded, task.TurnID, agent.ContextLoaded{Items: []agent.ContextItem{{Kind: agent.ContextCompaction, Trigger: "Near the window"}}}),
 
 		"a revision out of order": runnerEvent(agent.KindPlanRevised, task.TurnID, agent.PlanRevised{RevisionID: newAgentID(), Number: 5, Text: "x"}),
 		"a bad call_id":           runnerEvent(agent.KindToolResult, task.TurnID, agent.ToolResult{CallID: "has spaces", Status: agent.ToolOK}),

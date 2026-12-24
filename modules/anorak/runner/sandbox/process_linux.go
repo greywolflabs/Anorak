@@ -55,6 +55,12 @@ func (t *tree) settle(d time.Duration) { reapChildrenFor(d) }
 
 func (t *tree) end() { endDescendants(t.pgid) }
 
+// pids are every process under the launcher, which as a subreaper inherits whatever the program left.
+func (t *tree) pids() []int {
+	pids, _ := descendants(os.Getpid())
+	return pids
+}
+
 // watchRunner sends on stop once the runner process is gone, or at once when it already is.
 func watchRunner(pid int, stop chan<- os.Signal) error {
 	fd, err := unix.PidfdOpen(pid, 0)

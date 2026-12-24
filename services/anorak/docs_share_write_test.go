@@ -12,6 +12,9 @@ import (
 	"testing"
 
 	anorak_model "gitea.dev/models/anorak"
+	"gitea.dev/models/db"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/docs"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -26,6 +29,25 @@ func (f *docsFixture) revisions(doc *anorak_model.Doc) []*anorak_model.DocRevisi
 	list, err := anorak_model.ListDocRevisions(f.ctx, doc.ID)
 	require.NoError(f.t, err)
 	return list
+}
+
+// binAt is the docs in Deleted files deleted from folder.
+func (f *docsFixture) binAt(folder string) (out []*anorak_model.Doc) {
+	list, err := anorak_model.ListBinDocs(f.ctx, RepoDrive(f.repo).Scope())
+	require.NoError(f.t, err)
+	for _, doc := range list {
+		if doc.Folder == folder {
+			out = append(out, doc)
+		}
+	}
+	return out
+}
+
+// fileAt is the Drive's file at p, nil when there is none.
+func (f *docsFixture) fileAt(p string) *anorak_model.Doc {
+	doc, err := anorak_model.GetDocByPath(f.ctx, RepoDrive(f.repo).Scope(), docs.KindDoc, 0, strings.ToLower(p))
+	require.NoError(f.t, err)
+	return doc
 }
 
 func (f *docsFixture) docAt(p string) *anorak_model.Doc {
@@ -148,7 +170,7 @@ func TestDriveShareWrite(t *testing.T) {
 	changes := len(driveChanges(t))
 	_, err = ListDriveFolder(ctx, d, "G/F2")
 	require.NoError(t, err)
-	assert.Equal(t, 1, f.docAt("G/F2/x.md").Revisions, "the move's new versions are recorded")
+	assert.Equal(t, 1, f.docAt("G/F2/x.md").Revisions, "its files keep their versions")
 	assert.Equal(t, []string{"uploaded doc G/F2/outside.txt"}, driveChanges(t)[changes:])
 	_, err = MoveFolder(ctx, d, f.owner, "Empty", "G")
 	require.ErrorIs(t, err, ErrDocExists, "the target is there")
@@ -233,7 +255,7 @@ func TestDriveShareWrite(t *testing.T) {
 	fake.Fail(placetest.OpRemove, driveplace.ErrChanged, 2)
 	require.ErrorIs(t, DeleteDoc(ctx, d, f.owner, a.ID), ErrDocShareChanged)
 	assert.Equal(t, "elsewhere", string(fake.Data("Other/A2.md")))
-	assert.NotNil(t, f.docAt("Other/A2.md"))
+	assert.NotNil(t, f.fileAt("Other/A2.md"))
 
 	// agents write there too, with the task on the revision; artifacts stay on this server
 	task := f.task(1)
@@ -339,7 +361,7 @@ func TestDriveShareWriteFailures(t *testing.T) {
 	fake.Fail(placetest.OpRemove, driveplace.ErrUnreachable, 1)
 	require.ErrorAs(t, DeleteDoc(ctx, d, f.owner, now.ID), &shareErr)
 	assert.NotNil(t, fake.Data("four.txt"))
-	assert.NotNil(t, f.docAt("four.txt"), "nothing recorded")
+	assert.NotNil(t, f.fileAt("four.txt"), "nothing recorded")
 	shareDown.Clear()
 
 	fake.ChangeBetween("four.txt") // changes right after the write's Stat, so the write finds another version twice
@@ -382,6 +404,9 @@ func TestDriveShareWriteFolder(t *testing.T) {
 	require.Error(t, err)
 	_, err = MoveFolder(ctx, d, f.owner, "Docs", "Moved")
 	require.NoError(t, err)
+	_, err = ListDriveFolder(ctx, d, "Moved")
+	require.NoError(t, err)
+	assert.Equal(t, 3, f.docAt("Moved/a.md").Revisions, "a folder's rename leaves its files' versions as they were")
 	_, _, err = DeleteDriveFolder(ctx, d, f.owner, "Moved")
 	require.NoError(t, err)
 	entries, err := os.ReadDir(dir)
@@ -393,3 +418,484 @@ func TestDriveShareWriteFolder(t *testing.T) {
 type noClose struct{ driveplace.Place }
 
 func (noClose) Close() error { return nil }
+
+func TestDriveShareDeleteUnreadFolder(t *testing.T) {
+	f := newDocsFixture(t)
+	ctx := f.ctx
+	fake, _ := f.onShare()
+	d := RepoDrive(f.repo)
+	fake.Put("Reports/a.md", []byte("a"))
+	fake.Put("Reports/Q1/b.md", []byte("b"))
+	fake.Put("Reports/Q1/c.md", []byte("c"))
+	list, err := ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Reports"}, list.Folders)
+	assert.Empty(t, filterPrefix(f.drivePaths(docs.KindDoc), "Reports"), "a folder isn't read with its parent")
+
+	_, kept, err := DeleteDriveFolder(ctx, d, f.owner, "Reports")
+	require.NoError(t, err)
+	assert.True(t, kept, "files nobody read stay on the share")
+	assert.Len(t, filterPrefix(fake.Names(), "Reports"), 5)
+
+	restore := test.MockVariableValue(&setting.AnorakDocs.ShareMaxFiles, 2)
+	n, _, _, capped, err := ReadDriveFolder(ctx, d, "Reports")
+	restore()
+	require.NoError(t, err)
+	assert.True(t, capped)
+	assert.Equal(t, 2, n, "the files read before SHARE_MAX_FILES")
+
+	n, folderPrint, seen, capped, err := ReadDriveFolder(ctx, d, "Reports")
+	require.NoError(t, err)
+	assert.False(t, capped)
+	assert.Equal(t, 3, n, "the folders under it are read too")
+	assert.Equal(t, []string{"Q1"}, seen)
+	fake.Put("Reports/Q1/late.md", []byte("late"))
+	_, err = ListDriveFolder(ctx, d, "Reports/Q1")
+	require.NoError(t, err)
+	_, _, err = DeleteDriveFolderAt(ctx, d, f.owner, "Reports", folderPrint, seen)
+	require.ErrorIs(t, err, ErrDocConflict, "a file read after the count")
+	assert.Len(t, filterPrefix(fake.Names(), "Reports"), 6)
+
+	n, folderPrint, seen, _, err = ReadDriveFolder(ctx, d, "Reports")
+	require.NoError(t, err)
+	assert.Equal(t, 4, n)
+	require.NoError(t, fake.Mkdir(ctx, "Reports/Q1/Late"))
+	require.NoError(t, fake.Mkdir(ctx, "Reports/q1"))
+	gone, kept, err := DeleteDriveFolderAt(ctx, d, f.owner, "Reports", folderPrint, seen)
+	require.NoError(t, err)
+	assert.True(t, kept, "empty folders made after the count stay")
+	assert.Len(t, gone, 4)
+	assert.Equal(t, []string{"Reports", "Reports/Q1", "Reports/Q1/Late", "Reports/q1"}, filterPrefix(fake.Names(), "Reports"))
+
+	require.NoError(t, fake.RemoveDir(ctx, "Reports/Q1/Late"))
+	require.NoError(t, fake.RemoveDir(ctx, "Reports/Q1"))
+	_, folderPrint, seen, _, err = ReadDriveFolder(ctx, d, "Reports")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"q1"}, seen)
+	_, kept, err = DeleteDriveFolderAt(ctx, d, f.owner, "Reports", folderPrint, seen)
+	require.NoError(t, err)
+	assert.False(t, kept)
+	assert.Empty(t, filterPrefix(fake.Names(), "Reports"))
+}
+
+// TestDriveShareRecordFailed: a write whose record fails after the share changed is recorded later with the same doc
+//: a move keeps its ID and history, a delete lands in Deleted
+// files by its writer as one delete, a removal for good leaves nothing there, and a restore's retry finishes it.
+func TestDriveShareRecordFailed(t *testing.T) {
+	f := newDocsFixture(t)
+	ctx := f.ctx
+	fake, _ := f.onShare()
+	d := RepoDrive(f.repo)
+	driveSignals(t)
+	addDriveTrigger(t, "drive", &anorak_model.EventConfig{Type: "drive"})
+	defer test.MockVariableValue(&shareRecordFails, nil)()
+	failNext := func(times ...int) {
+		fails := 1
+		if len(times) > 0 {
+			fails = times[0]
+		}
+		shareRecordFails = func() error {
+			if fails--; fails >= 0 {
+				return errors.New("the database went away")
+			}
+			return nil
+		}
+	}
+
+	a, _, err := f.put(f.owner, "a.md", "one")
+	require.NoError(t, err)
+	_, _, err = f.put(f.owner, "a.md", "two")
+	require.NoError(t, err)
+	failNext(4) // the move's record, then three tries to record it later, as while the database is away
+	_, err = MoveDoc(ctx, d, f.owner, a.ID, "Moved/a2.md")
+	require.Error(t, err)
+	assert.Equal(t, "two", string(fake.Data("Moved/a2.md")))
+	changes := len(driveChanges(t))
+	for range 3 {
+		_, err = ListDriveFolder(ctx, d, "")
+		require.Error(t, err, "kept for the next try")
+	}
+	assert.Equal(t, a.ID, f.docAt("a.md").ID, "and the old file isn't taken as deleted meanwhile")
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	moved := f.fileAt("Moved/a2.md")
+	require.NotNil(t, moved)
+	assert.Equal(t, a.ID, moved.ID, "the same doc")
+	assert.Equal(t, 2, moved.Revisions, "with its history")
+	assert.Equal(t, anorak_model.DocOutsideNone, moved.Outside)
+	assert.Empty(t, f.drivePaths(docs.KindBin))
+	assert.Equal(t, []string{"moved doc Moved/a2.md from a.md"}, driveChanges(t)[changes:], "by the person")
+
+	// an edit there before the move is recorded, even one keeping the file's size and modified time, is found after it
+	c, _, err := f.put(f.owner, "c.md", "cccc")
+	require.NoError(t, err)
+	failNext()
+	_, err = MoveDoc(ctx, d, f.owner, c.ID, "c2.md")
+	require.Error(t, err)
+	fake.PutSameTime("c2.md", []byte("dddd"))
+	for range 2 {
+		_, err = ListDriveFolder(ctx, d, "")
+		require.NoError(t, err)
+	}
+	c = f.docAt("c2.md")
+	assert.Equal(t, "dddd", f.read(c, c.LatestRevisionID))
+
+	_, _, err = f.put(f.owner, "F/x.md", "x")
+	require.NoError(t, err)
+	_, _, err = f.put(f.owner, "F/sub/y.md", "y")
+	require.NoError(t, err)
+	x := f.docAt("F/x.md")
+	failNext()
+	_, err = MoveFolder(ctx, d, f.owner, "F", "G")
+	require.Error(t, err)
+	_, err = ListDriveFolder(ctx, d, "G")
+	require.NoError(t, err)
+	assert.Equal(t, x.ID, f.docAt("G/x.md").ID)
+	assert.NotNil(t, f.fileAt("G/sub/y.md"))
+	assert.Nil(t, f.fileAt("F/x.md"))
+	assert.Empty(t, f.drivePaths(docs.KindBin))
+
+	_, _, err = f.put(f.owner, "H/1.md", "1")
+	require.NoError(t, err)
+	_, _, err = f.put(f.owner, "H/2.md", "2")
+	require.NoError(t, err)
+	failNext()
+	_, _, err = DeleteDriveFolder(ctx, d, f.owner, "H")
+	require.Error(t, err)
+	assert.Nil(t, fake.Data("H/1.md"))
+	_, _, err = f.put(f.owner, "later.md", "l")
+	require.NoError(t, err, "the next write records it first")
+	bin, err := anorak_model.ListBinDocs(ctx, d.Scope())
+	require.NoError(t, err)
+	require.Len(t, bin, 2)
+	for _, b := range bin {
+		assert.Equal(t, f.owner.Doer.ID, b.DeleterID)
+		assert.False(t, b.DeletedOnShare)
+		assert.Equal(t, "H", b.DeletedFolder)
+		assert.Equal(t, bin[0].DeleteGroup, b.DeleteGroup, "one delete")
+	}
+
+	failNext()
+	_, err = RestoreFromBin(ctx, d, f.owner, bin[0].ID, "", true)
+	require.Error(t, err)
+	assert.Equal(t, "1", string(fake.Data("H/1.md")))
+	_, err = db.GetEngine(ctx).Where("op = ?", anorak_model.ShareChangeRestore).Cols("token").Update(&anorak_model.DriveShareChange{})
+	require.NoError(t, err) // as a crash before the written versions were noted: the files are known by their bytes
+	unwritten, err := fake.Stat(ctx, bin[1].Path().String())
+	require.NoError(t, err)
+	require.NoError(t, fake.Remove(ctx, bin[1].Path().String(), &unwritten.Token)) // and before the second was written
+	back, err := RestoreFromBin(ctx, d, f.owner, bin[0].ID, "", true)
+	require.NoError(t, err, "the retry finishes it, rather than finding the name taken")
+	assert.Len(t, back, 2)
+	assert.Equal(t, bin[0].ID, f.docAt(bin[0].Path().String()).ID)
+	assert.Empty(t, f.drivePaths(docs.KindBin))
+	_, err = ListDriveFolder(ctx, d, "H")
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.docAt("H/1.md").Revisions)
+	assert.Len(t, filterPrefix(f.drivePaths(docs.KindDoc), "H"), 2, "no second rows")
+	_, err = RestoreFromBin(ctx, d, DocWriter{Doer: unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})}, bin[1].ID, "", true)
+	require.ErrorIs(t, err, ErrDocPermission, "answered only to a writer")
+	again, err := RestoreFromBin(ctx, d, f.owner, bin[1].ID, "", true)
+	require.NoError(t, err, "asked again, the restore is done")
+	assert.Len(t, again, 1)
+
+	g := f.docAt("later.md")
+	failNext()
+	require.Error(t, DeleteDocAt(ctx, d, f.owner, g.ID, g.LatestRevisionID, g.LowerPath))
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	assert.Nil(t, f.fileAt("later.md"))
+	assert.Empty(t, f.drivePaths(docs.KindBin), "a removal for good leaves no copy in Deleted files")
+
+	// a folder another computer put in place of the moved one: dropped, the listings take what's there
+	_, _, err = f.put(f.owner, "P/p.md", "p")
+	require.NoError(t, err)
+	p := f.docAt("P/p.md")
+	failNext()
+	_, err = MoveFolder(ctx, d, f.owner, "P", "Q")
+	require.Error(t, err)
+	q, err := fake.Stat(ctx, "Q/p.md")
+	require.NoError(t, err)
+	require.NoError(t, fake.Remove(ctx, "Q/p.md", &q.Token))
+	require.NoError(t, fake.RemoveDir(ctx, "Q"))
+	fake.Put("Q/other.md", []byte("o"))
+	for range 2 {
+		_, err = ListDriveFolder(ctx, d, "")
+		require.NoError(t, err)
+	}
+	_, err = ListDriveFolder(ctx, d, "Q")
+	require.NoError(t, err)
+	assert.Nil(t, f.fileAt("Q/p.md"))
+	assert.NotEqual(t, p.ID, f.docAt("Q/other.md").ID)
+	assert.Contains(t, f.drivePaths(docs.KindBin), "P/p.md", "deleted on the share")
+
+	// the target gone from the share meanwhile: the change is dropped and the listing takes the file as found
+	b, _, err := f.put(f.owner, "b.md", "b")
+	require.NoError(t, err)
+	failNext()
+	_, err = MoveDoc(ctx, d, f.owner, b.ID, "b2.md")
+	require.Error(t, err)
+	e, err := fake.Stat(ctx, "b2.md")
+	require.NoError(t, err)
+	require.NoError(t, fake.Remove(ctx, "b2.md", &e.Token))
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	assert.NotNil(t, f.fileAt("b.md"), "a listing that read the share while the change was pending leaves it")
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	assert.Nil(t, f.fileAt("b.md"))
+	assert.Contains(t, f.drivePaths(docs.KindBin), "b.md", "deleted on the share, its kept version in Deleted files")
+
+	// a removal the share makes but whose answer is lost: settled later into the same delete
+	_, _, err = f.put(f.owner, "U/1.md", "1")
+	require.NoError(t, err)
+	_, _, err = f.put(f.owner, "U/2.md", "2")
+	require.NoError(t, err)
+	fake.Around(placetest.OpRemove, nil, fake.LoseRemove)
+	_, _, err = DeleteDriveFolder(ctx, d, f.owner, "U")
+	var shareErr *ShareError
+	require.ErrorAs(t, err, &shareErr)
+	assert.Empty(t, filterPrefix(fake.Names(), "U/"), "both removed")
+	shareDown.Clear()
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	var groups []int64
+	for _, b := range f.binAt("U") {
+		assert.Equal(t, f.owner.Doer.ID, b.DeleterID)
+		assert.False(t, b.DeletedOnShare)
+		groups = append(groups, b.DeleteGroup)
+	}
+	require.Len(t, groups, 2)
+	assert.Equal(t, groups[0], groups[1], "one delete")
+
+	// a group restore whose second name another computer takes after the first file was written, and whose undo fails:
+	// a retry puts back the first and still finds the second's name taken, which shows on the next refresh
+	u, err := anorak_model.ListBinGroup(ctx, d.Scope(), groups[0]) // in the order the restore writes them
+	require.NoError(t, err)
+	require.Len(t, u, 2)
+	fake.Around(placetest.OpWrite, nil, func() {
+		fake.Put(u[1].Path().String(), []byte("theirs"))
+		fake.Fail(placetest.OpRemove, driveplace.ErrUnreachable, 1)
+	})
+	_, err = RestoreFromBin(ctx, d, f.owner, u[0].ID, "", true)
+	require.ErrorIs(t, err, ErrDocShareNameTaken)
+	_, err = RestoreFromBin(ctx, d, f.owner, u[0].ID, "", true)
+	require.ErrorIs(t, err, ErrDocShareNameTaken, "not answered as done")
+	assert.Equal(t, u[0].ID, f.docAt(u[0].Path().String()).ID)
+	_, err = ListDriveFolder(ctx, d, "U")
+	require.NoError(t, err)
+	theirs := f.fileAt(u[1].Path().String())
+	require.NotNil(t, theirs)
+	assert.NotEqual(t, u[1].ID, theirs.ID)
+	assert.Equal(t, []string{u[1].Path().String()}, filterPrefix(f.drivePaths(docs.KindBin), "U"))
+}
+
+// TestDriveShareListingSkipsOwnChanges: a listing that reads the share while Anorak adds and removes a file there
+// doesn't add it back.
+func TestDriveShareListingSkipsOwnChanges(t *testing.T) {
+	f := newDocsFixture(t)
+	ctx := f.ctx
+	fake, _ := f.onShare()
+	d := RepoDrive(f.repo)
+	driveSignals(t)
+	addDriveTrigger(t, "drive", &anorak_model.EventConfig{Type: "drive"})
+	_, err := ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+
+	fake.Around(placetest.OpList, func() {
+		_, _, err := f.put(f.owner, "flash.md", "f")
+		assert.NoError(t, err)
+	}, func() {
+		assert.NoError(t, DeleteDoc(ctx, d, f.owner, f.docAt("flash.md").ID))
+	})
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	assert.Nil(t, fake.Data("flash.md"))
+	assert.Nil(t, f.fileAt("flash.md"), "not added back")
+	assert.Equal(t, []string{"uploaded doc flash.md", "deleted doc flash.md"}, driveChanges(t))
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"flash.md"}, f.drivePaths(docs.KindBin))
+
+	// a move onto a file another computer just added, which the share refuses, doesn't keep the listing from it
+	m, _, err := f.put(f.owner, "m.md", "m")
+	require.NoError(t, err)
+	fake.Put("theirs.md", []byte("t"))
+	fake.Around(placetest.OpList, nil, func() {
+		_, err := MoveDoc(ctx, d, f.owner, m.ID, "theirs.md")
+		assert.ErrorIs(t, err, ErrDocExists)
+	})
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	assert.NotNil(t, f.fileAt("theirs.md"), "shown on this refresh")
+	assert.Equal(t, m.ID, f.docAt("m.md").ID)
+
+	// an upload whose record fails while a listing reads the share: that listing records it once, by the person
+	defer test.MockVariableValue(&shareRecordFails, nil)()
+	changes := len(driveChanges(t))
+	fake.Around(placetest.OpList, nil, func() {
+		shareRecordFails = func() error { shareRecordFails = nil; return errors.New("the database went away") }
+		_, _, err := f.put(f.owner, "during.md", "d")
+		assert.Error(t, err)
+	})
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	during := f.fileAt("during.md")
+	require.NotNil(t, during)
+	assert.Equal(t, anorak_model.DocOutsideNone, during.Outside)
+	assert.Equal(t, 1, during.Revisions)
+	assert.Equal(t, []string{"uploaded doc during.md"}, driveChanges(t)[changes:])
+}
+
+// TestDriveShareFolderMoveKeepsVersions: a folder move keeps its files' versions, so a change made on the share before
+// it is found after it, even one that kept the file's size and modified time.
+func TestDriveShareFolderMoveKeepsVersions(t *testing.T) {
+	f := newDocsFixture(t)
+	ctx := f.ctx
+	fake, _ := f.onShare()
+	d := RepoDrive(f.repo)
+	_, _, err := f.put(f.owner, "K/k.md", "aaaa")
+	require.NoError(t, err)
+	fake.PutSameTime("K/k.md", []byte("bbbb"))
+	_, err = MoveFolder(ctx, d, f.owner, "K", "L")
+	require.NoError(t, err)
+	_, err = ListDriveFolder(ctx, d, "L")
+	require.NoError(t, err)
+	k := f.docAt("L/k.md")
+	assert.Equal(t, 2, k.Revisions, "the outside change is recorded")
+	assert.Equal(t, "bbbb", f.read(k, k.LatestRevisionID))
+}
+
+// TestDriveShareWriteRecordFailed: an upload or edit whose record fails after the share took it is recorded later as
+// its write would have been, by its writer, with its version kept for a type that keeps history, and its staged blob
+// kept until then and no longer.
+func TestDriveShareWriteRecordFailed(t *testing.T) {
+	f := newDocsFixture(t)
+	ctx := f.ctx
+	fake, row := f.onShare()
+	d := RepoDrive(f.repo)
+	driveSignals(t)
+	addDriveTrigger(t, "drive", &anorak_model.EventConfig{Type: "drive"})
+	defer test.MockVariableValue(&shareRecordFails, nil)()
+	failNext := func(times int) {
+		shareRecordFails = func() error {
+			if times--; times >= 0 {
+				return errors.New("the database went away")
+			}
+			return nil
+		}
+	}
+	pending := func() []*anorak_model.DriveShareChange {
+		list, err := anorak_model.ListPendingDriveShareChanges(ctx, row.ID)
+		require.NoError(t, err)
+		return list
+	}
+	list := func() {
+		_, err := ListDriveFolder(ctx, d, "")
+		require.NoError(t, err)
+	}
+	forgetToken := func() { // as a crash before the written version was noted: the file is known by its bytes
+		_, err := db.GetEngine(ctx).Where("done = ?", false).Cols("token").Update(&anorak_model.DriveShareChange{})
+		require.NoError(t, err)
+	}
+	byNumber := func(doc *anorak_model.Doc, n int) *anorak_model.DocRevision {
+		for _, r := range f.revisions(doc) {
+			if r.Number == n {
+				return r
+			}
+		}
+		t.Fatalf("no revision %d", n)
+		return nil
+	}
+
+	failNext(4) // the upload's record, then three tries to record it later, as while the database is away
+	_, _, err := f.put(f.owner, "a.md", "one")
+	require.Error(t, err)
+	assert.Equal(t, "one", string(fake.Data("a.md")))
+	notes := pending()
+	require.Len(t, notes, 1)
+	assert.NotEmpty(t, notes[0].Token, "the written version is noted")
+	assert.Contains(t, f.blobs(), notes[0].BlobPath, "its blob is kept")
+	held, err := anorak_model.DocBlobRecorded(ctx, notes[0].BlobPath)
+	require.NoError(t, err)
+	assert.True(t, held, "and the doctor leaves it")
+	changes := len(driveChanges(t))
+	for range 3 {
+		_, err = ListDriveFolder(ctx, d, "")
+		require.Error(t, err, "kept for the next try")
+	}
+	list()
+	a := f.docAt("a.md")
+	assert.Equal(t, anorak_model.DocOutsideNone, a.Outside)
+	rev := byNumber(a, 1)
+	assert.Equal(t, f.owner.Doer.ID, rev.DoerID)
+	assert.Equal(t, notes[0].BlobPath, rev.StoragePath, "the version written is stored")
+	assert.Equal(t, "one", f.read(a, rev.ID))
+	assert.Equal(t, []string{"uploaded doc a.md"}, driveChanges(t)[changes:], "by the person")
+	assert.Empty(t, pending())
+
+	// an edit another computer changes before it is recorded: the person's version, then theirs on top
+	failNext(1)
+	_, _, err = f.put(f.owner, "a.md", "two", PutDocOptions{BaseRevisionID: a.LatestRevisionID})
+	require.Error(t, err)
+	fake.Put("a.md", []byte("three"))
+	list()
+	list()
+	a = f.docAt("a.md")
+	assert.Equal(t, 3, a.Revisions)
+	assert.Equal(t, f.owner.Doer.ID, byNumber(a, 2).DoerID)
+	assert.Equal(t, "two", f.read(a, byNumber(a, 2).ID))
+	assert.Equal(t, int64(0), byNumber(a, 3).DoerID)
+	assert.Equal(t, anorak_model.DocOutsideChanged, a.Outside)
+
+	// a type that keeps no history: the share's version by the person, and the blob goes
+	failNext(1)
+	_, _, err = f.put(f.owner, "b.png", pngBytes("1"))
+	require.Error(t, err)
+	blob := pending()[0].BlobPath
+	list()
+	b := f.docAt("b.png")
+	assert.Equal(t, f.owner.Doer.ID, byNumber(b, 1).DoerID)
+	assert.False(t, byNumber(b, 1).Stored())
+	assert.NotContains(t, f.blobs(), blob)
+
+	// its version not noted: known by its bytes
+	failNext(1)
+	_, _, err = f.put(f.owner, "c.md", "c")
+	require.Error(t, err)
+	forgetToken()
+	list()
+	c := f.docAt("c.md")
+	assert.Equal(t, f.owner.Doer.ID, byNumber(c, 1).DoerID)
+	assert.Equal(t, anorak_model.DocOutsideNone, c.Outside)
+
+	// not noted and changed on the share since: dropped with its blob, the listing takes what is there
+	failNext(1)
+	_, _, err = f.put(f.owner, "e.md", "mine")
+	require.Error(t, err)
+	forgetToken()
+	blob = pending()[0].BlobPath
+	fake.Put("e.md", []byte("theirs"))
+	list()
+	list()
+	e := f.docAt("e.md")
+	assert.Equal(t, anorak_model.DocOutsideAdded, e.Outside)
+	assert.Equal(t, "theirs", f.read(e, e.LatestRevisionID))
+	assert.NotContains(t, f.blobs(), blob)
+	assert.Empty(t, pending())
+
+	// a write the share made whose answer was lost: recorded by the next write
+	fake.LoseWrite()
+	_, _, err = f.put(f.owner, "g.md", "g")
+	var shareErr *ShareError
+	require.ErrorAs(t, err, &shareErr)
+	assert.Equal(t, "g", string(fake.Data("g.md")))
+	require.Len(t, pending(), 1)
+	shareDown.Clear()
+	_, _, err = f.put(f.owner, "h.md", "h")
+	require.NoError(t, err, "the next write records it first")
+	g := f.docAt("g.md")
+	assert.Equal(t, f.owner.Doer.ID, byNumber(g, 1).DoerID)
+	assert.Equal(t, "g", f.read(g, g.LatestRevisionID))
+	assert.Empty(t, pending())
+}

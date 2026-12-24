@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -62,10 +63,61 @@ func TestAnorakAgentHostPages(t *testing.T) {
 	outsider.MakeRequest(t, NewRequest(t, "GET", repoPage), http.StatusNotFound)
 	assert.Contains(t, admin.MakeRequest(t, NewRequest(t, "GET", instancePage), http.StatusOK).Body.String(), "host-"+instancePage)
 
+	t.Run("KeepSessions", func(t *testing.T) { // whoever manages the host switches it on its page
+		switchOn := regexp.MustCompile(`id="agent-host-keep-sessions"[^>]* checked>`)
+		for _, c := range []struct {
+			session *TestSession
+			page    string
+			id      int64
+			refused int
+		}{{admin, instancePage, instance, http.StatusForbidden}, {owner, orgPage, org, http.StatusNotFound}, {owner, repoPage, own, http.StatusNotFound}} {
+			hostPage := fmt.Sprintf("%s/hosts/%d", c.page, c.id)
+			set := func(session *TestSession, on string, status int) {
+				session.MakeRequest(t, NewRequestWithValues(t, "POST", hostPage+"/keep-sessions", map[string]string{"on": on}), status)
+			}
+			body := c.session.MakeRequest(t, NewRequest(t, "GET", hostPage), http.StatusOK).Body.String()
+			assert.Contains(t, body, `id="agent-host-keep-sessions"`, c.page)
+			assert.Regexp(t, switchOn, body, "on while nobody set it")
+			set(outsider, "false", c.refused)
+			assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: c.id}).KeepSessions)
+			set(c.session, "false", http.StatusOK)
+			assert.Equal(t, anorak_model.KeepSessionsOff, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: c.id}).KeepSessions)
+			assert.NotRegexp(t, switchOn, c.session.MakeRequest(t, NewRequest(t, "GET", hostPage), http.StatusOK).Body.String())
+			set(c.session, "true", http.StatusOK)
+			assert.Equal(t, anorak_model.KeepSessionsOn, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: c.id}).KeepSessions)
+		}
+
+		// what the host says of itself: an older one reads only its file, a newer one's file line wins
+		ownPage := fmt.Sprintf("%s/hosts/%d", repoPage, own)
+		row := unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: own})
+		defer func() {
+			_, err := db.GetEngine(t.Context()).ID(own).Cols("version", "capabilities").Update(row)
+			require.NoError(t, err)
+		}()
+		older := *row
+		older.Version = "1.0.0"
+		_, err := db.GetEngine(t.Context()).ID(own).Cols("version").Update(&older)
+		require.NoError(t, err)
+		assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", ownPage), http.StatusOK).Body.String(), "keeps sessions only if its own file turns them on")
+		newer := older
+		newer.Capabilities.Extensions = append(slices.Clone(row.Capabilities.Extensions), agent.ExtensionKeepSessions)
+		newer.Capabilities.KeepSessions = new(true)
+		_, err = db.GetEngine(t.Context()).ID(own).Cols("capabilities").Update(&newer)
+		require.NoError(t, err)
+		body := owner.MakeRequest(t, NewRequest(t, "GET", ownPage), http.StatusOK).Body.String()
+		assert.Contains(t, body, "own file turns kept sessions <strong>on</strong>, whatever this switch says")
+		assert.Contains(t, body, ".anorak-runner.json")
+		assert.NotContains(t, body, "keeps sessions only if its own file turns them on")
+	})
+
 	t.Run("PersonHost", func(t *testing.T) { // site admins see people's hosts; no other page lists or offers them
 		require.NoError(t, anorak_model.SetAgentMode(t.Context(), anorak_model.AgentModeMulti))
 		person, _, err := anorak_service.EnsurePersonHost(t.Context(), 2)
 		require.NoError(t, err)
+		personPage := fmt.Sprintf("%s/hosts/%d", instancePage, person.ID)
+		assert.Contains(t, admin.MakeRequest(t, NewRequest(t, "GET", personPage), http.StatusOK).Body.String(), `id="agent-host-keep-sessions"`)
+		admin.MakeRequest(t, NewRequestWithValues(t, "POST", personPage+"/keep-sessions", map[string]string{"on": "true"}), http.StatusOK)
+		assert.Equal(t, anorak_model.KeepSessionsOn, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRunner{ID: person.ID}).KeepSessions)
 		defer func() {
 			require.NoError(t, anorak_model.DeleteAgentHosts(t.Context(), builder.Eq{"id": person.ID}))
 			require.NoError(t, anorak_model.SetAgentMode(t.Context(), anorak_model.AgentModeSingle))

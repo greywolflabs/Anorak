@@ -29,6 +29,7 @@ type turnOutcome struct {
 	answer   *agent.ReviewCompleted // a review turn's answer
 	disputed bool                   // a fix turn disputed a finding
 	outputs  bool                   // a node turn answered
+	replied  bool                   // a reply turn answered in this batch
 }
 
 // eventsAfterTurn are what follows, in the same write, a turn.completed that left the task idle

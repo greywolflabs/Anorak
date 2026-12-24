@@ -226,6 +226,9 @@ type SaveTasks struct {
 	Tasks []int64 `json:"tasks"`
 }
 
+// ValidObjectID reports whether s is a full lowercase SHA-1 or SHA-256 object ID.
+func ValidObjectID(s string) bool { return validObjectID(s) }
+
 func validObjectID(s string) bool {
 	return (len(s) == 40 || len(s) == 64) && !strings.ContainsFunc(s, func(r rune) bool { return !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') })
 }
@@ -310,6 +313,16 @@ const MaxBundleHeaderBytes = 16 * 1024 * 1024
 // MaxBundleHeaderBytes, and returns the refs it lists, its object format and the header's length, where the pack
 // starts. A bundle with prerequisites isn't self-contained, and is refused.
 func ReadBundleHeader(r io.Reader) (refs []SavedRef, objectFormat string, length int64, err error) {
+	refs, prereqs, objectFormat, length, err := ReadBundleHeaderOn(r)
+	if err == nil && len(prereqs) > 0 {
+		return nil, "", 0, errors.New("the bundle has prerequisites, so it isn't self-contained")
+	}
+	return refs, objectFormat, length, err
+}
+
+// ReadBundleHeaderOn is ReadBundleHeader for a bundle that may build on commits the receiver has: it also returns those
+// prerequisites.
+func ReadBundleHeaderOn(r io.Reader) (refs []SavedRef, prereqs []string, objectFormat string, length int64, err error) {
 	br := bufio.NewReader(io.LimitReader(r, MaxBundleHeaderBytes))
 	line := func() (string, error) {
 		s, err := br.ReadString('\n')
@@ -321,37 +334,44 @@ func ReadBundleHeader(r io.Reader) (refs []SavedRef, objectFormat string, length
 	}
 	sig, err := line()
 	if err != nil {
-		return nil, "", 0, err
+		return nil, nil, "", 0, err
 	}
 	v3 := sig == "# v3 git bundle"
 	if !v3 && sig != "# v2 git bundle" {
-		return nil, "", 0, errors.New("not a v2 or v3 git bundle")
+		return nil, nil, "", 0, errors.New("not a v2 or v3 git bundle")
 	}
 	objectFormat = "sha1"
 	for {
 		l, err := line()
 		switch {
 		case err != nil:
-			return nil, "", 0, err
+			return nil, nil, "", 0, err
 		case l == "":
+			idLen := map[string]int{"sha1": 40, "sha256": 64}[objectFormat]
 			for _, ref := range refs {
-				if len(ref.SHA) != map[string]int{"sha1": 40, "sha256": 64}[objectFormat] {
-					return nil, "", 0, fmt.Errorf("the ref %s isn't a %s object ID", ref.Name, objectFormat)
+				if len(ref.SHA) != idLen {
+					return nil, nil, "", 0, fmt.Errorf("the ref %s isn't a %s object ID", ref.Name, objectFormat)
 				}
 			}
-			return refs, objectFormat, length, nil
+			for _, sha := range prereqs {
+				if len(sha) != idLen || !validObjectID(sha) {
+					return nil, nil, "", 0, fmt.Errorf("the prerequisite %s isn't a %s object ID", sha, objectFormat)
+				}
+			}
+			return refs, prereqs, objectFormat, length, nil
 		case v3 && strings.HasPrefix(l, "@"):
 			format, ok := strings.CutPrefix(l, "@object-format=")
 			if !ok || format != "sha1" && format != "sha256" {
-				return nil, "", 0, fmt.Errorf("an unknown bundle capability %q", l)
+				return nil, nil, "", 0, fmt.Errorf("an unknown bundle capability %q", l)
 			}
 			objectFormat = format
 		case strings.HasPrefix(l, "-"):
-			return nil, "", 0, errors.New("the bundle has prerequisites, so it isn't self-contained")
+			sha, _, _ := strings.Cut(l[1:], " ") // a comment may follow
+			prereqs = append(prereqs, sha)
 		default:
 			sha, name, ok := strings.Cut(l, " ")
 			if !ok || !validObjectID(sha) || !validSavedRefName(name) {
-				return nil, "", 0, fmt.Errorf("an invalid bundle ref line %q", l)
+				return nil, nil, "", 0, fmt.Errorf("an invalid bundle ref line %q", l)
 			}
 			refs = append(refs, SavedRef{Name: name, SHA: sha})
 		}

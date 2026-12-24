@@ -39,7 +39,7 @@ type (
 type AddPipelineTriggerOption struct {
 	// push, pull_request, pull_request_review, create, delete, workflow_dispatch, schedule, release, registry_package, drive, issues, issue_comment, workflow_run or repository_dispatch
 	Type string `json:"type"`
-	// Settings are by name as a pipeline read gives them: branches, tags, paths, activity_types, labels, cron, review_states, package_types, package_names, package_versions, media_types, drive_kinds, commands, triggers, results or event_types. One left out or null sets no filter.
+	// Settings are by name as a pipeline read gives them: branches, tags, paths, activity_types, labels, cron, review_states, package_types, package_names, package_versions, media_types, drive_kinds, commands, triggers, results, event_types, if (one condition on the event, like github.event.sender_can_write) or inputs (the params the event fills, each name=value, like environment=${{ github.event.command.args }}). One left out or null sets no filter.
 	Settings PipelineTriggerSettings `json:"settings,omitempty"`
 }
 

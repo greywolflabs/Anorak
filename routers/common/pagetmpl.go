@@ -78,6 +78,7 @@ type pageGlobalDataType struct {
 	GetActiveStopwatch         func() *StopwatchTmplInfo
 	GetAgentsPill              func() *AgentsPillTmpl
 	GetAINav                   func() *AINavTmpl
+	CanMakeProjects            func() bool
 }
 
 // AINavTmpl is the navbar's AI button (templates/base/head_navbar_ai.tmpl) as the page shows it.
@@ -155,5 +156,12 @@ func PageGlobalData(ctx *context.Context) {
 	data.GetActiveStopwatch = sync.OnceValue(func() *StopwatchTmplInfo { return getActiveStopwatch(ctx) })
 	data.GetAgentsPill = sync.OnceValue(func() *AgentsPillTmpl { return AgentsPill(ctx) })
 	data.GetAINav = sync.OnceValue(func() *AINavTmpl { return AINav(ctx) })
+	data.CanMakeProjects = sync.OnceValue(func() bool {
+		can, err := anorak_service.CanMakeProjects(ctx, ctx.Doer)
+		if err != nil && !errors.Is(err, goctx.Canceled) {
+			log.Error("Unable to CanMakeProjects for user:%-v: %v", ctx.Doer, err)
+		}
+		return can && err == nil
+	})
 	ctx.Data["PageGlobalData"] = data
 }

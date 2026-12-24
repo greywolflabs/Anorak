@@ -72,7 +72,7 @@ func (f *agentsLiveFilter) message(msg []byte) agentsLiveAction {
 		return agentsLiveDrop
 	}
 	switch {
-	case m.Type == "git" || m.Type == "context": // the task's branch moved, or its session's context window
+	case m.Type == "git" || m.Type == "context" || m.Type == "state": // the task's branch moved, its session's context window, or a change with no event
 		return agentsLiveForward
 	case m.Seq == 0 && m.After >= f.last:
 		return agentsLiveForward

@@ -1350,6 +1350,7 @@ func Routes() *web.Router {
 					m.Post("/{note}/undo", user.UndoAgentMemoryChange)
 					m.Post("/{note}/restore", user.RestoreAgentMemoryChange)
 				})
+				m.Post("/projects", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), user.CreateAgentProject)
 				m.Get("/repos", user.ListAgentRepoDefaults)
 				m.Combo("/repos/{owner}/{repo}").Put(user.SetAgentRepoDefault).Delete(user.DeleteAgentRepoDefault)
 			}, rejectPublicOnly(), shared.AgentsOn, user.MayConnectAgents)
@@ -1467,8 +1468,11 @@ func Routes() *web.Router {
 						m.Delete("/{host_id}", repo.DeleteAgentHost)
 						m.Combo("/registration-tokens").Get(repo.ListAgentHostTokens).Post(repo.CreateAgentHostToken)
 						m.Delete("/registration-tokens/{token_id}", repo.DeleteAgentHostToken)
+						m.Put("/{host_id}/keep-sessions", repo.SetAgentHostKeepSessions)
 					})
 				}, shared.AgentsOn, reqToken(), reqAdmin())
+				m.Combo("/agents/pull-reviews", repo.PullReviewsOn, shared.AgentsOn, reqToken(), reqAdmin()).
+					Get(repo.GetAgentRepoPullReviews).Put(repo.SetAgentRepoPullReviews) // 404 before anything else while switched off
 				// seen and forgotten also while agents are off, as retiring hosts still finish then
 				m.Group("/agents/hosts", func() {
 					m.Get("", repo.ListAgentHosts)
@@ -1486,6 +1490,12 @@ func Routes() *web.Router {
 					m.Post("/undo", repo.UndoAgentRepoMemoriesChange)
 					m.Post("/restore", repo.RestoreAgentRepoMemoriesChange)
 				}, repo.AgentsReadable, reqToken())
+				m.Group("/agents/project", func() {
+					m.Patch("", reqToken(), repo.RenameAgentProject)
+					m.Post("/code", reqToken(), repo.AddCodeToAgentProject)
+					m.Combo("/pick", reqToken()).Get(repo.GetAgentProjectPick).Put(repo.SetAgentProjectPick)
+					m.Get("/history", reqRepoReader(unit.TypeCode), repo.GetAgentProjectHistory)
+				}, repo.AgentsReadable)
 				m.Group("/agents/saved", func() {
 					m.Get("", repo.ListAgentSavedWork)
 					m.Get("/{id}", repo.GetAgentSavedWork)
@@ -1500,6 +1510,8 @@ func Routes() *web.Router {
 					m.Group("/{index}", func() {
 						m.Combo("").Get(repo.GetAgentTask).Delete(reqToken(), repo.DeleteAgentTask)
 						m.Get("/events", repo.ListAgentTaskEvents)
+						m.Get("/agents", repo.ListAgentTaskAgents)
+						m.Get("/sub-agents/{seq}", repo.GetAgentTaskSubAgent)
 						m.Get("/issues", repo.ListAgentTaskIssues)
 						m.Get("/git", repo.GetAgentTaskGit)
 						m.Get("/git/diff", repo.GetAgentTaskDiff)
@@ -1516,6 +1528,7 @@ func Routes() *web.Router {
 							m.Post("/resume", repo.ResumeAgentTask)
 							m.Post("/takeover", repo.TakeOverAgentTask)
 							m.Post("/pull", repo.OpenAgentPullRequest)
+							m.Post("/add", repo.AddAgentTaskToProject)
 							m.Post("/settings", repo.SetAgentTaskSettings)
 							m.Post("/title", repo.RenameAgentTask)
 							m.Post("/close", repo.CloseAgentTask)
@@ -2030,6 +2043,7 @@ func Routes() *web.Router {
 				m.Delete("/{host_id}", org.DeleteAgentHost)
 				m.Combo("/registration-tokens").Get(org.ListAgentHostTokens).Post(org.CreateAgentHostToken)
 				m.Delete("/registration-tokens/{token_id}", org.DeleteAgentHostToken)
+				m.Put("/{host_id}/keep-sessions", org.SetAgentHostKeepSessions)
 			}, shared.AgentsOn, reqToken(), reqOrgOwnership())
 			m.Group("/agents/hosts", func() { // seen and forgotten also while agents are off, as retiring hosts still finish then
 				m.Get("", org.ListAgentHosts)
@@ -2174,6 +2188,7 @@ func Routes() *web.Router {
 				m.Delete("/{host_id}", admin.DeleteAgentHost)
 				m.Combo("/registration-tokens").Get(admin.ListAgentHostTokens).Post(admin.CreateAgentHostToken)
 				m.Delete("/registration-tokens/{token_id}", admin.DeleteAgentHostToken)
+				m.Put("/{host_id}/keep-sessions", admin.SetAgentHostKeepSessions)
 			}, shared.AgentsOn)
 			m.Group("/agents/containers", func() { // also while agents are off: a deleted person's container still goes
 				m.Get("", admin.ListPersonContainers)

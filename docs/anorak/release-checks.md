@@ -17,6 +17,12 @@ what failed, and a failure holds the promotion. An engine or feature that's new 
 the issue that adds it (Gemini CLI and Antigravity on macOS: issue 1064);
 these lists cover what every release must keep working.
 
+To try the newest release of this repository on a test machine before it's promoted, run
+`bash tools/install-dev-release.sh` there (copy the script over on a machine without a checkout). It finds the highest
+published release, pre-releases included, and installs or upgrades to it with that release's own `install.sh`, passing
+on any of its options, like `--mode multi`. It needs a token that reads this repository (`--token-file FILE`,
+`GH_TOKEN`, or gh's sign-in), and curl and jq, which it installs with apt when they're missing.
+
 ## Multi-user (Linux)
 
 On a throwaway Ubuntu 24.04 VM with 4 cores and 8 GB, started from a clean disk for each check, never the test node,
@@ -30,9 +36,12 @@ which stays single-user. What multi-user does is in [install.md](install.md#peop
    lists both containers as running, 2 places used.
 3. **Remove and sign in again.** **Remove** on the second person's host: the container goes, its files are kept, and
    signing in again brings them back, ready. **Remove** again, then **Delete files** frees the place.
-4. **Upgrade.** Install the next build with a task running: the turn ends, people's containers come back on the new
-   image (Site Administration → Agents) and a new task finishes. `sudo bash install.sh --restore-last` puts the previous
-   release back.
+4. **Upgrade.** First check **Kept sessions** is on, as by default, for the owner's host (Site Administration → Agents,
+   the host) and send a task two messages: the second says **Continued its session** under the message box. Install the next build with
+   another task running: the turn ends, people's containers come back on the new image (Site Administration → Agents),
+   a new task finishes, and the first task's next message says **Continued its session** again. The second person
+   signs in again and takes that task over: their next message runs in their own container and says **New session ·
+   after a takeover**. `sudo bash install.sh --restore-last` puts the previous release back.
 5. **Switch.** On a clean disk, install production's latest release single-user, start a task, then run the new
    release's `install.sh` with `--mode multi`: it says `outcome=switched` in `--result-file`, the built-in host's
    retirement finishes (`anorak admin agents builtin-status`, as the install says), the task's unpushed work is saved,
@@ -64,14 +73,17 @@ a Proxmox VM at Windows 11's minimum, built once and rolled back to its `clean` 
 2. **Use it.** `http://localhost:3000/` opens in Edge. Connect Claude and Codex under **Settings → Agents**; a Work
    task with each finishes in a new repository; a Claude task there with a second new repository added (**+ Add repo**)
    commits in both, **Open pull request** opens both pull requests and **Merge all in order** merges them; the
-   repository's Terminal keeps its output after its tab is closed and opened again.
+   repository's Terminal keeps its output after its tab is closed and opened again. Check **Kept sessions** is on, as by
+   default, for the built-in host (Site Administration → Agents, the host), then start a Claude task and send it a second message:
+   that one says **Continued its session** under the message box.
 3. **Runners.** **Site Administration → Actions → Runners → Add runners** with one runner of `Memory each` 1G
    deploys and the runner comes online. In a private repository, a workflow on that runner's label with
    `actions/checkout`, a step that uploads an artifact and a job after it that downloads it, and `actions/cache` saving
    and restoring a file, finishes green, its checkout fetching from WSL's 172.x address (`GITHUB_SERVER_URL`).
 4. **Restart.** Note WSL's address (`hostname -I` in Ubuntu), close every Ubuntu window and restart Windows: once you
    sign in, Anorak answers without Ubuntu being opened, the runner comes back online and the workflow runs green again,
-   at WSL's address of now.
+   at WSL's address of now, and that Claude task's next message says **Continued its session** (or **New session · after
+   a long pause**, which also means the host kept it).
 5. **Upgrade and restore.** In a second distro, with the first stopped (`wsl --terminate Ubuntu-24.04`, as all
    distros share one network), install the previous release with the one-line command (still production's latest
    before the promotion), then the new release as in step 1: it upgrades, and
@@ -101,9 +113,12 @@ on a fresh clone each time. The check runs the release's own darwin-arm64 binary
 2. **Use it.** The address opens in Safari on the VM and on the host Mac. Connect Claude and Codex under
    **Settings → Agents**; a Work task with each finishes in a new repository; a Claude task there with a second new
    repository added (**+ Add repo**) commits in both, **Open pull request** opens both pull requests and **Merge all in
-   order** merges them; the repository's Terminal keeps its output after its tab is closed and opened again.
+   order** merges them; the repository's Terminal keeps its output after its tab is closed and opened again. Check
+   **Kept sessions** is on, as by default, for the built-in host (Site Administration → Agents, the host), then start a Claude task and
+   send it a second message: that one says **Continued its session** under the message box.
 3. **Restart.** Restart the VM and log in to nothing: from the host Mac the address answers, **Site Administration →
-   Agents** shows the built-in host online, and a Claude task finishes.
+   Agents** shows the built-in host online, a Claude task finishes, and the kept-sessions task's next message says
+   **Continued its session** (or **New session · after a long pause**, which also means the host kept it).
 4. **Upgrade and restore.** On a fresh clone, install production's latest release with the one-line command, then the
    new release as in step 1: it upgrades, and `sudo bash install.sh --restore-last` puts the previous release back
    (`curl -s localhost:3000/api/v1/version`). Upgrade again, then put it back with

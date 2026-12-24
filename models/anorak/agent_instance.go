@@ -49,8 +49,12 @@ type AgentInstance struct {
 	// else for the default host.
 	RunsIn string `xorm:"VARCHAR(16) NOT NULL DEFAULT 'host'"`
 	// PeopleDrainUntil (unix) holds new turns off people's own hosts while an upgrade waits for theirs to end
-	PeopleDrainUntil int64              `xorm:"NOT NULL DEFAULT 0"`
-	UpdatedUnix      timeutil.TimeStamp `xorm:"updated"`
+	PeopleDrainUntil int64 `xorm:"NOT NULL DEFAULT 0"`
+	// PreviewsOff keeps drivers from seeing their tasks' apps (docs/anorak/agents.md, "The switches"): on without a row,
+	// and on every install that had the unlisted `previews` column before, which stays unused. app.ini's PREVIEWS
+	// decides instead when set.
+	PreviewsOff bool               `xorm:"NOT NULL DEFAULT false"`
+	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
 }
 
 func (*AgentInstance) TableName() string { return "anorak_agent_instance" }
@@ -230,6 +234,26 @@ func AgentsOn(ctx context.Context) bool {
 		log.Error("Reading whether agents are on: %v", err)
 	}
 	return on
+}
+
+// PreviewsINI is [anorak.agents] PREVIEWS when app.ini sets it, which then decides whatever the saved switch says.
+var PreviewsINI optional.Option[bool]
+
+// PreviewsOn reports whether the instance lets drivers see their tasks' apps: agents on, and app.ini's PREVIEWS when it
+// sets it, else the saved switch.
+func (i *AgentInstance) PreviewsOn() bool {
+	return i.On() && PreviewsINI.ValueOrDefault(!i.PreviewsOff)
+}
+
+// SetAgentPreviews saves the Previews switch, which app.ini's PREVIEWS still overrides when it sets it.
+func SetAgentPreviews(ctx context.Context, on bool) error {
+	if err := db.Insert(ctx, &AgentInstance{ID: agentInstanceID, Policy: AgentPolicyWriters, Mode: AgentModeSingle, RunsIn: RunsInHost, PreviewsOff: !on}); err == nil {
+		return nil
+	} else if has, herr := db.GetEngine(ctx).ID(agentInstanceID).Exist(new(AgentInstance)); herr != nil || !has {
+		return cmp.Or(herr, err) // not another save's insert
+	}
+	_, err := db.GetEngine(ctx).ID(agentInstanceID).Cols("previews_off").Update(&AgentInstance{PreviewsOff: !on})
+	return err
 }
 
 // SetAgentsEnabled saves the switch, which app.ini's ENABLED still overrides when it sets it.

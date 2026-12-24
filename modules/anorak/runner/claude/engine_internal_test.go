@@ -102,7 +102,91 @@ func TestMainWindow(t *testing.T) {
 	assert.Zero(t, mainWindow(usage, ""), "a helper model's isn't the main one's")
 }
 
+// TestTurnTokens: a turn claims what it added to the session's totals by model, which hold a compaction's request and
+// a helper model's, else its results' usage.
+func TestTurnTokens(t *testing.T) {
+	used := Usage{InputTokens: 4, CacheCreationInputTokens: 9_572, CacheReadInputTokens: 33_340, OutputTokens: 88}
+	base := map[string]tokens{"opus": {Input: 100, CacheWrite: 10_000, CacheRead: 50_000, Output: 500}}
+	totals := map[string]tokens{
+		"opus":  {Input: 104, CacheWrite: 19_572, CacheRead: 50_000 + 33_340 + 160_000, Output: 500 + 88 + 3_000},
+		"haiku": {Input: 300, Output: 12},
+	}
+	assert.Equal(t, tokens{Input: 304, CacheWrite: 9_572, CacheRead: 193_340, Output: 3_100}, turnTokens(base, totals, used))
+	assert.Equal(t, tokens{Input: 4, CacheWrite: 9_572, CacheRead: 33_340, Output: 88}, turnTokens(nil, map[string]tokens{"opus": {Input: 4, CacheWrite: 9_572, CacheRead: 33_340, Output: 88}}, used), "a new session's")
+	assert.Equal(t, tokens{Input: 4, CacheWrite: 9_572, CacheRead: 33_340, Output: 88}, turnTokens(base, nil, used), "no result said the totals, as an older CLI")
+	assert.Equal(t, tokens{Input: 4, CacheWrite: 9_572, CacheRead: 33_340, Output: 88}, turnTokens(base, map[string]tokens{"opus": {Input: 50, CacheWrite: 9_572, CacheRead: 33_340, Output: 88}}, used), "the CLI went on from lower totals than the session had")
+}
+
 // TestReviewGate: a review runs Anorak's own tools and refuses every other without asking.
+// TestCacheKind: a session's cache writes are the 5-minute kind once any was, else the 1-hour kind once one was; reads
+// and usage without the split leave the kind as it was.
+func TestCacheKind(t *testing.T) {
+	h, m := CacheCreation{Ephemeral1h: 500}, CacheCreation{Ephemeral5m: 500}
+	for _, c := range []struct {
+		writes []CacheCreation
+		want   string
+	}{
+		{nil, ""},
+		{[]CacheCreation{{}}, ""},
+		{[]CacheCreation{h}, "1h"},
+		{[]CacheCreation{m}, "5m"},
+		{[]CacheCreation{{Ephemeral1h: 500, Ephemeral5m: 20}}, "5m"},
+		{[]CacheCreation{m, h}, "5m"},
+		{[]CacheCreation{h, m}, "5m"},
+		{[]CacheCreation{h, {}}, "1h"},
+	} {
+		kind := ""
+		for _, w := range c.writes {
+			kind = cacheKind(kind, w)
+		}
+		assert.Equal(t, c.want, kind, "%+v", c.writes)
+	}
+	for _, c := range [][3]string{{"", "", ""}, {"1h", "", "1h"}, {"", "1h", "1h"}, {"1h", "5m", "5m"}, {"5m", "1h", "5m"}, {"5m", "", "5m"}} {
+		assert.Equal(t, c[2], shorterCache(c[0], c[1]), "%q %q", c[0], c[1])
+	}
+}
+
+func TestRequestTime(t *testing.T) {
+	s := &session{out: make(chan runner.Output, 1), stopped: make(chan struct{})}
+	answer := func(usage string) {
+		s.assistant(&Message{Type: TypeAssistant, Raw: json.Value(`{"message":{"model":"m","content":[],"usage":` + usage + `}}`)})
+	}
+	before := state{At: time.Now().Add(-time.Hour), Context: 60_000, Cache: "1h"}
+	st := before
+	s.keepRequest(&st)
+	assert.Equal(t, before, st, "a turn without a request keeps the kept session's")
+	sized := `{"input_tokens":2,"cache_read_input_tokens":12000,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_5m_input_tokens":500}}`
+	answer(sized)
+	s.keepRequest(&st)
+	assert.Equal(t, state{At: s.at, Context: 12502, Cache: "5m"}, st)
+	answer(`{}`)
+	s.keepRequest(&st)
+	assert.Equal(t, "state", pauseWhy(st, time.Now()), "a session whose latest request didn't say its size starts new")
+	answer(sized)
+	s.keepRequest(&st)
+	assert.Equal(t, int64(12502), st.Context)
+}
+
+func TestPauseWhy(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		kept state
+		want string
+	}{
+		{state{Context: pauseContext + 1, Cache: "1h"}, "state"},
+		{state{At: now.Add(-2 * time.Hour), Cache: "1h"}, "state"},
+		{state{At: now.Add(time.Minute), Context: 10, Cache: "1h"}, "state"},
+		{state{At: now.Add(-59 * time.Minute), Context: pauseContext + 1, Cache: "1h"}, ""},
+		{state{At: now.Add(-61 * time.Minute), Context: pauseContext + 1, Cache: "1h"}, "pause"},
+		{state{At: now.Add(-61 * time.Minute), Context: pauseContext, Cache: "1h"}, ""},
+		{state{At: now.Add(-6 * time.Minute), Context: pauseContext + 1, Cache: "5m"}, "pause"},
+		{state{At: now.Add(-6 * time.Minute), Context: pauseContext + 1}, "pause"},
+		{state{At: now.Add(-4 * time.Minute), Context: pauseContext + 1}, ""},
+	} {
+		assert.Equal(t, c.want, pauseWhy(c.kept, now), "%+v", c.kept)
+	}
+}
+
 func TestReviewGate(t *testing.T) {
 	s := &session{memoryReview: true, own: map[string]runner.Tool{toolName("memory"): {}}, denied: map[string]bool{}}
 	assert.Equal(t, Allow, s.gate(&HookInput{ToolName: toolName("memory"), ToolUseID: "a"}).HookSpecificOutput.PermissionDecision)

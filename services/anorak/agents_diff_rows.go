@@ -27,7 +27,7 @@ type AgentDiffRow struct {
 	Kind string `json:"kind"`
 	Old  int    `json:"old,omitzero"`
 	New  int    `json:"new,omitzero"`
-	// HTML is the line's text, escaped and coloured, or a hunk's header
+	// HTML is the line's text, escaped and coloured, or a hunk's header, escaped
 	HTML template.HTML `json:"html"`
 	// Gap is the unchanged lines hidden before a hunk, or after the last one, which diff/lines unfolds
 	Gap *AgentDiffGap `json:"gap,omitempty"`

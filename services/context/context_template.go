@@ -154,6 +154,10 @@ func (c TemplateContext) HeadMetaContentSecurityPolicy() template.HTML {
 
 func (c TemplateContext) WindowConfig() map[string]any {
 	locale := c["Locale"].(translation.Locale) //nolint:forcetypeassert // must exist
+	signedUserID, known := c.parentContext().GetData()["SignedUserID"].(int64)
+	if !known {
+		signedUserID = -1 // the page failed before sign-in was checked: unknown, not signed out
+	}
 	return map[string]any{
 		"appUrl":                     c.AppFullLink("/"),
 		"appSubUrl":                  setting.AppSubURL,
@@ -167,6 +171,7 @@ func (c TemplateContext) WindowConfig() map[string]any {
 		"sharedWorkerUri":            public.AssetURI("web_src/js/user-events.sharedworker.ts"),
 		"serviceWorker":              setting.UI.ServiceWorker && !public.IsViteDevMode(), // the dev server has no built worker to serve
 		"engines":                    windowEngines(),
+		"signedUserId":               signedUserID, // 0 signed out, -1 unknown; what the browser keeps for one person stays theirs
 		"notificationSettings": map[string]any{
 			"MinTimeout":  int(setting.UI.Notification.MinTimeout / time.Millisecond),
 			"TimeoutStep": int(setting.UI.Notification.TimeoutStep / time.Millisecond),

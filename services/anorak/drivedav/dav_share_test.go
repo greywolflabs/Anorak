@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -219,12 +220,12 @@ func TestDriveDAVShare(t *testing.T) {
 	_, err = fake.Stat(ctx, "busy/new.txt")
 	assert.NoError(t, err)
 	fake.Put("busy2/a.txt", []byte("a"))
-	s.testHook = func() { assert.NoError(t, fake.Mkdir(ctx, "busy2/newdir")) }
+	require.NoError(t, fake.Mkdir(ctx, "busy2/seen"))
+	s.testHook = func() { assert.NoError(t, fake.Mkdir(ctx, "busy2/seen/newdir")) }
 	w = do("MOVE", "/busy2", nil, "Destination", "/-/drive/user2/repo2/busy2")
 	s.testHook = nil
 	assert.Equal(t, 409, w.Code, "a folder made meanwhile stays too")
-	_, err = fake.Stat(ctx, "busy2/newdir")
-	assert.NoError(t, err)
+	assert.Equal(t, []string{"busy2", "busy2/seen", "busy2/seen/newdir"}, slices.DeleteFunc(fake.Names(), func(n string) bool { return !strings.HasPrefix(n, "busy2") }))
 
 	// the quota is the share's free space, left out when unknown; never used bytes
 	fake.SetFree(1234)
@@ -235,6 +236,20 @@ func TestDriveDAVShare(t *testing.T) {
 	w = do("PROPFIND", "", strings.NewReader(quotaFind), "Depth", "0")
 	assert.NotContains(t, w.Body.String(), "1234")
 	assert.NotContains(t, w.Body.String(), "HTTP/1.1 200", "neither property")
+
+	// a name the share spells in NFD, as macOS writes it, shows once in NFC; a client's NFD address opens it too
+	fake.Put("Cafe\u0301/re\u0301sume\u0301.txt", []byte("nfd"))
+	w = do("PROPFIND", "", nil, "Depth", "1")
+	require.Equal(t, 207, w.Code)
+	assert.Equal(t, 1, strings.Count(w.Body.String(), "/Caf%C3%A9/</D:href>"), w.Body.String())
+	assert.NotContains(t, w.Body.String(), "Cafe%CC%81")
+	w = do("GET", "/Caf%C3%A9/r%C3%A9sum%C3%A9.txt", nil)
+	require.Equal(t, 200, w.Code)
+	assert.Equal(t, "nfd", w.Body.String())
+	assert.Equal(t, 200, do("GET", "/Cafe%CC%81/re%CC%81sume%CC%81.txt", nil).Code)
+	w = do("PUT", "/Caf%C3%A9/r%C3%A9sum%C3%A9.txt", strings.NewReader("salut"))
+	require.Equal(t, 201, w.Code, w.Body.String())
+	assert.Equal(t, "salut", data("Cafe\u0301/re\u0301sume\u0301.txt"))
 
 	// a read is one version: once more when the file changed while read, then 503; a large one ends short
 	fake.Put("r.txt", []byte("read me"))

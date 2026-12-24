@@ -2,7 +2,10 @@
    docs/anorak/design/agent-profiles/mockup.html (frames 1, 3 and 4) */
 .agent-profiles,
 .agent-eng,
-.agent-menu {
+.agent-menu,
+.agent-used,
+.agent-sub,
+.agent-sub-view {
   --ap-psurf: rgba(146, 91, 235, .14);
   --ap-pline: rgba(146, 91, 235, .4);
   --ap-purple: #7d48d8;
@@ -36,7 +39,10 @@
 }
 :root[data-theme^="gitea-dark"] .agent-profiles,
 :root[data-theme^="gitea-dark"] .agent-eng,
-:root[data-theme^="gitea-dark"] .agent-menu {
+:root[data-theme^="gitea-dark"] .agent-menu,
+:root[data-theme^="gitea-dark"] .agent-used,
+:root[data-theme^="gitea-dark"] .agent-sub,
+:root[data-theme^="gitea-dark"] .agent-sub-view {
   --ap-purple: #bd96fa;
   --ap-eng-bg: #3b3d4a;
   --ap-eng-line: #55576a;
@@ -65,7 +71,10 @@
 @media (prefers-color-scheme: dark) {
   :root[data-theme^="gitea-auto"] .agent-profiles,
   :root[data-theme^="gitea-auto"] .agent-eng,
-  :root[data-theme^="gitea-auto"] .agent-menu {
+  :root[data-theme^="gitea-auto"] .agent-menu,
+  :root[data-theme^="gitea-auto"] .agent-used,
+  :root[data-theme^="gitea-auto"] .agent-sub,
+  :root[data-theme^="gitea-auto"] .agent-sub-view {
     --ap-purple: #bd96fa;
     --ap-eng-bg: #3b3d4a;
     --ap-eng-line: #55576a;
@@ -152,6 +161,44 @@
   width: 16px;
   height: 16px;
   font-size: 9px;
+}
+.agent-eng.tiny { /* on an approval a sub-agent asked for */
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  font-size: 8.5px;
+}
+/* the task page's Agents card (AgentTaskAgents.vue) and an opened sub-agent (AgentTaskSubAgentView.vue): the done and failed
+   dots, a role badge and the links, in the agents' colours */
+.agent-used .agent-eng > i.ok,
+.agent-sub-view .agent-eng > i.ok {
+  background: var(--ap-ok);
+}
+
+.agent-used .agent-eng > i.failed,
+.agent-sub-view .agent-eng > i.failed {
+  background: var(--ap-danger);
+}
+
+.agent-used-role {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--ap-pline);
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: var(--font-weight-medium);
+  color: var(--ap-purple);
+}
+.agent-used-link,
+.agent-sub-link {
+  color: var(--ap-purple);
+}
+/* what a sub-agent was asked and answered, in its row in the chat (AgentTaskSubAgent.vue), and asked in its view */
+.agent-sub-text {
+  padding-left: 8px;
+  border-left: 2px solid var(--ap-pline);
+  font-size: 12px;
+  color: var(--color-text-light);
 }
 .agent-profiles-badge {
   font-size: 10.5px;

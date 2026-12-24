@@ -91,7 +91,7 @@ func TestAnorakManualRun(t *testing.T) {
 
 		unittest.AssertCount(t, &anorak_model.TriggerHistory{TriggerID: trigger.ID, Action: anorak_model.TriggerHistoryRun}, 3)
 		historyURL := fmt.Sprintf("/%s/triggers/%d/history", codeRepo.FullName(), trigger.ID)
-		assert.Contains(t, list, `href="`+historyURL+`"`)
+		assert.Contains(t, list, `&#34;activity_link&#34;:&#34;`+historyURL+`&#34;`, "This repo links its Activity")
 		body = sess.MakeRequest(t, NewRequest(t, "GET", historyURL), http.StatusOK).Body.String()
 		for _, want := range []string{"created it", "started run", "prod&#34;", ciRepo.FullName()} {
 			assert.Contains(t, body, want)

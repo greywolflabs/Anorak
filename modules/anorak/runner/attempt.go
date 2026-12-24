@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,7 +26,7 @@ import (
 const (
 	sendEvery    = 100 * time.Millisecond
 	contextEvery = 2 * time.Second // between live reports of the context window
-	batchEvents  = 255             // the journal's 256, less the task.closed the server adds after a closing turn.completed
+	batchEvents  = 240             // the journal's 256, less what the server adds after a turn's end
 	batchBytes   = 4 * 1024 * 1024
 	offsetBlock  = 1024 // delta offsets reserved in the spool at a time
 )
@@ -95,16 +96,24 @@ type attempt struct {
 	lookupsRecorded int
 	engine          json.Value // the engine adapter's state, spooled with the attempt
 	renewedAt       time.Time
-	ended           bool            // the turn's end is queued
-	parent          context.Context // the runner's: once it ends, a turn that hasn't ended keeps its spool, so the next start resumes it
-	dropped         bool            // a fence or a refusal stopped the attempt, which nothing resumes
-	ownStop         bool            // the attempt stopped for its own reason before the runner did, so the lease runs out instead
-	spent           bool            // a node turn's tool calls ran out, which ended it
+	ended           bool               // the turn's end is queued, or held for its save
+	held            *agent.RunnerEvent // a same-files Work turn's turn.completed, which its save sends
+	save            *turnSave          // where that save stands
+	parent          context.Context    // the runner's: once it ends, a turn that hasn't ended keeps its spool, so the next start resumes it
+	dropped         bool               // a fence or a refusal stopped the attempt, which nothing resumes
+	ownStop         bool               // the attempt stopped for its own reason before the runner did, so the lease runs out instead
+	spent           bool               // a node turn's tool calls ran out, which ended it
 	stopOnce        sync.Once
 
 	branch branchWatch
 	added  addedRepos // the agent's adds and the removals renewals bring
 	wt     *Worktree  // the turn's workspace once prepared, under mu
+
+	keeper SessionKeeper // the turn's folder, when its session is kept at the turn's end
+
+	// told says the attempt records how its session started, why the codes of agent.SessionReasons it started new for
+	told bool
+	why  map[string]bool
 
 	context     *agent.ContextWindow // the latest the engine reported
 	contextDue  bool                 // it goes out with the next send
@@ -136,6 +145,9 @@ func newAttempt(parent context.Context, r *Runner, lease *agent.Lease, sentAt ti
 	if recovered != nil {
 		a.engine = recovered.EngineState
 		a.close, a.title, a.headline, a.steps, a.tasksRecorded, a.issuesRecorded = recovered.Close, recovered.Title, recovered.Headline, recovered.Steps, recovered.TasksRecorded, recovered.IssuesRecorded
+		if recovered.Held != nil && recovered.Save != nil {
+			a.held, a.save, a.ended = recovered.Held, recovered.Save, true
+		}
 		a.pending = append([]agent.RunnerEvent{}, recovered.Events...)
 		a.offset, a.reserved, a.ack, a.uncertain = recovered.NextOffset, recovered.NextOffset, recovered.Ack, recovered.Delivering
 		for _, id := range recovered.Done {
@@ -186,6 +198,9 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		a.wg.Wait()
 		a.mu.Lock()
 		left, dropped := len(a.pending), a.dropped
+		if a.held != nil { // its save is still to come
+			left++
+		}
 		keep := a.parent.Err() != nil && !dropped && !a.ownStop && !a.ended && !a.spent
 		if keep {
 			a.saveSpool() // with the engine's last state, also for a turn that queued nothing yet
@@ -194,11 +209,7 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		if (left == 0 || dropped) && !keep {
 			a.r.spool.remove(a.lease.Attempt)
 		}
-		for _, s := range leaseSecrets(a.lease) {
-			if s != "" {
-				a.r.redact.unregister(s)
-			}
-		}
+		a.r.redact.forget(a.lease)
 	}()
 	a.wg.Go(a.watchdog)
 	a.wg.Go(a.sendLoop)
@@ -206,6 +217,13 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 	a.wg.Go(a.commandLoop)
 
 	if !a.drain() { // a previous run's events go first
+		return
+	}
+	a.mu.Lock()
+	held := a.held != nil
+	a.mu.Unlock()
+	if held { // the turn ended before a restart: only its save is left
+		a.saveTurn()
 		return
 	}
 	var worktree *Worktree
@@ -240,13 +258,18 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		a.failed(err, "read the conversation")
 		return
 	}
-	conversation, ok := a.summarize(conversation)
+	title := chatTitle(conversation) // before a summary drops the events that name it
+	kept, unfit := a.takeSession(worktree, conversation)
+	ok := true
+	if kept == nil { // a kept session has the earlier turns
+		conversation, ok = a.summarize(conversation)
+	}
 	if !ok {
 		return
 	}
 	var memory *agent.MemorySnapshot
 	var personal *agent.PersonalMCPListing
-	var tools []Tool
+	var tools, later []Tool
 	switch a.lease.Mode {
 	case agent.PhaseNode:
 		if a.lease.Node == nil || a.lease.Node.Check() != nil || worktree == nil {
@@ -356,6 +379,7 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			fetch: a.driveFetch(),
 		})...)
 		tools = append(tools, artifactTools(a.lease, a.artifactCalls())...)
+		tools = append(tools, appTools(a.lease, a.appCalls())...)
 		tools = append(tools, stepsTool(a.lease, a.setSteps)...)
 		tools = append(tools, createIssueTool(a.lease, func(ctx context.Context, in *agent.IssueCreate) (*agent.IssueCreatedAnswer, error) {
 			return a.r.client.CreateIssue(ctx, a.lease.Attempt, a.lease.Gen, in)
@@ -373,6 +397,8 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		}
 		if f := a.lease.Fix; f != nil {
 			tools = append(tools, disputeTool(f.Findings, func(d agent.ReviewDisputed) { a.queueEvent(agent.KindReviewDisputed, d) }))
+		} else if a.lease.Mode == agent.PhaseBuild {
+			later = append(later, notHere(disputeTool(0, nil), errNoFindings))
 		}
 		if a.lease.PersonalMCP {
 			personal = a.personalMCP()
@@ -393,10 +419,39 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 	}
 	tools = a.asks.guard(applyGroups(tools, taskPermissions(conversation)))
 	a.startBranchWatch()
-	session, err := start(a.ctx, &Turn{
-		Lease: a.lease, Conversation: conversation, Worktree: worktree, Workspace: note, State: &EngineState{a: a}, Tools: tools,
-		Memory: memory, Attachments: a.attachments(conversation), Tasks: tasks, PersonalMCP: personal,
-	})
+	turn := &Turn{
+		Lease: a.lease, Conversation: conversation, Worktree: worktree, Workspace: note, State: &EngineState{a: a}, Tools: tools, Later: later,
+		Memory: memory, Attachments: a.attachments(conversation), Tasks: tasks, PersonalMCP: personal, Kept: kept, Keep: a.keeper != nil, Log: a.log,
+	}
+	began, how, why := time.Now(), "new", unfit
+	session, err := start(a.ctx, turn)
+	switch {
+	case kept == nil:
+		if why != "" {
+			how = "new, not continued"
+		}
+	case err == nil:
+		how = "continued"
+	case a.ctx.Err() == nil && (errors.Is(err, ErrNoContinue) || errors.Is(err, ErrContinueUnsent)): // nothing of the turn ran: it starts a new session, with the summary it went without
+		var no *NoContinue
+		if how = "new, not continued"; errors.As(err, &no) {
+			why = strings.Join(no.Why, ",")
+			a.addWhy(adapterReasons(no.Why)...)
+		} else if !errors.Is(err, ErrNoContinue) {
+			how = "new after a failed continue"
+			a.log.Warn("continue the folder's kept session; the turn starts a new one", "err", err)
+			if errors.Is(err, ErrSessionGone) {
+				a.addWhy("gone")
+			} else {
+				a.addWhy("continue_failed")
+			}
+		}
+		if conversation, ok = a.summarize(conversation); !ok {
+			return
+		}
+		turn.Kept, turn.Conversation = nil, conversation
+		session, err = start(a.ctx, turn)
+	}
 	if errors.Is(err, ErrResumeUnsupported) {
 		a.log.Info("the engine can't resume; the lease will run out, and the turn's next attempt carries on")
 		return
@@ -433,19 +488,33 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 	issues := a.lease.IssueReferences && a.lease.Mode != agent.PhaseNode && len(a.lease.Issues) > 0 && !a.issuesRecorded // as the prompt gives them
 	a.mu.Unlock()
 	var items []agent.ContextItem // as delivered: the engine doesn't say it read them
+	var keptBlocks []string       // the reference blocks a continued session had, which its turn didn't give again
+	if a.told && a.lease.KeptSessions {
+		items = append(items, a.sessionItem(turn.Kept != nil))
+		if c, ok := session.(ContinuedSession); ok && turn.Kept != nil {
+			keptBlocks = c.KeptBlocks()
+		}
+	}
 	if first {
 		item := agent.ContextItem{Kind: agent.ContextTasksSnapshot}
 		if a.lease.ContextItems {
 			item.Count, item.LeftOut = len(a.lease.Tasks.Tasks), a.lease.Tasks.LeftOut
 		}
+		if slices.Contains(keptBlocks, "tasks") {
+			item.Reason = agent.ContextKept
+		}
 		items = append(items, item)
 	}
-	if a.lease.HistorySummary != nil && a.r.history != nil && !a.resumed { // a resumed attempt's session may not start from the replay
+	if a.lease.HistorySummary != nil && a.r.history != nil && !a.resumed && turn.Kept == nil { // a resumed attempt's session may not start from the replay, a kept one doesn't
 		items = append(items, a.r.history.ReplayItems(conversation)...)
 	}
 	if issues {
 		for _, issue := range a.lease.Issues[:min(len(a.lease.Issues), agent.MaxContextItems-len(items))] {
-			items = append(items, agent.ContextItem{Kind: agent.ContextIssue, Issue: issue.IssueID})
+			item := agent.ContextItem{Kind: agent.ContextIssue, Issue: issue.IssueID}
+			if slices.Contains(keptBlocks, "issues") {
+				item.Reason = agent.ContextKept
+			}
+			items = append(items, item)
 		}
 	}
 	if len(items) > 0 {
@@ -460,19 +529,36 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			a.log.Error("stop the engine", "err", err)
 		}
 	})
+	silent := true
 	for out := range session.Output() {
+		if silent {
+			if why != "" {
+				a.log.Info("the engine's first output", "after", time.Since(began).Round(time.Millisecond), "session", how, "why", why)
+			} else {
+				a.log.Info("the engine's first output", "after", time.Since(began).Round(time.Millisecond), "session", how)
+			}
+		}
+		silent = false
 		switch {
 		case a.turnSpent(): // what the engine says while it stops
 		case out.Event != nil && (out.Event.Kind == agent.KindTurnCompleted || out.Event.Kind == agent.KindTurnFailed):
 			a.asks.drop()
-			a.endTurn(out.Event.Kind, out.Event.Data)
+			done, completed := out.Event.Data.(agent.TurnCompleted)
+			if completed {
+				a.keepSession(done) // before its end goes out, so the folder's next turn finds it
+			}
+			if completed && a.savesTurn() {
+				a.holdEnd(done, title)
+			} else {
+				a.endTurn(out.Event.Kind, out.Event.Data)
+			}
 		case out.Event != nil && out.Event.Kind == agent.KindApprovalVoided:
 			if a.lease.WithdrawApprovals { // an older server refuses it
 				a.queueBeforeEnd(out.Event.Kind, out.Event.Data)
 			}
 		case out.Event != nil:
-			a.queueEvent(out.Event.Kind, out.Event.Data)
-			if out.Event.Kind == agent.KindToolResult { // a push happens in a tool call
+			a.queueBeforeEnd(out.Event.Kind, out.Event.Data) // a turn whose calls ran out may end meanwhile
+			if out.Event.Kind == agent.KindToolResult {      // a push happens in a tool call
 				signal(a.branch.poke)
 			}
 		case out.Delta != nil:
@@ -496,7 +582,149 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		a.endTurn(agent.KindTurnFailed, agent.TurnFailed{Reason: "engine_exited", Retryable: true})
 	}
 	a.flushStreams()
-	a.drain()
+	if a.drain() {
+		a.mu.Lock()
+		held := a.held != nil
+		a.mu.Unlock()
+		if held {
+			a.saveTurn()
+		}
+	}
+}
+
+// takeSession takes the session the folder's last turn kept, whatever this turn is, so that none outlasts a turn that
+// keeps none of its own, and answers it when this turn continues it
+//, else why a kept one doesn't fit, by name, for the log.
+func (a *attempt) takeSession(wt *Worktree, conv []agent.Envelope) (*KeptSession, string) {
+	if wt == nil {
+		return nil, ""
+	}
+	keeper, ok := wt.ws.(SessionKeeper)
+	if !ok {
+		return nil, ""
+	}
+	kept, err := keeper.TakeSession()
+	if err != nil {
+		a.log.Warn("take the folder's kept session; the turn starts a new one and keeps none", "err", err)
+	}
+	if !a.r.cfg.keepsSessions(a.lease) || !continuing(a.r.engineMap()[a.lease.Engine]) || a.r.history == nil || a.lease.Mode != agent.PhasePlan && a.lease.Mode != agent.PhaseBuild {
+		return nil, ""
+	}
+	var journal []string
+	if !a.resumed { // a resumed attempt goes on in its own session, which its first start recorded
+		a.told, a.why = true, map[string]bool{}
+		var ref string
+		if kept != nil && kept.Task == a.lease.Task {
+			ref = kept.Turn
+		}
+		journal = a.r.history.Unfit(conv, a.lease.Mode, ref, a.lease.Turn)
+		a.addWhy(journal...)
+	}
+	if err != nil {
+		a.addWhy("state")
+		return nil, "state"
+	}
+	a.keeper = keeper
+	if a.resumed {
+		return nil, ""
+	}
+	if kept == nil {
+		if len(a.why) == 0 && keeper.Made() {
+			a.addWhy("folder")
+		}
+		return nil, ""
+	}
+	var why []string
+	if kept.Engine != a.lease.Engine {
+		why = append(why, "engine")
+		a.addWhy("engine")
+	}
+	if kept.ModelServer != modelServerOf(a.lease) {
+		why = append(why, "model_server")
+		a.addWhy("model_server")
+	}
+	if kept.Task != a.lease.Task {
+		why = append(why, "task")
+		a.addWhy("other_task")
+	}
+	if len(why) == 0 && len(journal) > 0 {
+		why = append(why, "conversation")
+	}
+	if len(why) > 0 {
+		return nil, strings.Join(why, ",")
+	}
+	return kept, ""
+}
+
+func (a *attempt) addWhy(codes ...string) {
+	if a.why == nil { // an attempt that records none
+		return
+	}
+	for _, code := range codes {
+		a.why[code] = true
+	}
+}
+
+// sessionItem is how the attempt's session started, for the record of a turn's session: first alone, and none when
+// no other code says why a new one did.
+func (a *attempt) sessionItem(continued bool) agent.ContextItem {
+	if continued {
+		return agent.ContextItem{Kind: agent.ContextSession, Reason: agent.SessionContinued}
+	}
+	why := slices.DeleteFunc(slices.Clone(agent.SessionReasons), func(code string) bool { return !a.why[code] })
+	switch {
+	case a.why["first"]:
+		why = []string{"first"}
+	case len(why) == 0:
+		why = []string{"none"}
+	}
+	return agent.ContextItem{Kind: agent.ContextSession, Reason: agent.SessionNew, Why: why}
+}
+
+// adapterReasons are the record's codes for the names an engine's NoContinue gives the log.
+func adapterReasons(names []string) []string {
+	codes := make([]string, 0, len(names))
+	for _, name := range names {
+		switch {
+		case name == "rules.instructions":
+			codes = append(codes, "instructions")
+		case strings.HasPrefix(name, "rules."), name == "tools":
+			codes = append(codes, "rules")
+		case strings.HasPrefix(name, "block."):
+			codes = append(codes, "references")
+		case name == "pause" || name == "compacted":
+			codes = append(codes, name)
+		case name == "conversation": // the journal's, which the attempt named before
+		default: // state, cost, or a name the host doesn't know
+			codes = append(codes, "state")
+		}
+	}
+	return codes
+}
+
+// keepSession keeps the turn's session with its folder as the turn completes, for the folder's next turn to continue.
+func (a *attempt) keepSession(done agent.TurnCompleted) {
+	a.mu.Lock()
+	state := slices.Clone(a.engine)
+	a.mu.Unlock()
+	if a.keeper == nil || len(state) == 0 {
+		return
+	}
+	kept := &KeptSession{Engine: a.lease.Engine, ModelServer: modelServerOf(a.lease), Task: a.lease.Task, Turn: a.lease.Turn, State: state}
+	if done.Claims != nil {
+		kept.Version = done.Claims.EngineVersion
+	}
+	if err := a.keeper.KeepSession(kept); err != nil {
+		a.log.Warn("keep the turn's session; the folder's next turn starts a new one", "err", err)
+	}
+}
+
+// modelServerOf names the model server the lease's turn runs on, "" for the engine's own.
+func modelServerOf(l *agent.Lease) string {
+	if l.ModelServer == nil {
+		return ""
+	}
+	return l.ModelServer.Source + " " + l.ModelServer.Name + " " + l.ModelServer.URL
 }
 
 // engineExitGrace is how long an engine that ended mid-turn waits for the runner's own stop before the turn fails.
@@ -579,6 +807,29 @@ func (a *attempt) artifactCalls() artifactCalls {
 		c.read = func(ctx context.Context, path string, send func(size int64, body io.Reader) error) error {
 			return reader.ReadArtifact(ctx, a.lease, path, a.lease.ArtifactMaxSize, send)
 		}
+	}
+	return c
+}
+
+// appCalls are the app tools' calls, when the host's sandbox runs the task's app.
+func (a *attempt) appCalls() appCalls {
+	c := appCalls{
+		cardCalls: a.cardCalls(), lease: a.lease,
+		report: func(ctx context.Context, run string, rep agent.AppReport) (*agent.AppReportAnswer, error) {
+			return a.r.client.ReportApp(ctx, a.lease.Attempt, a.lease.Gen, run, rep)
+		},
+		status: func(ctx context.Context) (*agent.AppStatusAnswer, error) {
+			return a.r.client.AppStatus(ctx, a.lease.Attempt, a.lease.Gen)
+		},
+		redact: func(text string) string {
+			a.mu.Lock()
+			san := a.san
+			a.mu.Unlock()
+			return san.String(text)
+		},
+	}
+	if apps, ok := a.r.sandbox.(TaskApps); ok && a.r.apps() != nil {
+		c.apps = apps
 	}
 	return c
 }
@@ -903,7 +1154,7 @@ func (a *attempt) saveSpool() {
 // hand it over again. The caller holds a.mu.
 func (a *attempt) writeSpool(reserved int64) error {
 	done := slices.Sorted(maps.Keys(a.done))
-	return a.r.spool.save(&spoolFile{Lease: *a.lease, Events: a.pending, NextOffset: reserved, Ack: a.ack, Done: done, Delivering: cmp.Or(a.delivering, a.uncertain), EngineState: a.engine, Close: a.close, Title: a.title, Headline: a.headline, Steps: a.steps, TasksRecorded: a.tasksRecorded, IssuesRecorded: a.issuesRecorded})
+	return a.r.spool.save(&spoolFile{Lease: *a.lease, Events: a.pending, NextOffset: reserved, Ack: a.ack, Done: done, Delivering: cmp.Or(a.delivering, a.uncertain), EngineState: a.engine, Close: a.close, Title: a.title, Headline: a.headline, Steps: a.steps, TasksRecorded: a.tasksRecorded, IssuesRecorded: a.issuesRecorded, Held: a.held, Save: a.save})
 }
 
 // lookupsRecordedMax bounds an attempt's context.loaded for lookups, so a model paging one event at a time can't flood
@@ -946,12 +1197,7 @@ func (a *attempt) queueMarked(kind agent.Kind, data any, beforeEnd bool, mark fu
 		a.mu.Unlock()
 		return false
 	}
-	data = a.withCalls(a.withContext(data))
-	a.refreshSanitizer()
-	raw, err := json.Marshal(data)
-	if err == nil {
-		raw, _, err = a.san.SanitizeData(raw, true)
-	}
+	data, raw, err := a.encode(data)
 	if r, ok := data.(agent.ApprovalRequested); ok && err == nil && r.Seal != "" && !sameCard(r, raw) {
 		a.log.Warn("redaction changed a card the server made; it goes unsealed and approves nothing", "tool", r.Tool)
 		a.asks.hidden(r.RequestID)
@@ -978,6 +1224,17 @@ func (a *attempt) queueMarked(kind agent.Kind, data any, beforeEnd bool, mark fu
 		signal(a.waited)
 	}
 	return true
+}
+
+// encode gives an event's data with what rides on it, and its sanitized JSON. The caller holds a.mu.
+func (a *attempt) encode(data any) (any, json.Value, error) {
+	data = a.withCalls(a.withContext(data))
+	a.refreshSanitizer()
+	raw, err := json.Marshal(data)
+	if err == nil {
+		raw, _, err = a.san.SanitizeData(raw, true)
+	}
+	return data, raw, err
 }
 
 // withCalls adds what the agent's runner tools kept to the event they ride on: close_task, set_title, set_headline and

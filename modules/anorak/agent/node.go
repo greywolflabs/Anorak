@@ -178,11 +178,27 @@ type NodeTurn struct {
 	NoWorkspace bool          `json:"no_workspace,omitzero"`
 }
 
-// NodeOrigin is the pipeline run and job a node task runs for.
+// NodeOrigin is the pipeline run and job a node task runs for, or, with only Pull, the pull request whose reviews a
+// task holds.
 type NodeOrigin struct {
-	RunID    int64 `json:"run_id"`
-	JobID    int64 `json:"job_id"`
-	Unlisted bool  `json:"unlisted,omitzero"` // kept out of the repo's task lists: a prompt node's task without chat: true
+	RunID    int64       `json:"run_id,omitzero"`
+	JobID    int64       `json:"job_id,omitzero"`
+	Unlisted bool        `json:"unlisted,omitzero"` // kept out of the repo's task lists: a prompt node's task without chat: true
+	Pull     *PullOrigin `json:"pull,omitzero"`
+}
+
+// PullOrigin is the pull request a task holds the reviews of, by its ID and its number.
+type PullOrigin struct {
+	ID    int64 `json:"id"`
+	Index int64 `json:"index"`
+}
+
+// Check reports whether a pull request's origin names it and nothing of a node's; a node's is taken as it is.
+func (o *NodeOrigin) Check() error {
+	if o.Pull == nil || o.Pull.ID > 0 && o.Pull.Index > 0 && *o == (NodeOrigin{Pull: o.Pull}) {
+		return nil
+	}
+	return errors.New("an origin is a pipeline run and job, or a pull request, never both")
 }
 
 // Check reports whether the node turn has the contract's form.

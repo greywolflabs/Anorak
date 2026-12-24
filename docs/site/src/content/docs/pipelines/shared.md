@@ -14,10 +14,15 @@ reach it. Nothing is copied: each run reads the file from the pipeline repositor
 
 ## Use a shared pipeline
 
-To use a pipeline of a shared pipeline repository, a repository admin clicks **+ Use a shared pipeline** under the code
+To use a pipeline of a shared pipeline repository, a repository admin clicks **Use one file** at the foot of the code
 repository's Pipelines list (or *Use a shared pipeline* on its first-pipeline page). It saves right away and lands on [its page](#a-shared-pipelines-page). The same pipeline can be used more than once, each with
-its own name and settings, and each is its own line under **Shared**. Pipeline repositories the repository links aren't
+its own name and settings. Pipeline repositories the repository links aren't
 offered: their pipelines say what starts them in their file.
+
+In the list, each one is a row under **From** its pipeline repository, named by its file, saying its version when it
+stays on one and what starts it. It's tagged *live*, *update* when a newer version waits, or *off* (point at the tag
+to see why). A file used more than once has a row for each, with its name before what starts it. Pipelines of a
+repository this one may no longer use are listed under **Not available any more**.
 The form asks:
 
 ### The pipeline it runs
@@ -47,7 +52,8 @@ The form asks:
 **Events** say what starts a run in this repository: the same events and filters as a pipeline's **Starts on** page,
 each described under [Events](/pipelines/starts/#events). On a new use they're copied from the file's `on:` once
 (see [Events copied from the file](/pipelines/starts/#patterns-and-events-copied-from-the-file)); check them,
-then save.
+then save. An event's [condition and the settings it fills](/pipelines/starts/#conditions-and-settings-from-the-event) are
+copied too.
 
 ### Other settings
 
@@ -62,50 +68,70 @@ then save.
 
 **Save** checks that the file exists and parses at the pipeline repository's current commit. If someone changed it since
 you opened it, saving says so instead of overwriting their change. The same form opens from a shared pipeline's page with
-**⋯ → Change pipeline**.
+**Change pipeline**, at the foot of its **This repo** tab.
 
 ## A shared pipeline's page
 
-Each pipeline a code repository uses from a shared pipeline repository has its own page in the code repository, at
-`/pipelines/shared/<id>`. Its bar names it, tagged *from owner/pipelines*, with **▶ Run now**, its **On** switch and **Stop
-using**. The line under it says it's read-only here, with **Edit it in owner/pipelines →**, which opens the file in
-that repository, how many repositories use it (only the ones you can read are counted), and **Activity**, its change
-history (see [Activity](/pipelines/runs/#activity)). Below, its graph is drawn read-only at the version this repository
-runs, with this repository's last run of it; a run picked from **Runs** with **Show on graph** opens here too. People who
-can't read the pipeline repository see the page without the graph.
+A pipeline a code repository uses opens as a pipeline's page, like every other: the file's name as its title, the
+chips under it, **Graph**, **YAML** and a third tab, **This repo**, which holds what this repository decides about it.
+Which page that is depends on where the file comes from:
 
-The card **In this repo it starts on** belongs to the code repository, so what you change there saves at once:
+- A file of a pipeline repository the code repository [links](#links): the file's own page on the code repository's
+  Pipelines tab, where you also edit the file with your own rights in the pipeline repository. It gains **This repo**.
+- Any other use (one that stays on a version or a tag, or a file of a pipeline repository that isn't linked): a page
+  of its own, at `/pipelines/shared/<id>`, which draws the file read-only at the version this repository runs. A chip
+  says which, such as **Read-only: version 12 runs here**, and when a newer version waits a blue chip **Update:
+  version 14** opens the tab.
 
-- its events, as chips: click one to change its filters (the same cards as a pipeline's
-  [Starts on](/pipelines/starts/) page), **×** removes it, **+ Add an event** adds one. Each change saves
-  as you make it.
-- **Updates**: how new versions of the pipeline reach this repository, one of three, saved as you pick:
+Both say the same things. The chips name what starts it here (**Starts on**, this repository's events, not the
+file's own), this repository's last run of it, and **Kept in owner/pipelines**, which opens the file in that
+repository for people who can read it. **▶ Run** starts it by hand. The graph shows the last run with **Show last
+run**, and a run picked from **Runs** with **Show on graph** opens here too. Its **Starts on** card shows this
+repository's events, and its **Edit** opens **This repo**. **Details** lists what starts it, its last run and, for
+readers of the pipeline repository, how many repositories use it (only the ones you can read are counted). People who
+can't read the pipeline repository see **This repo** only.
+
+**This repo** has one line per setting:
+
+- **Runs here**: the switch. Off keeps it, but events no longer start it.
+- **Starts on**: its events, as chips. Click one to change its filters, its condition and the settings it fills (the
+  same cards as a pipeline's [Starts on](/pipelines/starts/) page), **×** removes it, **+ Add an event** adds one.
+  With no event it says **Only ▶ Run now**: nothing starts it but **▶ Run**.
+- **Updates**: how new versions of the pipeline reach this repository, one of three:
   - **Automatically**: whatever is saved in the pipeline repository runs here next.
   - **Ask me**: stays on the version it runs now, and asks this repository's admins when a newer one comes out.
-  - **Stay on this version**: stays on the version it runs now, and doesn't ask.
+  - **Stay on version N**: stays on the version it runs now, and doesn't ask.
 
-  When newer versions change the pipeline, the Pipelines list tags it *update* and its page shows a box above the
-  card: how many updates there are since its version, each one's note, who saved it and when, with **Update to
-  version N** and **See what changed**. Both open the update dialog: what changes in the pipeline's files, the
-  settings the new version takes (new ones marked, with their defaults), and **Update**, which moves this repository to
-  that version and keeps Ask me or Stay. **Try it first** runs the new version once on a branch, tag or open pull
-  request you pick, as you, like [Try first](/pipelines/build/#try-first): it posts no check, nothing here changes,
-  and its result shows in the box (running, passed or failed, with **Open run**). It needs write access to the code and
-  its Actions. **Runs** tags the run *update try*.
+  The line under them says which version runs and who saved it, with **Version history**. A use set to a tag says so;
+  pick one of the three to follow versions instead, or change the tag with **Change pipeline**.
+- **Settings**: the pipeline's settings, with this repository's values. The line is left out when it takes none.
+- **Status on commits**: the status it posts, `anorak/<name>`.
+- **When a newer run starts**: let the older runs finish, or cancel them.
 
-  Under them the card says which version runs (its number and note from the pipeline repository's
-  [History](/pipelines/build/#history-and-roll-back), who saved it and when), with **Version history**. A use
-  set to a tag says so; pick one of the three to follow versions instead, or change the tag with **Change pipeline**.
-- **Settings it takes**: the pipeline's settings, with this repository's values.
-- the status it posts, `anorak/<name>`, and what happens when a newer run starts.
+Runs here, Starts on, Updates and When a newer run starts save as you pick. A setting or the status name is typed, so
+**Save** shows once one differs from what is saved. When going back to Automatically means a version that needs other
+settings, the tab shows them and **Save** finishes the change.
 
-**Save** saves the settings and name together. When going back to Automatically means a version that needs other
-settings, the card shows them and **Save** finishes the change. Repository admins change the card, turn it on or off and
-stop using it; everyone else who can read the code sees it read-only, without its settings. **⋯ → Change pipeline**
-opens the whole form, to pick another pipeline repository or file. **Stop using** asks first, then removes it; its runs
-stay on **Runs**.
+When newer versions change the pipeline, the Pipelines list tags it *update*, the tab gets a dot, and a box above the
+settings says how many updates there are since its version, each one's note, who saved it and when, with **Update to
+version N** and **See what changed**. Both open the update dialog: what changes in the pipeline's files, the
+settings the new version takes (new ones marked, with their defaults), and **Update**, which moves this repository to
+that version and keeps Ask me or Stay. **Try it first** runs the new version once on a branch, tag or open pull
+request you pick, as you, like [Try first](/pipelines/build/#try-first): it posts no check, nothing here changes,
+and its result shows in the dialog (running, passed or failed, with **Open run**). It needs write access to the code
+and its Actions. **Runs** tags the run *update try*.
 
-![A shared pipeline's page in a code repository: tagged from its pipeline repository, its graph read-only, and the In this repo it starts on card](../../../assets/pipelines-shared.png)
+At the foot, **Change pipeline** opens the whole form, to pick another pipeline repository or file, and **Activity**
+is its change history (see [Activity](/pipelines/runs/#activity)). **Stop using** asks first; its runs stay on
+**Runs**. On a page of its own it removes the use. On a linked file's page the file stays in the list, because its
+repository is linked: the repository drops its own settings for it, and from then on it starts as the file says.
+That page also links **The file's own start rule**, the file's [Starts on](/pipelines/starts/) page, which is what
+every repository that links it gets.
+
+Repository admins change the tab, turn it on or off and stop using it; everyone else who can read the code sees it
+read-only, without its settings.
+
+![A shared pipeline's page in a code repository: the file's name, its chips, the Graph, YAML and This repo tabs, and This repo open with one line per setting](../../../assets/pipelines-shared.png)
 
 ## Links
 
@@ -138,8 +164,9 @@ the pipeline repository.
 - When the code repository may no longer use the pipeline repository (an organization's sharing turned off, or a
   member losing a team's read access), its pipelines from there are turned off, saying why, as single shared pipelines
   are; once access is back, an admin turns them on again. Moving the code repository to another owner removes its links.
-- A pipeline used one at a time from a linked repository keeps its own settings: the linked start rule of that file
-  isn't made, and Starts in offers **Switch to linked**.
+- A pipeline used one at a time from a linked repository keeps its own settings, on the **This repo** tab of the
+  file's page: the linked start rule of that file isn't made. **Stop using** there, or **Switch to linked** on Starts
+  in, goes back to the file's own start rule.
 - An [agent](/ai-workspace/) in the code repository may link or unlink with its `link_pipeline_repo` tool, which always asks
   the person driving the task on a card, and may push its own branch to a pipeline repository the code repository links or uses a pipeline from.
 

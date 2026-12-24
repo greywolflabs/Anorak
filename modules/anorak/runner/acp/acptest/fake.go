@@ -37,6 +37,10 @@ type Fake struct {
 	Images    bool
 	// LoadSession and Resume make it take session/load, which replays the session's history first, and session/resume.
 	LoadSession, Resume bool
+	// Gone makes session/load and session/resume refuse with this message, as for a session the agent no longer has.
+	Gone string
+	// ResumeUsage makes session/resume send a usage_update with this context before it answers.
+	ResumeUsage int64
 	// Close and Delete make it offer session/close and session/delete.
 	Close, Delete bool
 	// Legacy makes it give the older modes and models instead of config options.
@@ -258,6 +262,10 @@ func (f *Fake) request(m *message) {
 			f.refuse(m.ID, -32601, "Method not found: "+m.Method)
 			return
 		}
+		if f.Gone != "" {
+			f.refuse(m.ID, -32602, f.Gone)
+			return
+		}
 		if m.Method == acp.MethodSessionLoad {
 			var id string
 			_ = json.Unmarshal(params["sessionId"], &id)
@@ -265,6 +273,10 @@ func (f *Fake) request(m *message) {
 			t.Update(map[string]any{"sessionUpdate": "user_message_chunk", "content": map[string]string{"type": "text", "text": "Fix it"}})
 			t.Message("Earlier answer.")
 			t.ToolCall("old-1", "execute", "make old", map[string]any{"command": "make old"})
+		} else if f.ResumeUsage > 0 {
+			var id string
+			_ = json.Unmarshal(params["sessionId"], &id)
+			(&Turn{f: f, session: id}).Usage(f.ResumeUsage, 200_000)
 		}
 		f.answer(m.ID, f.state())
 	case acp.MethodSetConfigOption, acp.MethodSetMode, acp.MethodSetModel:
@@ -325,7 +337,11 @@ func (f *Fake) request(m *message) {
 				stop = cmp.Or(stop, acp.StopCancelled)
 			default:
 			}
-			f.answer(m.ID, map[string]any{"stopReason": cmp.Or(stop, acp.StopEndTurn)})
+			res := map[string]any{"stopReason": cmp.Or(stop, acp.StopEndTurn)}
+			if t.usage != nil {
+				res["usage"] = t.usage
+			}
+			f.answer(m.ID, res)
 		}()
 	default:
 		f.refuse(m.ID, -32601, "Method not found: "+m.Method)
@@ -401,6 +417,7 @@ type Turn struct {
 	cancelled chan struct{}
 	stop      string
 	failure   *jsonrpc.Error
+	usage     *acp.Usage
 }
 
 // Update sends a session/update.
@@ -437,6 +454,14 @@ func (t *Turn) ToolResult(id, status, output string) {
 // Usage reports the session's context.
 func (t *Turn) Usage(used, size int64) {
 	t.Update(map[string]any{"sessionUpdate": acp.UpdateUsage, "used": used, "size": size})
+}
+
+// PromptUsage sets the token counts the prompt's answer gives.
+func (t *Turn) PromptUsage(u acp.Usage) { t.usage = &u }
+
+// SessionInfo sends a session_info_update with this _meta, as OpenCode says it compacted the session.
+func (t *Turn) SessionInfo(meta map[string]any) {
+	t.Update(map[string]any{"sessionUpdate": acp.UpdateSessionInfo, "_meta": meta})
 }
 
 // Ask asks the client's permission for a tool call it started, and answers the kind of the option it chose, or

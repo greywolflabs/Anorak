@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"cmp"
 	"errors"
 	"net/url"
 	"strconv"
@@ -108,7 +109,7 @@ func LoadSidebarHistory(ctx *context.Context, q string, skip int) (*SidebarHisto
 			link += "#agent-e" + strconv.FormatInt(hit.Seq, 10)
 		}
 		shown := SidebarHit{
-			Path: path, Link: link, Title: hit.Task.Title, Dot: row.Dot, Status: status, Age: row.Age, Where: row.Where,
+			Path: path, Link: link, Title: hit.Task.Title, Dot: row.Dot, Status: status, Age: row.Age, Where: cmp.Or(setups[hit.Repo.ID].ProjectName(), row.Where),
 			Said: saidLabel(ctx, hit), Snippet: hit.Snippet, Folded: !h.More && i >= sidebarHistoryShown, Mark: setups[hit.Repo.ID].Mark(),
 		}
 		if hit.Task.DriverID != ctx.Doer.ID {

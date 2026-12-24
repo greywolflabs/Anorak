@@ -7,7 +7,8 @@ import {html, htmlRaw} from '../utils/html.ts';
 import {createElementFromHTML} from '../utils/dom.ts';
 import {svg} from '../svg.ts';
 import {checkUpload} from './repo-docs-check.ts';
-import {initDocsCopyBanner, initDocsStorage} from './repo-docs-storage.ts';
+import {initDocsCopyBanner, initDocsStorage, refreshDocsStorage} from './repo-docs-storage.ts';
+import {initDocsDeleteFolder} from './repo-docs-folder.ts';
 
 function fmt(s: string, ...args: Array<string | number>): string {
   let i = 0;
@@ -42,6 +43,7 @@ class DocsUploader {
   panel: HTMLElement | null = null;
   pending = 0;
   added = 0;
+  refreshes = 0;
 
   constructor(el: HTMLElement) {
     this.el = el;
@@ -176,14 +178,19 @@ class DocsUploader {
     this.pending--;
     if (this.pending > 0 || !this.added) return;
     this.added = 0;
+    const refresh = ++this.refreshes;
     const resp = await GET(window.location.href);
     if (!resp.ok) return;
-    const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+    const text = await resp.text();
+    if (refresh !== this.refreshes) return; // a later upload's refresh has newer counts
+    const doc = new DOMParser().parseFromString(text, 'text/html');
     const fresh = doc.querySelector('#repo-docs');
     if (!fresh) return;
+    for (const message of fresh.querySelectorAll('.flash-message')) message.remove(); // the next page load shows it
     for (const attr of ['data-used', 'data-folder']) this.el.setAttribute(attr, fresh.getAttribute(attr) ?? '');
     this.el.innerHTML = fresh.innerHTML;
     initDocsContent(this.el, this);
+    refreshDocsStorage(doc); // the modal sits outside #repo-docs
   }
 }
 
@@ -276,4 +283,5 @@ export function initRepoDocs(): void {
   });
   registerGlobalInitFunc('initDocsStorage', initDocsStorage);
   registerGlobalInitFunc('initDocsCopyBanner', initDocsCopyBanner);
+  registerGlobalInitFunc('initDocsDeleteFolder', initDocsDeleteFolder);
 }

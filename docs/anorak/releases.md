@@ -88,7 +88,12 @@ git push origin v0.1.0-rc.1
 ```
 
 The docs site's install page (`docs/site/src/content/docs/install-and-upgrade.md`) names the release to install: point
-it at the new one in the same pull request that readies the release, or right after.
+it at the new one in the same pull request that readies the release, or right after. That pull request also adds the
+release at the top of the changelog's **Released**
+([docs/site/README.md](../site/README.md#the-changelog-page)), dated the day it's tagged. The page goes out with the
+release's promotion: `promote-docs` refuses it before then, since the install page already names the new release. A
+release that is never promoted leaves the page: the next release's pull request moves its lines under its own
+heading.
 
 A tag rule lets only admins create, move or delete `v*` tags, and the `release` workflow checks again that whoever
 pushed or asked for the release is an admin, so a release needs an admin either way. The workflow
@@ -171,9 +176,10 @@ which leaves the docs down for a few minutes. Until that move, docs.anorak.sh ke
 production's latest release pushes its docs to that old `gh-pages`, not to greywolflabs/anorak-docs: publish newer
 docs with `promote-docs`, which runs `develop`'s. Like
 production, both repositories must exist before a promotion, empty at first and using the SHA-1 hash
-algorithm, GitHub's default: promote's pushes fail on a SHA-256 repository. This repository's CI builds the docs and
-checks their links, and, while the repository variable `DOCS_PREVIEW` is `on`, publishes develop's docs as a preview
-on its own GitHub Pages address, which isn't the public site: Pages takes only GitHub's metered artifact storage.
+algorithm, GitHub's default: promote's pushes fail on a SHA-256 repository. This repository's CI builds the docs, checks
+their links, and serves the build on the local Docker host (`tools/docs-local.sh`, the repository secret
+`CLOUD_DOCKER_HOST`, port `DOCS_LOCAL_PORT` or 4322), which isn't the public site and takes no GitHub storage. The
+run's summary links it at the host's address and port, or at the repository variable `DOCS_LOCAL_URL` when set.
 
 ## Publishing docs between releases
 

@@ -35,22 +35,28 @@ still opens in its own window and works the same.
 
 ## Get around
 
-![Home on a phone: the prompt box with Work and Plan, then the tasks that need you](../../assets/phone-home.png)
+![Home on a phone: Tasks and Overview at the top, the question "What should we build in Home lab plans?", then the prompt box with the project and its Same files chip on the first row, the agent, Work and Plan and Start task on the second](../../assets/phone-home.png)
 
-- **The Anorak logo** takes you to **Home**: the prompt box to start a task, then what needs you, what's ready to
-  review and your latest tasks.
+- **The Anorak logo** takes you to **Home**: a question and the prompt box to start a task. **Overview**, top right
+  of Home, opens full screen with the approvals and sign-ins waiting for you, your agents' pull requests, failing
+  pipelines and your agent hosts; **‹ Home** goes back ([Overview](/getting-started/#overview)).
 - **AI**, next to the bell, also takes you to **Home**, and shows how many tasks need you. From inside a repository
   where you can run agents, Home opens with that repository picked.
 - **Tasks** (top left of Home and a task's page) slides the task list in from the side: **Needs you**, **Ready to
-  review** and your repositories, and dims the page behind it. Tap the dimmed page to close it.
+  review**, your [projects](/ai-workspace/projects/) and your repositories, and dims the page behind it. **+ New
+  project** under Projects opens its box at the top of the screen, so the keyboard never covers it or **Create**. Tap the dimmed page to close it. **Customize** at its bottom lets you
+  [drag its sections, your pinned tasks and your repositories into your own order](/ai-workspace/#put-the-list-in-your-order) by their dots,
+  and the links under an open repository by themselves.
 - **The bell** opens your notifications. **☰** opens the menu: Issues, Pull Requests, Milestones, Explore, **+**
   to create, and your account menu with Settings and Sign Out.
 - **The dot** next to **AI** is your agent hosts: green when one is online for you, red when none is. Tap it for
   **Settings → AI**.
 - **In a repository**, the tabs that fit (Code, Drive, Issues) show across the top and **⋯** holds the rest: Pull
-  Requests, Pipelines, Projects, Releases, Packages, Activity and Settings.
+  Requests, Pipelines, Boards, Releases, Packages, Activity and Settings. A project's four tabs (Files, Drive, Memory,
+  Settings) all fit in the row.
+- **In the prompt box**, a project's **Same files** chip opens its choices from the bottom of the screen.
 
-![The Tasks list slid in from the side on a phone: New task, Needs you and your repositories](../../assets/phone-tasks.png)
+![The Tasks list slid in from the side on a phone: New task, Needs you, Projects with General questions, Home lab plans and + New project, then your repositories](../../assets/phone-tasks.png)
 
 ![The open menu on a phone with the account menu open, down to Sign Out](../../assets/phone-account-menu.png)
 
@@ -69,6 +75,12 @@ still opens in its own window and works the same.
 - **Drive.** Read a repository's documents.
 - **Terminal.** A repository's [terminal](/terminal/) (**Tasks** → the repository → **Terminal**) takes the phone's
   keyboard: while the keyboard is open the terminal shrinks to the space above it, so the prompt stays in view.
+- **A task's terminal.** On a task you drive, **Terminal** opens a shell in the task's folder full screen, with the
+  task's name at the top to go back to its chat. Good for a quick look at the files or running the tests again; long
+  commands are still clumsy on a phone keyboard. See [On a phone](/terminal/#on-a-phone).
+- **Look at the app.** On a task whose agent runs an app, the **Preview** line at the top of the chat opens it full
+  screen, with **‹ Chat** to go back and **Ask about this page** to send the agent a picture of what you see. See
+  [On a phone](/ai-workspace/preview/#on-a-phone).
 
 ![A task on a phone: the agent's plan with Work on this plan and Edit, and the reply box](../../assets/phone-task.png)
 

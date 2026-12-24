@@ -5,15 +5,10 @@
   align-items: flex-start;
 }
 
-/* the top bar and the task's title stay on screen, the chat scrolling under them; AgentTask.vue measures the title */
+/* on a phone the page scrolls, and the top bar and the task's name stick over it; AgentTask.vue measures the name */
 :root:has(.agent-workspace) {
   --agent-navbar-height: 50px; /* #navbar's 49px row and its border */
   scroll-padding-top: var(--agent-navbar-height); /* find in page and jumps land under what stays */
-}
-
-:root:has(.agent-workspace .agent-task-head) {
-  --agent-task-pinned-bottom: calc(var(--agent-navbar-height) + 12px + var(--agent-task-head-height, 80px) + 14px);
-  scroll-padding-top: var(--agent-task-pinned-bottom);
 }
 
 body:has(.agent-workspace) #navbar {
@@ -22,37 +17,10 @@ body:has(.agent-workspace) #navbar {
   z-index: 20; /* over the pinned title and what opens in the page */
 }
 
-@media (min-width: 768px) {
-  .agent-workspace .agent-task-head {
-    position: sticky;
-    top: calc(var(--agent-navbar-height) + 12px);
-    z-index: 6; /* over the composer */
-    background: var(--color-body);
-  }
-
-  .agent-workspace .agent-task-head::before,
-  .agent-workspace .agent-task-head::after {
-    content: "";
-    position: absolute;
-    inset-inline: 0;
-    height: 12px;
-    pointer-events: none;
-  }
-
-  .agent-workspace .agent-task-head::before { /* the gap under the top bar, which the chat mustn't show through */
-    bottom: 100%;
-    background: var(--color-body);
-  }
-
-  .agent-workspace .agent-task-head::after { /* the chat fades out under the title, as it does over the composer */
-    top: 100%;
-    background: linear-gradient(var(--color-body), transparent);
-  }
-}
-
 @media (max-width: 767.98px) {
   :root:has(.agent-workspace .agent-task-head) {
     --agent-task-pinned-bottom: calc(var(--agent-navbar-height) + var(--agent-task-heading-height, 44px) + 12px);
+    scroll-padding-top: var(--agent-task-pinned-bottom);
   }
 
   body:has(.agent-workspace) #navbar.navbar-menu-open { /* the open menu scrolls on its own, however short the screen */
@@ -117,6 +85,69 @@ body:has(.agent-workspace) #navbar {
   container: agent-main / inline-size; /* the task page lays out by the room the list leaves it */
 }
 
+body:has(.agent-workspace) > .page-footer {
+  display: none; /* the AI pages are an app's screen, as T3's; Settings has the theme and language */
+}
+
+/* beside the task list, as in T3: the page fills the window and never scrolls, so a Mac's spring at an end moves only
+   the part under the pointer (the list, the page beside it, a task's chat or side panel), never the top bar or the
+   reply box; a phone scrolls the whole page, which its keyboard and address bar need */
+@media (min-width: 768px) {
+  :root:has(.agent-workspace) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body:has(.agent-workspace) {
+    height: 100dvh;
+    overflow: clip; /* nothing that sticks out makes the page scrollable, not even by a jump */
+  }
+
+  body:has(.agent-workspace) > .full.height,
+  .full.height > .page-content:has(> .agent-workspace) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
+  .full.height > .page-content:has(> .agent-workspace) {
+    flex: 1;
+  }
+
+  .page-content > .ui.container.agent-workspace:first-child {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .agent-workspace .agent-sidebar {
+    min-height: 0;
+    max-height: none;
+    overscroll-behavior: contain;
+  }
+
+  .agent-workspace-main {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 14px;
+  }
+
+  .agent-workspace-main:has(> #repo-agent-task) { /* the task lays out its own scrolling parts */
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: 0;
+  }
+
+  .agent-workspace-main > #repo-agent-task {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+}
+
 .agent-sidebar {
   --agent-setup-accent: #7d48d8; /* the "+" and its popup, in the purple of the AI button */
   --agent-setup-tick: #8a5cf0;
@@ -132,6 +163,7 @@ body:has(.agent-workspace) #navbar {
   min-height: 70vh;
   max-height: calc(100vh - var(--agent-navbar-height) - 14px);
   overflow-y: auto;
+  scrollbar-width: none; /* a bar would cover the rows' ends; wheel, touch and keys still scroll */
   padding: 0 4px 14px 0; /* the handle adds 8px before its line */
 }
 
@@ -221,12 +253,6 @@ body:has(.agent-workspace) #navbar {
   filter: brightness(1.1);
 }
 
-.agent-sidebar-kbd {
-  font-size: 12px;
-  font-weight: var(--font-weight-normal);
-  color: var(--color-text-light-2);
-}
-
 .agent-sidebar-search {
   display: flex;
   align-items: center;
@@ -272,6 +298,48 @@ body:has(.agent-workspace) #navbar {
   color: var(--color-yellow);
   font-size: 10px;
   letter-spacing: 0;
+}
+
+/* a working task's running sub-agents, in the lists; and who asked for an approval, in the chat (docs/anorak/design/agents/agents-used.html, scene 4) */
+.agent-sub-pill {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--color-blue) 50%, transparent);
+  border-radius: 10px;
+  color: var(--color-blue);
+  font-size: 10.5px;
+  font-weight: var(--font-weight-normal);
+  line-height: normal;
+  white-space: nowrap;
+}
+
+.agent-asked-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-text-light);
+}
+
+.agent-approval .agent-asked-by,
+.agent-permission .agent-asked-by {
+  display: flex;
+  margin-top: 6px;
+}
+
+.agent-asked-by-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.agent-asked-by-name:hover,
+.agent-asked-by-name:focus-visible {
+  text-decoration: underline;
 }
 
 .agent-sidebar-two {
@@ -361,7 +429,6 @@ body:has(.agent-workspace) #navbar {
   border: none;
   background: none;
   font-size: 12px;
-  color: var(--color-purple-light);
   cursor: pointer;
 }
 
@@ -395,7 +462,24 @@ body:has(.agent-workspace) #navbar {
   margin-top: 3px;
 }
 
+.agent-unread-dot { /* new activity: its own mark beside the status dot, with the bold title */
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--color-text); /* no status dot's colour: Home's running one is purple */
+}
+
+.agent-sidebar-two .agent-unread-dot {
+  margin-top: 6px;
+}
+
+.agent-sidebar-unread .agent-sidebar-name {
+  font-weight: var(--font-weight-semibold);
+}
+
 .agent-sidebar-repo-line { /* chevron, tile and name: a click outside the tile opens or closes the group */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -406,6 +490,195 @@ body:has(.agent-workspace) #navbar {
 
 .agent-sidebar-repo-line:hover {
   background: var(--color-hover);
+}
+
+.agent-sidebar-repo-group:has(> .agent-sidebar-links) { /* an open one is a box, so where it ends shows */
+  margin: 5px 0;
+  padding-bottom: 2px;
+  border-radius: var(--border-radius-medium);
+  background: var(--color-box-body);
+  box-shadow: inset 0 0 0 1px var(--color-secondary);
+}
+
+.agent-sidebar-repo-group:has(> .agent-sidebar-links) + .agent-sidebar-repo-group:has(> .agent-sidebar-links) {
+  margin-top: 8px;
+}
+
+/* the sections, pinned tasks and repositories in the person's own order (list-layout.ts); sizes from docs/anorak/design/agents/side-panels.html */
+.agent-sidebar-order {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: var(--font-weight-normal);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.agent-sidebar-order.mine {
+  color: var(--color-text-light-2);
+}
+
+.agent-sidebar.searching .agent-sidebar-order { /* the list shows results */
+  display: none;
+}
+
+.agent-sidebar:not(.searching) .agent-sidebar-repos .agent-sidebar-repo-line, /* projects keep Anorak's order */
+.agent-sidebar:not(.searching) .agent-sidebar-repos .agent-sidebar-repo,
+.agent-sidebar:not(.searching) .agent-sidebar-section > .agent-sidebar-head,
+.agent-sidebar:not(.searching) .agent-sidebar-pinned > .agent-sidebar-item,
+.agent-sidebar:not(.searching) .agent-sidebar-links a {
+  cursor: grab;
+}
+
+.agent-sidebar-section > .agent-sidebar-head,
+.agent-sidebar-pinned {
+  position: relative;
+}
+
+.agent-sidebar-section > .agent-sidebar-head { /* the arrow lines up with the repositories' */
+  padding-left: 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.agent-sidebar-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: inherit;
+}
+
+.agent-sidebar.searching .agent-sidebar-head .agent-sidebar-chev { /* results show in every section, folded or not */
+  visibility: hidden;
+}
+
+.agent-sidebar:not(.searching) .agent-sidebar-section.folded > :not(.agent-sidebar-head) {
+  display: none;
+}
+
+.agent-sidebar-folded-count {
+  display: none;
+}
+
+.agent-sidebar:not(.searching) .agent-sidebar-section.folded .agent-sidebar-folded-count {
+  display: block;
+}
+
+.agent-sidebar-section.ghost { /* an empty section, listed by its title while Customize is open */
+  display: none;
+}
+
+.agent-sidebar.editing .agent-sidebar-section.ghost {
+  display: block;
+}
+
+.agent-sidebar-when {
+  margin: -3px 0; /* room for the letters' tails, which the title's line height cuts off */
+  padding: 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-weight-normal);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.agent-sidebar-grip { /* only in Customize: what a finger drags, what Tab reaches */
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 8px;
+  height: 14px;
+  margin-top: -7px;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-light);
+  background: radial-gradient(circle, currentcolor 1.1px, transparent 1.4px) 0 0 / 4px 4.67px;
+  display: none;
+  opacity: .8;
+  touch-action: none;
+  cursor: grab;
+}
+
+.agent-sidebar-section > .agent-sidebar-head > .agent-sidebar-grip { /* in line with the title, which sits low in its box */
+  top: 9px;
+  margin-top: 0;
+}
+
+.agent-sidebar-grip::before { /* a finger's reach, up to the icon */
+  content: "";
+  position: absolute;
+  inset: -10px -21px -10px -4px;
+}
+
+:is(.agent-sidebar-head, .agent-sidebar-pinned) > .agent-sidebar-grip::before { /* 32 px from the list's edge */
+  inset: -9px -23px -9px -1px;
+}
+
+.agent-sidebar-grip:focus-visible {
+  outline: 2px solid var(--agent-side-acc2);
+  outline-offset: 0;
+  opacity: 1;
+}
+
+.agent-sidebar.editing .agent-sidebar-grip {
+  display: block;
+  left: 4px;
+}
+
+.agent-sidebar.editing :is(.agent-sidebar-head, .agent-sidebar-pinned) > .agent-sidebar-grip {
+  left: 1px;
+}
+
+.agent-sidebar.editing .agent-sidebar-section > .agent-sidebar-head { /* room for the dots beside the arrow */
+  padding-left: 14px;
+  background: rgba(146, 91, 235, .1);
+}
+
+.agent-sidebar.editing .agent-sidebar-section.ghost > .agent-sidebar-head {
+  outline: 1px dashed var(--agent-side-soft);
+  outline-offset: -1px;
+  background: none;
+}
+
+.agent-sidebar.editing .agent-sidebar-pinned {
+  border-radius: var(--border-radius-medium);
+  box-shadow: inset 0 0 0 1px rgba(146, 91, 235, .3);
+}
+
+.agent-sidebar.editing .agent-sidebar-repos .agent-sidebar-repo-line { /* room for the dots beside the arrow */
+  padding-left: 14px;
+  box-shadow: inset 0 0 0 1px rgba(146, 91, 235, .3);
+}
+
+.agent-sidebar-section.drag,
+.agent-sidebar-pinned.drag,
+.agent-sidebar-repo-group.drag {
+  border-radius: var(--border-radius-medium);
+  outline: 2px solid var(--agent-side-acc);
+  outline-offset: -2px; /* inside: the list cuts off what leaves it */
+  background-color: var(--agent-side-psurf);
+}
+
+body.agent-side-dragging .agent-sidebar-rows { /* no tooltip of a row that slides under the pointer */
+  pointer-events: none;
+}
+
+.agent-side-cz.agent-sidebar-cz { /* the links above have their own space */
+  margin-top: 4px;
+}
+
+.agent-sidebar-customize[aria-disabled="true"] {
+  opacity: .5;
+  cursor: default;
 }
 
 .agent-sidebar-repo-tile { /* opens the repo's popup */
@@ -462,7 +735,7 @@ body:has(.agent-workspace) #navbar {
 .agent-sidebar-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
   padding: 6px 8px 8px 25px;
 }
 
@@ -471,7 +744,7 @@ body:has(.agent-workspace) #navbar {
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
-  border: 1px solid var(--color-secondary);
+  border: 1px solid transparent; /* Customize draws it */
   border-radius: 5px;
   font-size: 12px;
   color: var(--color-text-light-1);
@@ -481,6 +754,24 @@ body:has(.agent-workspace) #navbar {
 .agent-sidebar-links a.active {
   background: var(--color-hover);
   color: var(--color-text);
+}
+
+.agent-sidebar.editing .agent-sidebar-links a { /* its own handle */
+  border-color: var(--agent-side-soft);
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.agent-sidebar.editing .agent-sidebar-links a:focus-visible {
+  outline: 2px solid var(--agent-side-acc2);
+  outline-offset: 1px;
+}
+
+.agent-sidebar-links a.drag {
+  outline: 2px solid var(--agent-side-acc);
+  outline-offset: 1px;
+  background-color: var(--agent-side-psurf);
 }
 
 /* a repo's "+" and its popup (repo-setup.ts) */
@@ -501,11 +792,15 @@ body:has(.agent-workspace) #navbar {
   display: inline-flex;
   align-items: center;
   padding: 2px 5px;
-  border: 1px dashed var(--color-secondary);
+  border: 1px dashed transparent;
   border-radius: 5px;
   background: none;
-  color: var(--agent-setup-accent);
+  color: var(--color-text-light-2);
   cursor: pointer;
+}
+
+.agent-sidebar.editing .agent-sidebar-setup {
+  border-color: var(--color-secondary);
 }
 
 .agent-sidebar-links .agent-sidebar-setup:hover,
@@ -513,6 +808,7 @@ body:has(.agent-workspace) #navbar {
   border-style: solid;
   border-color: var(--agent-setup-line);
   background: var(--agent-setup-surface);
+  color: var(--agent-setup-accent);
 }
 
 .agent-setup {
@@ -685,11 +981,20 @@ body:has(.agent-workspace) #navbar {
 .agent-sidebar-more,
 .agent-sidebar-more a {
   font-size: 12px;
+  color: var(--color-text-light-2);
+}
+
+.agent-sidebar-more:is(a, button):hover,
+.agent-sidebar-more :is(a, button):hover {
   color: var(--color-purple-light);
 }
 
 .agent-sidebar-more {
   padding: 5px 10px 6px 29px;
+}
+
+a.agent-sidebar-more { /* a long name's second line starts under the first */
+  display: block;
 }
 
 .agent-sidebar-new-links {
@@ -698,6 +1003,19 @@ body:has(.agent-workspace) #navbar {
   flex-wrap: wrap;
   gap: 4px 12px;
   white-space: nowrap;
+}
+
+.agent-sidebar-new-links button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.agent-sidebar-new-links button:hover {
+  text-decoration: underline;
 }
 
 .agent-sidebar-item {
@@ -729,6 +1047,11 @@ body:has(.agent-workspace) #navbar {
   color: var(--color-text-light-2);
 }
 
+.agent-sidebar-kind {
+  font-size: 11px;
+  color: var(--color-text-light-3);
+}
+
 .agent-sidebar-empty,
 .agent-sidebar-no-match {
   margin: 0;
@@ -755,8 +1078,15 @@ body:has(.agent-workspace) #navbar {
   background: var(--color-blue);
 }
 
-.agent-dot-green {
-  background: var(--color-green);
+.agent-dot-done { /* a tick, so colour stays with the tasks that want something */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-light-3);
+}
+
+.agent-dot-done .svg { /* wider than its dot */
+  flex-shrink: 0;
 }
 
 .agent-dot-grey {
@@ -1005,6 +1335,21 @@ body:has(.agent-workspace) #navbar {
   min-width: 270px;
 }
 
+@media (max-width: 640px) { /* the row's width under it, wherever the chip sits in the row */
+  .agent-prompt-row {
+    position: relative;
+  }
+  .agent-prompt-row > .agents-home-repo.agent-prompt-chip.ui.dropdown {
+    position: static;
+  }
+  .agents-home-repo.agent-prompt-chip.ui.dropdown > .menu {
+    left: 0 !important; /* over Fomantic's left and right menus */
+    right: 0 !important;
+    width: auto;
+    min-width: 0;
+  }
+}
+
 .agent-prompt-chip.ui.dropdown .menu .menu {
   margin: 0;
   padding: 0;
@@ -1059,6 +1404,132 @@ body:has(.agent-workspace) #navbar {
   color: var(--color-text-light-3);
   font-size: 11.5px;
   white-space: nowrap;
+}
+
+/* the picker's two lists, from docs/anorak/design/agents/projects-without-code.html (.ph2, .pi.newp) */
+.agents-home-repo.agent-prompt-chip.ui.dropdown .menu .header {
+  margin: 9px 8px 3px;
+  padding: 0;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--color-text-light-3);
+}
+
+.agents-home-repo-items:not(:has(.agents-home-project:not(.filtered))) .agents-home-projects-head,
+.agents-home-repo-items:not(:has(.item:not(.agents-home-project, .agents-home-new-project, .filtered))) .agents-home-repos-head {
+  display: none !important; /* over fomantic's own on a menu's header */
+}
+
+.agent-prompt-chip.ui.dropdown .menu .item.agents-home-new-project {
+  position: sticky; /* in reach however long the list is */
+  bottom: 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--color-secondary) !important;
+  border-radius: 0;
+  background: var(--color-box-body);
+  color: var(--color-purple-light);
+}
+
+.agent-prompt-chip.ui.dropdown .menu .item.agents-home-new-project:hover,
+.agent-prompt-chip.ui.dropdown .menu .item.agents-home-new-project.selected {
+  background: var(--color-hover-opaque);
+}
+
+.agent-task-form[data-project] .agent-composer-issue-slot,
+.agent-task-form[data-project] .agent-composer-repos .agent-repo-chip.add {
+  display: none;
+}
+
+.agent-task-form:not([data-project]) .agent-prompt-chip.agent-prompt-where.ui.dropdown,
+.agent-task-form[data-project] .agent-prompt-chip.agent-prompt-branch.ui.dropdown { /* a project's chat picks how it works, not a branch */
+  display: none;
+}
+
+.agent-prompt-chip.agent-prompt-where.ui.dropdown .menu {
+  width: 360px;
+  padding: 8px;
+}
+
+.agent-prompt-chip.agent-prompt-where.ui.dropdown .menu > .item.agent-prompt-where-item {
+  display: grid;
+  grid-template-columns: 18px 1fr 14px;
+  gap: 2px 8px;
+  padding: 8px !important; /* over Fomantic's item padding */
+  border-radius: 6px;
+  white-space: normal;
+}
+
+.agent-prompt-where-item b {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.agent-prompt-where-item p {
+  grid-column: 2 / 4;
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-light-2);
+}
+
+.agent-prompt-where-icon {
+  margin-top: 2px;
+  color: var(--color-text-light-2);
+}
+
+.agent-prompt-where-check {
+  visibility: hidden;
+  color: var(--color-purple-light);
+}
+
+.agent-prompt-where-item.active .agent-prompt-where-check {
+  visibility: visible;
+}
+
+.agent-prompt-where-scrim {
+  display: none;
+}
+
+.agent-prompt-where-foot {
+  margin: 4px 0 0;
+  padding: 8px 8px 2px;
+  border-top: 1px solid var(--color-secondary);
+  font-size: 11.5px;
+  color: var(--color-text-light-3);
+}
+
+@media (max-width: 640px) {
+  .agent-prompt-chip.agent-prompt-where.ui.dropdown .menu { /* a sheet from the bottom over the dimmed page, in the top layer (agents-home-composer.ts) */
+    position: fixed !important; /* over Fomantic's menu, also when it opens upward */
+    inset: auto 0 0 !important;
+    width: auto;
+    max-height: 80vh;
+    margin: 0;
+    padding: 12px 8px 16px;
+    border-width: 1px 0 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: none;
+    overflow-y: auto;
+  }
+  .agent-prompt-chip.agent-prompt-where.ui.dropdown .menu::backdrop {
+    background: rgba(0, 0, 0, .55);
+  }
+  .agent-prompt-where > .menu:popover-open > .agent-prompt-where-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: -1; /* under the sheet's rows, over the page */
+  }
+  .agent-prompt-chip.agent-prompt-where.ui.dropdown .menu > .item.agent-prompt-where-item {
+    padding: 12px 10px !important; /* a row of at least 44px to tap */
+  }
+  .agent-prompt-where-item p {
+    font-size: 12.5px;
+  }
+  .agent-prompt-where-foot {
+    font-size: 12px;
+  }
 }
 
 .agent-prompt-caret {
@@ -1129,6 +1600,56 @@ body:has(.agent-workspace) #navbar {
 .agent-upload-failed {
   background: var(--color-error-bg);
   color: var(--color-error-text);
+}
+
+.agent-upload-page { /* the Preview tab's picture: the mockup's .up */
+  gap: 7px;
+  max-width: 100%;
+  padding: 3px 8px 3px 3px;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 7px;
+}
+
+.agent-upload-page:not(.agent-upload-failed) {
+  background: var(--color-box-header);
+}
+
+.agent-upload-page img {
+  flex: none;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 4px;
+}
+
+.agent-upload-page .agent-upload-remove {
+  color: var(--color-text-light-3);
+}
+
+.agent-stop-send { /* ends the turn for the message, in the reply box and on the queued message */
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-secondary-dark-2);
+  border-radius: 999px;
+  background: var(--color-button);
+  color: var(--color-text);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.agent-stop-send:hover:not(:disabled) {
+  background: var(--color-button-hover);
+}
+
+.agent-stop-send:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+@media (max-width: 767.98px) {
+  .agent-stop-send {
+    padding: 0 10px;
+  }
 }
 
 .agent-upload-remove {
@@ -1484,6 +2005,16 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
     overflow: visible;
   }
 
+  .agent-workspace-main .agent-task .agent-task-side-preview {
+    display: block;
+    height: auto;
+  }
+
+  .agent-workspace-main .agent-task .agent-task-side-preview .agent-preview {
+    height: 70dvh;
+    flex: none;
+  }
+
   .agent-workspace-main .agent-task .agent-task-resize { /* no column left to resize */
     display: none;
   }
@@ -1552,62 +2083,145 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   min-width: 0; /* the row's columns share its width, also on a phone */
 }
 
-/* Home's inbox (templates/user/agents_home_content.tmpl), as its mockup on the issue draws it: neutrals from the
-   theme (the dark theme's are the mockup's), purple and amber accents, and in dark themes the mockup's own chips,
-   accents and the darker grey it keeps for separators and counts (TJ: readable text uses the theme's lighter one) */
+/* the task page's Changes card tabs and Files tab, as their mockup (docs/anorak/design/agents/task-files.html) draws
+   them: its purple, and its amber in dark themes (a darker one keeps the light theme's line readable) */
+.agent-git {
+  --agent-file-num: 3ch; /* an open file's line numbers: the page widens it to the last number's digits */
+  --agent-files-purple: #925beb;
+  --agent-files-amber: #9a6c10;
+  --agent-files-mark: rgba(146, 91, 235, .35);
+  --agent-files-lilac: #7d48d8; /* Ask about this file's sparkle: the mockup's lilac, darker on a light page */
+  --agent-files-ask-line: rgba(146, 91, 235, .5);
+  --agent-files-ask-surface: rgba(146, 91, 235, .12);
+  --agent-files-picked: rgba(146, 91, 235, .24); /* lines picked for a note */
+  --agent-files-changed-bar: #3fb950; /* an open file's added lines */
+  --agent-files-changed-line: rgba(63, 185, 80, .08);
+}
+:root[data-theme^="gitea-dark"] .agent-git {
+  --agent-files-amber: #e3b45d;
+  --agent-files-lilac: #b392f0;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme^="gitea-auto"] .agent-git {
+    --agent-files-amber: #e3b45d;
+    --agent-files-lilac: #b392f0;
+  }
+}
+.agent-git .agent-git-tab[aria-selected="true"] { /* .agent-git: above the components' own scoped rules */
+  border-bottom-color: var(--agent-files-purple);
+}
+.agent-git .agent-files-filter.typed,
+.agent-git .agent-files-filter:focus-within {
+  border-color: var(--agent-files-purple);
+}
+.agent-git .agent-file-ib.ask,
+.agent-git .agent-file-tb.ask .agent-file-icon { /* a file's Ask about this file (AgentTaskFileActs.vue) */
+  color: var(--agent-files-lilac);
+}
+.agent-git .agent-file-tb.ask {
+  border-color: var(--agent-files-ask-line);
+  background: var(--agent-files-ask-surface);
+}
+.agent-git .agent-files-asof.busy {
+  color: var(--agent-files-amber);
+}
+.agent-git .agent-files-busy-dot {
+  background: var(--agent-files-amber);
+}
+.agent-git .agent-files-row:focus-visible {
+  box-shadow: inset 2px 0 0 var(--agent-files-purple);
+}
+.agent-git .agent-file-line {
+  grid-template-columns: var(--agent-file-num) 3px minmax(0, 1fr);
+}
+.agent-git .agent-file-line.chg {
+  background: var(--agent-files-changed-line);
+}
+.agent-git .agent-file-line.chg > .agent-file-mark {
+  border-radius: 1px;
+  background: var(--agent-files-changed-bar);
+}
+.agent-git .agent-files-name mark {
+  background: var(--agent-files-mark);
+}
+
+/* the line notes, as their approved mockup draws them */
+.agent-git .agent-note-add {
+  background: var(--agent-files-purple);
+}
+.agent-git .agent-patch > .agent-patch-picked {
+  background-image: linear-gradient(var(--agent-files-picked), var(--agent-files-picked));
+}
+.agent-git .agent-patch > .first.agent-patch-picked,
+.agent-git .agent-patch > .first.agent-patch-noted {
+  box-shadow: inset 3px 0 0 var(--agent-files-purple);
+}
+.agent-git .agent-note {
+  border: 1px solid var(--agent-files-ask-line);
+  background: var(--agent-files-ask-surface);
+}
+.agent-git .agent-note-in > .agent-note {
+  scroll-margin-block: 40px 100px; /* a box that opens stays clear of the file's name and of the notes' bar */
+}
+.agent-git .agent-note-icon {
+  color: var(--agent-files-lilac);
+}
+.agent-git .agent-note-input {
+  border: 1px solid var(--agent-files-purple);
+}
+.agent-git .agent-notes {
+  border: 1px solid var(--agent-files-ask-line);
+  background: color-mix(in srgb, var(--agent-files-purple) 12%, var(--color-box-body));
+}
+.agent-git .agent-notes-icon {
+  color: var(--agent-files-lilac);
+}
+.agent-git .agent-notes-old,
+.agent-git .agent-notes-count > .agent-notes-old {
+  color: var(--agent-files-amber);
+}
+.agent-git .agent-notes-list {
+  border-bottom: 1px solid var(--agent-files-ask-line);
+}
+.agent-git .agent-notes-quote {
+  border-inline-start: 3px solid var(--agent-files-amber);
+}
+
+.agent-git .agent-files-icon > svg { /* the code view's icons come as raw HTML, sized here to the mockup's 14 px */
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+/* Home (templates/user/agents_home_content.tmpl), as docs/anorak/design/agents/home-chat.html draws it: the question and
+   the prompt box in the middle, Overview behind a tab on the right edge; neutrals from the theme (the dark theme's are
+   the mockup's), purple and amber accents, and in dark themes the mockup's own */
 .agents-home {
   --inbox-text: var(--color-text);
   --inbox-dim: var(--color-text-light-2);
-  --inbox-msg: var(--color-text-light-2);
   --inbox-faint: var(--color-text-light-3);
   --inbox-deco: var(--color-text-light-3);
-  --inbox-line: var(--color-secondary);
-  --inbox-row-line: var(--color-secondary-alpha-60);
-  --inbox-chip-bg: var(--color-secondary-alpha-40);
-  --inbox-chip: var(--color-text-light);
-  --inbox-b-bg: var(--color-button);
-  --inbox-b-line: var(--color-button-border, var(--color-secondary));
-  --inbox-b: var(--color-text);
-  --inbox-purple: #925beb;
   --inbox-purple2: #7d48d8;
-  --inbox-psurf: rgba(146, 91, 235, .14);
-  --inbox-pline: rgba(146, 91, 235, .45);
   --inbox-amber: #b7862a;
   --inbox-amber-pill-bg: rgba(210, 153, 34, .18);
   --inbox-amber-pill: #9a6c10;
-  --inbox-reply-bg: rgba(210, 153, 34, .1);
-  --inbox-reply-line: rgba(210, 153, 34, .45);
-  --inbox-reply: #8a6010;
-  --inbox-reply-num: #b7862a;
+  --inbox-need-bg: rgba(210, 153, 34, .07);
   --inbox-green: #2f9e47;
   --inbox-red: #e0453c;
-  --inbox-add: #2f9e47;
-  --inbox-del: #d0605a;
   --inbox-err-bg: rgba(248, 81, 73, .1);
   --inbox-err-line: rgba(248, 81, 73, .35);
   --inbox-err: #b42318;
   --inbox-alert-strong: var(--inbox-err);
-  --inbox-on-purple: var(--color-white);
 }
 :root[data-theme^="gitea-dark"] .agents-home {
   --inbox-deco: #6d6e84;
-  --inbox-msg: var(--color-text-light-1);
-  --inbox-row-line: #262733;
-  --inbox-chip-bg: #25242e;
-  --inbox-chip: #b5b0c6;
-  --inbox-b: #d7d7e1;
   --inbox-purple2: #bd96fa;
   --inbox-amber: #e3b45d;
   --inbox-amber-pill-bg: #493b24;
   --inbox-amber-pill: #edc77c;
-  --inbox-reply-bg: #302a23;
-  --inbox-reply-line: #59462d;
-  --inbox-reply: #e9c786;
-  --inbox-reply-num: #aa8751;
+  --inbox-need-bg: rgba(227, 180, 93, .07);
   --inbox-green: #3fb950;
   --inbox-red: #f47770;
-  --inbox-add: #3fb950;
-  --inbox-del: #e99691;
   --inbox-err-bg: rgba(248, 81, 73, .12);
   --inbox-err: #ffb3ad;
   --inbox-alert-strong: var(--color-white);
@@ -1615,84 +2229,94 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 @media (prefers-color-scheme: dark) {
   :root[data-theme^="gitea-auto"] .agents-home {
     --inbox-deco: #6d6e84;
-    --inbox-msg: var(--color-text-light-1);
-    --inbox-row-line: #262733;
-    --inbox-chip-bg: #25242e;
-    --inbox-chip: #b5b0c6;
-    --inbox-b: #d7d7e1;
     --inbox-purple2: #bd96fa;
     --inbox-amber: #e3b45d;
     --inbox-amber-pill-bg: #493b24;
     --inbox-amber-pill: #edc77c;
-    --inbox-reply-bg: #302a23;
-    --inbox-reply-line: #59462d;
-    --inbox-reply: #e9c786;
-    --inbox-reply-num: #aa8751;
+    --inbox-need-bg: rgba(227, 180, 93, .07);
     --inbox-green: #3fb950;
     --inbox-red: #f47770;
-    --inbox-add: #3fb950;
-    --inbox-del: #e99691;
     --inbox-err-bg: rgba(248, 81, 73, .12);
     --inbox-err: #ffb3ad;
     --inbox-alert-strong: var(--color-white);
   }
 }
-.agents-home-grid { /* the middle and the right column beside the sidebar, at the workspace mockup's frame 3 sizes */
+.agents-home-grid {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
-  gap: 16px;
-  align-items: start;
-  padding-bottom: 64px;
+  grid-template-columns: minmax(0, 1fr) 30px;
   font-size: 13px;
   line-height: 1.45;
   color: var(--inbox-text);
 }
-.agents-home kbd {
-  font: 11px/1 var(--fonts-monospace);
-  background: var(--inbox-b-bg);
-  border: 1px solid var(--inbox-b-line);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  padding: 2px 5px;
-  color: var(--inbox-dim);
+.overview-open > .agents-home-grid {
+  grid-template-columns: minmax(0, 1fr) 330px;
 }
-.agents-home-head {
+.agents-home-main { /* centred in the room beside the task list and Overview */
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 12px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  padding: 24px 40px 60px;
 }
-.agents-home-head h1 {
-  margin: 0;
-  font-size: 21px;
-  line-height: 1.2;
-  font-weight: var(--font-weight-semibold);
+.overview-open .agents-home-main {
+  padding: 24px 18px 60px;
+}
+.agents-home-main > * {
+  width: 100%;
+  max-width: 720px;
+}
+.agents-home-ask {
+  margin: 0 0 18px;
+  text-align: center;
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: -.01em;
   color: var(--inbox-text);
 }
-.agents-home-sum {
-  color: var(--inbox-dim);
-  font-size: 13px;
+.agents-home-need {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 22px;
+  padding: 6px 10px;
+  border: 1px solid var(--inbox-amber-pill-bg);
+  border-radius: 8px;
+  background: var(--inbox-need-bg);
+  color: var(--inbox-amber-pill);
+  font-size: 11.5px;
 }
-.agents-home-sum > * + *::before {
-  content: " · ";
-  color: var(--inbox-deco);
+.overview-open .agents-home-need {
+  display: none;
 }
-.agents-inbox-sep {
-  color: var(--inbox-deco);
+.agents-home-wait-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-yellow);
 }
-.agents-home-sum b {
-  color: var(--inbox-amber);
-  font-weight: var(--font-weight-medium);
+.agents-home-need-ag {
+  color: var(--inbox-faint);
 }
-.agents-home-compose {
-  margin-bottom: 22px;
+.agents-home-need-act,
+.agents-home-need-act:hover {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--inbox-purple2);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .agents-home-compose .agent-start-under {
   padding: 8px 4px 0;
   font-size: 12.5px;
 }
 .agents-home-nostart { /* stands where the prompt box would, in its frame */
-  margin-bottom: 22px;
   padding: 12px 14px;
   background: var(--color-box-body);
   border: 1px solid var(--color-secondary-dark-1);
@@ -1738,296 +2362,95 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   font: inherit;
   cursor: pointer;
 }
-.agents-inbox-head {
+.agents-home-edge { /* the tab that opens Overview, on the page's right edge */
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
+  padding-top: 12px;
+  border-left: 1px solid var(--color-secondary);
+}
+.overview-open .agents-home-edge {
+  display: none;
+}
+.agents-home-tab {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  border-bottom: 1px solid var(--inbox-line);
-  padding-bottom: 10px;
-  margin-bottom: 8px;
+  gap: 8px;
+  width: 24px;
+  height: max-content;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-button);
+  color: var(--color-text-light);
+  cursor: pointer;
 }
-.agents-inbox-head h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: var(--font-weight-semibold);
-  color: var(--inbox-text);
+.agents-home-tab:hover {
+  background: var(--color-button-hover);
 }
-.agents-inbox-keys {
-  display: flex;
-  gap: 4px;
-  color: var(--inbox-faint);
-  font-size: 11.5px;
-}
-.agents-inbox-keys > * + *::before {
-  content: "· ";
-}
-.agents-inbox-keys kbd {
-  padding: 1px 4px;
-  font-size: 10px;
-}
-.agents-inbox-group {
-  margin-top: 14px;
-}
-.agents-inbox-sh {
-  display: flex;
-  margin: 0 0 4px;
-  padding: 0;
-  align-items: center;
-  gap: 9px;
+.agents-home-tab-t {
+  writing-mode: vertical-rl;
   font-size: 11px;
-  line-height: 1;
   font-weight: var(--font-weight-semibold);
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--inbox-dim);
+  letter-spacing: .02em;
 }
-.agents-inbox-sh-need {
-  color: var(--inbox-amber);
-}
-.agents-inbox-cnt {
-  font-size: 10px;
-  letter-spacing: 0;
-  padding: 2px 7px;
-  border-radius: 10px;
+.agents-home-cnt {
+  padding: 0 5px;
+  border-radius: 99px;
   background: var(--inbox-amber-pill-bg);
   color: var(--inbox-amber-pill);
-}
-.agents-inbox-plain {
-  font-weight: var(--font-weight-medium);
-  letter-spacing: 0;
-  color: var(--inbox-deco);
-}
-.agents-inbox-quiet > summary {
-  cursor: pointer;
-  list-style: none;
-}
-.agents-inbox-quiet > summary::-webkit-details-marker {
-  display: none;
-}
-.agents-inbox-tog {
-  margin-left: auto;
-  color: var(--inbox-purple2);
-  letter-spacing: 0;
-  text-transform: none;
-  font-size: 12px;
-  font-weight: var(--font-weight-medium);
-}
-.agents-inbox-quiet[open] .agents-inbox-show,
-.agents-inbox-quiet:not([open]) .agents-inbox-hide {
-  display: none;
-}
-.agents-inbox-qprev,
-.agents-inbox-empty {
-  color: var(--inbox-faint);
-  font-size: 12.5px;
-  margin-top: 10px;
-}
-.agents-inbox-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: 8px minmax(0, 230px) minmax(0, 1fr) 110px 54px;
-  align-items: center;
-  gap: 10px;
-  height: 34px;
-  margin: 0 -8px;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.agents-inbox-row:hover,
-.agents-inbox-row.selected {
-  background: var(--color-hover);
-}
-.agents-inbox-row.selected::before {
-  content: "";
-  position: absolute;
-  left: -4px;
-  top: 7px;
-  bottom: 7px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--inbox-purple);
-}
-.agents-inbox-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--inbox-deco);
-}
-.agents-inbox-dot-needs_you {
-  background: var(--inbox-amber);
-}
-.agents-inbox-dot-ok {
-  background: var(--inbox-green);
-}
-.agents-inbox-dot-bad {
-  background: var(--inbox-red);
-}
-.agents-inbox-dot-running,
-.agents-inbox-dot-waiting {
-  background: var(--inbox-purple2);
-}
-.agents-inbox-dot-running {
-  animation: agents-inbox-pulse 1.6s infinite;
-}
-@keyframes agents-inbox-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(146, 91, 235, .5);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(146, 91, 235, 0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .agents-inbox-dot-running {
-    animation: none;
-  }
-}
-.agents-inbox-t {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.agents-inbox-pin {
-  display: flex;
-  flex: none;
-  color: var(--color-text-light);
-}
-.agents-inbox-title,
-.agents-inbox-title:hover {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: var(--font-weight-semibold);
-  color: var(--inbox-text);
-}
-#agents-inbox-quiet .agents-inbox-title {
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-light);
-}
-.agents-inbox-eng {
-  flex: none;
-  padding: 0 4px;
-  border: 1px solid var(--inbox-b-line);
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: var(--font-weight-medium);
-  line-height: 16px;
-  color: var(--inbox-faint);
-}
-.agents-inbox-msg {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--inbox-msg);
-}
-.agents-inbox-faint {
-  color: var(--inbox-faint);
-}
-.agents-inbox-repo,
-.agents-inbox-age {
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--inbox-faint);
-}
-.agents-inbox-repo {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.agents-inbox-end {
-  display: flex;
-  justify-content: flex-end;
-}
-.agents-inbox-acts {
-  display: none;
-  gap: 4px;
-}
-/* a shared pipeline update in Needs you, mockup shared-versions-b-plus.html scene 2: its actions always show */
-.agents-inbox-tag-update {
-  flex: none;
-  padding: 0 6px;
-  border-radius: 8px;
   font-size: 10px;
   font-weight: var(--font-weight-semibold);
-  line-height: 16px;
-  background: color-mix(in srgb, var(--color-blue) 16%, transparent);
-  color: var(--color-blue);
+  line-height: 1.4;
 }
-.agents-inbox-row:is(:hover, .selected, :focus-within) .agents-inbox-acts {
-  display: flex;
-}
-.agents-inbox-row:is(:hover, .selected, :focus-within) .agents-inbox-acts + .agents-inbox-age {
+.agents-home-side { /* Overview: today's right-hand column behind the tab */
   display: none;
+  min-width: 0;
+  padding: 12px 12px 14px;
+  border-left: 1px solid var(--color-secondary);
+  font-size: 12px;
 }
-@media (hover: none) { /* no hover to reveal them, and a tap opens the chat */
-  .agents-inbox-row {
-    grid-template-columns: 8px minmax(0, 230px) minmax(0, 1fr) 110px auto;
-  }
-  .agents-inbox-end {
-    gap: 8px;
-    align-items: center;
-  }
-  .agents-inbox-acts {
-    display: flex;
-  }
-  .agents-inbox-row:is(:hover, .selected, :focus-within) .agents-inbox-acts + .agents-inbox-age {
-    display: inline;
-  }
-}
-.agents-inbox-ib {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 22px;
-  padding: 0;
-  background: var(--inbox-b-bg);
-  border: 1px solid var(--inbox-b-line);
-  border-radius: 5px;
-  color: var(--color-text-light);
-  cursor: pointer;
-}
-.agents-inbox-ib:hover,
-.agents-inbox-ib:focus-visible {
-  border-color: var(--inbox-purple);
-  color: var(--inbox-text);
-}
-.agents-inbox-pr,
-.agents-inbox-pr:hover {
-  color: var(--inbox-purple2);
-}
-.agents-inbox-checks-success {
-  color: var(--inbox-green);
-}
-.agents-inbox-checks-failure,
-.agents-inbox-checks-error {
-  color: var(--inbox-red);
-}
-.agents-inbox-checks-pending,
-.agents-inbox-checks-warning {
-  color: var(--inbox-amber);
-}
-.agents-inbox-add {
-  color: var(--inbox-add);
-}
-.agents-inbox-del {
-  color: var(--inbox-del);
-}
-.agents-home-side {
+.overview-open .agents-home-side {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-size: 12px;
 }
 .agents-home-side > div {
   padding-bottom: 6px;
 }
-.agents-home-side h2 {
+.agents-home-side-head {
+  display: flex;
+  align-items: center;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--color-secondary);
+}
+.agents-home-side > .agents-home-side-head {
+  padding-bottom: 7px;
+}
+.agents-home-side-head h2 {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-weight: var(--font-weight-semibold);
+  color: var(--inbox-text);
+}
+.agents-home-side-x {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 3px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-button);
+  color: var(--color-text-light);
+  cursor: pointer;
+}
+.agents-home-side-x:hover {
+  background: var(--color-button-hover);
+}
+.agents-home-side-back {
+  display: none;
+}
+.agents-home-side h3 {
   margin: 0 0 8px;
   padding: 0 2px;
   font-size: 11px;
@@ -2036,6 +2459,10 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   letter-spacing: .04em;
   text-transform: uppercase;
   color: var(--inbox-dim);
+}
+.agents-home-faint {
+  color: var(--inbox-faint);
+  padding: 5px 2px;
 }
 .agents-home-si,
 .agents-home-si:hover {
@@ -2073,18 +2500,18 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   align-self: flex-start;
   color: var(--inbox-amber);
 }
-.agents-home-need {
+.agents-home-mcp {
   padding: 5px 2px;
   font-size: 12px;
   color: var(--inbox-text);
 }
-.agents-home-need-node {
+.agents-home-mcp-node {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding-bottom: 4px;
 }
-.agents-home-need-x {
+.agents-home-mcp-x {
   flex: none;
   padding: 0 2px;
   border: 0;
@@ -2092,10 +2519,10 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   color: var(--inbox-deco);
   cursor: pointer;
 }
-.agents-home-need-x:hover {
+.agents-home-mcp-x:hover {
   color: var(--inbox-text);
 }
-.agents-home-need-b {
+.agents-home-mcp-b {
   display: flex;
   gap: 6px;
   margin-top: 4px;
@@ -2116,20 +2543,17 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 16px;
-  padding: 9px 12px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
   background: var(--inbox-err-bg);
   border: 1px solid var(--inbox-err-line);
   border-radius: 10px;
   color: var(--inbox-err);
-  font-size: 13px;
+  font-size: 12px;
 }
 .agents-home-alert b {
   color: var(--inbox-alert-strong);
   font-weight: var(--font-weight-semibold);
-}
-.agents-inbox-paused {
-  color: var(--inbox-amber);
 }
 .agents-home-host {
   display: flex;
@@ -2156,44 +2580,117 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 .agents-home-dot-off {
   background: var(--inbox-deco);
 }
-@container agent-main (max-width: 819.98px) { /* the right column goes under the inbox once the sidebar leaves too little room */
+@media (min-width: 768px) { /* the page fills the window beside the task list, so the box sits in its middle */
+  .agent-workspace-main:has(> #agents-home-content) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  #agents-home-content {
+    display: flex;
+    flex: 1;
+  }
   .agents-home-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
-    padding-bottom: 48px;
-  }
-  .agents-inbox-keys {
-    display: none;
-  }
-  .agents-inbox-row.selected::before {
-    display: none;
+    flex: 1;
   }
 }
-@container agent-main (max-width: 599.98px) {
-  .agents-inbox-row {
-    grid-template-columns: 8px minmax(0, 1fr) auto;
-    grid-template-areas: "dot title end" ". msg repo";
-    row-gap: 1px;
-    height: auto;
-    padding: 7px 10px;
+@container agent-main (max-width: 819.98px) { /* too narrow for the box beside it: Overview opens over the page */
+  .overview-open > .agents-home-grid {
+    grid-template-columns: minmax(0, 1fr) 30px;
   }
-  .agents-inbox-dot {
-    grid-area: dot;
+  .overview-open .agents-home-main {
+    padding: 24px 40px 60px;
   }
-  .agents-inbox-t {
-    grid-area: title;
+  .overview-open .agents-home-edge {
+    display: flex;
   }
-  .agents-inbox-end {
-    grid-area: end;
+  .agents-home-side {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 2;
+    width: min(330px, 100%);
+    overflow-y: auto;
+    background: var(--color-body);
+    box-shadow: 0 0 24px var(--color-shadow);
   }
-  .agents-inbox-msg {
-    grid-area: msg;
-    font-size: 12.5px;
+}
+@media (max-width: 767.98px) { /* a phone: Overview is a button beside Tasks and opens full screen, as Tasks does */
+  .agent-workspace-main:has(> #agents-home-content) {
+    position: relative;
   }
-  .agents-inbox-repo {
-    grid-area: repo;
-    max-width: 120px;
-    text-align: right;
+  .agents-home-grid {
+    position: static; /* the tab lines up with Tasks, at the top of the page */
+    display: block;
+  }
+  .agents-home-main,
+  .overview-open .agents-home-main {
+    min-height: calc(100dvh - var(--agent-navbar-height) - 80px);
+    padding: 0 0 24px;
+  }
+  .agents-home-ask {
+    margin-bottom: 14px;
+    font-size: 20px;
+    line-height: 26px;
+  }
+  .agents-home-need {
+    margin-bottom: 18px;
+  }
+  .agents-home-edge,
+  .overview-open .agents-home-edge {
+    display: block;
+    position: absolute;
+    top: 0;
+    right: 0;
+    padding: 0;
+    border: 0;
+  }
+  .agents-home-tab {
+    flex-direction: row;
+    gap: 6px;
+    width: auto;
+    height: 34px; /* as tall as Tasks beside it */
+    padding: 4px 9px;
+    border: 1px solid var(--color-secondary-dark-1);
+    font-size: 12px;
+  }
+  .agents-home-tab > .svg {
+    display: none;
+  }
+  .agents-home-tab-t {
+    writing-mode: horizontal-tb;
+    font-size: 12px;
+    font-weight: var(--font-weight-normal);
+    letter-spacing: 0;
+  }
+  .agents-home-side {
+    position: fixed;
+    inset: var(--agent-navbar-height) 0 0;
+    z-index: 100;
+    width: auto;
+    padding: 10px 12px 14px;
+    border: 0;
+    overflow-y: auto;
+    background: var(--color-body);
+    box-shadow: none;
+    font-size: 12px;
+  }
+  .agents-home-side-head {
+    flex-wrap: wrap;
+  }
+  .agents-home-side-back {
+    display: block;
+    flex-basis: 100%;
+    margin-bottom: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-primary);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .agents-home-side-x {
+    display: none;
   }
 }
 .agents-pill {
@@ -2264,4 +2761,441 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 
 ::highlight(agent-find) { /* the find bar's words in a task's chat (AgentTask.vue) */
   background: color-mix(in srgb, var(--color-yellow) 30%, transparent);
+}
+
+/* the task terminal's line while the agent works in its folder (AgentTaskTerminal.vue): the mockup's text on the dark theme's warning colours */
+:root[data-theme^="gitea-dark"] .agent-task-terminal {
+  --agent-terminal-warning-text: #edc77c;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme^="gitea-auto"] .agent-task-terminal {
+    --agent-terminal-warning-text: #edc77c;
+  }
+}
+
+/* the task page's Preview tab and app card, as their mockup (docs/anorak/design/agents/task-preview.html) draws them:
+   the app's frame sits on the mockup's near-black in dark themes, a light grey otherwise */
+.agent-task {
+  --agent-preview-live: #3fb950;
+  --agent-preview-live-ring: rgba(63, 185, 80, .18);
+  --agent-preview-bad: #f85149;
+  --agent-preview-bad-ring: rgba(248, 81, 73, .18);
+  --agent-preview-card-line: rgba(63, 185, 80, .4);
+  --agent-preview-tab-line: #925beb;
+  --agent-preview-ask: rgba(146, 91, 235, .12);
+  --agent-preview-ask-line: rgba(146, 91, 235, .5);
+  --agent-preview-view: #eceef2;
+  --agent-preview-output: var(--color-text);
+  --agent-preview-check: #e1e4ea;
+}
+:root[data-theme^="gitea-dark"] .agent-task {
+  --agent-preview-view: #0c0d11;
+  --agent-preview-output: #c6c7d4;
+  --agent-preview-check: #111219;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme^="gitea-auto"] .agent-task {
+    --agent-preview-view: #0c0d11;
+    --agent-preview-output: #c6c7d4;
+    --agent-preview-check: #111219;
+  }
+}
+
+/* the rules that use them: the components' scoped styles can't see these tokens */
+.agent-task .agent-preview-log,
+.agent-task .agent-preview-output {
+  background: var(--agent-preview-view);
+  color: var(--agent-preview-output);
+}
+.agent-task .agent-side-tab[aria-selected="true"] {
+  border-bottom-color: var(--agent-preview-tab-line);
+}
+.agent-task .agent-preview-view {
+  background: var(--agent-preview-view);
+}
+.agent-task .agent-preview-view.phone {
+  background: repeating-conic-gradient(var(--agent-preview-check) 0 25%, var(--agent-preview-view) 0 50%) 0 0 / 16px 16px;
+}
+.agent-task .agent-preview-ask { /* the mockup's .ask */
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--agent-preview-ask-line);
+  border-radius: 6px;
+  background: var(--agent-preview-ask);
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.agent-task .agent-preview-ask:hover:not(:disabled) {
+  border-color: var(--agent-preview-tab-line);
+}
+.agent-task .agent-preview-ask:disabled {
+  opacity: var(--opacity-disabled);
+}
+.agent-task .agent-app-card.live {
+  border-color: var(--agent-preview-card-line);
+}
+
+.agent-live { /* a task's app is running: the Preview tab, its bar and its chat card */
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--agent-preview-live);
+  box-shadow: 0 0 0 3px var(--agent-preview-live-ring);
+}
+.agent-live.off {
+  background: var(--color-text-light-3);
+  box-shadow: none;
+}
+.agent-live.bad {
+  background: var(--agent-preview-bad);
+  box-shadow: 0 0 0 3px var(--agent-preview-bad-ring);
+}
+
+/* the cards beside a task's chat in the person's order (AgentTaskSide.vue), whose rules reach into the cards' own
+   components; sizes from docs/anorak/design/agents/side-panels.html */
+.agent-side,
+.agent-sidebar {
+  --agent-side-acc: #8a5cf0;
+  --agent-side-acc2: #b79cf7;
+  --agent-side-soft: rgba(146, 91, 235, .45);
+  --agent-side-psurf: rgba(146, 91, 235, .14);
+}
+
+.agent-side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agent-side-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.agent-side-fold-line {
+  cursor: pointer;
+  padding: 8px 12px;
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
+  background: var(--color-box-body);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* the six dots: under the pointer on a title, and on every card while Customize is open */
+.agent-side-grip {
+  position: absolute;
+  left: 2px; /* the mockup's gap to the title, which has an icon here */
+  top: 12px;
+  z-index: 1;
+  width: 8px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  color: var(--color-text-light);
+  background: radial-gradient(circle, currentcolor 1.1px, transparent 1.4px) 0 0 / 4px 4.67px;
+  pointer-events: none;
+  transition: opacity .12s;
+}
+
+.agent-side.editing .agent-side-grip { /* in Customize the dots are a button: what a finger drags, what Tab reaches */
+  opacity: .8;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.agent-side.editing .agent-side-grip::before {
+  content: "";
+  position: absolute;
+  inset: -10px -12px;
+}
+
+.agent-side.editing .agent-side-grip:focus-visible { /* no further out: the column cuts off what leaves it */
+  outline: 2px solid var(--agent-side-acc2);
+  outline-offset: 0;
+  opacity: 1;
+}
+
+.agent-side-card[data-card="changes"] > .agent-side-grip { /* its tabs sit lower than a title */
+  top: 15px;
+}
+
+.agent-side-card:is(.ghost, .off) > .agent-side-grip {
+  left: 3px;
+  top: 12px;
+}
+
+.agent-side.can-move .agent-side-card.drag > .agent-side-grip {
+  opacity: .8;
+}
+
+.agent-side.editing .agent-side-handle,
+.agent-side.editing .agent-side-title {
+  cursor: grab;
+}
+
+@media (min-width: 1024px) {
+  .agent-side.can-move .agent-side-handle {
+    cursor: grab;
+  }
+
+  .agent-side.can-move .agent-side-card:has(.agent-side-handle:hover) > .agent-side-grip {
+    opacity: .8;
+  }
+}
+
+.agent-side-card.drag :is(.agent-git-card, .agent-artifacts-card, .agent-epic, .agent-issues, .agent-runs-card, .agent-used-card, .agent-ctx-card, .agent-mcp),
+.agent-side-card.drag:is(.ghost, .off),
+.agent-side.rows .agent-side-card.drag {
+  outline: 2px solid var(--agent-side-acc);
+  outline-offset: -2px; /* inside: the column cuts off what leaves it */
+  background-color: var(--agent-side-psurf);
+}
+
+body.agent-side-dragging,
+body.agent-side-dragging * {
+  cursor: grabbing !important; /* over every card's own cursor while one is carried */
+  user-select: none;
+}
+
+.agent-side.editing :is(.agent-git-card, .agent-artifacts-card, .agent-epic, .agent-issues, .agent-runs-card, .agent-used-card, .agent-ctx-card, .agent-mcp) {
+  border-color: var(--agent-side-soft);
+}
+
+/* a card the task has nothing for or the person hid, listed by its title while Customize is open */
+.agent-side-card:is(.ghost, .off) {
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
+  background: var(--color-box-body);
+}
+
+.agent-side-card.ghost {
+  border-style: dashed;
+}
+
+.agent-side-card.ghost:not(.off) {
+  border-color: var(--agent-side-soft);
+}
+
+.agent-side-card.off > :is(.agent-side-title, .agent-side-eye:not(:focus-visible)) {
+  opacity: .5;
+}
+
+.agent-side.editing .agent-side-card.off > .agent-side-grip:not(:focus-visible) {
+  opacity: .4;
+}
+
+/* the eye, at the right end of a card's title while Customize is open */
+.agent-side-eye {
+  position: absolute;
+  top: 9px;
+  right: 13px;
+  z-index: 1;
+  display: inline-grid;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--color-text-light-2);
+  cursor: pointer;
+}
+
+.agent-side-eye::before { /* a finger's reach, up to the title's own buttons */
+  content: "";
+  position: absolute;
+  inset: -8px -10px -6px -4px;
+}
+
+.agent-side-eye:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.agent-side-eye:focus-visible {
+  outline: 2px solid var(--agent-side-acc2);
+}
+
+.agent-side-card:is(.ghost, .off) > .agent-side-eye { /* the slot has the card's border itself */
+  right: 12px;
+}
+
+.agent-side-card:is(.ghost, .off, [data-card="context"]) > .agent-side-eye { /* a taller title line */
+  top: 10px;
+}
+
+.agent-side-card[data-card="changes"]:not(.off, .ghost) > .agent-side-eye { /* in line with the card's two buttons */
+  top: 13px;
+}
+
+.agent-side.editing :is(.agent-side-handle, .agent-side-title) {
+  padding-right: 25px;
+}
+
+.agent-side-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-light);
+}
+
+.agent-side-when {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: var(--font-weight-normal);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-text-light-2);
+}
+
+/* stacked with the chat, Customize lists every card as one row */
+.agent-side.rows .agent-side-list {
+  gap: 8px;
+}
+
+.agent-side.rows .agent-side-card {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--agent-side-soft);
+  border-radius: var(--border-radius);
+  background: var(--color-box-body);
+}
+
+.agent-side.rows .agent-side-card.ghost {
+  border-style: dashed;
+}
+
+.agent-side.rows .agent-side-card.off {
+  border-color: rgba(146, 91, 235, .225); /* the soft edge, dimmed as its row */
+}
+
+.agent-side.rows .agent-side-card > :not(.agent-side-grip, .agent-side-title, .agent-side-eye) {
+  display: none;
+}
+
+.agent-side.rows .agent-side-card > .agent-side-grip {
+  position: relative;
+  left: auto;
+  top: auto;
+  flex: none;
+}
+
+.agent-side.rows .agent-side-title {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding-right: 0;
+}
+
+.agent-side.rows .agent-side-card > .agent-side-eye {
+  position: relative;
+  top: auto;
+  right: auto;
+  flex: none;
+}
+
+.agent-side-cz {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-secondary);
+}
+
+.agent-side-cz-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
+  background: none;
+  color: var(--color-text-light);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.agent-side-cz-btn:hover {
+  background: var(--color-hover);
+}
+
+.agent-side-cz-btn:focus-visible {
+  outline: 2px solid var(--agent-side-acc2);
+  outline-offset: -2px;
+}
+
+.agent-side-cz-btn.on {
+  border-color: var(--agent-side-acc);
+  background: var(--agent-side-acc);
+  color: var(--color-white);
+}
+
+.agent-side-cz-note {
+  font-size: 11px;
+  color: var(--color-text-light-2);
+}
+
+@media (max-width: 1023.98px) {
+  .agent-side .agent-side-cz {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+}
+
+.agent-found { /* a task's event that a search hit or a sub-agent's row in the Agents card opened the chat at */
+  border-radius: var(--border-radius-medium);
+  background: color-mix(in srgb, var(--color-purple) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-purple) 45%, transparent), 0 0 0 7px color-mix(in srgb, var(--color-purple) 12%, transparent);
+}
+
+/* what the side panel shows, over the whole screen: Changes and Files (AgentTaskGit.vue), a sub-agent (AgentTaskSubAgentView.vue) */
+.agent-full-dialog {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--color-body);
+  color: var(--color-text);
+  font-size: 13px;
+  overscroll-behavior: contain;
+}
+
+.agent-full-dialog[open] { /* a dialog's display: none is the browser's, which any display of the page's own would override */
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-full-dialog::backdrop {
+  background: var(--color-overlay-backdrop);
+}
+
+.markup.agent-sub-view-answer :is(p, ul, ol, pre) { /* as tight as docs/anorak/design/agents/agents-used.html, scene 3 */
+  margin-bottom: 6px;
 }

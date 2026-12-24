@@ -264,10 +264,13 @@ func SetAgentMemoryReview(ctx *context.APIContext) {
 	writeMemoryReview(ctx)
 }
 
-func toAPIRepoDefault(r *anorak_model.AgentRepoDefault, repo *repo_model.Repository) *api.AgentRepoDefault {
+func toAPIRepoDefault(r *anorak_model.AgentRepoDefault, repo *repo_model.Repository, project *anorak_model.Project) *api.AgentRepoDefault {
 	out := &api.AgentRepoDefault{RepoID: r.RepoID, Repository: repo.FullName(), CodingAgent: r.CodingAgent, CodingGone: r.CodingGone, ReviewersGone: r.ReviewersGone}
 	if r.OnlyReviewers {
 		out.Reviewers = r.Reviewers
+	}
+	if project != nil {
+		out.Project, out.ProjectName = true, project.Name
 	}
 	return out
 }
@@ -290,9 +293,18 @@ func ListAgentRepoDefaults(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	ids := make([]int64, len(list))
+	for i, r := range list {
+		ids[i] = r.RepoID
+	}
+	projects, err := anorak_model.ProjectsOf(ctx, ids)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
 	out := make([]*api.AgentRepoDefault, 0, len(list))
 	for _, r := range list {
-		out = append(out, toAPIRepoDefault(r.AgentRepoDefault, r.Repo))
+		out = append(out, toAPIRepoDefault(r.AgentRepoDefault, r.Repo, projects[r.RepoID]))
 	}
 	ctx.JSON(http.StatusOK, out)
 }
@@ -375,7 +387,12 @@ func SetAgentRepoDefault(ctx *context.APIContext) {
 		ctx.Status(http.StatusNoContent)
 		return
 	}
-	ctx.JSON(http.StatusOK, toAPIRepoDefault(row, repo))
+	project, err := anorak_model.ProjectOf(ctx, repo.ID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, toAPIRepoDefault(row, repo, project))
 }
 
 // DeleteAgentRepoDefault removes your row for a repository, so your default agent and Reviewers apply there

@@ -116,7 +116,7 @@ func TestServerCards(t *testing.T) {
 		}
 	}
 	for name := range agent.ToolGroups {
-		if name != "create_issue" && name != "set_steps" { // not built yet
+		if name != "create_issue" && name != "set_steps" && name != agent.ToolStartApp { // not built yet; start_app's card is the app tools' (TestAppTools)
 			assert.Contains(t, byName, name)
 		}
 	}

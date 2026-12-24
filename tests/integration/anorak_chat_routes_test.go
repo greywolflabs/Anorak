@@ -103,6 +103,11 @@ func TestAnorakChatRoutes(t *testing.T) {
 	page := MakeRequest(t, NewRequest(t, "GET", base), http.StatusOK).Body.String() // an anonymous reader of a public repo
 	assert.Contains(t, page, "Add dark mode")
 	assert.Contains(t, page, "plan it", "the first instruction")
+	assert.NotContains(t, page, "data-terminal")
+	assert.NotContains(t, user4.MakeRequest(t, NewRequest(t, "GET", base), http.StatusOK).Body.String(), "data-terminal", "a reader who can't run the repo's agents")
+	own := user2.MakeRequest(t, NewRequest(t, "GET", base), http.StatusOK).Body.String() // the drawer's connection, for whoever may run the agents
+	assert.Contains(t, own, fmt.Sprintf(`&#34;page_url&#34;:&#34;/user2/repo1/agents/shell?task=%v&#34;`, created["index"]))
+	assert.Contains(t, own, `&#34;socket_url&#34;:&#34;/user2/repo1/agents/terminal&#34;`)
 	for _, path := range []string{"/user2/repo1/agents/999", "/user2/repo1/agents/abc", "/user2/repo1/agents/0", "/user2/repo2/agents", "/user2/repo2/agents/1"} {
 		MakeRequest(t, NewRequest(t, "GET", path), http.StatusNotFound) // no such task, or a private repo
 	}
@@ -142,12 +147,16 @@ func TestAnorakChatRoutes(t *testing.T) {
 	}
 	st := stateOf(user2)
 	assert.Equal(t, "queued", st.Task.Status)
-	assert.Equal(t, map[string]bool{"drive": true, "comment": true, "take_over": false, "manage": true, "delete": false, "delete_soon": false, "reopen": false, "rename": true, "link_issues": true}, st.May, "nothing deletes a queued task")
+	assert.Equal(t, map[string]bool{"drive": true, "comment": true, "take_over": false, "manage": true, "delete": false, "delete_soon": false, "reopen": false, "rename": true, "link_issues": true, "terminal": true, "terminal_theirs": false}, st.May, "nothing deletes a queued task")
 	assert.Contains(t, st.Users, "2")
 	require.Len(t, st.Engines, 1)
 	assert.Len(t, st.Engines[0].Models, 3, "the driver's picks, the CLI's aliases while the host listed none")
-	assert.Equal(t, map[string]bool{"drive": false, "comment": true, "take_over": false, "manage": false, "delete": false, "delete_soon": false, "reopen": false, "rename": false, "link_issues": false}, stateOf(user4).May, "a reader who can't run the repo's agents")
-	assert.Equal(t, map[string]bool{"drive": false, "comment": false, "take_over": false, "manage": false, "delete": false, "delete_soon": false, "reopen": false, "rename": false, "link_issues": false}, stateOf(emptyTestSession(t)).May)
+	assert.Equal(t, map[string]bool{"drive": false, "comment": true, "take_over": false, "manage": false, "delete": false, "delete_soon": false, "reopen": false, "rename": false, "link_issues": false, "terminal": false, "terminal_theirs": false}, stateOf(user4).May, "a reader who can't run the repo's agents")
+	notDriving := stateOf(loginUser(t, "user1")).May // a writer who doesn't drive: the folder is the driver's
+	assert.True(t, notDriving["take_over"])
+	assert.False(t, notDriving["terminal"])
+	assert.True(t, notDriving["terminal_theirs"])
+	assert.Equal(t, map[string]bool{"drive": false, "comment": false, "take_over": false, "manage": false, "delete": false, "delete_soon": false, "reopen": false, "rename": false, "link_issues": false, "terminal": false, "terminal_theirs": false}, stateOf(emptyTestSession(t)).May)
 
 	// the side column's runs: the task's branch's, its pull request's and those it started by hand, newest first
 	assert.Nil(t, st.PipelineRuns, "no card without runs")
@@ -348,10 +357,28 @@ func TestAnorakChatRoutes(t *testing.T) {
 	}
 	post(user4, doomedLink+"/pin", "", nil, http.StatusOK) // anyone who can read it pins it, for themselves only
 	assert.NotContains(t, sidebarHTML(), doomedLink+"/unpin")
+	pinned := func(session *TestSession) bool { // as the page's state says it, on load and later
+		t.Helper()
+		page := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", doomedLink), http.StatusOK).Body)
+		var loaded, later struct {
+			Task struct {
+				Pinned bool `json:"pinned"`
+			} `json:"task"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(page.Find("#repo-agent-task").AttrOr("data-state", "")), &loaded))
+		DecodeJSON(t, session.MakeRequest(t, NewRequest(t, "GET", doomedLink+"/state"), http.StatusOK), &later)
+		assert.Equal(t, loaded.Task.Pinned, later.Task.Pinned)
+		return later.Task.Pinned
+	}
+	assert.True(t, pinned(user4))
+	assert.False(t, pinned(user2), "someone else's pin")
+	assert.False(t, pinned(emptyTestSession(t)))
 	post(user2, doomedLink+"/pin", "", nil, http.StatusOK)
+	assert.True(t, pinned(user2))
 	assert.Contains(t, sidebarHTML(), `data-unpin-url="`+doomedLink+`/unpin"`, "an archived task shows once pinned")
 	assert.Contains(t, user2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/agents/all?state=archived"), http.StatusOK).Body.String(), `data-unpin-url="`+doomedLink+`/unpin"`)
 	post(user2, doomedLink+"/unpin", "", nil, http.StatusOK)
+	assert.False(t, pinned(user2))
 	assert.NotContains(t, sidebarHTML(), doomedLink+"/unpin")
 	post(emptyTestSession(t), doomedLink+"/pin", "", nil, http.StatusSeeOther) // to sign in
 	assert.Equal(t, "not_found", post(user2, "/user2/repo1/agents/999/pin", "", nil, http.StatusNotFound)["error"])
@@ -387,7 +414,7 @@ func TestAnorakChatRoutes(t *testing.T) {
 	// an archived repo takes no comment, nor anything but stop and close; with agents off, nothing is there
 	_, err = db.GetEngine(t.Context()).ID(1).Cols("is_archived").Update(&repo_model.Repository{IsArchived: true})
 	require.NoError(t, err)
-	assert.Equal(t, map[string]bool{"drive": false, "comment": false, "take_over": false, "manage": true, "delete": false, "delete_soon": false, "reopen": false, "rename": false, "link_issues": false}, stateOf(user2).May)
+	assert.Equal(t, map[string]bool{"drive": false, "comment": false, "take_over": false, "manage": true, "delete": false, "delete_soon": false, "reopen": false, "rename": false, "link_issues": false, "terminal": false, "terminal_theirs": false}, stateOf(user2).May)
 	assert.Equal(t, "not_eligible", post(user2, base+"/delete", "", nil, http.StatusForbidden)["error"])
 	_, err = db.GetEngine(t.Context()).ID(1).Cols("is_archived").Update(&repo_model.Repository{IsArchived: false})
 	require.NoError(t, err)

@@ -1,0 +1,458 @@
+/* The jump box (templates/base/jump_box.tmpl), the top bar's "Jump to…" and the Keyboard shortcuts list
+(templates/base/key_list.tmpl), from docs/anorak/design/agents/command-palette.html (.pal, .pin, .plist, .gh, .row, .pfoot,
+.jump, .kd). Its dark values as given, light ones to match. */
+:root {
+  --jb-box: var(--color-box-body);
+  --jb-line: var(--color-secondary);
+  --jb-line2: var(--color-secondary-dark-1);
+  --jb-rowline: var(--color-secondary);
+  --jb-text: var(--color-text);
+  --jb-t1: var(--color-text-light);
+  --jb-t2: var(--color-text-light-2);
+  --jb-t3: var(--color-text-light-3);
+  --jb-hover: var(--color-hover);
+  --jb-purple: #7d48d8;
+  --jb-amber: #9a6700;
+  --jb-blue: #0969da;
+  --jb-red: #cf222e;
+  --jb-mark: rgba(227, 180, 93, .4);
+  --jb-kbd: rgba(0, 0, 0, .06);
+  --jb-shadow: 0 16px 44px rgba(0, 0, 0, .22);
+  --jb-list-shadow: 0 10px 28px rgba(0, 0, 0, .17);
+  --jb-backdrop: rgba(8, 8, 10, .32);
+}
+:root[data-theme^="gitea-dark"] {
+  --jb-box: #1b1c24;
+  --jb-line: #2a2c3a;
+  --jb-line2: #353748;
+  --jb-rowline: #262733;
+  --jb-text: #e6e6ef;
+  --jb-t1: #c6c7d4;
+  --jb-t2: #9a9bb0;
+  --jb-t3: #888aa0;
+  --jb-hover: #23242f;
+  --jb-purple: #925beb;
+  --jb-amber: #cc9903;
+  --jb-blue: #62a6dc;
+  --jb-red: #e0736c;
+  --jb-mark: rgba(227, 180, 93, .28);
+  --jb-kbd: rgba(255, 255, 255, .1);
+  --jb-shadow: 0 16px 44px rgba(0, 0, 0, .6);
+  --jb-list-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+  --jb-backdrop: rgba(8, 8, 10, .62);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme^="gitea-auto"] {
+    --jb-box: #1b1c24;
+    --jb-line: #2a2c3a;
+    --jb-line2: #353748;
+    --jb-rowline: #262733;
+    --jb-text: #e6e6ef;
+    --jb-t1: #c6c7d4;
+    --jb-t2: #9a9bb0;
+    --jb-t3: #888aa0;
+    --jb-hover: #23242f;
+    --jb-purple: #925beb;
+    --jb-amber: #cc9903;
+    --jb-blue: #62a6dc;
+    --jb-red: #e0736c;
+    --jb-mark: rgba(227, 180, 93, .28);
+    --jb-kbd: rgba(255, 255, 255, .1);
+    --jb-shadow: 0 16px 44px rgba(0, 0, 0, .6);
+    --jb-list-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+    --jb-backdrop: rgba(8, 8, 10, .62);
+  }
+}
+
+.jump-box kbd,
+.key-list kbd,
+#navbar .navbar-jump kbd {
+  min-width: 0;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--jb-kbd);
+  color: var(--jb-t2);
+  font: 500 9.5px/1 var(--fonts-regular);
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+/* the top bar's button */
+#navbar .navbar-jump {
+  gap: 6px;
+  width: 172px;
+  height: 24px;
+  min-height: 0;
+  margin: auto 8px;
+  padding: 0 5px 0 8px;
+  border: 1px solid var(--jb-line2);
+  border-radius: 6px;
+  background: var(--jb-box);
+  color: var(--jb-t2);
+  font-size: 11.5px;
+  font-weight: var(--font-weight-normal);
+  cursor: pointer;
+}
+#navbar .navbar-jump:hover {
+  color: var(--jb-text);
+}
+#navbar .navbar-jump kbd {
+  margin-left: auto;
+}
+@media (min-width: 768px) { /* the phone bar has its own layout */
+  #navbar .navbar-left {
+    flex-shrink: 0; /* a full bar scrolls sideways rather than draw the right-hand group over the menu */
+  }
+}
+@media (max-width: 1099.98px) { /* short of room: the magnifier alone, named by its tooltip (jump-box.ts) */
+  #navbar .navbar-jump {
+    width: auto;
+    padding: 0 7px;
+  }
+  #navbar .navbar-jump .navbar-jump-text,
+  #navbar .navbar-jump kbd {
+    display: none;
+  }
+}
+
+/* the box */
+.jump-box {
+  width: 520px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 24vh);
+  margin: 12vh auto auto;
+  padding: 0;
+  border: 1px solid var(--jb-line2);
+  border-radius: 10px;
+  background: var(--jb-box);
+  color: var(--jb-text);
+  box-shadow: var(--jb-shadow);
+  font-size: 12.5px;
+  line-height: 1.35;
+  overflow: hidden;
+}
+.jump-box[open] {
+  display: flex;
+  flex-direction: column;
+}
+.jump-box::backdrop {
+  background: var(--jb-backdrop);
+}
+
+.jump-input {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--jb-rowline);
+  font-size: 14px;
+}
+.jump-input > .svg {
+  flex: none;
+  color: var(--jb-t2);
+}
+.jump-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--jb-text);
+  font: inherit;
+}
+.jump-input input::placeholder {
+  color: var(--jb-t3);
+}
+
+.jump-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 6px 7px;
+  overflow-y: auto;
+}
+.jump-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 8px 4px;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--jb-t3);
+}
+.jump-of { /* the open task's title, beside This task */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: var(--font-weight-normal);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--jb-t2);
+}
+.jump-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  min-width: 0;
+  color: var(--jb-text);
+}
+.jump-row:hover {
+  color: var(--jb-text);
+}
+.jump-row.selected {
+  background: var(--jb-hover);
+  box-shadow: inset 2px 0 0 var(--jb-purple);
+}
+.jump-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  color: var(--jb-t2);
+}
+.jump-icon .agent-dot {
+  width: 7px;
+  height: 7px;
+}
+.jump-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jump-title b {
+  font-weight: var(--font-weight-semibold);
+}
+.jump-title mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--jb-mark);
+  color: inherit;
+}
+.jump-meta {
+  flex: none;
+  max-width: 50%;
+  font-size: 10.5px;
+  color: var(--jb-t3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jump-meta .repo-sq {
+  vertical-align: 0;
+}
+.jump-word.jump-waits {
+  color: var(--jb-amber);
+}
+.jump-word.jump-running {
+  color: var(--jb-blue);
+}
+.jump-word.jump-failed {
+  color: var(--jb-red);
+}
+.jump-hint {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--jb-t3);
+}
+.jump-row:not([href]) {
+  cursor: pointer;
+}
+.jump-row.jump-red,
+.jump-row.jump-red .jump-icon {
+  color: var(--jb-red);
+}
+.jump-pin {
+  display: inline-flex;
+  flex: none;
+  color: var(--jb-t2);
+}
+/* a repository: the one opened up has a header (.rhd), the others one row each */
+.jump-repo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 5px;
+  font-weight: var(--font-weight-semibold);
+}
+.jump-owner {
+  color: var(--jb-t2);
+  font-weight: var(--font-weight-normal);
+}
+.jump-needs {
+  flex: none;
+  color: var(--jb-amber);
+  font-size: 10.5px;
+  font-weight: var(--font-weight-medium);
+}
+.jump-repo .jump-icon {
+  width: auto;
+}
+.jump-row:not(.selected) .jump-enter {
+  display: none;
+}
+/* what words lead to besides a name: the quote is cut inside its marks (.psep, .dimq) */
+.jump-sep {
+  height: 1px;
+  margin: 6px 2px;
+  background: var(--jb-rowline);
+}
+:is(.jump-search, .jump-start) .jump-title {
+  display: flex;
+  white-space: pre;
+}
+.jump-quote {
+  display: flex;
+  min-width: 0;
+  color: var(--jb-t2);
+}
+.jump-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jump-not-kept {
+  flex: none;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--jb-rowline);
+  color: var(--jb-red);
+  font-size: 11.5px;
+}
+.jump-none {
+  padding: 8px 8px 6px;
+  color: var(--jb-t2);
+  font-size: 11.5px;
+}
+
+.jump-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 7px 13px 8px;
+  border-top: 1px solid var(--jb-rowline);
+  font-size: 10.5px;
+  color: var(--jb-t3);
+}
+.jump-keys-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--jb-t2);
+  font: inherit;
+  cursor: pointer;
+}
+.jump-keys-link:hover {
+  color: var(--jb-text);
+}
+
+/* the Keyboard shortcuts list (.kd, .kt, .kcols, .kg, .kr, .ks) */
+.key-list {
+  width: 640px;
+  max-width: calc(100vw - 32px);
+  max-height: 88vh;
+  margin: 6vh auto auto;
+  padding: 0;
+  border: 1px solid var(--jb-line2);
+  border-radius: 10px;
+  background: var(--jb-box);
+  color: var(--jb-text);
+  box-shadow: var(--jb-list-shadow);
+  font-size: 12.5px;
+  line-height: 1.35;
+  overflow: hidden;
+}
+.key-list[open] {
+  display: flex;
+  flex-direction: column;
+}
+.key-list::backdrop {
+  background: var(--jb-backdrop);
+}
+.key-list-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--jb-rowline);
+}
+.key-list-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+}
+.key-list-close {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.key-list-close:hover kbd {
+  color: var(--jb-text);
+}
+.key-list-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  gap: 0 28px;
+  min-height: 0;
+  padding: 2px 14px 12px;
+  outline: 0;
+  overflow-y: auto;
+}
+.key-list-cols > div > h3 { /* also the first one, whose margin base.css takes away */
+  margin: 12px 0 4px;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--jb-t3);
+}
+.key-list dl {
+  margin: 0;
+}
+.key-list dl > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-top: 1px solid var(--jb-rowline);
+  color: var(--jb-t1);
+}
+.key-list dt {
+  font-weight: var(--font-weight-normal);
+}
+.key-list dd {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 0 auto;
+  font-size: 10.5px;
+  color: var(--jb-t3);
+}
+@media (max-width: 671.98px) { /* narrower than the list and its margins: one column */
+  .key-list-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

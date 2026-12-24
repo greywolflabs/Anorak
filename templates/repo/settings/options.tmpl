@@ -7,8 +7,14 @@
 			<form class="ui form" action="{{.Link}}" method="post">
 				{{template "base/disable_form_autofill"}}
 				<input type="hidden" name="action" value="update">
+				{{if .AnorakProject}}
+				<div class="required field {{if .Err_ProjectName}}error{{end}}">
+					<label for="project_name">{{ctx.Locale.Tr "agents.project.settings_name"}}</label>
+					<input id="project_name" name="project_name" value="{{.AnorakProject.Name}}" maxlength="100" required>
+				</div>
+				{{end}}
 				<div class="required field {{if .Err_RepoName}}error{{end}}">
-					<label>{{ctx.Locale.Tr "repo.repo_name"}}</label>
+					<label>{{if .AnorakProject}}{{ctx.Locale.Tr "agents.project.settings_address"}}{{else}}{{ctx.Locale.Tr "repo.repo_name"}}{{end}}</label>
 					<input name="repo_name" value="{{.Repository.Name}}" data-repo-name="{{.Repository.Name}}" required>
 				</div>
 				<div class="inline field">
@@ -58,7 +64,7 @@
 		{{$modifyBrokenPullMirror := and .Repository.IsMirror (not .PullMirror)}}
 		{{$isWorkingPullMirror := .PullMirror}}
 
-		{{if $showMirrorSettings}}
+		{{if and $showMirrorSettings (not .AnorakProject)}}
 			<h4 class="ui top attached header">
 				{{ctx.Locale.Tr "repo.settings.mirror_settings"}}
 			</h4>
@@ -298,6 +304,7 @@
 			</div>
 		{{end}}
 
+		{{if not .AnorakProject}}{{/* a project has the Code card instead, whose Add code turns these on */}}
 		{{/* FIXME: need to split the "Advance Settings" by units, there are too many options here */}}
 		<h4 class="ui top attached header">
 			{{ctx.Locale.Tr "repo.settings.advanced_settings"}}
@@ -694,6 +701,36 @@
 				</div>
 			</form>
 		</div>
+
+		{{else}}
+		<h4 class="ui top attached header" id="add-code">{{ctx.Locale.Tr "agents.project.add_code_title"}}</h4>
+		<div class="ui attached segment project-add-code">
+			<div>
+				<div>{{ctx.Locale.Tr "agents.project.add_code_none"}}</div>
+				<ul>
+					<li>{{ctx.Locale.Tr "agents.project.add_code_pages"}}</li>
+					<li>{{ctx.Locale.Tr "agents.project.add_code_pulls"}}</li>
+					<li>{{ctx.Locale.Tr "agents.project.add_code_stays"}}</li>
+					<li>{{ctx.Locale.Tr "agents.project.add_code_moves"}}</li>
+					{{if .ProjectCode.SameFiles}}<li>{{ctx.Locale.Tr "agents.project.add_code_same_files"}}</li>{{end}}
+				</ul>
+				{{if .ProjectCode.Working}}<div class="tw-mt-2 tw-text-text-light" id="add-code-working">{{ctx.Locale.Tr "agents.project.add_code_working"}}</div>{{end}}
+			</div>
+			<button type="button" class="ui primary button link-action" data-url="{{.Link}}/add-code" data-modal-confirm="#add-code-modal"{{if .ProjectCode.Working}} disabled aria-describedby="add-code-working"{{end}}>{{ctx.Locale.Tr "agents.project.add_code_button"}}</button>
+		</div>
+		<div class="ui small modal" id="add-code-modal">
+			<div class="header">{{ctx.Locale.Tr "agents.project.add_code_button"}}</div>
+			<div class="content">
+				<p>{{ctx.Locale.Tr "agents.project.add_code_confirm" .AnorakProject.Name}}</p>
+				{{if .ProjectCode.Unsaved}}
+				<p>{{ctx.Locale.Tr "agents.project.add_code_unsaved"}}</p>
+				<ul>{{range .ProjectCode.Unsaved}}<li><a href="{{$.RepoLink}}/agents/{{.Index}}">{{.Title}}</a></li>{{end}}</ul>
+				<p>{{ctx.Locale.Tr "agents.project.add_code_unsaved_kept"}}</p>
+				{{end}}
+			</div>
+			{{template "base/modal_actions_confirm" (dict "ModalButtonCancelText" (ctx.Locale.Tr "modal.cancel") "ModalButtonOkText" (ctx.Locale.Tr "agents.project.add_code_ok"))}}
+		</div>
+		{{end}}
 
 		<h4 class="ui top attached header">
 			{{ctx.Locale.Tr "repo.settings.signing_settings"}}

@@ -100,6 +100,8 @@ func Routes() *web.Router {
 	r.Post("/actions/generate_actions_runner_token", GenerateActionsRunnerToken)
 	r.Get("/anorak/terminal/open", AnorakTerminalOpen)
 	r.Get("/anorak/terminal/stream/{attachment}", AnorakTerminalStream)
+	r.Get("/anorak/preview/open", AnorakPreviewOpen)
+	r.Get("/anorak/preview/stream/{conn}", AnorakPreviewStream)
 
 	r.Group("/repo", func() {
 		// FIXME: it is not right to use context.Contexter here because all routes here should use PrivateContext

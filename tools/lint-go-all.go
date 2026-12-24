@@ -119,6 +119,20 @@ func main() {
 	}
 	succeed = runCmd([]string{"GOOS=linux", "TAGS=" + lintTagsLinux}, "golangci-lint", append([]string{"run", "--build-tags=linux," + lintTagsLinux}, os.Args[1:]...)) && succeed
 
+	// gosec only on lines changed since develop, as the Gitea code underneath was never written to pass it
+	newFrom := "--new-from-merge-base=origin/develop"
+	if rev := os.Getenv("LINT_NEW_FROM_REV"); rev != "" {
+		newFrom = "--new-from-rev=" + rev
+	} else if exec.Command("git", "rev-parse", "--verify", "--quiet", "origin/develop").Run() != nil {
+		newFrom = ""
+	}
+	if newFrom == "" {
+		_, _ = fmt.Fprintln(os.Stdout, "gosec skipped: no origin/develop to compare with")
+	} else {
+		_, _ = fmt.Fprintln(os.Stdout, "gosec on new code ...")
+		succeed = runCmd([]string{"GOOS=linux", "TAGS=" + lintTagsLinux}, "golangci-lint", []string{"run", "--build-tags=linux," + lintTagsLinux, "--enable-only=gosec", newFrom}) && succeed
+	}
+
 	if os.Getenv("CI") != "" {
 		// only lint for other platforms when in CI, to keep local lint fast
 		_, _ = fmt.Fprintln(os.Stdout, "lint for windows ...")

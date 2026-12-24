@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"gitea.dev/modules/anorak/runner"
 	"gitea.dev/modules/anorak/runner/claude"
 	"gitea.dev/modules/anorak/runner/claude/claudetest"
+	"gitea.dev/modules/anorak/runner/conversation"
 	"gitea.dev/modules/json"
 
 	"github.com/google/uuid"
@@ -466,11 +468,15 @@ func TestClaudeTurnEnds(t *testing.T) {
 		cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool")}
 		require.NoError(t, os.Mkdir(cfg.SpoolDir, 0o700))
 		id := uuid.NewString()
-		b, err := json.Marshal(map[string]any{"lease": f.lease, "engine_state": map[string]string{"session_id": id}})
+		b, err := json.Marshal(map[string]any{"lease": f.lease, "engine_state": map[string]any{"session_id": id, "cost": 0.5, "tokens": map[string]any{"": map[string]any{"input": 50, "output": 900}}, "ended": true, "compacted": true}})
 		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(filepath.Join(cfg.SpoolDir, f.lease.Attempt+".json"), b, 0o600))
+		spool := filepath.Join(cfg.SpoolDir, f.lease.Attempt+".json")
+		require.NoError(t, os.WriteFile(spool, b, 0o600))
 		var answer string
-		fake := &claudetest.Fake{SessionID: id, Turn: func(turn *claudetest.Turn, _ string) {
+		fake := &claudetest.Fake{SessionID: id, Costs: map[string]float64{id: 0.5}, Totals: map[string]map[string]claude.ModelUsage{id: {"": {InputTokens: 50, OutputTokens: 900}}}, Turn: func(turn *claudetest.Turn, _ string) {
+			b, _ := os.ReadFile(spool)
+			assert.NotContains(t, string(b), `"ended"`, "a resumed turn is kept only once its own end saved its total")
+			assert.Contains(t, string(b), `"compacted":true`, "a compaction before the restart stays with the session")
 			_, answer, _ = turn.MCPToolUse("toolu_1", "mcp__anorak__read_task", map[string]any{"task": 2})
 		}}
 		args := runClaude(t, f, cfg, fake)
@@ -478,6 +484,10 @@ func TestClaudeTurnEnds(t *testing.T) {
 		assert.Contains(t, strings.Join(<-args, " "), "--resume "+id)
 		assert.Contains(t, answer, "do something else", "a resumed session has the runner's tools too")
 		assert.Contains(t, fake.UserTexts()[0], "Carry on with the turn where it left off")
+		done := sent[agent.TurnCompleted](f, agent.KindTurnCompleted)
+		require.Len(t, done, 1)
+		assert.InDelta(t, 0.0024, *done[0].Claims.Usage.CostUSD, 1e-9, "what the attempt added to the session's total")
+		assert.Equal(t, agent.Usage{InputTokens: 4 + 9572, OutputTokens: 88, CacheReadTokens: 33340, CostUSD: done[0].Claims.Usage.CostUSD}, *done[0].Claims.Usage, "and to its tokens")
 	})
 
 	t.Run("NoResumeAfterPublishing", func(t *testing.T) {
@@ -997,6 +1007,376 @@ func TestClaudeConnectionsInTurns(t *testing.T) {
 		}
 	}
 	assert.Len(t, seen, len(people))
+}
+
+// TestClaudeKeptSession: on a host whose file says keep_sessions, a build turn's session is kept with its folder, and
+// the folder's next turn continues it with the turn's own rules, the reference blocks that changed and what happened
+// since, the log naming what changed and what went. A turn whose session rules changed and one whose continue the CLI refuses
+// start a new session in the same attempt, the log naming why, one whose continue fails while its message is sent fails
+// instead, and a host without the switch takes the kept session, keeps none and gives all its rules in the system
+// prompt.
+// Under a lease that says kept_sessions each turn records how its session started and why, its compactions and the task
+// list it kept; an older server's lease gets none of them
+//. A turn claims the tokens it added to the session's, its
+// compaction's and a helper model's included.
+func TestClaudeKeptSession(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+	sb := &fakeSandbox{}
+	var conv []agent.Envelope
+	add := func(turn string, kind agent.Kind, actor agent.ActorType, data any) {
+		e := envelope(kind, actor, data)
+		e.Turn, e.Seq = turn, int64(len(conv)+1)
+		conv = append(conv, e)
+	}
+	add("", agent.KindTaskCreated, agent.ActorUser, agent.TaskCreated{Title: "Find the bug", AutoTitle: true, Text: "Find the bug", Mode: agent.PhaseBuild})
+	note, refuse, cut, pullLines, instructions, createIssue, title, cache := "Prefers short PRs.", false, false, "", "", true, "Bug fix", ""
+	unstarted := false            // the CLI doesn't start for the continue
+	costs := map[string]float64{} // the sessions' running totals, which the CLI carries on at a resume
+	totals := map[string]map[string]claude.ModelUsage{}
+	var play func(*claudetest.Turn, string) // the CLI's turn, the fake's own when nil
+	var claimed *agent.ContextWindow        // the last completed turn's
+	records := true                         // the server takes the record of a turn's session
+	var items []agent.ContextItem           // the context items the last turn sent
+	// run runs the task's next build turn, for the person's message text, on a host with the switch or without, and
+	// answers the argument lists the CLI was started with, what it was sent, the host's log and the turn
+	run := func(keep bool, text string) (starts [][]string, said, log, turn string) {
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.Branch, f.lease.BaseBranch, f.lease.CredentialOwner = agent.PhaseBuild, "task/1-fix", "main", 2
+		f.lease.PullLines, f.lease.Instructions, f.lease.CreateIssue = pullLines, instructions, createIssue
+		f.lease.KeptSessions, f.lease.TaskReferences = records, true
+		f.lease.Tasks = &agent.TaskSnapshot{Tasks: []agent.TaskSummary{{Index: 2, Title: "Add a cache", Status: agent.StatusRunning}}}
+		f.memory = &agent.MemorySnapshot{Head: "abc", Notes: []agent.MemoryNote{{Note: "user", Entries: []string{note}, Gauge: "USER 1% — 18/1,375"}}}
+		if text != "" {
+			add("", agent.KindMessageUser, agent.ActorUser, agent.MessageUser{Text: text, Mode: agent.PhaseBuild})
+		}
+		add(f.lease.Turn, agent.KindTurnStarted, agent.ActorSystem, agent.TurnStarted{Mode: agent.PhaseBuild})
+		f.conversation = slices.Clone(conv)
+		fake := &claudetest.Fake{SessionID: "s", Model: "m", Costs: costs, Totals: totals, Cache: cache, Turn: play}
+		sb.start = func(a []string) (*runner.Process, error) {
+			starts = append(starts, a)
+			if unstarted && len(starts) == 1 {
+				return nil, errors.New("no claude")
+			}
+			fake.Gone = refuse && len(starts) == 1
+			fake.Start(a)
+			stdin, stdout, wait := fake.Pipe()
+			if cut {
+				stdin = cutUser{stdin}
+			}
+			return runner.NewProcess(stdin, stdout, wait, func() error { return kill(stdin, stdout) }), nil
+		}
+		cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool"), KeepSessions: new(keep)}
+		engine := &claude.Engine{Logins: []agent.Login{agent.LoginSubscription}}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		var out syncWriter
+		go func() {
+			done <- runner.New(cfg, []runner.Engine{engine}, &out).WithSandbox(sb).WithHistory(conversation.Rules{}).Run(ctx)
+		}()
+		end := waitEnd(t, f)
+		cancel()
+		require.NoError(t, <-done)
+		items = nil
+		for _, c := range sent[agent.ContextLoaded](f, agent.KindContextLoaded) {
+			items = append(items, c.Items...)
+		}
+		if cut {
+			require.Equal(t, agent.KindTurnFailed, end)
+			add(f.lease.Turn, agent.KindTurnFailed, agent.ActorRunner, agent.TurnFailed{Reason: "engine_failed"})
+			return starts, "", out.String(), f.lease.Turn
+		}
+		require.Equal(t, agent.KindTurnCompleted, end)
+		completed := sent[agent.TurnCompleted](f, agent.KindTurnCompleted)
+		require.Len(t, completed, 1)
+		require.NotNil(t, completed[0].Claims.Usage.CostUSD)
+		assert.InDelta(t, 0.0024, *completed[0].Claims.Usage.CostUSD, 1e-9, "the turn's own cost, of a new session or a continued one")
+		claimed = completed[0].Claims.ContextWindow
+		add(f.lease.Turn, agent.KindTurnCompleted, agent.ActorRunner, agent.TurnCompleted{Title: title})
+		require.Len(t, fake.UserTexts(), 1)
+		return starts, fake.UserTexts()[0], out.String(), f.lease.Turn
+	}
+	// kept is the session the folder keeps: its ID and the names of what it was told
+	kept := func(turn string) (string, []string) {
+		require.NotNil(t, sb.session)
+		assert.Equal(t, runner.KeptSession{Engine: "claude", Version: "0.0.0-fake", Task: 1, Turn: turn, State: sb.session.State}, *sb.session)
+		var st struct {
+			SessionID string            `json:"session_id"`
+			Published bool              `json:"published"`
+			Told      map[string]string `json:"told"`
+			Cost      float64           `json:"cost"`
+		}
+		require.NoError(t, json.Unmarshal(sb.session.State, &st))
+		assert.False(t, st.Published)
+		assert.InDelta(t, costs[st.SessionID], st.Cost, 1e-9, "the session's running total, which the next turn's claim starts from")
+		return st.SessionID, slices.Sorted(maps.Keys(st.Told))
+	}
+
+	// record is the session and compaction items the turn sent, and whether its task list was the session's already
+	record := func() (sessions, compactions []agent.ContextItem, keptTasks bool) {
+		for _, item := range items {
+			switch item.Kind {
+			case agent.ContextSession:
+				sessions = append(sessions, item)
+			case agent.ContextCompaction:
+				compactions = append(compactions, item)
+			case agent.ContextTasksSnapshot:
+				keptTasks = item.Reason == agent.ContextKept
+			}
+		}
+		return sessions, compactions, keptTasks
+	}
+	// recorded asserts the turn's session item: continued, or new for why
+	recorded := func(why ...string) {
+		t.Helper()
+		want := agent.ContextItem{Kind: agent.ContextSession, Reason: agent.SessionContinued}
+		if len(why) > 0 {
+			want = agent.ContextItem{Kind: agent.ContextSession, Reason: agent.SessionNew, Why: why}
+		}
+		sessions, _, _ := record()
+		assert.Equal(t, []agent.ContextItem{want}, sessions)
+	}
+
+	// appended is the rules a CLI was started with
+	appended := func(argv []string) string {
+		i := slices.Index(argv, "--append-system-prompt")
+		require.GreaterOrEqual(t, i, 0)
+		return argv[i+1]
+	}
+	// rules splits a message into the turn's rules it opens with and the rest
+	rules := func(said string) (string, string) {
+		require.True(t, strings.HasPrefix(said, "Anorak's rules for this turn, as binding as those of your system prompt."), said)
+		r, rest, ok := strings.Cut(said, "</turn_rules>\n\n")
+		require.True(t, ok, said)
+		return r, rest
+	}
+
+	starts, said, log, turn := run(true, "")
+	require.Len(t, starts, 1)
+	id, told := kept(turn)
+	assert.Contains(t, strings.Join(starts[0], " "), "--session-id "+id)
+	assert.Subset(t, told, []string{"memory", "rules.task", "rules.mode", "rules.memory_tool", "turn.branch", "turn.title", "turn.create_issue", "turn.pull_request"})
+	assert.Contains(t, appended(starts[0]), "This is a build turn")
+	assert.NotContains(t, appended(starts[0]), "task/1-fix", "the branch and the pull request are the turn's rules")
+	assert.NotContains(t, appended(starts[0]), "set_title")
+	turnRules, rest := rules(said)
+	assert.Contains(t, turnRules, "<turn_rules>\nThe task's branch is task/1-fix, from main")
+	assert.Contains(t, turnRules, "call set_title once")
+	assert.Contains(t, turnRules, "call create_issue rather than tea")
+	assert.Contains(t, turnRules, "open the task's pull request with tea pulls create --head task/1-fix --base main if it has none.\n")
+	assert.True(t, strings.HasPrefix(rest, "Your memory of the person"), rest)
+	assert.True(t, strings.HasSuffix(rest, "Find the bug"), rest)
+	assert.Contains(t, log, "session=new\n")
+	assert.Regexp(t, `the turn's tokens".* input=4 cache_write=9572 cache_read=33340 output=88 requests=1 session_cost=0\.0024\n`, log)
+	recorded("first")
+	_, _, keptTasks := record()
+	assert.False(t, keptTasks, "a new session is given the task list")
+
+	add("", agent.KindCheckpoint, agent.ActorRunner, agent.Checkpoint{SHA: "abc", Branch: "task/1-fix"})
+	title, records = "", false
+	starts, said, log, turn = run(true, "Now add a test")
+	sessions, _, keptTasks := record()
+	assert.Empty(t, sessions, "an older server takes none of the record")
+	assert.False(t, keptTasks)
+	assert.Contains(t, items, agent.ContextItem{Kind: agent.ContextTasksSnapshot}, "the task list as before")
+	records = true
+	require.Len(t, starts, 1)
+	argv := strings.Join(starts[0], " ")
+	assert.Contains(t, argv, "--resume "+id)
+	assert.NotContains(t, argv, "--session-id")
+	turnRules, rest = rules(said)
+	assert.Contains(t, turnRules, "The task's branch is task/1-fix", "every turn's message has all of its rules")
+	assert.NotContains(t, turnRules, "set_title", "the task was named in its first turn")
+	assert.Equal(t, "What happened in the task since your last turn, oldest first.\n\n<conversation>\n[checkpoint: abc on task/1-fix]\n</conversation>\n\nNow add a test", rest, "the memory it has isn't given again")
+	assert.Contains(t, log, "session=continued")
+	assert.Regexp(t, `the kept session continues"[^\n]* gone=rules\.title\n`, log)
+	assert.NotRegexp(t, `continues"[^\n]* changed=`, log, "nothing else changed")
+	assert.Contains(t, log, "input=4 cache_write=9572 cache_read=33340 output=88 requests=1 session_cost=0.0048\n", "the CLI's totals carried on")
+	again, _ := kept(turn)
+	assert.Equal(t, id, again)
+
+	note, cache = "Prefers long PRs.", "1h"
+	starts, said, log, _ = run(true, "And the docs")
+	recorded()
+	_, _, keptTasks = record()
+	assert.True(t, keptTasks, "the session has the task list, which the turn didn't give again")
+	assert.Contains(t, strings.Join(starts[0], " "), "--resume "+id)
+	_, rest = rules(said)
+	assert.True(t, strings.HasPrefix(rest, "Your memory of the person"), rest)
+	assert.Contains(t, rest, note)
+	assert.True(t, strings.HasSuffix(rest, "</memory>\n\nAnd the docs"), rest)
+	assert.Regexp(t, `the kept session continues"[^\n]* changed=block\.memory\n`, log)
+	assert.Regexp(t, `the turn's tokens"[^\n]* session_cost=[0-9.]+ cache=1h\n`, log, "the kind of the turn's cache writes")
+
+	pullLines = "<!-- anorak:issues -->\nCloses #4\n<!-- /anorak:issues -->"
+	sb.note = &runner.WorkspaceNote{Head: strings.Repeat("b", 40), BaseSHA: strings.Repeat("a", 40)}
+	starts, said, log, _ = run(true, "Rename it")
+	assert.Contains(t, strings.Join(starts[0], " "), "--resume "+id, "the task's issue and unpushed commits are told, not a new session")
+	turnRules, _ = rules(said)
+	assert.Contains(t, turnRules, pullLines)
+	assert.Contains(t, turnRules, "This folder isn't simply at the task's start ("+strings.Repeat("a", 40)+")")
+	assert.Contains(t, log, "session=continued")
+	assert.Contains(t, log, "changed=rules.pull_request,rules.folder")
+
+	sb.note, createIssue = nil, false // as in a fix turn
+	starts, said, log, _ = run(true, "Push it")
+	assert.Contains(t, strings.Join(starts[0], " "), "--resume "+id)
+	turnRules, rest = rules(said)
+	assert.Contains(t, turnRules, pullLines)
+	assert.NotContains(t, turnRules, "isn't simply at the task's start")
+	assert.NotContains(t, turnRules, "create_issue")
+	assert.Equal(t, "Push it", rest)
+	assert.Contains(t, log, "gone=rules.create_issue,rules.folder")
+
+	createIssue = true
+	starts, said, log, _ = run(true, "Then file the follow-up")
+	assert.Contains(t, strings.Join(starts[0], " "), "--resume "+id)
+	turnRules, _ = rules(said)
+	assert.Contains(t, turnRules, "call create_issue rather than tea")
+	assert.Contains(t, log, "changed=rules.create_issue\n")
+
+	play = func(turn *claudetest.Turn, _ string) {
+		turn.Size(150_000)
+		turn.Text("Reading them.")
+		turn.Compact(160_000, 30_000)
+		turn.SideRequest("claude-haiku-5-5", claude.ModelUsage{InputTokens: 300, OutputTokens: 12})
+		turn.Size(40_000)
+		turn.Text("Read.")
+	}
+	starts, _, log, _ = run(true, "Read the logs")
+	assert.Contains(t, strings.Join(starts[0], " "), "--resume "+id)
+	assert.Regexp(t, `the engine compacted the session"[^\n]* trigger=auto before=160000 after=30000\n`, log)
+	assert.Regexp(t, `the turn's tokens"[^\n]* input=304 cache_write=9572 cache_read=193340 output=30100 requests=2 session_cost=`, log, "the compaction's request and the helper model's")
+	assert.Equal(t, &agent.ContextWindow{UsedTokens: 40_000, WindowTokens: 200_000}, claimed, "the request after the compaction")
+	recorded()
+	_, compactions, _ := record()
+	assert.Equal(t, []agent.ContextItem{{Kind: agent.ContextCompaction, Trigger: "auto", BeforeTokens: 160_000, AfterTokens: 30_000}}, compactions)
+	play = nil
+	starts, said, log, turn = run(true, "Next")
+	recorded("compacted")
+	require.Len(t, starts, 1)
+	assert.NotContains(t, strings.Join(starts[0], " "), "--resume", "the summary may lack what the session was told")
+	assert.Contains(t, said, "The task's conversation so far")
+	assert.Contains(t, log, `session="new, not continued" why=compacted`+"\n")
+	kept(turn)
+
+	// edit changes the folder's kept state
+	edit := func(change func(st map[string]any)) {
+		var st map[string]any
+		require.NoError(t, json.Unmarshal(sb.session.State, &st))
+		change(st)
+		sb.session.State, _ = json.Marshal(st)
+	}
+	edit(func(st map[string]any) {
+		assert.EqualValues(t, 12502, st["context"], "the main chain's latest request's input, cache included")
+		assert.Equal(t, "1h", st["cache"])
+		raw, isText := st["at"].(string)
+		require.True(t, isText)
+		at, err := time.Parse(time.RFC3339Nano, raw)
+		require.NoError(t, err)
+		assert.WithinDuration(t, time.Now(), at, time.Minute)
+		delete(st, "at")
+	})
+	starts, _, log, _ = run(true, "Look again")
+	require.Len(t, starts, 1)
+	assert.NotContains(t, strings.Join(starts[0], " "), "--resume", "a session of unknown age starts new")
+	assert.Contains(t, log, `session="new, not continued" why=state`+"\n")
+	recorded("state")
+	edit(func(st map[string]any) { st["at"], st["context"] = time.Now().Add(-2*time.Hour), 1_000_000 })
+	starts, _, log, _ = run(true, "After lunch")
+	require.Len(t, starts, 1)
+	assert.NotContains(t, strings.Join(starts[0], " "), "--resume", "a big session whose cache ran out starts new")
+	assert.Contains(t, log, `session="new, not continued" why=pause`+"\n")
+	recorded("pause")
+
+	instructions = "Answer in haiku."
+	starts, said, log, turn = run(true, "Check it")
+	require.Len(t, starts, 1)
+	second, _ := kept(turn)
+	assert.NotEqual(t, id, second)
+	assert.Contains(t, strings.Join(starts[0], " "), "--session-id "+second)
+	assert.True(t, strings.HasSuffix(appended(starts[0]), "Answer in haiku."))
+	assert.Contains(t, said, "The task's conversation so far")
+	assert.Contains(t, log, `session="new, not continued" why=rules.instructions`)
+	recorded("instructions")
+	assert.NotContains(t, log, "continue the folder's kept session")
+
+	var st map[string]any
+	require.NoError(t, json.Unmarshal(sb.session.State, &st))
+	assert.Equal(t, true, st["ended"])
+	delete(st, "ended") // as when the turn's end couldn't save the session's total
+	digests, isMap := st["told"].(map[string]any)
+	require.True(t, isMap)
+	digests["turn.Rules from elsewhere"] = "d"
+	sb.session.State, _ = json.Marshal(st)
+	starts, _, log, turn = run(true, "Once more")
+	require.Len(t, starts, 1)
+	assert.NotContains(t, strings.Join(starts[0], " "), "--resume", "a state the turn's end didn't save isn't continued")
+	assert.Contains(t, log, `session="new, not continued" why=cost,state`, "the log names no part the host doesn't know")
+	recorded("state")
+	third, _ := kept(turn)
+
+	refuse = true
+	starts, said, log, turn = run(true, "And again")
+	require.Len(t, starts, 2)
+	fourth, _ := kept(turn)
+	assert.Contains(t, strings.Join(starts[0], " "), "--resume "+third)
+	assert.Contains(t, strings.Join(starts[1], " "), "--session-id "+fourth)
+	assert.Contains(t, said, "The task's conversation so far")
+	assert.Contains(t, log, "continue the folder's kept session")
+	assert.Contains(t, log, `session="new after a failed continue"`)
+	recorded("gone")
+
+	refuse, cut = false, true
+	starts, _, _, _ = run(true, "Then stop")
+	require.Len(t, starts, 1, "its message may have reached the CLI, so no second session is given it too")
+	assert.Contains(t, strings.Join(starts[0], " "), "--resume "+fourth)
+	assert.Nil(t, sb.session)
+
+	cut = false
+	run(true, "Try again")
+	recorded("unfinished")
+	starts, said, _, _ = run(false, "Last")
+	require.Len(t, starts, 1)
+	assert.NotContains(t, strings.Join(starts[0], " "), "--resume")
+	assert.Contains(t, appended(starts[0]), "tea pulls create --head task/1-fix", "without the switch the rules are all the system prompt's, as before")
+	assert.NotContains(t, said, "<turn_rules>")
+	assert.Nil(t, sb.session, "a turn on a host without the switch takes the kept session and keeps none")
+	sessions, _, _ = record()
+	assert.Empty(t, sessions, "nor says how its session started")
+
+	run(true, "Back on")
+	recorded("none")
+	sb.session, sb.made = nil, true
+	run(true, "Made again")
+	recorded("folder")
+
+	sb.made, unstarted = false, true
+	starts, _, _, _ = run(true, "Start it")
+	require.Len(t, starts, 2)
+	recorded("continue_failed")
+	unstarted = false
+	sb.session.Task = 9
+	run(true, "Another's")
+	recorded("other_task")
+	sb.session.Engine, sb.session.ModelServer = "codex", "ollama"
+	run(true, "Switch back")
+	recorded("engine", "model_server")
+	edit(func(st map[string]any) {
+		told, _ := st["told"].(map[string]any)
+		told["rules.task"], told["issues"] = "x", "x"
+	})
+	run(true, "Changed")
+	recorded("rules", "references")
+}
+
+// cutUser fails the write of the turn's message, as a CLI that died while it was sent.
+type cutUser struct{ io.WriteCloser }
+
+func (w cutUser) Write(p []byte) (int, error) {
+	if strings.HasPrefix(string(p), `{"type":"user"`) {
+		return 0, errors.New("broken pipe")
+	}
+	return w.WriteCloser.Write(p)
 }
 
 // TestClaudeContextLoaded: under a lease that says context_items, the turn reports what the CLI says it has as its first

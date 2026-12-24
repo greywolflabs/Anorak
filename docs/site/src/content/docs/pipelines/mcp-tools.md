@@ -114,9 +114,9 @@ the connection of the person it [runs as](/pipelines/nodes/#who-an-agent-node-ru
   it once and starts again; a tool call itself is never repeated.
 - A person who hasn't connected the server, or whose connection needs reconnecting, fails the node at once:
   *sam hasn't connected slack (https://mcp.slack.com/mcp), which this node uses with each person's own account*, with a
-  link to **Settings → Agents** to connect it, then re-run the job. Their Home lists it under **Needs your connection**,
-  beside **Waiting for your approval**, grouped by server, with **Connect**, which brings them back to Home, and **Open
-  run**. An entry goes when a connection that serves it is made, when they dismiss it with **×**, or when they can no
+  link to **Settings → Agents** to connect it, then re-run the job. Their Home's [Overview](/getting-started/#overview) lists it under
+  **Needs your connection**, grouped by server, with **Connect**, which brings them back to Home, and **Open run**; while
+  Overview is closed, a line above Home's prompt box offers **Connect** too. An entry goes when a connection that serves it is made, when they dismiss it with **×**, or when they can no
   longer read the pipeline repository.
 - When the file lists `scopes`, the connection must have been granted all of them, else the node fails the same way:
   *… doesn't allow chat:write, so reconnect slack to allow chat:write*. When the file names an app (`client-id`), the
@@ -250,7 +250,7 @@ A node calling an MCP tool fails, and says why in its log, when:
 | `mcp/slack.yaml: headers.Authorization uses a secret, so url must be https` | The server file has a problem; the pipeline file's page lists it too. |
 | `mcp/slack.yaml uses secrets.SLACK_BOT_TOKEN, which this run doesn't have: …` | The secret isn't in the code repository's or its owner's Actions secrets, or the run doesn't get it: a fork's pull request, or a called pipeline file whose caller doesn't pass it. |
 | `slack on https://mcp.example.com/slack/mcp: Anorak couldn't reach the server: …` | The server didn't answer, refused the sign-in, redirected, or its address isn't allowed: a private one needs `[security] ALLOWED_HOST_LIST`. |
-| `sam hasn't connected slack (https://mcp.slack.com/mcp), which this node uses with each person's own account.` | The server [signs each person in](#servers-that-sign-each-person-in), and the person the node runs as has no connection to it; their Home lists it under **Needs your connection**. |
+| `sam hasn't connected slack (https://mcp.slack.com/mcp), which this node uses with each person's own account.` | The server [signs each person in](#servers-that-sign-each-person-in), and the person the node runs as has no connection to it; their Home's Overview lists it under **Needs your connection**. |
 | `sam's slack connection (https://mcp.slack.com/mcp) needs reconnecting: …` | The provider stopped accepting the sign-in, or refused it and its renewal. |
 | `sam's slack connection (https://mcp.slack.com/mcp) can't serve this node: …, so reconnect slack to allow chat:write` | The connection lacks a scope the file lists, or was made through another app than the file names. |
 | `slack has no tool post_message` | The server doesn't list that tool. |

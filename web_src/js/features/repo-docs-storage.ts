@@ -29,6 +29,7 @@ export class DocsStorageForm {
   timer = 0;
   passed = '';
   passedAt = 0;
+  testing = 0; // tests under way
   now = () => Date.now();
 
   constructor(el: HTMLElement) {
@@ -72,7 +73,7 @@ export class DocsStorageForm {
     const connected = this.el.getAttribute('data-kind') !== 'server';
     const connect = this.connectButton();
     const hasFiles = this.el.querySelector<HTMLElement>('.docs-storage-has-files');
-    if (hasFiles) hasFiles.hidden = kind === 'server';
+    if (hasFiles) hasFiles.hidden = kind === 'server' || !hasFiles.childElementCount;
     if (connect) {
       connect.hidden = kind === 'server' || (connected && kind !== this.el.getAttribute('data-kind'));
       connect.disabled = !this.canConnect();
@@ -116,7 +117,9 @@ export class DocsStorageForm {
     const key = settingsKey(kind, this.values(kind));
     this.passed = '';
     this.refreshButtons();
+    this.testing++;
     const answer = await send(this.el.getAttribute('data-test-url')!, this.form(kind));
+    this.testing--;
     if (seq !== this.seq) return; // the values changed meanwhile: this answer is about old ones
     const json = answer.json ?? {};
     const clashes = this.el.querySelector<HTMLElement>('.docs-storage-clashes');
@@ -149,6 +152,34 @@ export class DocsStorageForm {
     this.refreshButtons();
   }
 
+  // refreshFrom takes the words that count the Drive's files from a fresh render of its page, as after an upload
+  refreshFrom(fresh: ParentNode) {
+    const after = this.el.querySelector<HTMLInputElement>('input[name="after_copy"]:checked')?.value;
+    for (const part of this.el.querySelectorAll<HTMLElement>('[data-storage-fresh]')) {
+      const name = part.getAttribute('data-storage-fresh')!;
+      const from = fresh.querySelector(`#docs-storage-modal [data-storage-fresh="${CSS.escape(name)}"]`);
+      if (from) part.innerHTML = from.innerHTML;
+    }
+    const chosen = after && this.el.querySelector<HTMLInputElement>(`input[name="after_copy"][value="${CSS.escape(after)}"]`);
+    if (chosen) chosen.checked = true;
+    this.bindAfterCopy();
+    if (this.testing > 0 || this.passed !== '' || this.el.querySelector('.docs-storage-tested:not([hidden])')) {
+      this.changed(); // a test's clash line is about the files before
+    } else {
+      this.refreshButtons();
+    }
+  }
+
+  bindAfterCopy() {
+    const radios = this.el.querySelectorAll<HTMLInputElement>('input[name="after_copy"]');
+    for (const radio of radios) {
+      radio.closest('.docs-storage-choice')!.classList.toggle('on', radio.checked);
+      radio.addEventListener('change', () => {
+        for (const other of radios) other.closest('.docs-storage-choice')!.classList.toggle('on', other.checked);
+      });
+    }
+  }
+
   init() {
     for (const radio of this.el.querySelectorAll<HTMLInputElement>('input[name="docs-storage-kind"]')) {
       radio.addEventListener('change', () => {
@@ -165,13 +196,7 @@ export class DocsStorageForm {
       input.addEventListener('input', () => this.changed());
     }
     this.el.querySelector('.docs-storage-retest')?.addEventListener('click', () => this.test());
-    for (const radio of this.el.querySelectorAll<HTMLInputElement>('input[name="after_copy"]')) {
-      radio.addEventListener('change', () => {
-        for (const other of this.el.querySelectorAll<HTMLInputElement>('input[name="after_copy"]')) {
-          other.closest('.docs-storage-choice')!.classList.toggle('on', other.checked);
-        }
-      });
-    }
+    this.bindAfterCopy();
     this.connectButton()?.addEventListener('click', () => {
       if (!this.canConnect()) return;
       const data = this.form(this.kind());
@@ -196,8 +221,18 @@ export class DocsStorageForm {
   }
 }
 
+const forms = new WeakMap<HTMLElement, DocsStorageForm>();
+
 export function initDocsStorage(el: HTMLElement) {
-  new DocsStorageForm(el).init();
+  const form = new DocsStorageForm(el);
+  forms.set(el, form);
+  form.init();
+}
+
+// refreshDocsStorage brings the Storage form's file counts in line with a fresh render of the Drive page
+export function refreshDocsStorage(fresh: ParentNode) {
+  const el = document.querySelector<HTMLElement>('#docs-storage-modal');
+  if (el) forms.get(el)?.refreshFrom(fresh);
 }
 
 const progressEvery = 5000;

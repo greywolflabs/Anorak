@@ -8,7 +8,7 @@ test('assign issue to project and change column', async ({page}) => {
   await Promise.all([login(page), apiCreateRepo(page.request, {name: repoName, autoInit: false})]);
   await page.goto(`/${user}/${repoName}/projects/new`);
   await page.locator('input[name="title"]').fill('Kanban Board');
-  await page.getByRole('button', {name: 'Create Project'}).click();
+  await page.getByRole('button', {name: 'Create Board'}).click();
   const projectLink = page.locator('.milestone-list a', {hasText: 'Kanban Board'}).first();
   await expect(projectLink).toBeVisible();
   const href = await projectLink.getAttribute('href');
@@ -43,7 +43,7 @@ test('create a project', async ({page}) => {
     await page.getByLabel('Title').fill(projectTitle);
 
     // Submit the form
-    await page.getByRole('button', {name: 'Create Project'}).click();
+    await page.getByRole('button', {name: 'Create Board'}).click();
 
     // Verify project was created by checking we're redirected to the projects list
     await expect(page).toHaveURL(new RegExp(`/${env.GITEA_TEST_E2E_USER}/${repoName}/projects$`));

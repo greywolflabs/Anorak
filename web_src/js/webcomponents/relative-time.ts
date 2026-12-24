@@ -507,7 +507,7 @@ class RelativeTime extends HTMLElement {
     } else if (format === 'relative') {
       newText = this.#getRelativeFormat(duration);
     } else if (format === 'micro') {
-      newText = this.#getMicroFormat(Math.max(0, now - date.getTime()));
+      newText = this.#getMicroFormat(Math.max(0, this.tense === 'future' ? date.getTime() - now : now - date.getTime()));
     } else {
       newText = this.#getDateTimeFormat(date);
     }

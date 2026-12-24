@@ -5,12 +5,14 @@ package anorak
 
 import (
 	"context"
+	"slices"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/json"
 )
 
@@ -207,11 +209,69 @@ func AgentLeaseTaskConversation(ctx context.Context, runner *anorak_model.AgentR
 		}
 		page.Events = append(page.Events, e)
 	}
+	if page.Events, err = withoutSteps(ctx, j, other, page.Events); err != nil {
+		return nil, err
+	}
 	hider, err := turnMemoryHider(ctx, repo.ID, attempt.TurnID)
 	if err != nil {
 		return nil, err
 	}
 	return page, hider.Events(ctx, page.Events)
+}
+
+// stepPriming is how many events before a page withoutSteps reads again. A step whose result or approval answer lands
+// further than that after its call shows as the main agent's; text, never access, so a bound beats rereading long turns.
+var stepPriming int64 = 512
+
+// withoutSteps leaves a sub-agent's steps out of a page of a task's events: the main agent never saw them, only its own
+// call and the answer. The sub-agents started before the page come from the list of sub-agents, and the last
+// stepPriming events before it are read again for the steps, requests and calls still open.
+func withoutSteps(ctx context.Context, j *agentJournal, task *anorak_model.AgentTask, events []agent.Envelope) ([]agent.Envelope, error) {
+	if len(events) == 0 {
+		return events, nil
+	}
+	first := events[0].Seq
+	from := max(first-1-stepPriming, 0)
+	var prior []agent.Envelope
+	for cur := from; cur < first-1; {
+		more, _, err := listAgentEventsUntil(ctx, j, task, cur, first-1, maxAgentEventPage)
+		if err != nil {
+			return nil, err
+		}
+		if len(more) == 0 {
+			break
+		}
+		prior = append(prior, more...)
+		cur = more[len(more)-1].Seq
+	}
+	var steps agent.StepFilter
+	turns := container.Set[string]{}
+	for _, e := range slices.Concat(prior, events) {
+		if e.Turn != "" {
+			turns.Add(e.Turn)
+		}
+	}
+	if from > 0 && len(turns) > 0 {
+		var rows []*anorak_model.AgentSubAgent
+		err := db.GetEngine(ctx).Where("task_id = ? AND seq <= ?", task.ID, from).In("turn_id", turns.Values()).
+			OrderBy("seq").Cols("turn_id", "call_id").Find(&rows)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			steps.Started(row.TurnID, row.CallID)
+		}
+	}
+	for i := range prior {
+		steps.Step(&prior[i])
+	}
+	kept := make([]agent.Envelope, 0, len(events))
+	for i := range events {
+		if !steps.Step(&events[i]) {
+			kept = append(kept, events[i])
+		}
+	}
+	return kept, nil
 }
 
 // leaseTaskChecked is the repo, attempt and task of one of the runner's attempts that holds its lease at gen.

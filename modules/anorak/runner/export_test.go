@@ -32,6 +32,13 @@ func SetSaveTimeouts(call, upload time.Duration) func() {
 // SetSaveTransport sends a client's save calls through rt.
 func SetSaveTransport(c *Client, rt http.RoundTripper) { c.saves.Transport = rt }
 
+// SetTurnSaveTimings shortens the waits between a same-files save's tries, and returns the restore.
+func SetTurnSaveTimings(retry, buildIn time.Duration) func() {
+	oldRetry, oldBuildIn := turnSaveRetry, turnSaveBuildIn
+	turnSaveRetry, turnSaveBuildIn = retry, buildIn
+	return func() { turnSaveRetry, turnSaveBuildIn = oldRetry, oldBuildIn }
+}
+
 func SetConnectionCheck(every time.Duration) func() {
 	old := connectionCheckEvery
 	connectionCheckEvery = every

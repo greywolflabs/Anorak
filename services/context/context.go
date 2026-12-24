@@ -148,6 +148,12 @@ func ContexterInstallPage(data map[string]any) func(next http.Handler) http.Hand
 	}
 }
 
+// isBackgroundRequest reports a request an open page's script makes: it shows no flash message, so the next page load still has to
+func isBackgroundRequest(req *http.Request) bool {
+	accept := req.Header.Get("Accept")
+	return (accept != "" && !strings.Contains(accept, "text/html")) || strings.EqualFold(req.Header.Get("Upgrade"), "websocket")
+}
+
 // Contexter initializes a classic context for a request.
 func Contexter() func(next http.Handler) http.Handler {
 	rnd := templates.PageRenderer()
@@ -173,7 +179,7 @@ func Contexter() func(next http.Handler) http.Handler {
 			ctx.Resp.Before(func(resp ResponseWriter) {
 				if val := ctx.Flash.Encode(); val != "" {
 					middleware.SetSiteCookie(ctx.Resp, CookieNameFlash, val, 0)
-				} else if lastFlashCookie != "" {
+				} else if lastFlashCookie != "" && !isBackgroundRequest(ctx.Req) {
 					middleware.SetSiteCookie(ctx.Resp, CookieNameFlash, "", -1)
 				}
 			})

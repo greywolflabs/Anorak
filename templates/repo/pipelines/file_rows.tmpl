@@ -1,14 +1,13 @@
-{{/* a list's pipeline files by folder: Folders, and per path Runs (dot), Tags (live/off) and Subtitles; Href is a file's
-   page with its path appended, On the open one */}}
+{{/* a list's pipeline rows by folder: Folders of rows, each a file or a pipeline the code repo uses; On is the open
+   file, Use the open use, Own marks the list the page's changes draw into */}}
 {{$d := .}}
-<div class="pb-file-list">
+<div class="pb-file-list"{{if $d.Own}} data-pb-own{{end}}>
 	{{range $d.Folders}}
 		{{if .Folder}}<div class="pb-folder" data-folder="{{.Folder}}">{{.Folder}}/</div>{{end}}
-		{{range .Files}}
-		<a class="pb-f{{if and $d.On (eq .Path $d.On)}} on{{end}}" href="{{$d.Href}}{{QueryEscape .Path}}" data-filter="{{.Path}} {{.Name}}" data-folder="{{.Folder}}" data-path="{{.Path}}"{{with .Description}} title="{{.}}"{{end}}>
-			{{$dot := ""}}{{with index $d.Runs .Path}}{{$dot = .Dot}}{{end}}
-			<span class="pb-n"><span class="pb-dot{{if $dot}} d-{{$dot}}{{end}}"></span><span class="tw-font-mono">{{.Base}}</span>{{with and $d.Tags (index $d.Tags .Path)}}<span class="pb-ftag pb-ftag-{{.}}" data-pb-file-tag>{{ctx.Locale.Tr (printf "repo.pipelines_file_tag_%s" .)}}</span>{{end}}</span>
-			{{if .Broken}}<small class="pb-broken">{{ctx.Locale.Tr "repo.pipelines_builder_broken"}}</small>{{else}}<small>{{index $d.Subtitles .Path}}</small>{{end}}
+		{{range .Rows}}
+		<a class="pb-f{{if or (and .Use (eq .Use $d.Use)) (and (not .Use) $d.On (eq .Path $d.On))}} on{{end}}" href="{{.Link}}" data-filter="{{.Filter}}" data-folder="{{.Folder}}"{{if .Use}} data-use="{{.Use}}"{{else}} data-path="{{.Path}}"{{end}}{{with .Title}} title="{{.}}"{{end}}>
+			<span class="pb-n"><span class="pb-dot{{if .Dot}} d-{{.Dot}}{{end}}"></span><span class="tw-font-mono">{{.Base}}</span>{{if .Tag}}<span class="pb-ftag pb-ftag-{{.Tag}}" data-pb-file-tag{{with .TagTitle}} title="{{.}}"{{end}}>{{ctx.Locale.Tr (printf "repo.pipelines_file_tag_%s" .Tag)}}</span>{{end}}</span>
+			{{if .Broken}}<small class="pb-broken">{{ctx.Locale.Tr "repo.pipelines_builder_broken"}}</small>{{else}}<small>{{.Text}}</small>{{end}}
 		</a>
 		{{end}}
 	{{end}}

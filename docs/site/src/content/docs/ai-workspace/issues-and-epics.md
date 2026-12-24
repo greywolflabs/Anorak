@@ -3,11 +3,11 @@ title: Issues and epics
 head:
   - tag: title
     content: "AI agents for issues and epics | Anorak"
-description: "Issues a task makes for itself or an agent creates, epics with a step issue per part and a project board, and auto pilot, which runs an epic to the end."
+description: "Issues a task makes for itself or an agent creates, epics with a step issue per part and a board, and auto pilot, which runs an epic to the end."
 ---
 
 Anorak keeps the issue tracker up to date with what agents do. When the agent first changes a file, its task opens an
-issue for the work. A bigger job becomes an **epic**: an issue with a checklist, one issue per step, and a project board
+issue for the work. A bigger job becomes an **epic**: an issue with a checklist, one issue per step, and a board
 whose cards move by themselves. With **auto pilot** on, the epic runs to the end by itself, one step at a time.
 
 The issues Anorak makes are [linked](/ai-workspace/linked-issues/) to their tasks like any other, with the same card,
@@ -78,7 +78,7 @@ title and what it does. Approving the plan turns the job into an epic.
 ### Steps in the plan
 
 The plan card says "This will be an epic with 3 steps" and lists the steps under the plan. Approving makes the epic:
-an issue with a checklist, one issue per step and a project board. This task does step 1, and each later step gets its
+an issue with a checklist, one issue per step and a board. This task does step 1, and each later step gets its
 own task.
 
 ![A plan card that says This will be an epic with 3 steps, with the three steps listed](../../../assets/plan-epic-steps.png)
@@ -98,10 +98,10 @@ plan: the epic is made as that turn ends.
 - **The checklist.** The epic's text ends with one line per step, ticked when the step's issue is closed. Anorak
   writes only its own block, so whatever else you write in the epic stays. An edit inside the block is replaced on the
   next change.
-- **The project board**, named as the epic, with the columns **To do**, **In progress** and **Done**, holding the epic
+- **The board**, named as the epic, with the columns **To do**, **In progress** and **Done**, holding the epic
   and every step. It belongs to the repository's owner, so it can hold issues of more than one repository. When the
-  driver can't make projects for the owner, as when you work on someone else's personal repository, the board is made
-  in the repository instead; a repository with projects turned off gets no board, and the epic works with its checklist
+  driver can't make boards for the owner, as when you work on someone else's personal repository, the board is made
+  in the repository instead; a repository with boards turned off gets no board, and the epic works with its checklist
   alone.
 
 The chat says "Anorak made #1 an epic with 3 steps, each an issue; this task does step 1". A task that is already a
@@ -111,17 +111,17 @@ step of an epic never makes another epic, and neither does one whose everyday wo
 ### The Epic section
 
 The epic issue's sidebar has an **Epic** section: how many steps are done ("1 of 3 done"), each step with **Done**,
-**In progress** or **To do**, the project board, [auto pilot](#auto-pilot) and the buttons you may use. A step's
+**In progress** or **To do**, the board, [auto pilot](#auto-pilot) and the buttons you may use. A step's
 sidebar says "Step 2 of #1".
 
 ![An epic issue with its checklist, the Made by agent badge and the Epic section in the sidebar](../../../assets/epic-issue.png)
 
 The section can carry a note:
 
-- "The board is in the repository: the driver can't make projects for its owner." **Move the board to alex** shows to
-  anyone who may make projects for the owner: it makes the owner's board with the same columns and cards, and deletes
+- "The board is in the repository: the driver can't make boards for its owner." **Move the board to alex** shows to
+  anyone who may make boards for the owner: it makes the owner's board with the same columns and cards, and deletes
   the one in the repository when Anorak made it and it holds nothing else.
-- "No board: the repository's projects are off." or "The board was deleted.": the epic carries on with its checklist.
+- "No board: the repository's boards are off." or "The board was deleted.": the epic carries on with its checklist.
 - "The checklist is out of date: Anorak couldn't edit this issue.": the driver can no longer edit the epic. Anorak
   tries again on the next change.
 - "Steps not made: #5, #6 ...": the driver lost access while the steps were being made, or the task went. Use
@@ -137,7 +137,7 @@ Nobody needs to move the cards. Each step's card sits where its state puts it, a
 | A task linked to it with **Close on merge** isn't completed: it's working, waiting on you, idle, stopped or failed | In progress | not ticked |
 | No such task, or each one was deleted or completed without closing the issue | To do | not ticked |
 
-Making the board adds the usual project lines to the issues' timelines, but the moves after that add none. A card you
+Making the board adds the usual board lines to the issues' timelines, but the moves after that add none. A card you
 move by hand stays put until the step's state changes again, and a card you take off the board stays off.
 
 ![The epic's board with step 1 in Done, step 2 and the epic in In progress and step 3 in To do](../../../assets/epic-board.png)
@@ -246,7 +246,7 @@ step starts.
 
 The task page shows an **Epic** card above **Linked issues** when the task made an epic or works on one of its steps,
 for anyone who can read the epic. It shows the epic, which step this task is ("Step 2 of 3 · 1 done"), a bar with one
-segment per step coloured by its state, each a link to the step with this task's step outlined, the project board and
+segment per step coloured by its state, each a link to the step with this task's step outlined, the board and
 auto pilot with its last stop. The buttons are those of the Epic section that you may use: **Turn on**, **Pilot it
 yourself**, **Turn off** and **Make it single**. The card updates by itself as steps move and auto pilot acts.
 

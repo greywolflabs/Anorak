@@ -41,6 +41,9 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 	case agent.KindPROpened, agent.KindIssueLinked, agent.KindIssueUnlinked, agent.KindIssueCreated, agent.KindTaskTakeover:
 		task.PullLinesSeq = e.Seq // the pull request's lines follow its links and its driver
 	}
+	if err := checkPullEvent(task, e); err != nil {
+		return err
+	}
 	switch e.Kind {
 	case agent.KindTaskCreated:
 		var d agent.TaskCreated
@@ -55,6 +58,12 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		task.Reviewers, task.Reviews, task.AutoTitle, task.Autopilot = legacyCopies(d.Reviewers), d.Reviews, d.AutoTitle, d.Autopilot
 		if d.Origin != nil {
 			task.NodeRunID, task.Unlisted = d.Origin.RunID, d.Origin.Unlisted
+		}
+		if d.Origin != nil && d.Origin.Pull != nil { // a pull request's reviews are reached from the pull request only
+			task.PullID, task.Unlisted = d.Origin.Pull.ID, true
+		}
+		if d.WorkspaceMode == agent.WorkspaceSameFiles && (d.Branch != "" || d.BranchSHA != "" || len(d.Reviewers) > 0 || d.Reviews) {
+			return fmt.Errorf("%w: %s of a same-files chat names no branch and no reviewers", agent.ErrDamaged, e.Kind)
 		}
 		if d.Mode == agent.PhaseBuild {
 			task.Phase, task.Branch, task.BranchSHA = agent.PhaseBuild, d.Branch, d.BranchSHA
@@ -132,6 +141,9 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		if err := decode(&d); err != nil {
 			return err
 		}
+		if err := sameFilesNoBranch(task, e, d.Branch, d.BranchSHA); err != nil {
+			return err
+		}
 		if err := checkRepoBranches(e, d.Mode == agent.PhaseBuild && d.Branch != "" && task.Branch == "", d.RepoBranches); err != nil {
 			return err
 		}
@@ -147,6 +159,7 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 			return err
 		}
 		task.TurnID = e.Turn
+		task.TurnSaves = d.Mode == agent.PhaseBuild && task.WorkspaceMode == agent.WorkspaceSameFiles
 		if d.Mode == agent.PhaseNode && (e.Actor.Type != agent.ActorSystem || d.Node == nil) {
 			return fmt.Errorf("%w: %s of a node turn from the system names its node", agent.ErrDamaged, e.Kind)
 		}
@@ -171,6 +184,9 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		}
 		if title := agent.ShortTitle(d.Title); title != "" && task.AutoTitle && !task.TurnReview {
 			task.Title, task.AutoTitle = title, false
+		}
+		if task.TurnSaves && task.Unsaved != nil && task.Unsaved.Turn != e.Turn { // this turn left nothing unsaved
+			task.Unsaved = nil
 		}
 	case agent.KindTaskRenamed:
 		var d agent.TaskRenamed
@@ -272,6 +288,9 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		if err := decode(&d); err != nil {
 			return err
 		}
+		if err := sameFilesNoBranch(task, e, d.Branch, d.BranchSHA); err != nil {
+			return err
+		}
 		if err := checkRepoBranches(e, d.Branch != "", d.RepoBranches); err != nil {
 			return err
 		}
@@ -296,6 +315,7 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 			return err
 		}
 		task.DriverID, task.ReviewStalled, task.MCPAllowed = d.ToUserID, "", "" // the repo's MCP servers would run as the new driver
+		task.App = nil                                                          // the app ran as the old driver: it is stopped
 		task.Permissions = d.Permissions.Resolve(d.AllowAll)
 	case agent.KindTaskClosed:
 		var d agent.TaskClosed
@@ -329,6 +349,24 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		}
 		if e.Actor.Type != agent.ActorSystem || e.Turn != "" || e.Attempt != "" || e.Gen != 0 || d.DocID <= 0 || d.RevisionID <= 0 || d.Number < 1 || d.Path == "" {
 			return fmt.Errorf("%w: %s from the system names an artifact's revision, and no turn", agent.ErrDamaged, e.Kind)
+		}
+	case agent.KindPreviewStarted, agent.KindPreviewPorts, agent.KindPreviewStopped, agent.KindPreviewCrashed:
+		applyPreviewEvent(task, e)
+	case agent.KindProjectAdded:
+		var d agent.ProjectAdded
+		if json.Unmarshal(e.Data, &d) == nil && d.Head != "" && d.Commit != "" { // an extension kind never damages a task
+			task.Added = &agent.TaskAdded{Head: d.Head, Commit: d.Commit, Files: d.Files, OnClash: d.OnClash, Time: e.Time}
+		}
+	case agent.KindProjectSaved:
+		var d agent.ProjectSaved
+		if json.Unmarshal(e.Data, &d) == nil && d.Commit != "" { // an extension kind never damages a task
+			task.Saved = &agent.TaskSaved{Turn: d.Turn, Commit: d.Commit, Parent: d.Parent, Files: d.Files, Skipped: d.Skipped, Time: e.Time}
+			task.Unsaved = nil
+		}
+	case agent.KindProjectUnsaved:
+		var d agent.ProjectUnsaved
+		if json.Unmarshal(e.Data, &d) == nil && d.Reason != "" {
+			task.Unsaved = &agent.TaskUnsaved{Turn: e.Turn, Reason: d.Reason, Paths: d.Paths, Message: d.Message, Time: e.Time}
 		}
 	case agent.KindArtifactDeleted:
 		var d agent.ArtifactDeleted
@@ -368,11 +406,15 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		if task.Status != was {
 			task.StatusSince = timeutil.TimeStamp(e.Time.Unix())
 			switch {
-			case was == agent.StatusFailed:
+			case was == agent.StatusFailed || was == agent.StatusStopped:
 				task.FailReason = ""
 			case task.Status == agent.StatusFailed && e.Kind == agent.KindLeaseLost:
 				task.FailReason = "lease_lost" // the host stopped answering, with no turn.failed
 			}
+		}
+		if trigger.VoidsApproval() && was.IsActive() && task.TurnSaves && (task.Unsaved == nil || task.Unsaved.Turn != task.TurnID) &&
+			(task.Saved == nil || task.Saved.Turn != task.TurnID) { // the turn ended without its save
+			task.Unsaved = &agent.TaskUnsaved{Turn: task.TurnID, Reason: agent.UnsavedInterrupted, Time: e.Time}
 		}
 		if trigger.EndsLease() {
 			task.PendingApproval, task.PendingOptions = "", ""
@@ -380,7 +422,9 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		}
 	}
 	if e.Kind == agent.KindTaskStopped {
-		task.PendingStop = ""
+		var d agent.TaskStopped
+		_ = json.Unmarshal(e.Data, &d)
+		task.PendingStop, task.FailReason = "", oneLine(d.Reason, failReasonRunes)
 	}
 	task.HeadSeq = e.Seq
 	return nil
@@ -551,8 +595,8 @@ var projectedTaskCols = append([]string{
 	"title", "base_branch", "branch", "branch_sha", "phase", "status", "creator_id", "driver_id", "engine", "model", "effort", "agent", "workspace_mode",
 	"latest_revision", "approved_revision", "head_seq", "head_commit", "generation", "turn_id", "pending_approval", "pending_options",
 	"last_checkpoint", "pr_index", "archived", "reviewers", "reviews", "review_head", "reviewed_head", "review_stalled", "mcp_allowed",
-	"auto_title", "title_locked", "node_run_id", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits", "autopilot",
-	"merge_run", "merge_state", "merge_by", "merge_order", "merge_pins", "merge_stopped_at", "merge_reason",
+	"auto_title", "title_locked", "node_run_id", "pull_id", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits", "sub_agents_running", "autopilot", "app", "added", "saved", "unsaved", "turn_saves",
+	"merge_run", "merge_state", "merge_by", "merge_order", "merge_pins", "merge_stopped_at", "merge_reason", "merge_home_sha",
 }, inboxCols...)
 
 // projectEventRows writes the rows an event adds besides the task's own: the event index, plan revisions, turns,
@@ -603,6 +647,9 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 		_ = json.Unmarshal(e.Data, &d)
 		if err := linkMessageAttachments(ctx, repo, task, e, d.Attachments); err != nil {
 			return err
+		}
+		if d.Queued != "" {
+			return anorak_model.ClearQueuedMessage(ctx, task.ID, d.Queued)
 		}
 	case agent.KindTurnStarted:
 		var d agent.TurnStarted
@@ -737,6 +784,12 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 	if err := projectRepoRows(ctx, task, e); err != nil {
 		return err
 	}
+	if err := projectSubAgents(ctx, repo, task, e); err != nil {
+		return err
+	}
+	if err := projectAppRows(ctx, task, e, restoreLeases); err != nil {
+		return err
+	}
 	if trigger, changes, _ := agent.TriggerOf(e); changes && trigger.EndsLease() {
 		if _, err := db.GetEngine(ctx).Table(new(anorak_model.AgentLease)).Where("task_id = ?", task.ID).
 			Update(map[string]any{"state": anorak_model.LeaseEnded}); err != nil {
@@ -765,4 +818,95 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 // taskEventKey makes an event ID unique per task.
 func taskEventKey(taskID int64, eventID string) string {
 	return strconv.FormatInt(taskID, 10) + "/" + eventID
+}
+
+// applyPreviewEvent moves the task's app by an x.preview.* event. As an extension kind, one it can't read changes
+// nothing rather than damaging the task, and one from anyone but the server is ignored. A start names its driver, so a
+// run that outlived a takeover never becomes the task's app again; the others move only the run the task shows.
+func applyPreviewEvent(task *anorak_model.AgentTask, e *agent.Envelope) {
+	if e.Actor.Type != agent.ActorSystem || e.Turn != "" || e.Attempt != "" {
+		return
+	}
+	switch e.Kind {
+	case agent.KindPreviewStarted:
+		var d agent.PreviewStarted
+		if json.Unmarshal(e.Data, &d) == nil && d.Valid() && d.Driver == task.DriverID {
+			task.App = &agent.TaskApp{Run: d.Run, State: agent.AppRunning, Ports: d.Ports, Path: d.Path, Source: d.Source}
+		}
+	case agent.KindPreviewPorts:
+		var d agent.PreviewPorts
+		if json.Unmarshal(e.Data, &d) == nil && d.Valid() && task.App != nil && task.App.Run == d.Run && task.App.State == agent.AppRunning {
+			app := *task.App
+			app.Ports = d.Ports
+			task.App = &app
+		}
+	case agent.KindPreviewStopped:
+		var d agent.PreviewStopped
+		if json.Unmarshal(e.Data, &d) == nil && d.Valid() && task.App != nil && task.App.Run == d.Run {
+			app := *task.App
+			app.State, app.Reason, app.Ended = agent.AppStopped, d.Reason, e.Time.Unix()
+			if d.Reason == agent.AppStopExited {
+				app.State, app.Reason = agent.AppExited, ""
+			}
+			task.App = &app
+		}
+	case agent.KindPreviewCrashed:
+		var d agent.PreviewCrashed
+		if json.Unmarshal(e.Data, &d) == nil && d.Valid() && task.App != nil && task.App.Run == d.Run {
+			app := *task.App
+			app.State, app.Status, app.Ended = agent.AppCrashed, d.Status, e.Time.Unix()
+			task.App = &app
+		}
+	}
+}
+
+// projectAppRows keeps what the task's events say of its apps outside the projection: start_app's cards, made grants
+// once the driver answers Always for this task; and on a takeover (it ran as the old driver) and once the task closes the
+// app stops and the grants go. live is a projection of new events, not a rebuild.
+func projectAppRows(ctx context.Context, task *anorak_model.AgentTask, e *agent.Envelope, live bool) error {
+	switch e.Kind {
+	case agent.KindApprovalRequested:
+		var d agent.ApprovalRequested
+		// the write path checked the server's seal of the card's words and pin
+		if json.Unmarshal(e.Data, &d) == nil && strings.TrimPrefix(d.Tool, "mcp__anorak__") == agent.ToolStartApp && d.Seal != "" && agent.ValidPermissionPin(d.Pin) && d.Permission == nil {
+			return anorak_model.AddAgentAppCard(ctx, task.ID, d.RequestID, d.Pin)
+		}
+	case agent.KindApprovalAnswered:
+		var d agent.ApprovalAnswered
+		if json.Unmarshal(e.Data, &d) == nil && d.Decision == agent.AllowTask && e.Actor.Type == agent.ActorUser && e.Actor.UserID == task.DriverID {
+			return anorak_model.GrantAgentAppCard(ctx, task.ID, d.RequestID, e.Actor.UserID)
+		}
+	case agent.KindTaskTakeover:
+		if err := anorak_model.ClearQueuedMessage(ctx, task.ID, ""); err != nil { // it was the old driver's
+			return err
+		}
+		if !live { // app runs are operational state: a rebuild from the journal leaves them as they are
+			return anorak_model.DeleteAgentAppGrants(ctx, task.ID)
+		}
+		if err := anorak_model.StopAgentAppsOfTask(ctx, task.ID, agent.AppStopTakeover); err != nil {
+			return err
+		}
+		return anorak_model.DeleteAgentAppGrants(ctx, task.ID)
+	case agent.KindTaskClosed:
+		if live {
+			var d agent.TaskClosed
+			reason := agent.AppStopCompleted
+			if json.Unmarshal(e.Data, &d) == nil && d.Reason == agent.CloseArchived {
+				reason = agent.AppStopArchived
+			}
+			if err := anorak_model.StopAgentAppsOfTask(ctx, task.ID, reason); err != nil {
+				return err
+			}
+		}
+		return anorak_model.DeleteAgentAppGrants(ctx, task.ID)
+	}
+	return nil
+}
+
+// sameFilesNoBranch damages an event that names a branch for a same-files chat, which never has one.
+func sameFilesNoBranch(task *anorak_model.AgentTask, e *agent.Envelope, branch, sha string) error {
+	if task.WorkspaceMode == agent.WorkspaceSameFiles && (branch != "" || sha != "") {
+		return fmt.Errorf("%w: %s of a same-files chat names no branch", agent.ErrDamaged, e.Kind)
+	}
+	return nil
 }

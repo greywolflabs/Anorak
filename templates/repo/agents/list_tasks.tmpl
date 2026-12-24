@@ -11,7 +11,7 @@
 	data-delete-failed="{{ctx.Locale.Tr "agents.tasks.delete_failed"}}"
 	data-pin="{{ctx.Locale.Tr "agents.task.pin"}}" data-unpin="{{ctx.Locale.Tr "agents.task.unpin"}}" data-complete="{{ctx.Locale.Tr "agents.chat.close"}}" data-archive="{{ctx.Locale.Tr "agents.chat.archive"}}"
 	data-complete-header="{{ctx.Locale.Tr "agents.chat.close_header"}}"
-	data-complete-body="{{ctx.Locale.Tr "agents.chat.close_body"}}"
+	data-complete-body="{{ctx.Locale.Tr "agents.chat.close_body"}}" data-project-complete-body="{{ctx.Locale.Tr "agents.project.close_body"}}" data-project-delete-body="{{ctx.Locale.Tr "agents.project.delete_body"}}" data-project-not-in="{{ctx.Locale.Tr "agents.project.not_in_yet"}}" data-project-unknown="{{ctx.Locale.Tr "agents.project.not_in_unknown"}}"
 	data-command-failed="{{ctx.Locale.Tr "agents.tasks.command_failed"}}"
 >
 	{{range .AgentTasks}}
@@ -21,14 +21,15 @@
 				<div class="item-title">
 					{{$renames := and $.CanRunAgents (eq .DriverID $.SignedUserID) (not .NodeRunID)}}{{$deletable := and $.AgentTasksDeletable (index $.AgentTasksDeletable .Index)}}{{$manages := and $.AgentTasksManaged (index $.AgentTasksManaged .Index)}}{{$pinned := and $.AgentTasksPinned (index $.AgentTasksPinned .ID)}}
 					{{if $pinned}}<span class="tw-flex tw-text-text-light" role="img" aria-label="{{ctx.Locale.Tr "agents.task.pinned"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.task.pinned"}}">{{svg "octicon-pin" 14}}</span>{{end}}
-					<a class="tw-text-primary" href="{{$.RepoLink}}/agents/{{.Index}}"{{if $renames}} data-rename-url="{{$.RepoLink}}/agents/{{.Index}}/title" aria-keyshortcuts="F2"{{end}}{{if and $manages (ne .Status "done")}} data-close-url="{{$.RepoLink}}/agents/{{.Index}}/close"{{end}}{{if and $manages (not .Archived)}} data-archive-url="{{$.RepoLink}}/agents/{{.Index}}/archive"{{end}}{{if $deletable}} data-delete-url="{{$.RepoLink}}/agents/{{.Index}}/delete" data-branch="{{.Branch}}"{{end}}{{if $.IsSigned}}{{if $pinned}} data-unpin-url="{{$.RepoLink}}/agents/{{.Index}}/unpin"{{else}} data-pin-url="{{$.RepoLink}}/agents/{{.Index}}/pin"{{end}} aria-haspopup="menu"{{end}}>{{.Title}}</a>
+					<a class="tw-text-primary" href="{{$.RepoLink}}/agents/{{.Index}}"{{if $renames}} data-rename-url="{{$.RepoLink}}/agents/{{.Index}}/title" aria-keyshortcuts="F2"{{end}}{{if and $manages (ne .Status "done")}} data-close-url="{{$.RepoLink}}/agents/{{.Index}}/close"{{end}}{{if and $manages (not .Archived)}} data-archive-url="{{$.RepoLink}}/agents/{{.Index}}/archive"{{end}}{{if $deletable}} data-delete-url="{{$.RepoLink}}/agents/{{.Index}}/delete" data-branch="{{.Branch}}"{{end}}{{if $.AgentTasksProject}} data-project="{{$.RepoLink}}/agents/{{.Index}}"{{end}}{{if $.IsSigned}}{{if $pinned}} data-unpin-url="{{$.RepoLink}}/agents/{{.Index}}/unpin"{{else}} data-pin-url="{{$.RepoLink}}/agents/{{.Index}}/pin"{{end}} aria-haspopup="menu"{{end}}>{{.Title}}</a>
 					<span class="ui small {{.StatusColor}} label">{{.StatusLabel}}</span>
+					{{template "shared/anorak/sub_agents_pill" .SubAgentsRunning}}
 					{{if .NodeRunID}}<span class="ui small basic label">{{ctx.Locale.Tr "agents.tasks.pipeline"}}</span>{{end}}
 				</div>
 			</div>
 			<div class="item-body tw-text-text-light">
 				#{{.Index}} ·
-				{{if .Branch}}<span class="tw-font-mono">{{.Branch}}</span>{{else}}{{ctx.Locale.Tr "agents.tasks.no_branch"}}{{end}} ·
+				{{if .Branch}}<span class="tw-font-mono">{{.Branch}}</span>{{else if eq .WorkspaceMode "same_files"}}{{ctx.Locale.Tr "agents.project.same_files_title"}}{{else}}{{ctx.Locale.Tr "agents.tasks.no_branch"}}{{end}} ·
 				{{ctx.Locale.Tr "agents.tasks.driving" .Driver.GetDisplayName}} ·
 				{{if not .Agent.Name}}{{EngineDisplay .Engine}}{{else if .AgentDeleted}}{{ctx.Locale.Tr "agents.chat.agent_deleted" .Agent.Name}}{{else}}{{.Agent.Name}}{{end}} ·
 				{{DateUtils.TimeSince .UpdatedUnix}}
@@ -43,7 +44,7 @@
 			>{{svg "octicon-archive"}}</button>
 			{{end}}
 			{{if and $manages (ne .Status "done")}}
-			<button type="button" class="btn interact-bg tw-p-2 agent-task-complete" data-url="{{$.RepoLink}}/agents/{{.Index}}/close"
+			<button type="button" class="btn interact-bg tw-p-2 agent-task-complete" data-url="{{$.RepoLink}}/agents/{{.Index}}/close"{{if $.AgentTasksProject}} data-project="{{$.RepoLink}}/agents/{{.Index}}"{{end}}
 				data-tooltip-content="{{ctx.Locale.Tr "agents.chat.close"}}" aria-label="{{ctx.Locale.Tr "agents.chat.close"}}"
 			>{{svg "octicon-check"}}</button>
 			{{else if and $manages $.AgentTasksReopenable}}
@@ -53,7 +54,7 @@
 			{{end}}
 			{{if $deletable}}
 			<button type="button" class="btn interact-bg negative tw-p-2 agent-task-delete"
-				data-url="{{$.RepoLink}}/agents/{{.Index}}/delete" data-branch="{{.Branch}}"
+				data-url="{{$.RepoLink}}/agents/{{.Index}}/delete" data-branch="{{.Branch}}"{{if $.AgentTasksProject}} data-project="{{$.RepoLink}}/agents/{{.Index}}"{{end}}
 				data-tooltip-content="{{ctx.Locale.Tr "agents.tasks.delete"}}"
 				aria-label="{{ctx.Locale.Tr "agents.tasks.delete"}}"
 			>{{svg "octicon-trash"}}</button>

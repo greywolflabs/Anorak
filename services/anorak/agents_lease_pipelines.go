@@ -139,6 +139,7 @@ func (v *pipelineView) summary(t *anorak_model.Trigger, settings bool) agent.Pip
 			tr.Branches, tr.Tags, tr.Paths, tr.ActivityTypes, tr.Labels, tr.Cron, tr.ReviewStates = ev.Branches, ev.Tags, ev.Paths, ev.ActivityTypes, ev.Labels, ev.Cron, ev.ReviewStates
 			tr.PackageTypes, tr.PackageNames, tr.PackageVersions = ev.PackageTypes, ev.PackageNames, ev.PackageVersions
 			tr.MediaTypes, tr.DriveKinds, tr.Commands, tr.Triggers, tr.Results, tr.EventTypes = ev.MediaTypes, ev.DriveKinds, ev.Commands, ev.Triggers, ev.Results, ev.EventTypes
+			tr.If, tr.Inputs = eventIfList(ev), ev.Inputs
 		}
 		s.Triggers = append(s.Triggers, tr)
 	}
@@ -146,6 +147,14 @@ func (v *pipelineView) summary(t *anorak_model.Trigger, settings bool) agent.Pip
 		s.LastRun = &agent.PipelineRunRef{ID: r.ID, Status: string(r.Status), URL: v.repo.HTMLURL() + "/triggers/runs/" + strconv.FormatInt(r.ID, 10)}
 	}
 	return s
+}
+
+// eventIfList is an event's condition in the list shape every trigger setting has.
+func eventIfList(ev *anorak_model.EventConfig) []string {
+	if ev.If == "" {
+		return nil
+	}
+	return []string{ev.If}
 }
 
 // AgentLeasePipelines lists the attempt's repo's pipelines as its Pipelines list shows them to the turn's driver.
@@ -214,6 +223,10 @@ func (d *pipelineDriver) pipeline(ctx context.Context, t *anorak_model.Trigger) 
 	}
 	if p.CanEdit || p.CanRun {
 		p.Params = paramsOrEmpty(t.Params)
+	} else {
+		for i := range p.Triggers {
+			p.Triggers[i].Inputs = nil // they fill the params
+		}
 	}
 	for _, e := range entries {
 		doer := user_model.NewGhostUser()
@@ -421,7 +434,7 @@ func (d *pipelineDriver) create(ctx context.Context, raw map[string]json.Value, 
 			c.Triggers = append(c.Triggers, agent.PipelineTrigger{
 				ID: ev.Type, Type: ev.Type, Branches: ev.Branches, Tags: ev.Tags, Paths: ev.Paths, ActivityTypes: ev.ActivityTypes, Labels: ev.Labels, Cron: ev.Cron, ReviewStates: ev.ReviewStates,
 				PackageTypes: ev.PackageTypes, PackageNames: ev.PackageNames, PackageVersions: ev.PackageVersions,
-				MediaTypes: ev.MediaTypes, DriveKinds: ev.DriveKinds, Commands: ev.Commands, Triggers: ev.Triggers, Results: ev.Results, EventTypes: ev.EventTypes,
+				MediaTypes: ev.MediaTypes, DriveKinds: ev.DriveKinds, Commands: ev.Commands, Triggers: ev.Triggers, Results: ev.Results, EventTypes: ev.EventTypes, If: eventIfList(ev), Inputs: ev.Inputs,
 			})
 		}
 		return c, nil, nil

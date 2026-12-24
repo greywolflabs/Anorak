@@ -39,6 +39,8 @@ import (
 // The user operations of docs/anorak/agents.md ("Operations").
 const (
 	OpCreate      = "create"
+	OpQueue       = "queue"   // a message that waits for the turn to end
+	OpUnqueue     = "unqueue" // takes the waiting message back
 	OpMessage     = "message"
 	OpComment     = "comment"
 	OpEditPlan    = "edit_plan"
@@ -59,6 +61,8 @@ const (
 	OpRemoveRepo  = "remove_repo"
 	OpMergeOrder  = "merge_order"
 	OpMergeAll    = "merge_all"
+
+	OpAddToProject = "add_to_project" // AddToProject runs it, not RunAgentCommand
 )
 
 // AgentCommand is one user operation and the values it acted on.
@@ -100,6 +104,15 @@ type AgentCommand struct {
 	Repo           string                 `json:"repo,omitzero"`             // remove: the added repo's full name
 	MergeOrder     []int64                `json:"merge_order,omitzero"`      // merge order: every repo by ID, home included; Merge all: the open pull requests' repos seen
 	MergePRs       map[int64]MergePick    `json:"merge_prs,omitzero"`        // Merge all: each of those pull requests as seen
+	Queued         string                 `json:"queued,omitzero"`           // message and unqueue: the waiting message it sends or takes back, as seen
+	Now            bool                   `json:"now,omitzero"`              // message: stop the turn it runs in, sending at once
+	Turn           string                 `json:"turn,omitzero"`             // message and queue: the turn the sender sees
+	KeepFiles      bool                   `json:"keep_files,omitzero"`       // unqueue: its files go back to the sender, so they stay
+	WorkspaceMode  agent.WorkspaceMode    `json:"workspace_mode,omitzero"`   // create: same_files in a project, else empty for the repo's mode
+	Pick           string                 `json:"-"`                         // create: same_files or own_branch as the request named it, kept as the doer's pick
+	Head           string                 `json:"head,omitzero"`             // add to the project: the branch head seen
+	OnClash        agent.ClashSide        `json:"on_clash,omitzero"`         // and whose lines to keep
+	ClashBase      string                 `json:"clash_base,omitzero"`       // picked for this head of the project
 	ByAgent        *AgentAdd              `json:"by_agent,omitzero"`         // add: the agent's add_repo the driver allowed, never a person's request
 }
 
@@ -123,6 +136,8 @@ type AgentCommandResult struct {
 	PRIndex  int64        `json:"pr_index,omitzero"` // the pull request Open pull request opened or recorded
 	Title    string       `json:"title,omitzero"`    // the title a rename left, as the journal keeps it
 	Run      string       `json:"run,omitzero"`      // the Merge all run a click started
+
+	Add *ProjectAddResult `json:"add,omitempty"` // how an Add to the project ended
 	// Open pull request across repos, built per caller each time and never stored: why home got none, and each repo's
 	Reason string         `json:"-"`
 	Repos  []TaskRepoPull `json:"-"`
@@ -200,7 +215,9 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 	}
 	result := &AgentCommandResult{Index: receipt.TaskIndex}
 	client := &agent.ClientRef{Key: key, Request: request}
-	hadBranch, startedRun := false, ""
+	hadBranch, startedRun, queued := false, "", false
+	var leftBy int64
+	var left *agent.QueuedMessage // the old driver's waiting message, which a takeover drops
 	planWrite := func(task *anorak_model.AgentTask) (*writePlan, error) {
 		hadBranch = task != nil && task.Branch != ""
 		if task != nil {
@@ -213,7 +230,17 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 				return &writePlan{done: true}, nil
 			}
 		}
-		events, err := planCommand(ctx, doer, perm, repo, task, receipt.TaskIndex, cmd)
+		run := cmd
+		if cmd.Op == OpQueue || cmd.Op == OpUnqueue {
+			if queued, err = planQueue(ctx, doer, perm, repo, task, cmd, receipt, result); err != nil || queued {
+				return &writePlan{done: true}, err
+			}
+			run.Op, run.AfterSeq = OpMessage, task.HeadSeq
+		}
+		if cmd.Op == OpTakeover && task != nil {
+			left, leftBy = task.Queued, task.DriverID
+		}
+		events, err := planCommand(ctx, doer, perm, repo, task, receipt.TaskIndex, run)
 		if err != nil {
 			return nil, err
 		}
@@ -271,6 +298,17 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 		}
 		return nil, err
 	}
+	if queued {
+		publishStateHint(repo.ID, receipt.TaskIndex)
+		publishAgentTasks(doer.ID)
+		return result, nil
+	}
+	if left != nil && written.task != nil && written.task.QueuedID == "" {
+		for _, ref := range left.Attachments { // the old driver may have put one in another message since
+			_, err := RemoveUnsentAttachment(ctx, repo, &user_model.User{ID: leftBy}, ref.ID)
+			logAgentError("waiting message's file", repo, receipt.TaskIndex, err)
+		}
+	}
 	if cmd.Op == OpOpenPR && written.task != nil {
 		result.PRIndex = written.task.PRIndex
 	}
@@ -296,6 +334,7 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 		}
 		if cmd.Op == OpCreate && written.task != nil {
 			createTitleJob(ctx, written.task, written.committed.Title, cmd.AutoTitle, cmd.Text)
+			logAgentError("pick", repo, written.task.Index, RememberCreatedPick(ctx, doer, repo, cmd.Pick))
 		}
 		if !hadBranch && written.task != nil && written.task.Branch != "" { // this command assigned it
 			logAgentError("task branch", repo, written.task.Index, ensureTaskBranch(ctx, repo, written.task.Index))
@@ -485,21 +524,27 @@ func resultFromCommit(ctx context.Context, j *agentJournal, index int64, commit 
 	return &AgentCommandResult{Index: index, Seq: meta.HeadSeq, Status: meta.Status, Replayed: true}, nil
 }
 
-// finishReceipt stores the response, conditioned on still holding the claim. A process that lost its claim answers
-// with the winner's stored response, or in_progress while the winner is still running.
-func finishReceipt(ctx context.Context, receipt *anorak_model.AgentReceipt, result *AgentCommandResult) (*AgentCommandResult, error) {
+// storeReceipt stores the response, reporting whether this process still held the claim.
+func storeReceipt(ctx context.Context, receipt *anorak_model.AgentReceipt, result *AgentCommandResult) (bool, error) {
 	stored := *result
 	stored.Replayed = false
 	b, err := json.Marshal(stored)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	n, err := db.GetEngine(ctx).Table(receipt).Where("id = ? AND claim_token = ?", receipt.ID, receipt.ClaimToken).
 		Update(map[string]any{"state": anorak_model.ReceiptDone, "response": string(b), "done_unix": time.Now().Unix()})
+	return n == 1, err
+}
+
+// finishReceipt stores the response, conditioned on still holding the claim. A process that lost its claim answers
+// with the winner's stored response, or in_progress while the winner is still running.
+func finishReceipt(ctx context.Context, receipt *anorak_model.AgentReceipt, result *AgentCommandResult) (*AgentCommandResult, error) {
+	stored, err := storeReceipt(ctx, receipt, result)
 	if err != nil {
 		return nil, err
 	}
-	if n == 1 {
+	if stored {
 		publishStateHint(receipt.RepoID, receipt.TaskIndex) // a running receipt hides the task's delete
 		return result, nil
 	}
@@ -706,6 +751,14 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return nil, err
 		}
 		mode := repoSetting.WorkspaceMode.OrDefault()
+		if cmd.WorkspaceMode == agent.WorkspaceSameFiles {
+			if err := sameFilesRefusal(ctx, repo, doer, cmd); err != nil {
+				return nil, err
+			}
+			mode = agent.WorkspaceSameFiles
+		} else if cmd.WorkspaceMode != "" {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "workspace_mode is same_files or own_branch")
+		}
 		perms, err := AgentPermissionsOf(ctx, doer)
 		if err != nil {
 			return nil, err
@@ -714,6 +767,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		switch {
 		case cmd.Node != nil: // no review loop, and nothing runs unasked but the node's own tools
 			perms[agent.GroupCommands] = agent.PermissionAsk
+		case mode == agent.WorkspaceSameFiles: // its work is in the project before a review could hold it back
 		case cmd.Reviewers != nil:
 			reviewers, err = reviewerCopies(ctx, doer.ID, *cmd.Reviewers, nil)
 		default:
@@ -731,7 +785,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			WorkspaceMode: mode, AllowAll: perms[agent.GroupCommands] == agent.PermissionDo, Permissions: perms, Effort: picked.Effort, Agent: &picked, Reviewers: reviewers, Reviews: len(reviewers) > 0,
 			Attachments: attachments, AutoTitle: autoTitle, Issues: cmd.Issues, Autopilot: cmd.Autopilot,
 		}
-		if first == agent.PhaseBuild {
+		if first == agent.PhaseBuild && mode == agent.WorkspaceSameFiles {
+			created.Mode = first
+		} else if first == agent.PhaseBuild {
 			sanitizer, err := newTaskSanitizer(ctx, nil)
 			if err != nil {
 				return nil, err
@@ -805,23 +861,47 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		if !cmd.Mode.Valid() {
 			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "mode must be plan or build")
 		}
-		attachments, err := messageAttachments(ctx, repo, doer, cmd.Attachments)
+		text, files := cmd.Text, cmd.Attachments
+		var stop []agent.Envelope
+		if cmd.Now { // what the sender saw is the turn it ends and the waiting message it takes along, not the head
+			if cmd.Queued != task.QueuedID {
+				return nil, errQueueMoved(task)
+			}
+			if cmd.Turn != task.TurnID {
+				return nil, stale("another turn started since", "turn", task.TurnID)
+			}
+			text, files = withQueued(task.Queued, text, files)
+			if err := agent.CheckUserText(text); err != nil {
+				return nil, agentErr(http.StatusRequestEntityTooLarge, "too_large", "the text is over %d bytes", agent.MaxFieldBytes)
+			}
+			if task.Status.IsActive() {
+				stop = append(voidApproval("stopped"), ev(agent.KindTaskStopped, user, agent.TaskStopped{Reason: "driver"}))
+			}
+		} else if cmd.AfterSeq != task.HeadSeq {
+			return nil, stale("the task moved on since after_seq", "after_seq", task.HeadSeq)
+		}
+		attachments, err := messageAttachments(ctx, repo, doer, files, cmd.Queued)
 		if err != nil {
 			return nil, err
-		}
-		if cmd.AfterSeq != task.HeadSeq {
-			return nil, stale("the task moved on since after_seq", "after_seq", task.HeadSeq)
 		}
 		reopens := task.Status == agent.StatusDone // a message to a completed task reopens it, as Reopen does, then runs
 		if reopens {
 			if _, err := agent.Next(agent.StatusIdle, agent.TriggerMessage); err != nil {
 				return nil, refuse("invalid_transition", err.Error())
 			}
-		} else if err := allowed(agent.TriggerMessage); err != nil {
+		} else if len(stop) == 0 {
+			if err := allowed(agent.TriggerMessage); err != nil {
+				return nil, err
+			}
+		}
+		if err := sameFilesWorkRefusal(ctx, repo, task, cmd.Mode); err != nil {
 			return nil, err
 		}
-		message := agent.MessageUser{Text: cmd.Text, Mode: cmd.Mode, Attachments: attachments}
-		if cmd.Mode == agent.PhaseBuild && task.Branch == "" {
+		message := agent.MessageUser{Text: text, Mode: cmd.Mode, Attachments: attachments}
+		if cmd.Now {
+			message.Queued = cmd.Queued
+		}
+		if cmd.Mode == agent.PhaseBuild && task.Branch == "" && task.WorkspaceMode != agent.WorkspaceSameFiles {
 			if message.Branch, message.BranchSHA, err = newTaskBranch(ctx, repo, task); err != nil {
 				return nil, err
 			}
@@ -836,7 +916,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		if reopens {
 			batch = append([]agent.Envelope{ev(agent.KindTaskReopened, user, struct{}{})}, batch...)
 		}
-		return batch, nil
+		return append(stop, batch...), nil
 
 	case OpEditPlan, OpApprovePlan:
 		if err := isDriver(); err != nil {
@@ -875,8 +955,11 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		if task.ApprovedRevision >= latest.Number {
 			return nil, refuse("already_approved", "the latest plan is approved already")
 		}
+		if err := sameFilesWorkRefusal(ctx, repo, task, agent.PhaseBuild); err != nil {
+			return nil, err
+		}
 		approved := agent.PlanApproved{RevisionID: latest.RevisionID, Number: latest.Number}
-		if task.Branch == "" {
+		if task.Branch == "" && task.WorkspaceMode != agent.WorkspaceSameFiles {
 			if approved.Branch, approved.BranchSHA, err = newTaskBranch(ctx, repo, task); err != nil {
 				return nil, err
 			}
@@ -968,6 +1051,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		if has && turn.Mode == agent.PhaseBuild {
 			mode = agent.PhaseBuild
 		}
+		if err := sameFilesWorkRefusal(ctx, repo, task, mode); err != nil {
+			return nil, err
+		}
 		return queueTurn(ev(agent.KindTaskResumed, user, struct{}{}), mode, task.DriverID)
 
 	case OpTakeover:
@@ -1031,6 +1117,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 				}
 			}
 			settings.MCPAllowed, same = cmd.MCPAllowed, false
+		}
+		if task.WorkspaceMode == agent.WorkspaceSameFiles && (cmd.Reviewers != nil && len(*cmd.Reviewers) > 0 || cmd.Reviews != nil && *cmd.Reviews) {
+			return nil, errSameFilesReviews
 		}
 		if cmd.Reviewers != nil {
 			list, err := reviewerCopies(ctx, doer.ID, *cmd.Reviewers, task.Reviewers)
@@ -1452,9 +1541,9 @@ func startsBranch(ctx context.Context, repo *repo_model.Repository, index int64,
 	switch {
 	case cmd.Op == OpCreate:
 		return cmd.Mode == agent.PhaseBuild
-	case cmd.Op == OpApprovePlan || cmd.Op == OpMessage && cmd.Mode == agent.PhaseBuild:
+	case cmd.Op == OpApprovePlan || (cmd.Op == OpMessage || cmd.Op == OpQueue) && cmd.Mode == agent.PhaseBuild:
 		task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, index)
-		return err == nil && has && task.Branch == "" && task.NodeRunID == 0 // a node task refuses it, so fetches nothing
+		return err == nil && has && task.Branch == "" && task.NodeRunID == 0 && task.WorkspaceMode != agent.WorkspaceSameFiles && (cmd.Op != OpQueue || !task.Status.IsActive()) // a node task refuses it, so fetches nothing
 	}
 	return false
 }
@@ -1467,21 +1556,31 @@ func newTaskBranch(ctx context.Context, repo *repo_model.Repository, task *anora
 		return "", "", err
 	}
 	defer gitRepo.Close()
-	if !git.IsValidRefPattern(task.BaseBranch) {
+	sha, _, ok := taskStartCommit(ctx, repo, gitRepo, task.BaseBranch)
+	if !ok {
 		return "", "", agentErr(http.StatusConflict, "no_base", "the base branch does not exist")
-	}
-	sha, err := gitRepo.GetBranchCommitID(ctx, task.BaseBranch)
-	if err != nil {
-		return "", "", agentErr(http.StatusConflict, "no_base", "the base branch does not exist")
-	}
-	if upstream, err := gitRepo.GetRefCommitID(ctx, agent.UpstreamRefPrefix+"heads/"+task.BaseBranch); err == nil && upstream != sha && isAncestor(ctx, repo, sha, upstream) {
-		sha = upstream
 	}
 	name := agent.TaskBranch(task.Index, task.Title)
 	for i := 2; gitRepo.IsBranchExist(ctx, name); i++ {
 		name = agent.TaskBranch(task.Index, task.Title) + "-" + strconv.Itoa(i)
 	}
 	return name, sha, nil
+}
+
+// taskStartCommit is the commit a task's first build turn starts from as the refs stand: the base branch's head, or
+// the upstream's copy of it (upstream) when the repo's is behind it; false when the base branch doesn't exist.
+func taskStartCommit(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, base string) (sha string, upstream, ok bool) {
+	if !git.IsValidRefPattern(base) {
+		return "", false, false
+	}
+	sha, err := gitRepo.GetBranchCommitID(ctx, base)
+	if err != nil {
+		return "", false, false
+	}
+	if up, err := gitRepo.GetRefCommitID(ctx, agent.UpstreamRefPrefix+"heads/"+base); err == nil && up != sha && isAncestor(ctx, repo, sha, up) {
+		return up, true, true
+	}
+	return sha, false, true
 }
 
 // engineDisplays are the engines' display names, the last two joined by word, like "Claude or Codex".

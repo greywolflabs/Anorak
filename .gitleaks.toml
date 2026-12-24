@@ -1,0 +1,38 @@
+# make lint-secrets: gitleaks' default rules, with allow-lists for matches that are not secrets, each with its reason
+
+[extend]
+useDefault = true
+
+# made-up tokens and secrets that only test databases and test instances load; other rules still apply there
+[[allowlists]]
+description = "test fixtures and test configs"
+targetRules = ["generic-api-key", "jwt"]
+paths = ['''^models/fixtures/''', '''^tests/[^/]+\.ini\.tmpl$''']
+
+# throwaway keys the signing and hook tests use
+[[allowlists]]
+description = "test private keys"
+targetRules = ["private-key"]
+paths = [
+  '''^tests/integration/private-testing\.key$''',
+  '''^routers/private/tests/repos/repo1_hook_verification_dummy_gpg_key\.txt$''',
+]
+
+# tests use made-up keys the catch-all rule can't tell from real ones; provider-shaped tokens and private keys still fail
+[[allowlists]]
+description = "made-up keys in tests"
+targetRules = ["generic-api-key"]
+paths = ['''_test\.go$''', '''(^|/)testdata/''']
+
+# the hex digits, which code checks keys and hashes against
+[[allowlists]]
+description = "hex alphabet"
+regexes = ['''^0123456789abcdef$''']
+
+# a made-up token a test spelled out in one commit, which history keeps; the test builds it from parts since
+[[allowlists]]
+description = "made-up token in the waiting message's test"
+condition = "AND"
+targetRules = ["github-pat"]
+commits = ["767d4ed1a6ff75a743a228f1fd8a106550e8c7d4"]
+paths = ['''^services/anorak/agents_queue_test\.go$''']

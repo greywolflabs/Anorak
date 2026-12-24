@@ -5,76 +5,52 @@
 		{{template "repo/pipelines/subnav" .}}
 		{{template "base/alert" .}}
 		{{$use := .SharedUse}}
+		{{$file := .PipelineFile}}
+		{{$views := and $file (not $file.Missing) (not $file.TooLarge)}}
+		{{$useOpen := or .UseTabOpen (not $views)}}
 		<div class="pipeline-builder pb-ws">
-			{{template "repo/pipelines/side_start" ""}}
+			{{template "repo/pipelines/side_start" (Iif $file "pipelines-side" "")}}
 			{{template "repo/pipelines/file_list" .}}
 			{{template "repo/pipelines/list_handle"}}
-			<div class="pb-main pb-shared" data-testid="shared-use">
-				<div class="pb-shared-bar">
-					{{template "repo/pipelines/show_list"}}
-					<h2 class="pb-title tw-font-mono">{{$use.Trigger.Name}}</h2>
-					{{if $use.CI}}<span class="pb-shared-from">{{ctx.Locale.Tr "repo.pipelines_shared_from" $use.CI.FullName}}</span>{{end}}
-					<span class="tw-flex-1"></span>
-					{{if $use.CanRun}}<a class="pb-btn" href="{{.RepoLink}}/triggers/{{$use.Trigger.ID}}/run">▶ {{ctx.Locale.Tr "repo.pipelines_run_now"}}</a>{{end}}
-					<span id="pb-shared-switch" class="pb-row"></span>
-					{{if $use.CanEdit}}
-						<button type="button" class="pb-btn link-action" data-modal-confirm="#pb-stop-using-modal" data-url="{{.RepoLink}}/triggers/{{$use.Trigger.ID}}/delete">{{ctx.Locale.Tr "repo.pipelines_shared_stop_using"}}</button>
-						<div class="ui dropdown pb-btn pb-shared-more" aria-label="{{ctx.Locale.Tr "repo.pipelines_shared_more"}}">
-							<span>⋯</span>
-							<div class="left menu">
-								<a class="item" href="{{.SharedUseLink}}/edit">{{ctx.Locale.Tr "repo.pipelines_shared_change"}}</a>
-							</div>
+			<div class="pb-main">
+				<div class="pb-head">
+					<div class="pb-head-text">
+						{{template "repo/pipelines/show_list"}}
+						<h2 class="pb-title tw-font-mono">{{or $use.File $use.Trigger.Name}}</h2>
+						<div class="pb-hchips">
+							<span class="pb-hchip" data-testid="use-starts-on">{{svg "octicon-zap" 13}} {{ctx.Locale.Tr "repo.pipelines_starts_on"}} <b>{{.StartsOnLine}}</b></span>
+							{{if .SelectedRuns}}{{template "repo/pipelines/run_chips" dict "Root" . "Here" true}}{{end}}
+							{{if $use.CI}}<span class="pb-hchip" data-testid="kept-in">{{svg "octicon-repo" 13}} {{if $use.FileLink}}{{ctx.Locale.Tr "repo.pipelines_kept_in" $use.FileLink $use.CI.FullName}}{{else}}{{ctx.Locale.Tr "repo.pipelines_shared_kept_in" $use.CI.FullName}}{{end}}</span>{{end}}
+							{{with .UseRuns}}<span class="pb-hchip" data-testid="read-only">{{svg "octicon-history" 13}} {{.}}</span>{{end}}
+							{{with .UseUpdate}}<a class="pb-hchip pb-hchip-new" href="#pb-pane-repo" data-testid="use-update">{{ctx.Locale.Tr "repo.pipelines_shared_update_chip" .}}</a>{{end}}
 						</div>
-					{{end}}
-				</div>
-				<div class="pb-sub">
-					{{if $use.EditLink}}
-						<span>{{ctx.Locale.Tr "repo.pipelines_shared_read_only"}} <a href="{{$use.EditLink}}">{{ctx.Locale.Tr "repo.pipelines_shared_edit_in" $use.CI.FullName}}</a></span>
-					{{end}}
-					{{if $use.UsedBy}}<span>{{ctx.Locale.TrN $use.UsedBy "repo.pipelines_shared_used_by_1" "repo.pipelines_shared_used_by_n" $use.UsedBy}}</span>{{end}}
-					<span><a href="{{.RepoLink}}/triggers/{{$use.Trigger.ID}}/history">{{ctx.Locale.Tr "repo.pipelines_shared_activity"}}</a></span>
-				</div>
-				{{if .SharedUseOff}}
-					<div class="pb-warn pb-shared-note" data-testid="shared-use-off">{{.SharedUseOff}}</div>
-				{{else if not $use.CI}}
-					<div class="pb-note pb-shared-note">{{ctx.Locale.Tr "repo.pipelines_shared_hidden"}}</div>
-				{{else if not $use.ReadCI}}
-					<div class="pb-note pb-shared-note">{{ctx.Locale.Tr "repo.pipelines_shared_unreadable" $use.CI.FullName}}</div>
-				{{end}}
-				{{with $use.Files}}<div class="pb-warn pb-shared-note">{{ctx.Locale.Tr "repo.pipelines_shared_stage_line" .}}</div>{{end}}
-				{{with $use.SourceErr}}<div class="pb-warn pb-shared-note" role="alert">{{.}}</div>{{end}}
-				{{if .Webhook}}<div class="ui form pb-shared-note">{{template "repo/pipelines/webhook_url" .}}</div>{{end}}
-				<div class="pb-shared-pad">
-					<div id="pb-shared-card" class="pb-shared-stack" data-card="{{.SharedCard}}" data-title="{{ctx.Locale.Tr "repo.pipelines_shared_card"}}"></div>
-				</div>
-				{{with .SharedFile}}
-					<div class="pb-shared-graph-bar pb-row">
-						<b class="tw-font-mono">{{.Path}}</b>
-						{{with $.SelectedRuns}}{{with .LastRun}}<span class="pb-hchip{{with $.SelectedRuns.Dot}} pb-hchip-{{.}}{{end}}">{{if $.TracePicked}}{{ctx.Locale.Tr "repo.pipelines_builder_run_picked"}}{{else}}{{ctx.Locale.Tr "repo.pipelines_builder_last_run"}}{{end}} <a href="{{$.RepoLink}}/triggers/runs/{{.ID}}">#{{.ID}}</a> · {{DateUtils.TimeSince .CreatedUnix}}</span>{{end}}{{end}}
-						{{with $.TraceUnavailable}}<span class="pb-hchip">{{ctx.Locale.Tr "repo.pipelines_builder_trace_unavailable" .}}</span>{{end}}
-						<span class="tw-flex-1"></span>
-						{{if $.TraceGraphJSON}}
-							{{$show := ctx.Locale.Tr (Iif $.TracePicked "repo.pipelines_builder_show_run" "repo.pipelines_builder_show_last_run")}}
-							<button type="button" class="pb-btn" id="pb-trace-toggle" aria-pressed="false" data-show="{{$show}}" data-hide="{{ctx.Locale.Tr "repo.pipelines_builder_hide_run"}}"{{if or $.TracePicked $.TraceLive}} data-open{{end}}{{if $.TraceLive}} data-live="{{$.TraceLive}}" data-live-interval="{{$.TraceLiveIntervalMs}}"{{end}}>{{$show}}</button>
-						{{end}}
 					</div>
-					{{if .Missing}}
-						<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_missing" .Path}}</div>
-					{{else if .TooLarge}}
-						<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" .Path}}</div>
+					<div class="pb-acts">
+						<div class="pb-bar">
+							{{template "repo/pipelines/view_tabs" dict "Label" (or $use.File $use.Trigger.Name) "Views" $views "Use" true "Open" $useOpen "Dot" .UseUpdate}}
+							{{template "repo/pipelines/trace_toggle" .}}
+							{{template "repo/pipelines/run_menu" dict "Root" . "Here" true}}
+							{{if and $use.CanRun (not .RunnableTriggers)}}<a class="pb-btn pb-bp" href="{{.RepoLink}}/triggers/{{$use.Trigger.ID}}/run">▶ {{ctx.Locale.Tr "repo.pipelines_run_now"}}</a>{{end}}
+						</div>
+						{{if $file}}<button type="button" class="pb-btn pb-show-side" aria-controls="pb-side" aria-expanded="false" data-details="{{ctx.Locale.Tr "repo.pipelines_side_show_details"}}">{{svg "octicon-sidebar-expand" 14}} <span>{{ctx.Locale.Tr "repo.pipelines_side_show_details"}}</span></button>{{end}}
+					</div>
+				</div>
+				{{if $file}}
+					{{if $file.Missing}}
+						<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_missing" $file.Path}}</div>
+					{{else if $file.TooLarge}}
+						<div class="pb-empty">{{ctx.Locale.Tr "repo.pipelines_builder_too_large" $file.Path}}</div>
 					{{else}}
-						{{template "repo/pipelines/graph_pane" $}}
+						{{template "repo/pipelines/graph_pane" .}}
 					{{end}}
 				{{end}}
+				{{template "repo/pipelines/use_pane" dict "Root" . "Open" $useOpen}}
 			</div>
+			{{if $file}}
+				{{template "repo/pipelines/side_handle"}}
+				{{template "repo/pipelines/details" .}}
+			{{end}}
 		</div>
 	</div>
 </div>
-{{if $.SharedUse.CanEdit}}
-<div class="ui small modal" id="pb-stop-using-modal">
-	<div class="header">{{ctx.Locale.Tr "repo.pipelines_shared_stop_using"}}</div>
-	<div class="content"><p>{{ctx.Locale.Tr "repo.pipelines_shared_stop_using_desc" $.SharedUse.Trigger.Name}}</p></div>
-	{{template "base/modal_actions_confirm" .}}
-</div>
-{{end}}
 {{template "base/footer" .}}

@@ -77,6 +77,40 @@
   line-height: 16px;
 }
 
+@media (min-width: 768px) and (max-width: 1023.98px) { /* short of room: the same items, closer together */
+  #navbar {
+    padding: 0 6px;
+  }
+  #navbar .navbar-left,
+  #navbar .navbar-right {
+    gap: 2px;
+  }
+  #navbar .navbar-left > .item,
+  #navbar .navbar-right > .item {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+  #navbar .navbar-right > .navbar-jump {
+    margin: auto 2px;
+  }
+}
+
+@media (min-width: 768px) { /* what is still too much comes off the pill's words, whose tooltip says it all */
+  #navbar .navbar-right > .agents-pill-item {
+    flex-shrink: 1;
+  }
+  #navbar .navbar-right,
+  #navbar .agents-pill,
+  #navbar .agents-pill-text {
+    min-width: 0;
+  }
+  #navbar .agents-pill-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 767.98px) {
   #navbar {
     align-items: stretch;

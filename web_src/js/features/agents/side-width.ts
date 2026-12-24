@@ -23,3 +23,22 @@ export function sideWidthKey(e: {key: string, shiftKey: boolean}, px: number, bo
 
 // dragWidth keeps the grab offset of the drag's start, so the panel doesn't jump to the pointer
 export const dragWidth = (start: {x: number, width: number}, clientX: number, bodyWidth: number) => clampSideWidth(start.width + start.x - clientX, bodyWidth);
+
+// a file opens beside the chat only when the panel can grow past its minimum, else full screen
+export const fileHasRoom = (bodyWidth: number) => maxSideWidth(bodyWidth) > sideMin;
+
+// the width Expand gives the panel
+export const expandedWidth = (bodyWidth: number) => clampSideWidth(expandedShare * bodyWidth, bodyWidth);
+
+// the Preview tab's width: the share Expand gives until the person drags it, for this page only
+export const previewWidth = (px: number | null, bodyWidth: number) => (px === null ? expandedWidth(bodyWidth) : clampSideWidth(px, bodyWidth));
+
+// opening a file expands the panel when that gives the file more room than the panel has, and remembers it did, so
+// closing the file narrows it again; a panel the person already widened as far, or further, stays as they set it
+export function openFileWidth(s: {px: number, expanded: boolean, widened: boolean, bodyWidth: number}): {expanded: boolean, widened: boolean} {
+  if (s.expanded || expandedWidth(s.bodyWidth) <= s.px) return {expanded: s.expanded, widened: s.widened};
+  return {expanded: true, widened: true};
+}
+
+// closing the file undoes only the file's own widening; any change of width by the person meanwhile cleared widened
+export const closeFileWidth = (s: {expanded: boolean, widened: boolean}) => ({expanded: s.expanded && !s.widened, widened: false});

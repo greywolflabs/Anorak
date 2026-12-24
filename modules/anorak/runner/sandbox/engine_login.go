@@ -6,8 +6,10 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/user"
+	"slices"
 	"strconv"
 
 	"gitea.dev/modules/anorak/agent"
@@ -21,9 +23,10 @@ func engineSigns(engine, action string) bool {
 	return e.Signs(action)
 }
 
-// EngineLoginsAvailable reports whether the admin's config names a program for an engine the sandbox signs in to.
+// EngineLoginsAvailable reports whether the admin's config names a program for an engine the sandbox signs in to, or
+// the runner installs one when someone connects it.
 func (u *UnixUser) EngineLoginsAvailable() bool {
-	for name := range u.cfg.Engines {
+	for _, name := range slices.Concat(slices.Collect(maps.Keys(u.cfg.Engines)), u.PinnedEngines()) {
 		if engineSigns(name, agent.EngineLogin) {
 			return true
 		}

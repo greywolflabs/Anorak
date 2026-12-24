@@ -1,0 +1,5 @@
+{{/* one way a project's new chat works, in the prompt box's menu (agents-home-composer.ts) */}}
+<div class="item agent-prompt-where-item" data-value="{{.Mode}}">
+	{{svg .Icon 14 "agent-prompt-where-icon"}}<b>{{ctx.Locale.Tr (printf "agents.project.where_%s" .Mode)}}</b>{{svg "octicon-check" 14 "agent-prompt-where-check"}}
+	<p>{{ctx.Locale.Tr (printf "agents.project.where_%s_line" .Mode)}}</p>
+</div>

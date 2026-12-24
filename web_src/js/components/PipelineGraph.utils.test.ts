@@ -1,5 +1,5 @@
 import {
-  clockText, dropSpot, durationText, joinNames, layoutPipeline, runNodeHref, traceSubtitle, withElapsed, newNodeSpot, pipelineDepths, pipelineZoom, pipelineNodeSummary, removalEffect, snap, snapWithin, spotsOf, wireFocusMoves, wireTargets, type PipelineNode,
+  clockText, dropSpot, durationText, fitScale, joinNames, layoutPipeline, maxScale, runNodeHref, traceSubtitle, withElapsed, newNodeSpot, pipelineDepths, pipelineZoom, pipelineNodeSummary, removalEffect, snap, snapWithin, spotsOf, wireFocusMoves, wireTargets, type PipelineNode,
 } from './PipelineGraph.utils.ts';
 
 const buildTestDeploy: PipelineNode[] = [
@@ -52,6 +52,8 @@ test('pipelineZoom', () => {
   expect(pipelineZoom(natural, 520, 900)).toEqual(1.3); // as wide as the canvas allows
   expect(pipelineZoom(natural, 1200, 360)).toEqual(1.2); // as tall as the room allows
   expect(pipelineZoom(natural, 1200, 200)).toEqual(1); // a short room never shrinks it, the canvas grows instead
+  expect(pipelineZoom(natural, 1200, 270, maxScale, fitScale)).toEqual(0.9); // a pane's does, to keep the graph whole
+  expect(pipelineZoom(natural, 1200, 200, maxScale, fitScale)).toEqual(0.8); // down to its floor, where the pane scrolls
   expect(pipelineZoom(natural, 300, 900)).toEqual(0.75);
   expect(pipelineZoom(natural, 100, 900)).toEqual(0.6); // the floor: the canvas scrolls sideways past it
   expect(pipelineZoom(natural, 1200, 900, 1)).toEqual(1); // the run page's fitted graph never grows

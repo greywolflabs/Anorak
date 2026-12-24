@@ -97,10 +97,21 @@ func publishAgentTask(ctx context.Context, repo *repo_model.Repository, j *agent
 		return err
 	}
 	pushHistoryTaskEvents(task, events)
-	// the homes most likely listing the task hear of a new state; others catch up on their next refresh
+	publishAgentTasks(listedBy(ctx, repo, task, events)...)
+	n, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTask)).Where("id = ? AND published_seq = ?", task.ID, from).
+		NoAutoTime().Update(map[string]any{"published_seq": task.HeadSeq}) // the projection dated what changed, if anything did
+	if err == nil && n == 1 && task.Status == agent.StatusRunning && slices.ContainsFunc(events, func(e agent.Envelope) bool { return e.Kind == agent.KindToolCall }) {
+		notifyActivity(task.DriverID, task.CreatorID, repo.OwnerID)
+	}
+	return err
+}
+
+// listedBy are the people whose lists events change: the homes most likely listing the task hear of a new state, or a
+// sub-agent starting or ending; others catch up on their next refresh
+func listedBy(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, events []agent.Envelope) []int64 {
 	var users []int64
 	for i := range events {
-		if _, changes, _ := agent.TriggerOf(&events[i]); changes || events[i].Kind == agent.KindTaskRenamed {
+		if _, changes, _ := agent.TriggerOf(&events[i]); changes || events[i].Kind == agent.KindTaskRenamed || notices(task, &events[i]) { // someone else's comment marks it unread
 			users = append(users, task.DriverID, task.CreatorID, repo.OwnerID) // an organization's topic has no listener
 		}
 		var takeover agent.TaskTakeover
@@ -108,14 +119,14 @@ func publishAgentTask(ctx context.Context, repo *repo_model.Repository, j *agent
 			users = append(users, takeover.FromUserID)
 		}
 	}
-	slices.Sort(users)
-	publishAgentTasks(slices.Compact(users)...)
-	n, err := db.GetEngine(ctx).Table(new(anorak_model.AgentTask)).Where("id = ? AND published_seq = ?", task.ID, from).
-		NoAutoTime().Update(map[string]any{"published_seq": task.HeadSeq}) // the projection dated what changed, if anything did
-	if err == nil && n == 1 && task.Status == agent.StatusRunning && slices.ContainsFunc(events, func(e agent.Envelope) bool { return e.Kind == agent.KindToolCall }) {
-		notifyActivity(task.DriverID, task.CreatorID, repo.OwnerID)
+	if len(users) == 0 {
+		if moved, err := movesSubAgents(ctx, task, events); moved || err != nil {
+			logAgentError("sub-agents", repo, task.Index, err)
+			users = append(users, task.DriverID, task.CreatorID, repo.OwnerID) // a failed look costs one refresh, not a stale count
+		}
 	}
-	return err
+	slices.Sort(users)
+	return slices.Compact(users)
 }
 
 // unpublishedEvents are every event of the task after seq from through its head; fewer is an error, never a skip.

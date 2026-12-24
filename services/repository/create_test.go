@@ -60,13 +60,14 @@ func TestCreateRepositoryDirectly(t *testing.T) {
 			Name: testFailureRepoName,
 		}, true)
 		assert.Nil(t, createdRepo2)
-		assert.Error(t, err)
+		assert.True(t, repo_model.IsErrRepoFilesAlreadyExist(err))
 
-		// assert the cleanup is successful
+		// nothing was saved, and the files are left as they were
 		unittest.AssertNotExistsBean(t, &repo_model.Repository{OwnerName: user2.Name, Name: testFailureRepoName})
 
 		exist, err := git.IsRepositoryExist(t.Context(), testFailureRepo)
 		assert.NoError(t, err)
-		assert.False(t, exist)
+		assert.True(t, exist)
+		assert.NoError(t, os.RemoveAll(testFailurePath))
 	})
 }

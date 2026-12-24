@@ -199,6 +199,14 @@ func deleteAgentTaskLocked(ctx context.Context, doer *user_model.User, perm acce
 		return "", nil, errAgentsBusy
 	}
 
+	if !task.Damaged { // a push still on its way to the project can't outlive the task that made it
+		if wrote, err := settleProjectOp(ctx, repo, task, ""); err != nil {
+			return "", nil, err
+		} else if wrote {
+			return "", nil, errJournalMoved
+		}
+	}
+
 	if withBranch = withBranch && task.Branch != ""; withBranch {
 		head, err := taskBranchHead(ctx, repo, task.Branch)
 		if err != nil {
@@ -254,6 +262,7 @@ func deleteAgentTaskLocked(ctx context.Context, doer *user_model.User, perm acce
 	for _, p := range paths {
 		system_model.RemoveStorageWithNotice(ctx, storage.Attachments, "Delete agent task attachment", p)
 	}
+	removeQueuedFiles(ctx, repo, task, task.Queued)
 	removeDocBlobsWithNotice(ctx, artifacts)
 	pushDocSearch(artifactDocs...)
 	pushEpicCards(epics...)

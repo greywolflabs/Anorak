@@ -59,6 +59,8 @@ type PrepareRequest struct {
 	// Children says the task folder holds added repos' folders the host keeps: whatever would move or remove it
 	// whole answers evacuate instead, so they go first, their work kept.
 	Children bool `json:"children,omitempty"`
+	// SameFiles is a same-files chat's folder, which builds with no branch, detached at the project's main branch.
+	SameFiles bool `json:"same_files,omitempty"`
 }
 
 // SettleRequest is a change a restart interrupted, which settle finishes or leaves for the host's admin.
@@ -184,6 +186,8 @@ type ExecHeader struct {
 //   - import puts a save the server holds into the person's mirror under its own refs, for the person the config
 //     maps now;
 //   - artifact-read streams a file the person's account can read, for publish_artifact;
+//   - save-turn makes a same-files chat's save from its folder and writes its bundle, and saved-turn brings the folder
+//     to the save the server took;
 //   - terminal-server runs the person's tmux server for as long as the runner, terminal-ensure finds or makes a
 //     workspace's window, terminal-window is that window's process, which tmux runs, terminal-attach carries an
 //     attachment to it as terminal frames, and terminal-close ends it;
@@ -196,7 +200,9 @@ type ExecHeader struct {
 //   - model-server checks a model server from the person's account, as their engines would call it;
 //   - bridge listens for a turn's tools bridge in a private folder of its own and carries its connections to the
 //     runner, and bridge-dial is the stub the person's agent runs itself to connect to it;
-//   - processes lists the account's programs holding a record's folder open, before a clear saves and removes it.
+//   - processes lists the account's programs holding a record's folder open, before a clear saves and removes it;
+//   - app-run runs a task's app in its folder for as long as the runner, or until told to stop, and app-forget removes
+//     an ended run's output and lock.
 //
 // With --os-user and --uid instead of --user, probe, settle, export, remove and processes act for the OS user a record
 // names, which the config may no longer map: the launcher must run as exactly that account, and acts only on that
@@ -206,7 +212,7 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 		defer func() { passRefusal(err) }()
 	}
 	if len(args) == 0 {
-		return errors.New("usage: sandbox prepare|cleanup|settle|exec|probe|processes|export|import|drive-put|artifact-read|remove|inventory|terminal-server|terminal-ensure|terminal-window|terminal-attach|terminal-close|engine-login|review|mcp|model-server|bridge|bridge-dial [flags]")
+		return errors.New("usage: sandbox prepare|cleanup|settle|exec|probe|processes|export|import|save-turn|saved-turn|drive-put|artifact-read|remove|inventory|terminal-server|terminal-ensure|terminal-window|terminal-attach|terminal-close|engine-login|review|mcp|model-server|bridge|bridge-dial|app-run|app-forget [flags]")
 	}
 	flags := flag.NewFlagSet("sandbox "+args[0], flag.ContinueOnError)
 	configPath := flags.String("config", DefaultConfigPath, "the admin's sandbox config")
@@ -236,8 +242,8 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 	var osUser string
 	uid := os.Getuid()
 	if *recordedUser != "" {
-		if *anorakUser != 0 || !agent.ValidOSUser(*recordedUser) || *recordedUID < 0 || !slices.Contains([]string{"probe", "settle", "export", "remove", "added", "inventory", "terminal-close", "processes"}, args[0]) {
-			return errors.New("--os-user and --uid, without --user, are only for probe, settle, export, remove, added, inventory, terminal-close and processes")
+		if *anorakUser != 0 || !agent.ValidOSUser(*recordedUser) || *recordedUID < 0 || !slices.Contains([]string{"probe", "settle", "export", "remove", "added", "inventory", "terminal-close", "processes", "app-forget", "app-output"}, args[0]) {
+			return errors.New("--os-user and --uid, without --user, are only for probe, settle, export, remove, added, inventory, terminal-close, processes, app-forget and app-output")
 		}
 		osUser = *recordedUser
 		if err := runningAsUID(c, osUser, *recordedUID); err != nil {
@@ -334,6 +340,15 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 			return err
 		}
 		return json.NewEncoder(stdout).Encode(resp)
+	case "save-turn", "saved-turn":
+		var req TurnSaveRequest
+		if err := json.NewDecoder(io.LimitReader(stdin, 64*1024)).Decode(&req); err != nil {
+			return fmt.Errorf("%s reads a request: %w", args[0], err)
+		}
+		if args[0] == "saved-turn" {
+			return l.savedTurn(ctx, c, osUser, &req)
+		}
+		return l.saveTurn(ctx, c, osUser, &req, stdout)
 	case "drive-put":
 		in := bufio.NewReaderSize(stdin, 64*1024)
 		req, err := readDrivePutRequest(in)
@@ -351,8 +366,24 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 			return fmt.Errorf("artifact-read reads a request: %w", err)
 		}
 		return l.artifactRead(ctx, &req, stdout)
+	case "app-run":
+		// its input stays open after the request's line, for the proofs of the app's connections
+		in := bufio.NewReaderSize(stdin, 3*maxAppCommand)
+		line, err := in.ReadSlice('\n')
+		var req AppRunRequest
+		if err == nil {
+			err = json.Unmarshal(line, &req)
+		}
+		if err != nil {
+			return fmt.Errorf("app-run reads a request: %w", err)
+		}
+		return l.appRun(c, osUser, *runnerPID, &req, in, stdout)
+	case "app-forget":
+		return l.appForget(*execID)
+	case "app-output":
+		return l.appOutput(*execID, stdout)
 	case "terminal-server":
-		return l.terminalServer(ctx, c, osUser, *runnerPID, stdout)
+		return l.terminalServer(ctx, c, osUser, *runnerPID, bufio.NewReaderSize(stdin, maxProofLine), stdout)
 	case "terminal-ensure":
 		resp, err := l.terminalEnsure(ctx, c, *configPath, osUser, *anorakUser, *repo, *window, *execID, *runnerPID)
 		if err != nil {
@@ -538,7 +569,7 @@ func (l layout) prepare(ctx context.Context, c *AdminConfig, osUser string, req 
 	}
 	build := req.Kind == agent.WorkspaceBuild || req.Kind == agent.WorkspaceProjectFolder
 	taskless := req.Terminal && req.Kind == agent.WorkspaceProjectFolder && req.Task == 0
-	if !shaRe.MatchString(req.BaseSHA) || req.Repo <= 0 || req.Task <= 0 && !taskless || !build && req.Kind != agent.WorkspacePlan || build && req.Branch == "" {
+	if !shaRe.MatchString(req.BaseSHA) || req.Repo <= 0 || req.Task <= 0 && !taskless || !build && req.Kind != agent.WorkspacePlan || build && (req.Branch == "") != (req.SameFiles && req.Kind == agent.WorkspaceBuild) {
 		return nil, errors.New("prepare needs a repository, a task, a workspace kind, a base commit, and a branch to build on")
 	}
 	if err := l.setUp(); err != nil {

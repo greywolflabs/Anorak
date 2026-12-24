@@ -402,6 +402,35 @@ func TestAnorakTerminalSocket(t *testing.T) {
 		assert.Equal(t, agent.TerminalClosed, next(t, conn).Type)
 		assert.Equal(t, gitea_ws.StatusNormalClosure, closedWith(t, conn))
 
+		// a project folder's Terminal is opened from the doer's own task, once it attached, and not by the page itself
+		for index, driver := range map[int64]int64{61: 2, 62: 2, 63: 4, 64: 2} {
+			task := &anorak_model.AgentTask{ID: index, OwnerID: 2, RepoID: 1, Index: index, DriverID: driver, Title: "Shop", Phase: agent.PhaseBuild, Status: agent.StatusIdle, WorkspaceMode: agent.WorkspaceProject}
+			if index == 64 {
+				task.WorkspaceMode = agent.WorkspaceWorktree
+			}
+			require.NoError(t, db.Insert(ctx, task))
+		}
+		opening := func(query string, attaches bool) *anorak_model.AgentFolderOpening {
+			conn, _, err := dial(t, query+"&rows=30&cols=100", user2, true)
+			require.NoError(t, err)
+			if attaches {
+				assert.Equal(t, agent.TerminalReady, next(t, conn).Type, query)
+				send(t, conn, agent.TerminalFrame{Type: agent.TerminalData, Data: []byte("exit")})
+			}
+			closedWith(t, conn)
+			o, err := anorak_model.GetAgentFolderOpening(ctx, 2, 1, cfg.ID)
+			require.NoError(t, err)
+			require.NotNil(t, o)
+			return o
+		}
+		first := opening("task=61", true)
+		assert.EqualValues(t, 61, first.TaskID)
+		assert.Equal(t, first, opening("task=62&again=1", true), "the page's own reconnect")
+		assert.Equal(t, first, opening("task=64", false), "a build folder's")
+		last := opening("task=63", true)
+		assert.Zero(t, last.TaskID, "someone else's task")
+		assert.Equal(t, first.Opening+1, last.Opening)
+
 		// the repo moving to another host that would let the doer in too still ends an attachment to the first
 		defer test.MockVariableValue(&repo_router.AgentsLiveCheckInterval, 200*time.Millisecond)()
 		conn, _, err = dial(t, "rows=30&cols=100", user2, true)

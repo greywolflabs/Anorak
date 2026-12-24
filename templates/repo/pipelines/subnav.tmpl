@@ -16,5 +16,7 @@
 		<a class="pipelines-subnav-btn pipelines-subnav-plain" href="{{.StoreClone.Export}}" download>{{ctx.Locale.Tr "repo.pipelines_versions_export"}}</a>
 	{{end}}
 	{{if and (eq .PipelinesSub "runs") (.Permission.CanRead ctx.Consts.RepoUnitTypeActions) (not .IsEmptyRepo)}}<a class="pipelines-subnav-btn pipelines-subnav-plain" href="{{.RepoLink}}/actions/job_queue">{{ctx.Locale.Tr "actions.job_queue.title"}}</a>{{end}}
+	<div id="pipelines-subnav-save"></div>
+	<div id="pipelines-subnav-errs"></div>
 </div>
 {{template "repo/agents/ci_repo_notice" .}}

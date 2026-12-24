@@ -114,6 +114,9 @@ can't see your account, act on Anorak as you, or load anything from the internet
 own. An agent that publishes a page puts its styles, scripts and images in the file itself. SVG drawings are shown as
 images; their scripts never run.
 
+A web page artifact is a copy saved at one moment. The app the agent is running in a task, live, is in that task's
+[Preview](/ai-workspace/preview/), which only the task's driver sees and which is gone when the app stops.
+
 ![A web page artifact shown in its sandbox](../../../assets/docs-artifact-page.png)
 
 People who can write the code have two more actions, on the artifact's page and in its **⋯** menu:

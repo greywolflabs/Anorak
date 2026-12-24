@@ -27,7 +27,7 @@ test('the prompt box says why a repo can\'t start a task yet, and sends nothing'
   const state = box.locator('.agents-home-start-state');
   const pickRepo = async (name: string) => {
     await box.getByLabel('Repository', {exact: true}).click();
-    await box.getByLabel('Filter repositories…').fill(name);
+    await box.getByLabel('Find a project or repository').fill(name);
     await box.locator('.agents-home-repo .item', {hasText: new RegExp(`^${host!.username}/${name}$`)}).click();
   };
 
@@ -95,4 +95,28 @@ test('a repo\'s tile opens its popup, and the arrow keys give it a colour the pa
 
   await popup.getByRole('button', {name: 'Reset'}).click();
   await expect(group.locator('.agent-sidebar-repo-tile .repo-tile')).toHaveClass(/repo-c-grey/);
+});
+
+test('Overview opens from the tab on the right edge, stays open on the next visit, and closes', async ({page}) => {
+  test.skip(!canRun, 'needs tmux and the agent host of tests/e2e/terminalhost, which `make test-e2e` builds on Linux'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+  await loginUser(page, host!.username);
+  await page.goto(`/?repo=${host!.username}/${host!.repo}`);
+  await expect(page.getByRole('heading', {level: 1})).toHaveText(`What should we build in ${host!.repo}?`); // the box's repo
+  const overview = page.getByRole('complementary', {name: 'Overview'});
+  await expect(overview).toBeHidden(); // closed at first
+  const tab = page.getByRole('button', {name: /^Overview/});
+  await tab.click();
+  await expect(overview).toBeVisible();
+  await expect(overview.getByRole('heading', {name: 'Agent hosts'})).toBeVisible();
+  await expect(tab).toBeHidden();
+  await page.reload();
+  await expect(overview).toBeVisible(); // remembered in this browser
+  const close = overview.getByRole('button', {name: 'Close Overview'});
+  await expect(close).toHaveAttribute('aria-expanded', 'true');
+  await close.focus();
+  await page.keyboard.press('Escape');
+  await expect(overview).toBeHidden();
+  await expect(tab).toBeFocused();
+  await page.reload();
+  await expect(overview).toBeHidden();
 });

@@ -1,43 +1,49 @@
 import '../../fomantic/build/fomantic.js';
 import {initGiteaFomantic} from '../modules/fomantic.ts';
 import {GET, POST} from '../modules/fetch.ts';
-import {blockedText, initHomeComposer, type StartAnswer} from './agents-home-composer.ts';
+import {blockedText, initHomeComposer, type StartAnswer, type StartRepo} from './agents-home-composer.ts';
 import {initRepoAgentTaskNew} from './repo-agents-new.ts';
 import {onUserEvent} from '../modules/worker.ts';
+import {clearDrafts} from './agents/drafts.ts';
+import {openNewProject} from './agents/new-project.ts';
 
 vi.mock('../modules/fetch.ts', () => ({GET: vi.fn(), POST: vi.fn()}));
 vi.mock('../modules/worker.ts', () => ({onUserEvent: vi.fn()}));
+vi.mock('./agents/new-project.ts', () => ({openNewProject: vi.fn()}));
 
 initGiteaFomantic();
 
-const texts = {home_no_host: 'No host.', home_no_host_ask: 'Ask an admin.', home_no_host_link: 'Set one up', home_no_own_host: 'No own host.', home_no_own_host_link: 'Set it up', home_not_connected: 'Not signed in.',
+const texts = {seen_repo: 'Whoever sees the repository.', seen_only_you: 'Only you.', picker_projects: 'Projects', picker_repos: 'Repositories', project_no_own_host: 'No own host for the project.', project_no_host: 'No host for the project.', project_no_host_ask: 'Ask its admin.', project_not_connected: 'Not signed in for the project.', home_no_host: 'No host.', home_no_host_ask: 'Ask an admin.', home_no_host_link: 'Set one up', home_no_own_host: 'No own host.', home_no_own_host_link: 'Set it up', home_not_connected: 'Not signed in.',
   home_connect: 'Connect one', home_check_failed: 'Check failed.', home_retry: 'Try again', not_mapped: 'Not added.', no_engines: 'No engines.',
-  attach_failed: '%[1]s failed', attach_remove: 'Remove %[1]s', attach_not_here: 'No files here.', signed_in: 'signed in', not_signed_in: 'not signed in', failed: 'Failed', agent: 'Agent', no_agent: 'No agent.', sign_in_to: 'Sign in to %[1]s', default_model: 'default model', default_for: 'Default for %[1]s', default_failed: 'Not saved.'};
+  attach_failed: '%[1]s failed', attach_remove: 'Remove %[1]s', attach_not_here: 'No files here.', signed_in: 'signed in', not_signed_in: 'not signed in', failed: 'Failed', agent: 'Agent', no_agent: 'No agent.', sign_in_to: 'Sign in to %[1]s', default_model: 'default model', default_for: 'Default for %[1]s', default_failed: 'Not saved.', where_same_files: 'Same files', where_own_branch: 'Own branch'};
 const engines = [{name: 'claude', connected: true, signed_in: true, models: [], efforts: []}, {name: 'codex', connected: false, signed_in: false, models: [], efforts: []}];
 const signIn = {model_server: '', model_server_source: ''};
 const agents = [{id: 3, name: 'Quick fixes', engine: 'codex', model: '', effort: '', ...signIn}, {id: 7, name: 'Go backend', engine: 'claude', model: '', effort: 'high', ...signIn}, {id: 9, name: 'Planner', engine: 'claude', model: '', effort: '', ...signIn}];
 const ok: StartAnswer = {engines, agents, repo: 'u/a', default_agent: 0, base_branch: 'main', branches: ['main'], suggestions: [], error: ''};
 
-function box(prefill = '') {
+function box(prefill = '', newProject = false) {
   const repos = [{id: 1, name: 'u/a', short: 'a', link: '/u/a', branch: 'main', color: 'grey', icon: 'octicon-repo'}, {id: 2, name: 'u/b', short: 'b', link: '/u/b', branch: 'trunk', color: 'grey', icon: 'octicon-repo'}];
   document.body.innerHTML = `<div id="agents-home-composer" data-live-keep data-repos='${JSON.stringify(repos)}'>
     <form class="agent-task-form" data-action="/u/a/agents" data-task-url="#a-" data-texts='${JSON.stringify(texts)}' data-start="null">
       <div class="agent-composer">
       <div class="agent-uploads"></div>
-      <textarea name="text" data-enter-sends>${prefill}</textarea>
+      <textarea id="agents-home-text" name="text" data-enter-sends>${prefill}</textarea>
       <button class="agent-attach tw-hidden" type="button"></button>
       <input class="agent-attach-input" type="file" multiple hidden>
       <input type="hidden" name="attachments" value="" autocomplete="off">
       <div class="ui dropdown custom agents-home-repo"><input type="hidden" name="repo" value="1"><span class="agents-home-repo-tile"></span><div class="text">u/a</div>
-        <div class="menu"><div class="scrolling menu agents-home-repo-items"><div class="item" data-value="1">u/a</div><div class="item" data-value="2">u/b</div></div></div></div>
+        <div class="menu"><div class="scrolling menu agents-home-repo-items"><div class="item" data-value="1">u/a</div><div class="item" data-value="2">u/b</div>${newProject ? '<div class="item unfilterable agents-home-new-project" data-value="new">New project</div>' : ''}</div></div></div>
       <div class="ui dropdown custom agent-prompt-branch"><input type="hidden" name="base_branch" value="main"><div class="text">main</div>
         <div class="menu"><div class="scrolling menu agent-prompt-branch-items"><div class="item" data-value="main">main</div></div></div></div>
+      <div class="ui dropdown custom agent-prompt-where"><input type="hidden" name="workspace_mode" value=""><div class="text"></div>
+        <div class="menu"><div class="item agent-prompt-where-item" data-value="same_files">Same files</div><div class="item agent-prompt-where-item" data-value="own_branch">Own branch</div><div class="agent-prompt-where-foot">Remembered.</div></div></div>
       <div class="ui dropdown custom agent-pick"><input type="hidden" name="agent" value=""><div class="text">Agent</div>
         <div class="menu agent-menu"><div class="divider agent-menu-end"></div><div class="item agent-menu-default tw-hidden" data-value="default"><span class="agent-menu-cb"></span><span class="agent-menu-default-text"></span></div><a class="item agent-menu-foot" data-value="manage" href="/user/settings/agents">Manage agents…</a></div></div>
       <div class="agent-seg agent-task-new-mode"><button class="active" type="button" data-mode="build">Work</button><button type="button" data-mode="plan">Plan</button></div>
       <input type="hidden" name="mode" value="build">
       </div>
       <button type="submit">Start task</button>
+      <span class="agents-home-seen">Whoever sees the repository.</span>
       <div class="agents-home-start-state tw-hidden"></div>
       <div class="agent-task-new-error tw-hidden"></div>
       <div class="agent-start-suggestions agents-home-suggestions tw-hidden"></div>
@@ -51,6 +57,7 @@ afterEach(() => {
   vi.mocked(GET).mockReset();
   vi.mocked(POST).mockReset();
   document.body.replaceChildren();
+  clearDrafts();
 });
 
 test('only the latest pick applies, and nothing sends while a repo is read', async () => {
@@ -207,6 +214,21 @@ test('a prefilled box keeps the suggestions hidden until it is emptied', async (
   expect(suggestions.classList.contains('tw-hidden')).toBe(false);
 });
 
+test('the box takes back what was typed, until a task starts with it', async () => {
+  vi.mocked(GET).mockImplementation(() => Promise.resolve(Response.json(ok)));
+  vi.mocked(POST).mockResolvedValue(Response.json({index: 5}));
+  const typed = box().form.querySelector('textarea')!;
+  typed.value = 'Add a retry';
+  typed.dispatchEvent(new Event('input', {bubbles: true}));
+  const {form} = box();
+  expect(form.querySelector('textarea')!.value).toBe('Add a retry');
+  await vi.waitFor(() => expect(form.querySelector<HTMLInputElement>('input[name=agent]')!.value).not.toBe(''));
+  form.requestSubmit();
+  await vi.waitFor(() => expect(window.location.hash).toBe('#a-5'));
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  expect(box().form.querySelector('textarea')!.value).toBe('');
+});
+
 test('the blocked texts link where the doer can fix them', () => {
   expect(blockedText(ok, texts)).toBeNull();
   expect(blockedText({...ok, error: 'no_host', link: '/u/a/settings/agents'}, texts)).toEqual({text: 'No host.', link: '/u/a/settings/agents', linkText: 'Set one up'});
@@ -351,4 +373,110 @@ test('an upload still on its way after a move away and back gives way to the new
   first.resolve(Response.json({uuid: 'a1'})); // the first upload to u/a lands last
   await vi.waitFor(() => expect(vi.mocked(POST).mock.calls.map((c) => c[0])).toContain('/u/a/agents/attachments/a1/remove'));
   expect(field.value).toBe('a2');
+});
+
+test('a project just made is listed first under its name and picked with the cursor in the box, which speaks of projects', async () => {
+  vi.mocked(GET).mockImplementation(() => Promise.resolve(Response.json({...ok, engines: [], error: 'no_host'})));
+  const {form, composer} = box('', true);
+  const list = () => Array.from(form.querySelector('.agents-home-repo-items')!.children, (el) => el.textContent);
+  composer.add({id: 9, name: 'u/home-lab', short: 'Home lab', link: '/u/home-lab', branch: 'main', color: 'teal', icon: 'octicon-comment', project: true, seen: 'only_you'});
+  expect(list()).toEqual(['Projects', 'Home lab', 'Repositories', 'u/a', 'u/b', 'New project']);
+  expect(form.getAttribute('data-action')).toBe('/u/home-lab/agents');
+  expect(form.querySelector('.agents-home-repo > .text')!.textContent).toBe('Home lab');
+  expect(form.hasAttribute('data-project')).toBe(true);
+  expect(form.querySelector('.agents-home-seen')!.textContent).toBe('Only you.');
+  expect(document.activeElement).toBe(form.querySelector('textarea'));
+  await vi.waitFor(() => expect(form.querySelector('.agents-home-start-state')!.textContent).toContain('No host for the project. Ask its admin.'));
+
+  form.setAttribute('aria-busy', 'true'); // one made while a task is on its way is only listed
+  composer.add({id: 10, name: 'u/plans', short: 'Plans', link: '/u/plans', branch: 'main', color: 'grey', icon: 'octicon-comment', project: true, seen: 'only_you'});
+  expect(list().slice(0, 3)).toEqual(['Projects', 'Plans', 'Home lab']);
+  form.removeAttribute('aria-busy');
+  await new Promise((resolve) => { setTimeout(resolve, 0) });
+  expect(form.getAttribute('data-action')).toBe('/u/home-lab/agents');
+
+  $(form.querySelector('.agents-home-repo')!).dropdown('set selected', '2');
+  expect(form.hasAttribute('data-project')).toBe(false);
+  expect(form.querySelector('.agents-home-seen')!.textContent).toBe('Whoever sees the repository.');
+});
+
+test('New project in the picker opens the popup and leaves the pick as it was', () => {
+  vi.mocked(GET).mockImplementation(() => Promise.resolve(Response.json(ok)));
+  const {form} = box('', true);
+  const pick = form.querySelector<HTMLElement>('.agents-home-repo')!;
+  $(pick).dropdown('show');
+  form.querySelector<HTMLElement>('.agents-home-new-project')!.click();
+  expect(openNewProject).toHaveBeenCalledWith(pick);
+  expect(form.querySelector<HTMLInputElement>('input[name=repo]')!.value).toBe('1');
+  expect(form.querySelector('.agents-home-repo > .text')!.textContent).toBe('u/a');
+});
+
+test("a project's chip shows the person's pick, keeps one made on the page, and sends it; a repo sends none", async () => {
+  const reads: PromiseWithResolvers<Response>[] = [];
+  vi.mocked(GET).mockImplementation((url) => {
+    if (!url.startsWith('/u/home-lab/agents/start')) return Promise.resolve(Response.json(ok)); // a re-read asks with ?branch=
+    reads.push(Promise.withResolvers<Response>());
+    return reads.at(-1)!.promise;
+  });
+  vi.mocked(POST).mockImplementation(() => new Promise(() => {}));
+  const {form, composer} = box();
+  const where = form.querySelector<HTMLElement>('.agent-prompt-where')!;
+  const input = where.querySelector<HTMLInputElement>('input[name=workspace_mode]')!;
+  expect(input.value).toBe(''); // a repo's chat has no such pick
+  composer.add({id: 9, name: 'u/home-lab', short: 'Home lab', link: '/u/home-lab', branch: 'main', color: 'teal', icon: 'octicon-comment', project: true, seen: 'only_you'});
+  reads[0].resolve(Response.json({...ok, workspace_mode: 'own_branch'}));
+  await vi.waitFor(() => expect(input.value).toBe('own_branch'));
+  expect(where.querySelector('.text')!.textContent).toBe('Own branch');
+  expect(where.querySelector('.item.active')!.getAttribute('data-value')).toBe('own_branch');
+  expect(where.querySelector('[role=option][aria-selected=true]')!.getAttribute('data-value')).toBe('own_branch');
+
+  $(where).dropdown('show');
+  where.querySelector<HTMLElement>('[data-value="same_files"]')!.click();
+  expect(input.value).toBe('same_files');
+  expect(where.querySelector('.text')!.textContent).toBe('Same files');
+  form.dispatchEvent(new CustomEvent('agent-task-refused', {detail: 'no_host'})); // a re-read keeps the person's pick
+  await vi.waitFor(() => expect(reads).toHaveLength(2));
+  reads[1].resolve(Response.json({...ok, workspace_mode: 'own_branch'}));
+  await vi.waitFor(() => expect(form.hasAttribute('data-blocked')).toBe(false));
+  expect(input.value).toBe('same_files');
+
+  form.querySelector('textarea')!.value = 'Plan the NAS upgrade';
+  form.requestSubmit();
+  await vi.waitFor(() => expect(POST).toHaveBeenCalled());
+  expect(vi.mocked(POST).mock.calls[0][1]!.data).toMatchObject({workspace_mode: 'same_files', base_branch: 'main'});
+});
+
+test("a repo's create carries no workspace_mode", async () => {
+  vi.mocked(GET).mockImplementation(() => Promise.resolve(Response.json(ok)));
+  vi.mocked(POST).mockImplementation(() => new Promise(() => {}));
+  const {form} = box();
+  await vi.waitFor(() => expect(form.hasAttribute('data-blocked')).toBe(false));
+  form.querySelector('textarea')!.value = 'Add a retry';
+  form.requestSubmit();
+  await vi.waitFor(() => expect(POST).toHaveBeenCalled());
+  expect(vi.mocked(POST).mock.calls[0][1]!.data).not.toHaveProperty('workspace_mode');
+});
+
+test('a picked project that gets code pages is read again as a repo, and its create carries no workspace_mode', async () => {
+  vi.mocked(GET).mockImplementation(() => Promise.resolve(Response.json({...ok, workspace_mode: 'same_files'})));
+  vi.mocked(POST).mockImplementation(() => new Promise(() => {}));
+  const {wrap, form, composer} = box();
+  const project: StartRepo = {id: 9, name: 'u/home-lab', short: 'Home lab', link: '/u/home-lab', branch: 'main', color: 'teal', icon: 'octicon-comment'};
+  composer.add({...project, project: true, seen: 'only_you'});
+  const input = form.querySelector<HTMLInputElement>('input[name=workspace_mode]')!;
+  await vi.waitFor(() => expect(input.value).toBe('same_files'));
+  const reads = vi.mocked(GET).mock.calls.length;
+
+  wrap.setAttribute('data-repos', JSON.stringify([{...project, short: 'home-lab'}])); // Home's next list, after Add code
+  composer.reconcile();
+  expect(form.hasAttribute('data-project')).toBe(false);
+  expect(input.value).toBe('');
+  await vi.waitFor(() => expect(vi.mocked(GET).mock.calls.length).toBe(reads + 1));
+  expect(vi.mocked(GET).mock.calls.at(-1)![0]).toMatch(/^\/u\/home-lab\/agents\/start/);
+  await vi.waitFor(() => expect(form.hasAttribute('data-blocked')).toBe(false));
+  expect(input.value).toBe('');
+  form.querySelector('textarea')!.value = 'Add a retry';
+  form.requestSubmit();
+  await vi.waitFor(() => expect(POST).toHaveBeenCalled());
+  expect(vi.mocked(POST).mock.calls[0][1]!.data).not.toHaveProperty('workspace_mode');
 });

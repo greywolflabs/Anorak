@@ -11,6 +11,7 @@ GXZ_PACKAGE ?= github.com/ulikunitz/xz/cmd/gxz@v0.5.17 # renovate: datasource=go
 MISSPELL_PACKAGE ?= github.com/golangci/misspell/cmd/misspell@v0.8.0 # renovate: datasource=go
 SWAGGER_PACKAGE ?= github.com/go-swagger/go-swagger/cmd/swagger@v0.36.6 # renovate: datasource=go
 GOVULNCHECK_PACKAGE ?= golang.org/x/vuln/cmd/govulncheck@v1.8.0 # renovate: datasource=go
+GITLEAKS_PACKAGE ?= github.com/zricethezav/gitleaks/v8@v8.30.1 # renovate: datasource=go
 ACTIONLINT_PACKAGE ?= github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 # renovate: datasource=go
 SHELLCHECK_IMAGE ?= docker.io/koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d # renovate: datasource=docker
 
@@ -386,7 +387,7 @@ test-backend: ## test backend files
 
 .PHONY: test-frontend
 test-frontend: playwright ## test frontend files
-	pnpm exec vitest
+	pnpm exec vitest $(VITEST_FLAGS)
 
 .PHONY: test-check
 test-check:
@@ -515,8 +516,20 @@ generate-go: $(TAGS_PREREQ)
 	@CC= GOOS= GOARCH= CGO_ENABLED=0 $(GO) generate -tags '$(TAGS)' ./...
 
 .PHONY: security-check
-security-check:
-	go run $(GOVULNCHECK_PACKAGE) -show color ./... || true
+security-check: ## fail on known vulnerabilities in Go code that Anorak calls
+	$(GO) run $(GOVULNCHECK_PACKAGE) -show color ./...
+	@# a module replaced by a folder has no version for the scan above, so the base of the go-smb2 copy is looked up by name
+	@smb2=github.com/cloudsoda/go-smb2@$$($(GO) list -m -f '{{.Version}}' github.com/cloudsoda/go-smb2) && \
+	out=$$($(GO) run $(GOVULNCHECK_PACKAGE) -mode query -format json "$$smb2") && \
+	if printf '%s' "$$out" | grep -q '"osv"'; then \
+		printf '%s\n' "$$out"; echo "$$smb2, which third_party/go-smb2 copies, has known vulnerabilities: update the copy (its README.md)"; exit 1; \
+	fi
+
+GITLEAKS_LOG_OPTS ?= origin/develop..HEAD
+
+.PHONY: lint-secrets
+lint-secrets: ## scan this branch's commits (GITLEAKS_LOG_OPTS) for committed secrets
+	$(GO) run $(GITLEAKS_PACKAGE) git --no-banner --redact --verbose --config .gitleaks.toml --log-opts="$(GITLEAKS_LOG_OPTS)" .
 
 $(EXECUTABLE): $(GO_SOURCES) $(TAGS_PREREQ)
 	CGO_ENABLED="$(CGO_ENABLED)" CGO_CFLAGS="$(CGO_CFLAGS)" $(GO) build -v $(EXTRA_GOFLAGS) -tags '$(TAGS)' -ldflags '-s -w $(LDFLAGS)' -o $@
@@ -611,6 +624,7 @@ deps-tools: ## install tool dependencies
 	$(GO) install $(MISSPELL_PACKAGE) & \
 	$(GO) install $(SWAGGER_PACKAGE) & \
 	$(GO) install $(GOVULNCHECK_PACKAGE) & \
+	$(GO) install $(GITLEAKS_PACKAGE) & \
 	$(GO) install $(ACTIONLINT_PACKAGE) & \
 	wait
 

@@ -53,6 +53,11 @@ type Runner struct {
 	// terminal windows.
 	inventoryFrom int
 	terminalsFrom int
+	appsFrom      int      // where the next report of the apps starts
+	appsEnded     []string // the ended runs the last report of the apps named
+	ownPort       ownPort
+	reserved      []int // the server's own ports, as its last answer that named them did
+	appBeats      appBeats
 	// protocol is the one the last heartbeat's answer confirmed, which picks the next report's format.
 	protocol int
 	clears   bool // the server's last answer said it takes clears
@@ -153,6 +158,9 @@ func (r *Runner) capabilities() agent.Capabilities {
 	if r.terminals() != nil {
 		c.Extensions = append(c.Extensions, agent.ExtensionTerminals)
 	}
+	if r.apps() != nil {
+		c.Extensions = append(c.Extensions, agent.ExtensionPreviews)
+	}
 	if r.engineLogins() != nil {
 		c.Extensions = append(c.Extensions, agent.ExtensionEngineLogin)
 	}
@@ -172,8 +180,12 @@ func (r *Runner) capabilities() agent.Capabilities {
 		c.Extensions = append(c.Extensions, agent.ExtensionModelServers)
 	}
 	c.Extensions = append(c.Extensions, agent.ExtensionReviewTurns, agent.ExtensionReviewFixes, agent.ExtensionFirstTurnAttachments, agent.ExtensionNodeTurns, agent.ExtensionNodeMCPTools, agent.ExtensionAgentInstructions, agent.ExtensionSharedMemory)
-	if r.sandbox != nil { // the added repos' folders are the sandbox's
-		c.Extensions = append(c.Extensions, agent.ExtensionAddedRepos)
+	if r.sandbox != nil { // the added repos' folders are the sandbox's, and it keeps the sessions
+		c.Extensions = append(c.Extensions, agent.ExtensionAddedRepos, agent.ExtensionKeepSessions)
+	}
+	c.KeepSessions = r.cfg.KeepSessions
+	if _, ok := r.sandbox.(TurnSaver); ok {
+		c.Extensions = append(c.Extensions, agent.ExtensionSameFiles)
 	}
 	return c
 }
@@ -481,8 +493,14 @@ func (r *Runner) Run(ctx context.Context) error {
 		return r.redact.sanitizeError(err)
 	}
 	r.recoverSpool(ctx)
-	if t, logins := r.terminals(), r.engineLogins(); t != nil || logins != nil {
-		// stopped after the turns are, the control socket first, then every shell
+	if a := r.apps(); a != nil {
+		// stopped after the turns are, as terminals are
+		a.SetAppsChanged(r.appsChanged)
+		a.StartApps(ctx)
+		defer a.StopApps()
+	}
+	if t, logins := r.terminals(), r.engineLogins(); t != nil || logins != nil || r.apps() != nil {
+		// stopped after the turns are, the control socket first, then every shell; it also carries the apps' connections
 		if t != nil {
 			t.StartTerminals(ctx)
 		}
@@ -543,12 +561,21 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 	var all []agent.WorkspaceReport
 	var inventory, needsAdmin, clears []InventoryEntry
 	var windows []agent.TerminalWindowReport
+	var apps []agent.AppReport
 	usersUnknown, inventoryErr := false, false
 	if t := r.terminals(); t != nil {
 		var err error
 		if windows, err = t.TerminalWindows(); err != nil {
 			r.log.Error("the sandbox's terminal windows, not reported this time", "err", err)
 		}
+	}
+	appsKnown := false
+	if a := r.apps(); a != nil {
+		var err error
+		if apps, err = a.AppReports(ctx); err != nil {
+			r.log.Error("the sandbox's apps, not reported this time", "err", err)
+		}
+		appsKnown = err == nil
 	}
 	if r.sandbox != nil {
 		var err error
@@ -586,6 +613,7 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		req.Terminals = r.terminalReportLocked(windows)
+		req.Apps, req.AppsAll = r.appReportLocked(apps, appsKnown)
 		req.Connections = connections
 		if format == agent.ReportFormat3 {
 			req.ReportFormat, req.Users, req.UsersUnknown = format, people, usersUnknown
@@ -643,6 +671,21 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 		}
 	}
 	r.closeTerminals(ctx, cfg.CloseTerminals)
+	if a := r.apps(); a != nil {
+		if cfg.ReservedPorts != nil {
+			r.mu.Lock()
+			r.reserved = cfg.ReservedPorts
+			r.mu.Unlock()
+		}
+		r.mu.Lock()
+		named := r.reserved
+		r.mu.Unlock()
+		a.SetReservedPorts(r.reservedPorts(named))
+		r.mu.Lock()
+		ended := r.appsEnded
+		r.mu.Unlock()
+		r.stopApps(ctx, cfg.StopApps, ended)
+	}
 	if beforeIntake != nil {
 		beforeIntake()
 	}
@@ -890,11 +933,16 @@ func (r *Runner) start(ctx context.Context, lease *agent.Lease, sentAt time.Time
 		a.run(func(ctx context.Context, turn *Turn) (Session, error) {
 			engine := r.engineMap()[lease.Engine]
 			r.acpStarted(lease.Engine)
+			continuer, continues := engine.(Continuer)
 			switch {
 			case engine == nil:
 				return nil, errors.New("this runner has no " + lease.Engine + " engine")
 			case resumed && !a.noWorkspace(): // a turn with no workspace kept no session to resume
 				return engine.Resume(ctx, turn)
+			case turn.Kept != nil && continues:
+				return continuer.Continue(ctx, turn)
+			case turn.Kept != nil:
+				return nil, ErrNoContinue
 			}
 			return engine.Start(ctx, turn)
 		})
@@ -916,6 +964,10 @@ func (r *Runner) recoverSpool(ctx context.Context) {
 		lease := f.Lease
 		sent := time.Now()
 		_, err := r.client.Renew(ctx, lease.Attempt, &agent.RenewRequest{Gen: lease.Gen, Ack: f.Ack})
+		if IsFenced(err) && f.Held != nil && f.Save != nil && f.Save.Built != nil { // a save ends the lease: the server may have taken it
+			r.finishSave(ctx, f)
+			continue
+		}
 		if IsFenced(err) {
 			r.spool.remove(lease.Attempt)
 			continue

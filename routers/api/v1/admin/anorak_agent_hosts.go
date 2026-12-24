@@ -225,3 +225,37 @@ func ForgetAgentHost(ctx *context.APIContext) {
 	//     "$ref": "#/responses/AgentError"
 	shared.ForgetAgentHost(ctx, shared.AnyHost)
 }
+
+// SetAgentHostKeepSessions turns an agent host's kept sessions switch on or off
+func SetAgentHostKeepSessions(ctx *context.APIContext) {
+	// swagger:operation PUT /admin/agents/hosts/{host_id}/keep-sessions admin adminSetAgentHostKeepSessions
+	// ---
+	// summary: Turn an agent host's kept sessions switch on or off
+	// description: The switch on the host's page, whether the host continues each task's agent session from its next turn, for everyone on it, with no restart. The host's own file wins when it says keep_sessions true or false, and a host older than the switch ignores it; the answer's keep_sessions says what applies. A retiring host has no switch.
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: host_id
+	//   in: path
+	//   description: id of the agent host
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/SetAgentRunnerKeepSessionsOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentRunner"
+	//   "403":
+	//     "$ref": "#/responses/forbidden"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	shared.SetAgentHostKeepSessions(ctx, shared.AnyHost)
+}

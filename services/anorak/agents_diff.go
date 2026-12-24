@@ -17,6 +17,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -37,6 +38,9 @@ const (
 
 // taskDiffRange is where the task's branch left its base and its head, which must be sha.
 func taskDiffRange(ctx context.Context, perm access_model.Permission, repo *repo_model.Repository, task *anorak_model.AgentTask, sha string) (string, taskRange, error) {
+	if task.WorkspaceMode == agent.WorkspaceSameFiles {
+		return savedDiffRange(ctx, task, sha)
+	}
 	if task.Branch == "" {
 		return "", taskRange{}, agentErr(http.StatusConflict, "no_branch", "the task has no branch yet")
 	}
@@ -75,6 +79,27 @@ func taskDiffRange(ctx context.Context, perm access_model.Permission, repo *repo
 	return strings.TrimSpace(stdout), r, nil
 }
 
+// savedDiffRange is a same-files chat's changes: its latest save, or the older save sha names, from that save's parent.
+func savedDiffRange(ctx context.Context, task *anorak_model.AgentTask, sha string) (string, taskRange, error) {
+	if task.Saved == nil {
+		return "", taskRange{}, agentErr(http.StatusConflict, "no_branch", "the chat hasn't saved anything to the project yet")
+	}
+	r := taskRange{base: task.Saved.Parent, head: task.Saved.Commit, state: "ok"}
+	if sha != r.head && sha != "" { // an older save of the chat, which its line in the chat lists
+		if op, err := anorak_model.TaskSaveOf(ctx, task.ID, sha); err != nil {
+			return "", r, err
+		} else if op != nil {
+			return op.Parent, taskRange{base: op.Parent, head: op.Commit, state: "ok"}, nil
+		}
+	}
+	if sha != r.head {
+		e := agentErr(http.StatusConflict, "stale", "the chat saved again")
+		e.Current = map[string]any{"head_sha": r.head}
+		return "", r, e
+	}
+	return r.base, r, nil
+}
+
 // AgentTaskDiff is the files the task's branch changed since it left its base, at head sha, counted without
 // whitespace-only changes when ignoreSpace.
 func AgentTaskDiff(ctx context.Context, perm access_model.Permission, repo *repo_model.Repository, task *anorak_model.AgentTask, sha string, ignoreSpace bool) (*api.AgentTaskDiff, error) {
@@ -88,8 +113,14 @@ func AgentTaskDiff(ctx context.Context, perm access_model.Permission, repo *repo
 	if err != nil {
 		return nil, err
 	}
+	compare := repo.Link() + "/compare/" + from + "..." + r.head
+	if project, err := anorak_model.IsProject(ctx, repo.ID); err != nil {
+		return nil, err
+	} else if project { // a project's comparison is the chat's own page
+		compare = ProjectCompareLink(repo, task.Index)
+	}
 	return &api.AgentTaskDiff{
-		BaseSHA: from, HeadSHA: r.head, BaseUpstream: r.baseUpstream, CompareURL: repo.Link() + "/compare/" + from + "..." + r.head,
+		BaseSHA: from, HeadSHA: r.head, BaseUpstream: r.baseUpstream, CompareURL: compare,
 		Files: append(make([]*api.AgentDiffFile, 0, len(list.files)), list.files...),
 		More:  list.total - len(list.files), Additions: list.additions, Deletions: list.deletions,
 	}, nil
@@ -202,7 +233,7 @@ func parseRawNumstat(out string) []*api.AgentDiffFile {
 			if len(fields) < 5 || fields[4] == "" || i+1 >= len(tokens) {
 				continue
 			}
-			f := &api.AgentDiffFile{Status: diffStatuses[fields[4][0]], Submodule: fields[0] == "160000" || fields[1] == "160000"}
+			f := &api.AgentDiffFile{Status: diffStatuses[fields[4][0]], Submodule: fields[0] == "160000" || fields[1] == "160000", Link: fields[1] == "120000"}
 			if f.Status == "" {
 				f.Status = "unknown"
 			}

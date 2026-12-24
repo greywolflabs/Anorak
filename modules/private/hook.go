@@ -41,6 +41,7 @@ type HookOptions struct {
 	UserExtDoerData string
 
 	AnorakAttempt string // the agent attempt whose push token made the push
+	ProjectOp     string // the anorak_project_op row the server's own push is for
 }
 
 // SSHLogOption ssh log options

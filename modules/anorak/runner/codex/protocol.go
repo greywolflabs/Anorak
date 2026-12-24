@@ -17,6 +17,7 @@ const (
 	MethodInitialized    = "initialized"
 	MethodThreadStart    = "thread/start"
 	MethodThreadResume   = "thread/resume"
+	MethodThreadRead     = "thread/read"
 	MethodTurnStart      = "turn/start"
 	MethodTurnSteer      = "turn/steer"
 	MethodTurnInterrupt  = "turn/interrupt"
@@ -121,6 +122,18 @@ type ThreadResult struct {
 	InstructionSources []string `json:"instructionSources"`
 }
 
+type ThreadReadParams struct {
+	ThreadID string `json:"threadId"`
+}
+
+// ThreadReadResult is what the runner reads of a sub-agent's thread.
+type ThreadReadResult struct {
+	Thread struct {
+		AgentNickname string `json:"agentNickname"`
+		AgentRole     string `json:"agentRole"`
+	} `json:"thread"`
+}
+
 type TurnStartParams struct {
 	ThreadID          string             `json:"threadId"`
 	Input             []UserInput        `json:"input"`
@@ -162,9 +175,10 @@ type TurnResult struct {
 }
 
 type Turn struct {
-	ID     string     `json:"id"`
-	Status string     `json:"status"`
-	Error  *TurnError `json:"error"`
+	ID         string     `json:"id"`
+	Status     string     `json:"status"`
+	Error      *TurnError `json:"error"`
+	DurationMS int64      `json:"durationMs"`
 }
 
 // TurnError is why a turn failed. CodexErrorInfo is a name, such as "unauthorized", or an object naming one.
@@ -226,6 +240,21 @@ type Item struct {
 	Success      *bool         `json:"success"`
 	// webSearch
 	Query string `json:"query"`
+	// collabAgentToolCall, whose tool is spawnAgent or wait here, and subAgentActivity
+	ReceiverThreadIDs []string              `json:"receiverThreadIds"`
+	Prompt            string                `json:"prompt"`
+	Model             string                `json:"model"`
+	ReasoningEffort   string                `json:"reasoningEffort"`
+	AgentsStates      map[string]AgentState `json:"agentsStates"`
+	Kind              string                `json:"kind"` // subAgentActivity: started, interacted, interrupted or completed
+	AgentThreadID     string                `json:"agentThreadId"`
+	AgentPath         string                `json:"agentPath"`
+}
+
+// AgentState is what a wait says of a sub-agent; Message is its answer once it completed.
+type AgentState struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
 }
 
 type CommandAction struct {
@@ -266,10 +295,11 @@ type TokenUsageNotification struct {
 }
 
 type TokenUsage struct {
-	InputTokens       int64 `json:"inputTokens"`
-	CachedInputTokens int64 `json:"cachedInputTokens"`
-	OutputTokens      int64 `json:"outputTokens"`
-	TotalTokens       int64 `json:"totalTokens"`
+	InputTokens           int64 `json:"inputTokens"` // cached ones included
+	CachedInputTokens     int64 `json:"cachedInputTokens"`
+	CacheWriteInputTokens int64 `json:"cacheWriteInputTokens"`
+	OutputTokens          int64 `json:"outputTokens"`
+	TotalTokens           int64 `json:"totalTokens"`
 }
 
 type SettingsNotification struct {

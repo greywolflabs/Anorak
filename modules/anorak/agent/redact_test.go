@@ -169,6 +169,15 @@ func TestSanitizeData(t *testing.T) {
 	out, _, err = s.SanitizeData(json.Value(`{"input":[`+strings.Join(fields, ",")+`]}`), true)
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(out), agent.MaxEventBytes, "an event over its limit keeps only markers")
+
+	out, _, err = s.SanitizeData(json.Value(`{"call_id":"c2","parent":"`+key+`","input":[`+strings.Join(fields, ",")+`],"sub_agent":{"name":"Reader","type":"Explore","model":"haiku","background":true}}`), true)
+	require.NoError(t, err)
+	var call agent.ToolCall
+	require.NoError(t, json.Unmarshal(out, &call), "a sub-agent call over its limit keeps its shape")
+	assert.Equal(t, "c2", call.CallID)
+	assert.Equal(t, "[REDACTED:anthropic_key]", call.Parent, "kept names are still redacted, as call_id is")
+	assert.True(t, agent.IsOmitted(call.SubAgent.Name))
+	assert.Equal(t, agent.SubAgentCall{Name: call.SubAgent.Name, Type: "Explore", Model: "haiku", Background: true}, *call.SubAgent)
 }
 
 // TestOverlappingMatches checks that a rule match ending inside a registered secret, and a secret overlapping itself,
@@ -345,7 +354,10 @@ func TestContentHelpers(t *testing.T) {
 	_, n, err := s.SanitizeData(data, true)
 	require.NoError(t, err)
 	assert.Equal(t, n, agent.ContentBytes(data), "the journal rebuilds the same count")
-	assert.JSONEq(t, `{"call_id":"[anorak: omitted 2 bytes]","input":{"command":"[anorak: omitted 7 bytes]","n":3}}`, string(agent.OmitContent(data)))
+	assert.JSONEq(t, `{"call_id":"c1","input":{"command":"[anorak: omitted 7 bytes]","n":3}}`, string(agent.OmitContent(data)), "a call keeps its ID, which pairs it with its result")
+	call := json.Value(`{"call_id":"c2","parent":"c1","title":"Agent","input":{"prompt":"look","type":"x"},"sub_agent":{"name":"Reader","type":"Explore","model":"haiku","effort":"low","background":true}}`)
+	assert.JSONEq(t, `{"call_id":"c2","parent":"c1","title":"[anorak: omitted 5 bytes]","input":{"prompt":"[anorak: omitted 4 bytes]","type":"[anorak: omitted 1 bytes]"},"sub_agent":{"name":"[anorak: omitted 6 bytes]","type":"Explore","model":"haiku","effort":"low","background":true}}`,
+		string(agent.OmitContent(call)), "a sub-agent keeps what places it, and loses its name and prompt")
 
 	b := agent.NewTurnBudget(agent.MaxTurnBytes - 5)
 	assert.Equal(t, 5, b.Take("a", 10))

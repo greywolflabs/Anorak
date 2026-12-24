@@ -1,0 +1,8 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository project-files-page">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		<div id="project-files" data-global-init="initProjectFiles" data-props="{{JsonUtils.EncodeToString .ProjectFiles}}"></div>
+	</div>
+</div>
+{{template "base/footer" .}}

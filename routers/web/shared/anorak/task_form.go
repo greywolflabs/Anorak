@@ -175,6 +175,8 @@ type StartAnswer struct {
 	Error        string                `json:"error"`          // why no task can start there, "" when one can
 	Link         string                `json:"link,omitempty"` // where the doer fixes that, when they can
 	Attach       *StartAttach          `json:"attach,omitempty"`
+	// WorkspaceMode is how the doer's next chat in a project works, same_files or own_branch; empty for a code repo
+	WorkspaceMode string `json:"workspace_mode,omitempty"`
 }
 
 // StartAttach is what a composer that starts a task may attach, when the repo's agent host takes files with a task's
@@ -269,8 +271,17 @@ func StartAnswerOf(ctx *context.Context, repo *repo_model.Repository, perm acces
 		Engines: StartEngines(state.Engines), Agents: agents, Repo: repo.FullName(), DefaultAgent: defaultAgent,
 		BaseBranch: branch, Branches: branches, Suggestions: []StartSuggestion{}, Error: state.Code, Attach: attach,
 	}
-	if len(state.Engines) > 0 {
+	project, err := anorak_model.IsProject(ctx, repo.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(state.Engines) > 0 && !project { // they are about a repo's code, issues and pull requests
 		start.Suggestions = StartSuggestions(ctx, repo, perm)
+	}
+	if project {
+		if start.WorkspaceMode, err = anorak_service.ProjectPick(ctx, doer.ID, repo); err != nil {
+			return nil, err
+		}
 	}
 	switch state.Code {
 	case anorak_service.StartNoHost:

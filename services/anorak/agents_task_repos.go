@@ -82,6 +82,9 @@ func planAddedRepos(ctx context.Context, driver *user_model.User, home *repo_mod
 	if task.WorkspaceMode.OrDefault() == agent.WorkspaceProject {
 		return nil, agentErr(http.StatusConflict, "project_mode", "added repositories need the task's own folder: start the task in its own folder")
 	}
+	if task.WorkspaceMode == agent.WorkspaceSameFiles {
+		return nil, agentErr(http.StatusConflict, "same_files", "a same-files chat changes only its project")
+	}
 	rows, err := loadTaskRepos(ctx, task.ID)
 	if err != nil {
 		return nil, err

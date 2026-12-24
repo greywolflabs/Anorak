@@ -322,6 +322,9 @@ func TestConnClose(t *testing.T) {
 	assert.ErrorIs(t, <-errc, claude.ErrClosed)
 	assert.False(t, p.in.Scan(), "no answer follows the close")
 	assert.ErrorIs(t, c.SendUser(t.Context(), "late"), claude.ErrClosed)
+	p.write(t, `{"type":"result","subtype":"error_during_execution","is_error":true,"startup_failure_reason":"resume_target_not_found"}`)
+	require.NoError(t, p.out.Close())
+	assert.Equal(t, "resume_target_not_found", c.StartupFailure(), "kept though the connection had closed")
 }
 
 // stuckInput is a CLI's input it never reads: a write waits until the input closes.

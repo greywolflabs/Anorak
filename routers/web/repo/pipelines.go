@@ -124,7 +124,7 @@ type pipelineEventCard struct {
 }
 
 func (c *pipelineEventCard) HasFilter(filter string) bool {
-	return slices.Contains(c.Type.Filters, anorak_service.EventFilter(filter))
+	return c.Type.TakesFilter(anorak_service.EventFilter(filter))
 }
 
 func (c *pipelineEventCard) HasActivityType(name string) bool {
@@ -217,6 +217,7 @@ func pipelineEventsKey(events []*anorak_model.EventConfig) string {
 			PackageTypes: clean(ev.PackageTypes), PackageNames: clean(ev.PackageNames), PackageVersions: clean(ev.PackageVersions),
 			MediaTypes: clean(ev.MediaTypes), DriveKinds: slices.Sorted(slices.Values(clean(ev.DriveKinds))), Commands: clean(ev.Commands),
 			Triggers: clean(ev.Triggers), Results: slices.Sorted(slices.Values(clean(ev.Results))), EventTypes: clean(ev.EventTypes),
+			If: strings.TrimSpace(ev.If), Inputs: clean(ev.Inputs),
 		}
 	}
 	b, _ := json.Marshal(normalized)
@@ -258,6 +259,8 @@ func describePipelineEvents(ctx *context.Context, events []*anorak_model.EventCo
 			{"repo.settings.pipelines_tags", ev.Tags},
 			{"repo.settings.pipelines_paths", ev.Paths},
 			{"repo.settings.pipelines_cron", ev.Cron},
+			{"repo.settings.pipelines_event_if", slices.DeleteFunc([]string{ev.If}, func(s string) bool { return s == "" })},
+			{"repo.settings.pipelines_event_inputs", ev.Inputs},
 		} {
 			if len(f.values) > 0 {
 				filters = append(filters, ctx.Locale.TrString(f.label)+": "+strings.Join(f.values, ", "))
@@ -344,6 +347,8 @@ func parsePipelineTriggerForm(form url.Values) (anorak_service.TriggerOptions, p
 			Triggers:        values(anorak_service.FilterTriggers),
 			Results:         values(anorak_service.FilterResults),
 			EventTypes:      values(anorak_service.FilterEventTypes),
+			If:              strings.TrimSpace(form.Get(et.Name + "." + string(anorak_service.FilterIf))),
+			Inputs:          values(anorak_service.FilterInputs),
 		}
 		if !slices.ContainsFunc(ev.ActivityTypes, anorak_service.IsLabelActivityType) {
 			ev.Labels = nil // the list is hidden then, so it can't be what's meant
@@ -399,7 +404,7 @@ func pipelineTriggerFormErrors(errs pipeline.FieldErrors, params []pipeline.Para
 			if m := eventFieldRegexp.FindStringSubmatch(e.Field); m != nil {
 				if i, _ := strconv.Atoi(m[1]); i < len(events) {
 					key = events[i].Type
-					if et := anorak_service.GetEventType(key); et != nil && slices.Contains(et.Filters, anorak_service.EventFilter(m[2])) {
+					if et := anorak_service.GetEventType(key); et != nil && et.TakesFilter(anorak_service.EventFilter(m[2])) {
 						key += "." + m[2]
 						if v := eventFilterValue(events[i], m[2], m[3]); v != "" {
 							msg = strconv.Quote(v) + ": " + msg
@@ -435,6 +440,7 @@ func eventFilterValue(ev *anorak_model.EventConfig, filter, index string) string
 		string(anorak_service.FilterTriggers):        ev.Triggers,
 		string(anorak_service.FilterResults):         ev.Results,
 		string(anorak_service.FilterEventTypes):      ev.EventTypes,
+		string(anorak_service.FilterInputs):          ev.Inputs,
 	}[filter]
 	if i, err := strconv.Atoi(index); err == nil && i < len(values) {
 		return values[i]

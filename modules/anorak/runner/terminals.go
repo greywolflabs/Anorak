@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -180,6 +181,7 @@ func (r *Runner) terminalControl(ctx context.Context) error {
 	defer endSession()
 	detach := map[string]context.CancelFunc{}
 	var detachMu sync.Mutex
+	previews := newPreviewSession()
 	for {
 		m, err := readTerminalControl(sessionCtx, conn)
 		if err != nil {
@@ -221,6 +223,24 @@ func (r *Runner) terminalControl(ctx context.Context) error {
 				cancel()
 			}
 			detachMu.Unlock()
+			continue
+		case agent.AppOpenRequest:
+			if m.CheckAppOpen() != nil {
+				break
+			}
+			r.appOpen(sessionCtx, conn, &open, previews, m)
+			continue
+		case agent.AppOutputRequest:
+			if m.CheckAppOutput() != nil {
+				break
+			}
+			r.appOpen(sessionCtx, conn, &open, previews, m)
+			continue
+		case agent.AppCloseRequest:
+			if m.CheckAppClose() != nil {
+				break
+			}
+			previews.appClose(m.Conn)
 			continue
 		}
 		_ = conn.Close(websocket.StatusPolicyViolation, "unexpected message")
@@ -323,6 +343,10 @@ func (r *Runner) openEngineLogin(ctx, session context.Context, control *websocke
 		return
 	}
 	defer r.signInEnded(k)
+	if m.Login.Action == agent.EngineLogin && r.acpPending(k.engine) && r.mapped(m.Person) && r.connectPinned(k.engine) {
+		r.terminalFailed(session, control, m.Attachment, agent.TerminalFailureInstalling)
+		return
+	}
 	t, err := logins.OpenEngineLogin(ctx, EngineLoginOpen{Person: m.Person, Engine: k.engine, Action: m.Login.Action, Rows: m.Rows, Cols: m.Cols})
 	if err != nil {
 		code := agent.TerminalFailureError
@@ -335,6 +359,12 @@ func (r *Runner) openEngineLogin(ctx, session context.Context, control *websocke
 		return
 	}
 	r.carryTerminal(ctx, session, control, m.Attachment, t)
+}
+
+// mapped reports whether the sandbox maps the person to an OS user, before a sign-in installs anything for them.
+func (r *Runner) mapped(person int64) bool {
+	people, err := r.sandbox.People()
+	return err == nil && slices.ContainsFunc(people, func(p agent.HostUser) bool { return p.ID == person })
 }
 
 // terminalFailed tells the server an attachment it asked for couldn't be made.

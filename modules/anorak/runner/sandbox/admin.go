@@ -7,6 +7,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -49,6 +50,10 @@ type AdminConfig struct {
 	// ACPAgents lets the host run the agents from the ACP list the site's admins allowed, which the runner downloads,
 	// checks and installs.
 	ACPAgents bool `json:"acp_agents,omitempty"`
+	// Previews lets the host run tasks' apps between turns, for the driver's Preview (decision F of
+	// issue 1305), at most PreviewMaxApps of them at once, 16 when unset.
+	Previews       bool `json:"previews,omitempty"`
+	PreviewMaxApps int  `json:"preview_max_apps,omitempty"`
 
 	accountHome string // ModeAccount: the account's home, from the system's user database
 }
@@ -129,6 +134,9 @@ func LoadAdminConfig(path string) (*AdminConfig, error) {
 				strings.Join(keys[:len(keys)-1], ", "), keys[len(keys)-1])
 		}
 	}
+	if c.PreviewMaxApps < 0 || c.PreviewMaxApps > maxPreviewApps {
+		return nil, fmt.Errorf("%s: preview_max_apps is 1 to %d", path, maxPreviewApps)
+	}
 	if c.Path == "" {
 		c.Path = defaultPath()
 	}
@@ -146,6 +154,14 @@ func LoadAdminConfig(path string) (*AdminConfig, error) {
 	}
 	return &c, nil
 }
+
+const (
+	maxPreviewApps     = 64
+	defaultPreviewApps = 16
+)
+
+// maxApps is how many apps the host runs at once.
+func (c *AdminConfig) maxApps() int { return cmp.Or(c.PreviewMaxApps, defaultPreviewApps) }
 
 // OSUser is the OS user a person's turns run as.
 func (c *AdminConfig) OSUser(anorakUser int64) (string, error) {

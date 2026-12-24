@@ -27,9 +27,14 @@ type AgentTask struct {
 	PendingApproval  string          `json:"pending_approval"`
 	PRIndex          int64           `json:"pr_index"`
 	Damaged          bool            `json:"damaged"`
-	WorkspaceMode    string          `json:"workspace_mode"` // worktree or project, set when the task was created
-	Created          time.Time       `json:"created_at"`
-	Updated          time.Time       `json:"updated_at"`
+	// WorkspaceMode is worktree or project, the repository's setting when the task was created, or same_files for a
+	// project's chat that works on the project's files: it has no branch, and each Work turn's work is saved to the
+	// project's main branch when the turn completes
+	WorkspaceMode string `json:"workspace_mode"`
+	// Saved is a same-files chat's latest save, nil before one
+	Saved   *AgentTaskSaved `json:"saved,omitempty"`
+	Created time.Time       `json:"created_at"`
+	Updated time.Time       `json:"updated_at"`
 	// PendingSaves are the saves of work the task used that aren't uploaded to the server yet
 	PendingSaves []*AgentPendingSave `json:"pending_saves"`
 	// Reviewers are the agents that review each build turn, when Reviews is on, each the copy it last took
@@ -42,8 +47,128 @@ type AgentTask struct {
 	MCPAllowed string `json:"mcp_allowed,omitempty"`
 	// NoIssue is why the task made no issue of its own when its driver couldn't post it: cant_sign_in, cant_read or blocked
 	NoIssue string `json:"no_issue,omitempty"`
+	// App is the task's app as its journal tells it, nil before one started: its run, state (running, stopped, exited or
+	// crashed), ports, web path, source (agent or terminal), a stopped run's reason and a crashed run's exit status; Mine
+	// is whether you are the driver, who alone sees it live
+	App *AgentTaskApp `json:"app,omitempty"`
 	// Pinned is whether you pinned the task, false signed out
 	Pinned bool `json:"pinned"`
+	// SubAgentsRunning is how many sub-agents its running turn has working now
+	SubAgentsRunning int `json:"sub_agents_running"`
+	// Project is whether the task's repository is a project; ProjectName is its name, and SeenBy who can see its
+	// tasks: only_you or others
+	Project     bool   `json:"project"`
+	ProjectName string `json:"project_name,omitempty"`
+	SeenBy      string `json:"seen_by,omitempty"`
+}
+
+// AgentTaskAgents is who worked on a task: the agents that ran its turns and the sub-agents they started
+type AgentTaskAgents struct {
+	// Agents are coding agents in the order they first worked, then reviewers in the task's order, then a node's
+	Agents    []*AgentTaskUsedAgent `json:"agents"`
+	SubAgents *AgentSubAgents       `json:"sub_agents"`
+}
+
+// AgentTaskUsedAgent is an agent that ran turns of the task, as its latest turn took it, without its instructions
+type AgentTaskUsedAgent struct {
+	AgentTaskAgent
+	// Roles are what it did here, in this order: coding (plan, build and fix turns), reviewer, node
+	Roles []string `json:"roles"`
+	Turns int      `json:"turns"`
+	// WorkedSeconds is its turns' time less the time they waited on an answer, as agent hours count it
+	WorkedSeconds int64 `json:"worked_seconds"`
+	// LastActive is when its latest turn ended, now while one runs
+	LastActive time.Time `json:"last_active"`
+	Running    bool      `json:"running"`
+	// Reviews is how many review turns of it answered; Verdict (sign_off or changes_needed) and Findings are the
+	// latest answer's, absent without one
+	Reviews  int    `json:"reviews,omitempty"`
+	Verdict  string `json:"verdict,omitempty"`
+	Findings *int   `json:"findings,omitempty"`
+}
+
+// AgentSubAgents are a task's sub-agents. A sub-agent started by another one is in its starter's children, and a
+// list never holds one without its starter: the starter is there for context, with its own status, when it belongs
+// in the other list itself
+type AgentSubAgents struct {
+	// Running are the running sub-agents under their starters, by start
+	Running []*AgentSubAgent `json:"running"`
+	// Previous are the finished sub-agents under their starters, a page of the main agent's ones: newest turn first,
+	// then by start
+	Previous []*AgentSubAgent `json:"previous"`
+	// PreviousTotal is how many of the main agent's sub-agents Previous pages through
+	PreviousTotal int64 `json:"previous_total"`
+	// Total is how many sub-agents the task had, those other sub-agents started included
+	Total int64 `json:"total"`
+}
+
+// AgentSubAgent is a sub-agent, named by the seq of the tool call that started it
+type AgentSubAgent struct {
+	Seq int64 `json:"seq"`
+	// ParentSeq is the sub-agent that started it, 0 for the main agent
+	ParentSeq int64 `json:"parent_seq"`
+	Depth     int   `json:"depth"`
+	// Turn is its turn's number as the task's page counts turns, from 1
+	Turn int `json:"turn"`
+	// TurnMode is that turn's mode: plan, build, review, node, empty for a turn the task no longer has
+	TurnMode string `json:"turn_mode"`
+	// TurnAgent is the agent that ran that turn, as the turn took it
+	TurnAgent *AgentTaskAgent `json:"turn_agent"`
+	// Name is empty when the turn's size limit left it out
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Engine string `json:"engine"`
+	// Model is the one that ran it when the engine said, else the one asked for; ModelSource says which: ran or
+	// asked, empty without either
+	Model       string `json:"model"`
+	ModelSource string `json:"model_source"`
+	// Effort is the one asked for
+	Effort     string `json:"effort"`
+	Background bool   `json:"background"`
+	// Status is running, ok, error, denied, unanswered (its turn ended before it answered) or launched (in the
+	// background on an engine that doesn't say when it ends: its launch is all Anorak saw)
+	Status  string    `json:"status"`
+	Started time.Time `json:"started"`
+	// Ended is null while it runs; for a launched one, when its launch was reported, not an end
+	Ended *time.Time `json:"ended"`
+	// Steps and FailedSteps are the tool calls made under it, also by the sub-agents it started, as the journal holds
+	// them; DurationMS, StepsClaimed and Tokens are the engine's own report, absent when it gave none
+	Steps        int64  `json:"steps"`
+	FailedSteps  int64  `json:"failed_steps"`
+	DurationMS   int64  `json:"duration_ms,omitempty"`
+	StepsClaimed int64  `json:"steps_claimed,omitempty"`
+	Tokens       int64  `json:"tokens,omitempty"`
+	LastStep     string `json:"last_step"`
+	// Children are the sub-agents it started, by start
+	Children []*AgentSubAgent `json:"children"`
+}
+
+// AgentSubAgentDetail is one sub-agent: its row, what it was asked, what it answered, and a page of its events
+type AgentSubAgentDetail struct {
+	SubAgent *AgentSubAgent      `json:"sub_agent"`
+	Asked    *AgentSubAgentAsked `json:"asked"`
+	// Answered is null until its result, and for a launched one, whose launch is no answer
+	Answered *AgentSubAgentAnswered `json:"answered"`
+	// Events are its call and result and every tool call, tool result and approval whose parent chain reaches it, in
+	// seq order, shaped as the task's events are
+	Events []map[string]any `json:"events"`
+	// Next is the seq to ask for after, 0 at the end
+	Next int64 `json:"next"`
+}
+
+// AgentSubAgentAsked is what a sub-agent was asked
+type AgentSubAgentAsked struct {
+	Prompt string `json:"prompt"`
+	// State is given; not_given (the engine doesn't say, as Codex from 0.153.0); or omitted (Anorak left it out over
+	// the turn's size limit)
+	State string `json:"state"`
+}
+
+// AgentSubAgentAnswered is a sub-agent's result: ok, error or denied, and its answer
+type AgentSubAgentAnswered struct {
+	Status       string `json:"status"`
+	Output       string `json:"output"`
+	OmittedBytes int64  `json:"omitted_bytes"`
 }
 
 // AgentTaskAgent is one of the driver's agents as a task took it, without its instructions
@@ -67,6 +192,8 @@ type AgentTaskAgent struct {
 type AgentTaskGit struct {
 	// Branch is nil until the task's first build turn
 	Branch *AgentGitBranch `json:"branch"`
+	// Files is the commit the task's Files tab shows, nil when git has none to show
+	Files *AgentGitFiles `json:"files,omitempty"`
 	// Commits are newest first, at most 30
 	Commits []*AgentGitCommit `json:"commits"`
 	// More is how many commits since the base aren't listed
@@ -79,7 +206,7 @@ type AgentTaskGit struct {
 	Pull *AgentGitPull `json:"pull,omitempty"`
 	// Blocker is what keeps the doer from opening a pull request, empty when nothing does: upstream (it opens upstream,
 	// through Send upstream), no_branch, no_checkpoint, done, pull_exists, unknown (git didn't answer), nothing_ahead,
-	// driver_only or no_permission
+	// driver_only, no_permission or same_files (its work is saved to its project)
 	Blocker string `json:"blocker,omitempty"`
 	// Settling is true while something will change soon: a turn runs, checks are pending, or a new head has none yet
 	Settling bool `json:"settling"`
@@ -95,6 +222,155 @@ type AgentTaskGit struct {
 	ReposMerged *bool `json:"repos_merged,omitempty"`
 	// MergeAll is Merge all of a task with added repos: its latest run, and the click that starts one now
 	MergeAll *AgentGitMergeAll `json:"merge_all,omitempty"`
+	// Project is whether the branch's work is in the project, only in a project, where nothing opens a pull request
+	Project *AgentGitProject `json:"project,omitempty"`
+	// SameFiles is a same-files chat's saves to its project, for that chat only, which has no branch
+	SameFiles *AgentGitSameFiles `json:"same_files,omitempty"`
+}
+
+// AgentGitSameFiles is what a same-files chat saved to its project
+type AgentGitSameFiles struct {
+	// Saves are its saves, newest first, at most 30
+	Saves []*AgentTaskSaved `json:"saves"`
+	// Unsaved is why its folder may hold work no save has, nil when nothing says so
+	Unsaved *AgentTaskUnsaved `json:"unsaved,omitempty"`
+	// HistoryURL is the project's History, where every save is listed
+	HistoryURL string `json:"history_url"`
+}
+
+// AgentTaskUnsaved is why a same-files chat's work stayed in its folder: clash, protected, too_large, busy,
+// off_history, held, or interrupted (a Work turn that failed, was stopped or lost its agent host)
+type AgentTaskUnsaved struct {
+	Reason string `json:"reason"`
+	// Paths are the files that clashed, at most 20
+	Paths []string `json:"paths,omitempty"`
+	// Message is the main branch's protection's words, for protected
+	Message string    `json:"message,omitempty"`
+	Time    time.Time `json:"time"`
+}
+
+// AgentGitProject is where a chat's branch stands against its project's main branch
+type AgentGitProject struct {
+	// State is no_branch, not_added, added, nothing (the branch holds nothing the project lacks, and nothing was added) or
+	// unknown (git didn't answer)
+	State string `json:"state"`
+	// Head is the branch's head, which an Add names
+	Head string `json:"head,omitempty"`
+	// Base is the head of the project's main branch it was compared with
+	Base string `json:"base,omitempty"`
+	// Files is how many files the branch changed that aren't in the project yet
+	Files int `json:"files"`
+	// ChangedAt is when the branch last took a push
+	ChangedAt *time.Time `json:"changed_at,omitempty"`
+	// Added is the chat's latest Add, nil before one
+	Added *AgentGitProjectAdd `json:"added,omitempty"`
+	// CompareURL is the page that shows what the branch would bring in
+	CompareURL string `json:"compare_url,omitempty"`
+	// Blocker is what keeps the doer from adding it now, empty when nothing does: driver_only, no_permission, done or
+	// turn_running
+	Blocker string `json:"blocker,omitempty"`
+}
+
+// AgentTaskSaved is a same-files chat's save: one commit on the project's main branch
+type AgentTaskSaved struct {
+	// Commit is the save's commit, on Parent, the main branch's head before it
+	Commit string    `json:"commit"`
+	Parent string    `json:"parent"`
+	Time   time.Time `json:"time"`
+	// Files counts the files it changed in the project
+	Files AgentProjectFiles `json:"files"`
+	// Skipped counts the folders it left out because each is a git repository of its own
+	Skipped int `json:"skipped,omitempty"`
+	// Build is the Work turn that saved it, counted from 1, 0 when the chat no longer has that turn
+	Build int `json:"build"`
+}
+
+// AgentGitProjectAdd is an Add to the project
+type AgentGitProjectAdd struct {
+	// Head is the branch's head it brought in, and Commit the merge commit on the main branch
+	Head   string    `json:"head"`
+	Commit string    `json:"commit"`
+	Time   time.Time `json:"time"`
+	// Files counts the files it changed in the project
+	Files AgentProjectFiles `json:"files"`
+	// OnClash is whose lines it kept where both changed the same ones: chat, project or empty when none clashed
+	OnClash string `json:"on_clash,omitempty"`
+}
+
+// AgentProjectFiles counts the files a commit on a project's main branch changed
+type AgentProjectFiles struct {
+	Added   int `json:"added"`
+	Changed int `json:"changed"`
+	Deleted int `json:"deleted"`
+}
+
+// ProjectChange is one change to a project's files: a History entry, or the last change of what a page shows
+type ProjectChange struct {
+	Commit string `json:"commit"`
+	// Parent is the commit it follows on its branch, empty for the project's first
+	Parent string    `json:"parent,omitempty"`
+	Time   time.Time `json:"time"`
+	// Chat is the chat that made it, when Anorak put it there for one the reader can see: added (an Add) or saved
+	Chat *ProjectChangeChat `json:"chat,omitempty"`
+	// Author is who made it otherwise, an Anorak account when its email is one's
+	Author *ProjectChangeAuthor `json:"author,omitempty"`
+	// Message is the first line of its message, for a change no chat made
+	Message string `json:"message,omitempty"`
+	// Files counts what it changed against its parent, Paths names the first 5
+	Files AgentProjectFiles `json:"files"`
+	Paths []string          `json:"paths,omitempty"`
+}
+
+// ProjectChangeChat is the chat a change came from
+type ProjectChangeChat struct {
+	Index int64  `json:"index"`
+	Title string `json:"title"`
+	// How is added or saved
+	How string `json:"how"`
+	URL string `json:"url"`
+}
+
+// ProjectChangeAuthor is who made a change no chat made
+type ProjectChangeAuthor struct {
+	Name   string `json:"name"`
+	Login  string `json:"login,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
+	URL    string `json:"url,omitempty"`
+}
+
+// ProjectHistory is a page of a project's History, newest first
+type ProjectHistory struct {
+	Changes []*ProjectChange `json:"changes"`
+	// More says older changes follow
+	More bool `json:"more"`
+}
+
+// RenameProjectOption is a project's new name
+type RenameProjectOption struct {
+	// required: true
+	Name string `json:"name"`
+}
+
+// AgentProjectPick is how your next new chat in a project works, as its page's prompt box starts it: your last pick,
+// else same_files
+type AgentProjectPick struct {
+	// same_files or own_branch
+	// required: true
+	WorkspaceMode string `json:"workspace_mode"`
+}
+
+// AgentAddToProjectOption asks to add a chat's branch to its project
+type AgentAddToProjectOption struct {
+	// Head is the branch's head as the caller saw it
+	//
+	// required: true
+	Head string `json:"head"`
+	// OnClash is whose lines to keep where the chat and the project changed the same ones: chat or project. Without it a
+	// clash changes nothing and answers clash with the files
+	OnClash string `json:"on_clash"`
+	// Base is the project's head on_clash was picked for, as the clash named it. When the project has moved on, a clash
+	// is answered again rather than settled with that pick. Without it on_clash is for whatever the project's head is
+	Base string `json:"base"`
 }
 
 // AgentGitMergeAll is a task's Merge all as one reader sees it
@@ -203,6 +479,8 @@ type AgentDiffFile struct {
 	// Binary files have no line counts and no patch
 	Binary    bool `json:"binary,omitempty"`
 	Submodule bool `json:"submodule,omitempty"`
+	// Link is true when the file is a symbolic link at the head
+	Link bool `json:"link,omitempty"`
 }
 
 // AgentTaskDiffFile is one changed file's patch, unified, at most 400 lines and 64 KiB
@@ -236,6 +514,26 @@ type AgentGitBranch struct {
 	BaseURL      string `json:"base_url"`
 	CompareURL   string `json:"compare_url"`
 	CommitsURL   string `json:"commits_url"`
+}
+
+// AgentGitFiles is the commit whose files a task's Files tab shows
+type AgentGitFiles struct {
+	// Of is branch (the task's branch, or the commit git still holds of it) or base (the branch its first build turn
+	// will start from, before it has a branch)
+	Of string `json:"of"`
+	// Name is that branch's name
+	Name string `json:"name"`
+	// SHA is the commit, which every read of its files names
+	SHA string `json:"sha"`
+	// Upstream is true when the start is the upstream's copy of the base branch
+	Upstream bool `json:"upstream,omitempty"`
+	// PushedAt is when that branch was last pushed, when known
+	PushedAt *time.Time `json:"pushed_at,omitempty"`
+	// EditURL is the web editor on the task's branch, ending in a slash for a file's path: only for a reader who may
+	// commit to the branch directly, while it is the task's (not merged, closed or gone)
+	EditURL string `json:"edit_url,omitempty"`
+	// URL is the project's Files page of these files, in a project only; a file's path goes before its query
+	URL string `json:"url,omitempty"`
 }
 
 // AgentGitCommit is a commit of an agent task's branch
@@ -428,6 +726,9 @@ type AgentCommandResult struct {
 	Repos []*AgentCommandRepoPull `json:"repos,omitempty"`
 	// Run is the Merge all run a click started
 	Run string `json:"run,omitempty"`
+	// Commit is the merge commit an Add to the project made on its main branch, and Files the files that changed there
+	Commit string             `json:"commit,omitempty"`
+	Files  *AgentProjectFiles `json:"files,omitempty"`
 }
 
 // AgentCommandRepoPull is an added repo's pull request as Open pull request answers it
@@ -457,6 +758,10 @@ type CreateAgentTaskOption struct {
 	Text      string  `json:"text"`
 	// how the first turn runs: plan (the default) or build, which creates the task branch; the UI calls build Work and starts in it
 	Mode string `json:"mode"`
+	// in a project: same_files for a chat that works on the project's files and is saved to its main branch when each
+	// Work turn completes, with no branch, no reviewers and no other repositories, its base_branch the main branch; or
+	// own_branch, the default, for a branch of its own. Named, it is also remembered as your pick for the project
+	WorkspaceMode string `json:"workspace_mode,omitempty"`
 	// Attachments are UUIDs of your uploads through the repo's agents attachments route, sent with the first instruction
 	Attachments []string `json:"attachments,omitempty"`
 	// the issues the task starts linked to, at most 10, each once
@@ -693,8 +998,33 @@ type AgentRunner struct {
 	Created           time.Time `json:"created_at"`
 	// State is active, or retiring once it is removed: it takes no new work and goes once what it holds is saved or removed
 	// enum: active,retiring
-	State      string                 `json:"state"`
-	Retirement *AgentRunnerRetirement `json:"retirement,omitempty"`
+	State        string                   `json:"state"`
+	Retirement   *AgentRunnerRetirement   `json:"retirement,omitempty"`
+	KeepSessions *AgentRunnerKeepSessions `json:"keep_sessions"`
+}
+
+// AgentRunnerKeepSessions is whether an agent host continues each task's agent session from its next turn, and what
+// decides it: the host page's kept sessions switch, or the host's own file, which wins
+type AgentRunnerKeepSessions struct {
+	// On is what the host does from its next turn; null for a host older than the switch, which reads only its own
+	// file and doesn't report it
+	On *bool `json:"on"`
+	// Source is what decides on: switch, file (the host's own file says true or false), or older_host (the host's
+	// version ignores the switch)
+	// enum: switch,file,older_host
+	Source string `json:"source"`
+	// Switch is the host page's switch as the page shows it: true while nobody set it, as it is on by default
+	Switch bool `json:"switch"`
+	// SwitchSet is whether someone set the switch; false follows the default, on
+	SwitchSet bool `json:"switch_set"`
+	// File is the host's own file's keep_sessions line, null when it has none or the host is older than the switch
+	File *bool `json:"file"`
+}
+
+// SetAgentRunnerKeepSessionsOption turns an agent host's kept sessions switch on or off
+type SetAgentRunnerKeepSessionsOption struct {
+	// required: true
+	On *bool `json:"on"`
 }
 
 // AgentRunnerRetirement is where a retiring agent host stands
@@ -860,7 +1190,8 @@ type AgentUpstreamPreview struct {
 	PRChecks   string                `json:"pr_checks,omitempty"` // success, pending or failure; empty without checks
 	PRApproved int                   `json:"pr_approvals,omitempty"`
 	PRChanges  int                   `json:"pr_changes_requested,omitempty"`
-	// Blocker is why nothing can be sent: closed, no_sign_in, no_branch, no_upstream_base or nothing_to_send
+	// Blocker is why nothing can be sent: closed, no_sign_in, no_branch, same_files (its work is already in the project), no_upstream_base or
+	// nothing_to_send
 	Blocker string `json:"blocker,omitempty"`
 	MaySend bool   `json:"may_send"` // the doer may send it: the task's driver or a repository admin
 }
@@ -895,4 +1226,19 @@ type AgentRepoPick struct {
 	// pull request take a generic name, PublicName (such as 17-add-refunds; the branch is task/<PublicName>)
 	MoreOpen   bool   `json:"more_open,omitempty"`
 	PublicName string `json:"public_name,omitempty"`
+}
+
+// AgentTaskApp is a task's app as its journal tells it
+type AgentTaskApp struct {
+	Run   string `json:"run"`
+	State string `json:"state"`
+	// the ports it listens on, or listened on last once it ended
+	Ports  []int  `json:"ports,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Source string `json:"source"`
+	Reason string `json:"reason,omitempty"`
+	Status string `json:"status,omitempty"`
+	// when it ended, left out while it runs
+	Ended *time.Time `json:"ended,omitempty"`
+	Mine  bool       `json:"mine"`
 }

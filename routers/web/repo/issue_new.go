@@ -336,7 +336,7 @@ func NewIssuePost(ctx *context.Context) {
 	if len(projectIDs) > 0 {
 		if !ctx.Repo.Permission.CanRead(unit.TypeProjects) {
 			// User must also be able to see the project.
-			ctx.HTTPError(http.StatusBadRequest, "user hasn't permissions to read projects")
+			ctx.HTTPError(http.StatusBadRequest, "you don't have permission to read boards")
 			return
 		}
 	}

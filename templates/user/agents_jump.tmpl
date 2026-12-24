@@ -1,0 +1,43 @@
+{{/* the jump box's rows (routers/web/user.AgentsJump): a block per group, which later groups go beside */}}
+{{with .Jump}}
+{{if .Query}}
+{{with .Repo}}
+<div class="jump-group" data-group="repos" role="group" aria-label="{{ctx.Locale.Tr "agents.jump.repos"}}">
+	<div class="jump-repo-head" aria-hidden="true">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}<span class="jump-title">{{template "shared/anorak/jump_repo_name" .}}</span>{{if .NeedsYou}}<span class="jump-needs">{{ctx.Locale.Tr "agents.jump.repo_needs_you" .NeedsYou}}</span>{{end}}</div>
+	{{$repo := .Repo.FullName}}
+	{{range .Rows}}
+	<a class="jump-row" role="option" tabindex="-1" href="{{.Link}}" aria-label="{{$repo}}: {{.Text}}"{{if .NewTask}} data-new-task{{end}}><span class="jump-icon">{{svg .Icon 13}}</span><span class="jump-title">{{.Text}}</span><kbd class="jump-enter" aria-hidden="true">⏎</kbd></a>
+	{{end}}
+	{{range $.Jump.MoreRepos}}
+	<a class="jump-row jump-repo" role="option" tabindex="-1" href="{{.Repo.Link}}"><span class="jump-icon">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}</span><span class="jump-title">{{template "shared/anorak/jump_repo_name" .}}</span>{{if .NeedsYou}}<span class="jump-needs">{{ctx.Locale.Tr "agents.jump.repo_needs_you" .NeedsYou}}</span>{{end}}<kbd class="jump-enter" aria-hidden="true">⏎</kbd></a>
+	{{end}}
+</div>
+{{end}}
+{{if .Tasks}}
+<div class="jump-group" data-group="tasks" role="group" aria-label="{{ctx.Locale.Tr "agents.jump.tasks"}}">
+	<div class="jump-head" aria-hidden="true">{{ctx.Locale.Tr "agents.jump.tasks"}}</div>
+	{{range .Tasks}}{{template "shared/anorak/jump_row" .}}{{end}}
+</div>
+{{else if not .Repo}}
+<div class="jump-group" data-group="tasks">
+	<div class="jump-none">{{ctx.Locale.Tr "agents.jump.no_match"}}</div>
+</div>
+{{end}}
+{{else}}
+{{if .NeedsYou}}
+<div class="jump-group" data-group="needs" role="group" aria-label="{{ctx.Locale.Tr "agents.jump.needs_you"}}">
+	<div class="jump-head" aria-hidden="true">{{ctx.Locale.Tr "agents.jump.needs_you"}} <span class="agent-sidebar-count-pill">{{.NeedsYouCount}}</span></div>
+	{{range .NeedsYou}}{{template "shared/anorak/jump_row" .}}{{end}}
+	{{if .MoreNeedYou}}
+	<a class="jump-row" role="option" tabindex="-1" href="{{.HomeLink}}"><span class="jump-icon">{{svg "octicon-arrow-right" 13}}</span><span class="jump-title">{{ctx.Locale.Tr "agents.jump.all_need_you" .NeedsYouCount}}</span><kbd class="jump-enter" aria-hidden="true">⏎</kbd></a>
+	{{end}}
+</div>
+{{end}}
+{{if .Recent}}
+<div class="jump-group" data-group="recent" role="group" aria-label="{{ctx.Locale.Tr "agents.jump.recent"}}">
+	<div class="jump-head" aria-hidden="true">{{ctx.Locale.Tr "agents.jump.recent"}}</div>
+	{{range .Recent}}{{template "shared/anorak/jump_row" .}}{{end}}
+</div>
+{{end}}
+{{end}}
+{{end}}

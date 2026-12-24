@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/routers/api/v1/utils"
+	"gitea.dev/routers/common"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
 )
@@ -42,6 +43,8 @@ func ToAgentHost(r *anorak_model.AgentRunner) *api.AgentRunner {
 		MaxParallel: r.Capabilities.MaxParallel, Engines: []*api.AgentRunnerEngine{}, LastOnline: r.LastOnlineUnix.AsTime(), Created: r.CreatedUnix.AsTime(),
 		BlockedWorkspaces: r.BlockedWorkspaces, State: string(cmp.Or(r.State, anorak_model.HostActive)), // hosts registered before states were kept hold none
 	}
+	ks := anorak_service.AgentHostKeepSessionsState(r)
+	out.KeepSessions = &api.AgentRunnerKeepSessions{On: ks.On, Source: ks.Source, Switch: ks.Switch, SwitchSet: ks.SwitchSet, File: ks.File}
 	for _, e := range r.Capabilities.Engines {
 		engine := &api.AgentRunnerEngine{Name: e.Name, Version: e.Version, Logins: []string{}}
 		for _, l := range e.Logins {
@@ -107,6 +110,33 @@ func AnyHost(ctx *context.APIContext, id int64) (*anorak_model.AgentRunner, erro
 func GetAgentHost(ctx *context.APIContext, get HostGetter) {
 	host, err := get(ctx, ctx.PathParamInt64("host_id"))
 	if err != nil {
+		WriteAgentError(ctx, err)
+		return
+	}
+	out, err := toAgentHost(ctx, host)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, out)
+}
+
+// SetAgentHostKeepSessions turns a host's kept sessions switch on or off, as its page does, and answers the host.
+func SetAgentHostKeepSessions(ctx *context.APIContext, get HostGetter) {
+	host, err := get(ctx, ctx.PathParamInt64("host_id"))
+	if err != nil {
+		WriteAgentError(ctx, err)
+		return
+	}
+	opt, ok := common.DecodeAgentBodyOf[api.SetAgentRunnerKeepSessionsOption](ctx.Base, 4*1024)
+	if !ok {
+		return
+	}
+	if opt.On == nil {
+		ctx.JSON(http.StatusUnprocessableEntity, api.AgentError{Error: "invalid", Message: "the body must say on, true or false"})
+		return
+	}
+	if err := anorak_service.SetAgentHostKeepSessions(ctx, host, *opt.On); err != nil {
 		WriteAgentError(ctx, err)
 		return
 	}

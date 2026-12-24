@@ -52,3 +52,36 @@ const AntigravityNoUpdate = "AGY_CLI_DISABLE_AUTO_UPDATE=true"
 func antigravityEnv(string, bool) []string {
 	return []string{AntigravityNoUpdate}
 }
+
+// antigravityURL is Google's own download of the checked release, the one tools/install.sh installs; each SHA-256 was
+// worked out from the archive once it matched Google's published SHA-512, which the script checks.
+const antigravityURL = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/"
+
+// EnginePin is the download a host installs an engine of Anorak's own from when someone connects it there and the
+// host's config names no program for it, as Install does an agent from the ACP list: Antigravity CLI's alone. A
+// variable for tests, which pin a download of their own.
+var EnginePin = enginePin
+
+func enginePin(name string) (ACPAgent, bool) {
+	if name != EngineAntigravity {
+		return ACPAgent{}, false
+	}
+	download := func(file, sum string) ACPDownload {
+		return ACPDownload{URL: antigravityURL + file, SHA256: sum, Source: SourceAdmin, Cmd: "antigravity"}
+	}
+	return ACPAgent{ID: EngineAntigravity, Name: "Antigravity", Version: "1.5.27", Revision: 1, Kind: ACPBinary, Downloads: map[string]ACPDownload{
+		"linux-x86_64":   download("linux-x64/cli_linux_x64.tar.gz", "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2"),
+		"linux-aarch64":  download("linux-arm/cli_linux_arm64.tar.gz", "bd48b7c4d813475221540ed0dc6e1b7bdc5403f7a7542dab0a7f420bd44ae54d"),
+		"darwin-aarch64": download("darwin-arm/cli_mac_arm64.tar.gz", "911dbc2c047cda9bf7fd70e383fe4d6f6ca57d051d17104a1b357ed70ba4ac18"),
+	}}, true
+}
+
+// IsEnginePin reports whether pin is its engine's EnginePin, at any revision: what a host may run in its place.
+func IsEnginePin(pin ACPAgent) bool {
+	own, ok := EnginePin(pin.ID)
+	if !ok {
+		return false
+	}
+	own.Revision = pin.Revision
+	return ACPAgentsDigest([]ACPAgent{own}) == ACPAgentsDigest([]ACPAgent{pin})
+}

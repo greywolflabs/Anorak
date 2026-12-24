@@ -301,17 +301,32 @@ func TestAnorakAgentMergeAll(t *testing.T) {
 		assert.Equal(t, []any{run, run}, []any{events[billing.ID][0].Run, events[web.ID][0].Run})
 		assert.NotEmpty(t, row(billing).MergedSHA)
 		assert.False(t, pullOf(home).HasMerged)
+		assert.Empty(t, events[home.ID])
 		g = gitOf(token)
 		assert.ElementsMatch(t, []string{"user2/billing", "user2/web"}, g.Merged)
 		require.NotNil(t, g.Next)
 		assert.Equal(t, []int64{home.ID}, g.Next.Order, "the rest is home's alone")
 
-		// merge the rest, from the task page
-		hook = nil
+		// merge the rest, from the task page; the server stops after home's merge, before its event
+		crashed = make(chan struct{})
+		hook = func(_ int64, merged bool) error {
+			if !merged {
+				return nil
+			}
+			hook = nil
+			close(crashed)
+			return errors.New("server stopped")
+		}
 		webPost(driverWeb, "/merge-all", g.Next, http.StatusOK)
+		<-crashed
+		require.NoError(t, queue.GetManager().FlushAll(ctx, 5*time.Second))
+		run = taskNow().MergeRun
+		require.NoError(t, anorak_service.ReconcileAgents(ctx))
 		finished := settled()
 		assert.Equal(t, agent.MergeFinished, finished.MergeState)
 		assert.True(t, pullOf(home).HasMerged)
+		homeMerged := pullOf(home)
+		assert.Equal(t, []agent.RepoPRMerged{{RepoID: home.ID, Index: homeMerged.Index, SHA: homeMerged.MergedCommitID, Run: run}}, mergedEvents()[home.ID], "recorded once, after the restart")
 		assert.Nil(t, gitOf(token).Next)
 
 		// the chat names every repo to every reader, and links and numbers only the pull requests they read
@@ -338,7 +353,7 @@ func TestAnorakAgentMergeAll(t *testing.T) {
 				indexes[id] = has
 			}
 		}
-		assert.Equal(t, map[float64]bool{float64(billing.ID): false, float64(web.ID): false}, indexes)
+		assert.Equal(t, map[float64]bool{float64(billing.ID): false, float64(web.ID): false, float64(home.ID): true}, indexes)
 		DecodeJSON(t, driverWeb.MakeRequest(t, NewRequest(t, "GET", pagePath+"/events"), http.StatusOK), &page)
 		assert.NotEmpty(t, page.Repos[billing.ID].URL)
 	})

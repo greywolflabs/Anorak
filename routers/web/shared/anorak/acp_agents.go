@@ -27,7 +27,7 @@ var acpTexts = []string{
 	"each_host", "col_host", "col_state", "state_installed", "installed_detail", "checked_ago", "state_pending", "pending_detail",
 	"not_installed", "installing_detail", "install_failed_detail", "no_download_detail", "state_blocked", "blocked_detail",
 	"state_off", "off_detail", "try_again", "add", "admins_only", "error_failed", "add_title", "search", "built_in",
-	"built_in_desc", "no_checksum", "no_checksum_desc", "added", "added_desc", "list_read",
+	"built_in_desc", "connect", "no_checksum", "no_checksum_desc", "added", "added_desc", "list_read",
 	"list_builtins", "list_error", "cancel", "made_by", "version", "pinned", "comes_from", "download_from", "checksum", "runs",
 	"paste", "paste_help", "check_on", "check", "check_again", "checking", "checked_ok", "checked_ok_body", "no_hosts",
 	"check_mismatch", "check_mismatch_body", "check_no_download", "check_no_download_body", "check_no_program",

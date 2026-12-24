@@ -1,5 +1,5 @@
 import {env} from 'node:process';
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test, expect} from '@playwright/test';
@@ -17,7 +17,6 @@ test('connect a Drive to a folder on the server', async ({page, request}) => {
     await page.goto(drive);
     await page.locator('.docs-upload-input').setInputFiles({name: 'here.md', mimeType: 'text/markdown', buffer: Buffer.from('# Here\n')});
     await expect(page.locator('.docs-row').getByRole('link', {name: 'here.md'})).toBeVisible();
-    await page.reload(); // the Storage form counts the Drive's files as the page loads
     await page.getByRole('button', {name: 'Storage'}).click();
     const modal = page.locator('#docs-storage-modal');
     await modal.getByText('A folder on the server').click();
@@ -35,6 +34,39 @@ test('connect a Drive to a folder on the server', async ({page, request}) => {
     await page.reload();
     const row = page.locator('.docs-row').filter({has: page.getByRole('link', {name: 'b.md'})});
     await expect(row.locator('.docs-share-tag')).toHaveText('added on the share');
+  } finally {
+    await apiDeleteRepo(request, env.GITEA_TEST_E2E_USER, repo);
+    await rm(dir, {recursive: true, force: true});
+  }
+});
+
+// A folder added on the share shows no count until it's read, and its Delete dialog reads it before it counts.
+test('delete a folder added on the share', async ({page, request}) => {
+  const repo = `e2e-share-${randomString(8)}`;
+  const drive = `/${env.GITEA_TEST_E2E_USER}/${repo}/drive`;
+  const dir = await mkdtemp(join(tmpdir(), 'anorak-e2e-share-'));
+  await apiCreateRepo(request, {name: repo});
+  try {
+    await login(page);
+    await page.goto(drive);
+    await page.getByRole('button', {name: 'Storage'}).click();
+    const modal = page.locator('#docs-storage-modal');
+    await modal.getByText('A folder on the server').click();
+    await modal.locator('#docs-storage-folder').fill(dir);
+    await modal.getByRole('button', {name: 'Connect', exact: true}).click();
+    await expect(page.locator('.docs-where')).toContainText(dir);
+
+    await mkdir(join(dir, 'reports', 'q1'), {recursive: true});
+    await writeFile(join(dir, 'reports', 'r.md'), '# R\n');
+    await writeFile(join(dir, 'reports', 'q1', 's.md'), '# S\n');
+    await page.reload();
+    const folder = page.locator('.docs-row').filter({has: page.getByRole('link', {name: 'reports'})});
+    await expect(folder.locator('.docs-size')).toHaveText('');
+    await folder.getByLabel('More actions').click();
+    await folder.getByRole('menuitem', {name: 'Delete'}).click();
+    await page.locator('#docs-delete-folder-modal').getByRole('button', {name: 'Move 2 files'}).click();
+    await expect(folder).toHaveCount(0);
+    expect(await readdir(dir)).not.toContain('reports');
   } finally {
     await apiDeleteRepo(request, env.GITEA_TEST_E2E_USER, repo);
     await rm(dir, {recursive: true, force: true});

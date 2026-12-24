@@ -1,0 +1,1131 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Anorak kept sessions mockup</title><style>
+/* css/base.css */
+.t-light, .t-dark {
+  
+  --fonts-proportional: -apple-system, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial;
+  --fonts-monospace: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace, var(--fonts-emoji);
+  
+  --fonts-math: math, "STIX Two Math", "DejaVu Math TeX Gyre", "Noto Sans Math";
+  
+  --fonts-emoji: -emoji-fallback;
+  
+  --font-weight-light: 300;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-default: normal; 
+  --line-height-code: 20px; 
+  
+  --checkbox-mask-checked: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="9" viewBox="0 0 12 9"><path fill-rule="evenodd" d="M11.78.22a.75.75 0 0 1 0 1.061L4.52 8.541a.75.75 0 0 1-1.062 0L.202 5.285a.75.75 0 0 1 1.061-1.061l2.725 2.723L10.718.22a.75.75 0 0 1 1.062 0"/></svg>');
+  --checkbox-mask-indeterminate: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="2" viewBox="0 0 10 2"><path fill-rule="evenodd" d="M0 1a1 1 0 0 1 1-1h8a1 1 0 1 1 0 2H1a1 1 0 0 1-1-1" clip-rule="evenodd"/></svg>');
+  --octicon-alert-fill: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575ZM8 5a.75.75 0 0 0-.75.75v2.5a.75.75 0 0 0 1.5 0v-2.5A.75.75 0 0 0 8 5Zm1 6a1 1 0 1 0-2 0 1 1 0 0 0 2 0Z"/></svg>');
+  --octicon-chevron-right: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"></path></svg>');
+  --octicon-x: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.75.75 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.75.75 0 0 1-.734-.215L8 9.06l-3.22 3.22a.75.75 0 0 1-1.042-.018.75.75 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06"/></svg>');
+  --select-arrows: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="m4.074 9.427 3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.043 9H4.251a.25.25 0 0 0-.177.427m0-1.957L7.47 4.073a.25.25 0 0 1 .354 0L11.22 7.47a.25.25 0 0 1-.177.426H4.251a.25.25 0 0 1-.177-.426"/></svg>');
+  
+  --border-radius: 4px;
+  --border-radius-medium: 6px;
+  --border-radius-full: 99999px; 
+  --opacity-disabled: 0.55;
+  --height-loading: 16rem;
+  --min-height-textarea: 132px; 
+  --tab-size: 4;
+  --checkbox-size: 14px; 
+  --page-spacing: 16px; 
+  --page-margin-x: 32px; 
+  --page-space-bottom: 64px; 
+  --transition-hover-fade: opacity 0.2s ease; 
+
+  
+  --z-index-modal: 1001; 
+  --z-index-toast: 1002; 
+
+  --font-size-label: 12px; 
+
+  --gap-inline: 0.25rem; 
+  --gap-block: 0.5rem; 
+
+  --background-view-image: repeating-conic-gradient(var(--color-transparency-grid-dark) 0 25%, var(--color-transparency-grid-light) 0 50%) 0 0 / 18px 18px;
+  --box-shadow-kbd: inset 0 -1px 0 var(--color-secondary);
+
+  --fonts-regular: var(--fonts-proportional), "Noto Sans", "Liberation Sans", sans-serif, var(--fonts-emoji);
+}
+/* css/themes/theme-gitea-light.css */
+.t-light {
+  --is-dark-theme: false;
+  --color-primary: #4183c4;
+  --color-primary-contrast: #ffffff;
+  --color-primary-dark-1: #3876b3;
+  --color-primary-dark-2: #31699f;
+  --color-primary-dark-3: #2b5c8b;
+  --color-primary-dark-4: #254f77;
+  --color-primary-dark-5: #193450;
+  --color-primary-dark-6: #0c1a28;
+  --color-primary-dark-7: #04080c;
+  --color-primary-light-1: #548fca;
+  --color-primary-light-2: #679cd0;
+  --color-primary-light-3: #7aa8d6;
+  --color-primary-light-4: #8db5dc;
+  --color-primary-light-5: #b3cde7;
+  --color-primary-light-6: #d9e6f3;
+  --color-primary-light-7: #f4f8fb;
+  --color-primary-alpha-10: #4183c419;
+  --color-primary-alpha-20: #4183c433;
+  --color-primary-alpha-30: #4183c44b;
+  --color-primary-alpha-40: #4183c466;
+  --color-primary-alpha-50: #4183c480;
+  --color-primary-alpha-60: #4183c499;
+  --color-primary-alpha-70: #4183c4b3;
+  --color-primary-alpha-80: #4183c4cc;
+  --color-primary-alpha-90: #4183c4e1;
+  --color-primary-hover: var(--color-primary-dark-1);
+  --color-primary-active: var(--color-primary-dark-2);
+  --color-secondary: #d0d7de;
+  --color-secondary-dark-1: #c7ced5;
+  --color-secondary-dark-2: #b9c0c7;
+  --color-secondary-dark-3: #99a0a7;
+  --color-secondary-dark-4: #899097;
+  --color-secondary-dark-5: #7a8188;
+  --color-secondary-dark-6: #6a7178;
+  --color-secondary-dark-7: #5b6269;
+  --color-secondary-dark-8: #4b5259;
+  --color-secondary-dark-9: #3c434a;
+  --color-secondary-dark-10: #2c333a;
+  --color-secondary-dark-11: #1d242b;
+  --color-secondary-dark-12: #0d141b;
+  --color-secondary-dark-13: #00040b;
+  --color-secondary-light-1: #dee5ec;
+  --color-secondary-light-2: #e4ebf2;
+  --color-secondary-light-3: #ebf2f9;
+  --color-secondary-light-4: #f1f8ff;
+  --color-secondary-alpha-10: #d0d7de19;
+  --color-secondary-alpha-20: #d0d7de33;
+  --color-secondary-alpha-30: #d0d7de4b;
+  --color-secondary-alpha-40: #d0d7de66;
+  --color-secondary-alpha-50: #d0d7de80;
+  --color-secondary-alpha-60: #d0d7de99;
+  --color-secondary-alpha-70: #d0d7deb3;
+  --color-secondary-alpha-80: #d0d7decc;
+  --color-secondary-alpha-90: #d0d7dee1;
+  --color-secondary-button: var(--color-secondary-dark-4);
+  --color-secondary-hover: var(--color-secondary-dark-5);
+  --color-secondary-active: var(--color-secondary-dark-6);
+  
+  --color-console-fg: #0d1117;
+  --color-console-fg-subtle: #40474d;
+  --color-console-bg: #ffffff;
+  --color-console-hover-bg: #f1f3f5;
+  --color-console-active-bg: #d0d7de;
+  --color-console-link: #5c656d;
+  
+  --color-red: #db2828;
+  --color-orange: #f2711c;
+  --color-yellow: #fbbd08;
+  --color-olive: #b5cc18;
+  --color-green: #21ba45;
+  --color-teal: #00b5ad;
+  --color-blue: #2185d0;
+  --color-violet: #6435c9;
+  --color-purple: #a333c8;
+  --color-pink: #e03997;
+  --color-brown: #a5673f;
+  --color-black: #1d2328;
+  
+  --color-red-light: #e45e5e;
+  --color-orange-light: #f59555;
+  --color-yellow-light: #fcce46;
+  --color-olive-light: #d3e942;
+  --color-green-light: #46de6a;
+  --color-teal-light: #08fff4;
+  --color-blue-light: #51a5e3;
+  --color-violet-light: #8b67d7;
+  --color-purple-light: #bb64d8;
+  --color-pink-light: #e86bb1;
+  --color-brown-light: #c58b66;
+  --color-black-light: #4b5b68;
+  
+  --color-red-dark-1: #c82121;
+  --color-orange-dark-1: #e6630d;
+  --color-yellow-dark-1: #e5ac04;
+  --color-olive-dark-1: #a3b816;
+  --color-green-dark-1: #1ea73e;
+  --color-teal-dark-1: #00a39c;
+  --color-blue-dark-1: #1e78bb;
+  --color-violet-dark-1: #5a30b5;
+  --color-purple-dark-1: #932eb4;
+  --color-pink-dark-1: #db228a;
+  --color-brown-dark-1: #955d39;
+  --color-black-dark-1: #2c3339;
+  
+  --color-red-dark-2: #b11e1e;
+  --color-orange-dark-2: #cc580c;
+  --color-yellow-dark-2: #cc9903;
+  --color-olive-dark-2: #91a313;
+  --color-green-dark-2: #1a9537;
+  --color-teal-dark-2: #00918a;
+  --color-blue-dark-2: #1a6aa6;
+  --color-violet-dark-2: #502aa1;
+  --color-purple-dark-2: #8229a0;
+  --color-pink-dark-2: #c21e7b;
+  --color-brown-dark-2: #845232;
+  --color-black-dark-2: #131619;
+  
+  --color-ansi-black: #1e2327;
+  --color-ansi-red: #cc4848;
+  --color-ansi-green: #87ab63;
+  --color-ansi-yellow: #cc9903;
+  --color-ansi-blue: #3a8ac6;
+  --color-ansi-magenta: #d22e8b;
+  --color-ansi-cyan: #00918a;
+  --color-ansi-white: var(--color-console-fg-subtle);
+  --color-ansi-bright-black: #46494d;
+  --color-ansi-bright-red: #d15a5a;
+  --color-ansi-bright-green: #93b373;
+  --color-ansi-bright-yellow: #eaaf03;
+  --color-ansi-bright-blue: #4e96cc;
+  --color-ansi-bright-magenta: #d74397;
+  --color-ansi-bright-cyan: #00b6ad;
+  --color-ansi-bright-white: var(--color-console-fg);
+  
+  --color-series-16-0: #7db233;
+  --color-series-16-1: #499a37;
+  --color-series-16-2: #ce4751;
+  --color-series-16-3: #8f9121;
+  --color-series-16-4: #ac32a6;
+  --color-series-16-5: #7445e9;
+  --color-series-16-6: #c67d28;
+  --color-series-16-7: #4db392;
+  --color-series-16-8: #aa4d30;
+  --color-series-16-9: #2a6f84;
+  --color-series-16-10: #c45327;
+  --color-series-16-11: #3d965c;
+  --color-series-16-12: #792a93;
+  --color-series-16-13: #439d73;
+  --color-series-16-14: #103aad;
+  --color-series-16-15: #982e85;
+  
+  --color-grey: #697077;
+  --color-grey-light: #7c838a;
+  --color-gold: #a1882b;
+  --color-white: #ffffff;
+  --color-diff-added-fg: #177231;
+  --color-diff-added-linenum-bg: #d1f8d9;
+  --color-diff-added-row-bg: #e6ffed;
+  --color-diff-added-row-border: #e6ffed;
+  --color-diff-added-word-bg: #acf2bd;
+  --color-diff-moved-row-bg: #f1f8d1;
+  --color-diff-moved-row-border: #d0e27f;
+  --color-diff-removed-fg: #c61f2b;
+  --color-diff-removed-linenum-bg: #ffcecb;
+  --color-diff-removed-row-bg: #ffeef0;
+  --color-diff-removed-row-border: #f1c0c0;
+  --color-diff-removed-word-bg: #fdb8c0;
+  --color-diff-inactive: #f0f2f4;
+  --color-error-border: #ff818266;
+  --color-error-bg: #ffebe9;
+  --color-error-bg-active: #ffcecb;
+  --color-error-bg-hover: #ffdcd7;
+  --color-error-text: #d1242f;
+  --color-success-border: #4ac26b66;
+  --color-success-bg: #dafbe1;
+  --color-success-text: #1a7f37;
+  --color-warning-border: #d4a72c66;
+  --color-warning-bg: #fff8c5;
+  --color-warning-text: #9a6700;
+  --color-info-border: #54aeff66;
+  --color-info-bg: #ddf4ff;
+  --color-info-text: #0969da;
+  --color-priority-border: #b9a1ff66;
+  --color-priority-bg: #f3e7ff;
+  --color-priority-text: #8250df;
+  --color-red-badge: #db2828;
+  --color-red-badge-bg: #db28281a;
+  --color-red-badge-hover-bg: #db28284d;
+  --color-green-badge: #21ba45;
+  --color-green-badge-bg: #21ba451a;
+  --color-green-badge-hover-bg: #21ba454d;
+  --color-yellow-badge: #fbbd08;
+  --color-yellow-badge-bg: #fbbd081a;
+  --color-yellow-badge-hover-bg: #fbbd084d;
+  --color-orange-badge: #f2711c;
+  --color-orange-badge-bg: #f2711c1a;
+  --color-orange-badge-hover-bg: #f2711c4d;
+  --color-git: #f05133;
+  --color-logo: #609926;
+  
+  --color-repo-grey: #6a6c80;
+  --color-repo-blue: #2a6ad8;
+  --color-repo-teal: #17827a;
+  --color-repo-green: #3a8230;
+  --color-repo-yellow: #8c7300;
+  --color-repo-orange: #bb5512;
+  --color-repo-pink: #c43a7d;
+  --color-repo-purple: #7a4bd6;
+  
+  --color-body: #ffffff;
+  --color-box-header: #f1f3f5;
+  --color-box-body: #ffffff;
+  --color-box-body-highlight: #ecf5fd;
+  --color-text-dark: #01050a;
+  --color-text: #181c21;
+  --color-text-light: #30363b;
+  --color-text-light-1: #40474d;
+  --color-text-light-2: #5b6167;
+  --color-text-light-3: #747c84;
+  --color-footer: var(--color-nav-bg);
+  --color-timeline: #d0d7de;
+  --color-input-text: var(--color-text-dark);
+  --color-input-background: #fff;
+  --color-input-toggle-background: #d0d7de;
+  --color-input-border: var(--color-secondary-dark-1);
+  --color-light: #00001706;
+  --color-light-border: #0000171d;
+  --color-hover: #00001708;
+  --color-hover-opaque: #f1f3f5; 
+  --color-active: #00001714;
+  --color-menu: #f8f9fb;
+  --color-card: #f8f9fb;
+  --color-markup-table-row: #0030600a;
+  --color-markup-code-block: #00306010;
+  --color-markup-code-inline: #00306012;
+  --color-button: #f8f9fb;
+  --color-code-bg: #fafdff;
+  --color-shadow: #00001726;
+  --color-shadow-opaque: #c7ced5;
+  --color-secondary-bg: #f2f5f8;
+  --color-expand-button: #cfe8fa;
+  --color-placeholder-text: var(--color-text-light-3);
+  --color-editor-line-highlight: var(--color-secondary-alpha-30);
+  --color-editor-selection: var(--color-primary-alpha-30);
+  --color-project-column-bg: var(--color-secondary-light-4);
+  --color-caret: var(--color-text-dark);
+  --color-reaction-bg: #0000170a;
+  --color-reaction-hover-bg: var(--color-primary-light-5);
+  --color-reaction-active-bg: var(--color-primary-light-6);
+  --color-tooltip-text: #fbfdff;
+  --color-tooltip-bg: #25292e;
+  --color-nav-bg: #f6f7fa;
+  --color-nav-hover-bg: var(--color-secondary-light-1);
+  --color-nav-text: var(--color-text);
+  --color-secondary-nav-bg: #f9fafb;
+  --color-label-text: var(--color-text);
+  --color-label-bg: #949da64b;
+  --color-label-hover-bg: #949da6a0;
+  --color-label-active-bg: #949da6ff;
+  --color-accent: var(--color-primary-light-1);
+  --color-small-accent: var(--color-primary-light-6);
+  --color-highlight-fg: #eed200;
+  --color-highlight-bg: #f5efc5;
+  --color-overlay-backdrop: #080808c0;
+  --color-danger: var(--color-red);
+  --color-transparency-grid-light: #fafafa;
+  --color-transparency-grid-dark: #e2e2e2;
+  --color-workflow-edge-hover: #b1b7bd;
+  --color-syntax-keyword: #a73a00;
+  --color-syntax-bool: #076872;
+  --color-syntax-control: #7d5700;
+  --color-syntax-name: #785900;
+  --color-syntax-type: #ae2368;
+  --color-syntax-number: #105ead;
+  --color-syntax-operator: #a73a00;
+  --color-syntax-regexp: #773dc5;
+  --color-syntax-string: #456800;
+  --color-syntax-comment: #506070;
+  --color-syntax-invalid: #c00000;
+  --color-syntax-link: var(--color-primary);
+  --color-syntax-tag: #a73a00;
+  --color-syntax-attribute: #6f41c5;
+  --color-syntax-property: #2060a0;
+  --color-syntax-variable: #944a00;
+  --color-syntax-string-special: #7d5700;
+  --color-syntax-escape: #785900;
+  --color-syntax-entity: #6f41c5;
+  --color-syntax-preproc: #2d6a4b;
+  --color-syntax-preproc-file: #105ead;
+  --color-syntax-decorator: #2d6a4b;
+  --color-syntax-namespace: #555555;
+  --color-syntax-name-pseudo: #6f41c5;
+  --color-syntax-comment-special: #773dc5;
+  --color-syntax-text: inherit;
+  --color-syntax-text-alt: #47525b;
+  --color-syntax-punctuation: inherit;
+  --color-syntax-whitespace: #bbbbbb;
+  --color-syntax-diff-fg: #000000;
+  --color-syntax-deleted-bg: #ffdddd;
+  --color-syntax-inserted-bg: #ddffdd;
+  --color-syntax-emph: #8b5000;
+  --color-syntax-strong: inherit;
+  --color-syntax-heading: #7d5700;
+  --color-syntax-subheading: #456800;
+  --color-syntax-output: #506070;
+  --color-syntax-prompt: #944a00;
+  --color-syntax-traceback: #c00000;
+  --color-syntax-matching-bracket-bg: #00b5ad38;
+  --color-syntax-nonmatching-bracket-bg: #db282838;
+  
+  --color-agent-plan: #4183c4;
+  --color-agent-build: #2fb5a3;
+  --color-agent-review: #d29922;
+  --color-agent-fix: #a371f7;
+  --color-agent-node: #db6d9c;
+  --color-agent-byagent: #87ab63;
+  --color-agent-bypeople: #5c5e72;
+  --color-agent-busy: #4183c4;
+  --color-agent-track: #0000000d;
+  --color-agent-ghost: #0000001c;
+  --color-agent-tip-border: #d0d7de;
+  --color-agent-tip-shadow: #0003;
+  
+  --color-model-server-bg: #dce8f6;
+  --color-model-server-text: #2b5c8b;
+  accent-color: var(--color-accent);
+  color-scheme: light;
+}
+/* css/themes/theme-gitea-dark.css */
+.t-dark {
+  
+  --is-dark-theme: true;
+  --color-primary: #4183c4;
+  --color-primary-contrast: #ffffff;
+  --color-primary-dark-1: #548fca;
+  --color-primary-dark-2: #679cd0;
+  --color-primary-dark-3: #7aa8d6;
+  --color-primary-dark-4: #8db5dc;
+  --color-primary-dark-5: #b3cde7;
+  --color-primary-dark-6: #d9e6f3;
+  --color-primary-dark-7: #f4f8fb;
+  --color-primary-light-1: #3876b3;
+  --color-primary-light-2: #31699f;
+  --color-primary-light-3: #2b5c8b;
+  --color-primary-light-4: #254f77;
+  --color-primary-light-5: #193450;
+  --color-primary-light-6: #0c1a28;
+  --color-primary-light-7: #04080c;
+  --color-primary-alpha-10: #4183c419;
+  --color-primary-alpha-20: #4183c433;
+  --color-primary-alpha-30: #4183c44b;
+  --color-primary-alpha-40: #4183c466;
+  --color-primary-alpha-50: #4183c480;
+  --color-primary-alpha-60: #4183c499;
+  --color-primary-alpha-70: #4183c4b3;
+  --color-primary-alpha-80: #4183c4cc;
+  --color-primary-alpha-90: #4183c4e1;
+  --color-primary-hover: var(--color-primary-light-1);
+  --color-primary-active: var(--color-primary-light-2);
+  --color-secondary: #2a2c3a;
+  --color-secondary-dark-1: #353748;
+  --color-secondary-dark-2: #393a48;
+  --color-secondary-dark-3: #484956;
+  --color-secondary-dark-4: #575765;
+  --color-secondary-dark-5: #656673;
+  --color-secondary-dark-6: #747581;
+  --color-secondary-dark-7: #838490;
+  --color-secondary-dark-8: #92929e;
+  --color-secondary-dark-9: #a1a1ad;
+  --color-secondary-dark-10: #b0b0bb;
+  --color-secondary-dark-11: #bebfc9;
+  --color-secondary-dark-12: #cdcdd8;
+  --color-secondary-dark-13: #dcdce6;
+  --color-secondary-light-1: #22232d;
+  --color-secondary-light-2: #1b1c24;
+  --color-secondary-light-3: #17181f;
+  --color-secondary-light-4: #14151b;
+  --color-secondary-alpha-10: #2a2c3a19;
+  --color-secondary-alpha-20: #2a2c3a33;
+  --color-secondary-alpha-30: #2a2c3a4b;
+  --color-secondary-alpha-40: #2a2c3a66;
+  --color-secondary-alpha-50: #2a2c3a80;
+  --color-secondary-alpha-60: #2a2c3a99;
+  --color-secondary-alpha-70: #2a2c3ab3;
+  --color-secondary-alpha-80: #2a2c3acc;
+  --color-secondary-alpha-90: #2a2c3ae1;
+  --color-secondary-button: var(--color-secondary-dark-4);
+  --color-secondary-hover: var(--color-secondary-dark-3);
+  --color-secondary-active: var(--color-secondary-dark-2);
+  
+  --color-console-fg: #f8f8f8;
+  --color-console-fg-subtle: #c6c7d4;
+  --color-console-bg: #1b1c24;
+  --color-console-hover-bg: #2a2c3a;
+  --color-console-active-bg: #353748;
+  --color-console-link: #9a9bb0;
+  
+  --color-red: #cc4848;
+  --color-orange: #cc580c;
+  --color-yellow: #cc9903;
+  --color-olive: #91a313;
+  --color-green: #87ab63;
+  --color-teal: #00918a;
+  --color-blue: #3a8ac6;
+  --color-violet: #906ae1;
+  --color-purple: #b259d0;
+  --color-pink: #d22e8b;
+  --color-brown: #a47252;
+  --color-black: #202225;
+  
+  --color-red-light: #d15a5a;
+  --color-orange-light: #f6a066;
+  --color-yellow-light: #eaaf03;
+  --color-olive-light: #abc016;
+  --color-green-light: #93b373;
+  --color-teal-light: #00b6ad;
+  --color-blue-light: #4e96cc;
+  --color-violet-light: #9b79e4;
+  --color-purple-light: #ba6ad5;
+  --color-pink-light: #d74397;
+  --color-brown-light: #b08061;
+  --color-black-light: #45484e;
+  
+  --color-red-dark-1: #c23636;
+  --color-orange-dark-1: #f38236;
+  --color-yellow-dark-1: #b88a03;
+  --color-olive-dark-1: #839311;
+  --color-green-dark-1: #7a9e55;
+  --color-teal-dark-1: #00837c;
+  --color-blue-dark-1: #347cb3;
+  --color-violet-dark-1: #7b4edb;
+  --color-purple-dark-1: #a742c9;
+  --color-pink-dark-1: #be297d;
+  --color-brown-dark-1: #94674a;
+  --color-black-dark-1: #2e3033;
+  
+  --color-red-dark-2: #ad3030;
+  --color-orange-dark-2: #f16e17;
+  --color-yellow-dark-2: #a37a02;
+  --color-olive-dark-2: #74820f;
+  --color-green-dark-2: #6c8c4c;
+  --color-teal-dark-2: #00746e;
+  --color-blue-dark-2: #2e6e9f;
+  --color-violet-dark-2: #6733d6;
+  --color-purple-dark-2: #9834b9;
+  --color-pink-dark-2: #a9246f;
+  --color-brown-dark-2: #835b42;
+  --color-black-dark-2: #292b2e;
+  
+  --color-ansi-black: #202225;
+  --color-ansi-red: #cc4848;
+  --color-ansi-green: #87ab63;
+  --color-ansi-yellow: #cc9903;
+  --color-ansi-blue: #3a8ac6;
+  --color-ansi-magenta: #d22e8b;
+  --color-ansi-cyan: #00918a;
+  --color-ansi-white: var(--color-console-fg-subtle);
+  --color-ansi-bright-black: #45484e;
+  --color-ansi-bright-red: #d15a5a;
+  --color-ansi-bright-green: #93b373;
+  --color-ansi-bright-yellow: #eaaf03;
+  --color-ansi-bright-blue: #4e96cc;
+  --color-ansi-bright-magenta: #d74397;
+  --color-ansi-bright-cyan: #00b6ad;
+  --color-ansi-bright-white: var(--color-console-fg);
+  
+  --color-series-16-0: #7db233;
+  --color-series-16-1: #499a37;
+  --color-series-16-2: #ce4751;
+  --color-series-16-3: #8f9121;
+  --color-series-16-4: #ac32a6;
+  --color-series-16-5: #7445e9;
+  --color-series-16-6: #c67d28;
+  --color-series-16-7: #4db392;
+  --color-series-16-8: #aa4d30;
+  --color-series-16-9: #2a6f84;
+  --color-series-16-10: #c45327;
+  --color-series-16-11: #3d965c;
+  --color-series-16-12: #792a93;
+  --color-series-16-13: #439d73;
+  --color-series-16-14: #103aad;
+  --color-series-16-15: #982e85;
+  
+  --color-grey: #3d3f44;
+  --color-grey-light: #898d96;
+  --color-gold: #b1983b;
+  --color-white: #ffffff;
+  --color-diff-added-fg: #93b373;
+  --color-diff-added-linenum-bg: #274227;
+  --color-diff-added-row-bg: #203224;
+  --color-diff-added-row-border: #314a37;
+  --color-diff-added-word-bg: #3c653c;
+  --color-diff-moved-row-bg: #818044;
+  --color-diff-moved-row-border: #bcca6f;
+  --color-diff-removed-fg: #fb5f5b;
+  --color-diff-removed-linenum-bg: #482121;
+  --color-diff-removed-row-bg: #301e1e;
+  --color-diff-removed-row-border: #634343;
+  --color-diff-removed-word-bg: #6f3333;
+  --color-diff-inactive: #25272a;
+  --color-error-border: #763232;
+  --color-error-bg: #322226;
+  --color-error-bg-active: #49262a;
+  --color-error-bg-hover: #3c2427;
+  --color-error-text: #f85149;
+  --color-success-border: #225633;
+  --color-success-bg: #1c3329;
+  --color-success-text: #3fb950;
+  --color-warning-border: #5f481a;
+  --color-warning-bg: #342e1f;
+  --color-warning-text: #d29922;
+  --color-info-border: #254a7e;
+  --color-info-bg: #1b283a;
+  --color-info-text: #2f81f7;
+  --color-priority-border: #4a268d;
+  --color-priority-bg: #251c39;
+  --color-priority-text: #a371f7;
+  --color-red-badge: #db2828;
+  --color-red-badge-bg: #db28281a;
+  --color-red-badge-hover-bg: #db28284d;
+  --color-green-badge: #21ba45;
+  --color-green-badge-bg: #21ba451a;
+  --color-green-badge-hover-bg: #21ba454d;
+  --color-yellow-badge: #fbbd08;
+  --color-yellow-badge-bg: #fbbd081a;
+  --color-yellow-badge-hover-bg: #fbbd084d;
+  --color-orange-badge: #f2711c;
+  --color-orange-badge-bg: #f2711c1a;
+  --color-orange-badge-hover-bg: #f2711c4d;
+  --color-git: #f05133;
+  --color-logo: #609926;
+  
+  --color-repo-grey: #9a9bb0;
+  --color-repo-blue: #5b9cf5;
+  --color-repo-teal: #3fb8af;
+  --color-repo-green: #6bbf59;
+  --color-repo-yellow: #d9c04a;
+  --color-repo-orange: #e8894a;
+  --color-repo-pink: #e667a3;
+  --color-repo-purple: #a57cf0;
+  
+  --color-body: #14151b;
+  --color-box-header: #22232d;
+  --color-box-body: #1b1c24;
+  --color-box-body-highlight: #22232d;
+  --color-text-dark: #f4f4fa;
+  --color-text: #e6e6ef;
+  --color-text-light: #c6c7d4;
+  --color-text-light-1: #a8a8b8;
+  --color-text-light-2: #9a9bb0;
+  --color-text-light-3: #888aa0; 
+  --color-footer: var(--color-nav-bg);
+  --color-timeline: #353748;
+  --color-input-text: var(--color-text-dark);
+  --color-input-background: #1b1c24;
+  --color-input-toggle-background: #2a2c3a;
+  --color-input-border: var(--color-secondary-dark-1);
+  --color-light: #0b0b0c28;
+  --color-light-border: #f3f3f428;
+  --color-hover: #f3f3f419;
+  --color-hover-opaque: #2a2b31; 
+  --color-active: #f3f3f424;
+  --color-menu: #1b1c24;
+  --color-card: #1b1c24;
+  --color-markup-table-row: #f3f3f40f;
+  --color-markup-code-block: #f3f3f412;
+  --color-markup-code-inline: #f3f3f428;
+  --color-button: #252630;
+  --color-button-border: var(--color-secondary-dark-2);
+  --color-button-hover: var(--color-secondary);
+  --color-button-active: var(--color-secondary-dark-1);
+  --color-code-bg: #1b1c24;
+  --color-shadow: #0a0b0f58;
+  --color-shadow-opaque: #0a0b0f;
+  --color-secondary-bg: #22232d;
+  --color-expand-button: #2a2c3a;
+  --color-placeholder-text: var(--color-text-light-3);
+  --color-editor-line-highlight: var(--color-secondary-alpha-40);
+  --color-editor-selection: var(--color-primary-alpha-50);
+  --color-project-column-bg: var(--color-secondary-light-2);
+  --color-caret: var(--color-text); 
+  --color-reaction-bg: #f3f3f412;
+  --color-reaction-hover-bg: var(--color-primary-light-4);
+  --color-reaction-active-bg: var(--color-primary-light-5);
+  --color-tooltip-text: #fafafa;
+  --color-tooltip-bg: #22232d;
+  --color-nav-bg: #101117;
+  --color-nav-hover-bg: var(--color-secondary-light-1);
+  --color-nav-text: var(--color-text);
+  --color-secondary-nav-bg: #121319;
+  --color-label-text: var(--color-text);
+  --color-label-bg: #7e7f954b;
+  --color-label-hover-bg: #7e7f95a0;
+  --color-label-active-bg: #7e7f95ff;
+  --color-accent: var(--color-primary-light-1);
+  --color-small-accent: var(--color-primary-light-5);
+  --color-highlight-fg: #87651e;
+  --color-highlight-bg: #443a27;
+  --color-overlay-backdrop: #080808c0;
+  --color-danger: var(--color-red);
+  --color-transparency-grid-light: #2a2a2a;
+  --color-transparency-grid-dark: #1a1a1a;
+  --color-workflow-edge-hover: #6d6e84;
+  --color-syntax-keyword: #ff8854;
+  --color-syntax-bool: #25bbc9;
+  --color-syntax-control: #dd9e17;
+  --color-syntax-name: #fabd2f;
+  --color-syntax-type: #eb8cb3;
+  --color-syntax-number: #63b2dd;
+  --color-syntax-operator: #ff8854;
+  --color-syntax-regexp: #b89de4;
+  --color-syntax-string: #95b62a;
+  --color-syntax-comment: #8898b0;
+  --color-syntax-invalid: #ff8686;
+  --color-syntax-link: var(--color-primary);
+  --color-syntax-tag: #ff8854;
+  --color-syntax-attribute: #c792ff;
+  --color-syntax-property: #55afff;
+  --color-syntax-variable: #e29b33;
+  --color-syntax-string-special: #dd9e17;
+  --color-syntax-escape: #c7a618;
+  --color-syntax-entity: #c792ff;
+  --color-syntax-preproc: #4cbe7a;
+  --color-syntax-preproc-file: #63b2dd;
+  --color-syntax-decorator: #4cbe7a;
+  --color-syntax-namespace: #c9d1d9;
+  --color-syntax-name-pseudo: #c792ff;
+  --color-syntax-comment-special: #b89de4;
+  --color-syntax-text: #c9d1d9;
+  --color-syntax-text-alt: #b9bcc7;
+  --color-syntax-punctuation: #d2d4db;
+  --color-syntax-whitespace: #7f8699;
+  --color-syntax-diff-fg: #ffffff;
+  --color-syntax-deleted-bg: #5f3737;
+  --color-syntax-inserted-bg: #3a523a;
+  --color-syntax-emph: #d1a242;
+  --color-syntax-strong: #e29b33;
+  --color-syntax-heading: #dd9e17;
+  --color-syntax-subheading: #95b62a;
+  --color-syntax-output: #8898b0;
+  --color-syntax-prompt: #e29b33;
+  --color-syntax-traceback: #ff8686;
+  --color-syntax-matching-bracket-bg: #00918a48;
+  --color-syntax-nonmatching-bracket-bg: #cc484848;
+  
+  --color-agent-plan: #4183c4;
+  --color-agent-build: #2fb5a3;
+  --color-agent-review: #d29922;
+  --color-agent-fix: #a371f7;
+  --color-agent-node: #db6d9c;
+  --color-agent-byagent: #87ab63;
+  --color-agent-bypeople: #5c5e72;
+  --color-agent-busy: #4183c4;
+  --color-agent-track: #f3f3f40d;
+  --color-agent-ghost: #f3f3f41c;
+  --color-agent-tip-border: #3a3c50;
+  --color-agent-tip-shadow: #0009;
+  
+  --color-model-server-bg: #2f3a52;
+  --color-model-server-text: #9ec3ea;
+  accent-color: var(--color-accent);
+  color-scheme: dark;
+}
+/* js/components/AgentTask.vue */
+.agent-task-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.agent-task-main,
+.agent-task-side { 
+  width: 100%;
+  max-width: 820px;
+  min-width: 0;
+  margin-inline: auto;
+}
+.agent-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.agent-chat:focus {
+  outline: none;
+}
+.agent-msg {
+  display: flex;
+  gap: 10px;
+}
+.agent-msg-avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+}
+.agent-anorak {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--color-primary);
+  background: var(--color-primary-alpha-10);
+}
+.agent-msg-body {
+  flex: 1;
+  min-width: 0;
+}
+.agent-msg-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.agent-bubble {
+  padding: 8px 12px;
+  border-radius: var(--border-radius);
+  background: var(--color-box-body-highlight);
+  overflow-wrap: anywhere;
+}
+.agent-msg-human {
+  flex-direction: row-reverse;
+}
+.agent-msg-human .agent-msg-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.agent-msg-human .agent-msg-body > * { 
+  max-width: 100%;
+}
+.agent-msg-human .agent-msg-who {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  overflow-wrap: anywhere;
+}
+.agent-msg-human .agent-bubble {
+  max-width: 85%;
+  border-radius: 16px;
+}
+.agent-reply {
+  overflow-wrap: anywhere;
+}
+.agent-composer {
+  position: sticky;
+  bottom: var(--agent-task-terminal-height, 0px);
+  z-index: 5;
+  margin-top: 16px;
+  padding: 16px 0 8px;
+  background: linear-gradient(to bottom, transparent, var(--color-body) 16px);
+}
+.agent-composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--color-secondary);
+  border-radius: 16px;
+  background: var(--color-box-body);
+  box-shadow: 0 4px 16px var(--color-shadow);
+}
+.agent-composer-box:focus-within {
+  border-color: var(--color-primary);
+}
+.agent-composer-input {
+  width: 100%;
+  min-height: 24px;
+  padding: 4px 2px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.5;
+}
+.agent-composer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.agent-composer-ends { 
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.agent-pick { 
+  max-width: 154px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-secondary);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 13px;
+}
+.agent-msg-agent { 
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 4px;
+  color: var(--color-text-light);
+}
+.agent-meter {
+  font-variant-numeric: tabular-nums;
+}
+.agent-composer-foot {
+  margin: 6px 0 0;
+  font-size: 12px;
+  text-align: center;
+}
+/* css/repo/agents.css */
+.agent-seg {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--color-secondary);
+  border-radius: 999px;
+  font-size: 13px;
+}
+.agent-seg button {
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-light-2);
+  cursor: pointer;
+}
+.agent-seg button:focus-visible { 
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.agent-seg button[aria-disabled="true"] { 
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.agent-seg button.active {
+  background: var(--color-active);
+  color: var(--color-text);
+}
+.agent-send {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+  cursor: pointer;
+}
+.agent-send:hover {
+  background: var(--color-primary-hover);
+}
+.agent-send:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+.agent-composer-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-light-2);
+  cursor: pointer;
+}
+.agent-composer-icon:hover:not(:disabled) {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+.agent-composer-icon:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+.agent-pill {
+  flex-shrink: 0;
+  font-size: 12px;
+  border: 1px solid var(--color-secondary);
+  border-radius: 5px;
+  padding: 2px 7px;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.agent-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  border: 1px solid var(--color-purple);
+  background: color-mix(in srgb, var(--color-purple) 10%, transparent);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+.agent-where:hover {
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-purple) 18%, transparent);
+}
+/* js/components/AgentTaskContext.vue */
+.agent-ctx-card {
+  padding: 10px 12px;
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
+  background: var(--color-box-body);
+  font-size: 13px;
+}
+.agent-ctx-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.agent-ctx-top::-webkit-details-marker {
+  display: none;
+}
+.agent-ctx summary:focus-visible { 
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--border-radius);
+}
+.agent-ctx-card[open] .agent-ctx-chevron {
+  transform: rotate(180deg);
+}
+.agent-ctx-body {
+  margin-top: 6px;
+}
+.agent-ctx-more {
+  margin-top: 8px;
+}
+.agent-ctx-more > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--color-text-light);
+}
+.agent-ctx-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-light);
+}
+.agent-ctx-turn {
+  padding: 1px 4px;
+  font-size: 12px;
+}
+.agent-ctx-meta,
+.agent-ctx-faint {
+  font-size: 12px;
+  color: var(--color-text-light);
+}
+.agent-ctx-group {
+  margin-top: 8px;
+}
+.agent-ctx-group-name {
+  font-weight: var(--font-weight-semibold);
+}
+.agent-ctx-group ul {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-ctx-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 2px 0;
+}
+.agent-ctx-label {
+  overflow-wrap: anywhere;
+}
+.agent-ctx-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-green);
+}
+.agent-ctx-dot.off {
+  background: transparent;
+  border: 1px solid var(--color-text-light-3);
+}
+/* css/modules/label.css */
+.ui.label {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: var(--gap-inline);
+  min-width: 0;
+  max-width: 100%;
+  background: var(--color-label-bg);
+  color: var(--color-label-text);
+  padding: 2px 6px;
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-medium);
+  border: 0 solid transparent;
+  border-radius: var(--border-radius);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+a.ui.label {
+  cursor: pointer;
+}
+a.ui.label:hover {
+  background: var(--color-label-hover-bg);
+  border-color: var(--color-label-hover-bg);
+  color: var(--color-label-text);
+}
+.ui.basic.label {
+  background: var(--color-button);
+  border: 1px solid var(--color-light-border);
+  color: var(--color-text-light);
+}
+a.ui.basic.label:hover {
+  text-decoration: none;
+  color: var(--color-text);
+  border-color: var(--color-secondary-dark-2);
+  background: var(--color-hover);
+}
+.ui.mini.label {
+  font-size: 9px;
+}
+
+.mk-av { display: inline-block; border-radius: 50%; background: url(data:image/png;base64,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) center / cover; }
+/* the mockup's own frame; everything inside a frame uses the page's rules above */
+body { margin: 0; background: #e9e9ef; font: 14px/20px -apple-system, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; color: #222; }
+.mk { max-width: 1340px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 28px; }
+.mk h1 { font-size: 20px; margin: 0; }
+.mk h2 { font-size: 15px; margin: 0 0 8px; }
+.mk p.lead, .mk .note { max-width: 860px; margin: 6px 0 0; color: #555; }
+.mk-row { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; width: fit-content; padding: 4px; }
+.mk-frame { box-sizing: border-box; border-radius: 10px; padding: 16px; color: var(--color-text); background: var(--color-body); font-family: var(--fonts-regular);
+  font-size: 14px; line-height: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+:where(.mk-frame) *, :where(.mk-frame) ::before, :where(.mk-frame) ::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: currentcolor; }
+:where(.mk-frame) code { font-family: var(--fonts-monospace); font-size: 12.5px; padding: 1px 4px; border-radius: 4px; background: var(--color-markup-code-inline); }
+:where(.mk-frame) a { color: var(--color-primary); text-decoration: none; }
+.mk-wide { width: 1080px; }
+.mk-narrow { width: 390px; }
+.mk-head { margin-bottom: 14px; }
+.mk-title { font-size: 20px; line-height: 28px; font-weight: var(--font-weight-semibold); }
+.mk-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; font-size: 13px; color: var(--color-text-light); }
+.mk-faint, .mk-light { color: var(--color-text-light); }
+.mk-body { display: grid; grid-template-columns: minmax(0, 1fr) 16px 300px; align-items: start; }
+.mk-side-narrow { margin-bottom: 12px; }
+.mk-composer-gap { height: 0; }
+.mk-tall { min-height: 4.5em; }
+.mk-chip { display: inline-flex; align-items: center; gap: 4px; }
+.mk-frame textarea::placeholder { color: var(--color-placeholder-text); }
+:where(.mk-frame) button { font: inherit; }
+.mk-frame .agent-composer { background: none; position: static; }
+.mk-frame .agent-ctx-turn { border: 1px solid var(--color-input-border); border-radius: var(--border-radius); background: var(--color-input-background); color: var(--color-text); }
+.mk-frame summary { list-style: none; }
+.mk-frame summary::-webkit-details-marker { display: none; }
+.mk-together { white-space: nowrap; } /* the figure and the line wrap as one */
+/* the page's @media (pointer: coarse) rules, which a phone gets */
+.mk-narrow .agent-seg button { min-height: 32px; }
+.mk-narrow .agent-composer-icon { width: 32px; height: 32px; }
+.mk-narrow .agent-pick { height: 32px; }
+.mk-narrow .agent-ctx-top { min-height: 32px; margin-block: -6px; }
+.mk-cap { font: 600 11px/1.3 system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #666; margin: 0 0 6px 2px; }
+.mk-table { border-collapse: collapse; background: #fff; font-size: 13px; }
+.mk-table td, .mk-table th { border: 1px solid #d6d6de; padding: 5px 8px; text-align: left; vertical-align: top; }
+.mk-table code { font-size: 12px; }
+</style></head><body><div class="mk"><div><h1>Kept sessions: the task page's line</h1><p class="lead">Step 5 of <a href="issue 1517">kept sessions</a> (<a href="issue 1522">#1522</a>); step 6 (<a href="issue 1523">#1523</a>) builds it. The record behind it is <a href="../../agents.md#the-record-of-a-turns-session">docs/anorak/agents.md, The record of a turn's session</a>. Drawn from the task page's own styles (generated by kept-sessions/gen.py), dark and light, wide and on a phone. Never a new row in the chat.</p></div><section><h2>A message that continued its session</h2><p class="note">The line sits with the turn&#x27;s other facts: after the context figure under the message box (the latest message), and first in the Context used card&#x27;s &quot;This task&quot; group (any message, with the card&#x27;s turn picker). A block the continued message didn&#x27;t send again says &quot;in the session&quot;: the agent has it from an earlier message.</p><div class="mk-cap">Wide, dark</div><div class="mk-row mk-shot" data-name="continued-dark"><div class="t-dark mk-frame mk-wide"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span style="font-family:var(--fonts-monospace)">task/42-dark-mode ← main</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-body"><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input mk-tall" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · Enter to send, Shift+Enter for a new line · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">41% · 412k / 1M</span> · <span class="mk-session" title="This message continued the session of the message before">Continued its session</span></span></p></div></div><div class="mk-gutter"></div><div class="mk-side"><aside class="agent-ctx"><details class="agent-ctx-card" open><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary><div class="agent-ctx-body"><select class="agent-ctx-turn"><option>Turn 7</option></select><div class="agent-ctx-meta">Loaded during turn 7</div><div class="agent-ctx-group"><div class="agent-ctx-group-name">This task</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Continued its session</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Instructions</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label" style="font-family:var(--fonts-monospace)">AGENTS.md</span><span class="ui mini basic label">repo</span><span style="flex:1"></span><span class="agent-ctx-faint">loaded</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Other tasks</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Task list at the start: 6 tasks</span><span class="tw-flex-1" style="flex:1"></span><span class="agent-ctx-faint">in the session</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Linked issues</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><a class="agent-ctx-label" href="#">#17 Dark mode</a><span class="tw-flex-1" style="flex:1"></span><span class="agent-ctx-faint">in the session</span></li></ul></div></div></details></aside></div></div></div></div><div class="mk-cap" style="margin-top:12px">Wide, light</div><div class="mk-row mk-shot" data-name="continued-light"><div class="t-light mk-frame mk-wide"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span style="font-family:var(--fonts-monospace)">task/42-dark-mode ← main</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-body"><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input mk-tall" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · Enter to send, Shift+Enter for a new line · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">41% · 412k / 1M</span> · <span class="mk-session" title="This message continued the session of the message before">Continued its session</span></span></p></div></div><div class="mk-gutter"></div><div class="mk-side"><aside class="agent-ctx"><details class="agent-ctx-card" open><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary><div class="agent-ctx-body"><select class="agent-ctx-turn"><option>Turn 7</option></select><div class="agent-ctx-meta">Loaded during turn 7</div><div class="agent-ctx-group"><div class="agent-ctx-group-name">This task</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Continued its session</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Instructions</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label" style="font-family:var(--fonts-monospace)">AGENTS.md</span><span class="ui mini basic label">repo</span><span style="flex:1"></span><span class="agent-ctx-faint">loaded</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Other tasks</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Task list at the start: 6 tasks</span><span class="tw-flex-1" style="flex:1"></span><span class="agent-ctx-faint">in the session</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Linked issues</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><a class="agent-ctx-label" href="#">#17 Dark mode</a><span class="tw-flex-1" style="flex:1"></span><span class="agent-ctx-faint">in the session</span></li></ul></div></div></details></aside></div></div></div></div><div class="mk-cap" style="margin-top:12px">Phone, dark and light</div><div class="mk-row mk-shot" data-name="continued-phone"><div class="t-dark mk-frame mk-narrow"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-side-narrow"><aside class="agent-ctx"><details class="agent-ctx-card"><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary></details></aside></div><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">41% · 412k / 1M</span> · <span class="mk-session" title="This message continued the session of the message before">Continued its session</span></span></p></div></div></div><div class="t-light mk-frame mk-narrow"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-side-narrow"><aside class="agent-ctx"><details class="agent-ctx-card"><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary></details></aside></div><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">41% · 412k / 1M</span> · <span class="mk-session" title="This message continued the session of the message before">Continued its session</span></span></p></div></div></div></div></section><section><h2>A message that started a new session, and why</h2><p class="note">The reason in plain words after &quot;New session&quot;. With more than one, the line under the message box shows the first, and the Context used card, which a tap or the keyboard opens, lists them all; the tooltip only repeats them. Every reason&#x27;s words are in the table below.</p><div class="mk-cap">Wide, dark</div><div class="mk-row mk-shot" data-name="new-dark"><div class="t-dark mk-frame mk-wide"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span style="font-family:var(--fonts-monospace)">task/42-dark-mode ← main</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-body"><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input mk-tall" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · Enter to send, Shift+Enter for a new line · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">5% · 46k / 1M</span> · <span class="mk-session" title="This message started a new session, with the conversation so far: the agent&#x27;s instructions changed, after a long pause">New session · the agent&#x27;s instructions changed</span></span></p></div></div><div class="mk-gutter"></div><div class="mk-side"><aside class="agent-ctx"><details class="agent-ctx-card" open><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary><div class="agent-ctx-body"><select class="agent-ctx-turn"><option>Turn 7</option></select><div class="agent-ctx-meta">Loaded during turn 7</div><div class="agent-ctx-group"><div class="agent-ctx-group-name">This task</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">New session</span><span class=agent-ctx-faint>the agent&#x27;s instructions changed, after a long pause</span></li><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Earlier turns 1–4, as a summary</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Instructions</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label" style="font-family:var(--fonts-monospace)">AGENTS.md</span><span class="ui mini basic label">repo</span><span style="flex:1"></span><span class="agent-ctx-faint">loaded</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Other tasks</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Task list at the start: 6 tasks</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Linked issues</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><a class="agent-ctx-label" href="#">#17 Dark mode</a></li></ul></div></div></details></aside></div></div></div></div><div class="mk-cap" style="margin-top:12px">Wide, light</div><div class="mk-row mk-shot" data-name="new-light"><div class="t-light mk-frame mk-wide"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span style="font-family:var(--fonts-monospace)">task/42-dark-mode ← main</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-body"><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input mk-tall" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · Enter to send, Shift+Enter for a new line · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">5% · 46k / 1M</span> · <span class="mk-session" title="This message started a new session, with the conversation so far: the agent&#x27;s instructions changed, after a long pause">New session · the agent&#x27;s instructions changed</span></span></p></div></div><div class="mk-gutter"></div><div class="mk-side"><aside class="agent-ctx"><details class="agent-ctx-card" open><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary><div class="agent-ctx-body"><select class="agent-ctx-turn"><option>Turn 7</option></select><div class="agent-ctx-meta">Loaded during turn 7</div><div class="agent-ctx-group"><div class="agent-ctx-group-name">This task</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">New session</span><span class=agent-ctx-faint>the agent&#x27;s instructions changed, after a long pause</span></li><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Earlier turns 1–4, as a summary</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Instructions</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label" style="font-family:var(--fonts-monospace)">AGENTS.md</span><span class="ui mini basic label">repo</span><span style="flex:1"></span><span class="agent-ctx-faint">loaded</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Other tasks</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Task list at the start: 6 tasks</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Linked issues</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><a class="agent-ctx-label" href="#">#17 Dark mode</a></li></ul></div></div></details></aside></div></div></div></div><div class="mk-cap" style="margin-top:12px">Phone, dark and light</div><div class="mk-row mk-shot" data-name="new-phone"><div class="t-dark mk-frame mk-narrow"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-side-narrow"><aside class="agent-ctx"><details class="agent-ctx-card"><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary></details></aside></div><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">5% · 46k / 1M</span> · <span class="mk-session" title="This message started a new session, with the conversation so far: the agent&#x27;s instructions changed, after a long pause">New session · the agent&#x27;s instructions changed</span></span></p></div></div></div><div class="t-light mk-frame mk-narrow"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-side-narrow"><aside class="agent-ctx"><details class="agent-ctx-card"><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary></details></aside></div><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">5% · 46k / 1M</span> · <span class="mk-session" title="This message started a new session, with the conversation so far: the agent&#x27;s instructions changed, after a long pause">New session · the agent&#x27;s instructions changed</span></span></p></div></div></div></div></section><section><h2>The reasons in words</h2><table class="mk-table mk-shot" data-name="reasons"><tr><th>Code</th><th>The line says</th><th>When</th></tr><tr><td><code>first</code></td><td>New session</td><td>the first message of planning or of building: nothing to continue</td></tr><tr><td><code>takeover</code></td><td>New session · after a takeover</td><td>someone else took the task over since</td></tr><tr><td><code>unfinished</code></td><td>New session · the last message didn&#x27;t finish</td><td>it failed, was stopped or lost its agent host, or this is a retry</td></tr><tr><td><code>between</code></td><td>New session · other work ran in between</td><td>planning ran between two building messages, or the other way round</td></tr><tr><td><code>too_much</code></td><td>New session · too much happened since</td><td>what happened since can&#x27;t all be told in lines, or is over 64 KiB</td></tr><tr><td><code>engine</code></td><td>New session · switched to Codex</td><td>the task runs on another engine now</td></tr><tr><td><code>model_server</code></td><td>New session · switched model server</td><td>the task runs on another model server, or moved to or from one</td></tr><tr><td><code>other_task</code></td><td>New session · another task used the folder</td><td>a project folder&#x27;s session was another task&#x27;s</td></tr><tr><td><code>instructions</code></td><td>New session · the agent&#x27;s instructions changed</td><td>the agent the task runs as was edited</td></tr><tr><td><code>rules</code></td><td>New session · its tools or settings changed</td><td>a setting behind one of its tools changed</td></tr><tr><td><code>references</code></td><td>New session · something it was told is gone</td><td>the memory, the linked issues, the other tasks or the epic it was given are empty now</td></tr><tr><td><code>pause</code></td><td>New session · after a long pause</td><td>its prompt cache ran out with a big context: starting new costs less</td></tr><tr><td><code>compacted</code></td><td>New session · its last session was shortened</td><td>the agent shortened the session by itself: its summary may lack what it was told</td></tr><tr><td><code>state</code></td><td>New session · its saved session couldn&#x27;t be used</td><td>the agent host couldn&#x27;t use what it kept</td></tr><tr><td><code>gone</code></td><td>New session · the old session was gone</td><td>the engine no longer had it (Claude Code deletes one after 30 days)</td></tr><tr><td><code>continue_failed</code></td><td>New session · continuing failed</td><td>continuing didn&#x27;t start, before the message was sent</td></tr><tr><td><code>folder</code></td><td>New session · the folder was made again</td><td>the task&#x27;s folder was made again, and nothing above</td></tr><tr><td><code>none</code></td><td>New session · nothing was kept from the last message</td><td>no session was kept and the cause isn&#x27;t known</td></tr></table></section><section><h2>A message in which the agent shortened its session by itself</h2><p class="note">Claude Code compacts a session near its window. The context figure drops to the new size, and the line says the agent shortened its session; the card says at how many tokens. A host shows it whatever its switch, as it happens in any long message. The next message starts a new session (&quot;its last session was shortened&quot;).</p><div class="mk-cap">Wide, dark</div><div class="mk-row mk-shot" data-name="shortened-dark"><div class="t-dark mk-frame mk-wide"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span style="font-family:var(--fonts-monospace)">task/42-dark-mode ← main</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-body"><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input mk-tall" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · Enter to send, Shift+Enter for a new line · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">4% · 38k / 1M</span> · <span class="mk-session" title="The agent shortened its session at 967k tokens: it goes on from a summary">Continued its session · Shortened its session</span></span></p></div></div><div class="mk-gutter"></div><div class="mk-side"><aside class="agent-ctx"><details class="agent-ctx-card" open><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary><div class="agent-ctx-body"><select class="agent-ctx-turn"><option>Turn 7</option></select><div class="agent-ctx-meta">Loaded during turn 7</div><div class="agent-ctx-group"><div class="agent-ctx-group-name">This task</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Continued its session</span></li><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Shortened its session</span><span class=agent-ctx-faint>at 967k tokens</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Instructions</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label" style="font-family:var(--fonts-monospace)">AGENTS.md</span><span class="ui mini basic label">repo</span><span style="flex:1"></span><span class="agent-ctx-faint">loaded</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Other tasks</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Task list at the start: 6 tasks</span><span class="tw-flex-1" style="flex:1"></span><span class="agent-ctx-faint">in the session</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Linked issues</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><a class="agent-ctx-label" href="#">#17 Dark mode</a><span class="tw-flex-1" style="flex:1"></span><span class="agent-ctx-faint">in the session</span></li></ul></div></div></details></aside></div></div></div></div><div class="mk-cap" style="margin-top:12px">Wide, light</div><div class="mk-row mk-shot" data-name="shortened-light"><div class="t-light mk-frame mk-wide"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span style="font-family:var(--fonts-monospace)">task/42-dark-mode ← main</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-body"><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input mk-tall" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · Enter to send, Shift+Enter for a new line · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">4% · 38k / 1M</span> · <span class="mk-session" title="The agent shortened its session at 967k tokens: it goes on from a summary">Continued its session · Shortened its session</span></span></p></div></div><div class="mk-gutter"></div><div class="mk-side"><aside class="agent-ctx"><details class="agent-ctx-card" open><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary><div class="agent-ctx-body"><select class="agent-ctx-turn"><option>Turn 7</option></select><div class="agent-ctx-meta">Loaded during turn 7</div><div class="agent-ctx-group"><div class="agent-ctx-group-name">This task</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Continued its session</span></li><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Shortened its session</span><span class=agent-ctx-faint>at 967k tokens</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Instructions</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label" style="font-family:var(--fonts-monospace)">AGENTS.md</span><span class="ui mini basic label">repo</span><span style="flex:1"></span><span class="agent-ctx-faint">loaded</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Other tasks</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Task list at the start: 6 tasks</span><span class="tw-flex-1" style="flex:1"></span><span class="agent-ctx-faint">in the session</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Linked issues</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><a class="agent-ctx-label" href="#">#17 Dark mode</a><span class="tw-flex-1" style="flex:1"></span><span class="agent-ctx-faint">in the session</span></li></ul></div></div></details></aside></div></div></div></div><div class="mk-cap" style="margin-top:12px">Phone, dark and light</div><div class="mk-row mk-shot" data-name="shortened-phone"><div class="t-dark mk-frame mk-narrow"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-side-narrow"><aside class="agent-ctx"><details class="agent-ctx-card"><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary></details></aside></div><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">4% · 38k / 1M</span> · <span class="mk-session" title="The agent shortened its session at 967k tokens: it goes on from a summary">Continued its session · Shortened its session</span></span></p></div></div></div><div class="t-light mk-frame mk-narrow"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-side-narrow"><aside class="agent-ctx"><details class="agent-ctx-card"><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary></details></aside></div><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">4% · 38k / 1M</span> · <span class="mk-session" title="The agent shortened its session at 967k tokens: it goes on from a summary">Continued its session · Shortened its session</span></span></p></div></div></div></div></section><section><h2>An agent host with the switch off, or an older one</h2><p class="note">Nothing is added: the line under the message box and the Context used card are as they are today.</p><div class="mk-cap">Wide, dark</div><div class="mk-row mk-shot" data-name="off-dark"><div class="t-dark mk-frame mk-wide"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span style="font-family:var(--fonts-monospace)">task/42-dark-mode ← main</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-body"><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input mk-tall" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · Enter to send, Shift+Enter for a new line · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">12% · 118k / 1M</span></span></p></div></div><div class="mk-gutter"></div><div class="mk-side"><aside class="agent-ctx"><details class="agent-ctx-card" open><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary><div class="agent-ctx-body"><select class="agent-ctx-turn"><option>Turn 7</option></select><div class="agent-ctx-meta">Loaded during turn 7</div><div class="agent-ctx-group"><div class="agent-ctx-group-name">This task</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Earlier turns 1–4, as a summary</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Instructions</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label" style="font-family:var(--fonts-monospace)">AGENTS.md</span><span class="ui mini basic label">repo</span><span style="flex:1"></span><span class="agent-ctx-faint">loaded</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Other tasks</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Task list at the start: 6 tasks</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Linked issues</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><a class="agent-ctx-label" href="#">#17 Dark mode</a></li></ul></div></div></details></aside></div></div></div></div><div class="mk-cap" style="margin-top:12px">Wide, light</div><div class="mk-row mk-shot" data-name="off-light"><div class="t-light mk-frame mk-wide"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span style="font-family:var(--fonts-monospace)">task/42-dark-mode ← main</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-body"><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input mk-tall" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · Enter to send, Shift+Enter for a new line · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">12% · 118k / 1M</span></span></p></div></div><div class="mk-gutter"></div><div class="mk-side"><aside class="agent-ctx"><details class="agent-ctx-card" open><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary><div class="agent-ctx-body"><select class="agent-ctx-turn"><option>Turn 7</option></select><div class="agent-ctx-meta">Loaded during turn 7</div><div class="agent-ctx-group"><div class="agent-ctx-group-name">This task</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Earlier turns 1–4, as a summary</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Instructions</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label" style="font-family:var(--fonts-monospace)">AGENTS.md</span><span class="ui mini basic label">repo</span><span style="flex:1"></span><span class="agent-ctx-faint">loaded</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Other tasks</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><span class="agent-ctx-label">Task list at the start: 6 tasks</span></li></ul></div><div class="agent-ctx-group"><div class="agent-ctx-group-name">Linked issues</div><ul><li class="agent-ctx-row"><span class="agent-ctx-dot"></span><a class="agent-ctx-label" href="#">#17 Dark mode</a></li></ul></div></div></details></aside></div></div></div></div><div class="mk-cap" style="margin-top:12px">Phone, dark and light</div><div class="mk-row mk-shot" data-name="off-phone"><div class="t-dark mk-frame mk-narrow"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-side-narrow"><aside class="agent-ctx"><details class="agent-ctx-card"><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary></details></aside></div><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">12% · 118k / 1M</span></span></p></div></div></div><div class="t-light mk-frame mk-narrow"><div class="mk-head"><div class="mk-title">Add a dark mode toggle <span class="mk-faint">#42</span></div><div class="mk-meta"><span class="agent-where">alex/webapp</span><span>alex driving</span><span class="agent-pill" title="What ran the latest turn">Claude Code · Sonnet 5.5 · high effort · subscription</span></div></div><div class="mk-side-narrow"><aside class="agent-ctx"><details class="agent-ctx-card"><summary class="agent-ctx-top"><span class="agent-ctx-head"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-book" width="14" height="14" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.74 3.74 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574M8.755 4.75l-.004 7.322a3.75 3.75 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25"/></svg> Context used</span><span class="agent-ctx-faint">Turn 7 · 1 loaded</span><span style="flex:1"></span><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-chevron-down" width="14" height="14" aria-hidden="true"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.75.75 0 0 1 1.06 0"/></svg></summary></details></aside></div><div class="mk-main"><div class="agent-chat"><div class="agent-msg agent-msg-human"><span class="agent-msg-avatar mk-av"></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>alex</strong><span class="ui mini basic label">Work</span><span class="mk-faint">2 minutes ago</span></div><div class="agent-bubble">Also remember the choice in local storage.</div></div></div><div class="agent-msg"><span class="agent-msg-avatar agent-anorak"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-sparkle-fill" width="16" height="16" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l.478 1.306a7.5 7.5 0 0 0 4.464 4.464l1.305.478a.5.5 0 0 1 0 .94l-1.305.478a7.5 7.5 0 0 0-4.464 4.464l-.478 1.305a.5.5 0 0 1-.94 0l-.478-1.305a7.5 7.5 0 0 0-4.464-4.464L1.282 8.47a.5.5 0 0 1 0-.94l1.306-.478a7.5 7.5 0 0 0 4.464-4.464Z"/></svg></span><div class="agent-msg-body"><div class="agent-msg-who"><strong>Anorak</strong><span class="agent-msg-agent">Coding</span></div><div class="agent-reply">Done: the toggle now saves <code>theme</code> in local storage and reads it before the first paint, so the page never flashes light. The tests in <code>theme.test.ts</code> cover both.</div></div></div></div><div class="agent-composer"><div class="agent-composer-box"><textarea class="agent-composer-input" rows="1" placeholder="Reply to Anorak…"></textarea><div class="agent-composer-controls"><button class="agent-composer-icon" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-paperclip" width="16" height="16" aria-hidden="true"><path d="M12.212 3.02a1.753 1.753 0 0 0-2.478.003l-5.83 5.83a3 3 0 0 0-.88 2.127c0 .795.315 1.551.88 2.116.567.567 1.333.89 2.126.89.79 0 1.548-.321 2.116-.89l5.48-5.48a.75.75 0 0 1 1.061 1.06l-5.48 5.48a4.5 4.5 0 0 1-3.177 1.33c-1.2 0-2.345-.487-3.187-1.33a4.48 4.48 0 0 1-1.32-3.177c0-1.195.475-2.341 1.32-3.186l5.83-5.83a3.25 3.25 0 0 1 5.553 2.297c0 .863-.343 1.691-.953 2.301L7.439 12.39c-.375.377-.884.59-1.416.593a2 2 0 0 1-1.412-.593 1.99 1.99 0 0 1 0-2.828l5.48-5.48a.75.75 0 0 1 1.042.018.75.75 0 0 1 .018 1.042l-5.48 5.48a.49.49 0 0 0 0 .707.5.5 0 0 0 .352.154.5.5 0 0 0 .356-.154l5.833-5.827a1.755 1.755 0 0 0 0-2.481Z"/></svg></button><div class="agent-seg"><button type="button" class="active">Work</button><button type="button">Plan</button></div><span class="agent-pick mk-chip">Coding</span><span class="agent-pick mk-chip"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-eye" width="14" height="14" aria-hidden="true"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></svg> No reviews</span><span class="agent-composer-ends"><button class="agent-send" type="button"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-arrow-up" width="16" height="16" aria-hidden="true"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-.018 1.042.75.75 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0"/></svg></button></span></div></div><p class="agent-composer-foot mk-light"><svg style="vertical-align:-2px;fill:currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="svg octicon-lock" width="12" height="12" aria-hidden="true"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></svg> Saved with this repo · visible to anyone who can read its code · <span class="mk-together"><span class="agent-meter" title="How much of the context window the latest turn's session used">12% · 118k / 1M</span></span></p></div></div></div></div></section></div></body></html>

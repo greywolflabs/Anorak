@@ -454,6 +454,18 @@ var structuralKeys = map[string]bool{
 	"login": true, "options": true, "checkpoint": true, "expires_at": true, "head_sha": true, "verdict": true, "permission_pin": true, "pin": true, "seal": true,
 }
 
+// keptKeys are the agent's names that place its events: a call's ID, the sub-agent call it was made under, and a
+// sub-agent's type, model and effort. They are redacted as content, but kept when a turn's content is left out, so its
+// calls still pair with their results and its sub-agents can be found, counted and closed.
+var (
+	keptKeys     = map[string]bool{"call_id": true, "parent": true}
+	keptSubAgent = map[string]bool{"type": true, "model": true, "effort": true}
+)
+
+func keptKey(depth int, top, key string) bool {
+	return depth == 1 && keptKeys[key] || depth == 2 && top == "sub_agent" && keptSubAgent[key]
+}
+
 // SanitizeData redacts every string in an event's data except the top-level structural fields, and leaves numbers
 // exactly as they were. Agent output is cut to MaxFieldBytes per field, binary output becomes a marker, and an agent
 // event over MaxEventBytes has its content fields replaced by markers. A user's text over a limit is refused with
@@ -463,7 +475,7 @@ func (s *Sanitizer) SanitizeData(data json.Value, fromAgent bool) (json.Value, i
 		return data, 0, nil
 	}
 	w := &dataWalker{s: s, fromAgent: fromAgent}
-	v, err := w.walk(data, 0, "")
+	v, err := w.walk(data, 0, "", "")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -479,10 +491,17 @@ func (s *Sanitizer) SanitizeData(data json.Value, fromAgent bool) (json.Value, i
 		return nil, 0, ErrTooLarge
 	}
 	for k, sub := range top {
-		if !structuralKeys[k] {
-			b, _ := json.MarshalDeterministic(sub)
-			top[k] = omittedMarker(len(b), false)
+		if structuralKeys[k] || keptKeys[k] {
+			continue
 		}
+		b, _ := json.MarshalDeterministic(sub)
+		if k == "sub_agent" { // its shape stays, with its name left out
+			if kept, err := (&dataWalker{omit: true}).walk(b, 1, k, k); err == nil {
+				top[k] = kept
+				continue
+			}
+		}
+		top[k] = omittedMarker(len(b), false)
 	}
 	if out, err = json.MarshalDeterministic(top); err != nil || len(out) > MaxEventBytes {
 		return nil, 0, cmp.Or(err, ErrTooLarge)
@@ -497,8 +516,9 @@ type dataWalker struct {
 	contentBytes int
 }
 
-// walk decodes one JSON value. Numbers, booleans and null stay as raw JSON, so they keep their exact form.
-func (w *dataWalker) walk(raw json.Value, depth int, key string) (any, error) {
+// walk decodes one JSON value under the top-level key top. Numbers, booleans and null stay as raw JSON, so they keep
+// their exact form.
+func (w *dataWalker) walk(raw json.Value, depth int, top, key string) (any, error) {
 	switch first := firstByte(raw); first {
 	case '{':
 		var m map[string]json.Value
@@ -507,11 +527,15 @@ func (w *dataWalker) walk(raw json.Value, depth int, key string) (any, error) {
 		}
 		out := make(map[string]any, len(m))
 		for k, sub := range m {
-			v, err := w.walk(sub, depth+1, k)
+			under := top
+			if depth == 0 {
+				under = k
+			}
+			v, err := w.walk(sub, depth+1, under, k)
 			if err != nil {
 				return nil, err
 			}
-			if depth > 0 && !w.omit {
+			if depth > 0 && !w.omit && (depth > 1 || top != "sub_agent") { // sub_agent's keys are its schema's
 				k, err = w.text(k)
 				if err != nil {
 					return nil, err
@@ -530,7 +554,7 @@ func (w *dataWalker) walk(raw json.Value, depth int, key string) (any, error) {
 		}
 		out := make([]any, len(a))
 		for i, sub := range a {
-			v, err := w.walk(sub, depth+1, key)
+			v, err := w.walk(sub, depth+1, top, key)
 			if err != nil {
 				return nil, err
 			}
@@ -545,6 +569,10 @@ func (w *dataWalker) walk(raw json.Value, depth int, key string) (any, error) {
 		if depth == 1 && structuralKeys[key] {
 			return str, nil
 		}
+		if w.omit && keptKey(depth, top, key) {
+			w.contentBytes += len(str)
+			return str, nil
+		}
 		return w.text(str)
 	}
 	return raw, nil
@@ -556,7 +584,7 @@ func CanonicalJSON(data json.Value) (json.Value, error) {
 	if len(data) == 0 {
 		return data, nil
 	}
-	v, err := (&dataWalker{}).walk(data, 0, "")
+	v, err := (&dataWalker{}).walk(data, 0, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -570,17 +598,17 @@ func ContentBytes(data json.Value) int {
 		return 0
 	}
 	w := &dataWalker{}
-	if _, err := w.walk(data, 0, ""); err != nil {
+	if _, err := w.walk(data, 0, "", ""); err != nil {
 		return len(data)
 	}
 	return w.contentBytes
 }
 
 // OmitContent replaces every content string of an event's data with an omission marker, for output past the turn's
-// budget. Structural fields stay.
+// budget. Structural fields and keptKeys stay.
 func OmitContent(data json.Value) json.Value {
 	w := &dataWalker{omit: true}
-	v, err := w.walk(data, 0, "")
+	v, err := w.walk(data, 0, "", "")
 	if err != nil {
 		return json.Value(`{}`)
 	}

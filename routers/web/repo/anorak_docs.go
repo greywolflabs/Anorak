@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/anorak/docs"
 	docs_text "gitea.dev/modules/anorak/docs/text"
 	"gitea.dev/modules/httplib"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/markup/markdown"
@@ -59,8 +60,12 @@ type DocsFolder struct {
 	Files            int
 	Updated          timeutil.TimeStamp
 	By               *user_model.User
-	added            int // its files added on the share that nobody opened yet
+	added            int  // its files added on the share that nobody opened yet
+	onShare          bool // Files counts only what Anorak has read there
 }
+
+// FilesKnown reports whether Files can be said: on a share, folders under it may have files nobody opened yet.
+func (f *DocsFolder) FilesKnown() bool { return !f.onShare }
 
 // AddedOnShare reports whether every file in the folder was added on the share and nobody opened one yet.
 func (f *DocsFolder) AddedOnShare() bool { return f.Files > 0 && f.added == f.Files }
@@ -258,7 +263,7 @@ func docsList(ctx *context.Context, folder docs.Path) {
 	folders := map[string]*DocsFolder{}
 	for _, p := range listed.Folders { // the share's, empty ones too
 		name := path.Base(p)
-		f := &DocsFolder{Name: name, Path: path.Join(folderPath, name)}
+		f := &DocsFolder{Name: name, Path: path.Join(folderPath, name), onShare: true}
 		f.Link = docsLink(ctx, f.Path)
 		folders[strings.ToLower(name)] = f
 	}
@@ -272,7 +277,7 @@ func docsList(ctx *context.Context, folder docs.Path) {
 		key := strings.ToLower(segments[0])
 		f := folders[key]
 		if f == nil {
-			f = &DocsFolder{Name: segments[0], Path: path.Join(folderPath, segments[0])}
+			f = &DocsFolder{Name: segments[0], Path: path.Join(folderPath, segments[0]), onShare: listed.Share}
 			f.Link = docsLink(ctx, f.Path)
 			folders[key] = f
 		}
@@ -1037,15 +1042,46 @@ func DocsMoveFolder(ctx *context.Context) {
 	ctx.JSONRedirect(docsLink(ctx, to.String()))
 }
 
-// DocsDeleteFolder moves ?folder= with everything under it to Deleted files.
+// DocsFolderFiles is what the Delete dialog says before ?folder= goes: how many files, read on the share first, and
+// their print and the folders read, which the delete sends back so it takes no file or folder the dialog didn't count.
+func DocsFolderFiles(ctx *context.Context) {
+	folder, err := docs.NormalizePath(ctx.FormString("folder"))
+	if err != nil {
+		docsJSONError(ctx, err)
+		return
+	}
+	files, folderPrint, seen, capped, err := anorak_service.ReadDriveFolder(ctx, docsDrive(ctx), folder.String())
+	if err != nil {
+		docsJSONError(ctx, err)
+		return
+	}
+	out := map[string]any{"files": files, "print": folderPrint, "folders": seen, "button": ctx.Locale.TrString("repo.docs.delete_files", files)}
+	if capped {
+		out["more"] = ctx.Locale.TrString("repo.docs.folder_more", setting.AnorakDocs.ShareMaxFiles)
+	}
+	ctx.JSON(http.StatusOK, out)
+}
+
+// DocsDeleteFolder moves ?folder= with everything under it to Deleted files: with ?print= and ?folders=, only the
+// files and folders DocsFolderFiles counted.
 func DocsDeleteFolder(ctx *context.Context) {
 	folder, err := docs.NormalizePath(ctx.FormString("folder"))
 	if err != nil {
 		docsJSONError(ctx, err)
 		return
 	}
-	gone, kept, err := anorak_service.DeleteDriveFolder(ctx, docsDrive(ctx), docsWriter(ctx), folder.String())
-	if err != nil {
+	var seen []string
+	if s := ctx.FormString("folders"); s != "" {
+		if err := json.Unmarshal([]byte(s), &seen); err != nil {
+			ctx.JSONError(ctx.Locale.TrString("repo.docs.error_folder_changed"))
+			return
+		}
+	}
+	gone, kept, err := anorak_service.DeleteDriveFolderAt(ctx, docsDrive(ctx), docsWriter(ctx), folder.String(), ctx.FormString("print"), seen)
+	if errors.Is(err, anorak_service.ErrDocConflict) {
+		ctx.JSONError(ctx.Locale.TrString("repo.docs.error_folder_changed"))
+		return
+	} else if err != nil {
 		docsJSONError(ctx, err)
 		return
 	}

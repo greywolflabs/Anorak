@@ -76,8 +76,14 @@ func TestFetchRepoUpstream(t *testing.T) {
 		require.NoError(t, err)
 	}
 	age()
-	f.must(0, AgentCommand{Op: OpCreate, Title: "Plan", BaseBranch: "master", Engine: "claude", Model: "opus", Text: "plan"})
+	planning := f.task(f.must(0, AgentCommand{Op: OpCreate, Title: "Plan", BaseBranch: "master", Engine: "claude", Model: "opus", Text: "plan"}).Index)
 	assert.Equal(t, ahead, git(local, "rev-parse", agent.UpstreamRefPrefix+"heads/master"), "planning starts no branch, so it fetches nothing")
+	files, err := startFiles(f.ctx, repo, planning)
+	require.NoError(t, err)
+	assert.Equal(t, &api.AgentGitFiles{Of: "base", Name: "master", SHA: ahead, Upstream: true}, files, "the start as the refs stand: upstream's, as fetched, not its move since")
+	_, start, err := newTaskBranch(f.ctx, repo, planning)
+	require.NoError(t, err)
+	assert.Equal(t, start, files.SHA, "the commit a build turn would start from without a newer fetch")
 	index := f.must(0, AgentCommand{Op: OpCreate, Title: "Upstream", BaseBranch: "master", Engine: "claude", Model: "opus", Text: "build", Mode: agent.PhaseBuild}).Index
 	task := f.task(index)
 	assert.Equal(t, later, task.BranchSHA, "a build fetches first, and the task starts from upstream's latest")

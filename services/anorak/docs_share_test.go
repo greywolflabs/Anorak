@@ -6,6 +6,9 @@ package anorak
 import (
 	"context"
 	"errors"
+	"io"
+	"path"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,7 +87,6 @@ func TestDriveShareRead(t *testing.T) {
 	fake.PutLink("link")
 	fake.Put(".DS_Store", []byte("junk"))
 	fake.Put(".anorak-x1", nil)
-	fake.Put("é.txt", []byte("nfd"))
 
 	list, err := ListDriveFolder(ctx, d, "")
 	require.NoError(t, err)
@@ -94,8 +96,8 @@ func TestDriveShareRead(t *testing.T) {
 	for _, s := range list.Skipped {
 		skipped = append(skipped, s.Path)
 	}
-	assert.Equal(t, []string{"c.txt", "é.txt", "link"}, skipped, "a case twin, a name that isn't NFC and a link; junk drops silently")
-	assert.Len(t, DriveShareSkipped(f.shareRow()), 3, "kept on the storage row")
+	assert.Equal(t, []string{"c.txt", "link"}, skipped, "a case twin and a link; junk drops silently")
+	assert.Len(t, DriveShareSkipped(f.shareRow()), 2, "kept on the storage row")
 	assert.Equal(t, []string{"a.txt", "C.txt", "z.txt"}, f.drivePaths(docs.KindDoc))
 	assert.Equal(t, []string{"uploaded doc C.txt", "uploaded doc a.txt", "uploaded doc z.txt"}, driveChanges(t))
 	changes, err := anorak_model.ListDriveChanges(ctx, 1)
@@ -171,7 +173,7 @@ func TestDriveShareRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a.txt", "c.txt"}, f.drivePaths(docs.KindDoc), "c.txt takes C.txt's row, the others go")
 	assert.Empty(t, f.drivePaths(docs.KindBin), "nothing kept here: gone for good")
-	assert.Len(t, DriveShareSkipped(f.shareRow()), 2)
+	assert.Len(t, DriveShareSkipped(f.shareRow()), 1)
 	c, err := GetDriveFile(ctx, d, "c.txt")
 	require.NoError(t, err)
 	assert.Equal(t, "c2", f.read(c, c.LatestRevisionID))
@@ -341,4 +343,279 @@ func TestDriveShareWalk(t *testing.T) {
 	assert.Equal(t, "new", f.read(doc, doc.LatestRevisionID))
 	assert.Empty(t, doc.ShareToken, "stored on this server now")
 	assert.Equal(t, []byte("t"), fake.Data("top.txt"), "the share is left as it is")
+}
+
+// TestDriveShareNFDNames: names a share spells in NFD, as macOS writes them, show in NFC like the rest, and every read
+// and write reaches the share's own spelling; a name differing from another only by Unicode form is skipped like a
+// case twin.
+func TestDriveShareNFDNames(t *testing.T) {
+	f := newDocsFixture(t)
+	ctx := f.ctx
+	fake, _ := f.onShare()
+	d := RepoDrive(f.repo)
+	driveSignals(t)
+	addDriveTrigger(t, "drive", &anorak_model.EventConfig{Type: "drive"})
+	defer test.MockVariableValue(&shareRecordFails, nil)()
+	const nfdDir, nfcDir = "Cafe\u0301", "Caf\u00e9"
+	const nfdName, nfcName = "re\u0301sume\u0301.md", "r\u00e9sum\u00e9.md"
+
+	fake.Put(nfdDir+"/"+nfdName, []byte("bonjour"))
+	fake.Put("twin-"+nfdName, []byte("nfd"))
+	fake.Put("twin-"+nfcName, []byte("nfc"))
+	a, err := GetDriveFile(ctx, d, nfcDir+"/"+nfcName)
+	require.NoError(t, err, "opens before any listing found it")
+	assert.Equal(t, nfcDir+"/"+nfcName, a.Path().String())
+	assert.Equal(t, nfdDir+"/"+nfdName, a.SharePath())
+	assert.Equal(t, "bonjour", f.read(a, a.LatestRevisionID))
+
+	list, err := ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{nfcDir}, list.Folders, "in NFC, as the Drive names it")
+	require.Len(t, list.Skipped, 1)
+	assert.Equal(t, ShareSkip{Path: "twin-" + nfcName, Reason: "its name differs from twin-" + nfdName + " only by its Unicode form"}, list.Skipped[0])
+	twin := f.docAt("twin-" + nfcName)
+	assert.Equal(t, "nfd", f.read(twin, twin.LatestRevisionID), "the first by bytes shows")
+	sub, err := ListDriveFolder(ctx, d, nfcDir)
+	require.NoError(t, err)
+	assert.Len(t, sub.Docs, 1)
+	f.openIndex()
+	f.index()
+	assert.Equal(t, []string{nfcDir + "/" + nfcName}, f.paths(f.search("bonjour")))
+
+	removeOnShare(t, fake, "twin-"+nfdName)
+	changes := len(driveChanges(t))
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	now := f.docAt("twin-" + nfcName)
+	assert.Equal(t, twin.ID, now.ID, "the other spelling takes its row")
+	assert.Equal(t, "twin-"+nfcName, now.SharePath())
+	assert.Equal(t, "nfc", f.read(now, now.LatestRevisionID))
+	assert.Equal(t, []string{"changed doc twin-" + nfcName}, driveChanges(t)[changes:], "not moved: its Drive path is the same")
+	assert.Empty(t, DriveShareSkipped(f.shareRow()))
+
+	// writes go to the share's spelling; new names are written in NFC, in the share's folders
+	_, _, err = f.put(f.owner, nfcDir+"/"+nfcName, "salut", PutDocOptions{BaseRevisionID: a.LatestRevisionID})
+	require.NoError(t, err)
+	assert.Equal(t, "salut", string(fake.Data(nfdDir+"/"+nfdName)))
+	n, _, err := f.put(f.owner, nfcDir+"/new.md", "n", PutDocOptions{CreateOnly: true})
+	require.NoError(t, err)
+	assert.Equal(t, nfdDir+"/new.md", n.SharePath(), "in the share's folder, not a second one")
+	assert.Equal(t, nfcDir+"/new.md", n.Path().String())
+	fake.Put(nfdDir+"/e\u0301te\u0301.md", []byte("theirs"))
+	_, _, err = f.put(f.owner, nfcDir+"/\u00e9t\u00e9.md", "mine", PutDocOptions{CreateOnly: true})
+	require.ErrorIs(t, err, ErrDocExists, "the share has it in another form")
+	assert.Equal(t, "theirs", string(fake.Data(nfdDir+"/e\u0301te\u0301.md")))
+	assert.Nil(t, fake.Data(nfdDir+"/\u00e9t\u00e9.md"))
+	made, err := MakeDriveFolder(ctx, d, f.owner, nfcDir+"/Sub")
+	require.NoError(t, err)
+	assert.Equal(t, nfcDir+"/Sub", made)
+	assert.Contains(t, fake.Names(), nfdDir+"/Sub")
+
+	// rename by case, then a move whose record fails: settled later as the same doc
+	a, err = RenameDoc(ctx, d, f.owner, a.ID, "R\u00e9sum\u00e9.md")
+	require.NoError(t, err)
+	assert.Equal(t, nfcDir+"/R\u00e9sum\u00e9.md", a.Path().String())
+	assert.Equal(t, "salut", string(fake.Data(nfdDir+"/R\u00e9sum\u00e9.md")))
+	assert.Nil(t, fake.Data(nfdDir+"/"+nfdName))
+	shareRecordFails = func() error { shareRecordFails = nil; return errors.New("the database went away") }
+	_, err = MoveDoc(ctx, d, f.owner, a.ID, nfcDir+"/Sub/a.md")
+	require.Error(t, err)
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	moved := f.docAt(nfcDir + "/Sub/a.md")
+	assert.Equal(t, a.ID, moved.ID)
+	assert.Equal(t, nfdDir+"/Sub/a.md", moved.SharePath())
+
+	// a folder move takes each file's own spelling with it, also when its record is made later from the journal
+	shareRecordFails = func() error { shareRecordFails = nil; return errors.New("the database went away") }
+	_, err = MoveFolder(ctx, d, f.owner, nfcDir, "Moved")
+	require.Error(t, err)
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	theirs := f.docAt("Moved/\u00e9t\u00e9.md")
+	assert.Equal(t, "Moved/e\u0301te\u0301.md", theirs.SharePath())
+	assert.Equal(t, "theirs", f.read(theirs, theirs.LatestRevisionID))
+	assert.Equal(t, "Moved/Sub/a.md", f.docAt("Moved/Sub/a.md").SharePath())
+
+	// delete and restore into a folder spelled in NFD, then delete the folder with what its count read
+	fake.Put("Vieux/Anne\u0301e/x.md", []byte("x"))
+	x, err := GetDriveFile(ctx, d, "Vieux/Ann\u00e9e/x.md")
+	require.NoError(t, err)
+	require.NoError(t, DeleteDoc(ctx, d, f.owner, x.ID))
+	assert.Nil(t, fake.Data("Vieux/Anne\u0301e/x.md"))
+	_, err = RestoreFromBin(ctx, d, f.owner, x.ID, "", false)
+	require.NoError(t, err)
+	assert.Equal(t, "x", string(fake.Data("Vieux/Anne\u0301e/x.md")))
+	assert.Equal(t, "Vieux/Anne\u0301e/x.md", f.docAt("Vieux/Ann\u00e9e/x.md").SharePath())
+	_, err = MakeDriveFolder(ctx, d, f.owner, "Vieux/Ann\u00e9e/Empty")
+	require.NoError(t, err)
+	files, folderPrint, seen, _, err := ReadDriveFolder(ctx, d, "Vieux")
+	require.NoError(t, err)
+	assert.Equal(t, 1, files)
+	_, kept, err := DeleteDriveFolderAt(ctx, d, f.owner, "Vieux", folderPrint, seen)
+	require.NoError(t, err)
+	assert.False(t, kept, "its folders were all read, in the share's spelling")
+	assert.Empty(t, filterPrefix(fake.Names(), "Vieux"))
+}
+
+// TestDriveShareTwinFolders: of two folders, or two files, the Drive takes as one, only the one listings show is read
+// or written, even when the other has the Drive's own spelling.
+func TestDriveShareTwinFolders(t *testing.T) {
+	f := newDocsFixture(t)
+	ctx := f.ctx
+	fake, _ := f.onShare()
+	d := RepoDrive(f.repo)
+	const nfdDir, nfcDir = "Cafe\u0301", "Caf\u00e9"
+	fake.Put(nfdDir+"/shown.md", []byte("shown"))
+	fake.Put(nfcDir+"/hidden.md", []byte("hidden"))
+	fake.Put("T/re\u0301sume\u0301.md", []byte("nfd"))
+	fake.Put("T/r\u00e9sum\u00e9.md", []byte("nfc"))
+
+	list, err := ListDriveFolder(ctx, d, nfcDir)
+	require.NoError(t, err)
+	require.Len(t, list.Docs, 1)
+	assert.Equal(t, nfdDir+"/shown.md", list.Docs[0].SharePath(), "the folder the top's listing shows, not the one spelled as asked")
+	_, _, err = f.put(f.owner, nfcDir+"/new.md", "n", PutDocOptions{CreateOnly: true})
+	require.NoError(t, err)
+	assert.Equal(t, "n", string(fake.Data(nfdDir+"/new.md")))
+	assert.Nil(t, fake.Data(nfcDir+"/new.md"))
+	_, err = GetDriveFile(ctx, d, nfcDir+"/hidden.md")
+	require.ErrorIs(t, err, ErrDocNotExist)
+
+	_, _, err = f.put(f.owner, "T/r\u00e9sum\u00e9.md", "mine", PutDocOptions{CreateOnly: true})
+	require.ErrorIs(t, err, ErrDocExists)
+	assert.Equal(t, "nfd", string(fake.Data("T/re\u0301sume\u0301.md")))
+	assert.Equal(t, "nfc", string(fake.Data("T/r\u00e9sum\u00e9.md")), "the twin with the Drive's spelling is never written")
+	assert.Equal(t, "T/re\u0301sume\u0301.md", f.docAt("T/r\u00e9sum\u00e9.md").SharePath(), "the shown one is recorded")
+
+	// a twin sorting first appears after the Drive read the folder: a move takes the folder now shown, with its rows
+	fake.Put("R\u00e9sum\u00e9s/old.md", []byte("old"))
+	fake.Put("R\u00e9sum\u00e9s/Sub/deep.md", []byte("deep"))
+	_, _, _, _, err = ReadDriveFolder(ctx, d, "R\u00e9sum\u00e9s")
+	require.NoError(t, err)
+	fake.Put("Re\u0301sume\u0301s/new.md", []byte("new"))
+	fake.Put("Re\u0301sume\u0301s/Sub/other.md", []byte("other"))
+	n, err := MoveFolder(ctx, d, f.owner, "R\u00e9sum\u00e9s", "Moved")
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, "new", string(fake.Data("Moved/new.md")))
+	assert.Equal(t, "old", string(fake.Data("R\u00e9sum\u00e9s/old.md")), "the skipped twin stays as it is")
+	assert.Equal(t, "deep", string(fake.Data("R\u00e9sum\u00e9s/Sub/deep.md")), "with what is under it")
+	assert.Equal(t, "other", string(fake.Data("Moved/Sub/other.md")))
+	assert.Nil(t, f.fileAt("R\u00e9sum\u00e9s/Sub/deep.md"))
+	assert.Nil(t, f.fileAt("R\u00e9sum\u00e9s/old.md"))
+	assert.NotNil(t, f.fileAt("Moved/new.md"))
+}
+
+// foldPlace answers any spelling of a path by case, as a share on Windows does.
+type foldPlace struct{ *placetest.Fake }
+
+func (p foldPlace) real(ctx context.Context, at string) string {
+	spelled := ""
+	for seg := range strings.SplitSeq(strings.Trim(at, "/"), "/") {
+		list, _ := p.Fake.List(ctx, spelled)
+		name := seg
+		for _, e := range list {
+			if strings.EqualFold(e.Name, seg) {
+				name = e.Name
+				break
+			}
+		}
+		spelled = path.Join(spelled, name)
+	}
+	return spelled
+}
+
+func (p foldPlace) Stat(ctx context.Context, at string) (driveplace.Entry, error) {
+	return p.Fake.Stat(ctx, p.real(ctx, at))
+}
+
+func (p foldPlace) List(ctx context.Context, dir string) ([]driveplace.Entry, error) {
+	return p.Fake.List(ctx, p.real(ctx, dir))
+}
+
+func (p foldPlace) Open(ctx context.Context, at string) (driveplace.File, driveplace.Entry, error) {
+	return p.Fake.Open(ctx, p.real(ctx, at))
+}
+
+func (p foldPlace) Write(ctx context.Context, at string, r io.Reader, limit int64, mode driveplace.WriteMode, expect *driveplace.Token) (driveplace.Entry, error) {
+	return p.Fake.Write(ctx, p.real(ctx, at), r, limit, mode, expect)
+}
+
+func (p foldPlace) Rename(ctx context.Context, from, to string, mode driveplace.WriteMode, expect *driveplace.Token) error {
+	return p.Fake.Rename(ctx, p.real(ctx, from), p.real(ctx, to), mode, expect)
+}
+
+func (p foldPlace) Remove(ctx context.Context, at string, expect *driveplace.Token) error {
+	return p.Fake.Remove(ctx, p.real(ctx, at), expect)
+}
+
+func (p foldPlace) RemoveDir(ctx context.Context, at string) error {
+	return p.Fake.RemoveDir(ctx, p.real(ctx, at))
+}
+
+// TestDriveShareFolderRespelled: on a share that ignores case, a folder renamed by case there is the same folder, so
+// its move takes the rows under it before a listing of their own folders respelled them.
+func TestDriveShareFolderRespelled(t *testing.T) {
+	f := newDocsFixture(t)
+	ctx := f.ctx
+	fake, _ := f.onShare()
+	t.Cleanup(test.MockVariableValue(&openSharePlace, func(context.Context, *anorak_model.DriveStorage) (driveplace.Place, error) {
+		return foldPlace{fake}, nil
+	}))
+	d := RepoDrive(f.repo)
+	fake.Put("docs/sub/x.md", []byte("x"))
+	_, _, _, _, err := ReadDriveFolder(ctx, d, "docs")
+	require.NoError(t, err)
+	e, err := fake.Stat(ctx, "docs")
+	require.NoError(t, err)
+	require.NoError(t, fake.Rename(ctx, "docs", "Docs", driveplace.CreateOnly, &e.Token))
+	_, err = ListDriveFolder(ctx, d, "")
+	require.NoError(t, err)
+	require.Equal(t, "docs/sub/x.md", f.fileAt("Docs/sub/x.md").SharePath(), "not listed again yet")
+	n, err := MoveFolder(ctx, d, f.owner, "Docs", "Moved")
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, "x", string(fake.Data("Moved/sub/x.md")))
+	assert.Equal(t, "Moved/sub/x.md", f.fileAt("Moved/sub/x.md").SharePath())
+}
+
+// noIDPlace is a share that gives no file IDs.
+type noIDPlace struct{ *placetest.Fake }
+
+func (p noIDPlace) Stat(ctx context.Context, at string) (driveplace.Entry, error) {
+	e, err := p.Fake.Stat(ctx, at)
+	e.Token.FileID = ""
+	return e, err
+}
+
+// TestDriveShareTwinUnsure: when the share can't say whether a row's folder is the one now shown or a twin of it (a
+// Stat fails, or it gives no file IDs), a folder's delete or move refuses and touches neither.
+func TestDriveShareTwinUnsure(t *testing.T) {
+	for _, noIDs := range []bool{false, true} {
+		f := newDocsFixture(t)
+		ctx := f.ctx
+		fake, _ := f.onShare()
+		if noIDs {
+			defer test.MockVariableValue(&openSharePlace, func(context.Context, *anorak_model.DriveStorage) (driveplace.Place, error) {
+				return noIDPlace{fake}, nil
+			})()
+		}
+		d := RepoDrive(f.repo)
+		fake.Put("Caf\u00e9/old.md", []byte("old"))
+		_, err := ListDriveFolder(ctx, d, "Caf\u00e9")
+		require.NoError(t, err)
+		fake.Put("Cafe\u0301/new.md", []byte("new"))
+		if !noIDs {
+			fake.Fail(placetest.OpStat, driveplace.ErrUnreachable, 1000)
+		}
+		_, _, err = DeleteDriveFolder(ctx, d, f.owner, "Caf\u00e9")
+		require.Error(t, err)
+		shareDown.Clear()
+		_, err = MoveFolder(ctx, d, f.owner, "Caf\u00e9", "Moved")
+		require.Error(t, err)
+		assert.Equal(t, "old", string(fake.Data("Caf\u00e9/old.md")))
+		assert.Equal(t, "new", string(fake.Data("Cafe\u0301/new.md")))
+		assert.NotContains(t, fake.Names(), "Moved")
+	}
 }

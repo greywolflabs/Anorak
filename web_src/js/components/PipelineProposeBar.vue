@@ -87,6 +87,9 @@ function tryClosed() {
 }
 // the page's ▶ Run menu takes Try my unsaved changes: unsaved edits are saved first, else the saved draft runs
 const runTrySlot = document.querySelector<HTMLElement>('#pb-run-try-slot');
+// Save and Discard sit in the page's top bar, where they're seen without scrolling; pages without one keep them here
+const subnavSave = document.querySelector<HTMLElement>('#pipelines-subnav-save');
+const subnavErrs = document.querySelector<HTMLElement>('#pipelines-subnav-errs');
 const runMenu = runTrySlot?.closest<HTMLElement>('.pb-run-menu');
 const tryNow = computed<'' | 'unsaved' | 'draft'>(() => {
   if (!bar?.try_link) return '';
@@ -173,16 +176,18 @@ onMounted(() => {
 <template>
   <PipelineLiveBar v-if="d.cs.live" :d="d" :file="file" :texts="t" :blocked="blocked" :node="node" :node-link="nodeLink" :files-link="filesLink"/>
   <div v-else>
-    <div v-if="findings.length || proposeError" class="pb-warn pb-propose-errs">
-      <div v-if="proposeError">{{ proposeError }}</div>
-      <template v-if="findings.length">
-        <div>{{ t.propose_fix_first }}</div>
-        <div v-for="f in findings" :key="f.file + f.field + f.message">
-          <a v-if="findingLink(f)" :href="findingLink(f)" class="tw-font-mono">{{ f.file && f.file !== file ? `${f.file} › ` : '' }}{{ f.field || f.file }}</a>
-          <span v-else class="tw-font-mono">{{ f.field }}</span>: {{ f.message }}
-        </div>
-      </template>
-    </div>
+    <Teleport v-if="findings.length || proposeError" :to="subnavErrs ?? 'body'" :disabled="!subnavErrs">
+      <div class="pb-warn pb-propose-errs">
+        <div v-if="proposeError">{{ proposeError }}</div>
+        <template v-if="findings.length">
+          <div>{{ t.propose_fix_first }}</div>
+          <div v-for="f in findings" :key="f.file + f.field + f.message">
+            <a v-if="findingLink(f)" :href="findingLink(f)" class="tw-font-mono">{{ f.file && f.file !== file ? `${f.file} › ` : '' }}{{ f.field || f.file }}</a>
+            <span v-else class="tw-font-mono">{{ f.field }}</span>: {{ f.message }}
+          </div>
+        </template>
+      </div>
+    </Teleport>
     <div v-if="draftExists" class="pb-warn">
       {{ t.draft_exists }} <a :href="draftExists" @click.prevent="leavePage(draftExists)">{{ t.open_draft }}</a>
     </div>
@@ -190,15 +195,17 @@ onMounted(() => {
       <span class="tw-flex-1">{{ t.production_moved }}</span>
       <button type="button" class="pb-btn" :disabled="frozen || total > 0" :title="total > 0 ? t.update_save_first : ''" @click="update">{{ t.update_draft }}</button>
     </div>
-    <div v-if="total > 0" class="pb-save" data-testid="draft-bar-unsaved">
-      <span class="pb-dot" :class="{'d-wait': !bar}"/><span class="tw-whitespace-nowrap">{{ unsaved }}</span>
-      <span v-if="d.fork" class="pb-note" data-testid="propose-fork">{{ format(d.forkNew ? t.propose_fork_new : t.propose_fork, d.fork) }}</span>
-      <span class="tw-flex-1"/>
-      <button type="button" class="pb-btn" :disabled="busy > 0 || frozen" @click="emit('discard')">{{ t.discard }}</button>
-      <button v-if="bar?.try_link && !runTrySlot" type="button" class="pb-btn" :disabled="frozen" data-testid="draft-save-try" @click="saveAndTry">▶ {{ t.save_and_try }}</button>
-      <button v-if="bar" type="button" class="pb-btn on" :disabled="frozen" @click="d.save()">{{ saving ? t.saving_draft : t.save_draft }}</button>
-      <button v-else type="button" class="pb-btn on" :disabled="Boolean(blocked) || frozen" :title="blocked" @click="propose">{{ t.propose }}</button>
-    </div>
+    <Teleport v-if="total > 0" :to="subnavSave ?? 'body'" :disabled="!subnavSave">
+      <div class="pb-save" data-testid="draft-bar-unsaved">
+        <span class="pb-dot" :class="{'d-wait': !bar}"/><span class="tw-whitespace-nowrap">{{ unsaved }}</span>
+        <span v-if="d.fork" class="pb-note" data-testid="propose-fork">{{ format(d.forkNew ? t.propose_fork_new : t.propose_fork, d.fork) }}</span>
+        <span class="tw-flex-1"/>
+        <button type="button" class="pb-btn" :disabled="busy > 0 || frozen" @click="emit('discard')">{{ t.discard }}</button>
+        <button v-if="bar?.try_link && !runTrySlot" type="button" class="pb-btn" :disabled="frozen" data-testid="draft-save-try" @click="saveAndTry">▶ {{ t.save_and_try }}</button>
+        <button v-if="bar" type="button" class="pb-btn on" :disabled="frozen" @click="d.save()">{{ saving ? t.saving_draft : t.save_draft }}</button>
+        <button v-else type="button" class="pb-btn on" :disabled="Boolean(blocked) || frozen" :title="blocked" @click="propose">{{ t.propose }}</button>
+      </div>
+    </Teleport>
     <div v-else-if="bar?.on === 'others' && bar.head && bar.pull" class="pb-save" data-testid="draft-bar-ask">
       <span class="pb-dot d-wait"/>
       <span class="pb-save-info"><b>{{ format(t.others_ask, bar.owner_name!) }}</b> · {{ savedChanges }}</span>

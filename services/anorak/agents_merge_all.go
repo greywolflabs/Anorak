@@ -347,14 +347,6 @@ func (r *mergeRun) do(ctx context.Context) error {
 	for _, id := range r.task.MergeOrder {
 		steps = append(steps, &mergeStep{id: id, pin: r.task.MergePins[id]})
 	}
-	by, err := user_model.GetUserByID(ctx, r.task.MergeBy)
-	if err != nil && !user_model.IsErrUserNotExist(err) {
-		return err
-	}
-	if err != nil || !by.IsActive || by.ProhibitLogin {
-		return r.stop(ctx, steps[0], agent.MergeStopNoPermission)
-	}
-	r.by = by
 	for _, s := range steps { // merges done before a crash, or by someone else, are recorded before anything can stop
 		if err := r.read(ctx, s); err != nil {
 			return err
@@ -365,6 +357,14 @@ func (r *mergeRun) do(ctx context.Context) error {
 			}
 		}
 	}
+	by, err := user_model.GetUserByID(ctx, r.task.MergeBy)
+	if err != nil && !user_model.IsErrUserNotExist(err) {
+		return err
+	}
+	if err != nil || !by.IsActive || by.ProhibitLogin {
+		return r.stop(ctx, steps[0], agent.MergeStopNoPermission)
+	}
+	r.by = by
 	for _, s := range steps { // nothing merges while any pull request fails
 		if reason, err := r.check(ctx, s); err != nil || reason != "" {
 			return r.stopOn(ctx, s, reason, err)
@@ -614,13 +614,37 @@ func (r *mergeRun) merge(ctx context.Context, s *mergeStep) (string, error) {
 	return r.check(ctx, s) // one merged meanwhile by another counts at the pinned head and base only
 }
 
-// recordMerged writes repo_pr.merged for an added repo's merged pull request unless it is there; home's merge is
-// followed as any.
+// recordMerged writes repo_pr.merged for the step's merged pull request unless it is there.
 func (r *mergeRun) recordMerged(ctx context.Context, s *mergeStep) error {
-	if s.id == r.home.ID || s.row == nil {
+	if s.id == r.home.ID {
+		return r.recordHomeMerged(ctx, s)
+	}
+	if s.row == nil {
 		return nil
 	}
 	return writeAddedPullMerged(ctx, r.home, r.task.Index, s.row, s.pr, s.pr.MergerID)
+}
+
+// recordHomeMerged records home's merge while the run still runs; only a run records it, so the chat tells its merges whole.
+func (r *mergeRun) recordHomeMerged(ctx context.Context, s *mergeStep) error {
+	if ok, err := r.isMember(ctx, s); err != nil || !ok || s.pr.MergedCommitID == "" {
+		return err
+	}
+	_, err := appendAgentTask(ctx, r.home, r.task.Index, func(task *anorak_model.AgentTask) (*writePlan, error) {
+		if task == nil || task.MergeState != agent.MergeRunning || task.MergeRun != r.task.MergeRun || task.MergeHomeSHA != "" {
+			return &writePlan{done: true}, nil
+		}
+		actorID := s.pr.MergerID
+		if actorID <= 0 {
+			actorID = task.DriverID // a merger since deleted
+		}
+		data, err := json.Marshal(agent.RepoPRMerged{RepoID: r.home.ID, Index: s.pr.Index, SHA: s.pr.MergedCommitID, Run: mergeRunTag(task, r.home.ID, s.pr, actorID)})
+		if err != nil {
+			return nil, err
+		}
+		return &writePlan{events: []agent.Envelope{{Kind: agent.KindRepoPRMerged, Actor: agent.Actor{Type: agent.ActorUser, UserID: actorID}, Data: data}}}, nil
+	})
+	return err
 }
 
 func (r *mergeRun) stop(ctx context.Context, s *mergeStep, reason string) error {
@@ -642,10 +666,10 @@ func (r *mergeRun) end(ctx context.Context, kind agent.Kind, data any) error {
 	return err
 }
 
-// mergeRunTag is the run a merged added pull request belongs to: the task's running run when it pinned that pull
+// mergeRunTag is the run a merged pull request of repoID belongs to: the task's running run when it pinned that pull
 // request and its person merged it, else none.
-func mergeRunTag(task *anorak_model.AgentTask, row *anorak_model.AgentTaskRepo, pr *issues_model.PullRequest, actorID int64) string {
-	pin, ok := task.MergePins[row.AddedRepoID]
+func mergeRunTag(task *anorak_model.AgentTask, repoID int64, pr *issues_model.PullRequest, actorID int64) string {
+	pin, ok := task.MergePins[repoID]
 	if task.MergeState != agent.MergeRunning || !ok || pin.PRID != pr.ID || pin.Index != pr.Index || actorID != task.MergeBy {
 		return ""
 	}

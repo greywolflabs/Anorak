@@ -215,6 +215,9 @@ func DeleteAgentProfile(ctx context.Context, ownerID, id int64) (*AgentProfileUs
 		if err := dropFromRepoDefaults(ctx, ownerID, p); err != nil {
 			return err
 		}
+		if err := dropFromPullReviews(ctx, ownerID, id); err != nil {
+			return err
+		}
 		return anorak_model.DeleteAgentProfile(ctx, ownerID, id)
 	})
 }

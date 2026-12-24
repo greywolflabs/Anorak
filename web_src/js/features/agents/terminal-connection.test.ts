@@ -38,7 +38,7 @@ function setup(extra: Partial<TerminalConnectionOptions> = {}) {
   const events: string[] = [];
   const env = {online: true};
   const conn = new TerminalConnection({
-    url: (rows, cols) => `ws://localhost/t?rows=${rows}&cols=${cols}`,
+    url: (rows, cols, again) => `ws://localhost/t?rows=${rows}&cols=${cols}${again ? '&again=1' : ''}`,
     onState: (s) => { states.push(s) },
     onAttach: () => { events.push('attach') },
     onClear: () => { events.push('clear') },
@@ -75,6 +75,7 @@ test('terminalCloseOutcome', () => {
     [4409, 'overflow', 0, 'overflow backoff'],
     [4412, 'unmapped', 0, 'unmapped never'],
     [4412, 'no_host', 0, 'no_host never'],
+    [4412, 'installing', 0, 'installing never'],
     [4412, 'something new', 0, 'broken never'],
     [4503, 'offline', 0, 'offline backoff'],
     [4503, 'error', 0, 'failed backoff'],
@@ -183,6 +184,22 @@ test('a message out of place breaks the connection', () => {
   expect(sockets[0].closedWith).toBe(1000);
   vi.runAllTimers();
   expect(sockets.length).toBe(1);
+});
+
+test('says it attaches again only when it does so by itself', () => {
+  const {conn, sockets} = setup();
+  conn.connect();
+  sockets[0].serverClose(4503, 'offline'); // never attached: still what was asked for
+  vi.runAllTimers();
+  sockets[1].frame(ready);
+  sockets[1].serverClose(1006);
+  vi.runAllTimers();
+  sockets[2].frame(ready);
+  conn.pause();
+  conn.attach(); // the browser's Back brought the page back
+  conn.connect();
+  conn.connect(true); // a reload brought the drawer back
+  expect(sockets.map((s) => s.url.includes('again=1'))).toEqual([false, false, true, true, false, true]);
 });
 
 test('waits to be online, and stops for good once disposed', () => {

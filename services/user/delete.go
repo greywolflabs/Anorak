@@ -78,6 +78,9 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 	if err = anorak_model.DeleteAgentHosts(ctx, builder.Eq{"level": anorak_model.HostLevelPersonal, "owner_id": u.ID}); err != nil {
 		return fmt.Errorf("delete agent hosts: %w", err)
 	}
+	if err = anorak_model.ClearPullReviewsOf(ctx, u.ID); err != nil {
+		return fmt.Errorf("switch off pull request reviews: %w", err)
+	}
 	if err = anorak_model.DeleteDocRowsByOwner(ctx, u.ID); err != nil {
 		return fmt.Errorf("delete their own Drive: %w", err)
 	}
@@ -115,7 +118,11 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 		&anorak_model.AgentHostUser{UserID: u.ID},
 		&anorak_model.AgentProfile{OwnerID: u.ID},
 		&anorak_model.AgentRepoDefault{OwnerID: u.ID},
+		&anorak_model.ProjectPick{OwnerID: u.ID},
+		&anorak_model.StarterProject{UserID: u.ID},
 		&anorak_model.AgentTaskPin{UserID: u.ID},
+		&anorak_model.AgentTaskSeen{UserID: u.ID},
+		&anorak_model.AgentFolderOpening{UserID: u.ID},
 		&anorak_model.AgentRepoSetup{UserID: u.ID},
 		&anorak_model.PushSubscription{UserID: u.ID},
 		&anorak_model.MCPAllowance{UserID: u.ID},
@@ -134,6 +141,9 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 		&issues_model.IssueWatch{UserID: u.ID},
 	); err != nil {
 		return fmt.Errorf("deleteBeans: %w", err)
+	}
+	if err := anorak_model.ClearQueuedMessagesOf(ctx, u.ID); err != nil {
+		return err
 	}
 
 	if err := auth_model.DeleteOAuth2RelictsByUserID(ctx, u.ID); err != nil {

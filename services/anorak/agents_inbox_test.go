@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"cmp"
 	"strconv"
 	"testing"
 	"time"
@@ -43,61 +44,42 @@ func TestInboxGroup(t *testing.T) {
 		"an old failure":             {anorak_model.AgentTask{Status: agent.StatusFailed, DriverID: me, StatusSince: old}, false, InboxQuiet},
 		"someone else's failure":     {anorak_model.AgentTask{Status: agent.StatusFailed, DriverID: other, StatusSince: recent}, false, InboxQuiet},
 		"stopped":                    {anorak_model.AgentTask{Status: agent.StatusStopped, DriverID: me}, false, InboxQuiet},
+		"stopped, a message held":    {anorak_model.AgentTask{Status: agent.StatusStopped, DriverID: me, QueuedID: "q"}, false, InboxNeedsYou},
+		"old failure, one held":      {anorak_model.AgentTask{Status: agent.StatusFailed, DriverID: me, StatusSince: old, QueuedID: "q"}, false, InboxNeedsYou},
+		"someone else's held":        {anorak_model.AgentTask{Status: agent.StatusStopped, DriverID: other, QueuedID: "q"}, false, InboxQuiet},
+		"running, a message waiting": {anorak_model.AgentTask{Status: agent.StatusRunning, DriverID: me, QueuedID: "q"}, false, InboxRunning},
 		"a question waits for weeks": {anorak_model.AgentTask{Status: agent.StatusIdle, DriverID: me, Replies: []string{"Yes"}, RepliesLive: true, StatusSince: old}, false, InboxNeedsYou},
 	} {
 		assert.Equal(t, c.want, inboxGroup(&c.task, me, c.pull, now), name)
 	}
 }
 
-// TestAgentInboxReads: the actionable tasks come whole, however old, and Quiet is capped.
-func TestAgentInboxReads(t *testing.T) {
+// TestOpenTasksByRepo: Home's picker counts the running tasks, anyone's but no node's, and its order takes the open
+// tasks' latest change; the task list finds an idle task's open pull request, and none for a merged one.
+func TestOpenTasksByRepo(t *testing.T) {
 	f := newAgentsFixture(t)
 	now := time.Now()
-	add := func(index int64, task anorak_model.AgentTask) {
+	add := func(index int64, task anorak_model.AgentTask) *anorak_model.AgentTask {
 		task.OwnerID, task.RepoID, task.Index, task.Phase, task.CreatorID, task.Engine = f.repo.OwnerID, f.repo.ID, index, agent.PhasePlan, f.user.ID, "claude"
-		if task.DriverID == 0 {
-			task.DriverID = f.user.ID
-		}
+		task.DriverID = cmp.Or(task.DriverID, f.user.ID)
 		require.NoError(t, db.Insert(f.ctx, &task))
-		_, err := db.GetEngine(f.ctx).Table(&task).ID(task.ID).Update(map[string]any{"updated_unix": now.Add(-time.Duration(index) * time.Hour).Unix()})
+		_, err := db.GetEngine(f.ctx).Table(&task).ID(task.ID).NoAutoTime().Update(map[string]any{"updated_unix": now.Add(-time.Duration(index) * time.Hour).Unix()})
 		require.NoError(t, err)
+		return &task
 	}
-	add(1, anorak_model.AgentTask{Title: "old question", Status: agent.StatusIdle, Replies: []string{"Yes"}, RepliesLive: true})
-	add(2, anorak_model.AgentTask{Title: "recent failure", Status: agent.StatusFailed, FailReason: "engine_failed", StatusSince: timeutil.TimeStamp(now.Add(-time.Hour).Unix())})
-	add(3, anorak_model.AgentTask{Title: "running", Status: agent.StatusRunning, DriverID: 5})
-	// repo1's pull request 3 is open and 2 merged: the merged one's task is read as actionable but sorts as Quiet
-	add(4, anorak_model.AgentTask{Title: "to review", Status: agent.StatusIdle, PRIndex: 3})
-	add(5, anorak_model.AgentTask{Title: "merged", Status: agent.StatusIdle, PRIndex: 2, StatusSince: timeutil.TimeStamp(now.Add(-30 * 24 * time.Hour).Unix())})
-	for i := range int64(inboxQuietRows + 2) {
-		add(10+i, anorak_model.AgentTask{Title: "chat", Status: agent.StatusIdle, StatusSince: timeutil.TimeStamp(now.Add(-time.Duration(i) * time.Hour).Unix())})
-	}
-	add(6, anorak_model.AgentTask{Title: "node", Status: agent.StatusRunning, NodeRunID: 7})
-	add(7, anorak_model.AgentTask{Title: "quiet node", Status: agent.StatusIdle, NodeRunID: 7, StatusSince: timeutil.TimeStamp(now.Unix())})
-	add(8, anorak_model.AgentTask{Title: "old failure", Status: agent.StatusFailed, StatusSince: timeutil.TimeStamp(now.Add(-4 * 24 * time.Hour).Unix())})
-	add(9, anorak_model.AgentTask{Title: "empty replies", Status: agent.StatusIdle, Replies: []string{}, RepliesSeq: 1, RepliesLive: true})
-	repos := map[int64]*repo_model.Repository{f.repo.ID: f.repo}
-	inbox, err := readAgentInbox(f.ctx, f.user, repos, map[int64]bool{f.repo.ID: true}, map[int64]bool{}, now)
+	add(1, anorak_model.AgentTask{Title: "running", Status: agent.StatusRunning, DriverID: 5})
+	add(2, anorak_model.AgentTask{Title: "queued", Status: agent.StatusQueued})
+	review := add(3, anorak_model.AgentTask{Title: "to review", Status: agent.StatusIdle, PRIndex: 3})
+	merged := add(4, anorak_model.AgentTask{Title: "merged", Status: agent.StatusIdle, PRIndex: 2})
+	add(5, anorak_model.AgentTask{Title: "node", Status: agent.StatusRunning, NodeRunID: 7})
+	running, updated, err := openTasksByRepo(f.ctx, []int64{f.repo.ID})
 	require.NoError(t, err)
-	titles := func(g InboxGroup) (out []string) {
-		for _, r := range inbox.Groups[g] {
-			out = append(out, r.Task.Title)
-		}
-		return out
-	}
-	assert.ElementsMatch(t, []string{"old question", "recent failure"}, titles(InboxNeedsYou))
-	count, err := anorak_model.CountAgentTasksNeedingDriver(f.ctx, f.repo.ID, f.user.ID)
-	require.NoError(t, err)
-	assert.EqualValues(t, 2, count, "the AI tab counts the same tasks")
-	assert.Equal(t, []string{"running"}, titles(InboxRunning), "no node task, also not counted")
-	require.Equal(t, []string{"to review"}, titles(InboxReview))
-	assert.Equal(t, "/user2/repo1/pulls/3", inbox.Groups[InboxReview][0].Pull.Link)
-	pull := inbox.Groups[InboxReview][0].Pull
-	assert.True(t, pull.HasDiff, "its merge base...head counts")
-	assert.Equal(t, [2]int{4, 2}, [2]int{pull.Additions, pull.Deletions}, "branch2 against its merge base")
-	assert.False(t, inbox.Groups[InboxRunning][0].Manages, "someone else's task in a repo the doer doesn't administer")
-	assert.Len(t, inbox.Groups[InboxQuiet], inboxQuietRows, "the cap holds for Quiet rows the actionable read found")
-	assert.True(t, inbox.QuietMore)
-	assert.NotContains(t, titles(InboxQuiet), "merged", "the oldest falls past the cap")
+	assert.Equal(t, 2, running[f.repo.ID], "no node task")
+	assert.Equal(t, timeutil.TimeStamp(now.Add(-time.Hour).Unix()), updated[f.repo.ID])
+	pulls := TaskPulls(f.ctx, []*anorak_model.AgentTask{review, merged}, f.user.ID, map[int64]*repo_model.Repository{f.repo.ID: f.repo}, map[int64]bool{f.repo.ID: true})
+	require.Contains(t, pulls, review.ID)
+	assert.Equal(t, "/user2/repo1/pulls/3", pulls[review.ID].Link)
+	assert.NotContains(t, pulls, merged.ID)
 }
 
 // TestInboxFailReasonProjectsAndBackfills: a failed turn's reason reaches the row, and comes back from the journal.

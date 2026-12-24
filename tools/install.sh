@@ -71,6 +71,7 @@ install_docs=https://docs.anorak.sh/install-and-upgrade/
 # macOS, single-user, with launchd jobs and Homebrew's git, tmux, jq and flock (docs/anorak/install.md, macOS)
 macos=false goos=linux rootgroup=root host_job=$units/anorak-agent-host.service
 gemini_settings=/etc/gemini-cli/settings.json # where Gemini CLI reads its system settings (agent.GeminiSystemDir)
+node_home=.local/share/anorak-node # in the account's home: the Node.js --gemini brings when the account has none
 if [[ "$(uname -s)" == Darwin ]]; then
   macos=true goos=darwin
   gemini_settings="/Library/Application Support/GeminiCli/settings.json"
@@ -138,9 +139,10 @@ Agents (every run):
   --no-codex                 don't install Codex for the account when it has none (one it has is used anyway)
   --opencode                 install OpenCode 2.5.0 for the account when it has none (one it has is used
                              anyway)
-  --gemini                   install Gemini CLI 0.73.0 for the account when it has none, with npm (needs Node.js
-                             20 or later), and write its machine-wide settings in /etc/gemini-cli, on macOS in
-                             /Library/Application Support/GeminiCli (one it has is used anyway)
+  --gemini                   install Gemini CLI 0.73.0 for the account when it has none, with npm, on the account's
+                             Node.js 20 or later, or else on Anorak's own, downloaded and checked into
+                             ~/.local/share/anorak-node, and write its machine-wide settings in /etc/gemini-cli, on
+                             macOS in /Library/Application Support/GeminiCli (one it has is used anyway)
   --antigravity              install Antigravity CLI 1.5.27 for the account when it has none, checked against its
                              SHA-512, or put it back in place of another version in ~/.local/bin (one elsewhere is
                              used anyway); on Linux it needs a processor with PCLMUL
@@ -955,7 +957,7 @@ preflight() {
   arch=$(dpkg --print-architecture)
   [[ "$arch" == amd64 || "$arch" == arm64 ]] || fail "$arch isn't supported: amd64 or arm64"
   local missing=() pkg
-  for pkg in ca-certificates curl git iproute2 jq tmux; do
+  for pkg in ca-certificates curl git iproute2 jq libatomic1 tmux; do # libatomic1: Node.js's own builds need it
     dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "ok installed" || missing+=("$pkg")
   done
   if ((${#missing[@]})); then
@@ -1381,26 +1383,50 @@ login_path() {
     awk '/^anorak-path-begin$/ { on = 1; next } /^anorak-path-end$/ { if (on) print p; exit } on { p = $0 }' || true # a profile may say more around it; no end, no path
 }
 
+# node_usable reports whether a path is a Node.js at 20 or later, which Gemini CLI needs, as the account runs it; what
+# one that doesn't run says is in $work/node.log
+node_usable() {
+  local major
+  [[ "$1" == /* ]] || return 1
+  major=$(clean_env 30 HOME="$home" PATH="$(dirname "$1"):/usr/local/bin:/usr/bin:/bin" "$1" --version </dev/null 2>"$work/node.log") || return 1
+  major=${major#v} major=${major%%.*}
+  [[ "$major" =~ ^[0-9]+$ ]] && ((major >= 20))
+}
+
 # find_gemini finds Gemini CLI as find_engine does, or installs it with npm into ~/.local with --gemini, and sets
-# node_dir to the folder of the Node.js it runs on, which the agents' PATH gets. With --gemini it then writes the
-# host's settings Anorak runs it with, which are machine-wide: Gemini CLI is left out when that is refused.
+# node_dir to the folder of the Node.js it runs on, which the agents' PATH gets: the login PATH's at 20 or later, or
+# else Anorak's own in $node_home, which --gemini has the binary download and check (agent-runner node-setup) and a
+# later run finds again. With --gemini it then writes the host's settings Anorak runs it with, which are machine-wide:
+# Gemini CLI is left out when that is refused.
 find_gemini() {
-  local node npm major log=$work/gemini-setup.log
+  local node npm scripts='' own=$home/$node_home log=$work/gemini-setup.log
   gemini='' gemini_dir='' node_dir=''
   node=$(login_path node)
-  if [[ "$node" == /* ]]; then
-    major=$(clean_env 30 HOME="$home" PATH="$(dirname "$node"):/usr/local/bin:/usr/bin:/bin" "$node" --version </dev/null 2>/dev/null) || major=''
-    major=${major#v} major=${major%%.*}
-  fi
-  if [[ ! "${major:-}" =~ ^[0-9]+$ ]] || ((major < 20)); then
-    if [[ "$install_gemini" == true ]]; then say "Gemini CLI needs Node.js 20 or later on $user's login PATH, so agents can't use it"; fi
-    return 0
+  if node_usable "$node"; then
+    npm=$(login_path npm)
+  else
+    if [[ "$install_gemini" == true ]]; then
+      if [[ -e "$own/current" ]]; then
+        say "using the Node.js Anorak brought for Gemini CLI in $own"
+      else
+        say "bringing Node.js for Gemini CLI into $own, as $user's login PATH has none at 20 or later"
+      fi
+      if ! clean_env 900 HOME="$home" USER="$user" LOGNAME="$user" PATH=/usr/local/bin:/usr/bin:/bin \
+        "$bin" agent-runner node-setup --dir "$own" </dev/null >"$work/node-setup.log" 2>&1; then
+        say "Gemini CLI needs Node.js 20 or later, and bringing Anorak's own failed, so agents can't use it: $(tail -n 1 "$work/node-setup.log" | sed 's/^Command error: //')"
+        return 0
+      fi
+    fi
+    node=$own/current/bin/node npm='' scripts='--ignore-scripts ' # as hosts install npm agents on this Node.js
+    if ! node_usable "$node"; then
+      if [[ "$install_gemini" == true ]]; then say "the Node.js in $own doesn't run on this machine, so agents can't use Gemini CLI: $(head -n 1 "$work/node.log")"; fi
+      return 0
+    fi
   fi
   node_dir=$(dirname "$node")
-  npm=$(login_path npm)
   [[ "$npm" == /* ]] || npm=$node_dir/npm
   find_engine gemini "Gemini CLI" "$install_gemini" \
-    "PATH=$(printf %q "$node_dir"):\$PATH $(printf %q "$npm") install -g --prefix \"\$HOME/.local\" @google/gemini-cli@$gemini_version" .local/bin "$node_dir"
+    "PATH=$(printf %q "$node_dir"):\$PATH $(printf %q "$npm") install -g ${scripts}--prefix \"\$HOME/.local\" @google/gemini-cli@$gemini_version" .local/bin "$node_dir"
   gemini=$found gemini_dir=$found_dir
   [[ -n "$gemini" && "$install_gemini" == true ]] || return 0
   say "writing Anorak's settings for Gemini CLI into $gemini_settings, which apply to every Gemini CLI on this machine, $user's own use of it too"
@@ -1580,7 +1606,7 @@ setup_host() {
   done
   check_codex_sandbox "$path"
   jq -n --arg owner "$owner_id" --arg user "$user" --arg path "$path" --arg tmux "$tmux" --arg claude "$claude" --arg codex "$codex" --arg opencode "$opencode" --arg gemini "$gemini" --arg antigravity "$antigravity" \
-    --argjson env "$engine_env" '{mode: "account", users: {($owner): $user}, path: $path, tmux: $tmux, acp_agents: true,
+    --argjson env "$engine_env" '{mode: "account", users: {($owner): $user}, path: $path, tmux: $tmux, acp_agents: true, previews: true,
       engines: ((if $claude == "" then {} else {claude: $claude} end) + (if $codex == "" then {} else {codex: $codex} end)
         + (if $opencode == "" then {} else {opencode: $opencode} end) + (if $gemini == "" then {} else {gemini: $gemini} end)
         + (if $antigravity == "" then {} else {antigravity: $antigravity} end))}
@@ -2658,7 +2684,7 @@ uninstall() {
     exec 9>&-
     say "Anorak and its data are removed"
   fi
-  say "left as they were: Claude Code, Codex and the other agents' programs and sign-ins$([[ "$macos" == true ]] && echo ", Homebrew and its packages" || echo ", Podman, its packages and the account's subordinate IDs and lingering")$([[ -f "$gemini_settings" ]] && echo ", and $gemini_settings, which Gemini CLI reads for every account")"
+  say "left as they were: Claude Code, Codex and the other agents' programs and sign-ins$([[ "$macos" == true ]] && echo ", Homebrew and its packages" || echo ", Podman, its packages and the account's subordinate IDs and lingering")$([[ -n "$home" && -d "$home/$node_home" ]] && echo ", the Node.js Anorak brought for Gemini CLI in $home/$node_home")$([[ -f "$gemini_settings" ]] && echo ", and $gemini_settings, which Gemini CLI reads for every account")"
 }
 
 # main runs only once the whole script is read, so a piped script can't lose its rest to a command reading

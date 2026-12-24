@@ -33,6 +33,8 @@ import (
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // The docs and artifacts store of docs/anorak/design.md ("Docs and artifacts"): files kept outside git, with
@@ -813,8 +815,8 @@ func MoveFolderAt(ctx context.Context, d Drive, w DocWriter, from, to, folderPri
 	return len(moved), nil
 }
 
-// folderMoveRows gives the docs under the folder src their paths under dst, answering them, their new lowercase paths,
-// their IDs and the moves' Drive events.
+// folderMoveRows gives the docs under the folder src their paths under dst (on a share, as the share spells it),
+// answering them, their new lowercase paths, their IDs and the moves' Drive events.
 func folderMoveRows(under []*anorak_model.Doc, src docs.Path, dst string) ([]*anorak_model.Doc, []string, container.Set[int64], []*anorak_model.DriveChange, error) {
 	depth := strings.Count(src.String(), "/") + 1
 	moving, targets := container.Set[int64]{}, []string{}
@@ -827,8 +829,12 @@ func folderMoveRows(under []*anorak_model.Doc, src docs.Path, dst string) ([]*an
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		oldPath := d.Path().String()
-		d.Folder, d.Name, d.LowerPath = p.Folder, p.Name, p.Lower()
+		oldPath, oldShare := d.Path().String(), d.SharePath()
+		d.Folder, d.Name, d.LowerPath, d.ShareSpelled = p.Folder, p.Name, p.Lower(), ""
+		// on a share, its own spelling below the folder, segment by segment
+		if spelled := dst + "/" + strings.Join(strings.Split(oldShare, "/")[depth:], "/"); norm.NFC.String(spelled) == p.String() {
+			d.ShareSpelled = spelledCol(p, spelled)
+		}
 		moved, targets = append(moved, d), append(targets, p.Lower())
 		moving.Add(d.ID)
 		if oldPath != p.String() {
@@ -849,7 +855,7 @@ func saveFolderMove(ctx context.Context, moved []*anorak_model.Doc, cols ...stri
 		}
 	}
 	for _, d := range moved {
-		if _, err := db.GetEngine(ctx).ID(d.ID).Cols(append([]string{"folder", "name", "lower_path"}, cols...)...).Update(d); err != nil {
+		if _, err := db.GetEngine(ctx).ID(d.ID).Cols(append([]string{"folder", "name", "lower_path", "share_spelled"}, cols...)...).Update(d); err != nil {
 			return err
 		}
 	}
@@ -865,24 +871,35 @@ func DeleteFolder(ctx context.Context, d Drive, w DocWriter, folder string) ([]*
 // DeleteFolderAt moves a folder to Deleted files as DeleteFolder, only while folderPrintWas, when set, is still DocFolderPrint of
 // its docs, or refuses (ErrDocConflict).
 func DeleteFolderAt(ctx context.Context, d Drive, w DocWriter, folder, folderPrintWas string) ([]*anorak_model.Doc, error) {
-	deleted, _, err := deleteFolder(ctx, d, w, folder, folderPrintWas)
+	deleted, _, err := deleteFolder(ctx, d, w, folder, folderPrintWas, nil)
 	return deleted, err
 }
 
 // DeleteDriveFolder moves a folder to Deleted files as DeleteFolder. On a share, kept says files were added there
 // meanwhile, and stayed with their folders.
 func DeleteDriveFolder(ctx context.Context, d Drive, w DocWriter, folder string) (deleted []*anorak_model.Doc, kept bool, err error) {
-	return deleteFolder(ctx, d, w, folder, "")
+	return deleteFolder(ctx, d, w, folder, "", nil)
 }
 
-// DeleteEmptyDriveFolder deletes a folder holding no file, its empty folders with it, or refuses (ErrDocConflict): a
-// folder whose files were moved away keeps any added meanwhile. kept is true when the share still has some there.
-func DeleteEmptyDriveFolder(ctx context.Context, d Drive, w DocWriter, folder string) (kept bool, err error) {
-	_, kept, err = deleteFolder(ctx, d, w, folder, DocFolderPrint(nil))
+// DeleteDriveFolderAt deletes a folder as DeleteDriveFolder, only while folderPrintWas, when set, is still the
+// DocFolderPrint ReadDriveFolder answered, or refuses (ErrDocConflict). On a share, seen, unless nil, is the folders
+// under it ReadDriveFolder read: only those go with it, and any other stays (kept).
+func DeleteDriveFolderAt(ctx context.Context, d Drive, w DocWriter, folder, folderPrintWas string, seen []string) (deleted []*anorak_model.Doc, kept bool, err error) {
+	return deleteFolder(ctx, d, w, folder, folderPrintWas, seen)
+}
+
+// DeleteEmptyDriveFolder deletes a folder holding no file, with the empty folders under it in seen (relative to it), or
+// refuses (ErrDocConflict): a folder whose files were moved away keeps any file or folder added meanwhile. kept is true
+// when the share still has some there.
+func DeleteEmptyDriveFolder(ctx context.Context, d Drive, w DocWriter, folder string, seen []string) (kept bool, err error) {
+	if seen == nil {
+		seen = []string{} // nil would let it remove folders it didn't see
+	}
+	_, kept, err = deleteFolder(ctx, d, w, folder, DocFolderPrint(nil), seen)
 	return kept, err
 }
 
-func deleteFolder(ctx context.Context, d Drive, w DocWriter, folder, folderPrintWas string) ([]*anorak_model.Doc, bool, error) {
+func deleteFolder(ctx context.Context, d Drive, w DocWriter, folder, folderPrintWas string, seen []string) ([]*anorak_model.Doc, bool, error) {
 	f, err := docs.NormalizePath(folder)
 	if err != nil {
 		return nil, false, err
@@ -891,7 +908,7 @@ func deleteFolder(ctx context.Context, d Drive, w DocWriter, folder, folderPrint
 		return nil, false, err
 	} else if s != nil {
 		defer s.Close()
-		return deleteShareFolder(ctx, d, w, s, f, folderPrintWas)
+		return deleteShareFolder(ctx, d, w, s, f, folderPrintWas, seen)
 	}
 	var deleted []*anorak_model.Doc
 	scope, signaled := d.Scope(), false

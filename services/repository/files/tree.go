@@ -143,6 +143,11 @@ func newTreeViewNodeFromEntry(ctx context.Context, repoLink string, renderedIcon
 	return node
 }
 
+// NewTreeViewNode is the entry of the folder parentDir at commit as the file tree shows it, without its children.
+func NewTreeViewNode(ctx context.Context, repoLink string, renderedIconPool *fileicon.RenderedIconPool, gitRepo *git.Repository, commit *git.Commit, parentDir string, entry *git.TreeEntry) *TreeViewNode {
+	return newTreeViewNodeFromEntry(ctx, repoLink, renderedIconPool, gitRepo, commit, parentDir, entry)
+}
+
 // sortTreeViewNodes list directory first and with alpha sequence
 func sortTreeViewNodes(nodes []*TreeViewNode) {
 	sort.Slice(nodes, func(i, j int) bool {

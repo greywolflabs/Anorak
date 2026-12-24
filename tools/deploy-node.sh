@@ -110,14 +110,23 @@ test_node_trust() {
       END { if (sec) finish(); if (!seen) { print ""; print section; finish() } }
     '
   }
-  allow_hosts "[security]" "$want" <"$conf" | allow_hosts "[migrations]" "loopback" >"$conf.new" || return 1
+  # no [anorak.agents] PREVIEWS, which the node had before Preview was on by default, so it runs the default
+  #
+  ini_drop() { # SECTION KEY: remove KEY from SECTION
+    awk -v section="$1" -v key="$2" '
+      /^\[/ { sec = ($0 == section) }
+      sec && $0 ~ "^" key " *=" { next }
+      { print }
+    '
+  }
+  allow_hosts "[security]" "$want" <"$conf" | allow_hosts "[migrations]" "loopback" | ini_drop "[anorak.agents]" PREVIEWS >"$conf.new" || return 1
   if cmp -s "$conf" "$conf.new"; then
     rm -f "$conf.new"
   else
     if ! chown --reference="$conf" "$conf.new" || ! chmod --reference="$conf" "$conf.new" || ! mv "$conf.new" "$conf"; then
       return 1
     fi
-    echo "app.ini: [security] allows loopback$([[ -s "$dir/kiwix-host" ]] && echo " and the Kiwix check's host"), [migrations] allows loopback"
+    echo "app.ini: [security] allows loopback$([[ -s "$dir/kiwix-host" ]] && echo " and the Kiwix check's host"), [migrations] allows loopback, no [anorak.agents] PREVIEWS"
     changed=true
   fi
   want=$(printf '[Service]\nEnvironment=SSL_CERT_DIR=/etc/ssl/certs:%s/certs\n' "$ca")

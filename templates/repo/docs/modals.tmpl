@@ -40,10 +40,12 @@
 		<button type="submit" class="ui primary ok button">{{ctx.Locale.Tr "repo.docs.move"}}</button>
 	</div>
 </form>
-<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/delete-folder" id="docs-delete-folder-modal">
+<form class="ui small modal form-fetch-action docs-modal" method="post" action="{{.DocsLink}}/-/delete-folder" id="docs-delete-folder-modal" data-global-init="initDocsDeleteFolder" data-read-url="{{.DocsLink}}/-/folder-files">
 	<div class="header">{{ctx.Locale.Tr "repo.docs.delete_folder_title" (HTMLFormat `<span class="%s"></span>` "docs-delete-folder-name")}}</div>
 	<div class="content">
-		<input type="hidden" name="folder">
+		<input type="hidden" name="folder"><input type="hidden" name="print"><input type="hidden" name="folders">
+		<div class="ui negative message docs-delete-folder-error tw-hidden"></div>
+		<div class="ui warning message docs-delete-folder-more tw-hidden"></div>
 		{{ctx.Locale.Tr "repo.docs.delete_folder_desc" (HTMLFormat `<span class="%s"></span>` "docs-delete-folder-count") (HTMLFormat `<b class="%s"></b>` "docs-delete-folder-path")}}
 	</div>
 	<div class="actions">

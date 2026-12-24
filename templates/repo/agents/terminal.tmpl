@@ -3,23 +3,25 @@
 	{{if not .ShowAgentWorkspace}}{{template "repo/header" .}}{{end}}
 	{{template "repo/agents/workspace_start" .}}
 		{{if .ShowAgentWorkspace}}<div class="agent-page-where">{{template "repo/agents/where" .}}</div>{{end}}
-		<h4 class="ui top attached header flex-text-block">
+		{{with .AgentTerminalTask}}<div class="agent-terminal-back tw-mb-2"><a class="flex-text-inline" href="{{$.RepoLink}}/agents/{{.Index}}">{{svg "octicon-chevron-left"}}<span class="gt-ellipsis tw-min-w-0">{{.Title}}</span></a></div>{{end}}
+		<h4 class="ui top attached header flex-text-block{{if .AgentTerminalTask}} tw-sr-only{{end}}">{{/* opened from a task, the terminal's bar says it all, as the drawer's */}}
 			{{svg "octicon-terminal"}} {{ctx.Locale.Tr "agents.terminal.title"}}
 			<span class="tw-font-normal tw-text-text-light">
 				·
 				{{with .AgentTerminalTask}}
-					{{if $.AgentTerminalWorktree}}{{ctx.Locale.Tr "agents.terminal.workspace_task" .Index .Title}}{{else}}{{ctx.Locale.Tr "agents.terminal.workspace_task_project" .Index .Title}}{{end}}
+					{{if $.AgentTerminalWorktree}}{{ctx.Locale.Tr "agents.terminal.workspace_task_folder"}}{{else}}{{ctx.Locale.Tr "agents.terminal.workspace_task_project" .Index .Title}}{{end}}
 				{{else}}
 					{{ctx.Locale.Tr "agents.terminal.workspace_project"}}
 				{{end}}
 			</span>
 		</h4>
-		<div class="ui attached segment tw-p-0">
+		<div class="ui {{if .AgentTerminalTask}}top {{end}}attached segment tw-p-0">
 			<div id="repo-agent-terminal"
 				data-socket-url="{{.RepoLink}}/agents/terminal"
 				data-task="{{with .AgentTerminalTask}}{{.Index}}{{end}}"
 				data-sign-in-url="{{AppSubUrl}}/user/login?redirect_to={{QueryEscape .CurrentURL}}"
 				data-texts="{{JsonUtils.EncodeToString .AgentTerminalTexts}}"
+				{{with .AgentTerminalTaskData}}data-task-terminal="{{JsonUtils.EncodeToString .}}"{{end}}
 				data-load-failed="{{ctx.Locale.Tr "agents.terminal.load_failed"}}"
 			>
 				<noscript><div class="tw-p-4">{{ctx.Locale.Tr "agents.terminal.needs_js"}}</div></noscript>

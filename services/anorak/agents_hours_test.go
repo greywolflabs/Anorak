@@ -82,6 +82,16 @@ func TestAgentHours(t *testing.T) {
 		Index: 1, Title: "Dark mode", Link: f.repo.Link() + "/agents/1", Seconds: [hoursPhases]int64{2 * h, 3 * h / 2, h / 2, 2 * h, 0}, Reviews: 1,
 		Pull: &HoursTaskPull{Index: 100, Link: f.repo.Link() + "/pulls/100", State: "merged"},
 	}, rep.TopTasks[0])
+	used, err := TaskAgentsUsed(f.ctx, task, 1, SubAgentsFirstPage, now.Unix())
+	require.NoError(t, err)
+	var worked, counted int64
+	for _, a := range used.Agents {
+		worked += a.Worked
+	}
+	for _, s := range rep.TopTasks[0].Seconds {
+		counted += s
+	}
+	assert.Equal(t, counted+h, worked, "the task's agents count as agent hours do, also the turn before the report's range")
 
 	// a reader without Actions or pull requests sees neither the pipeline step nor the merges
 	require.NoError(t, f.repo.LoadUnits(f.ctx))

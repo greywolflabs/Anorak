@@ -6,9 +6,11 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,6 +46,72 @@ var ErrUnsupportedCPU = errors.New("the host's processor can't run the engine's 
 // login_required.
 var ErrLoginRequired = errors.New("the engine's program needs its sign-in first")
 
+// ErrNoContinue is what an engine answers to a kept session the turn can't continue, such as one whose rules changed;
+// the turn starts a new session.
+var ErrNoContinue = errors.New("the turn can't continue the kept session")
+
+// NoContinue is ErrNoContinue naming why, for the host's log: the parts of the rules and the reference blocks that
+// changed, never their text.
+type NoContinue struct{ Why []string }
+
+func (e *NoContinue) Error() string { return ErrNoContinue.Error() + ": " + strings.Join(e.Why, ",") }
+
+func (e *NoContinue) Unwrap() error { return ErrNoContinue }
+
+// ErrContinueUnsent wraps what stopped a continue before the turn's instruction could reach the engine: nothing of the
+// turn ran, so it starts a new session in the same attempt. A continue that fails later fails the attempt.
+var ErrContinueUnsent = errors.New("the kept session didn't start")
+
+// ErrSessionGone is an ErrContinueUnsent for a kept session the engine no longer has.
+var ErrSessionGone = fmt.Errorf("%w: the engine no longer has it", ErrContinueUnsent)
+
+// KeptSession is the engine's session a folder's last turn ended, kept with the folder for its next turn to continue
+//. It never holds a credential.
+type KeptSession struct {
+	Engine      string     `json:"engine"`
+	Version     string     `json:"version,omitzero"` // the engine's, for the log
+	ModelServer string     `json:"model_server,omitzero"`
+	Task        int64      `json:"task"`
+	Turn        string     `json:"turn"`  // the turn it ended
+	State       json.Value `json:"state"` // the adapter's own, as the attempt's spool keeps it
+}
+
+// SessionKeeper is a workspace that keeps its folder's session between turns.
+type SessionKeeper interface {
+	// TakeSession removes the kept session from the folder and answers it, nil when there is none.
+	TakeSession() (*KeptSession, error)
+	KeepSession(s *KeptSession) error
+	// Made reports whether this attempt's prepare made the folder, which then kept no session.
+	Made() bool
+}
+
+// ContinuedSession is a session that continued a kept one, which names the reference blocks it didn't give again
+// because the session had them from an earlier turn: memory, tasks, issues or epic.
+type ContinuedSession interface {
+	KeptBlocks() []string
+}
+
+// Continuer is an engine whose turn can continue the session its folder's last turn ended.
+type Continuer interface {
+	// Continue continues turn.Kept. It fails before the session ran anything, so the turn can still Start.
+	Continue(ctx context.Context, turn *Turn) (Session, error)
+}
+
+// ContinuesNow is a Continuer that continues only while it says so, as an ACP engine does only on a version checked to
+// continue; a Continuer without it always does. While it says no, its turns keep no session and send no record of one.
+type ContinuesNow interface {
+	Continues() bool
+}
+
+// continuing reports whether the engine's turns continue kept sessions now.
+func continuing(e Engine) bool {
+	if _, ok := e.(Continuer); !ok {
+		return false
+	}
+	gate, ok := e.(ContinuesNow)
+	return !ok || gate.Continues()
+}
+
 // Engine is an engine adapter, with the operations of docs/anorak/agents.md ("Engine operations"). The Claude Code
 // and Codex adapters arrive with issue 83 and
 // issue 84; a runner advertises only the engines it has adapters for.
@@ -70,6 +138,9 @@ type Turn struct {
 	Tasks *agent.TaskSnapshot
 	// Tools are the runner's lookups the engine offers the model, on start and on resume.
 	Tools []Tool
+	// Later are tools a later build turn in the same folder may offer that this one doesn't, each refusing its call
+	// here, for an engine that fixes a session's tools as it starts.
+	Later []Tool
 	// Memory is the notes of the turn's person as the attempt started, for a new session's first message; nil without memory.
 	Memory *agent.MemorySnapshot
 	// PersonalMCP is the driver's connected services as the attempt started, whose tools are in Tools; nil without any.
@@ -82,6 +153,11 @@ type Turn struct {
 	// OneShot makes a MemoryReview session a one-shot call: its system prompt, its message and no tools, from
 	// OneShotTurn.
 	OneShot *OneShot
+	// Kept is the session the folder's last turn ended, which Continuer.Continue continues; nil for a new session.
+	Kept *KeptSession
+	// Keep says the turn's session may be kept at its end, so the adapter's state says what the session was given.
+	Keep bool
+	Log  *slog.Logger // the attempt's, nil for none
 }
 
 // Tool is a lookup the runner answers for the model during a turn. The model gives only the input; whatever the lookup
@@ -112,6 +188,7 @@ type Asked struct {
 	PermissionPin string
 	Pin, Seal     string // the server's card's pin of the request and its seal, which approval.requested carries
 	Edit          string // the name the card offers to edit, sealed with it
+	Granted       bool   // the server's grant covers the call: it runs without asking
 }
 
 // JournalInput is a call's input as its tool.call keeps it.
@@ -280,7 +357,10 @@ func (t Tool) Ask(ctx context.Context, callID string, input json.Value, ask func
 		err = errors.New("this change is too long to ask about: make a smaller one")
 	}
 	allowed := false
-	if err == nil {
+	switch {
+	case err == nil && card.Granted: // the driver's Always for this task, which the server keeps, covers it: no card
+		allowed = true
+	case err == nil:
 		req, allowed, err = ask(card)
 	}
 	g.mu.Lock()
@@ -431,6 +511,8 @@ type WorkspaceNote struct {
 	Rewound string `json:"rewound,omitempty"`
 	// Kept are the added repos whose folder was made again, and where an earlier one's unsaved work was kept.
 	Kept []KeptWork `json:"kept,omitempty"`
+	// Unsaved is a same-files chat's folder holding work an earlier turn left that isn't in the project yet.
+	Unsaved bool `json:"unsaved,omitempty"`
 }
 
 // KeptWork is the ref in an added repo, seen from its folder, holding unsaved work of its folder's earlier copy.
@@ -624,6 +706,35 @@ type Sandbox interface {
 	// them, and runs only their turns.
 	People() ([]agent.HostUser, error)
 }
+
+// TurnSaver is a sandbox that saves a same-files chat's Work turn into its project (docs/anorak/agents.md, "Same files:
+// the save"), from the folder the lease's turn ran in.
+type TurnSaver interface {
+	// BuildTurnSave waits for the folder's programs to be gone, fetches the project's main branch and makes the save's
+	// one commit on it, writing its bundle to bundle. It answers nil when there is nothing to save, and an *UnsavedError
+	// when the save can't be made.
+	BuildTurnSave(ctx context.Context, lease *agent.Lease, title string, bundle io.Writer) (*TurnSaveBuilt, error)
+	// SavedTurn brings the folder's checkout to the commit the server took, writing only the files the commit took from
+	// the project; running it again changes nothing more.
+	SavedTurn(ctx context.Context, lease *agent.Lease, built *TurnSaveBuilt) error
+}
+
+// TurnSaveBuilt is a save's commit: Parent is the main branch's head it was made on, Tree the folder's own files.
+type TurnSaveBuilt struct {
+	Commit  string             `json:"commit"`
+	Parent  string             `json:"parent"`
+	Tree    string             `json:"tree"`
+	Files   agent.ProjectFiles `json:"files"`
+	Skipped int                `json:"skipped,omitzero"`
+}
+
+// UnsavedError is why a completed same-files turn's work can't be saved, as x.project.unsaved says it.
+type UnsavedError struct {
+	Reason string
+	Paths  []string
+}
+
+func (e *UnsavedError) Error() string { return "not saved: " + e.Reason }
 
 // DriveFetcher is a sandbox that puts a Drive file the server holds into the Drive folder of the lease's workspace, beside
 // it and outside every checkout, while that workspace is the lease's, answering where it is; fetch answers what the file

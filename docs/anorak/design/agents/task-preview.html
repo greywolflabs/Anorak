@@ -1,0 +1,501 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak task Preview mockup</title>
+<style>
+  /* the tokens of the agents mockups (changes.html, pinned-top.html, multi-repo-tasks.html) */
+  .mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--line2:#353748;--text:#e6e6ef;--t1:#c6c7d4;--dim:#9a9bb0;--faint:#6d6e84;
+    --purple:#925beb;--lilac:#b392f0;--psurf:rgba(146,91,235,.12);--pline:rgba(146,91,235,.5);--green:#3fb950;--red:#f85149;--blue:#4e96cc;--amber:#d29922;
+    font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;gap:30px}
+  body{margin:0}
+  .mk *{box-sizing:border-box}
+  .mk h1{font:600 18px/1.3 system-ui;margin:0 0 6px}
+  .cap{font:600 11px/1.3 system-ui;color:var(--muted-foreground,#6d6e84);letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px 2px}
+  .note{color:var(--muted-foreground,#6d6e84);margin:8px 2px 0;max-width:700px}
+  .note b{color:var(--foreground,inherit);font-weight:600}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .sp{flex:1}
+  svg.i{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+  .n{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border-radius:50%;background:#ff5fa2;color:#14151b;font:700 10px/1 system-ui}
+  .pin{position:absolute;top:-8px;right:-8px;z-index:4}
+  .rel{position:relative}
+  .wolf{background:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAABEZVhJZk1NACoAAAAIAAGHaQAEAAAAAQAAABoAAAAAAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAECgAwAEAAAAAQAAAEAAAAAARlFCsAAAAAZiS0dEAP8A/wD/oL2nkwAAAAd0SU1FB+oMCQ8pAmLniTUAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTItMDlUMTU6NDE6MDIrMDA6MDD6YVTrAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTEyLTA5VDE1OjQxOjAyKzAwOjAwizzsVwAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMi0wOVQxNTo0MTowMiswMDowMNwpzYgAAAARdEVYdGV4aWY6Q29sb3JTcGFjZQAxD5sCSQAAABJ0RVh0ZXhpZjpFeGlmT2Zmc2V0ADI2UxuiZQAAABl0RVh0ZXhpZjpQaXhlbFhEaW1lbnNpb24AMTI1NL4AFLYAAAAZdEVYdGV4aWY6UGl4ZWxZRGltZW5zaW9uADEyNTQH+89eAAAd3klEQVR42uWbabBdV3Xnf2c+d57fLOlJT/Ms2ZIH2cLyhOWA8YDBmLQJ0IauhIR0QhoqqSIDCVDpkP7S1UUl6YCJ8ZA2YOMB8CTPxvMoS7KehvekN915PPPQH86VbApCkKyQVOVW3Xrvwz37rP3fa/3Xf6+1twCE/Cf+iGdyMEEQAeHfzlpB7L/jPyAAgiijxLNIWhxBOPMgCKKErKeQ9BScwfHPDACCgKjESCUTJOJJkGMIonTmJi8pIOtkUkk0TUOUtDM2tgT82XsdRJQ1EskUf/HlP2bnzh08//yLOF6IAISh/97GVnQQVVYsG+d/fv2rKIrEa2/uQwi8M0Jf790DBAEklUsuupDxpctYsWIVf/6nf0IykUCOpZG1xDu/+9UHBUFAiaURJI3xRaN89a++giAp7L7iCoaHBkFS3rPpZwQAQZSJx+NcdtmlvPDii9xyyy2cf/4O/scXPo8Q+uiJDHoyj6QlkbQEkhpHUvSfIUtBFJHUGKKinfxdPF1CkjUyyThf+6u/AEHkW9/6v/hByDnbzgZR/o8DwMjQIIVCkf379/PYnkd4/Ikn+c3f/E2uu/qDGL0O8WQaTYuj6ikkNY6ayBHPlBAlGUnRiaUHkNQEip5GVuPEEmlkRcGxDX7vd3+bDRs3cc899/Dcs89w7Ngx1q1dgyyrZ4RnzkAIiOTzOWzHpdFo0G53CHyXRDzBn/zxF1m6ZIzBYpZVq1ZA4BGGAb7nIqs6idwQiexAFB5hSBD4yCKsXbWCTDLGeeds47OfuRlZkrBNg26vS61WI51Oo2nqGUmJ73EE4WRs27aNLMs4jsP9999PtVJm7dq1fPITNzE1NcXG9Wu5/LJLUGWRwHexrR6e62JbBr5r43sOMU3hqg9eydjoMLVqld/+b59haGiQN954jWef/SmiICMg4LguoiiC+O8MgCCrCKJMo9HEtm1GR8cQZYVcLgcC+L7PJRfvIpNO89iePZyzfRs33vBRtmxcx4qlS/AdC0kIWLV8GVs2refjN97AiuXLeeyxx5hYtpRt287Gcz1isRipVIp0JkO+UKBWr+O6LqKsv2cveM9MEgQB5XKFer3OxMQEo6Nj/OhHD3LhhRdy48c+xre+9W263Q6+73PkyGE2bdrC+NKlNBoNLPtuctksu3btIpVOk05nePKJx+l02szOhnz/+z/gv9x0E7fddgdv7dvP+y66iHQ6w8svv4xt22dEdb4nHSAIIoIos2zpOAMDJTRNY+/evVQqFar1OtVqnWeeeYYtW8/iQx+6mly+gGlZTE4eZHx8Kb7vs2rVKkqlEoePHCaVSlEsFTn33HMJCTh8+AiHDk9x3/0PYJgG4+PjLF6yhMlDh2g0mhi9LmHg/jsCAISCzKKxUXbsOJ90Os3CwgJHp6aYPXaM+YV5rrnmWtasWYsoSRw7dozH9jzK1NGjHD58mGXLVpBIpXjwJw8wPT3F5OQk+XyBgcFB1q1fD8B3b/0uC/PzJJJJdu7cyeJFiwnDkJdffgXbMiHw3hMA7ykEwjBACH327n2LvXv3smLFChqNBmEIxYESGzdu4vEnnmDm2DSe53H2tm2Mjy/l+eeeZXLyIMXSIO5Rl9defZUlSxazYcMmDk0e5O7v30UikWR86VI2b9nMk089jef71KpVOt0OTz/9NK1mEyF8b5M/uYin/7SIrCUQBAldk0klk8zPzxH4AblcNiJDBMbGRhkZHaPT6bBq9WqSiQTf/tY/Iskqtm2RzWb42I0fZ252liNHjpBIJJiaOkqlXCEkYGG+jGVZ6PEYxUKJhXIFQRDxPIvAtf6dABAEktkBUpk8rUYNo9dhZGiQZCKOoihcc+11DI+M0uv1gBBN0/GDgHazycDgAM88/TR33nk7iqLw6U/fzKrVa6hUKmQyWSDEtm1EUSQei7F//1vcd9+9aFqM2dk5DMsmlcmjqCrN6iyebZw2AKfNAXIsjRpLYXRaBEHAhTvO55JLLmZmdoYLdlzA2nXrownE4yQSSfL5PKqi8OYbrzM1NcXwyCivvfIKxWKRC3dexEsvPo8kSaxauZJUKoWu66iqiqbrFIsler0OgiBwxRW7qdXqVMplBEFEVHR81yIMg18nAAKCJKMqKqIosGzpYt638wJqtSpDQ8MMDA3z+OOPs+fRh2m3GmzetIHFixZTLOaRFZX77ruXTteg2WyQyeaoVCrUalWu+tDVLJ9YSi6b5vj0FN//3l08+eSTmJbNqlVraDWbFIsFisUC5UoVx3XxXRvPteE0ATgtEhQlmXxhAD8IaTXrpFMp8oUiuXyBmZlZ7rzjduq1Kslkgvm5WV579RW+9KUvct11H8Y0LZavWM0zTz9JEIR0ez0qb77B1ddcx9o1q1iyaJRvfOMb3Hbb7QRhiOf7HJqcZPWaNVx++eXE43FisRiSCJZlks8XEIWQXrv+6wFAlBRKI+P4fkC9vsD44sVceumlJBJJDhzYz52330a9XmfVqpXc8LEbufCCHXTaTZ599lk2bZpk/brV5HJZjF4X0zQRRZF0OkOxWGD1yuU8+OBPSCQS3HLLt6k1mtx7333ce889PPfTZ+l22txw48cZHBri8ssv59bbbqder1MqDQICvXbtlAE4tRAQRDKFYUCk3WoQj8XZ9b4L6XW7qKrGE088gSiExGM6pmEwPT3Fc889x/GZGTzP49DhQ5iGwauvvMLbb7+NZZn4nks8HmPFigk6nTZPPfkUjWaTPXv28MADP+LggQN4nkculyFEQBAkZFmm026jqCozM7PYtkU6m8d1XXzP+TcCQBAQ5BiB72EaHVLpLNlshkp5nny+wNGpad568zVqtSrJVBbLtvnUpz5FsZDj9dffYG5uluPHZ1g0Nsrk5EGOHz9OPp9DVTUEQWDj+vW4rst999+HZdqUy2U++9nP4LgeR45OY9s2nXaLRqNBsTTAvrfeotvt4noBQeDTbtYRJRnf90+JD04hBERCz8ZxDdKFYSRZYWbmOLlslgNvH2BudoZLL7uceq3GypUrmZmdY//+/fzFn/8pruugqioPPPAjJicnyeWytFpNOp02hKBqKkNDQzz66KMMDQ6xefMm8vkCF73vIv7+H/6RD3zwQ0wdPUypNMDxY9Pcf+89DI+O8fbBQ30+KmIbbRzDAFE6pex+CiEQAiGCKJHMluh1WoRBgO049Loddu++guuv/zBnn7UV33fZuXMnd95xB6qmcd2116IoCpqm893bbmNmZpZsrogkyRSKJWJ6jBdeeJ5Go8ENN9zAli1bOPvsbXzjb79Bo9nk5v/6aSyjy6c//Wly+Tyzc3O88cZeQgQC30OSZARRwrV6p5wNTpkEBVGmVS8TiyeRZAWj10VPJ8mkU1x4wXkQhrz00ots2byJ3/rkp7jnnh/w1lv7uHDnTtpdg8GhYeLxBOvWb6RWqzE4OMjszHE6nQ61ahnXh+OzC9zynVvpGSZf+MIfkYjpjIwMs33bVmRZ5O6770aWJWwvIJlK023XCQUBBPGUAThlHRCGAQJQGByl2+3guTbxeJwvf/nLLFq8hJiuc/jwIcoLZXZf8X7OOnsbhdIAk4eP8PBDDzIxMUEsFmPHjh0UCkWGh4cYKJWYn58jXyzx6iuvsmnzVs459xxu+MhHGBsd4Yf3/pBdF11EsTRAJpulUqnx0MOPAJBIphGEEKvTOK3d8anrgDBEjcVRFBVFUbBN2HrWVvRYgltu+Q7nn3cuH/3oR7nrru9x+x23oygqgiBw8MB+wiCgWCxw/vk7sB2XYjEPISQTCT7wgd/g4YcexjQNDk2+jWuPcnx6CssyOWf7djZv2cLDjzxKvd5g69azGBocpFpvIIoisXiKTqMC4amr+tMSQqqqoyoKiqKgqBq+7/OHf/D7FAp5PvShq+j0LHZdfCm6puL7LpZlUW80KQ0M8Cdf+iNeeOkVjhyZQhAFBEEgCAJ2Xnghl116CX/1tb9m29lncc72s1AUlQABx3FptTsUCgW+9MUvsnL1amLxOGrXRFFVZEk8WVc81c9pSeFQVGg1a+h6DM/zOHLkMDMzM3ziE7/Fyy+/zNe+9lV6PZNt27czMjxEqVRCEBUuvfgixkZH2PvWPlrtNqIoRcXQMGB4aIgtmzcyOrqI1atXsWzpOJquMzdX5i//8ivc+k+3MjIyStcwuOuf76LT7ZFIpem2GhiGieeYvz4AgsDHcywyuSKO6+F5LqqqUq2U+ec77yQej3P9Rz6CHwSoqsbbBycZGx1ldHQYQRCo1uoUcjlGhgcZHCiRSqUoFQsMDJTIZDK02m1mZ+dxXJ/jMzNIssI/fecW9uzZg+24lKs1BFEilc5gm12MbuPXuxcIffdkPXVwYIBmo06jUWf/gbfJF4p0Oh3+6At/iCzL/O7vfR7LMrnk4otZvGiEwA9o1Mr8+CcP0u0aOK7DQKnIZ26+GQBdU9nz2GNoms4Tjz/Offf+kFwuj6ZqaHqcN97ciyhJFPIF4vE4jWoAwem3307LA2RFZ9PWswnDgMD3CcOQntFj5cqVFPJ5jkwdJQh8arUaL7/4It1el8GBAbZu2czc/Byf//0/oNOzESWV+XKVZ579Kb1ehyuv3I1p2Xzzm9/kmWee5u4ffB9RkqnX6giSzMZNm2h3unieTyqZRBIFCsUi+cIA9Vr1tEobp+UBS8aXce111/PgT37MU089wcjoYhRFYWRkmGKhyMHJg6zfsIFjU0ep12s8+vDDrFu7jjAESZIwjR4vvvDCyTa667pIooggCFQqVV584Xn27dtPqTRANpcnnkgyMzPDxo0bOXL0KI4XYBoG87MzXHPddUxMLOcf/q5CrTJ3ynM5raL68MgI8wtVlk6sIJvJYho9CvkCrUadMAzIZNKsWLmKs7adQ6k0gChJPPnkExw+MsXg4CA333wzI6OjQIiiyJy9bRs33XQTAE8+9TRHjxxB13Umlq9ky9azWbt2LaIoYtsWvW6XXDZLp9NmaHiYYnEQy/YoDQyezlROPQQESWXDhk1Iskq11iCTzXJs6ggQYlkWhmHg+z6bNm7ANC2KpQGazQaHJg9Sq9UpDQ4xsXwlQ8PDvH1gP+s3bOS//+EXGBwe4dFHH+PrX/sqs7MzrF63gQ0bNwIBuVyOvXvfpNvtUqtWsSyTIAjYfs75uH6Aqii0W02OHzsG/BsqQUnWOG/HTs4//wJ6hsns3ByKqiGKErOzxxgZGaVer9Fqd0gl4lTKC2w/9zwq5TIzM8d5843Xee6nz3D06FGmp4+STKXQVJUjRw7x0IMP8s3/87+Zmp5G1XR2XPA+JiaW8ewzT2NaFvve2sfw8AidTodms8HqNRtIpjKYlkU2k2HNmtU4jsv83NwpnUn4lQEQRJkLdl7M7t2/gRaL0Wq1qVSqWJZFLJ6EEALfY8eOHUxNTXHo8BHKCwsMDw2i6THmZmcYGhmhUikzMbGcT37yk3zipk9w0a5dADzyyMO0Wm3y+SKZbJY1a9bx9oF9PPfc88zMzLJq1So2bNzIa6+9xsjoEkqDw9i2TRCG5HM5xkZHWbZsAtfzOHZs6lfWBL/yvjGRzPCxj/8WzU4PwpB0OkWt3mRubg7XdQnDkLmZaT74gd3ous63vv0dXNdB11RKpSKe6zA+vpSxsVGeeuJxPM9lcGgQyzSpVmvkC0V2XXIZD/3kx2i6TqPRotXpYFkWQ0NDfP73Ps/DDz/ES6+8zvjS5YRhiCRJlEolxkZHaLbaAMR0mTtv+w6W0TmDHiCIICpUq1V6holp2dQbTcIwRBRFHMfF931EUWJhYZ4r3n85C/OzlKt19HiSarWG0evRbjW54WM38v7370YURR568EEEUeQzn/1trrnueirlMo8+8gitVhvDcklnCjiOxdVXfZChwUHuufd+crkioiQhCAK6rqNpGnNz89TrDcoLc7z15hu0O20C71drmf2rAIiyzvjEKi67/P3EYjH2vvkGzUaNMATP9/H8KN6CMOjrAYt6vc6mjRt49ZWXECWVfHGAIAxpNOocPLCfRDLO73zud+l221z/4evZfeWV/P3ffZN77r4b03ZJZovkCyU6nRaZVJzdV17J937wQ0zLRVFVRFFEVhSCMKTT6VCvVTl+7Cj1WpmtZ53FWdvOoWNYtFot+Ff44F8GQBDJ5Eu8b9el7Np1CZoeR4slSGeyzM3NUV6Ypd1q4LkukighSTKu6+D7PuVKFcuyyaTTzByfIghCYvEkiqJSXpjnhed+SiqV5HOf+x3Wrl3D17/+Ne64/bsgKMRTWTRNp9NuYhkdNm/ewsHD0xw/PosoROcRdF3HsS1q1Qqzx6epVRfQ9Rjbzjmf4ZExcrk8mzdtJp5IUqlUsS3rX4z0X8wBgsTw6GKuvuY6BgaG2HfgbRYWyriuiyAIWJbN3NwM5fkZPM9FUzUSqTTJZAbf97AdG01RGBsbwbFtDh86iOsHZPNFliwapVaZp9mo8zd/8zfU6zW+8pW/pFgcIFcc5OChwxi9DqosMbF8BaqmMzMzi2Fa6JqOoqp02k267Sa2YyPLKqXBEUZHF6FpKn4QIMsyA6USa1avpFKe5+4ffJ/y/LFfuF/4hR6QKwxw0cWXMj+/gKIo9Hom7XabMIR2u4XR65HJ5AiCELPXRVYUbMug3arj+y6+HzC+eIgd523HtEy0WArHNqlWyixavJirrrqaRYsWcdf/u5PXXn2Nq665jg0bN7P/wH6mp45SyOdZsnQ5uXSSjetW0W41mF+o4Ngmjeo8jmMhSgqBH5AvDTI4OIxhGBiGQTwWIwwibpIkgenpKZYvX8HM7Cy29fMttF+gBAXWrF3H8MgYs3ML3HvvDzGMHslkgsD3kWWFdrtFo14jly+QTGdAEMkWBtBjSSyjh9GuM3P8GKtWr6FWrVCr11m0ZAWjY2O8+forTB48wDXXXsv2bdu59LLLuHL3bg4c2MfBA/tYvGgxo4snqFRqlMsLbNq8hfLCPGanidHroMdT5IvDCKJIPJkimy3QarVoNhvIskwQhCiqQhh4/OTHDzAzu8DI6CJWr177Cw9U/NxeQI8lWL9+E5VKjXgixezsDM88/QRr1m3sHwkS0fQYvW4HURLJZPNUy/OoioqSKyBKMrbZwzAM0ukUge9Rnp9FkhTyxREUReWB+++jWMjzO5/7HIoi842//V888vBDDI8uJpUpUK1WqCzMko6Pkc/l6Ha7IErEkxmyuTyCIBCGAelMEcsysW0LSZIRRQnf97EtizdffxlBEBkZS1Op1Fi7dj2vvvISjtX95R6waPE4A4OD1Op1BFEgncnS6xkcnjx4Mt9rmkZIiOM4gEAilcayLFKpDPFEEjWWQJKj46yyLGH2WsxMTzJ7fAo9nqYwMMI/33kH5UqFo0enuOfuuykNjKLFUswcn2bu2BHMXgtRFAjCAEGU0eJJkqk0qVQG27aIx5MAeH2bJEkEQlzXYfroYdqtFplsHgSo1esUSiXGFi3+5R6gagnOPW8Hnh9gGGZUs1d14okktVqZRDJFIplGFKM87PsesVicIIjh2BZhGJLJZPE8l8A1IsNkhVS2iAA0GxUsy6A0OIKoxrn11ltxHQctlkaQVY5NHcI0ukiSgp7IIIgSYRgiiCKxmE46nQFCAj9A02JIkoztWQRBgChKBGGI0e1QrZaJJ1LoeowwiOYShrB9+3kcmz6K+652uvhuZ9i89WzWrFlLvd6g02nj+z6KIqPpMURRolpZwOsLDFEQcWwLXdfR9YidPc9FUVSSyTSiEJW7JFFE1+MUB0fJl0aQZJV6rYok6+zZ8zhPPvUsoqxRXpjD8330eJpEKoumxxEFEcIQUZRIJlOoqobjOIiShKppaJqG6zqEQcTuvudTr5YBiMcTyLKC63lYlkm322Ppsgk2btryM1xwEoBYIsWmzVs5cPAwCwtlKpUyzWZUdVUUBT2WoNfr0ut2o9K4IOA6DoHvk0ql0VQN3/MIgoBYLI6iqoREbOwH0e+z2RzpTA5Ni+E4LqYTYjoBhmkiSTLxRIpcvkAsnozUnigShiGyrBCPJwjDENd1UVWNVDqN57m4jk3Yb9qYZo9Op42ux9H0GEEQ0KjVMAyDhXKFt/a/zdp1G9FiiZ8PgXg8gWHaTB87ThiEmEYPx7ZxEkkkSUbVNExDpNNuomoaIeAHAbZtkUylyGSztJpNfN9DkhVUTT+JcxgEmKaJIAgkU5FrWpaJ49gEfgSOpqXR9Biu69Dr9fBdN+pECUKk/iQR3/cIw5B0JoOAgGma+J6HqmqEIfQ6reg0ih5DFEUajTq9XoeRRIJavU4YhGjqILFYAtvs/iwAQRg1GVPJJPVGE0WRaTbqBGGAoqiIohSxf69DMp2NJhZGAIRhiKKopNIZLMs8abjYr/J4XkRUhhHxQjweJ5VK4XlxwjCK32hPYWOaBoHvY1omAgKiKCAgQAie55FIJFBkhW6vi+vYBIEfLYbn0et1ULUYoiRhGD1MowcQhYrjEoQBvV6P4F2CSDzxZ9GicfL5PIqiIEoiuXyJIAhpN+tYZmS4qur4vk+v2+4vbVTOCvoxqGkauh470UZEkqKJ+b7/MyC0Wi0cx0GSRGRZQRRFXM+l2+0SBAGmZSAIwsnnI7AjkE/EvdHr4XmRRwiAafai8NB0wjDANHoYvS7ZbK7PBVF/YnBgkMWLx0/ygHhC+W09axuTh45w6PBhLNMkmUpRKA7g+z6ddgOz10UQBeR+PzDsb3481+2nx8gbZDkyOiQ8WefzfK/PDz4C4LoO7Xabdrt9cv/Q60/ecZw+j8QiEN51HliSpL497SjT9AuyQRiFrCTJSJKMZZp0Oy1i8QTZXB7Pc+l2OgS+j2FZbD/nPNLZ4gkABMaXTlBvtDhwYD/l8gKzszN0Ox2KpUEy2XwUX702RreLJMt4XrT9DcMA3/dwnUj+mqZJp9M5uWontq0CEQhe31sEBMIw0hGGYUQ9xj5ArmMTi8URhIgAT4yBEIVpp9PBtMyTYRuGIUHfwxRVxbaiycuKQmlgCIBWq4Xv+ySS0dZcllXGl04AArIoKYiSwvGZGXK5PNlslna7Q6vVRFFUMtk8QRDQ7bSxrB6yrBAEwUkBEgQBrudi2zaKolCrVaNJCiCJIkEQoGpRhhAFEXAiTpEikDzvnasvtm2jajqKrGBbJmEYRF4kCgR+gGkamGZUD5QkiSCIAPB9jzAI+iqwiyRJ5AsDyIpCrVYjCALS6TS9bpdOu40sSRSKJRAlRFFWKVeqmEaPZDIJCMRicbLZSHKapoEsKySSqagH70Zk4rqRqwZBgNfPtSAgCgKdThvHthHEyEhZVpAVJXomDHA9B98/QUQhIOB5HpIkRYze7z6dEEGB79PptKLJ9yd7YuXDMIy8JwywLQNRkkimsgRBQLW8gGn08H2PZrNBrVbDtqNijiQpyLKKGMVUk3yhiGGYWJaFZZlYZg9JktDUiHQ8zyWmxyP3DsF1nAj9PvKu6/bvDCgEvo/jejRb7ZMEqevxdzwnCPtjeoRhRHBRiVw92Ss4MXaz1cE0TRw7ep/ne4S8Q75hGOC5DmFIXzHGcWyLdqvR90QhepfrEvgeruviuA4hoOkxJALvz3RNQ9VidLodms0mjXqVZqNOq1nHNI3okoJj4fseoiT1VyCIGh2ihK7H+tLYRxAi41wnOr83PzdPs91F02L90nl0Mkzsh0cYhoiCgNSX11Ha9HAdm0RMpdVqs2//JKKsEPgevu8hCGJfhHl9LgoRBFBkFdd1orsEkoTr2JhGF8e2I9Ls2+27Nguz07RbtXcKIqIoIUoyiDKSpCBIMmEY5Vff90GIBM3JFSKEEBRVI53JoapqfyUFXMeOUp9j4NoGip4ilkghyzLtVhPXc9H1GJIU3fkRBBFJiqpKgiDgODa2ZeCaHRQthqon4V164kT2iQjY7o8RbeUjMPopTpSQZBkBCAKP0HcJApewT+D8sqqwIIqIoowgSP2YjARn9KboKwggKxqxWIJYPHEypk/k/cD3cR0LSVaQJAVFjVy83WpEuuFdIJwEQhRxPS8qrLguiqYj9bnED3zox/yJ/13H6gPf55N+OEUCCsLAj77/Qvf4NA5LC++6Aygg9ldOVXWEft4HoW/gO4OfuNoi99OobVuIYkR6kW7gpPFhEPb1/TvblhNp90RDNuh3hMPAeweA/vOnOJtfw+1xQfi5WswJm3/ZfcrwNA48nLJp/9mvz/9/KCki5AxwFjQAAAAASUVORK5CYII=) center/cover}
+
+  /* a browser window, drawn at 1320 x 764 and shrunk to the room it gets */
+  .fit{width:100%;overflow:hidden;border-radius:10px;border:1px solid var(--line)}
+  .screen{position:relative;width:1320px;height:764px;overflow:hidden;background:var(--bg);color:var(--text)}
+  .screen .n.big{position:absolute;width:30px;height:30px;font-size:17px;z-index:5;box-shadow:0 0 0 3px var(--bg)}
+  .nav{height:44px;display:flex;align-items:center;gap:22px;padding:0 16px;border-bottom:1px solid var(--line);font-weight:500;background:var(--bg)}
+  .nav .logo{font:800 18px/1 system-ui;color:var(--purple);transform:skewX(-8deg)}
+  .nav .ai{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border-radius:6px;padding:5px 10px}
+  .nav .ai i{color:var(--lilac);font-style:normal}
+  .nav .ok{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--dim);font-weight:400}
+  .nav .av{width:24px;height:24px;border-radius:5px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .dot.a{background:var(--amber)} .dot.g{background:var(--green)}
+  .ws{display:grid;grid-template-columns:264px minmax(0,1fr);gap:16px;padding:14px 16px 0;align-items:start}
+
+  /* the task list, as it is today */
+  .sb{display:flex;flex-direction:column;gap:2px}
+  .sb .top{display:flex;gap:4px}
+  .sb .new{flex:1;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;background:var(--panel2);font-weight:600}
+  .sb kbd{font:11px ui-monospace,monospace;color:var(--faint);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  .sb .col{width:34px;display:grid;place-items:center;color:var(--dim)}
+  .sb .find{display:flex;align-items:center;gap:8px;padding:7px 10px;color:var(--faint)}
+  .sb .grp{font:600 11px/1 system-ui;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:12px 10px 5px}
+  .repo{display:flex;align-items:center;gap:7px;padding:7px 10px 7px 6px;white-space:nowrap}
+  .repo .chev{width:12px;text-align:center;font-size:9px;color:var(--faint)}
+  .repo .own{color:var(--faint)}
+  .links{display:flex;flex-wrap:wrap;gap:4px;padding:2px 8px 6px 25px}
+  .links a{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+  .links a svg{width:12px;height:12px}
+  .it{display:flex;align-items:center;gap:8px;margin-left:18px;padding:7px 10px;border-radius:6px;white-space:nowrap}
+  .it.on{background:var(--panel2)}
+  .it .tag{font-size:12px;color:var(--faint)}
+  .more{padding:5px 10px 6px 28px;color:var(--lilac);font-size:12px}
+
+  /* the task */
+  .task{min-width:0}
+  .head{display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .head h2{font:600 20px/1.2 system-ui;margin:0}
+  .pill{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:2px 7px;color:var(--text);white-space:nowrap}
+  .pill.turn{color:var(--blue);border-color:#2f5f8f}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);background:var(--panel);border-radius:6px;padding:5px 10px;color:var(--text);white-space:nowrap;font-size:12.5px}
+  .btn.p{background:var(--purple);border-color:var(--purple);color:#fff;font-weight:600}
+  .btn.sm{padding:3px 8px;font-size:12px}
+  .btn.on{border-color:var(--pline);background:var(--psurf)}
+  .crumb{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 14px;color:var(--dim);font-size:12px}
+  .where{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--purple);background:rgba(146,91,235,.10);border-radius:6px;padding:3px 8px;color:var(--text);font-weight:500}
+  .body{display:grid;grid-template-columns:minmax(0,1fr) 16px 300px;height:622px}
+  .pvon .body{grid-template-columns:minmax(0,1fr) 16px 572px}
+  .handle{position:relative}
+  .pvon .handle::before{content:"";position:absolute;inset:0 7px;background:var(--line)}
+  .body > main{min-width:0;display:flex;flex-direction:column;height:100%}
+  .chat{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:12px}
+  .me{align-self:flex-end;max-width:85%;background:var(--panel2);border-radius:14px;padding:8px 14px}
+  .meta{align-self:flex-end;display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px}
+  .meta b{color:var(--text);font-size:13px}
+  .meta .av{width:26px;height:26px;border-radius:5px}
+  .work{color:var(--dim);padding-left:30px}
+  .msg{display:grid;grid-template-columns:22px 1fr;gap:8px}
+  .msg .star{width:22px;height:22px;border-radius:50%;background:rgba(78,150,204,.18);color:var(--blue);display:grid;place-items:center;font-size:12px}
+  .msg p{margin:0 0 6px}
+  .who{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+  .mk code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--panel2);border-radius:4px;padding:1px 5px}
+  .v-pv{display:none}
+  .pvon .v-pv,.show-pv .v-pv{display:grid}
+  .pvon .v-today,.show-pv .v-today{display:none}
+  .composer{margin-top:14px;padding-bottom:8px}
+  .box{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:12px 14px}
+  .box .ph{color:var(--faint);min-height:40px}
+  .box .tx{min-height:40px}
+  .box .bar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim)}
+  .seg{display:inline-flex;flex:none;border:1px solid var(--line);border-radius:99px;overflow:hidden}
+  .seg span{padding:3px 10px;color:var(--dim)} .seg .on{background:var(--panel2);color:var(--text)}
+  .send{flex:none;width:28px;height:28px;border-radius:50%;background:#3a7fc4;color:#fff;display:grid;place-items:center}
+  .foot{margin:6px 0 0;text-align:center;color:var(--faint);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .up{display:inline-flex;align-items:center;gap:7px;margin-bottom:8px;padding:3px 8px 3px 3px;border:1px solid var(--line2);border-radius:7px;background:var(--panel2);font-size:12px;max-width:100%}
+  .up .th{width:44px;height:30px;border-radius:4px;background:#0f1720;border:1px solid var(--line2);position:relative;overflow:hidden;flex:none}
+  .up .th::before{content:"";position:absolute;inset:0 0 auto;height:7px;background:#17212d}
+  .up .th::after{content:"";position:absolute;left:5px;right:5px;top:12px;height:12px;border-radius:2px;background:#17212d}
+
+  /* the side column, as it is today */
+  .side{min-width:0;height:100%;overflow:hidden;display:flex;flex-direction:column;gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px;position:relative}
+  .card .h{display:flex;align-items:center;gap:6px;font:600 11px/1 system-ui;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+  .card .h .vs{font-weight:400;letter-spacing:0;color:var(--faint)}
+  .card p{margin:0 0 4px} .card .d{color:var(--dim)} .lnk{color:var(--blue)}
+  .card .f{display:flex;gap:6px;padding:1px 0} .card .f span:last-child{margin-left:auto}
+  .g{color:var(--green)} .r{color:var(--red)} .am{color:var(--amber)}
+  .wide{display:flex;justify-content:center;border-radius:6px;background:#3a7fc4;color:#fff;padding:6px;margin-top:8px;font-weight:500}
+
+  /* new: the two tabs on the side panel */
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);flex:none;position:relative}
+  .tab{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;color:var(--dim);border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:500}
+  .tab.on{color:var(--text);border-bottom-color:var(--purple)}
+  .live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(63,185,80,.18);flex:none}
+  .live.off{background:var(--faint);box-shadow:none} .live.bad{background:var(--red);box-shadow:0 0 0 3px rgba(248,81,73,.18)}
+
+  /* new: the preview */
+  .pv{flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);overflow:hidden;position:relative}
+  .pvbar{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line);flex:none}
+  .port{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--line2);border-radius:6px;background:var(--panel2);font-size:12px;white-space:nowrap;flex:none}
+  .port .car{font-size:8px;color:var(--faint)}
+  .addr{flex:1;min-width:0;padding:4px 8px;border:1px solid var(--line2);border-radius:6px;background:var(--bg);font:12px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ib{width:26px;height:26px;display:grid;place-items:center;border-radius:6px;color:var(--dim);flex:none}
+  .wseg{display:inline-flex;border:1px solid var(--line2);border-radius:6px;overflow:hidden;flex:none}
+  .wseg .ib{border-radius:0;width:28px;height:24px}
+  .wseg .cw,.phonew .wseg .pw{background:var(--panel2);color:var(--text)}
+  .phonew .wseg .cw{background:none;color:var(--dim)}
+  .pvview{flex:1;min-height:0;position:relative;overflow:hidden;background:#0c0d11}
+  .phonew .pvview{display:flex;justify-content:center;padding-top:14px;background:repeating-conic-gradient(#111219 0 25%,#0c0d11 0 50%) 0 0/16px 16px}
+  .phonew .pvview .app{width:375px;flex:none;border:1px solid var(--line2);border-bottom:0;border-radius:14px 14px 0 0}
+  .size{display:none;position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.7);color:#fff;border-radius:4px;padding:1px 6px;font-size:11px}
+  .phonew .size{display:block}
+  .pvfoot{display:flex;align-items:center;gap:8px;padding:6px 8px;border-top:1px solid var(--line);font-size:12px;color:var(--dim);flex:none}
+  .pvfoot .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ask{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;border:1px solid var(--pline);background:var(--psurf);color:var(--text);font-weight:600;white-space:nowrap;flex:none;position:relative}
+  .n.cu{display:none;position:absolute;top:-8px;right:-6px;z-index:4}
+  .closeup .n.cu{display:inline-flex}
+  .closeup.again .n.cu{display:none} .closeup.again .ask .n.cu{display:inline-flex}
+  .closeup{width:572px;max-width:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px}
+  .closeup .tabs{margin-bottom:10px}
+
+  /* the app the agent runs: somebody else's page, so not Anorak's colours */
+  .app{--abg:#f4f6f8;--acard:#fff;--aline:#dfe3e8;--atext:#1c2330;--adim:#667085;--aacc:#0f766e;height:100%;background:var(--abg);color:var(--atext);font:13px/1.4 system-ui,sans-serif;overflow:hidden}
+  .darkapp .app{--abg:#0f1720;--acard:#17212d;--aline:#263445;--atext:#e7edf4;--adim:#8a99ab;--aacc:#2dd4bf}
+  .abar{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--acard);border-bottom:1px solid var(--aline);white-space:nowrap}
+  .abar i{width:20px;height:20px;border-radius:6px;background:var(--aacc);flex:none}
+  .abar b{font-size:14px;margin-left:-6px}
+  .abar span{color:var(--adim)} .abar span.on{color:var(--atext);font-weight:600}
+  .abar u{width:24px;height:24px;border-radius:50%;background:var(--aline);margin-left:auto;flex:none}
+  .phonew .abar span:not(.on){display:none}
+  .abody{padding:16px 18px}
+  .abody h3{font:600 18px/1.2 system-ui;margin:0 0 12px}
+  .acard{background:var(--acard);border:1px solid var(--aline);border-radius:10px;padding:2px 14px;margin-bottom:12px}
+  .acard h4{font:600 11px/1 system-ui;letter-spacing:.05em;text-transform:uppercase;color:var(--adim);margin:12px 0 4px}
+  .arow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--aline)}
+  .acard h4 + .arow{border-top:0}
+  .arow small{display:block;color:var(--adim)}
+  .darkapp .arow small.lowc{color:#33445a}
+  .tog{margin-left:auto;width:34px;height:20px;border-radius:99px;background:#c5cbd3;position:relative;flex:none}
+  .tog::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff}
+  .tog.on,.darkapp .tog.dm{background:var(--aacc)} .tog.on::after,.darkapp .tog.dm::after{left:16px}
+  .afield{height:30px;border:1px solid var(--aline);border-radius:6px;margin:8px 0 12px;background:var(--abg)}
+
+  /* new: the panel's other states */
+  .empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:26px 22px;text-align:center;color:var(--dim)}
+  .empty .big{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:var(--panel2);color:var(--dim)}
+  .empty .big svg{width:20px;height:20px}
+  .empty b{color:var(--text);font-size:14px}
+  .empty p{margin:0;max-width:400px}
+  .empty .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px;position:relative}
+  .states{display:flex;flex-wrap:wrap;gap:14px}
+  .states .pv{flex:1 1 300px;min-height:258px;background:var(--bg)}
+  .states .empty{padding:18px 16px}
+  .log{align-self:stretch;text-align:left;margin:2px 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#0c0d11;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--t1);white-space:pre;overflow:hidden}
+
+  /* new: the card in the chat, next to today's artifact card */
+  .ccard{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);position:relative}
+  .ccard.app2{border-color:rgba(63,185,80,.4)}
+  .ccard .ic{width:32px;height:32px;border-radius:7px;display:grid;place-items:center;background:var(--panel2);color:var(--dim);flex:none}
+  .ccard .tt{font-weight:600;display:flex;align-items:center;gap:7px}
+  .ccard .mm{color:var(--dim);font-size:12px}
+  .cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 14px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .cmp .hd{font:600 11px/1 system-ui;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)}
+  .cmp ul{margin:0;padding-left:16px;color:var(--t1)} .cmp li{margin:3px 0}
+
+  /* a phone at close to real size */
+  .ups{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+  .phone{flex:none;width:336px;height:600px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line);border-radius:22px;background:var(--bg);color:var(--text);position:relative}
+  .phone .nav{gap:14px;flex:none}
+  .phone .pad{padding:8px 14px 0;display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+  .phone .head h2{font-size:16px}
+  .fold{display:flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:12.5px;white-space:nowrap;overflow:hidden;position:relative}
+  .fold.new{border-color:var(--pline);overflow:visible}
+  .fold .chev{font-size:9px;color:var(--faint)}
+  .phone .chat{gap:10px}
+  .phone .composer{margin-top:10px}
+  .phone .pv{border:0;border-radius:0}
+  .phone .pvfoot{padding:10px 12px 14px}
+  .phone .pvfoot .ask{flex:1;justify-content:center;padding:9px}
+
+  .legend{list-style:none;margin:0;padding:12px 14px;display:grid;gap:7px;background:var(--panel);color:var(--t1);border:1px solid var(--line);border-radius:8px}
+  .legend li{display:flex;gap:8px;align-items:baseline}
+  .legend b{color:var(--text)}
+  .legend .n{position:relative;top:2px}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-repo" viewBox="0 0 16 16"><path d="M3 2.5h8.5v9H4.2A1.2 1.2 0 0 0 3 12.7V2.5zM3 12.7a1.2 1.2 0 0 0 1.2 1.2h7.3M6 2.5v9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-issue" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7m0 0 1.5-1.5M7 4.5 8.5 6"/></symbol>
+  <symbol id="i-commit" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.5"/><path d="M1.5 8h4M10.5 8h4"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M8 5.5v5M5.5 8h5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.8 9.2a2.5 2.5 0 0 0 3.5 0l2.2-2.2a2.5 2.5 0 0 0-3.5-3.5l-.8.8M9.2 6.8a2.5 2.5 0 0 0-3.5 0L3.5 9A2.5 2.5 0 0 0 7 12.5l.8-.8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.6h-2.6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 16 16"><rect x="4.5" y="1.8" width="7" height="12.4" rx="1.5"/><path d="M7.3 12h1.4"/></symbol>
+  <symbol id="i-desktop" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="8" rx="1.2"/><path d="M6 13.5h4M8 10.8v2.7"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 7 9M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11V11h-6l-3 2.5V11h-2z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.7"/><path d="M2.3 8h11.4M8 2.3c2 2 2 9.4 0 11.4M8 2.3c-2 2-2 9.4 0 11.4"/></symbol>
+  <symbol id="i-term" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.5"/><path d="m4.5 6.3 2 1.7-2 1.7M8.3 10h3"/></symbol>
+  <symbol id="i-pkg" viewBox="0 0 16 16"><path d="M8 1.8 13.5 4.7v6.6L8 14.2 2.5 11.3V4.7zM2.5 4.7 8 7.6l5.5-2.9M8 7.6v6.6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4zM9 1.8v3h3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 2.5v8M4.8 7.5 8 10.7l3.2-3.2M3 13.5h10"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 16 16"><path d="M12.5 7.5 8 12a2.8 2.8 0 0 1-4-4l5-5a1.9 1.9 0 0 1 2.7 2.7l-5 5a.9.9 0 0 1-1.3-1.3L9.7 5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.3 6.5-4.3S14.5 8 14.5 8s-2.4 4.3-6.5 4.3S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></symbol>
+  <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></symbol>
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11"/></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><path d="M2 3h4.5A1.5 1.5 0 0 1 8 4.5V13a1.5 1.5 0 0 0-1.5-1.5H2zM14 3H9.5A1.5 1.5 0 0 0 8 4.5V13a1.5 1.5 0 0 1 1.5-1.5H14z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.7 14h2.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.5 3.2 3.2L13 4.8"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2L8 2.5zM8 6.5v3M8 11.3v.2"/></symbol>
+  <symbol id="i-off" viewBox="0 0 16 16"><path d="M2.5 2.5l11 11M4.2 6.3A5 5 0 0 0 3 7.4M6.6 4.4A7.6 7.6 0 0 1 14.3 6M5.6 10a3.4 3.4 0 0 1 3.6-.7M8 12.6v.2M9.5 6.6a5 5 0 0 1 3.4 1.6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M9.5 3.5 5 8l4.5 4.5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4h4l1.5 1.5H14V13H2z"/></symbol>
+  <symbol id="i-pipe" viewBox="0 0 16 16"><circle cx="4" cy="4" r="1.6"/><circle cx="12" cy="12" r="1.6"/><path d="M4 5.6V9a3 3 0 0 0 3 3h3.4"/></symbol>
+</svg>
+
+<!-- the pieces every drawing shares -->
+<template id="t-nav">
+  <span class="logo">A</span><span class="ai"><i>✦</i>AI</span><span>Issues</span><span>Pull Requests</span><span>Milestones</span><span>Explore</span>
+  <span class="sp"></span><span class="ok"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><span class="av wolf"></span>
+</template>
+<template id="t-sb">
+  <div class="top"><span class="new"><svg class="i"><use href="#i-plus"/></svg>New task<span class="sp"></span><kbd>Ctrl+K</kbd></span><span class="col"><svg class="i"><use href="#i-side"/></svg></span></div>
+  <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+  <div class="grp">Repositories</div>
+  <div class="repo"><span class="chev">▼</span><svg class="i"><use href="#i-repo"/></svg><span><span class="own">alex/</span>webapp</span></div>
+  <div class="links"><a><svg class="i"><use href="#i-code"/></svg>Code</a><a><svg class="i"><use href="#i-issue"/></svg>Issues</a><a><svg class="i"><use href="#i-pr"/></svg>Pulls</a><a><svg class="i"><use href="#i-pipe"/></svg>Pipelines</a><a><svg class="i"><use href="#i-folder"/></svg>Drive</a><a><svg class="i"><use href="#i-book"/></svg>Memory</a><a><svg class="i"><use href="#i-term"/></svg>Terminal</a></div>
+  <div class="it on"><span class="dot a"></span><span class="sp">Add dark mode</span><span class="tag">now</span></div>
+  <div class="it"><span class="dot g"></span><span class="sp">Fix sign-up form</span><span class="tag">2d</span></div>
+  <div class="more">All tasks in webapp →</div>
+</template>
+<template id="t-head">
+  <div class="head"><h2>Add dark mode</h2><span class="pill turn">Your turn</span><span class="sp"></span>
+    <span class="btn">Archive</span><span class="btn"><svg class="i"><use href="#i-check"/></svg>Complete</span><span class="btn">Delete</span></div>
+  <div class="crumb"><span class="where"><svg class="i"><use href="#i-repo"/></svg>alex/webapp</span><span class="mono">task/1-add-dark-mode ← main</span><span>·</span><span>alex driving</span><span class="pill">Claude · claude-sonnet-5-5 · low effort · subscription</span></div>
+</template>
+<template id="t-appcard">
+  <div class="ccard app2"><span class="ic g"><svg class="i"><use href="#i-globe"/></svg></span>
+    <div style="min-width:0"><div class="tt">App is running <span class="live"></span></div><div class="mm">port 5173 · started by the agent · now</div></div>
+    <span class="sp"></span><span class="btn sm p">Open preview</span></div>
+</template>
+<template id="t-chat">
+  <div class="meta"><b>alex</b><span class="pill">Work</span>4m<span class="av wolf"></span></div>
+  <div class="me">Add a dark mode toggle to Settings and remember the choice.</div>
+  <div class="msg"><span class="star">✦</span><div><div class="who"><b>Anorak</b><span class="pill">Claude · low</span></div>
+    <p>The toggle is in <b>Settings → Appearance</b>, and the choice is kept for the next visit. The tests pass.</p></div></div>
+  <div class="work">▸ Worked for 2m 10s · 6 commands · 1 checkpoint</div>
+  <div class="meta"><b>alex</b><span class="pill">Work</span>1m<span class="av wolf"></span></div>
+  <div class="me">Can I see it?</div>
+  <div class="msg v-today"><span class="star">✦</span><div><div class="who"><b>Anorak</b><span class="pill">Claude · low</span></div>
+    <p>I can't show you from here. Check out <code>task/1-add-dark-mode</code> on your computer, run <code>npm install</code> and <code>npm run dev</code>, then open <code>localhost:5173/settings</code>.</p></div></div>
+  <div class="msg v-pv"><span class="star">✦</span><div><div class="who"><b>Anorak</b><span class="pill">Claude · low</span></div>
+    <p>I started the app. It's open on the Settings page.</p>
+    <div data-from="t-appcard"></div></div></div>
+</template>
+<template id="t-composer">
+  <div class="box"><div class="ph">Reply to Anorak</div>
+    <div class="bar"><svg class="i"><use href="#i-clip"/></svg><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="pill">Claude · low ▾</span><span class="pill"><svg class="i" style="width:12px;height:12px;vertical-align:-2px"><use href="#i-eye"/></svg> Reviewers: 2</span><span class="sp"></span><span class="send"><svg class="i"><use href="#i-up"/></svg></span></div></div>
+  <p class="foot">Saved with this repo · visible to anyone who can read its code · Enter to send</p>
+</template>
+<template id="t-cards">
+  <div class="card"><div class="h"><svg class="i"><use href="#i-issue"/></svg>Linked issues</div><p><span class="g">◉</span> #2 Add dark mode</p><p class="d">☑ Close on merge</p><span class="btn sm" style="margin-top:4px"><svg class="i"><use href="#i-link"/></svg>Link issue</span></div>
+  <div class="card"><div class="h"><svg class="i"><use href="#i-branch"/></svg>Branch</div><p class="mono lnk">task/1-add-dark-mode ← main</p><p class="d">2 ahead, 0 behind main · <span class="lnk">Compare</span></p></div>
+  <div class="card"><div class="h"><svg class="i"><use href="#i-commit"/></svg>Commits</div><p>Add the dark mode toggle</p><p class="d"><span class="mono lnk">f56c4281</span> · 3 minutes ago · Work turn 1 <span class="g">✓</span></p></div>
+  <div class="card"><div class="h"><svg class="i"><use href="#i-diff"/></svg>Changes <span class="vs">vs main</span></div>
+    <p class="mono" style="margin-bottom:6px"><span class="g">+64</span> <span class="r">−3</span> <span class="d" style="font-family:system-ui">· 3 files</span></p>
+    <div class="f mono"><span>▸ src/theme.ts</span><span class="g">+41</span></div><div class="f mono"><span>▸ src/pages/Settings.tsx</span><span class="g">+18</span></div><div class="f mono"><span>▸ src/app.css</span><span class="g">+5</span></div></div>
+  <div class="card"><div class="h"><svg class="i"><use href="#i-pr"/></svg>Pull request</div><p><span class="g">✓</span> Merges cleanly into main</p><p>● No checks on the head yet</p><span class="wide">Open pull request</span></div>
+  <div class="card"><div class="h" style="margin:0"><svg class="i"><use href="#i-book"/></svg>Context used <span class="vs">Turn 4 · 0 loaded</span></div></div>
+</template>
+<template id="t-app">
+  <div class="app">
+    <div class="abar"><i></i><b>Webapp</b><span>Dashboard</span><span>Projects</span><span class="on">Settings</span><u></u></div>
+    <div class="abody"><h3>Settings</h3>
+      <div class="acard"><h4>Appearance</h4>
+        <div class="arow"><div>Dark mode<small class="lowc">Use a dark theme across the app</small></div><span class="tog dm"></span></div>
+        <div class="arow"><div>Remember my choice<small class="lowc">Keep it for the next visit</small></div><span class="tog on"></span></div></div>
+      <div class="acard"><h4>Profile</h4><div class="afield"></div><div class="afield"></div><div class="afield"></div><div class="afield"></div></div></div>
+  </div>
+</template>
+<template id="t-tabs">
+  <span class="tab v-details">Details</span><span class="tab on v-preview"><svg class="i"><use href="#i-globe"/></svg>Preview <span class="live"></span></span><span class="n cu" style="top:2px;right:auto;left:176px">1</span>
+</template>
+<template id="t-pv">
+  <div class="pvbar">
+    <span class="port rel"><span class="live"></span>Port 5173 <span class="car">▼</span><span class="n cu">2</span></span>
+    <span class="addr">/settings</span>
+    <span class="ib"><svg class="i"><use href="#i-reload"/></svg></span>
+    <span class="rel" style="display:inline-flex"><span class="wseg"><span class="ib pw"><svg class="i"><use href="#i-phone"/></svg></span><span class="ib cw"><svg class="i"><use href="#i-desktop"/></svg></span></span><span class="n cu">3</span></span>
+    <span class="ib"><svg class="i"><use href="#i-ext"/></svg></span>
+    <span class="ib rel"><svg class="i" style="fill:currentColor"><use href="#i-more"/></svg><span class="n cu">4</span></span>
+  </div>
+  <div class="pvview"><div data-from="t-app" style="display:contents"></div><span class="size">375 × 667</span></div>
+  <div class="pvfoot"><span class="live"></span><span class="t rel">Live from the agent host · <span class="mono">localhost:5173</span></span><span class="n cu" style="position:static">5</span><span class="sp"></span>
+    <span class="ask"><svg class="i"><use href="#i-chat"/></svg>Ask about this page<span class="n cu">6</span></span></div>
+</template>
+
+<div class="mk">
+  <div>
+    <h1>Preview: see the app the agent is running, next to the chat</h1>
+    <p class="note" style="margin-top:0">A task gets a <b>Preview</b>: the app the agent started in the task's folder on the agent host, shown live beside the chat. Checked in the spec first: <b>neither half exists today</b>. Nothing carries an app's page from an agent host to the browser (only the Terminal travels that road), and anything an agent starts is ended when its turn ends. How the page travels safely is a question for a later plan, not for this picture.</p>
+    <p class="note"><b>TJ's picks (2026-12-19):</b> Preview is a tab on the right side (not its own column); only the task's driver can open it; the agent says the app is up with a card in the chat; the app stays up between turns until it is stopped, the task is completed or archived, or nobody has looked for two hours.</p>
+  </div>
+
+  <div>
+    <div class="cap">A · Today: the task page</div>
+    <div class="fit"><div class="screen">
+      <div class="nav" data-from="t-nav"></div>
+      <div class="ws"><aside class="sb" data-from="t-sb"></aside>
+        <div class="task"><div data-from="t-head"></div>
+          <div class="body"><main><div class="chat" data-from="t-chat"></div><div class="composer" data-from="t-composer"></div></main><div class="handle"></div><div class="side" data-from="t-cards"></div></div>
+        </div></div>
+    </div></div>
+    <p class="note">Chat in the middle, cards on the right (Linked issues, Branch, Commits, Changes, Pull request, Context used). To see the app you check out the branch and run it yourself.</p>
+  </div>
+
+  <div>
+    <div class="cap">B · The same task with Preview open</div>
+    <div class="fit"><div class="screen pvon">
+      <div class="nav" data-from="t-nav"></div>
+      <div class="ws"><aside class="sb" data-from="t-sb"></aside>
+        <div class="task"><div data-from="t-head"></div>
+          <div class="body"><main><div class="chat" data-from="t-chat"></div><div class="composer" data-from="t-composer"></div></main><div class="handle"></div>
+            <div class="side"><div class="tabs" data-from="t-tabs"></div><div class="pv" data-from="t-pv"></div></div></div>
+        </div></div>
+      <span class="n big" style="left:912px;top:128px">1</span>
+      <span class="n big" style="left:828px;top:174px">2</span>
+      <span class="n big" style="left:1270px;top:690px">6</span>
+      <span class="n big" style="left:690px;top:552px">7</span>
+    </div></div>
+    <p class="note">The right side gets two tabs. <b>Details</b> is today's cards, unchanged. <b>Preview</b> shows the app and widens the panel to the size the Changes card's Expand button uses today; the chat keeps its smallest width and the line between them still drags. Preview takes the place of the cards rather than a column of its own, so it fits a laptop screen. The numbers are explained at the bottom.</p>
+  </div>
+
+  <div>
+    <div class="cap">C · The Preview panel up close (real size)</div>
+    <div class="closeup"><div class="tabs" data-from="t-tabs"></div><div class="pv" style="height:400px;flex:none" data-from="t-pv"></div></div>
+    <p class="note">The app's own page in the middle: it is somebody else's page, so it keeps its own colours. Above it, which port and page you're looking at, reload, phone or computer width, open in a new browser tab, and a ⋯ menu. Below it, where the page comes from and the button that talks to the agent about it.</p>
+  </div>
+
+  <div>
+    <div class="cap">D · No app running yet</div>
+    <div class="closeup"><div class="tabs"><span class="tab">Details</span><span class="tab on"><svg class="i"><use href="#i-globe"/></svg>Preview</span></div>
+      <div class="pv" style="flex:none"><div class="empty">
+        <span class="big"><svg class="i"><use href="#i-globe"/></svg></span>
+        <b>No app is running in this task</b>
+        <p>When the agent starts the app in this task's folder, it shows here, live, and changes as the agent works.</p>
+        <div class="acts"><span class="btn p">Ask the agent to start the app</span><span class="btn"><svg class="i"><use href="#i-term"/></svg>Start it yourself in the Terminal</span><span class="n pin">8</span></div>
+        <p style="font-size:12px;margin-top:6px">Looking for a report or page the agent saved? Those are <span class="lnk">Artifacts</span>, on the Details tab.</p>
+      </div></div></div>
+    <p class="note">The button sends "Start the app and show it in Preview" as a normal message, so it shows in the chat like anything else you ask. The Terminal link opens this task's folder in the Terminal page that exists today.</p>
+  </div>
+
+  <div>
+    <div class="cap">E · Ask about this page (here at phone width)</div>
+    <div class="closeup again show-pv"><div class="tabs"><span class="tab">Details</span><span class="tab on"><svg class="i"><use href="#i-globe"/></svg>Preview <span class="live"></span></span></div>
+      <div class="pv phonew darkapp" style="height:330px;flex:none" data-from="t-pv"></div>
+      <div class="composer" style="margin-top:12px;padding:0"><div class="box rel"><span class="n pin">9</span>
+        <div class="up"><span class="th"></span><span>Preview · /settings · phone width.png</span><svg class="i" style="width:11px;height:11px;color:var(--faint)"><use href="#i-x"/></svg></div>
+        <div class="tx">On <code>/settings</code> (port 5173, phone width): the small grey lines under each switch are unreadable in dark mode<span style="border-left:1.5px solid var(--text);margin-left:1px"></span></div>
+        <div class="bar"><svg class="i"><use href="#i-clip"/></svg><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="pill">Claude · low ▾</span><span class="sp"></span><span class="send"><svg class="i"><use href="#i-up"/></svg></span></div></div></div></div>
+    <p class="note">One click takes a picture of what the Preview shows and puts it in the reply box as an attachment, with the page's address and width already typed. You finish the sentence and send. The agent gets the picture and knows which page and which width you mean.</p>
+  </div>
+
+  <div>
+    <div class="cap">F · When something is wrong</div>
+    <div class="states">
+      <div class="pv"><div class="pvbar"><span class="port"><span class="live bad"></span>Port 5173</span><span class="addr" style="color:var(--faint)">/settings</span><span class="ib"><svg class="i"><use href="#i-reload"/></svg></span></div>
+        <div class="empty"><span class="big r"><svg class="i"><use href="#i-warn"/></svg></span><b>The app crashed</b><p>It stopped 2 minutes ago with an error.</p>
+          <div class="log">Error: Cannot find module './theme'
+    at src/pages/Settings.tsx:3:1
+npm run dev exited with code 1</div>
+          <div class="acts"><span class="btn p">Ask the agent to fix it</span><span class="btn">Show all output</span><span class="n pin">10</span></div></div></div>
+      <div class="pv"><div class="pvbar"><span class="port"><span class="live off"></span>Port 5173</span><span class="addr" style="color:var(--faint)">/settings</span><span class="ib"><svg class="i"><use href="#i-reload"/></svg></span></div>
+        <div class="empty"><span class="big"><svg class="i"><use href="#i-stop"/></svg></span><b>The app was stopped</b><p>Nobody looked at it for two hours, so it was stopped. Nothing is wrong.</p>
+          <div class="acts"><span class="btn p">Ask the agent to start it again</span></div></div></div>
+      <div class="pv"><div class="pvbar"><span class="port"><span class="live off"></span>Port 5173</span><span class="addr" style="color:var(--faint)">/settings</span><span class="ib"><svg class="i"><use href="#i-reload"/></svg></span></div>
+        <div class="empty"><span class="big am"><svg class="i"><use href="#i-off"/></svg></span><b>Can't reach the agent host</b><p>The app may still be running there. Anorak keeps trying and shows the page again by itself.</p>
+          <div class="acts"><span class="btn">Reconnect</span></div></div></div>
+    </div>
+    <p class="note">Three different things, said apart: the app broke (with its last lines of output, and a button that hands them to the agent), the app was stopped on purpose (by you, by the agent, when the task was completed or archived, or after two hours with nobody looking), or the agent host can't be reached, which is worded like the Terminal page words it today.</p>
+  </div>
+
+  <div>
+    <div class="cap">G · On a phone</div>
+    <div class="ups">
+      <div class="phone show-pv">
+        <div class="nav"><span class="logo">A</span><span class="sp"></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-menu"/></svg></div>
+        <div class="pad">
+          <div class="head"><h2>Add dark mode</h2><span class="pill turn">Your turn</span></div>
+          <div class="fold new"><span class="chev">▶</span><svg class="i"><use href="#i-globe"/></svg>Preview · app running on port 5173 <span class="live"></span><span class="n pin">11</span></div>
+          <div class="fold"><span class="chev">▶</span><span class="mono" style="font-size:11.5px">task/1-add-dark-mode ← main</span> · 3 files</div>
+          <div class="chat">
+            <div class="me">Can I see it?</div>
+            <div class="msg"><span class="star">✦</span><div><div class="who"><b>Anorak</b><span class="pill">Claude · low</span></div><p>I started the app. It's open on the Settings page.</p>
+              <div class="ccard app2" style="flex-wrap:wrap"><span class="ic g"><svg class="i"><use href="#i-globe"/></svg></span><div><div class="tt">App is running <span class="live"></span></div><div class="mm">port 5173 · now</div></div><span class="sp"></span><span class="btn sm p">Open preview</span></div></div></div>
+          </div>
+          <div class="composer"><div class="box"><div class="ph">Reply to Anorak</div><div class="bar"><svg class="i"><use href="#i-clip"/></svg><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="sp"></span><span class="send"><svg class="i"><use href="#i-up"/></svg></span></div></div></div>
+        </div>
+      </div>
+      <div class="phone darkapp">
+        <div class="pv">
+          <div class="pvbar" style="padding:9px 8px"><span class="btn sm"><svg class="i"><use href="#i-back"/></svg>Chat</span><span class="port"><span class="live"></span>5173 <span class="car">▼</span></span><span class="addr">/settings</span><span class="ib"><svg class="i"><use href="#i-reload"/></svg></span><span class="ib"><svg class="i" style="fill:currentColor"><use href="#i-more"/></svg></span></div>
+          <div class="pvview phonew" style="padding:0;display:block"><div data-from="t-app" style="display:contents"></div></div>
+          <div class="pvfoot"><span class="ask"><svg class="i"><use href="#i-chat"/></svg>Ask about this page<span class="n pin" style="right:8px">12</span></span></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">It makes sense on a phone, but one thing at a time instead of side by side. The task page gets one more folded line above the chat, like the ones there today. Tapping it (or the card) opens the app full screen, the way Changes opens full screen on a phone today. There is no width switch: the phone is the phone width, which makes it the honest place to check a phone layout.</p>
+  </div>
+
+  <div>
+    <div class="cap">H · Preview is not an artifact</div>
+    <div class="cmp">
+      <div class="hd">Artifact · exists today</div><div class="hd">Preview · new</div>
+      <div class="ccard"><span class="ic"><svg class="i"><use href="#i-file"/></svg></span><div style="min-width:0"><div class="tt">Colour contrast report</div><div class="mm">contrast.html · web page · 14 KB · revision 2</div></div><span class="sp"></span><span class="btn sm">Open</span></div>
+      <div data-from="t-appcard"></div>
+      <ul><li>A <b>file the agent saved</b>: a report, a diagram, a small page.</li><li>A snapshot. It never changes; saving again adds a revision.</li><li>Kept with the task, also after the task is done.</li><li>Lives in the Drive, shown by Anorak in a sandbox.</li></ul>
+      <ul><li>The <b>app itself, running</b> in the task's folder.</li><li>Live. It changes while the agent edits the code.</li><li>There only while the app runs. Stop the app and it's gone.</li><li>Lives on the agent host; nothing is saved.</li></ul>
+    </div>
+    <p class="note">The two never share a card or a tab: artifacts stay a card on <b>Details</b> and a plain card in the chat with <b>Open</b>; the app gets the green live dot everywhere it shows, the <b>Preview</b> tab, and a card with <b>Open preview</b>.</p>
+  </div>
+
+  <div>
+    <div class="cap">I · Someone else's task</div>
+    <div class="closeup"><div class="tabs"><span class="tab">Details</span><span class="tab on"><svg class="i"><use href="#i-globe"/></svg>Preview <span class="live"></span></span></div>
+      <div class="pv" style="flex:none"><div class="empty">
+        <span class="big"><svg class="i"><use href="#i-lock"/></svg></span>
+        <b>Only alex can open this preview</b>
+        <p>The app runs under alex's account on the agent host, so only alex, who drives this task, can open it.</p>
+        <p style="font-size:12px;margin-top:6px">Ask alex for a picture of it, or take the task over to run the app yourself.</p>
+      </div></div>
+      <div class="ccard app2 rel" style="margin-top:12px"><span class="n pin">13</span><span class="ic g"><svg class="i"><use href="#i-globe"/></svg></span>
+        <div style="min-width:0"><div class="tt">App is running <span class="live"></span></div><div class="mm">port 5173 · started by the agent · now</div></div>
+        <span class="sp"></span><span class="mm" style="display:inline-flex;align-items:center;gap:5px"><svg class="i"><use href="#i-lock"/></svg>Only alex can open it</span></div></div>
+    <p class="note">Everyone who can read the task still sees that an app is running, in the tab's green dot and on the card in the chat. Opening it is the driver's alone. Taking the task over makes you the driver; the app then has to be started again in your own folder.</p>
+  </div>
+
+  <div>
+    <div class="cap">What the numbers mean</div>
+    <ul class="legend">
+      <li><span class="n">1</span><span><b>Details | Preview.</b> Two tabs on the right side. The green dot says an app is running, also while you're on Details.</span></li>
+      <li><span class="n">2</span><span><b>Which app, which page.</b> The port the app answers on at the agent host (a list when the agent runs more than one, such as the site and its API), then the page's path, which you can type in.</span></li>
+      <li><span class="n">3</span><span><b>Reload</b>, then <b>phone or computer width</b> (phone is 375 wide; computer fills the panel), then <b>open in a new browser tab</b> for the full width of your screen.</span></li>
+      <li><span class="n">4</span><span><b>⋯</b> holds Stop the app, Show the app's output and Copy address.</span></li>
+      <li><span class="n">5</span><span><b>Where it comes from.</b> Always says the page is live from the agent host, so nobody takes it for a saved file or a real website.</span></li>
+      <li><span class="n">6</span><span><b>Ask about this page</b> puts a picture of the preview and its address in the reply box (drawing E).</span></li>
+      <li><span class="n">7</span><span><b>The card in the chat:</b> the agent says the app is up, and the card opens the Preview.</span></li>
+      <li><span class="n">8</span><span><b>Nothing running:</b> one button asks the agent to start the app; the other opens the task's folder in the Terminal.</span></li>
+      <li><span class="n">9</span><span><b>The reply box</b> after Ask about this page: the picture as an attachment, the address and width typed in, your words after it.</span></li>
+      <li><span class="n">10</span><span><b>Crashed:</b> the last lines the app printed, and a button that sends them to the agent.</span></li>
+      <li><span class="n">11</span><span><b>Phone:</b> a folded line above the chat, like today's.</span></li>
+      <li><span class="n">12</span><span><b>Phone, full screen:</b> Chat goes back; Ask about this page goes back with the picture attached.</span></li>
+      <li><span class="n">13</span><span><b>Not the driver:</b> you see that an app is running, but only the driver can open it.</span></li>
+    </ul>
+  </div>
+</div>
+
+<script>
+  const fill = (root) => {
+    for (const slot of root.querySelectorAll('[data-from]')) {
+      slot.append(document.getElementById(slot.dataset.from).content.cloneNode(true));
+      slot.removeAttribute('data-from');
+      fill(slot);
+    }
+  };
+  fill(document.body);
+  const fit = () => { for (const f of document.querySelectorAll('.fit')) f.firstElementChild.style.zoom = f.clientWidth / 1320; };
+  fit();
+  new ResizeObserver(fit).observe(document.body);
+</script>
+</body></html>

@@ -216,6 +216,16 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 	if err := checkHostUsers(req.Users, format); err != nil {
 		return nil, err
 	}
+	if runner.Active() && !AgentsOn(ctx) { // only for the apps and windows it must end
+		closures, err := terminalClosures(ctx, runner, req.Terminals)
+		if err != nil {
+			return nil, err
+		}
+		cfg := runnerConfig(runner)
+		cfg.ConnectionNotes, cfg.CloseTerminals = true, closures
+		cfg.StopApps, err = appStops(ctx, runner, req.Apps, req.AppsAll)
+		return &cfg, err
+	}
 	var cols []string
 	if req.Blocked != runner.BlockedWorkspaces {
 		runner.BlockedWorkspaces = req.Blocked
@@ -266,6 +276,12 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 	// after the answer, which takes the people the host maps now
 	if cfg.CloseTerminals, err = terminalClosures(ctx, runner, req.Terminals); err != nil {
 		return nil, err
+	}
+	if cfg.StopApps, err = appStops(ctx, runner, req.Apps, req.AppsAll); err != nil {
+		return nil, err
+	}
+	if slices.Contains(runner.Capabilities.Extensions, agent.ExtensionPreviews) {
+		cfg.ReservedPorts = ReservedPorts()
 	}
 	if err := recordConnections(ctx, runner, req.Connections); err != nil {
 		return nil, err

@@ -46,7 +46,7 @@ var cardMakers = map[string]cardMaker{
 	"update_pipeline": updatePipelineCard, "run_pipeline": runPipelineCard, "create_pipeline": createPipelineCard,
 	"start_pipeline_change": startCIChangeCard, "propose_pipeline_change": proposeCIChangeCard, "merge_pipeline_change": mergeCIChangeCard,
 	"propose_runner_change": proposeRunnerChangeCard, "test_pipeline_node": testNodeCard, "test_mcp_server": testMCPServerCard,
-	"link_pipeline_repo": linkPipelineRepoCard, agent.ToolAddRepo: addRepoCard,
+	"link_pipeline_repo": linkPipelineRepoCard, agent.ToolAddRepo: addRepoCard, agent.ToolStartApp: startAppCard,
 	"write_unsaved_pipeline_change": writeUnsavedCard, "discard_unsaved_pipeline_change": discardUnsavedCard,
 	"try_unsaved_pipeline_changes": tryUnsavedCard, "save_unsaved_pipeline_changes": saveUnsavedCard,
 	"ask_unsaved_pipeline_changes": askUnsavedCard, "undo_pipeline_save": undoSaveCard,
@@ -99,7 +99,13 @@ func AgentLeaseToolCard(ctx context.Context, runner *anorak_model.AgentRunner, a
 		return nil, err
 	}
 	pin := canon.pin(ask.Tool)
-	return &agent.ToolCard{Summary: summary, Request: req, Pin: pin, Seal: cardSeal(attemptID, ask.Tool, summary, pin, nil, c.edit), Edit: c.edit}, nil
+	granted := false
+	if agent.ServerGranted[ask.Tool] {
+		if granted, err = startAppGranted(ctx, d, pin); err != nil {
+			return nil, err
+		}
+	}
+	return &agent.ToolCard{Summary: summary, Request: req, Pin: pin, Seal: cardSeal(attemptID, ask.Tool, summary, pin, nil, c.edit), Edit: c.edit, Granted: granted}, nil
 }
 
 // redactCard is a card's words, and an ask_permission card's content, as the journal keeps them: redacted with the

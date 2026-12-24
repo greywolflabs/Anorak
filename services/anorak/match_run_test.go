@@ -97,6 +97,7 @@ func TestMatchFinishedRuns(t *testing.T) {
 	payload, err := req.Payload()
 	require.NoError(t, err)
 	assert.Equal(t, "workflow_run", payload.TriggerEvent)
+	checkEventFields(t, payload.TriggerEvent, payload.JSON)
 	assert.Equal(t, "workflow_run", string(payload.HookEvent))
 	var p struct {
 		Action      string `json:"action"`

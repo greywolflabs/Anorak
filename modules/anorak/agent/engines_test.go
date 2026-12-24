@@ -24,6 +24,8 @@ func TestEngines(t *testing.T) {
 		assert.Len(t, e.Letter, 1, e.Name)
 		assert.NotNil(t, e.SignArgs(EngineLogin), e.Name)
 		assert.True(t, e.Signs(EngineLogout), e.Name)
+		assert.Empty(t, e.PullReviewVersions, "%s: no engine reviews pull requests before its proof (#1462)", e.Name)
+		assert.False(t, ReviewsPulls(e.Name), e.Name)
 		for _, h := range e.Homes {
 			assert.True(t, h.Env != "" && !strings.HasPrefix(h.Dir, "/"), e.Name)
 		}

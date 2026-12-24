@@ -4,6 +4,7 @@
 package anorak
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -50,6 +51,64 @@ type onNote struct {
 	Blocking bool
 }
 
+// onEventValues are the condition and settings of a pipeline file's event, which Actions' on: has no words for.
+type onEventValues struct {
+	cond   string
+	inputs []string
+}
+
+// takeEventValues reads and takes a pipeline file's if: and inputs: out of an event's mapping, so what is left reads as
+// Actions' on:. The node itself stays as it is.
+func takeEventValues(et *EventType, value *yaml.Node) (rest *yaml.Node, values onEventValues, _ error) {
+	if et == nil || !et.TakesFilter(FilterIf) || value.Kind != yaml.MappingNode {
+		return value, values, nil
+	}
+	left := *value
+	left.Content = nil
+	for i := 0; i+1 < len(value.Content); i += 2 {
+		key, v := value.Content[i], scalarOrMap(value.Content[i+1])
+		switch key.Value {
+		case "if":
+			if v.Kind != yaml.ScalarNode {
+				return nil, values, errors.New("if must be a condition, like github.event.sender_can_write")
+			}
+			values.cond = strings.TrimSpace(v.Value)
+			if err := checkFilterValue(et, FilterIf, values.cond); err != nil {
+				return nil, values, fmt.Errorf("if: %w", err)
+			}
+		case "inputs":
+			if v.Kind != yaml.MappingNode {
+				return nil, values, errors.New("inputs must be a mapping of settings to values")
+			}
+			for j := 0; j+1 < len(v.Content); j += 2 {
+				name, input := v.Content[j].Value, scalarOrMap(v.Content[j+1])
+				if input.Kind != yaml.ScalarNode {
+					return nil, values, fmt.Errorf("inputs.%s must be one value", name)
+				}
+				text := input.Value
+				if input.ShortTag() == "!!null" {
+					text = ""
+				}
+				entry := name + "=" + strings.TrimSpace(text)
+				if err := checkFilterValue(et, FilterInputs, entry); err != nil {
+					return nil, values, fmt.Errorf("inputs: %w", err)
+				}
+				values.inputs = append(values.inputs, entry)
+			}
+		default:
+			left.Content = append(left.Content, value.Content[i], value.Content[i+1])
+		}
+	}
+	return &left, values, nil
+}
+
+func scalarOrMap(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode {
+		return n.Alias
+	}
+	return n
+}
+
 // eventsFromOn converts a CI file's on: into trigger events, at most one per type, in registry order. It never matches
 // more than the file asks for: an event that can't be copied as it is is left out whole, and the notes say what was left out.
 func eventsFromOn(on *yaml.Node) ([]*anorak_model.EventConfig, []string) {
@@ -77,6 +136,7 @@ func readOn(on *yaml.Node, file bool) ([]*anorak_model.EventConfig, []onNote) {
 	}
 	var parsed []*jobparser.Event
 	var notes []onNote
+	values := map[string]onEventValues{}
 	note := func(blocking bool, text string) {
 		notes = append(notes, onNote{Text: text, Blocking: file && blocking})
 	}
@@ -99,7 +159,14 @@ func readOn(on *yaml.Node, file bool) ([]*anorak_model.EventConfig, []onNote) {
 				note(true, name+" (unexpected value)") // ParseRawOn reads `push: main` as push on every branch
 				continue
 			}
-			events, err := jobparser.ParseRawOn(&yaml.Node{Kind: yaml.MappingNode, Content: on.Content[i : i+2 : i+2]})
+			if file {
+				var err error
+				if value, values[name], err = takeEventValues(GetEventType(name), value); err != nil {
+					note(true, fmt.Sprintf("%s (%v)", name, err))
+					continue
+				}
+			}
+			events, err := jobparser.ParseRawOn(&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{on.Content[i], value}})
 			if err != nil {
 				note(true, fmt.Sprintf("%s (%v)", name, err))
 				continue
@@ -132,6 +199,7 @@ func readOn(on *yaml.Node, file bool) ([]*anorak_model.EventConfig, []onNote) {
 			note(true, text) // narrowed or left out: the file asks for more than its rule would run on
 		}
 		if config != nil {
+			config.If, config.Inputs = values[ev.Name].cond, values[ev.Name].inputs
 			configs = append(configs, config)
 		}
 	}

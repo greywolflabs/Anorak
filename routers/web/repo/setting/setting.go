@@ -83,6 +83,14 @@ func SettingsCtxData(ctx *context.Context) {
 	ctx.Data["CanConvertFork"] = ctx.Repo.Repository.IsFork && repo_model.CanCreateRepoIn(ctx, ctx.Doer, ctx.Repo.Repository.Owner)
 	ctx.Data["CanManagerDangerZone"] = access_model.CanDoerManageRepoDangerZone(ctx, ctx.Doer, ctx.Repo.Repository, &ctx.Repo.Permission)
 	ctx.Data["AgentsOn"] = anorak_model.AgentsOn(ctx)
+	if ctx.Repo.Project != nil {
+		state, err := anorak_service.ProjectCodeStateOf(ctx, ctx.Repo.Repository)
+		if err != nil {
+			ctx.ServerError("ProjectCodeStateOf", err)
+			return
+		}
+		ctx.Data["ProjectCode"] = state
+	}
 	if ctx.Doer.IsAdmin {
 		limits, err := anorak_service.RepoDriveOverrideFields(ctx, ctx.Repo.Repository)
 		if err != nil {
@@ -223,12 +231,43 @@ func SettingsPost(ctx *context.Context) {
 	}
 }
 
+// AddCodePost makes the project a code repository and opens its Code page.
+func AddCodePost(ctx *context.Context) {
+	if err := anorak_service.AddCode(ctx, ctx.Repo.Permission, ctx.Repo.Repository); err != nil {
+		if ae, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+			ctx.JSONError(ae.Msg)
+		} else {
+			ctx.ServerError("AddCode", err)
+		}
+		return
+	}
+	ctx.JSONRedirect(ctx.Repo.RepoLink)
+}
+
 func handleSettingsPostUpdate(ctx *context.Context) {
 	form := web.GetForm[*forms.RepoSettingForm](ctx)
 	repo := ctx.Repo.Repository
 	if ctx.HasError() {
 		ctx.HTML(http.StatusOK, tplSettingsOptions)
 		return
+	}
+
+	renameProject := ctx.Repo.Project != nil && ctx.FormString("project_name") != ctx.Repo.Project.Name
+	projectNameFailed := func(err error) bool {
+		if err == nil {
+			return false
+		} else if ae, ok := errors.AsType[*anorak_service.AgentError](err); ok {
+			ctx.Data["Err_ProjectName"] = true
+			ctx.RenderWithErrDeprecated(ae.Msg, tplSettingsOptions, &form)
+		} else {
+			ctx.ServerError("RenameProject", err)
+		}
+		return true
+	}
+	if renameProject { // checked before anything is saved, saved once the rest is
+		if _, err := anorak_service.CheckProjectRename(ctx, ctx.Repo.Permission, repo, ctx.FormString("project_name")); projectNameFailed(err) {
+			return
+		}
 	}
 
 	newRepoName := form.RepoName
@@ -282,6 +321,9 @@ func handleSettingsPostUpdate(ctx *context.Context) {
 		return
 	}
 	log.Trace("Repository basic settings updated: %s/%s", ctx.Repo.Owner.Name, repo.Name)
+	if renameProject && projectNameFailed(anorak_service.RenameProject(ctx, ctx.Repo.Permission, repo, ctx.FormString("project_name"))) {
+		return
+	}
 
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
 	ctx.Redirect(repo.Link() + "/settings")

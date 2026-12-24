@@ -723,6 +723,9 @@ func (u *UnixUser) quietLocked(ctx context.Context, rec *Record) ([]FoundProcess
 	if open, _, err := u.drainTerminal(ctx, rec); err != nil || open {
 		return nil, "waiting for the folder's terminal window to close", err
 	}
+	if open, _, err := u.endApp(ctx, rec, agent.AppStopFolderRemoved, false); err != nil || open {
+		return nil, "waiting for the folder's app to end", err
+	}
 	found, err := u.Processes(ctx, rec.OSUser, rec.UID, RemoveRequest{Repo: rec.Repo, Kind: rec.Kind, Task: rec.Task})
 	return found, busyDetail(found), err
 }

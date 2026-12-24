@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/json"
 )
 
@@ -31,6 +32,9 @@ type Config struct {
 	// ACPAgentsDir is where the host installs agents from the ACP list, next to the file by default: apart from the
 	// private spool, as the people's accounts run them.
 	ACPAgentsDir string `json:"acp_agents_dir,omitempty"`
+	// KeepSessions turns kept sessions on or off whatever the host's page says
+	//; absent, the page's switch in each lease decides.
+	KeepSessions *bool `json:"keep_sessions,omitzero"`
 }
 
 // LoadConfig reads the runner's file, refusing one that its group or others can read, since it holds the token.
@@ -91,4 +95,12 @@ func (c *Config) Save(path string) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// keepsSessions is whether a turn of the lease keeps sessions: as the host's own file says, else as its page does.
+func (c *Config) keepsSessions(lease *agent.Lease) bool {
+	if c.KeepSessions != nil {
+		return *c.KeepSessions
+	}
+	return lease.KeepSessions
 }

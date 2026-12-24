@@ -273,6 +273,7 @@ func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
 		}
 		ctx.Data["RepoWorkspaceMode"] = string(setting.WorkspaceMode.OrDefault())
 		ctx.Data["RepoAutoIssues"] = !setting.AutoIssuesOff
+		ctx.Data["RepoPreviews"] = !setting.PreviewsOff
 		switch {
 		case ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeExternalTracker):
 			ctx.Data["RepoIssuesOff"] = "external"
@@ -379,6 +380,7 @@ func AgentHost(ctx *context.Context) {
 		ctx.ServerError("renderAdminModelServer", err)
 		return
 	}
+	renderKeepSessions(ctx, page, host)
 	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(n).PerPageLimit(opts.PageSize).CurPage(opts.Page).Build()
 	ctx.HTML(http.StatusOK, page.hostTpl)
 }
@@ -519,6 +521,16 @@ func RepoAgentWorkspacePost(ctx *context.Context) {
 func RepoAgentIssuesPost(ctx *context.Context) {
 	if err := anorak_model.SetAgentRepoAutoIssues(ctx, ctx.Repo.Repository.ID, ctx.FormBool("auto_issues")); err != nil {
 		ctx.ServerError("SetAgentRepoAutoIssues", err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings/agents")
+}
+
+// RepoAgentPreviewsPost turns the repo's Previews on or off.
+func RepoAgentPreviewsPost(ctx *context.Context) {
+	if err := anorak_model.SetAgentRepoPreviews(ctx, ctx.Repo.Repository.ID, ctx.FormBool("previews")); err != nil {
+		ctx.ServerError("SetAgentRepoPreviews", err)
 		return
 	}
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))

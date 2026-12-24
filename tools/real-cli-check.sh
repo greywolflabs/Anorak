@@ -8,7 +8,9 @@
 #
 # DIR/kiwix-url, when the workflow wrote one, is a real Kiwix library's address the kiwix scenario also searches. The
 # shares scenario's Samba server runs in a rootless container of this account, which the check removes, and this
-# script's trap too when the check was killed.
+# script's trap too when the check was killed. A kept-sessions scenario changes the built-in host's keep_sessions for
+# its run and leaves a marker beside the host's file until it is back, which this script's trap sees to after a
+# killed check, and the next check's start otherwise.
 set -uo pipefail
 
 dir=$1
@@ -32,6 +34,9 @@ sweep_shares() {
 finish() {
   rm -f "$dir/admin-password" "$dir/auth" "$dir/kiwix-url"
   ! $locked || sweep_shares # never another check's, which holds the lock
+  if $locked && [ -e /var/lib/anorak/agent-host/runner.json.kept-sessions-check ]; then
+    "$dir/real-cli-check" -restore-kept-sessions || status=1
+  fi
   echo "$status" >"$dir/status.new" && mv "$dir/status.new" "$dir/status"
 }
 trap finish EXIT
@@ -57,6 +62,7 @@ hide=$(printf '%s,' "$root_host" "$(hostname)" "$(hostname -f 2>/dev/null)" $(ho
 
 kiwix=()
 [ -s "$dir/kiwix-url" ] && kiwix=(-kiwix-url-file "$dir/kiwix-url")
-"$dir/real-cli-check" -url "http://127.0.0.1:$port" -auth "$dir/auth" -run "$run" -scenarios "$scenarios" -hide "$hide" "${kiwix[@]}"
+root_url=$(sed -n 's/^ROOT_URL *= *//p' /etc/anorak/app.ini)
+"$dir/real-cli-check" -url "http://127.0.0.1:$port" -auth "$dir/auth" -run "$run" -scenarios "$scenarios" -hide "$hide" -root-url "$root_url" "${kiwix[@]}"
 status=$?
 ((status == 0)) || status=1 # the workflow reads 0 or 1

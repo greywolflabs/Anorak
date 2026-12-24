@@ -175,6 +175,7 @@ function reducedSourcemapPlugin(): Plugin {
     'js/external-render-helper.',
     'js/user-events.sharedworker.',
     'js/serviceworker.',
+    'js/preview-helper.',
   ];
   return {
     name: 'reduced-sourcemap',
@@ -301,6 +302,7 @@ export default defineConfig(commonViteOpts({
     iifePlugin('iife.ts'),
     iifePlugin('external-render-helper.ts'),
     iifePlugin('serviceworker.ts'),
+    iifePlugin('preview-helper.ts'),
     viteDevServerPortPlugin(),
     reducedSourcemapPlugin(),
     filterCssUrlPlugin(),
@@ -315,6 +317,11 @@ export default defineConfig(commonViteOpts({
         }
         for (const {name, version, licenseText} of deps) {
           combined[`${name}@${version}`] = wrap(licenseText, 80).trim();
+        }
+        for (const name of ['modern-screenshot']) { // in the iife builds, which this plugin doesn't see
+          const dir = join(import.meta.dirname, 'node_modules', name);
+          const {version} = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+          combined[`${name}@${version}`] = wrap(readFileSync(join(dir, 'LICENSE'), 'utf8'), 80).trim();
         }
         const content = Object.entries(combined)
           .sort(([a], [b]) => a.localeCompare(b))

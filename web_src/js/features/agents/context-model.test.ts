@@ -1,4 +1,4 @@
-import {contextTurns, splitContext} from './context-model.ts';
+import {contextTurns, sessionDetail, sessionLine, splitContext} from './context-model.ts';
 import type {AgentEvent} from './chat-model.ts';
 
 const ev = (seq: number, kind: string, turn: string, data?: any): AgentEvent => ({seq, kind, turn, time: '', actor: {type: 'runner'}, data});
@@ -88,4 +88,52 @@ test('splitContext', () => {
   expect(split.main.tasks).toHaveLength(2);
   expect(split.main.issues.map((r) => r.issue)).toEqual([4, 9]); // given, so never folded away
   expect([split.loaded, split.atHandCount]).toEqual([2, 3]); // AGENTS.md and docs: not counts, tasks or a failed server
+});
+
+test('contextTurns: how the session started, and its compactions', () => {
+  const texts: Record<string, string> = {
+    context_session_continued: 'Continued its session', context_session_new: 'New session', context_session_shortened: 'Shortened its session',
+    context_session_shortened_at: 'at %[1]s tokens', context_session_continued_title: 'Continued.', context_session_new_title: 'New.',
+    context_session_new_why_title: 'New: %[1]s', context_session_shortened_title: 'Shortened.', context_session_shortened_at_title: 'Shortened at %[1]s.',
+    context_session_why_unfinished: "the last message didn't finish", context_session_why_engine: 'switched to %[1]s', context_session_why_pause: 'after a long pause',
+  };
+  const engineName = (e: string) => ({codex: 'Codex'})[e] ?? e;
+  const turns = contextTurns([
+    ev(1, 'turn.started', 't1', {identity: {engine: 'claude'}}),
+    ev(2, 'context.loaded', 't1', {items: [{kind: 'session', reason: 'new', why: ['first']}, {kind: 'tasks_snapshot', count: 6}]}),
+    ev(3, 'turn.started', 't2', {identity: {engine: 'claude'}}),
+    ev(4, 'context.loaded', 't2', {items: [{kind: 'session', reason: 'continued'}, {kind: 'tasks_snapshot', count: 6, reason: 'kept'}, {kind: 'issue', issue: 17, reason: 'kept'}]}),
+    ev(5, 'context.loaded', 't2', {items: [{kind: 'compaction', trigger: 'auto', before_tokens: 967_000, after_tokens: 31_000}]}),
+    ev(6, 'turn.started', 't3', {identity: {engine: 'codex'}}),
+    ev(7, 'context.loaded', 't3', {items: [{kind: 'session', reason: 'continued'}, {kind: 'tasks_snapshot', count: 6, reason: 'kept'}]}),
+    ev(8, 'context.loaded', 't3', {items: [ // a second attempt started over
+      {kind: 'session', reason: 'new', why: ['unfinished', 'engine', 'later_code']},
+      {kind: 'history_summary', from_seq: 2, to_seq: 3, from_turn: 1, to_turn: 1, summary_seq: 4},
+      {kind: 'tasks_snapshot', count: 6},
+    ]}),
+    ev(9, 'context.loaded', 't3', {items: [{kind: 'compaction'}]}),
+    ev(10, 'turn.started', 't4'), // an older host's, or the switch off
+    ev(11, 'context.loaded', 't4', {items: [{kind: 'tasks_snapshot', count: 6}]}),
+  ]);
+  const [first, continued, again, older] = turns;
+  expect(sessionLine(first, texts, engineName)).toEqual({line: 'New session', title: 'New.'});
+  expect(first.groups.tasks[0].reason).toBe('');
+
+  expect(continued.groups.history.map((r) => r.kind)).toEqual(['session', 'compaction']);
+  expect(sessionLine(continued, texts, engineName)).toEqual({line: 'Continued its session · Shortened its session', title: 'Continued.\nShortened at 967k.'});
+  expect(sessionDetail(continued.groups.history[1], continued, texts, engineName)).toBe('at 967k tokens');
+  expect([continued.groups.tasks[0].reason, continued.groups.issues[0].reason]).toEqual(['kept', 'kept']);
+  const split = splitContext(continued);
+  expect([split.main.history.length, split.loaded, split.atHandCount]).toEqual([2, 0, 0]);
+
+  expect(again.groups.history.map((r) => r.kind)).toEqual(['session', 'compaction', 'history_summary']); // the latest attempt's, first
+  expect(sessionLine(again, texts, engineName)).toEqual({
+    line: "New session · the last message didn't finish · Shortened its session",
+    title: "New: the last message didn't finish, switched to Codex\nShortened.", // a later host's code left out
+  });
+  expect(sessionDetail(again.groups.history[0], again, texts, engineName)).toBe("the last message didn't finish, switched to Codex");
+  expect(again.groups.tasks[0].reason).toBe(''); // the latest attempt gave the task list again
+
+  expect(sessionLine(older, texts, engineName)).toBeNull();
+  expect(sessionLine(undefined, texts, engineName)).toBeNull();
 });

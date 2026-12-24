@@ -64,6 +64,9 @@
 				</div><!-- end content avatar menu -->
 			</div><!-- end dropdown avatar menu -->
 		{{else if .IsSigned}}
+			{{if and .PageGlobalData (call .PageGlobalData.GetAINav)}}
+				<button type="button" class="item navbar-jump not-mobile" aria-haspopup="dialog" aria-controls="jump-box" aria-label="{{ctx.Locale.Tr "agents.jump.button"}}" data-tooltip-label="{{ctx.Locale.Tr "agents.jump.tooltip"}}">{{svg "octicon-search" 13}}<span class="navbar-jump-text">{{ctx.Locale.Tr "agents.jump.button"}}</span><kbd hidden></kbd></button>
+			{{end}}
 			{{template "base/head_navbar_icons" dict "ItemExtraClass" "not-mobile" "PageGlobalData" .PageGlobalData}}
 			<div class="ui dropdown jump item" data-tooltip-content="{{ctx.Locale.Tr "create_new"}}">
 				<span class="flex-text-block">
@@ -72,6 +75,11 @@
 					<span class="only-mobile">{{ctx.Locale.Tr "create_new"}}</span>
 				</span>
 				<div class="menu">
+					{{if and .PageGlobalData (call .PageGlobalData.CanMakeProjects)}}
+						<div class="item js-aria-clickable" data-new-project>
+							{{svg "octicon-comment"}} {{ctx.Locale.Tr "agents.project.new"}}
+						</div>
+					{{end}}
 					<a class="item" href="{{AppSubUrl}}/repo/create">
 						{{svg "octicon-plus"}} {{ctx.Locale.Tr "new_repo"}}
 					</a>
@@ -180,5 +188,6 @@
 		</div>
 	</div>
 </nav>
+{{if and .IsSigned (not .MustChangePassword)}}{{with and .PageGlobalData (call .PageGlobalData.GetAINav)}}{{template "base/jump_box" .}}{{template "base/key_list"}}{{end}}{{if and .PageGlobalData (call .PageGlobalData.CanMakeProjects)}}{{template "base/new_project_box"}}{{end}}{{end}}
 {{template "base/head_impersonate_banner"}}
 {{template "base/head_banner"}}

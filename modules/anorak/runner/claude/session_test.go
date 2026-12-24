@@ -4,9 +4,14 @@
 package claude
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"io"
+	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,11 +28,15 @@ import (
 type memStore struct {
 	mu   sync.Mutex
 	last json.Value
+	fail bool
 }
 
 func (m *memStore) Save(v json.Value) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.fail {
+		return errors.New("the spool is full")
+	}
 	m.last = slices.Clone(v)
 	return nil
 }
@@ -41,7 +50,7 @@ func TestRequestsAfterTheTurn(t *testing.T) {
 	proc := runner.NewProcess(inW, outR, func() error { return nil }, func() error { _ = outW.Close(); return inR.Close() })
 	store := &memStore{}
 	s := &session{
-		mode: agent.PhasePlan, proc: proc, state: store, id: "s",
+		mode: agent.PhasePlan, proc: proc, state: store, st: state{SessionID: "s"},
 		out: make(chan runner.Output), requests: make(chan func()), loopDone: make(chan struct{}), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
 		settled: map[string]bool{}, grants: conversation.Grants{}, denied: map[string]bool{}, blocks: map[int]agent.Kind{}, own: map[string]runner.Tool{},
 	}
@@ -114,4 +123,71 @@ func TestAnswerNotOffered(t *testing.T) {
 	require.NoError(t, s.Answer(t.Context(), "r1", agent.AllowOnce))
 	assert.Equal(t, agent.AllowOnce, <-wait)
 	assert.Empty(t, s.slot)
+}
+
+// TestSessionState keeps what a session that may be kept was told when a plan revision marks it published, and takes
+// the session ID the CLI says it runs in place of the one it was started with.
+func TestSessionState(t *testing.T) {
+	const id, forked = "9bfa6957-4c5f-4643-8aad-ccb54671cf00", "9bfa6957-4c5f-4643-8aad-ccb54671cf01"
+	store := &memStore{}
+	s := &session{state: store, st: state{SessionID: id, Told: map[string]string{"rules.task": "d"}}}
+	require.True(t, s.markPublished())
+	assert.JSONEq(t, `{"session_id":"`+id+`","published":true,"told":{"rules.task":"d"}}`, string(store.last))
+	store.last = nil
+	s.adopt(id)
+	s.adopt("not an ID")
+	assert.Nil(t, store.last)
+	s.adopt(forked)
+	assert.JSONEq(t, `{"session_id":"`+forked+`","published":true,"told":{"rules.task":"d"}}`, string(store.last))
+}
+
+// TestCompacted logs a compaction of the main chain once and keeps it for the folder's next turn, a sub-agent's not;
+// the live context follows the requests across it, and the turn's requests count the main chain's message IDs.
+func TestCompacted(t *testing.T) {
+	var log strings.Builder
+	store := &memStore{}
+	s := &session{
+		keep: true, state: store, st: state{SessionID: "s"}, log: slog.New(slog.NewTextHandler(&log, nil)),
+		out: make(chan runner.Output, 16), stopped: make(chan struct{}), blocks: map[int]agent.Kind{}, denied: map[string]bool{},
+	}
+	assistant := func(id, model, parent string, size int) string {
+		return `{"type":"assistant","message":{"id":"` + id + `","model":"` + model + `","content":[],"usage":{"input_tokens":2,"cache_read_input_tokens":` +
+			strconv.Itoa(size-2) + `,"cache_creation_input_tokens":0}},"parent_tool_use_id":` + cmp.Or(parent, "null") + `}`
+	}
+	compacted := `{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":125932,"post_tokens":26184}`
+	for _, line := range []string{
+		assistant("msg_1", "m", "", 100_000),
+		assistant("msg_1", "m", "", 100_000), // the request's next content block
+		assistant("msg_2", "m", `"toolu_1"`, 5000),
+		assistant("msg_3", syntheticModel, "", 2),
+		compacted + `,"parent_tool_use_id":"toolu_1"}`,
+		compacted + `}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"This session is being continued from a previous conversation that ran out of context."}]},"parent_tool_use_id":null,"isSynthetic":true}`,
+		assistant("msg_4", "m", "", 30_000),
+	} {
+		var head struct {
+			Type    string `json:"type"`
+			Subtype string `json:"subtype"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(line), &head))
+		s.handle(&Message{Type: head.Type, Subtype: head.Subtype, Raw: json.Value(line)})
+	}
+	close(s.out)
+	var outs []runner.Output
+	for o := range s.out {
+		outs = append(outs, o)
+	}
+	assert.Equal(t, []runner.Output{{Context: &agent.ContextWindow{UsedTokens: 100_000}}, {Context: &agent.ContextWindow{UsedTokens: 30_000}}}, outs, "nothing for the summary")
+	assert.Equal(t, 2, s.requestCount)
+	assert.Equal(t, 1, strings.Count(log.String(), "the engine compacted the session"))
+	assert.Contains(t, log.String(), `msg="the engine compacted the session" trigger=auto before=125932 after=26184`)
+	assert.JSONEq(t, `{"session_id":"s","compacted":true}`, string(store.last))
+
+	store.last, store.fail = nil, true
+	s.st = state{SessionID: "s"}
+	s.compacted(&Compacted{})
+	assert.Nil(t, store.last)
+	store.fail = false
+	require.NoError(t, s.saveState(func(st *state) { st.Ended = true }))
+	assert.JSONEq(t, `{"session_id":"s","ended":true,"compacted":true}`, string(store.last), "a save that failed at the compaction leaves it for the turn's end")
 }
