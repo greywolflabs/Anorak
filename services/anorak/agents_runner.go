@@ -837,7 +837,7 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 		if err := decode(&d); err != nil {
 			return nil, err
 		}
-		if st.turn.Review == nil || st.turn.Review.Pull == nil || st.turn.Review.Pull.Reply == nil || st.out.replied {
+		if st.turn.Review == nil || st.turn.Review.Pull == nil || st.turn.Review.Pull.Reply == nil || st.out.replied || st.turn.ReplyText != "" {
 			return nil, errors.New("a reply turn answers once, and only a reply turn does")
 		}
 		if err := d.Check(); err != nil {

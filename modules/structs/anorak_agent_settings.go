@@ -137,6 +137,37 @@ type AgentRepoPullReviews struct {
 	ReviewNewCommits bool `json:"review_new_commits"`
 }
 
+// AgentPullReviewAskOption asks for a fresh review of a pull request (review) or says yes to one from a fork (yes),
+// for the head the page showed
+type AgentPullReviewAskOption struct {
+	// Action is review or yes
+	// required: true
+	Action string `json:"action"`
+	// Head is the full commit ID of the head you looked at
+	// required: true
+	Head string `json:"head"`
+}
+
+// AgentPullReviewAnswer is the pull request's review state after a request
+type AgentPullReviewAnswer struct {
+	// State is the pull request's review state, as the anorak-review check and the page show it
+	State string `json:"state"`
+	// Queued is whether a request waits on the pull request
+	Queued bool `json:"queued"`
+	// AlreadyQueued is whether this request changed nothing in the one already queued
+	AlreadyQueued bool `json:"already_queued"`
+}
+
+// AgentSuggestionApplied is the commit that applied a review's suggested change
+type AgentSuggestionApplied struct {
+	// SHA is the commit on the pull request's head branch
+	SHA string `json:"sha"`
+	// By is the login of the person who applied it
+	By string `json:"by"`
+	// swagger:strfmt date-time
+	AppliedAt time.Time `json:"applied_at"`
+}
+
 // AgentPullReviewer is one of the run_as person's agents that reviews pull requests
 type AgentPullReviewer struct {
 	ID     int64  `json:"id"`

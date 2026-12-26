@@ -6,7 +6,6 @@ package anorak
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
 
@@ -16,6 +15,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/globallock"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 
 	"xorm.io/builder"
@@ -37,7 +37,8 @@ type PullReviewChange struct {
 	Enabled, CountApproval, SkipDrafts, ReviewNewCommits *bool
 	RunAs                                                *user_model.User
 	Reviewers                                            *[]int64
-	Agent                                                bool // made with an agent's push token
+	Was                                                  *int64 // the person reviews ran as when the change was made, 0 for nobody
+	Agent                                                bool   // made with an agent's push token
 }
 
 // errPullReviewsMoved is a save whose person changed meanwhile, by a takeover or a deleted account.
@@ -81,11 +82,18 @@ func pullReviewersOf(ctx context.Context, s *anorak_model.AgentRepoSetting) ([]*
 
 // SetRepoPullReviews is the one write of the settings. It checks the settings the change would give, as a whole, and
 // saves all of it or nothing.
+// A switch of the reviews then brings the first open pull requests' statuses in line, outside the agents' lock.
 func SetRepoPullReviews(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, change *PullReviewChange) error {
-	return globallock.LockAndDo(ctx, fmt.Sprintf("anorak_pull_review_settings:%d", repo.ID), func(ctx context.Context) error {
-		return withAgentsLocked(ctx, doer.ID, func(ctx context.Context) error { // the doer's agents hold still for the check
+	return globallock.LockAndDo(ctx, pullReviewSettingsKey(repo.ID), func(ctx context.Context) error {
+		if err := withAgentsLocked(ctx, doer.ID, func(ctx context.Context) error { // the doer's agents hold still for the check
 			return setRepoPullReviews(ctx, doer, repo, change)
-		})
+		}); err != nil {
+			return err
+		}
+		if _, err := sweepReviewStatuses(ctx, repo, reviewStatusBatch); err != nil {
+			log.Warn("%s the anorak-review statuses of %s after a switch: %v", logPrefix, repo.FullName(), err) // the pass does the rest
+		}
+		return nil
 	})
 }
 
@@ -100,6 +108,9 @@ func setRepoPullReviews(ctx context.Context, doer *user_model.User, repo *repo_m
 	s, err := anorak_model.GetAgentRepoSetting(ctx, repo.ID)
 	if err != nil {
 		return err
+	}
+	if change.Was != nil && *change.Was != s.ReviewRunAs {
+		return errPullReviewsMoved
 	}
 	was := *s
 	on := s.PullReviews
@@ -176,6 +187,13 @@ func setRepoPullReviews(ctx context.Context, doer *user_model.User, repo *repo_m
 	}
 	if len(cols) == 0 {
 		return nil
+	}
+	if s.PullReviews != was.PullReviews { // owed until done, from the first pull request
+		s.ReviewStatusSweep, s.ReviewStatusSweepAfter = anorak_model.ReviewStatusSweepOff, 0
+		if s.PullReviews {
+			s.ReviewStatusSweep = anorak_model.ReviewStatusSweepOn
+		}
+		cols = append(cols, "review_status_sweep", "review_status_sweep_after")
 	}
 	if saved, err := anorak_model.SaveAgentRepoSettingIf(ctx, s, builder.Eq{"review_run_as": was.ReviewRunAs}, cols...); err != nil || !saved {
 		return cmp.Or[error](err, errPullReviewsMoved)

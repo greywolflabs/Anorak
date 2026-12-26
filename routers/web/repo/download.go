@@ -139,6 +139,9 @@ func DownloadByID(ctx *context.Context) {
 		}
 		return
 	}
+	if ctx.RefuseHiddenJournal(blob.ID.String()) {
+		return
+	}
 	if err = common.ServeBlob(ctx.Base, ctx.Repo.Repository, ctx.Repo.TreePath, blob, nil); err != nil {
 		ctx.ServerError("ServeBlob", err)
 	}
@@ -157,6 +160,9 @@ func DownloadByIDOrLFS(ctx *context.Context) {
 		} else {
 			ctx.ServerError("GetBlob", err)
 		}
+		return
+	}
+	if ctx.RefuseHiddenJournal(blob.ID.String()) {
 		return
 	}
 	if err = ServeBlobOrLFS(ctx, blob, nil); err != nil {

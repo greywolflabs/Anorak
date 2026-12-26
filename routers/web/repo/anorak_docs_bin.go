@@ -99,7 +99,7 @@ func DocsBin(ctx *context.Context) {
 				ID: doc.DeleteGroup, Folder: doc.DeletedFolder, By: users[doc.DeleterID], OnShare: doc.DeletedOnShare, Deleted: doc.DeletedUnix.AsTime(), DaysLeft: f.DaysLeft,
 				RestoreAs: docsRestoredName(doc.DeletedFolder, false),
 			}
-			if t := tasks[doc.DeleterTaskID]; t != nil && !anorak_service.NodeTaskHidden(ctx.Repo.Permission, t) {
+			if t := tasks[doc.DeleterTaskID]; t != nil && !anorak_service.TaskHidden(ctx.Repo.Permission, t) {
 				g.Task, g.TaskLink = t, fmt.Sprintf("%s/agents/%d", ctx.Repo.RepoLink, t.Index)
 			}
 			byID[doc.DeleteGroup] = g

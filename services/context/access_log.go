@@ -109,11 +109,12 @@ func (lr *accessLogRecorder) record(start time.Time, respWriter ResponseWriter, 
 // redactedRequest is req, or a copy without the secrets httplib.RedactURI hides in its path and Referer
 func redactedRequest(req *http.Request) *http.Request {
 	path, referer := httplib.RedactURI(req.URL.Path), httplib.RedactURI(req.Referer())
-	if path == req.URL.Path && referer == req.Referer() {
+	secretQuery := req.URL.RawQuery != "" && httplib.SecretQuery(req.URL.Path)
+	if path == req.URL.Path && referer == req.Referer() && !secretQuery {
 		return req
 	}
 	r := req.WithContext(req.Context())
-	if path != req.URL.Path {
+	if path != req.URL.Path || secretQuery {
 		u := *req.URL
 		u.Path, u.RawPath, u.RawQuery = path, "", ""
 		r.URL, r.RequestURI = &u, path

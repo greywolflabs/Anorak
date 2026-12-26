@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -244,6 +245,9 @@ func (e *Engine) Start(ctx context.Context, turn *runner.Turn) (runner.Session, 
 // lease runs out instead, and the turn's next attempt carries on from the conversation.
 func (e *Engine) Resume(ctx context.Context, turn *runner.Turn) (runner.Session, error) {
 	var st state
+	if l := turn.Lease; l.Mode == agent.PhaseReview && l.Review != nil && l.Review.Pull != nil { // its thread and home are gone: the next attempt starts over
+		return nil, runner.ErrResumeUnsupported
+	}
 	if raw := turn.State.Saved(); len(raw) == 0 || json.Unmarshal(raw, &st) != nil || st.ThreadID == "" || !st.Submitted || st.Published {
 		return nil, runner.ErrResumeUnsupported
 	}
@@ -425,6 +429,9 @@ func (s *session) openThread(ctx context.Context, turn *runner.Turn, threadID st
 	if s.mode == agent.PhaseNode && !nodeChecked(s.version) {
 		return nil, nil, fmt.Errorf("%w: Codex %s isn't one Anorak checked runs nothing in a node turn", runner.ErrNodeUnsupported, s.version)
 	}
+	if s.pull && (!nodeChecked(s.version) || !agent.PullReviewChecked(Name, s.version)) {
+		return nil, nil, fmt.Errorf("%w: Codex %s isn't one Anorak checked loads none of a pull request's instructions", runner.ErrPullReviewUnsupported, s.version)
+	}
 	params := &ThreadParams{ThreadID: threadID, Model: turn.Lease.Model, DeveloperInstructions: s.developerInstructions(turn)}
 	if s.mode.ReadOnly() || s.memoryReview { // a memory review's folder is empty, and it may change nothing else either
 		config, err := s.planConfig(ctx)
@@ -435,12 +442,16 @@ func (s *session) openThread(ctx context.Context, turn *runner.Turn, threadID st
 		if s.memoryReview || s.mode == agent.PhaseReview || s.mode == agent.PhaseNode { // nothing read from the change leaves through a search
 			config["web_search"] = "disabled"
 		}
-		if s.mode == agent.PhaseNode {
+		if s.sealed() {
 			if err := s.nodeFeatures(ctx, config); err != nil {
+				if s.pull && errors.Is(err, runner.ErrNodeUnsupported) {
+					err = fmt.Errorf("%w: %w", runner.ErrPullReviewUnsupported, err)
+				}
 				return nil, nil, err
 			}
 		}
-		params.Ephemeral = s.memoryReview || s.mode == agent.PhaseNode && turn.Lease.Node != nil && turn.Lease.Node.NoWorkspace // a prompt node's attempt never resumes
+		// a prompt node's attempt never resumes, nor a pull request turn's, whose home is gone after it
+		params.Ephemeral = s.memoryReview || s.pull || s.mode == agent.PhaseNode && turn.Lease.Node != nil && turn.Lease.Node.NoWorkspace
 	} else { // reads run unasked; a write or the network asks the person, whatever the account's configuration says
 		params.Sandbox, params.ApprovalPolicy, params.ApprovalsReviewer = "read-only", "on-request", "user"
 	}
@@ -476,8 +487,16 @@ func (s *session) openThread(ctx context.Context, turn *runner.Turn, threadID st
 			return nil, nil, err
 		}
 	}
-	if s.mode == agent.PhaseNode {
+	if s.sealed() {
 		if err := s.checkNodeFeatures(ctx); err != nil {
+			if s.pull && errors.Is(err, runner.ErrNodeUnsupported) {
+				err = fmt.Errorf("%w: %w", runner.ErrPullReviewUnsupported, err)
+			}
+			return nil, nil, err
+		}
+	}
+	if s.pull {
+		if err := s.checkNoRepoContext(ctx, init.CodexHome, &thread); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -554,6 +573,38 @@ func (s *session) checkNoMCP(ctx context.Context) error {
 		cursor = *page.NextCursor
 	}
 	return errors.New("the thread's MCP servers don't end")
+}
+
+// sealed is a turn that runs with Anorak's tools alone and every feature but nodeFeaturesOn off: a node turn's, or a
+// pull request's.
+func (s *session) sealed() bool { return s.mode == agent.PhaseNode || s.pull }
+
+// checkNoRepoContext fails a pull request turn whose thread loaded an instruction file, has a skill that isn't Codex's
+// own or the host admin's, or runs in the workspace, before any prompt: the pull request's AGENTS.md and skills are its
+// author's.
+func (s *session) checkNoRepoContext(ctx context.Context, home string, thread *ThreadResult) error {
+	inside := func(p, dir string) bool {
+		rel, err := filepath.Rel(dir, p)
+		return dir != "" && err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	}
+	if len(thread.InstructionSources) > 0 {
+		return fmt.Errorf("%w: Codex loaded %s", runner.ErrPullReviewUnsupported, strings.Join(thread.InstructionSources, ", "))
+	}
+	if home == "" || filepath.Clean(thread.Cwd) != filepath.Clean(home) || inside(thread.Cwd, s.workspace) {
+		return fmt.Errorf("%w: Codex's thread runs in %s, not in its own private home", runner.ErrPullReviewUnsupported, thread.Cwd)
+	}
+	var skills SkillsListResult
+	if err := s.conn.Call(ctx, MethodSkillsList, &SkillsListParams{Cwds: []string{thread.Cwd}}, &skills); err != nil {
+		return fmt.Errorf("%w: list Codex's skills: %w", runner.ErrPullReviewUnsupported, err)
+	}
+	for _, entry := range skills.Data {
+		for _, sk := range entry.Skills {
+			if sk.Enabled && sk.Scope != "admin" && (sk.Scope != "system" || !inside(sk.Path, filepath.Join(home, "skills"))) {
+				return fmt.Errorf("%w: Codex has the skill %q (%s) at %s", runner.ErrPullReviewUnsupported, sk.Name, sk.Scope, sk.Path)
+			}
+		}
+	}
+	return nil
 }
 
 // nodeVersions are the Codex versions checked to run no command, change no file and reach nothing else in a node turn

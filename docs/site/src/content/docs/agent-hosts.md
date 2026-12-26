@@ -61,11 +61,39 @@ once its config says so too; until then a task there says **The agent host this 
   two hours (`PREVIEW_IDLE` on the server, see [Preview](/install-and-upgrade/#preview)), someone takes the task over,
   a turn moves the folder or it's saved or removed, or the host itself stops or restarts. An app started in a terminal
   only loses its Preview then: it keeps running in the terminal until it's stopped there.
-- **Linux, macOS and Windows (WSL2)** work the same. A host finds an app's ports in `/proc` on Linux and WSL2, and with
-  `lsof` on macOS.
+- **Linux, macOS and Windows (WSL2)** run apps the same. A host finds an app's ports in `/proc` on Linux and WSL2, and
+  with `lsof` on macOS. Showing them as a picture needs the preview browser, which macOS doesn't have yet.
 
 To keep apps off a whole server, a site admin switches Preview off (see [Preview](/install-and-upgrade/#preview)); a
 repository's admins can switch it off for their repository under **Settings → Agents**.
+
+### The preview browser
+
+The Preview shows an app as a live picture from a browser on its agent host, next to the app: a headless Chrome that
+Anorak pins and checks, one for each open picture. Each runs in a box of its own, as the driver's account, with no
+network but the app's own ports and what the host reaches outside (never Anorak's ports or another app's), so nothing
+on the host needs opening for it either.
+
+- **Who gets it**: the install and each upgrade put it on the built-in host and in people's containers on a
+  multi-user install, so their Preview shows pictures with nothing to do. On [another host](#add-another-agent-host),
+  run `sudo anorak agent-runner preview-browser-setup` after each update of the host, then restart it. Without root,
+  add `--dir` with a folder of the host's account and put that folder in its sandbox config as `"preview_browser"`.
+- **What it needs**: Linux or Windows (WSL2) on x86-64 or ARM64, bubblewrap, unprivileged user namespaces and the
+  libraries Chrome loads. The install script installs them with apt where it can; on another host, the card below
+  names what's missing and the command that installs it. As root, the setup also gives the box a copy
+  of bubblewrap of its own that only the host's accounts can run (the `anorak-preview` group), with an AppArmor profile
+  for that copy on Ubuntu 24.04, and keeps the copy in step with the system's bubblewrap on each apt upgrade.
+- **Memory**: about 200 MB for each open picture of a small app, more for an app whose pages are heavy, as in any
+  browser. Each account also keeps one spare browser ready, so the next picture opens at once, until 10 minutes after
+  its last picture closed. A host shows at most 8 pictures at once, and a person at most 4; set another cap for the
+  host with `"preview_max_pictures"` (1 to 64) in its sandbox config.
+- **A host that can't run it**, such as a Mac (not supported yet), a system that refuses user namespaces, or one
+  missing a library: its page shows a **Preview browser** card that says why and how to fix it, the hosts list marks
+  it **No preview picture**, and a task there says **This agent host can't show the app yet**, with who sets it up. Its
+  apps still run. On a server with a [preview domain](/install-and-upgrade/#a-preview-domain), the driver can show the
+  real page instead.
+
+The host checks the browser each time it starts, so after fixing what the card says, restart the host.
 
 ## Connect Claude, Codex, OpenCode, Gemini CLI or Antigravity
 
@@ -777,9 +805,11 @@ as with the switch off:
   Codex keeps the tools a session started with
 - after a long pause, when the session has grown big: the engine keeps what a session has read ready for a while after
   its last request, Claude Code an hour or five minutes depending on how it caches for the account, Codex at least an
-  hour, so Anorak counts an hour for it, and OpenCode five minutes. Continuing after that means paying to load all of it again, which for a big
-  session costs more than starting new (5 times as much for a session of about 160,000 tokens, measured with Claude Code
-  and Sonnet). So once that time has passed, a session over 45,000 tokens starts new and a smaller one continues. The
+  hour, so Anorak counts an hour for it. With OpenCode it depends on the model's provider (Anthropic's keep five minutes),
+  so Anorak counts five minutes whatever the model; one session on OpenCode's free default model was still ready after 65
+  minutes when measured. Anorak's time is a safe guess: once the engine no longer keeps the session ready, continuing
+  means paying to load all of it again, which for a big session costs more than starting new (5 times as much for a session of about 160,000 tokens, measured with Claude Code
+  and Sonnet). So once Anorak's time has passed, a session over 45,000 tokens starts new and a smaller one continues. The
   new session gets the conversation so far, but not everything the agent read, so it may read a file again
 - after the engine shortened the session by itself: when a session nears the most the model can hold (with Claude
   Code about 967,000 tokens of a million; Codex has its own limit per model), the engine replaces what came before
@@ -825,8 +855,8 @@ billed the kept task cost far more:
 So apart from the engine shortening it, a session's size doesn't end it. Besides the cases above, time limits how long
 a session can be continued:
 
-- a session over 45,000 tokens starts new once more time has passed since its last request than the engine keeps it
-  ready (Claude Code an hour or five minutes, Codex an hour, OpenCode five minutes), however often it was continued before that
+- a session over 45,000 tokens starts new once more time has passed since its last request than Anorak counts the engine
+  keeps it ready (Claude Code an hour or five minutes, Codex an hour, and five minutes counted for OpenCode whatever its model), however often it was continued before that
 - Claude Code keeps a session 30 days after it last wrote to it, unless its `cleanupPeriodDays` setting on the host
   says otherwise; Codex keeps a thread as long as its file stays in its home folder on the host (`~/.codex/sessions`)
 - the task's folder must still be there: it goes when the task is deleted, or once the task has been completed and

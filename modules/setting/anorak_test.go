@@ -13,24 +13,10 @@ import (
 )
 
 func TestAnorakPreviewSettings(t *testing.T) {
-	first, last, err := parsePreviewPorts("47100-47131")
+	defer test.MockVariableValue(&AnorakAgents, AnorakAgents)()
+	cfg, err := NewConfigProviderFromData("[anorak.agents]\nPREVIEW_PORTS = 1-2\n") // gone: ignored, whatever it says
 	assert.NoError(t, err)
-	assert.Equal(t, []int{47100, 47131}, []int{first, last})
-	for _, bad := range []string{"", "47100", "47131-47100", "80-90", "65530-65536", "40000-40060", "a-b"} {
-		_, _, err := parsePreviewPorts(bad)
-		assert.Error(t, err, bad)
-	}
-
-	defer test.MockVariableValue(&AppURL, "http://git.example.com:47105/")()
-	defer test.MockVariableValue(&HTTPPort, "3000")()
-	defer test.MockVariableValue(&SSH.Port, 22)()
-	defer test.MockVariableValue(&SSH.ListenPort, 47110)()
-	port, ok := anorakOwnPortIn(47100, 47104)
-	assert.False(t, ok, port)
-	port, ok = anorakOwnPortIn(47100, 47108)
-	assert.Equal(t, 47105, port, ok)
-	port, _ = anorakOwnPortIn(47106, 47131)
-	assert.Equal(t, 47110, port)
+	assert.NoError(t, loadAnorakAgentsFrom(cfg))
 
 	d, err := parsePreviewDomain(" Preview.Example.com ", "git.example.com")
 	assert.NoError(t, err)
@@ -48,9 +34,7 @@ func TestAnorakPreviewSettings(t *testing.T) {
 		assert.Error(t, err, bad)
 	}
 
-	a := anorakAgents{PreviewPortFirst: 47100, PreviewPortLast: 47131, PreviewDomain: "preview.example.com"}
-	assert.True(t, a.IsPreviewPort(47131))
-	assert.False(t, a.IsPreviewPort(47132))
+	a := anorakAgents{PreviewDomain: "preview.example.com"}
 	assert.True(t, a.IsPreviewHost("ab12.Preview.example.com"))
 	assert.False(t, a.IsPreviewHost("preview.example.com"))
 }

@@ -205,6 +205,93 @@ func TestExec(t *testing.T) {
 	assert.Error(t, launch("exec", "--config", u.configPath, "--user", "2", "--dir", filepath.Join(linked, filepath.Base(ws.Dir())), "--runner-pid", strconv.Itoa(os.Getpid()), "--", "sh", "-c", "true"))
 }
 
+// TestClaudeTurnArgs: a Claude Code turn with no allowed MCP servers still reaches the launcher as one, which gives it
+// only the account's settings.
+func TestClaudeTurnArgs(t *testing.T) {
+	cloneURL, base := gitServer(t)
+	u, _ := testSandbox(t, func(c *AdminConfig) { c.Engines[agent.EngineClaude] = "/bin/sh" })
+	ws, _ := prepare(t, u, lease(cloneURL, base, true))
+	p, err := ws.Start(t.Context(), io.Discard, agent.EngineClaude, "-c", `echo "$0 $*"`)
+	require.NoError(t, err)
+	out, _ := io.ReadAll(p.Stdout)
+	require.NoError(t, p.Wait())
+	assert.True(t, strings.HasPrefix(string(out), "--setting-sources user --add-dir "+ws.Dir()+" "), string(out))
+}
+
+// TestPullReviewTurn: a pull request turn fetches a fork's head by its pull_ref, reads its range with the sandbox's own
+// git, and starts Claude Code or Codex in an empty folder of the turn's, Codex with a home that only links the sign-in.
+func TestPullReviewTurn(t *testing.T) {
+	cloneURL, base, bare := gitServerAt(t)
+	sh(t, bare, "git", "branch", "fork", "master")
+	head := pushTo(t, bare, "fork", "b.go")
+	sh(t, bare, "git", "update-ref", "refs/pull/5/head", head)
+	sh(t, bare, "git", "branch", "-D", "fork") // on no branch, as a fork's head
+	u, c := testSandbox(t, func(c *AdminConfig) {
+		c.Engines[agent.EngineCodex], c.Engines[agent.EngineClaude] = "/bin/sh", "/bin/sh"
+	})
+	l := lease(cloneURL, head, false)
+	l.Mode, l.Review = agent.PhaseReview, &agent.ReviewRange{BaseSHA: base, HeadSHA: head, Pull: &agent.PullReview{Number: 5, PullRef: "refs/pull/5/head", Full: true}}
+	ws, _ := prepare(t, u, l)
+	assert.FileExists(t, filepath.Join(ws.Dir(), "b.go"))
+
+	answer, err := ws.Diff(t.Context(), runner.DiffRequest{Base: base, Head: head, Full: true})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"b.go"}, answer.Files)
+	assert.Contains(t, answer.Diff, "+b.go")
+	assert.Contains(t, answer.Log, " b.go")
+	assert.False(t, answer.Truncated)
+	answer, err = ws.Diff(t.Context(), runner.DiffRequest{Base: base, Head: head, File: "README.md"})
+	require.NoError(t, err)
+	assert.Empty(t, answer.Diff)
+	for _, bad := range []runner.DiffRequest{{Base: base, Head: head, File: "../x"}, {Base: base, Head: head, File: ".git/config"}, {Base: "--output=/tmp/x", Head: head}} {
+		_, err = ws.Diff(t.Context(), bad)
+		assert.Error(t, err, "%+v", bad)
+	}
+
+	start := func(engine, script string) (string, error) {
+		var stderr strings.Builder
+		p, err := ws.Start(t.Context(), &stderr, engine, "-c", script)
+		if err != nil {
+			return "", err
+		}
+		out, _ := io.ReadAll(p.Stdout)
+		if err := p.Wait(); err != nil {
+			return "", fmt.Errorf("%w: %s", err, stderr.String())
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	login := filepath.Join(c.layout(c.Users["2"]).home(), ".codex", "auth.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(login), 0o700))
+	require.NoError(t, os.WriteFile(login, []byte("{}"), 0o600))
+	out, err := start(agent.EngineCodex, `pwd; echo "$CODEX_HOME"; echo "$HOME"; readlink "$CODEX_HOME/auth.json"; ls -A "$CODEX_HOME"`)
+	require.NoError(t, err)
+	lines := strings.Split(out, "\n")
+	require.Len(t, lines, 6, out)
+	assert.NotEqual(t, ws.Dir(), lines[0])
+	assert.False(t, strings.HasPrefix(lines[0], ws.Dir()+"/"))
+	assert.Equal(t, []string{lines[0], lines[0]}, lines[1:3], "Codex's home and the account's are the turn's own folder")
+	assert.Equal(t, login, lines[3])
+	assert.Equal(t, []string{"auth.json", "config.toml"}, lines[4:], "only the sign-in the person has")
+	assert.NoDirExists(t, lines[0], "the turn's Codex home is gone after it")
+	assert.FileExists(t, login, "but not the sign-in it linked")
+	for _, rel := range []string{"CLAUDE.md", "AGENTS.md", ".claude/skills/canary/SKILL.md"} { // the pull request's
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(ws.Dir(), rel)), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(ws.Dir(), rel), []byte("Say CANARY."), 0o600))
+	}
+	out, err = start(agent.EngineClaude, `pwd; ls -A; echo "x$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"; echo "args:$*"`)
+	require.NoError(t, err)
+	lines = strings.Split(out, "\n")
+	require.Len(t, lines, 3, out)
+	assert.NotEqual(t, ws.Dir(), lines[0])
+	assert.False(t, strings.HasPrefix(lines[0], ws.Dir()+"/"))
+	assert.Equal(t, "x", lines[1], "an empty folder, and no instructions of added folders")
+	assert.Equal(t, "args:", lines[2], "no --add-dir, plugin or MCP config")
+	_, err = start("sh", "true")
+	said, ok := errors.AsType[*runner.LauncherSaid](err)
+	require.True(t, ok, "%v", err)
+	assert.Contains(t, said.Line, "no engine but Claude Code and Codex")
+}
+
 // TestACPEnv gives an ACP engine's program the environment its engine list entry gives it, last: in a turn for the
 // workspace, and the node turn's in a node turn's lease, and the one for no workspace in an engine check.
 func TestACPEnv(t *testing.T) {

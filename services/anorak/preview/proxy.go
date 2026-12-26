@@ -92,8 +92,7 @@ func serve(w http.ResponseWriter, r *http.Request, s *served) {
 	switch site := r.Header.Get(secFetchSite); {
 	case site == "same-site" || site == "cross-site", len(origins) > 1,
 		isUpgrade(r) && (len(origins) == 0 || !a.sameOrigin(origins[0])),
-		!safeMethod(r.Method) && (len(origins) == 0 || !a.sameOrigin(origins[0])), // browsers send Origin on these
-		!DomainMode() && r.Header.Get(serviceWorker) == "script":
+		!safeMethod(r.Method) && (len(origins) == 0 || !a.sameOrigin(origins[0])): // browsers send Origin on these
 		refuseOrHide(w, r, a, CodeNotAllowed)
 		return
 	}
@@ -165,14 +164,6 @@ func enter(w http.ResponseWriter, r *http.Request, a *address) {
 		refuse(w, CodeNotAllowed, a.taskLink)
 		return
 	}
-	browserSecret, browserOK := "", DomainMode()
-	if !DomainMode() {
-		cs := r.CookiesNamed(browserPrefix + id)
-		http.SetCookie(w, browserCookie(id, "", -1)) // spent, whatever comes of it
-		if len(cs) == 1 {
-			browserSecret, browserOK = cs[0].Value, true
-		}
-	}
 	p, err := anorak_model.GetAgentPreviewPass(ctx, id)
 	if err != nil {
 		log.Warn("preview: reading a pass failed: %v", err)
@@ -180,7 +171,7 @@ func enter(w http.ResponseWriter, r *http.Request, a *address) {
 		return
 	}
 	if p == nil || p.RedeemedUnix != 0 || p.ExpiresUnix < now() || !anorak_model.PreviewSecretMatches(secret, p.SecretHash) ||
-		p.AppID != a.appID || p.AppPort != a.appPort || !browserOK || !DomainMode() && !anorak_model.PreviewSecretMatches(browserSecret, p.BrowserHash) {
+		p.AppID != a.appID || p.AppPort != a.appPort {
 		refuse(w, CodeNotAllowed, a.taskLink)
 		return
 	}
@@ -211,27 +202,13 @@ var enterPage = template.Must(template.New("").Parse(`<!DOCTYPE html>
 <script nonce="{{.Nonce}}">location.replace({{.Path}})</script></head><body></body></html>
 `))
 
-// previewCookie is the preview's own cookie. Port mode: Strict, as Anorak and every preview are one site. Domain
-// mode: a frame's is partitioned under Anorak's site, a tab's Lax.
+// previewCookie is the preview's own cookie: a frame's is partitioned under Anorak's site, a tab's Lax.
 func previewCookie(name, value string, tab bool) *http.Cookie {
-	c := &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: appURL().Scheme == "https"}
-	switch {
-	case !DomainMode():
-		c.SameSite = http.SameSiteStrictMode
-	case tab:
-		c.SameSite, c.Secure = http.SameSiteLaxMode, true
-	default:
-		c.SameSite, c.Secure, c.Partitioned = http.SameSiteNoneMode, true, true
+	c := &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode, Partitioned: true}
+	if tab {
+		c.SameSite, c.Partitioned = http.SameSiteLaxMode, false
 	}
 	return c
-}
-
-// browserCookie is port mode's second secret of a pass, on Anorak's host, which every port of it gets.
-func browserCookie(id, secret string, maxAge int) *http.Cookie {
-	return &http.Cookie{ //nolint:gosec // Secure only when Anorak is served over https: a browser drops a Secure cookie on http
-		Name: browserPrefix + id, Value: secret, Path: "/", MaxAge: maxAge, HttpOnly: true,
-		Secure: appURL().Scheme == "https", SameSite: http.SameSiteStrictMode,
-	}
 }
 
 func newTransport(a *address) *http.Transport {
@@ -315,7 +292,7 @@ func anorakCookie(name string) bool {
 	case setting.SessionConfig.CookieName, setting.CookieRememberName, "redirect_to", "lang", "gitea_disbnr", "gitea_theme", "_csrf":
 		return true
 	}
-	return strings.HasPrefix(name, cookiePrefix) || strings.HasPrefix(name, browserPrefix)
+	return strings.HasPrefix(name, cookiePrefix)
 }
 
 // rewriteRequest makes a request the app's: its own host and origin, without Anorak's cookies and credentials or

@@ -38,6 +38,13 @@ type PreviewRequest struct {
 	Port   int                 `json:"port"`
 	// Output asks for this much of the end of an agent's app's kept output instead of a connection.
 	Output int `json:"output,omitempty"`
+	// PictureFile asks instead for a file of picture Pic's to cross: agent.PictureDownloadRequest for the download
+	// File, agent.PictureUploadRequest for an upload to the file picker File, Name of Size bytes.
+	PictureFile string `json:"picture_file,omitempty"`
+	Pic         string `json:"pic,omitempty"`
+	File        string `json:"file,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Size        int64  `json:"size,omitempty"`
 }
 
 // Check checks a request as the host will.
@@ -46,13 +53,19 @@ func (r *PreviewRequest) Check() error {
 		return fmt.Errorf("%w: no host", agent.ErrTerminalControl)
 	}
 	m := r.message(strings.Repeat("0", 64))
-	if r.Output != 0 {
+	switch {
+	case r.PictureFile != "":
+		return m.CheckPictureFile()
+	case r.Output != 0:
 		return m.CheckAppOutput()
 	}
 	return m.CheckAppOpen()
 }
 
 func (r *PreviewRequest) message(conn string) *agent.TerminalControlMessage {
+	if r.PictureFile != "" {
+		return &agent.TerminalControlMessage{Type: r.PictureFile, Req: conn, Person: r.Person, Pic: r.Pic, File: r.File, Name: r.Name, Size: r.Size}
+	}
 	if r.Output != 0 {
 		return &agent.TerminalControlMessage{Type: agent.AppOutputRequest, Req: conn, Run: r.Run, Max: r.Output}
 	}
@@ -61,8 +74,8 @@ func (r *PreviewRequest) message(conn string) *agent.TerminalControlMessage {
 	}
 }
 
-// app names the request's app among the connections the holding process counts.
-func (r *PreviewRequest) app() string { return r.Run + r.Window }
+// app names the request's app, or picture, among the connections the holding process counts.
+func (r *PreviewRequest) app() string { return r.Run + r.Window + r.Pic }
 
 var (
 	// ErrPreviewUnsupported is a host that doesn't list agent.ExtensionPreviews, which is never asked.
@@ -118,10 +131,11 @@ func previewsSupported(ctx context.Context, hostID int64) error {
 	return nil
 }
 
-// PreviewAppMessage takes the host saying a connection or an output it was asked for couldn't be made.
+// PreviewAppMessage takes the host saying a connection, an output or a picture's viewing it was asked for couldn't be
+// made.
 func PreviewAppMessage(hostID int64, m *agent.TerminalControlMessage) {
 	h := heldControl(hostID)
-	if h == nil {
+	if h == nil || pictureFailed(h, m) {
 		return
 	}
 	h.mu.Lock()
@@ -397,7 +411,7 @@ func previewOwnerErr(err error) error {
 	case closePreviewUnsupported:
 		return ErrPreviewUnsupported
 	case closePreviewRefused:
-		if agent.ValidPreviewFailure(ce.Reason) {
+		if agent.ValidPictureFailure(ce.Reason) {
 			return &PreviewRefusedError{Code: ce.Reason}
 		}
 		return &PreviewRefusedError{Code: agent.PreviewError}

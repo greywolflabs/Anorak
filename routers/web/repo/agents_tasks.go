@@ -140,7 +140,7 @@ func agentTaskState(ctx *context.Context, task *anorak_model.AgentTask) (map[str
 		if err != nil {
 			return nil, err
 		}
-		drives, person := task.DriverID == ctx.Doer.ID, task.NodeRunID == 0 // only its run drives a node task
+		drives, person := task.DriverID == ctx.Doer.ID, !anorak_service.ServerDriven(task) // only its run drives a node task, only the server a pull request's
 		may = agentMay{
 			Drive: drives && canRun && person, Rename: drives && canRun && person, Comment: anorak_service.AgentsEligible(ctx, ctx.Repo.Repository) && person,
 			TakeOver: canRun && !drives && person, Manage: (drives || ctx.Repo.Permission.IsAdmin()) && person, Delete: deletable[task.Index],

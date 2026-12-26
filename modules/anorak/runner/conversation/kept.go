@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/runner"
 )
 
@@ -23,6 +24,9 @@ const (
 type block struct{ name, text string }
 
 func referenceBlocks(turn *runner.Turn) []block {
+	if l := turn.Lease; l != nil && l.Mode == agent.PhaseReview && l.Review != nil && l.Review.Pull != nil { // the pull request alone
+		return nil
+	}
 	return []block{
 		{"memory", Memory(turn.Memory)},
 		{"tasks", OtherTasks(turn.Tasks)},

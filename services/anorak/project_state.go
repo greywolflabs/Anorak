@@ -78,7 +78,7 @@ func ProjectStateOf(ctx context.Context, perm access_model.Permission, repo *rep
 		task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, chat)
 		if err != nil {
 			return nil, err
-		} else if !has || task.Branch == "" || NodeTaskHidden(perm, task) {
+		} else if !has || task.Branch == "" || TaskHidden(perm, task) {
 			return nil, ErrNoProjectState
 		}
 		s.Chat, branch = task, task.Branch
@@ -181,7 +181,7 @@ func ProjectCommitHolder(ctx context.Context, perm access_model.Permission, repo
 		switch {
 		case i < 0:
 			return nil, true, nil // a branch someone pushed that no chat has
-		case !NodeTaskHidden(perm, tasks[i]) && (chat == nil || tasks[i].Index < chat.Index):
+		case !TaskHidden(perm, tasks[i]) && (chat == nil || tasks[i].Index < chat.Index):
 			chat = tasks[i]
 		}
 	}

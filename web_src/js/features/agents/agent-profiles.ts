@@ -6,7 +6,7 @@ import {acpTileClass} from '../../modules/acp-agents.ts';
 export type Agent = {id: number, name: string, engine: string, model: string, effort: string, model_server: string, model_server_source: string, instructions: string};
 export type Lists = {coding: number[], reviewers: number[]};
 export type CardState = {agents: Agent[], lists: Lists};
-export type RepoUse = {repository: string, coding: boolean, reviewer: boolean, reviewers_left: number[] | null};
+export type RepoUse = {repository: string, coding: boolean, reviewer: boolean, reviewers_left: number[] | null, pull_reviews?: boolean};
 export type Uses = {coding_place: number, reviewer_place: number, open_tasks?: number, repos?: RepoUse[]};
 export type Texts = Record<string, string>;
 export type Badge = 'default' | 'coding' | 'reviewer' | 'none' | 'new';
@@ -214,6 +214,7 @@ export function deleteLines(uses: Uses, saved: CardState, texts: Texts, lang: st
   line(uses.reviewer_place, saved.lists.reviewers, true);
   for (const r of uses.repos ?? []) { // the repository defaults: a coding agent falls back to the default, reviewers move up
     if (r.coding) lines.push(fill(texts.delete_repo_coding, r.repository));
+    if (r.pull_reviews) lines.push(fill(texts.delete_repo_pull_reviews, r.repository));
     if (!r.reviewer) continue;
     const left = (r.reviewers_left ?? []).map(nameOf).filter((n): n is string => Boolean(n));
     if (!left.length) {

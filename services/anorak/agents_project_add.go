@@ -301,8 +301,8 @@ func (a *projectAdder) check(ctx context.Context, task *anorak_model.AgentTask) 
 	} else if !project {
 		return agentErr(http.StatusConflict, "not_a_project", "only a chat in a project is added to it")
 	}
-	if task.NodeRunID != 0 {
-		return pipelineTaskRefusal(task)
+	if ServerDriven(task) {
+		return serverTaskRefusal(ctx, task)
 	}
 	if task.WorkspaceMode == agent.WorkspaceSameFiles {
 		return agentErr(http.StatusConflict, "same_files", "this chat's work is saved to the project when each turn ends")

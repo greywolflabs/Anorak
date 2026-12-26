@@ -47,6 +47,7 @@ type ServCommandResults struct {
 	UserExtDoerData string
 
 	RepoStoragePath string
+	GitConfig       []string `json:",omitempty"` // key=value pairs upload-pack runs with
 }
 
 // ServCommand preps for a serv call

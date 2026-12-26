@@ -32,6 +32,8 @@ var errUnknownRequest = errors.New("no such approval request waits in this sessi
 // session is one turn of the app-server. Its loop is the only goroutine that emits, so the runner gets events in the
 // order the server wrote them; requests reach the loop through requests, after the notifications before them.
 type session struct {
+	pull          bool   // a pull request's review or reply turn, sealed as a node turn and checked to load nothing of the repo's
+	workspace     string // the turn's folder, which a pull request turn's thread must not run in
 	mode          agent.Phase
 	memoryReview  bool // a background memory review: read-only, nothing approved, only the runner's own tools
 	modelServer   bool // the turn runs on a model server
@@ -113,7 +115,7 @@ type stream struct {
 
 func newSession(turn *runner.Turn, h *conversation.History, proc *runner.Process, version string) *session {
 	s := &session{
-		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, modelServer: turn.Lease.ModelServer != nil, now: time.Now, version: version, proc: proc, store: turn.State,
+		mode: turn.Lease.Mode, pull: turn.Lease.Mode == agent.PhaseReview && turn.Lease.Review != nil && turn.Lease.Review.Pull != nil, memoryReview: turn.MemoryReview, modelServer: turn.Lease.ModelServer != nil, now: time.Now, version: version, proc: proc, store: turn.State,
 		keep: turn.Keep, records: turn.Lease.KeptSessions && !turn.MemoryReview, log: turn.Log,
 		out: make(chan runner.Output), requests: make(chan func()), loopDone: make(chan struct{}), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
 		tools: map[string]runner.Tool{}, settled: map[string]bool{}, grants: h.Grants, never: h.Never, decisions: turn.Lease.Decisions, withdraws: turn.Lease.WithdrawApprovals, denied: map[string]bool{},
@@ -121,6 +123,9 @@ func newSession(turn *runner.Turn, h *conversation.History, proc *runner.Process
 	}
 	if turn.OneShot != nil {
 		s.oneShot = turn.OneShot.Limit
+	}
+	if turn.Worktree != nil {
+		s.workspace = turn.Worktree.Dir()
 	}
 	for _, t := range slices.Concat(turn.Later, turn.Tools) { // a kept thread may hold a later turn's tool, whose call it refuses
 		s.tools[t.Name] = t

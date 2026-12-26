@@ -398,6 +398,7 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		return err
 	}
 	applyInboxEvent(task, e)
+	before := task.Status
 	if changes {
 		was := task.Status
 		if task.Status, err = agent.Next(task.Status, trigger); err != nil {
@@ -425,6 +426,9 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		var d agent.TaskStopped
 		_ = json.Unmarshal(e.Data, &d)
 		task.PendingStop, task.FailReason = "", oneLine(d.Reason, failReasonRunes)
+	}
+	if task.PullID != 0 {
+		applyPullRound(task, e, before)
 	}
 	task.HeadSeq = e.Seq
 	return nil
@@ -595,7 +599,7 @@ var projectedTaskCols = append([]string{
 	"title", "base_branch", "branch", "branch_sha", "phase", "status", "creator_id", "driver_id", "engine", "model", "effort", "agent", "workspace_mode",
 	"latest_revision", "approved_revision", "head_seq", "head_commit", "generation", "turn_id", "pending_approval", "pending_options",
 	"last_checkpoint", "pr_index", "archived", "reviewers", "reviews", "review_head", "reviewed_head", "review_stalled", "mcp_allowed",
-	"auto_title", "title_locked", "node_run_id", "pull_id", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits", "sub_agents_running", "autopilot", "app", "added", "saved", "unsaved", "turn_saves",
+	"auto_title", "title_locked", "node_run_id", "pull_id", "pull_round", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits", "sub_agents_running", "autopilot", "app", "added", "saved", "unsaved", "turn_saves",
 	"merge_run", "merge_state", "merge_by", "merge_order", "merge_pins", "merge_stopped_at", "merge_reason", "merge_home_sha",
 }, inboxCols...)
 
@@ -611,6 +615,11 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 	}
 	if err := db.Insert(ctx, row); err != nil {
 		return err
+	}
+	if task.PullID != 0 {
+		if err := projectPullRows(ctx, task, e); err != nil {
+			return err
+		}
 	}
 	switch e.Kind {
 	case agent.KindTaskCreated:

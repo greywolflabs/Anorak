@@ -1462,6 +1462,37 @@ install_tea() {
   state_set "tea=installed" # --uninstall removes only a tea the script put there
 }
 
+# preview_browser_packages are the Debian and Ubuntu packages the preview browser's build loads
+# (agent.PreviewBrowserPackages, which a test keeps this equal to)
+preview_browser_packages=(libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64
+  libdbus-1-3 libdrm2 libexpat1 libgbm1 libnspr4 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3
+  libxkbcommon0 libxrandr2 fonts-liberation)
+
+# install_preview_browser gets the headless Chrome the built-in host shows Preview's pictures with, which the new
+# binary downloads and checks against the checksum it pins (agent-runner preview-browser-setup), and on Linux the
+# libraries and bubblewrap it needs, and the box's own bubblewrap that only the account may run (with its AppArmor
+# profile where the kernel restricts user namespaces). A checksum that doesn't match fails the install, as for Anorak's own binary;
+# anything else leaves the host without it, which its page then says.
+install_preview_browser() {
+  local missing=() pkg out
+  if [[ "$macos" == false ]]; then
+    for pkg in bubblewrap "${preview_browser_packages[@]}"; do
+      dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "ok installed" || missing+=("$pkg")
+    done
+    if ((${#missing[@]})); then
+      say "installing ${missing[*]} for Preview's picture"
+      DEBIAN_FRONTEND=noninteractive apt-get update -qq
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}" >/dev/null ||
+        say "installing them failed, so the built-in host can't show Preview's picture yet"
+    fi
+  fi
+  if out=$("$bin" agent-runner preview-browser-setup --dir "$libdir/preview-browser" ${user:+--member "$user"} </dev/null 2>&1); then
+    return 0
+  fi
+  [[ "$out" != *"doesn't match the checksum"* ]] || fail "the preview browser's download doesn't match the checksum Anorak pins"
+  say "setting up the preview browser failed, so the built-in host can't show Preview's picture yet: $(tail -n 1 <<<"$out" | sed 's/^Command error: //')"
+}
+
 # antigravity_installer prints the command that installs Antigravity CLI's checked release into ~/.local/bin/agy from
 # Google's own versioned download, checked against its SHA-512, and removes the copies its own updates kept beside it;
 # Google's installer always takes the newest release and runs `agy install`, which changes the shell's profile.
@@ -1599,6 +1630,7 @@ setup_host() {
   find_antigravity
   find_engine_env
   install_tea
+  install_preview_browser
   path=$home/.local/bin:/usr/local/bin:/usr/bin:/bin
   if [[ "$macos" == true ]]; then path=$home/.local/bin:$brew/bin:/usr/local/bin:/usr/bin:/bin; fi # Homebrew's git, not Apple's older one
   for dir in "$antigravity_dir" "$gemini_dir" "$opencode_dir" "$codex_dir" "$claude_dir" "$node_dir"; do
@@ -2542,6 +2574,18 @@ remove_services() {
 }
 
 # remove_tea removes tea when it is the very file the script downloads, unless it was there before the first install
+# remove_preview_box removes what preview-browser-setup added outside $libdir: the box's AppArmor profile, the apt
+# hook that keeps its bubblewrap current and its group.
+remove_preview_box() {
+  [[ "$macos" == false ]] || return 0
+  if [[ -f /etc/apparmor.d/anorak-preview-box ]]; then
+    apparmor_parser -R /etc/apparmor.d/anorak-preview-box 2>/dev/null || true
+    rm -f /etc/apparmor.d/anorak-preview-box
+  fi
+  rm -f /etc/apt/apt.conf.d/50anorak-preview-box
+  if getent group anorak-preview >/dev/null; then groupdel anorak-preview || true; fi
+}
+
 remove_tea() {
   local a
   [[ -f /usr/local/bin/tea ]] || return 0
@@ -2663,6 +2707,7 @@ uninstall() {
   remove_services
   rm -f /usr/local/bin/anorak
   remove_tree "$libdir"
+  remove_preview_box
   remove_tea
   remove_wsl_shortcut
   if [[ "$purge" == false ]]; then

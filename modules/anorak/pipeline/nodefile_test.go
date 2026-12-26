@@ -196,7 +196,14 @@ func TestCheckResolved(t *testing.T) {
 	require.NoError(t, CheckResolved(KindPrompt, map[string]string{"engine": "claude", "prompt": "x", "timeout": "10m", "fail-if": "outputs.v == 'x'", "outputs": "v: text"}))
 	assert.EqualError(t, CheckResolved(KindPrompt, map[string]string{"engine": "gpt"}), `with.engine "gpt" is not one of claude, codex, opencode, gemini, antigravity`)
 	assert.EqualError(t, CheckResolved(KindPrompt, map[string]string{"timeout": "1h"}), "with.timeout can be at most 15m")
-	assert.EqualError(t, CheckResolved(KindAgent, map[string]string{"tools": "read_diff, delete_repo"}), `with.tools "delete_repo" is not one of `+strings.Join(NodeTools, ", "))
+	assert.EqualError(t, CheckResolved(KindAgent, map[string]string{"tools": "read_diff, delete_repo"}), `with.tools "delete_repo" is not one of `+strings.Join(NodeToolChoices(), ", "))
+	assert.ErrorContains(t, CheckResolved(KindAgent, map[string]string{"tools": "post_pull_review"}), "is not one of", "hidden while pull request reviews are off")
+	was := PullReviewsOn
+	PullReviewsOn = func() bool { return true }
+	defer func() { PullReviewsOn = was }()
+	assert.NoError(t, CheckResolved(KindAgent, map[string]string{"tools": "read_diff, post_pull_review, reply_to_review_comment"}))
+	assert.EqualError(t, CheckResolved(KindTool, map[string]string{"tool": "post_pull_review", "verdict": "approve"}), `with.verdict "approve" is not one of sign_off, changes_needed`)
+	PullReviewsOn = was
 	assert.NoError(t, CheckResolved(KindAgent, map[string]string{"tools": "read_diff, slack.post_message"}))
 	assert.ErrorContains(t, CheckResolved(KindAgent, map[string]string{"tools": "slack.post.message"}), "with.tools \"slack.post.message\": the tool part")
 	assert.EqualError(t, CheckResolved(KindTool, map[string]string{"tool": "comment_on_pull_request", "number": "seven"}), "with.number must be a number")

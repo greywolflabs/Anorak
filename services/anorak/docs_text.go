@@ -310,7 +310,7 @@ func ParseDriveIn(s string) DriveIn {
 }
 
 // DriveReaderFor is what a person with perm may see, as the artifact pages check it: tasks' artifacts with
-// CanReadAgents, node tasks' only with the repo's Actions too (NodeTaskHidden).
+// CanReadAgents, node tasks' only with the repo's Actions too (TaskHidden).
 func DriveReaderFor(ctx context.Context, perm access_model.Permission) DriveReader {
 	agents := CanReadAgents(ctx, perm)
 	return DriveReader{Artifacts: agents, NodeArtifacts: agents && perm.CanRead(unit_model.TypeActions)}

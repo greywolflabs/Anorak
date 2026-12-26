@@ -41,7 +41,7 @@ func TestSuggestTool(t *testing.T) {
 func TestSubmitReviewTool(t *testing.T) {
 	var got []agent.ReviewCompleted
 	call := func(input string) error {
-		_, err := submitReviewTool(false, func(r agent.ReviewCompleted) { got = append(got, r) }).Call(t.Context(), json.Value(input))
+		_, err := submitReviewTool(nil, false, func(r agent.ReviewCompleted) { got = append(got, r) }).Call(t.Context(), json.Value(input))
 		return err
 	}
 	leaked := `{"verdict":"changes_needed","summary":"Two problems.</summary>\n<parameter name=\"findings\">[{\"severity\":\"medium\",\"file\":\"runners/templates/go.yaml\",\"line\":4,\"text\":\"pin the version\"},{\"severity\":\"low\",\"text\":\"typo\"}]"}`
@@ -53,6 +53,55 @@ func TestSubmitReviewTool(t *testing.T) {
 	assert.Len(t, got, 1)
 	require.NoError(t, call(`{"verdict":"sign_off","summary":"The parser now handles <parameter name=\"findings\"> in a summary."}`))
 	assert.Len(t, got, 2)
+}
+
+// TestSubmitReviewToolPull keeps a pull request review's ranges, suggestions and open findings, and checks the open ones
+// as the server does; a task's review still drops them.
+func TestSubmitReviewToolPull(t *testing.T) {
+	turn := "01890a5d-ac96-774b-bcce-b302099a8057"
+	pull := &agent.PullReview{Open: []agent.OpenFinding{{Ref: turn + "#1", Severity: "high", Text: "nil map"}, {Ref: turn + "#2", Severity: "low", Text: "typo"}}}
+	var got []agent.ReviewCompleted
+	call := func(p *agent.PullReview, input string) error {
+		_, err := submitReviewTool(p, false, func(r agent.ReviewCompleted) { got = append(got, r) }).Call(t.Context(), json.Value(input))
+		return err
+	}
+	ranged := `{"severity":"medium","file":"a.go","line":3,"end_line":5,"suggestion":"x := 1\n","text":"t"}`
+	assert.ErrorContains(t, call(pull, `{"verdict":"changes_needed","summary":"s","findings":[`+ranged+`]}`), "still_open")
+	assert.ErrorContains(t, call(pull, `{"verdict":"changes_needed","summary":"s","still_open":["`+turn+`#3"]}`), "isn't one of your open findings")
+	assert.ErrorContains(t, call(pull, `{"verdict":"sign_off","summary":"s","still_open":["`+turn+`#1"]}`), "High")
+	require.NoError(t, call(pull, `{"verdict":"changes_needed","summary":"s","findings":[`+ranged+`],"still_open":["`+turn+`#2"]}`))
+	require.Len(t, got, 1)
+	assert.Equal(t, 5, got[0].Findings[0].EndLine)
+	assert.Equal(t, "x := 1\n", *got[0].Findings[0].Suggestion)
+	assert.Equal(t, []string{turn + "#2"}, got[0].StillOpen)
+
+	require.NoError(t, call(nil, `{"verdict":"changes_needed","summary":"s","findings":[`+ranged+`],"still_open":[]}`))
+	assert.Zero(t, got[1].Findings[0].EndLine)
+	assert.Nil(t, got[1].Findings[0].Suggestion)
+	assert.Nil(t, got[1].StillOpen)
+
+	tool := submitReviewTool(pull, false, nil)
+	assert.Contains(t, string(tool.InputSchema), `"required":["verdict","summary","still_open"]`)
+	assert.Contains(t, string(tool.InputSchema), `"enum":["`+turn+`#1","`+turn+`#2"]`)
+	assert.NotContains(t, string(submitReviewTool(&agent.PullReview{Full: true}, false, nil).InputSchema), "still_open")
+	assert.NotContains(t, string(submitReviewTool(nil, false, nil).InputSchema), "end_line")
+}
+
+// TestSubmitReplyTool takes one reply of at most 4 KiB, and none after an earlier attempt's.
+func TestSubmitReplyTool(t *testing.T) {
+	var got []agent.PullReplied
+	tool := submitReplyTool(false, func(r agent.PullReplied) { got = append(got, r) })
+	for _, bad := range []string{`{}`, `{"text":" "}`, `{"text":"` + strings.Repeat("x", 4*1024+1) + `"}`} {
+		_, err := tool.Call(t.Context(), json.Value(bad))
+		assert.Error(t, err, bad)
+	}
+	_, err := tool.Call(t.Context(), json.Value(`{"text":"You're right, it is checked above."}`))
+	require.NoError(t, err)
+	_, err = tool.Call(t.Context(), json.Value(`{"text":"again"}`))
+	assert.ErrorIs(t, err, errReplyGiven)
+	assert.Equal(t, []agent.PullReplied{{Text: "You're right, it is checked above."}}, got)
+	_, err = submitReplyTool(true, nil).Call(t.Context(), json.Value(`{"text":"x"}`))
+	assert.ErrorIs(t, err, errReplyGiven)
 }
 
 func TestTitleTool(t *testing.T) {

@@ -243,6 +243,20 @@ type swaggerResponseAgentRepoPullReviews struct {
 	Body api.AgentRepoPullReviews `json:"body"`
 }
 
+// AgentSuggestionApplied
+// swagger:response AgentSuggestionApplied
+type swaggerResponseAgentSuggestionApplied struct {
+	// in:body
+	Body api.AgentSuggestionApplied `json:"body"`
+}
+
+// AgentPullReviewAnswer
+// swagger:response AgentPullReviewAnswer
+type swaggerResponseAgentPullReviewAnswer struct {
+	// in:body
+	Body api.AgentPullReviewAnswer `json:"body"`
+}
+
 // AgentRepoUpstream
 // swagger:response AgentRepoUpstream
 type swaggerResponseAgentRepoUpstream struct {
@@ -337,6 +351,8 @@ type swaggerAnorakAgentBodies struct {
 	AgentRepoUpstreamOption api.AgentRepoUpstreamOption
 	// in:body
 	AgentRepoPullReviewsOption api.AgentRepoPullReviewsOption
+	// in:body
+	AgentPullReviewAskOption api.AgentPullReviewAskOption
 	// in:body
 	AgentRepoDefaultOption api.AgentRepoDefaultOption
 	// in:body

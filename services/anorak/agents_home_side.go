@@ -115,7 +115,7 @@ func homePaused(ctx context.Context, doer *user_model.User, repos map[int64]*rep
 		return nil, nil, nil
 	}
 	var tasks []*anorak_model.AgentTask
-	if err := db.GetEngine(ctx).Where(builder.In("repo_id", ids).And(builder.Eq{"driver_id": doer.ID, "status": agent.StatusQueued, "pending_stop": "", "damaged": false, "node_run_id": 0})).
+	if err := db.GetEngine(ctx).Where(builder.In("repo_id", ids).And(builder.Eq{"driver_id": doer.ID, "status": agent.StatusQueued, "pending_stop": "", "damaged": false, "node_run_id": 0, "pull_id": 0})).
 		OrderBy("id").Find(&tasks); err != nil { // all of them, as the inbox lists them; each turn identity is placed once
 		return nil, nil, err
 	}

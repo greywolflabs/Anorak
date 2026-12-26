@@ -79,6 +79,7 @@
 @import "./repo/agents-repos.css";
 @import "./repo/repo-mark.css";
 @import "./repo/agent-hours.css";
+@import "./repo/pull-review-agent.css";
 @import "./repo/docs.css";
 @import "./repo/project.css";
 @import "./user/agent-profiles.css";

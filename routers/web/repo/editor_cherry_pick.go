@@ -27,6 +27,9 @@ func CherryPick(ctx *context.Context) {
 		HandleGitError(ctx, "GetCommit", err)
 		return
 	}
+	if ctx.RefuseHiddenJournal(cherryPickCommit.ID.String()) {
+		return
+	}
 
 	if ctx.FormString("cherry-pick-type") == "revert" {
 		ctx.Data["CherryPickType"] = "revert"
@@ -44,6 +47,14 @@ func CherryPickPost(ctx *context.Context) {
 	fromCommitID := ctx.PathParam("sha")
 	parsed := prepareEditorCommitSubmittedForm[*forms.CherryPickForm](ctx)
 	if ctx.Written() {
+		return
+	}
+	fromCommit, err := ctx.Repo.GitRepo.GetCommit(ctx, fromCommitID)
+	if err != nil {
+		HandleGitError(ctx, "GetCommit", err)
+		return
+	}
+	if ctx.RefuseHiddenJournal(fromCommit.ID.String()) {
 		return
 	}
 

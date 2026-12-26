@@ -143,7 +143,7 @@ func whoChanged(ctx context.Context, perm access_model.Permission, repo *repo_mo
 	}
 	for i, c := range changes {
 		if op := opOf[c.Commit]; op != nil {
-			if task := tasks[op.TaskID]; task != nil && !NodeTaskHidden(perm, task) {
+			if task := tasks[op.TaskID]; task != nil && !TaskHidden(perm, task) {
 				how := "saved"
 				if op.Kind == anorak_model.ProjectOpAdd {
 					how = "added"

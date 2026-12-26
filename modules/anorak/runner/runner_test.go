@@ -1170,6 +1170,12 @@ func (w *fakeWorkspace) StartWith(ctx context.Context, stderr io.Writer, opts ru
 
 func (w *fakeWorkspace) Dir() string { return w.dir }
 
+func (w *fakeWorkspace) Diff(_ context.Context, req runner.DiffRequest) (*runner.DiffAnswer, error) {
+	return &runner.DiffAnswer{Diff: "+fixed " + req.File, Files: []string{"a.go"}}, nil
+}
+
+func (s *fakeSandbox) PullReviews() bool { return true }
+
 func (w *fakeWorkspace) TakeSession() (*runner.KeptSession, error) {
 	w.sb.mu.Lock()
 	defer w.sb.mu.Unlock()
@@ -1734,6 +1740,7 @@ func TestRunnerApps(t *testing.T) {
 	assert.Equal(t, []agent.AppReport{app, ended}, reported.Load())
 	assert.True(t, all.Load())
 	assert.Contains(t, extensions.Load(), agent.ExtensionPreviews)
+	assert.Contains(t, extensions.Load(), agent.ExtensionPullReviews, "its sandbox runs pull request turns")
 	port, err := strconv.Atoi(f.srv.URL[strings.LastIndexByte(f.srv.URL, ':')+1:])
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []int{2222, port}, sb.reserved.Load())
@@ -1884,6 +1891,118 @@ func TestRunnerReviewTurnTools(t *testing.T) {
 	run(t, agent.PhasePlan, false, func(s *runnertest.Session) {
 		assert.Empty(t, s.Turn.Later, "a fix turn never continues a planning folder's session")
 	})
+}
+
+// TestRunnerPullReviewTurn: a pull request's review or reply turn gets the workspace's reads, read_diff and its answer's
+// tool alone, at most 60 calls, and only on a host whose sandbox runs one, on Claude Code or Codex.
+func TestRunnerPullReviewTurn(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+	var mutate func(*fakeServer)
+	run := func(t *testing.T, sb runner.Sandbox, engine string, reply bool, script func(*runnertest.Session)) *fakeServer {
+		f := newFakeServer(t)
+		pull := &agent.PullReview{Number: 7, PullRef: "refs/pull/7/head", Title: "Add b", Author: "sam", Base: "main", Full: true}
+		if reply {
+			pull.Full, pull.Reply = false, &agent.PullReply{CommentID: 12}
+		}
+		f.lease.Engine, f.lease.Mode, f.lease.BaseSHA = engine, agent.PhaseReview, strings.Repeat("b", 40)
+		f.lease.Review = &agent.ReviewRange{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), Pull: pull}
+		f.memory = &agent.MemorySnapshot{Head: "abc"}
+		f.lease.TaskReferences, f.lease.Tasks = true, &agent.TaskSnapshot{Tasks: []agent.TaskSummary{{Index: 9, Title: "other"}}}
+		if reply {
+			f.conversation = []agent.Envelope{envelope(agent.KindPullReplyRequested, agent.ActorSystem, agent.PullReplyRequested{CommentID: 12, Through: 12, Thread: []agent.PullThreadComment{{Author: "sam", Text: "why?"}}})}
+		}
+		if mutate != nil {
+			mutate(f)
+		}
+		cfg := &runner.Config{URL: f.srv.URL, UUID: "u", Token: "t", MaxParallel: 1, SpoolDir: filepath.Join(t.TempDir(), "spool")}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		e := &runnertest.Engine{Name: engine, Login: agent.LoginSubscription, Script: script}
+		go func() { done <- runner.New(cfg, []runner.Engine{e}, io.Discard).WithSandbox(sb).Run(ctx) }()
+		t.Cleanup(func() {
+			cancel()
+			require.NoError(t, <-done)
+		})
+		return f
+	}
+	names := func(s *runnertest.Session) []string {
+		var n []string
+		for _, tool := range s.Turn.Tools {
+			n = append(n, tool.Name)
+		}
+		return n
+	}
+	call := func(s *runnertest.Session, name, input string) (string, error) {
+		i := slices.IndexFunc(s.Turn.Tools, func(tool runner.Tool) bool { return tool.Name == name })
+		require.GreaterOrEqual(t, i, 0, name)
+		return s.Turn.Tools[i].Call(t.Context(), json.Value(input))
+	}
+
+	t.Run("Review", func(t *testing.T) {
+		f := run(t, &fakeSandbox{dir: t.TempDir()}, "claude", false, func(s *runnertest.Session) {
+			assert.Equal(t, []string{"read_file", "list_files", "search_files", "read_diff", "submit_review"}, names(s))
+			assert.Nil(t, s.Turn.Memory)
+			assert.Nil(t, s.Turn.Tasks)
+			out, err := call(s, "read_diff", `{"file":"a.go"}`)
+			assert.NoError(t, err)
+			assert.Contains(t, out, "+fixed a.go")
+			_, err = call(s, "submit_review", `{"verdict":"changes_needed","summary":"One.","findings":[{"severity":"low","file":"a.go","line":2,"end_line":3,"suggestion":"x","text":"t"}]}`)
+			assert.NoError(t, err)
+			s.Event(agent.KindTurnCompleted, agent.TurnCompleted{})
+		})
+		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
+		got := sent[agent.ReviewCompleted](f, agent.KindReviewCompleted)
+		require.Len(t, got, 1)
+		assert.Equal(t, 3, got[0].Findings[0].EndLine, "a pull request's answer keeps its range")
+		assert.Empty(t, sent[agent.ContextLoaded](f, agent.KindContextLoaded), "no task snapshot was given, so none is recorded")
+	})
+	t.Run("Reply", func(t *testing.T) {
+		f := run(t, &fakeSandbox{dir: t.TempDir()}, "codex", true, func(s *runnertest.Session) {
+			assert.Equal(t, []string{"read_file", "list_files", "search_files", "read_diff", "submit_reply"}, names(s))
+			_, err := call(s, "submit_reply", `{"text":"You're right."}`)
+			assert.NoError(t, err)
+			s.Event(agent.KindTurnCompleted, agent.TurnCompleted{})
+		})
+		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
+		assert.Equal(t, []agent.PullReplied{{Text: "You're right."}}, sent[agent.PullReplied](f, agent.KindPullReplied))
+	})
+	t.Run("Spent", func(t *testing.T) {
+		f := run(t, &fakeSandbox{dir: t.TempDir()}, "claude", false, func(s *runnertest.Session) {
+			for range agent.MaxPullReviewCalls {
+				_, err := call(s, "list_files", `{}`)
+				assert.NoError(t, err)
+			}
+			_, err := call(s, "submit_review", `{"verdict":"sign_off","summary":"Fine."}`)
+			assert.NoError(t, err, "the answer counts for none")
+			_, err = call(s, "read_diff", `{}`)
+			assert.Error(t, err, "the 61st")
+		})
+		require.Equal(t, agent.KindTurnFailed, waitEnd(t, f))
+		assert.Equal(t, []agent.TurnFailed{{Reason: "turns_spent"}}, sent[agent.TurnFailed](f, agent.KindTurnFailed))
+	})
+	for name, c := range map[string]struct {
+		sb     runner.Sandbox
+		engine string
+		reply  bool
+		mutate func(*fakeServer)
+	}{
+		"NoSandbox":     {nil, "claude", false, nil},
+		"OtherEngine":   {&fakeSandbox{dir: "/x"}, "opencode", false, nil},
+		"OtherHead":     {&fakeSandbox{dir: "/x"}, "claude", false, func(f *fakeServer) { f.lease.BaseSHA = strings.Repeat("c", 40) }},
+		"AddedRepos":    {&fakeSandbox{dir: "/x"}, "claude", false, func(f *fakeServer) { f.lease.AddRepo = true }},
+		"BadPull":       {&fakeSandbox{dir: "/x"}, "claude", false, func(f *fakeServer) { f.lease.Review.Pull.Title = "" }},
+		"ReplyNotAsked": {&fakeSandbox{dir: "/x"}, "claude", true, func(f *fakeServer) { f.conversation = nil }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran := false
+			mutate = c.mutate
+			defer func() { mutate = nil }()
+			f := run(t, c.sb, c.engine, c.reply, func(*runnertest.Session) { ran = true })
+			require.Equal(t, agent.KindTurnFailed, waitEnd(t, f))
+			assert.Equal(t, []agent.TurnFailed{{Reason: "no_reviews"}}, sent[agent.TurnFailed](f, agent.KindTurnFailed))
+			assert.False(t, ran)
+		})
+	}
 }
 
 // TestRunnerFixTurnTools: a fix turn has dispute_finding beside the build turn's tools, taking only its findings.

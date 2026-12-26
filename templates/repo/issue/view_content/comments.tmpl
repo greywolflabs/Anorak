@@ -364,6 +364,7 @@
 				{{/* default to the "comment" type and the comment anchor if the review record is missing */}}
 				{{$reviewType := 2}}{{$reviewHashTag := .HashTag}}
 				{{if .Review}}{{$reviewType = .Review.Type}}{{$reviewHashTag = .Review.HashTag}}{{end}}
+				{{$made := and $.AgentPullReview (index $.AgentPullReview.Made .ID)}}
 				<div class="timeline-item event"{{if .Review}} id="{{$reviewHashTag}}"{{end}}>
 					{{if not .OriginalAuthor}}
 					{{/* Some timeline avatars need a offset to correctly align with their speech bubble.
@@ -382,6 +383,7 @@
 					</span>
 					<span class="comment-text-line">
 						{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
+						{{if $made}}{{template "repo/issue/agent_made_comment_badge" dict "Made" $made "Poster" .Poster}}{{end}}
 						{{$createdLink := HTMLFormat `<a href="#%s">%s</a>` $reviewHashTag $createdStr}}
 						{{if eq $reviewType 1}}
 							{{ctx.Locale.Tr "repo.issues.review.approve" $createdLink}}
@@ -429,6 +431,18 @@
 							</div>
 						</div>
 						<div class="ui attached segment comment-body">
+							{{if and $made $made.Verdict}}
+								<div class="ai-review-verdict">
+									{{if eq $made.Verdict "changes_needed"}}
+										<span class="ui small orange label">{{ctx.Locale.Tr "agents.pull_review.changes_needed"}}</span>
+									{{else}}
+										<span class="ui small green label">{{ctx.Locale.Tr "agents.pull_review.looks_good"}}</span>
+									{{end}}
+									{{if $made.High}}<span class="ui small basic red label">{{ctx.Locale.Tr "agents.pull_review.count_high" $made.High}}</span>{{end}}
+									{{if $made.Medium}}<span class="ui small basic orange label">{{ctx.Locale.Tr "agents.pull_review.count_medium" $made.Medium}}</span>{{end}}
+									{{if $made.Low}}<span class="ui small basic label">{{ctx.Locale.Tr "agents.pull_review.count_low" $made.Low}}</span>{{end}}
+								</div>
+							{{end}}
 							<div class="render-content markup" {{if or $.Permission.IsAdmin $.HasIssuesOrPullsWritePermission (and $.IsSigned (eq $.SignedUserID .PosterID))}}data-can-edit="true"{{end}}>
 								{{if .RenderedContent}}
 									{{.RenderedContent}}
@@ -440,6 +454,28 @@
 							<div class="edit-content-zone tw-hidden" data-update-url="{{$.RepoLink}}/comments/{{.ID}}" data-content-version="{{.ContentVersion}}" data-context="{{$.RepoLink}}" data-attachment-url="{{$.RepoLink}}/comments/{{.ID}}/attachments"></div>
 							{{if .Attachments}}
 								{{template "repo/issue/view_content/attachments" dict "Attachments" .Attachments "RenderedContent" .RenderedContent}}
+							{{end}}
+							{{if and $made $made.Commits $made.BaseSHA $made.HeadSHA}}
+								{{$from := HTMLFormat `<a class="tw-font-mono" href="%s/commit/%s">%s</a>` $.RepoLink $made.BaseSHA (slice $made.BaseSHA 0 7)}}
+								{{$to := HTMLFormat `<a class="tw-font-mono" href="%s/commit/%s">%s</a>` $.RepoLink $made.HeadSHA (slice $made.HeadSHA 0 7)}}
+								<div class="ai-review-range">
+									{{if $made.Full}}{{ctx.Locale.TrN $made.Commits "agents.pull_review.reviewed_commits_1" "agents.pull_review.reviewed_commits_n" $made.Commits $from $to}}
+									{{else}}{{ctx.Locale.TrN $made.Commits "agents.pull_review.reviewed_new_commits_1" "agents.pull_review.reviewed_new_commits_n" $made.Commits $from $to}}{{end}}
+								</div>
+							{{end}}
+							{{if and $made ($.AgentPullReview.Feet.Contains .ID)}}
+								<div class="ai-review-foot">
+									<span class="tw-flex-1 tw-text-text-light-2 tw-text-12">{{ctx.Locale.Tr "agents.pull_review.foot"}}</span>
+									{{if and $.AgentPullReview.MayAsk $.AgentPullReview.Head}}
+										<form class="form-fetch-action" method="post" action="{{$.Issue.Link}}/agent-review">
+											{{$.CsrfTokenHtml}}
+											<input type="hidden" name="action" value="review">
+											<input type="hidden" name="head" value="{{$.AgentPullReview.Head}}">
+											<input type="hidden" name="idempotency_key" value="{{$.AgentPullReview.Key}}">
+											<button type="submit" class="ui small basic button">{{svg "octicon-sync" 14}} {{ctx.Locale.Tr "agents.pull_review.review_again"}}</button>
+										</form>
+									{{end}}
+								</div>
 							{{end}}
 						</div>
 						{{$reactions := .Reactions.GroupByType}}

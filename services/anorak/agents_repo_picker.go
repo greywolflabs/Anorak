@@ -100,7 +100,7 @@ func PickRepos(ctx context.Context, doer *user_model.User, home *repo_model.Repo
 	switch {
 	case !addedReposOn():
 		out.Blocked = "not_available"
-	case task.NodeRunID != 0:
+	case ServerDriven(task): // a pull request's task reads as a pipeline's: neither changes other repositories
 		out.Blocked = "pipeline_task"
 	case task.WorkspaceMode.OrDefault() == agent.WorkspaceProject:
 		out.Blocked = "project_mode"
@@ -168,7 +168,7 @@ func pickerTask(ctx context.Context, doer *user_model.User, perm access_model.Pe
 		if err != nil {
 			return nil, nil, err
 		}
-		if !has || NodeTaskHidden(perm, task) || task.DriverID != doer.ID {
+		if !has || TaskHidden(perm, task) || task.DriverID != doer.ID {
 			return nil, nil, errPickerNotFound
 		}
 		links, err := anorak_model.AgentIssueLinks(ctx, task.ID)

@@ -27,6 +27,8 @@ type TaskPreview struct {
 	// Reopen is the port of an app in the asking driver's Terminal whose preview a stop rule closed, which they may open
 	// again: 0 for none, and while the task has an app running.
 	Reopen int `json:"reopen,omitempty"`
+	// RealPage says the server has a preview domain, so the driver may switch the picture for the app's real page.
+	RealPage bool `json:"real_page,omitempty"`
 }
 
 // PageState says whether the task page shows the Preview tab, and why it shows nothing to open. Only a host known not to
@@ -51,7 +53,7 @@ func PageState(ctx context.Context, doer *user_model.User, repo *repo_model.Repo
 	if host != nil && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionPreviews) {
 		return &TaskPreview{Off: "host"}, nil
 	}
-	p := &TaskPreview{Idle: int(setting.AnorakAgents.PreviewIdle.Minutes())}
+	p := &TaskPreview{Idle: int(setting.AnorakAgents.PreviewIdle.Minutes()), RealPage: DomainMode()}
 	if doer != nil && doer.ID == task.DriverID && !task.Archived && task.Status != agent.StatusDone && (task.App == nil || task.App.State.Ended()) {
 		app, err := anorak_model.StoppedTerminalApp(ctx, task.ID, doer.ID)
 		if err != nil {

@@ -66,7 +66,7 @@ func (e toolExecutor) Run(stop context.Context, job *builtin.Job) (builtin.Resul
 			return builtin.Result{}, err
 		}
 	}
-	c := &toolCall{spec: spec, repo: run.Repo, runPR: runPullRequest(run), fields: fields}
+	c := &toolCall{spec: spec, repo: run.Repo, runPR: runPullRequest(run), fields: fields, run: run}
 
 	var res *anorak_model.NodeToolCall
 	if spec.Write {

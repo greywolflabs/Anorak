@@ -6,8 +6,10 @@ package commitstatus
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -64,10 +66,36 @@ func deleteCommitStatusCache(repoID int64, branchName string) error {
 	return c.Delete(getCacheKey(repoID, branchName))
 }
 
-// CreateCommitStatus creates a new CommitStatus given a bunch of parameters
+// ReviewStatusContext is the pull request reviewer's check, which only the server writes (docs/anorak/agents.md, "The
+// anorak-review check").
+const ReviewStatusContext = "anorak-review"
+
+// ReservedStatusMessage says why a status named ReviewStatusContext is refused.
+const ReservedStatusMessage = "The anorak-review status is written by Anorak's reviewer only"
+
+var ErrReservedStatusContext = errors.New("the status context " + ReviewStatusContext + " is reserved")
+
+// IsReservedStatusContext is whether a status of this context would be stored as ReviewStatusContext, in any case.
+func IsReservedStatusContext(statusContext string) bool {
+	return strings.EqualFold(strings.TrimSpace(statusContext), ReviewStatusContext)
+}
+
+// CreateCommitStatus creates a new CommitStatus given a bunch of parameters, but never ReviewStatusContext, whoever asks.
 // NOTE: All text-values will be trimmed from whitespaces.
 // Requires: Repo, Creator, SHA
 func CreateCommitStatus(ctx context.Context, repo *repo_model.Repository, creator *user_model.User, sha string, status *git_model.CommitStatus) error {
+	if IsReservedStatusContext(status.Context) {
+		return ErrReservedStatusContext
+	}
+	return createCommitStatus(ctx, repo, creator, sha, status)
+}
+
+// CreateReservedCommitStatus is CreateCommitStatus for ReviewStatusContext too: only the pull request reviewer's check calls it.
+func CreateReservedCommitStatus(ctx context.Context, repo *repo_model.Repository, creator *user_model.User, sha string, status *git_model.CommitStatus) error {
+	return createCommitStatus(ctx, repo, creator, sha, status)
+}
+
+func createCommitStatus(ctx context.Context, repo *repo_model.Repository, creator *user_model.User, sha string, status *git_model.CommitStatus) error {
 	// confirm that commit is exist
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
 	if err != nil {

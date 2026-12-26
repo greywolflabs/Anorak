@@ -376,6 +376,9 @@ func Download(ctx *context.Context) {
 		}
 		return
 	}
+	if ctx.RefuseHiddenJournal(aReq.CommitID) {
+		return
+	}
 	err = archiver_service.ServeRepoArchive(ctx.Base, aReq)
 	if err != nil {
 		if errors.Is(err, util.ErrInvalidArgument) {
@@ -408,6 +411,9 @@ func InitiateDownload(ctx *context.Context) {
 	}
 	if aReq == nil {
 		ctx.HTTPError(http.StatusNotFound)
+		return
+	}
+	if ctx.RefuseHiddenJournal(aReq.CommitID) {
 		return
 	}
 

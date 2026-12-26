@@ -11,12 +11,14 @@ import octiconAlert from '../../public/assets/img/svg/octicon-alert.svg';
 import octiconArchive from '../../public/assets/img/svg/octicon-archive.svg';
 import octiconArrowDown from '../../public/assets/img/svg/octicon-arrow-down.svg';
 import octiconArrowLeft from '../../public/assets/img/svg/octicon-arrow-left.svg';
+import octiconArrowRight from '../../public/assets/img/svg/octicon-arrow-right.svg';
 import octiconArrowSwitch from '../../public/assets/img/svg/octicon-arrow-switch.svg';
 import octiconArrowUp from '../../public/assets/img/svg/octicon-arrow-up.svg';
 import octiconBeaker from '../../public/assets/img/svg/octicon-beaker.svg';
 import octiconBlocked from '../../public/assets/img/svg/octicon-blocked.svg';
 import octiconBold from '../../public/assets/img/svg/octicon-bold.svg';
 import octiconBook from '../../public/assets/img/svg/octicon-book.svg';
+import octiconBrowser from '../../public/assets/img/svg/octicon-browser.svg';
 import octiconCheck from '../../public/assets/img/svg/octicon-check.svg';
 import octiconCheckbox from '../../public/assets/img/svg/octicon-checkbox.svg';
 import octiconCheckCircle from '../../public/assets/img/svg/octicon-check-circle.svg';
@@ -127,6 +129,7 @@ import octiconTrash from '../../public/assets/img/svg/octicon-trash.svg';
 import octiconTriangleDown from '../../public/assets/img/svg/octicon-triangle-down.svg';
 import octiconUnfold from '../../public/assets/img/svg/octicon-unfold.svg';
 import octiconUnwrap from '../../public/assets/img/svg/octicon-unwrap.svg';
+import octiconUpload from '../../public/assets/img/svg/octicon-upload.svg';
 import octiconWorkflow from '../../public/assets/img/svg/octicon-workflow.svg';
 import octiconWrap from '../../public/assets/img/svg/octicon-wrap.svg';
 import octiconX from '../../public/assets/img/svg/octicon-x.svg';
@@ -148,12 +151,14 @@ const svgs = {
   'octicon-archive': octiconArchive,
   'octicon-arrow-down': octiconArrowDown,
   'octicon-arrow-left': octiconArrowLeft,
+  'octicon-arrow-right': octiconArrowRight,
   'octicon-arrow-switch': octiconArrowSwitch,
   'octicon-arrow-up': octiconArrowUp,
   'octicon-beaker': octiconBeaker,
   'octicon-blocked': octiconBlocked,
   'octicon-bold': octiconBold,
   'octicon-book': octiconBook,
+  'octicon-browser': octiconBrowser,
   'octicon-check': octiconCheck,
   'octicon-check-circle': octiconCheckCircle,
   'octicon-check-circle-fill': octiconCheckCircleFill,
@@ -264,6 +269,7 @@ const svgs = {
   'octicon-triangle-down': octiconTriangleDown,
   'octicon-unfold': octiconUnfold,
   'octicon-unwrap': octiconUnwrap,
+  'octicon-upload': octiconUpload,
   'octicon-workflow': octiconWorkflow,
   'octicon-wrap': octiconWrap,
   'octicon-x': octiconX,

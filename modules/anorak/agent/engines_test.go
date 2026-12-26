@@ -15,6 +15,15 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestPullReviewChecked(t *testing.T) {
+	defer MockPullReviewVersions(EngineCodex, []string{"0.167.", "0.171.2"})()
+	for v, want := range map[string]bool{"0.167.2": true, "0.167.20": true, "0.171.2": true, "0.171.3": false, "0.1672.0": false, "0.167.2-alpha.1": false, "": false} {
+		assert.Equal(t, want, PullReviewChecked(EngineCodex, v), v)
+	}
+	assert.False(t, PullReviewChecked(EngineClaude, "0.167.2"))
+	assert.False(t, PullReviewChecked("nope", "0.167.2"))
+}
+
 func TestEngines(t *testing.T) {
 	seen := map[string]bool{}
 	for _, e := range Engines() {
@@ -26,6 +35,7 @@ func TestEngines(t *testing.T) {
 		assert.True(t, e.Signs(EngineLogout), e.Name)
 		assert.Empty(t, e.PullReviewVersions, "%s: no engine reviews pull requests before its proof (#1462)", e.Name)
 		assert.False(t, ReviewsPulls(e.Name), e.Name)
+		assert.False(t, PullReviewChecked(e.Name, "1.0.0"), e.Name)
 		for _, h := range e.Homes {
 			assert.True(t, h.Env != "" && !strings.HasPrefix(h.Dir, "/"), e.Name)
 		}

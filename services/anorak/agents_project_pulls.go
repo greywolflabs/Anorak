@@ -4,11 +4,13 @@
 package anorak
 
 import (
+	"context"
 	"fmt"
 
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/timeutil"
 )
 
 type pullKind struct {
@@ -85,6 +87,104 @@ func checkPullEvent(task *anorak_model.AgentTask, e *agent.Envelope) error {
 	}
 	if err := d.Check(); err != nil {
 		return damaged(err.Error())
+	}
+	return nil
+}
+
+// roundEvent is the round a review.requested or review.skipped of a pull request's task belongs to, nil for another
+// event.
+func roundEvent(e *agent.Envelope) (ids []string, requested *agent.ReviewRequested, skipped *agent.ReviewSkipped) {
+	switch e.Kind {
+	case agent.KindReviewRequested:
+		requested = new(agent.ReviewRequested)
+		_ = json.Unmarshal(e.Data, requested)
+		ids = requested.RequestIDs
+	case agent.KindReviewSkipped:
+		skipped = new(agent.ReviewSkipped)
+		_ = json.Unmarshal(e.Data, skipped)
+		ids = skipped.RequestIDs
+	}
+	return ids, requested, skipped
+}
+
+// applyPullRound moves a pull request task's latest round by one event (docs/anorak/agents.md, "The round"): a new
+// round with its first event, the reviewer whose turn runs, the first that gave no answer, and who stopped it. before is
+// the task's status before the event.
+func applyPullRound(task *anorak_model.AgentTask, e *agent.Envelope, before agent.Status) {
+	var r anorak_model.PullRound
+	if task.PullRound != nil {
+		r = *task.PullRound
+	}
+	ids, requested, skipped := roundEvent(e)
+	switch {
+	case len(ids) > 0:
+		if len(r.IDs) == 0 || r.IDs[0] != ids[0] {
+			r = anorak_model.PullRound{IDs: ids, Seq: e.Seq}
+		}
+		if requested != nil {
+			r.Head, r.Reviewer, r.Turn = requested.HeadSHA, requested.Reviewer.ID, ""
+			if requested.Pull != nil {
+				r.BaseSeq, r.Full = requested.Pull.BaseSeq, requested.Pull.Full
+			}
+		} else if r.Miss == nil {
+			r.Miss = &anorak_model.PullReviewDetail{Reviewer: skipped.Reviewer.ID, Reason: skipped.Reason}
+		}
+	case e.Kind == agent.KindTurnStarted && len(r.IDs) > 0 && r.Turn == "":
+		var d agent.TurnStarted
+		if json.Unmarshal(e.Data, &d) == nil && d.Review != nil && d.Review.Pull != nil && d.Review.Pull.Reply == nil {
+			r.Turn = e.Turn
+		}
+	case e.Kind == agent.KindTaskStopped && r.Turn != "" && r.Turn == task.TurnID && before.IsActive() && e.Actor.Type == agent.ActorUser:
+		r.StoppedBy = e.Actor.UserID
+	default:
+		if r.Turn == "" || r.Turn != task.TurnID || r.Miss != nil || before == agent.StatusFailed || task.Status != agent.StatusFailed {
+			return
+		}
+		r.Miss = &anorak_model.PullReviewDetail{Reviewer: r.Reviewer, Reason: task.FailReason}
+	}
+	task.PullRound = &r
+}
+
+// projectPullRows keeps what a pull request task's events change on its pull request's rows: the round's request IDs,
+// the round for the limit, the answers and replies still to post, and the head of each reviewer's posted answer.
+func projectPullRows(ctx context.Context, task *anorak_model.AgentTask, e *agent.Envelope) error {
+	if ids, _, _ := roundEvent(e); len(ids) > 0 {
+		if err := anorak_model.AddPullRequestIDs(ctx, task, ids); err != nil {
+			return err
+		}
+		if err := anorak_model.ProjectPullRound(ctx, task, anorak_model.PullReviewRound{ID: ids[0], Unix: timeutil.TimeStamp(e.Time.Unix())}); err != nil {
+			return err
+		}
+		return anorak_model.ProjectPullStatus(ctx, task)
+	}
+	switch e.Kind {
+	case agent.KindTurnCompleted, agent.KindTurnFailed, agent.KindTaskStopped:
+		return anorak_model.ProjectPullStatus(ctx, task)
+	case agent.KindReviewCompleted:
+		return anorak_model.ProjectPullAnswered(ctx, task, e.Turn, anorak_model.AgentTurn{})
+	case agent.KindPullReplied:
+		var d agent.PullReplied
+		_ = json.Unmarshal(e.Data, &d)
+		return anorak_model.ProjectPullAnswered(ctx, task, e.Turn, anorak_model.AgentTurn{ReplyText: d.Text}, "reply_text")
+	case agent.KindPullReplyPosted:
+		var d agent.PullReplyPosted
+		_ = json.Unmarshal(e.Data, &d)
+		post := anorak_model.PullPosted
+		if d.CommentID == 0 {
+			post = anorak_model.PullDropped
+		}
+		return anorak_model.ProjectPullAnswered(ctx, task, d.Turn, anorak_model.AgentTurn{PullPost: post, ReplyComment: d.CommentID}, "reply_comment")
+	case agent.KindPullReviewDropped:
+		var d agent.PullReviewDropped
+		_ = json.Unmarshal(e.Data, &d)
+		return anorak_model.ProjectPullAnswered(ctx, task, d.Turn, anorak_model.AgentTurn{PullPost: anorak_model.PullDropped})
+	case agent.KindPullReviewPosted:
+		var d agent.PullReviewPosted
+		_ = json.Unmarshal(e.Data, &d)
+		if err := anorak_model.ProjectPullAnswered(ctx, task, d.Turn, anorak_model.AgentTurn{PullPost: anorak_model.PullPosted}); err != nil {
+			return err
+		}
+		return anorak_model.ProjectPullReviewer(ctx, task, anorak_model.PullReviewer{ID: d.Reviewer, Head: d.Head, BaseSeq: d.BaseSeq, Turn: d.Turn})
 	}
 	return nil
 }

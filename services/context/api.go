@@ -329,6 +329,9 @@ func RepoRefForAPI(next http.Handler) http.Handler {
 			ctx.APIErrorInternal(err)
 			return
 		}
+		if refType == git.RefTypeCommit && ctx.RefuseHiddenJournal(ctx.Repo.Commit.ID.String()) {
+			return
+		}
 		ctx.Repo.CommitID = ctx.Repo.Commit.ID.String()
 		next.ServeHTTP(w, req)
 	})

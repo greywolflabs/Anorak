@@ -1157,6 +1157,13 @@ func parseCompareInfo(ctx *context.APIContext, compareParam string) (result *git
 		return nil, nil
 	}
 
+	if hidden, err := common.CompareHidesJournal(ctx, baseRepo, permBase, baseRef, headRepo, permHead, headRef); err != nil {
+		ctx.APIErrorInternal(err)
+		return nil, nil
+	} else if hidden {
+		ctx.APIErrorNotFound()
+		return nil, nil
+	}
 	compareInfo, err := git_service.GetCompareInfo(ctx, baseRepo, headRepo, headGitRepo, baseRef, headRef, compareReq.DirectComparison(), false)
 	if err != nil {
 		ctx.APIErrorInternal(err)

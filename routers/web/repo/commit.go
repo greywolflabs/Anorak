@@ -307,6 +307,9 @@ func Diff(ctx *context.Context) {
 		}
 		return
 	}
+	if ctx.Data["PageIsWiki"] == nil && ctx.RefuseHiddenJournal(commit.ID.String()) {
+		return
+	}
 	if len(commitID) != commit.ID.Type().FullLength() {
 		commitID = commit.ID.String()
 	}
@@ -441,6 +444,14 @@ func RawDiff(ctx *context.Context) {
 		gitRepo = ctx.Repo.GitRepo
 		if gitRepo == nil {
 			ctx.ServerError("GitRepo not open", fmt.Errorf("no open git repo for '%s'", ctx.Repo.Repository.FullName()))
+			return
+		}
+		commit, err := gitRepo.GetCommit(ctx, ctx.PathParam("sha"))
+		if err != nil {
+			ctx.NotFoundOrServerError("GetCommit", git.IsErrNotExist, err)
+			return
+		}
+		if ctx.RefuseHiddenJournal(commit.ID.String()) {
 			return
 		}
 	}

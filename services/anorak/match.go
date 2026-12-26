@@ -498,7 +498,7 @@ func reviewState(t issues_model.ReviewType) string {
 
 // matchPullRequestReview matches a review submitted, edited or dismissed by doer, also on a closed pull request, as
 // Actions. A push that dismissed it moved the head from before to headSHA; otherwise both are empty.
-func matchPullRequestReview(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, review *issues_model.Review, activity, before, headSHA string) {
+func matchPullRequestReview(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, review *issues_model.Review, activity, before, headSHA string, commentID int64) {
 	state := reviewState(review.Type)
 	if state == "" {
 		return
@@ -512,8 +512,11 @@ func matchPullRequestReview(ctx context.Context, doer *user_model.User, pr *issu
 			sha:          headSHA,
 			changedFiles: changedFilesFunc(ctx, repo, pr.MergeBase, headSHA),
 		}
-		if before != "" && pr.HeadRepoID == pr.BaseRepoID { // a tool node pushes only to the code repo
+		switch {
+		case before != "" && pr.HeadRepoID == pr.BaseRepoID: // a tool node pushes only to the code repo
 			e.cause = pushCause(ctx, repo, doer, git.RefNameFromBranch(pr.HeadBranch), before, headSHA)
+		case commentID != 0:
+			e.cause = runningCallCause(ctx, repo, doer, "post_pull_review", commentID)
 		}
 		return e, pullRequestReviewPayloadFunc(ctx, doer, pr, review, activity)
 	})

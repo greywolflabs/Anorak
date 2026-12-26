@@ -169,7 +169,7 @@ func firstReviewerCopies(ctx context.Context, userID int64) ([]agent.Copy, error
 func CountOpenTasksOf(ctx context.Context, ownerID, id int64) (int, error) {
 	var tasks []*anorak_model.AgentTask
 	if err := db.GetEngine(ctx).Cols("agent", "reviewers").
-		Where(builder.Eq{"driver_id": ownerID, "node_run_id": 0}.And(builder.Neq{"status": agent.StatusDone})).Find(&tasks); err != nil {
+		Where(builder.Eq{"driver_id": ownerID, "node_run_id": 0, "pull_id": 0}.And(builder.Neq{"status": agent.StatusDone})).Find(&tasks); err != nil {
 		return 0, err
 	}
 	n := 0

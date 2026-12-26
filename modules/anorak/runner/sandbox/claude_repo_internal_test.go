@@ -129,3 +129,43 @@ func TestClaudeArgs(t *testing.T) {
 	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, ".mcp.json"), 0o600))
 	assert.Empty(t, mcpArgs(mcp.Digest, false), "a FIFO is never read, so never holds the start")
 }
+
+// TestPrivateCodexHome: a pull request turn's Codex home holds only links to the person's sign-in, and a login Codex
+// wrote in place of the link goes back to the person.
+func TestPrivateCodexHome(t *testing.T) {
+	own := t.TempDir()
+	home, person := t.TempDir(), t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(person, "auth.json"), []byte(`{"tokens":"old"}`), 0o600))
+	env, got, err := privateCodexHome([]string{"HOME=" + home, "CODEX_HOME=/etc/x", "CODEX_HOME=" + person}, home, own)
+	require.NoError(t, err)
+	assert.Equal(t, person, got, "the last CODEX_HOME")
+	assert.Equal(t, []string{"HOME=" + own, "CODEX_HOME=" + own}, env[len(env)-2:], "last, so they win")
+	target, err := os.Readlink(filepath.Join(own, "auth.json"))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(person, "auth.json"), target)
+	assert.NoFileExists(t, filepath.Join(own, "auth.lock"), "no link to a file the person doesn't have")
+	require.NoError(t, keepCodexLogin(own, person))
+	require.NoError(t, os.Remove(filepath.Join(own, "auth.json")))
+	require.NoError(t, os.WriteFile(filepath.Join(own, "auth.json"), []byte(`{}`), 0o600))
+	require.Error(t, keepCodexLogin(own, person), "no signed-out file goes back")
+	kept, err := os.ReadFile(filepath.Join(person, "auth.json"))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"tokens":"old"}`, string(kept))
+	require.NoError(t, os.WriteFile(filepath.Join(own, "auth.json"), []byte(`{"tokens":{"refresh_token":"new"}}`), 0o600))
+	require.NoError(t, keepCodexLogin(own, person))
+	kept, err = os.ReadFile(filepath.Join(person, "auth.json"))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"tokens":{"refresh_token":"new"}}`, string(kept), "a login written in place of the link goes back to the person")
+	config, err := os.ReadFile(filepath.Join(own, "config.toml"))
+	require.NoError(t, err)
+	assert.Equal(t, "cli_auth_credentials_store = \"file\"\n", string(config), "never a keyring keyed by the turn's folder")
+
+	own = t.TempDir()
+	_, got, err = privateCodexHome([]string{"HOME=" + home}, home, own)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(home, ".codex"), got, "the home's .codex without CODEX_HOME")
+	entries, err := os.ReadDir(own)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "no sign-in, no link")
+	assert.Equal(t, "config.toml", entries[0].Name())
+}

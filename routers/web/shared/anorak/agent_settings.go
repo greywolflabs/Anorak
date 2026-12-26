@@ -6,12 +6,12 @@ package anorak
 import (
 	"cmp"
 	"errors"
-	"fmt"
 
 	anorak_model "gitea.dev/models/anorak"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
 )
 
@@ -78,6 +78,7 @@ func AgentSettingsPost(ctx *context.Context) {
 			ctx.ServerError("SetAgentPreviews", err)
 			return
 		}
+		anorak_service.PublishPreviewSwitch()
 	}
 	ctx.Flash.Success(ctx.Tr("agents.settings.saved"))
 	ctx.Redirect(link)
@@ -103,14 +104,10 @@ func saveAgentSettings(ctx *context.Context, instance *anorak_model.AgentInstanc
 	return "", err
 }
 
-// renderPreviewSettings fills the Previews rows: the switch, and the address previews get (docs/anorak/agents.md,
-// "The preview's web address").
+// renderPreviewSettings fills the Previews rows: the switch, and whether previews are pictures only or also real
+// pages (docs/anorak/agents.md, "The preview's web address").
 func renderPreviewSettings(ctx *context.Context, instance *anorak_model.AgentInstance) {
 	ctx.Data["PreviewsSwitchOn"] = anorak_model.PreviewsINI.ValueOrDefault(!instance.PreviewsOff) // as saved, also while agents are off
 	ctx.Data["PreviewsSetInINI"] = anorak_model.PreviewsINI.Has()
 	ctx.Data["PreviewDomain"] = setting.AnorakAgents.PreviewDomain
-	ctx.Data["PreviewPorts"] = fmt.Sprintf("%d-%d", setting.AnorakAgents.PreviewPortFirst, setting.AnorakAgents.PreviewPortLast)
-	ctx.Data["PreviewHost"] = setting.AppDomain
-	// the ports are served beside Anorak's own TCP listener; a socket or FastCGI server has none to stand beside
-	ctx.Data["PreviewsNeedDomain"] = setting.Protocol != setting.HTTP && setting.Protocol != setting.HTTPS
 }

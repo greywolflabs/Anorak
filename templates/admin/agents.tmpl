@@ -23,7 +23,7 @@
 						<label for="agents-previews">{{ctx.Locale.Tr "agents.settings.previews"}}</label>
 					</div>
 					<p class="help">{{if .PreviewsSetInINI}}{{ctx.Locale.Tr "agents.settings.previews_ini"}}{{else}}{{ctx.Locale.Tr "agents.settings.previews_desc"}}{{end}}</p>
-					<p class="help">{{if .PreviewDomain}}{{ctx.Locale.Tr "agents.settings.previews_domain" .PreviewDomain}}{{else if .PreviewsNeedDomain}}{{ctx.Locale.Tr "agents.settings.previews_need_domain"}}{{else}}{{ctx.Locale.Tr "agents.settings.previews_ports" .PreviewPorts .PreviewHost}}{{end}}</p>
+					<p class="help">{{if .PreviewDomain}}{{ctx.Locale.Tr "agents.settings.previews_domain" .PreviewDomain}}{{else}}{{ctx.Locale.Tr "agents.settings.previews_pictures"}}{{end}}</p>
 				</div>
 				<div class="grouped fields">
 					<label>{{ctx.Locale.Tr "agents.settings.policy"}}</label>

@@ -93,6 +93,7 @@ type AgentCommand struct {
 	Reviews        *bool                  `json:"reviews,omitzero"`          // settings: whether they review each build turn, when set
 	MCPAllowed     *string                `json:"mcp_allowed,omitzero"`      // settings: the digest of the repo's MCP servers allowed, when set
 	Node           *NodeStart             `json:"node,omitzero"`             // create: a pipeline's agent node, never from a person's request
+	Pull           *PullStart             `json:"pull,omitzero"`             // create: a pull request's reviews, never from a person's request
 	Pipeline       bool                   `json:"pipeline,omitzero"`         // the built-in runner drives a node task, never a person's request
 	IssueID        int64                  `json:"issue_id,omitzero"`         // link and unlink
 	Closes         bool                   `json:"closes,omitzero"`           // link: the pull request closes the issue on merge
@@ -229,6 +230,9 @@ func RunAgentCommand(ctx context.Context, doer *user_model.User, perm access_mod
 				*result = *replay
 				return &writePlan{done: true}, nil
 			}
+		}
+		if task != nil && task.PullID != 0 && cmd.Op != OpStop {
+			return nil, pullTaskRefusal(ctx, task)
 		}
 		run := cmd
 		if cmd.Op == OpQueue || cmd.Op == OpUnqueue {
@@ -690,6 +694,10 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a task needs a title, a base branch and an agent or engine")
 		}
 		first := cmp.Or(cmd.Mode, agent.PhasePlan)
+		if cmd.Pull != nil && (cmd.Node != nil || cmd.Mode != "" || len(cmd.Attachments) > 0 || len(cmd.Issues) > 0 || len(cmd.Repos) > 0 || cmd.WorkspaceMode != "" ||
+			cmd.Pull.Origin.ID <= 0 || cmd.Pull.Origin.Index <= 0 || len(cmd.Pull.Reviewers) == 0) {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a pull request's task needs the pull request, its reviewers and nothing a person sends")
+		}
 		if cmd.Node != nil {
 			if err := cmd.Node.Turn.Check(); err != nil || len(cmd.Attachments) > 0 || cmd.Mode != "" {
 				return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a node task needs a valid node and nothing a person sends: %v", err)
@@ -699,7 +707,13 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "mode must be plan or build")
 		}
 		var err error
-		if cmd.Node != nil { // a pipeline's node runs its YAML's engine, model and effort, with no person's instructions
+		var pullReviewers []agent.Copy
+		if cmd.Pull != nil { // no coding turn runs: the task runs as its first reviewer
+			if pullReviewers, err = reviewerCopies(ctx, doer.ID, cmd.Pull.Reviewers, nil); err != nil {
+				return nil, err
+			}
+			coding = pullReviewers[0]
+		} else if cmd.Node != nil { // a pipeline's node runs its YAML's engine, model and effort, with no person's instructions
 			coding, err = oneOffCopy(ctx, doer, agent.AIModel{Engine: cmd.Engine, Model: cmd.Model, Server: cmd.ModelServer, ServerSource: cmd.ServerSource})
 			coding.Effort = cmd.Effort
 		} else if picked, ok, pickErr := pickedCopy(ctx, doer, cmd); pickErr != nil || ok {
@@ -711,13 +725,15 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return nil, err
 		}
 		picked := coding
-		if cmd.Node == nil {
+		if cmd.Node == nil && cmd.Pull == nil {
 			if err := skipServer(doer.ID); err != nil {
 				return nil, err
 			}
 		}
-		if err := checkSettings(ctx, repo, doer.ID, coding.AIModel, true); err != nil {
-			return nil, err
+		if cmd.Pull == nil {
+			if err := checkSettings(ctx, repo, doer.ID, coding.AIModel, true); err != nil {
+				return nil, err
+			}
 		}
 		if err := takeLogins(coding.AIModel); err != nil {
 			return nil, err
@@ -751,6 +767,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return nil, err
 		}
 		mode := repoSetting.WorkspaceMode.OrDefault()
+		if cmd.Pull != nil {
+			mode = agent.WorkspaceWorktree
+		}
 		if cmd.WorkspaceMode == agent.WorkspaceSameFiles {
 			if err := sameFilesRefusal(ctx, repo, doer, cmd); err != nil {
 				return nil, err
@@ -767,6 +786,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		switch {
 		case cmd.Node != nil: // no review loop, and nothing runs unasked but the node's own tools
 			perms[agent.GroupCommands] = agent.PermissionAsk
+		case cmd.Pull != nil:
+			perms[agent.GroupCommands] = agent.PermissionAsk
+			reviewers = pullReviewers
 		case mode == agent.WorkspaceSameFiles: // its work is in the project before a review could hold it back
 		case cmd.Reviewers != nil:
 			reviewers, err = reviewerCopies(ctx, doer.ID, *cmd.Reviewers, nil)
@@ -815,6 +837,10 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		repoEvents, err := planAddedRepos(ctx, doer, repo, &named, sanitizer.String(cmd.Title), issueIDs, cmd.Repos)
 		if err != nil {
 			return nil, err
+		}
+		if cmd.Pull != nil { // idle until a round's own events queue it
+			created.Origin = &agent.NodeOrigin{Pull: &cmd.Pull.Origin}
+			return []agent.Envelope{ev(agent.KindTaskCreated, user, created)}, nil
 		}
 		if cmd.Node != nil {
 			started := turnStart(first, doer.ID)
@@ -1543,7 +1569,7 @@ func startsBranch(ctx context.Context, repo *repo_model.Repository, index int64,
 		return cmd.Mode == agent.PhaseBuild
 	case cmd.Op == OpApprovePlan || (cmd.Op == OpMessage || cmd.Op == OpQueue) && cmd.Mode == agent.PhaseBuild:
 		task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, index)
-		return err == nil && has && task.Branch == "" && task.NodeRunID == 0 && task.WorkspaceMode != agent.WorkspaceSameFiles && (cmd.Op != OpQueue || !task.Status.IsActive()) // a node task refuses it, so fetches nothing
+		return err == nil && has && task.Branch == "" && !ServerDriven(task) && task.WorkspaceMode != agent.WorkspaceSameFiles && (cmd.Op != OpQueue || !task.Status.IsActive()) // a node task refuses it, so fetches nothing
 	}
 	return false
 }

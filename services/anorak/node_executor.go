@@ -355,7 +355,18 @@ func checkNodeHost(ctx context.Context, repo *repo_model.Repository, actorID int
 	if slices.ContainsFunc(turn.Tools, pipeline.IsMCPToolName) && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeMCPTools) {
 		return runAsErr("%s's agent host can't offer MCP tools to agent nodes: update the agent host", repo.FullName())
 	}
+	if nodeNeedsToolSet(turn) && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeToolSet) {
+		return runAsErr("%s's agent host can't offer the node's tools: update the agent host", repo.FullName())
+	}
 	return nil
+}
+
+// nodeNeedsToolSet reports whether the node lists a tool of the set that a host without ExtensionNodeToolSet doesn't
+// know, and so wouldn't offer.
+func nodeNeedsToolSet(turn *agent.NodeTurn) bool {
+	return turn != nil && slices.ContainsFunc(turn.Tools, func(name string) bool {
+		return slices.Contains(agent.NodeTools, name) && !slices.Contains(agent.PipelineNodeTools, name) && !slices.Contains(agent.NodeToolsBeforeToolSet, name)
+	})
 }
 
 const runSeparator = "\n\n---\n"

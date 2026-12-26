@@ -7,6 +7,7 @@ package claudetest
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -58,6 +59,8 @@ type Fake struct {
 	// Gone makes a --resume find no session, as Claude Code 2.1.345 answers one it removed: a result saying so, then
 	// its output ends, before it answers initialize.
 	Gone bool
+	// Version is what initialize says the CLI's version is, 0.0.0-fake without one.
+	Version string
 
 	mu       sync.Mutex
 	session  string // the session it was started with or resumes
@@ -280,7 +283,7 @@ func (s *server) control(id string, raw json.Value) error {
 		s.f.hooks = req.Hooks
 		servers := slices.Clone(s.f.servers)
 		s.f.mu.Unlock()
-		resp = map[string]any{"claude_code_version": "0.0.0-fake", "current_permission_mode": "default", "account": map[string]any{"email": Account}, "capabilities": []string{"interrupt_receipt_v1"}, "models": models}
+		resp = map[string]any{"claude_code_version": cmp.Or(s.f.Version, "0.0.0-fake"), "current_permission_mode": "default", "account": map[string]any{"email": Account}, "capabilities": []string{"interrupt_receipt_v1"}, "models": models}
 		if len(servers) > 0 { // their answers come through this loop: it can't wait for them
 			go func() {
 				for _, name := range servers {

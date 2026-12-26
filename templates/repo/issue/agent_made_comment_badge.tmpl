@@ -1,0 +1,5 @@
+{{if eq .Made.Source "pipeline"}}
+<span class="ui basic tiny label agent-made-issue" data-tooltip-content="{{ctx.Locale.Tr "agents.pull_review.made_by_pipeline_desc" .Poster.Name}}">{{svg "octicon-dependabot" 12}} {{ctx.Locale.Tr "agents.pull_review.made_by_pipeline" .Made.Pipeline}}</span>
+{{- else}}
+<span class="ui basic tiny label agent-made-issue" data-tooltip-content="{{ctx.Locale.Tr "agents.pull_review.made_by_agent_desc" .Poster.Name}}">{{svg "octicon-dependabot" 12}} {{if .Made.Engine}}{{ctx.Locale.Tr "agents.pull_review.made_by_agent" (EngineDisplay .Made.Engine)}}{{else}}{{ctx.Locale.Tr "agents.made_issue"}}{{end}}</span>
+{{- end}}

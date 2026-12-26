@@ -1133,6 +1133,9 @@ func RepoRefByType(detectRefType git.RefType) func(*Context) {
 					ctx.NotFound(err)
 					return
 				}
+				if ctx.RefuseHiddenJournal(ctx.Repo.Commit.ID.String()) {
+					return
+				}
 				// If short commit ID add canonical link header
 				if len(refShortName) < ctx.Repo.GetObjectFormat().FullLength() {
 					// FIXME: the dirty hack of "strings.Replace" should be fixed

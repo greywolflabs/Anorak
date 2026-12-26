@@ -275,7 +275,7 @@ func (r *sidebarRepos) shows(ctx *context.Context, t *anorak_model.AgentTask, pi
 		return false
 	}
 	perm := r.perms[t.RepoID]
-	if anorak_service.NodeTaskHidden(perm, t) {
+	if anorak_service.TaskHidden(perm, t) {
 		return false
 	}
 	if pin {
@@ -447,7 +447,7 @@ func LoadSidebar(ctx *context.Context, sel int64, at string, focus *SidebarFocus
 			return nil
 		}
 		t, err := anorak_service.GetAgentTask(ctx, page, sel)
-		if err != nil || anorak_service.NodeTaskHidden(ctx.Repo.Permission, t) {
+		if err != nil || anorak_service.TaskHidden(ctx.Repo.Permission, t) {
 			return nil // gone meanwhile, or not the doer's to see: nothing to highlight
 		}
 		return t
@@ -899,7 +899,7 @@ func (b *sidebarBuilder) row(t *anorak_model.AgentTask) SidebarRow {
 	repo := b.repos.byID[t.RepoID]
 	row := SidebarRow{
 		Index: t.Index, RepoID: t.RepoID, Link: repo.Link(), Title: t.Title, Selected: t.RepoID == b.page && t.Index == b.sel,
-		Rename: t.DriverID == b.doerID && t.NodeRunID == 0 && b.repos.runs[t.RepoID], Pipeline: t.NodeRunID != 0, Branch: t.Branch, SubAgentsRunning: t.SubAgentsRunning,
+		Rename: t.DriverID == b.doerID && !anorak_service.ServerDriven(t) && b.repos.runs[t.RepoID], Pipeline: t.NodeRunID != 0, Branch: t.Branch, SubAgentsRunning: t.SubAgentsRunning,
 		Age: shortAge(b.locale, b.now.Sub(t.UpdatedUnix.AsTime())), Line: cmp.Or(t.Headline, t.LastAgentText), Head: t.HeadSeq,
 	}
 	if b.where {

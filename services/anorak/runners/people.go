@@ -197,6 +197,7 @@ func personUnit(s PersonSpec) string {
 		"--memory " + s.Limits.Memory, "--memory-swap " + s.Limits.Memory,
 		"--cpus " + strconv.FormatFloat(s.Limits.CPUs, 'f', -1, 64), "--pids-limit " + strconv.Itoa(s.Limits.Pids),
 		"--stop-timeout 60", "--security-opt no-new-privileges",
+		"--security-opt unmask=/proc/*", // the preview browser's box mounts its own /proc, which the kernel refuses while any of it is masked
 	}
 	if name := personAddHost(); name != "" {
 		args = append(args, "--add-host "+name+":host-gateway")

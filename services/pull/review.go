@@ -144,6 +144,7 @@ func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.
 			line,
 			replyReviewID,
 			attachments,
+			nil,
 		)
 		if err != nil {
 			return nil, err
@@ -185,6 +186,7 @@ func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.
 		line,
 		review.ID,
 		attachments,
+		nil,
 	)
 	if err != nil {
 		return nil, err
@@ -202,8 +204,12 @@ func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.
 	return comment, nil
 }
 
-// createCodeComment creates a plain code comment at the specified line / path
-func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, issue *issues_model.Issue, content, treePath string, line, reviewID int64, attachments []string) (*issues_model.Comment, error) {
+// reviewedCommits are the commits an agent's review read: its code comments are blamed and cut from them, not from the
+// pull request's current head.
+type reviewedCommits struct{ base, head string }
+
+// createCodeComment creates a plain code comment at the specified line / path; at the reviewed commits when given
+func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, issue *issues_model.Issue, content, treePath string, line, reviewID int64, attachments []string, at *reviewedCommits) (*issues_model.Comment, error) {
 	var commitID, patch string
 	if err := issue.LoadPullRequest(ctx); err != nil {
 		return nil, fmt.Errorf("LoadPullRequest: %w", err)
@@ -220,8 +226,11 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 
 	invalidated := false
 	head := pr.GetGitHeadRefName()
+	if at != nil {
+		head = at.head
+	}
 	if line > 0 {
-		if reviewID != 0 {
+		if reviewID != 0 && at == nil {
 			first, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
 				ReviewID: reviewID,
 				Line:     line,
@@ -254,7 +263,7 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 			// No need for get commit for base branch changes
 			commit, err := lineBlame(ctx, pr.BaseRepo, gitRepo, head, treePath, uint(line))
 			// A force push may have removed the review's stored commit.
-			if err != nil && head != pr.GetGitHeadRefName() {
+			if err != nil && head != pr.GetGitHeadRefName() && at == nil {
 				head = pr.GetGitHeadRefName()
 				commit, err = lineBlame(ctx, pr.BaseRepo, gitRepo, head, treePath, uint(line))
 			}
@@ -267,6 +276,14 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 	}
 
 	// Only fetch diff if comment is review comment
+	if len(patch) == 0 && reviewID != 0 && at != nil {
+		if len(commitID) == 0 {
+			commitID = at.head
+		}
+		if patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, at.base, at.head, treePath, line); err != nil {
+			return nil, err
+		}
+	}
 	if len(patch) == 0 && reviewID != 0 {
 		headCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 		if err != nil {
@@ -304,27 +321,9 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	}
 
 	pr := issue.PullRequest
-	var stale bool
-	if reviewType != issues_model.ReviewTypeApprove && reviewType != issues_model.ReviewTypeReject {
-		stale = false
-	} else {
-		if issue.IsClosed {
-			return nil, nil, ErrSubmitReviewOnClosedPR
-		}
-
-		headCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-		if err != nil {
-			return nil, nil, err
-		}
-
-		if headCommitID == commitID {
-			stale = false
-		} else {
-			stale, _, err = checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
-			if err != nil {
-				return nil, nil, err
-			}
-		}
+	stale, err := reviewStale(ctx, gitRepo, issue, reviewType, commitID)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	review, comm, err := issues_model.SubmitReview(ctx, doer, issue, reviewType, content, commitID, stale, attachmentUUIDs)
@@ -355,6 +354,23 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	}
 
 	return review, comm, nil
+}
+
+// reviewStale is whether an approval or rejection at commitID is stale: the pull request's content changed since.
+func reviewStale(ctx context.Context, gitRepo *git.Repository, issue *issues_model.Issue, reviewType issues_model.ReviewType, commitID string) (bool, error) {
+	if reviewType != issues_model.ReviewTypeApprove && reviewType != issues_model.ReviewTypeReject {
+		return false, nil
+	}
+	if issue.IsClosed {
+		return false, ErrSubmitReviewOnClosedPR
+	}
+	pr := issue.PullRequest
+	headCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+	if err != nil || headCommitID == commitID {
+		return false, err
+	}
+	stale, _, err := checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
+	return stale, err
 }
 
 // DismissApprovalReviews dismiss all approval reviews because of new commits

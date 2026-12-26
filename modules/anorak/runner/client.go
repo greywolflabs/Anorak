@@ -185,6 +185,14 @@ func (c *Client) DialPreviewStream(ctx context.Context, conn string) (*websocket
 	return c.dialTerminal(ctx, agent.PreviewStreamPath+conn)
 }
 
+// DialPictureStream opens the stream of a picture's viewing the server asked for, with the host's credentials.
+func (c *Client) DialPictureStream(ctx context.Context, conn string) (*websocket.Conn, error) {
+	if !agent.ValidTerminalAttachment(conn) {
+		return nil, errors.New("not a viewing")
+	}
+	return c.dialTerminal(ctx, agent.PictureStreamPath+conn)
+}
+
 // DialAppOutput opens the stream of an app's output the server asked to read, with the host's credentials.
 func (c *Client) DialAppOutput(ctx context.Context, read string) (*websocket.Conn, error) {
 	if !agent.ValidTerminalAttachment(read) {

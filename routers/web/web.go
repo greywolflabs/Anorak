@@ -1454,6 +1454,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/host", shared_anorak.RepoAgentHostPost)
 				m.Post("/workspace", shared_anorak.RepoAgentWorkspacePost)
 				m.Post("/issues", shared_anorak.RepoAgentIssuesPost)
+				m.Post("/pull-reviews", shared_anorak.RepoAgentPullReviewsPost)
 				m.Post("/previews", shared_anorak.RepoAgentPreviewsPost)
 				m.Post("/upstream", shared_anorak.RepoAgentUpstreamPost)
 				m.Post("/upstream/delete", shared_anorak.RepoAgentUpstreamDeletePost)
@@ -1660,10 +1661,13 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/resume", repo.AgentTaskResume)
 				m.Post("/takeover", repo.AgentTaskTakeOver)
 				m.Post("/preview", repo.AgentTaskPreview)
+				m.Post("/preview/ticket", repo.AgentTaskPreviewTicket)
 				m.Post("/preview/stop", repo.AgentTaskPreviewStop)
 				m.Post("/preview/look", repo.AgentTaskPreviewLook)
 				m.Post("/preview/reopen", repo.AgentTaskPreviewReopen)
 				m.Get("/preview/output", repo.AgentTaskPreviewOutput)
+				m.Get("/preview/picture/{pic}/download/{id}", repo.AgentTaskPreviewDownload)
+				m.Post("/preview/picture/{pic}/upload", repo.AgentTaskPreviewUpload)
 				m.Post("/settings", repo.AgentTaskSettings)
 				m.Post("/issues", repo.AgentTaskLinkIssue)
 				m.Post("/issues/{issue_id}/unlink", repo.AgentTaskUnlinkIssue)
@@ -1914,6 +1918,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	// end "/{username}/{reponame}": repo tags
 
 	m.Get("/{username}/{reponame}/agents/{index}/live", routing.MarkLongPolling(), optSignIn, context.RepoAssignment, repo.AgentsLive)
+	m.Get("/{username}/{reponame}/agents/{index}/preview/picture", routing.MarkLongPolling(), optSignIn, context.RepoAssignment, repo.AgentTaskPreviewPicture)
 	m.Get("/{username}/{reponame}/agents/terminal", routing.MarkLongPolling(), optSignIn, context.RepoAssignment, repo.AgentsTerminal)
 	m.Get("/user/settings/agents/login", routing.MarkLongPolling(), optSignIn, repo.AgentsSignIn)
 	m.Get("/user/settings/agents/mcp/client/{key}", user_setting.AgentsMCPClientDocument) // the provider fetches it, signed out
@@ -2082,6 +2087,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/update", repo.UpdatePullRequest)
 			m.Post("/set_allow_maintainer_edit", web.Bind[*forms.UpdateAllowEditsForm](), repo.SetAllowEdits)
 			m.Post("/cleanup", context.RepoMustNotBeArchived(), repo.CleanUpPullRequest)
+			m.Post("/agent-review", reqSignIn, context.RepoMustNotBeArchived(), repo.PullAgentReview)
+			m.Post("/comments/{id}/apply", reqSignIn, context.RepoMustNotBeArchived(), repo.PullApplySuggestion)
 			m.Group("/files", func() {
 				m.Get("", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.SetShowOutdatedComments, repo.ViewPullFilesForAllCommitsOfPr)
 				m.Get("/{shaFrom:[a-f0-9]{7,64}}..{shaTo:[a-f0-9]{7,64}}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.SetShowOutdatedComments, repo.ViewPullFilesForRange)

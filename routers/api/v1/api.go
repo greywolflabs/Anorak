@@ -1750,11 +1750,13 @@ func Routes() *web.Router {
 					m.Get("/pinned", repo.ListPinnedPullRequests)
 					m.Post("/comments/{id}/resolve", reqToken(), mustNotBeArchived, repo.ResolvePullReviewComment)
 					m.Post("/comments/{id}/unresolve", reqToken(), mustNotBeArchived, repo.UnresolvePullReviewComment)
+					m.Post("/comments/{id}/apply", repo.PullReviewsOn, shared.AgentsOn, reqToken(), mustNotBeArchived, repo.ApplyPullSuggestion) // 404 first while switched off
 					m.Group("/{index}", func() {
 						m.Combo("").Get(repo.GetPullRequest).
 							Patch(reqToken(), bind(api.EditPullRequestOption{}), repo.EditPullRequest)
 						m.Get(".{diffType:diff|patch}", repo.DownloadPullDiffOrPatch)
 						m.Post("/update", reqToken(), repo.UpdatePullRequest)
+						m.Post("/agent-review", repo.PullReviewsOn, shared.AgentsOn, reqToken(), mustNotBeArchived, repo.AskAgentPullReview) // 404 first while switched off
 						m.Get("/commits", repo.GetPullRequestCommits)
 						m.Get("/files", repo.GetPullRequestFiles)
 						m.Combo("/merge").Get(repo.IsPullRequestMerged).

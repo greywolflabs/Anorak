@@ -44,6 +44,8 @@ type hostConfig struct {
 	Person int64  `json:"person"`
 	Root   string `json:"root"`
 	Script string `json:"script,omitempty"`
+	// Pictures gives the host a fake preview browser (pictureHost), so its Preview shows the app as a picture.
+	Pictures bool `json:"pictures,omitempty"`
 }
 
 // appName is the name this binary runs under as a task's app (serveApp).
@@ -139,7 +141,11 @@ func runHost() error {
 	}
 	cfg.SpoolDir = spool
 	_, _ = fmt.Fprintf(os.Stdout, "host %d\n", cfg.ID)
-	return runner.New(cfg, engines, os.Stderr).WithSandbox(sb).Run(ctx)
+	var box runner.Sandbox = sb
+	if c.Pictures {
+		box = newPictureHost(sb)
+	}
+	return runner.New(cfg, engines, os.Stderr).WithSandbox(box).Run(ctx)
 }
 
 // fakeClaude is the claude the host signs people in with: `auth login` asks for a code on its terminal and keeps the

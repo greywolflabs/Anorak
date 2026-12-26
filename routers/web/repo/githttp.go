@@ -297,7 +297,24 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 		}
 	}
 
-	return &serviceHandler{serviceType, repo, isWiki, isAgents, environ}
+	var hide []string
+	if isPull && !isWiki {
+		p, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+		if err != nil {
+			ctx.ServerError("GetDoerRepoPermission", err)
+			return nil
+		}
+		if hide, err = anorak_service.UploadPackHideConfig(ctx, repo, p); err != nil {
+			ctx.ServerError("UploadPackHideConfig", err)
+			return nil
+		}
+		if len(hide) > 0 && serviceType != ServiceTypeUploadPack { // the dumb protocol and an archive would read what upload-pack hides
+			ctx.PlainText(http.StatusForbidden, "this repository is only fetched with git fetch, over smart HTTP")
+			return nil
+		}
+	}
+
+	return &serviceHandler{serviceType, repo, isWiki, isAgents, environ, hide}
 }
 
 var (
@@ -346,6 +363,16 @@ type serviceHandler struct {
 	isWiki   bool
 	isAgents bool
 	environ  []string
+	hide     []string // upload-pack's config that hides what the doer may not fetch
+}
+
+// withHide gives the command the handler's hiding config.
+func (h *serviceHandler) withHide(cmd *gitcmd.Command) *gitcmd.Command {
+	for _, kv := range h.hide {
+		k, v, _ := strings.Cut(kv, "=")
+		cmd.AddConfig(k, v)
+	}
+	return cmd
 }
 
 func (h *serviceHandler) getStorageRepo() git.RepositoryFacade {
@@ -388,7 +415,8 @@ func prepareGitCmdEnvs(ctx *context.Context, h *serviceHandler, more ...string) 
 	envs := slices.Clone(os.Environ())
 	envs = append(envs, h.environ...)
 	envs = append(envs, more...)
-	if protocol := ctx.Req.Header.Get("Git-Protocol"); protocol != "" && safeGitProtocolHeader().MatchString(protocol) {
+	// protocol v2 takes a want by ID whatever upload-pack's config says, so a fetch that hides journals speaks v0
+	if protocol := ctx.Req.Header.Get("Git-Protocol"); protocol != "" && safeGitProtocolHeader().MatchString(protocol) && len(h.hide) == 0 {
 		envs = append(envs, "GIT_PROTOCOL="+protocol)
 	}
 	return envs
@@ -450,7 +478,7 @@ func serviceRPC(ctx *context.Context, service string) {
 
 	// set SSH_ORIGINAL_COMMAND to allow pre-receive and post-receive hooks
 	gitCmdEnvs := prepareGitCmdEnvs(ctx, h, "SSH_ORIGINAL_COMMAND="+service)
-	ran, err := h.runGit(ctx, cmd.AddArguments(".").
+	ran, err := h.runGit(ctx, h.withHide(cmd).AddArguments(".").
 		WithEnv(gitCmdEnvs).
 		WithStdinCopy(reqBody).
 		WithStdoutCopy(ctx.Resp))
@@ -550,7 +578,7 @@ func GetInfoRefs(ctx *context.Context) {
 	}
 
 	var refs bytes.Buffer
-	ran, err := h.runGit(ctx, cmd.AddArguments("--stateless-rpc", "--advertise-refs", ".").WithEnv(gitCmdEnvs).WithStdoutBuffer(&refs))
+	ran, err := h.runGit(ctx, h.withHide(cmd).AddArguments("--stateless-rpc", "--advertise-refs", ".").WithEnv(gitCmdEnvs).WithStdoutBuffer(&refs))
 	if !ran {
 		return
 	}

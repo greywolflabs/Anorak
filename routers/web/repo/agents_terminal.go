@@ -208,7 +208,7 @@ func AgentsTerminal(ctx *context.Context) {
 		var has bool
 		var err error
 		task, has, err = anorak_model.GetAgentTask(ctx, repo.ID, taskIndex)
-		if err != nil || !has || task.NodeRunID != 0 { // a node task's copy is its pipeline run's alone
+		if err != nil || !has || anorak_service.ServerDriven(task) { // a node task's copy is its pipeline run's alone, and a pull request's task has none
 			s.close(closeAgentsNotFound, "not found")
 			return
 		}

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/anorak/runner/acpinstall"
 	"gitea.dev/modules/json"
 )
 
@@ -54,6 +55,11 @@ type AdminConfig struct {
 	// issue 1305), at most PreviewMaxApps of them at once, 16 when unset.
 	Previews       bool `json:"previews,omitempty"`
 	PreviewMaxApps int  `json:"preview_max_apps,omitempty"`
+	// PreviewMaxPictures is how many pictures of apps the host's preview browsers show at once, 8 when unset
+	// (docs/anorak/agents.md, "The preview browser"); PreviewBrowser is the folder `agent-runner preview-browser-setup`
+	// filled, acpinstall.DefaultPreviewBrowserDir when unset.
+	PreviewMaxPictures int    `json:"preview_max_pictures,omitempty"`
+	PreviewBrowser     string `json:"preview_browser,omitempty"`
 
 	accountHome string // ModeAccount: the account's home, from the system's user database
 }
@@ -137,6 +143,12 @@ func LoadAdminConfig(path string) (*AdminConfig, error) {
 	if c.PreviewMaxApps < 0 || c.PreviewMaxApps > maxPreviewApps {
 		return nil, fmt.Errorf("%s: preview_max_apps is 1 to %d", path, maxPreviewApps)
 	}
+	if c.PreviewMaxPictures < 0 || c.PreviewMaxPictures > agent.MaxPicturesOnHost {
+		return nil, fmt.Errorf("%s: preview_max_pictures is 1 to %d", path, agent.MaxPicturesOnHost)
+	}
+	if c.PreviewBrowser != "" && (!filepath.IsAbs(c.PreviewBrowser) || filepath.Clean(c.PreviewBrowser) != c.PreviewBrowser) {
+		return nil, fmt.Errorf("%s: preview_browser is an absolute folder", path)
+	}
 	if c.Path == "" {
 		c.Path = defaultPath()
 	}
@@ -162,6 +174,11 @@ const (
 
 // maxApps is how many apps the host runs at once.
 func (c *AdminConfig) maxApps() int { return cmp.Or(c.PreviewMaxApps, defaultPreviewApps) }
+
+// previewBrowserDir is where the host looks for its preview browser.
+func (c *AdminConfig) previewBrowserDir() string {
+	return cmp.Or(c.PreviewBrowser, acpinstall.DefaultPreviewBrowserDir)
+}
 
 // OSUser is the OS user a person's turns run as.
 func (c *AdminConfig) OSUser(anorakUser int64) (string, error) {

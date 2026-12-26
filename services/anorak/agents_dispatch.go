@@ -150,9 +150,11 @@ func placement(ctx context.Context, runner *anorak_model.AgentRunner, repo *repo
 	onServer := id.Login == agent.LoginModelServer
 	if !onServer && !host.Capabilities.Supports(id.Engine, id.Login) || onServer && !host.Capabilities.RunsModelServers(id.Engine) || host.Capabilities.Problem(id.Engine) != "" ||
 		turn.Mode == agent.PhaseReview && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionReviewTurns) ||
+		pullTurn(turn) && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionPullReviews) ||
 		turn.Mode == agent.PhaseNode && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeTurns) ||
 		turn.Mode == agent.PhaseNode && (turn.Node == nil || turn.Node.NoWorkspace && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionPromptNodes)) || // an older host would clone for it
 		turn.Mode == agent.PhaseNode && len(turn.Node.MCPTools) > 0 && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeMCPTools) ||
+		turn.Mode == agent.PhaseNode && nodeNeedsToolSet(turn.Node) && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeToolSet) ||
 		turn.Mode == agent.PhaseNode && slices.ContainsFunc(turn.Node.MCPTools, func(t agent.NodeMCPTool) bool { return t.Program != nil }) && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeMCPPrograms) ||
 		turn.Fix != nil && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionReviewFixes) ||
 		turnInstructions(turn) != "" && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionAgentInstructions) {
@@ -427,11 +429,14 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 	if err != nil {
 		return nil, err
 	}
-	if turn.Mode == agent.PhaseNode { // it reads the run's repository alone, and no other task
+	if turn.Mode == agent.PhaseNode || pullTurn(turn) { // it reads the run's repository alone, and no other task
 		readToken, tasks, issues, pullLines, epic = "", nil, nil, "", nil
 		if turn.Node != nil && turn.Node.NoWorkspace { // nothing to clone, and nothing to call
 			gitToken, pipelines, leaseRepo.CILinks = "", false, nil
 		}
+	}
+	if pullTurn(turn) { // the runner's own tools alone, on the pull request's code alone
+		pipelines, repos, leaseRepo.CILinks = false, nil, nil
 	}
 	return &agent.Lease{
 		Attempt: attemptID, Gen: gen, ExpiresAt: expires,
@@ -460,6 +465,11 @@ func leaseModelServer(ctx context.Context, attempt *anorak_model.AgentAttempt, t
 		return nil, err
 	}
 	return &agent.LeaseModelServer{Name: s.Name, Source: serverSource(s), URL: s.URL, Key: key, Kind: agent.ModelServerKindOf(turn.Identity.Engine)}, nil
+}
+
+// pullTurn is whether the turn reviews or replies on a pull request, with a node turn's reach.
+func pullTurn(turn *anorak_model.AgentTurn) bool {
+	return turn.Review != nil && turn.Review.Pull != nil
 }
 
 // turnInstructions are the person's instructions of the agent the turn runs as, as it copied them when it was queued.

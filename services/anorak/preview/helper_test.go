@@ -20,9 +20,9 @@ import (
 
 func TestPreviewHelper(t *testing.T) {
 	defer test.MockVariableValue(&setting.AppURL, "https://anorak.example.com/")()
-	defer test.MockVariableValue(&setting.AnorakAgents.PreviewDomain, "")()
-	a := &address{port: 47100, appID: "0193", appPort: 5173}
-	const helper = "https://anorak.example.com:47100/__anorak/helper.js"
+	defer test.MockVariableValue(&setting.AnorakAgents.PreviewDomain, "preview.example.net")()
+	a := &address{label: "k3vq2x7ak3vq2x7ak3vq2x7ak3", appID: "0193", appPort: 5173}
+	const helper = "https://k3vq2x7ak3vq2x7ak3vq2x7ak3.preview.example.net/__anorak/helper.js"
 
 	t.Run("Place", func(t *testing.T) {
 		long := "<!--" + strings.Repeat("x", maxPageHead) + "-->"

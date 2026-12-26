@@ -100,7 +100,7 @@ func (rt Runtime) folder() string { return rt.Name + "-" + rt.Version }
 
 // RuntimeFolder is a runtime's folder under an install root, by the name Record.Runtime gives it.
 func RuntimeFolder(root, name string) (string, error) {
-	if !regexp.MustCompile(`^[a-z]+-[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(name) {
+	if !regexp.MustCompile(`^[a-z]+-[0-9]+(\.[0-9]+){2,3}$`).MatchString(name) {
 		return "", fmt.Errorf("%q isn't a runtime", name)
 	}
 	return filepath.Join(root, runtimesDir, name), nil

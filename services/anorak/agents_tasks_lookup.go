@@ -39,15 +39,15 @@ func buildTaskSnapshot(ctx context.Context, repo *repo_model.Repository, self *a
 		return nil, err
 	}
 	var open, done []*anorak_model.AgentTask
-	if err := db.GetEngine(ctx).Where("repo_id = ? AND `index` <> ? AND status <> ? AND node_run_id = 0", repo.ID, self.Index, agent.StatusDone).
+	if err := db.GetEngine(ctx).Where("repo_id = ? AND `index` <> ? AND status <> ? AND node_run_id = 0 AND pull_id = 0", repo.ID, self.Index, agent.StatusDone).
 		OrderBy("updated_unix DESC, `index` DESC").Limit(snapshotMaxTasks).Find(&open); err != nil {
 		return nil, err
 	}
-	if err := db.GetEngine(ctx).Where("repo_id = ? AND `index` <> ? AND status = ? AND node_run_id = 0", repo.ID, self.Index, agent.StatusDone).
+	if err := db.GetEngine(ctx).Where("repo_id = ? AND `index` <> ? AND status = ? AND node_run_id = 0 AND pull_id = 0", repo.ID, self.Index, agent.StatusDone).
 		OrderBy("updated_unix DESC, `index` DESC").Limit(snapshotMaxFinished).Find(&done); err != nil {
 		return nil, err
 	}
-	total, err := db.GetEngine(ctx).Where("repo_id = ? AND `index` <> ? AND node_run_id = 0", repo.ID, self.Index).Count(new(anorak_model.AgentTask))
+	total, err := db.GetEngine(ctx).Where("repo_id = ? AND `index` <> ? AND node_run_id = 0 AND pull_id = 0", repo.ID, self.Index).Count(new(anorak_model.AgentTask))
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func AgentLeaseTasks(ctx context.Context, runner *anorak_model.AgentRunner, atte
 	if err := catchUpRepoTasks(ctx, repo); err != nil {
 		return nil, err
 	}
-	q := db.GetEngine(ctx).Where("repo_id = ? AND `index` <> ? AND node_run_id = 0", repo.ID, task.Index) // a pipeline's tasks aren't the repo's work
+	q := db.GetEngine(ctx).Where("repo_id = ? AND `index` <> ? AND node_run_id = 0 AND pull_id = 0", repo.ID, task.Index) // a pipeline's tasks aren't the repo's work
 	if after > 0 {
 		q = q.And("`index` < ?", after)
 	}
@@ -186,7 +186,7 @@ func AgentLeaseTaskConversation(ctx context.Context, runner *anorak_model.AgentR
 	if err != nil {
 		return nil, err
 	}
-	if other == nil || other.NodeRunID != 0 {
+	if other == nil || ServerDriven(other) {
 		return nil, errAgentsNotFound
 	}
 	if head <= 0 || head > other.HeadSeq {

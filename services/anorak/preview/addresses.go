@@ -5,8 +5,6 @@ package preview
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
 	"net"
 	"net/http"
 	"strconv"
@@ -23,12 +21,11 @@ import (
 	"gitea.dev/modules/timeutil"
 )
 
-// served is an address this process serves: with its listener when it holds a port's claim, with the claim alone
-// for a label it made, or without either for a label another process holds.
+// served is an address this process serves: with the claim for a label it made, or without for a label another
+// process holds.
 type served struct {
 	addr      *address
 	own       bool
-	srv       *http.Server
 	proxy     http.Handler
 	transport *http.Transport
 }
@@ -44,20 +41,19 @@ func now() timeutil.TimeStamp { return timeutil.TimeStampNow() }
 
 func expiry() timeutil.TimeStamp { return timeutil.TimeStamp(time.Now().Add(ClaimLife).Unix()) }
 
-// claimHolds reports whether the address's row still names its run and port under a live claim, held by this
-// process for a port it serves.
+// claimHolds reports whether the address's row still names its run and port under a live claim.
 func (a *address) claimHolds(ctx context.Context) bool {
 	row, has, err := db.GetByID[anorak_model.AgentPreviewAddress](ctx, a.id)
 	if err != nil {
 		log.Warn("preview: reading an address failed: %v", err)
 		return false
 	}
-	return has && row.AppID == a.appID && row.AppPort == a.appPort && row.ClaimExpiresUnix > now() && (a.label != "" || row.ClaimProcess == processID)
+	return has && row.AppID == a.appID && row.AppPort == a.appPort && row.ClaimExpiresUnix > now()
 }
 
 // newAddress makes the address of a row, for its run.
 func newAddress(ctx context.Context, row *anorak_model.AgentPreviewAddress, app *anorak_model.AgentApp) (*address, error) {
-	a := &address{id: row.ID, port: row.Port, label: row.Label, appID: row.AppID, appPort: row.AppPort, repoID: app.RepoID, hostID: app.HostID, personID: app.DriverID}
+	a := &address{id: row.ID, label: row.Label, appID: row.AppID, appPort: row.AppPort, repoID: app.RepoID, hostID: app.HostID, personID: app.DriverID}
 	task, has, err := anorak_model.GetAgentTaskByID(ctx, app.TaskID)
 	if err != nil || !has {
 		return nil, err
@@ -71,10 +67,7 @@ func newAddress(ctx context.Context, row *anorak_model.AgentPreviewAddress, app 
 	return a, nil
 }
 
-var errBusy = errors.New("no preview address is free")
-
-// claim returns the address serving the run's port, claiming one when none does: a free port of PREVIEW_PORTS this
-// process binds, the person's last one first, or a fresh label under PREVIEW_DOMAIN.
+// claim returns the address serving the run's port, claiming a fresh label under PREVIEW_DOMAIN when none does.
 func claim(ctx context.Context, app *anorak_model.AgentApp, port int) (*address, error) {
 	serving.Lock()
 	defer serving.Unlock()
@@ -86,71 +79,19 @@ func claim(ctx context.Context, app *anorak_model.AgentApp, port int) (*address,
 	if err != nil {
 		return nil, err
 	}
-	if row != nil { // another process serves it
+	if row != nil { // another process made it
 		return newAddress(ctx, row, app)
 	}
-	if DomainMode() {
-		row, err = anorak_model.InsertLabelAddress(ctx, randomLabel(), app.ID, port, app.DriverID, processID, expiry())
-		if err != nil {
-			return nil, err
-		}
-		a, err := newAddress(ctx, row, app)
-		if err != nil {
-			return nil, err
-		}
-		keep(&served{addr: a, own: true})
-		return a, nil
-	}
-	first, last := setting.AnorakAgents.PreviewPortFirst, setting.AnorakAgents.PreviewPortLast
-	if err := anorak_model.EnsurePortAddresses(ctx, first, last); err != nil {
-		return nil, err
-	}
-	free, err := anorak_model.PortAddressCandidates(ctx, app.DriverID, now())
+	row, err = anorak_model.InsertLabelAddress(ctx, randomLabel(), app.ID, port, app.DriverID, processID, expiry())
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range free {
-		if row.Port < first || row.Port > last {
-			continue // a range since narrowed
-		}
-		ln, err := net.Listen("tcp", net.JoinHostPort(setting.HTTPAddr, strconv.Itoa(row.Port)))
-		if err != nil {
-			continue // something else holds it
-		}
-		won, err := anorak_model.ClaimAgentPreviewAddress(ctx, row.ID, app.ID, port, app.DriverID, processID, now(), expiry())
-		if err != nil || !won {
-			_ = ln.Close()
-			if err != nil {
-				return nil, err
-			}
-			continue
-		}
-		row.AppID, row.AppPort = app.ID, port
-		a, err := newAddress(ctx, row, app)
-		if err != nil {
-			_ = ln.Close()
-			_ = anorak_model.ReleaseAgentPreviewAddress(ctx, row, processID)
-			return nil, err
-		}
-		s := &served{addr: a, own: true}
-		s.srv = &http.Server{
-			Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serve(w, r, s) }),
-			ReadHeaderTimeout: 10 * time.Second,
-			IdleTimeout:       120 * time.Second,
-			MaxHeaderBytes:    maxHeader,
-		}
-		if TLSConfig != nil {
-			ln = tls.NewListener(ln, TLSConfig.Clone())
-		}
-		keep(s) // before serving: a request reads its proxy
-		go func() {
-			if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Warn("preview: serving port %d ended: %v", a.port, err)
-			}
-		}()
-		return a, nil
+	a, err := newAddress(ctx, row, app)
+	if err != nil {
+		return nil, err
 	}
-	return nil, errBusy
+	keep(&served{addr: a, own: true})
+	return a, nil
 }
 
 // keep notes an address this process serves; the caller holds serving's lock.
@@ -158,12 +99,10 @@ func keep(s *served) {
 	s.transport = newTransport(s.addr)
 	s.proxy = newProxy(s)
 	serving.byKey[s.addr.key()] = s
-	if s.addr.label != "" {
-		serving.byLabel[s.addr.label] = s
-	}
+	serving.byLabel[s.addr.label] = s
 }
 
-// drop stops serving an address: its listener, its connections, and its claim when this process holds it.
+// drop stops serving an address: its connections, and its claim when this process holds it.
 func drop(ctx context.Context, s *served) {
 	serving.Lock()
 	if serving.byKey[s.addr.key()] == s {
@@ -173,14 +112,10 @@ func drop(ctx context.Context, s *served) {
 		delete(serving.byLabel, s.addr.label)
 	}
 	serving.Unlock()
-	if s.srv != nil {
-		_ = s.srv.Close()
-	}
 	open.cancel(func(c *openConn) bool { return c.addr == s.addr.key() })
 	s.transport.CloseIdleConnections()
 	if s.own {
-		row := &anorak_model.AgentPreviewAddress{ID: s.addr.id, Label: s.addr.label, AppID: s.addr.appID, AppPort: s.addr.appPort}
-		if err := anorak_model.ReleaseAgentPreviewAddress(ctx, row, processID); err != nil {
+		if err := anorak_model.ReleaseAgentPreviewAddress(ctx, s.addr.id, s.addr.appID, s.addr.appPort, processID); err != nil {
 			log.Warn("preview: freeing an address failed: %v", err)
 		}
 	}

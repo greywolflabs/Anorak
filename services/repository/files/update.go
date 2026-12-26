@@ -65,6 +65,8 @@ type ChangeRepoFilesOptions struct {
 	Dates        *CommitDateOptions
 	Signoff      bool
 	ForcePush    bool
+	// RequireLastCommit refuses unless the branch is at LastCommitID, so the new tree is that commit's plus the changes
+	RequireLastCommit bool
 }
 
 type RepoFileOptions struct {
@@ -217,6 +219,9 @@ func ChangeRepoFiles(ctx context.Context, repo *repo_model.Repository, doer *use
 				return nil, fmt.Errorf("ConvertToSHA1: Invalid last commit ID: %w", err)
 			}
 			opts.LastCommitID = lastCommitID.String()
+		}
+		if opts.RequireLastCommit && commit.ID.String() != opts.LastCommitID {
+			return nil, ErrCommitIDDoesNotMatch{GivenCommitID: opts.LastCommitID, CurrentCommitID: commit.ID.String()}
 		}
 
 		for _, file := range opts.Files {

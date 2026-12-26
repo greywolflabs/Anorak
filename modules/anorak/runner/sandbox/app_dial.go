@@ -131,45 +131,62 @@ func (u *UnixUser) DialApp(ctx context.Context, d runner.AppDial) (*net.TCPConn,
 // appProofs finds the app the request names, listening on its port, and answers who proves its connections: an agent's
 // app's launcher, or the person's terminal server for one started in a terminal window.
 func (u *UnixUser) appProofs(d runner.AppDial) (*proofs, error) {
+	if slices.Contains(u.reservedPorts(), d.Port) {
+		return nil, runner.ErrNotTheApp
+	}
+	ports, pr, err := u.findApp(d)
+	switch {
+	case err != nil:
+		return nil, err
+	case !slices.Contains(ports, d.Port) || pr == nil:
+		return nil, runner.ErrAppNotFound
+	}
+	return pr, nil
+}
+
+func (u *UnixUser) reservedPorts() []int {
+	u.apps.mu.Lock()
+	defer u.apps.mu.Unlock()
+	return u.apps.reserved
+}
+
+// findApp is the running app the request names, whatever its port: the ports it listens on and who proves them.
+func (u *UnixUser) findApp(d runner.AppDial) ([]int, *proofs, error) {
 	osUser := ""
 	if d.Window != "" {
 		var err error
 		if osUser, err = u.osUser(d.Person); err != nil {
-			return nil, runner.ErrAppNotFound
+			return nil, nil, runner.ErrAppNotFound
 		}
 	}
 	u.apps.mu.Lock()
 	defer u.apps.mu.Unlock()
-	if slices.Contains(u.apps.reserved, d.Port) {
-		return nil, runner.ErrNotTheApp
-	}
 	if d.Run != "" {
 		for k, p := range u.apps.running {
 			if p.run != d.Run {
 				continue
 			}
 			p.mu.Lock()
-			ok := k.Person == d.Person && k.Repo == d.Repo && k.Kind == d.Kind && p.task == d.Task && p.state == agent.AppRunning &&
-				slices.Contains(p.ports, d.Port)
-			p.mu.Unlock()
-			if ok && p.proofs != nil {
-				return p.proofs, nil
+			defer p.mu.Unlock()
+			if k.Person != d.Person || k.Repo != d.Repo || k.Kind != d.Kind || p.task != d.Task || p.state != agent.AppRunning {
+				break
 			}
-			break
+			return slices.Clone(p.ports), p.proofs, nil
 		}
-		return nil, runner.ErrAppNotFound
+		return nil, nil, runner.ErrAppNotFound
 	}
 	window, err := terminalWindowName(Key{Kind: d.Kind, Task: d.Task})
 	t := u.apps.terminals[osUser]
-	if err != nil || t == nil || t.proofs == nil {
-		return nil, runner.ErrAppNotFound
+	if err != nil || t == nil {
+		return nil, nil, runner.ErrAppNotFound
 	}
-	if !slices.ContainsFunc(t.windows, func(w TerminalPorts) bool {
-		return w.Repo == d.Repo && w.Window == window && w.Exec == d.Window && slices.Contains(w.Ports, d.Port)
-	}) {
-		return nil, runner.ErrAppNotFound
+	i := slices.IndexFunc(t.windows, func(w TerminalPorts) bool {
+		return w.Repo == d.Repo && w.Window == window && w.Exec == d.Window
+	})
+	if i < 0 {
+		return nil, nil, runner.ErrAppNotFound
 	}
-	return t.proofs, nil
+	return slices.Clone(t.windows[i].Ports), t.proofs, nil
 }
 
 // dialLoopback connects to the port on 127.0.0.1, else on ::1.

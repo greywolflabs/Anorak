@@ -61,3 +61,36 @@ func TestDropOldConnectionIndex(t *testing.T) {
 	require.NoError(t, db.Insert(t.Context(), &AgentConnection{OwnerID: 2, RunnerID: 1, Engine: "claude", ModelServerID: 1, Login: agent.LoginModelServer, Status: ConnectionConnected}))
 	assert.Error(t, db.Insert(t.Context(), &AgentConnection{OwnerID: 2, RunnerID: 1, Engine: "claude", ModelServerID: 1, Login: agent.LoginModelServer}), "one row per server")
 }
+
+func TestDropPreviewPorts(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	e := db.GetEngine(t.Context())
+	for _, q := range []string{
+		"ALTER TABLE `anorak_agent_preview_address` ADD COLUMN `port` INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE `anorak_agent_preview_pass` ADD COLUMN `browser_hash` VARCHAR(64) NOT NULL DEFAULT ''",
+		"INSERT INTO `anorak_agent_preview_address` (`addr_key`, `port`, `label`) VALUES ('port:47100', 47100, '')",
+	} {
+		_, err := e.Exec(q)
+		require.NoError(t, err, q)
+	}
+	_, err := InsertLabelAddress(t.Context(), "abc", "run", 3000, 2, "p", 1)
+	require.NoError(t, err)
+
+	for range 2 {
+		require.NoError(t, DropPreviewPorts(t.Context()))
+	}
+	unittest.AssertCount(t, &AgentPreviewAddress{}, 1) // the label's
+	sess, ok := e.(db.Session)
+	require.True(t, ok)
+	tables, err := sess.Engine().DBMetas()
+	require.NoError(t, err)
+	for _, table := range tables {
+		switch table.Name {
+		case "anorak_agent_preview_address":
+			assert.Nil(t, table.GetColumn("port"))
+			assert.NotEmpty(t, table.Indexes, "indexes are restored")
+		case "anorak_agent_preview_pass":
+			assert.Nil(t, table.GetColumn("browser_hash"))
+		}
+	}
+}

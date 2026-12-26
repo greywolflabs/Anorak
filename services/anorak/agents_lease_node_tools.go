@@ -204,7 +204,7 @@ func leaseNodeTool(ctx context.Context, runner *anorak_model.AgentRunner, attemp
 	if err != nil {
 		return nil, nil, err
 	}
-	c := &toolCall{spec: spec, actor: actor, repo: repo, runPR: runPullRequest(run), runID: runID}
+	c := &toolCall{spec: spec, actor: actor, repo: repo, runPR: runPullRequest(run), runID: runID, run: run}
 	if mcpTool != nil {
 		if err := actionsTask.LoadAttributes(ctx); err != nil {
 			return nil, nil, err

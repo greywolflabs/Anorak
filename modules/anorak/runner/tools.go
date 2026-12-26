@@ -553,30 +553,54 @@ var errLeakedMarkup = errors.New("the summary holds tool-call markup: call submi
 
 var errReviewGiven = errors.New("you gave your review already: end your turn with a short summary")
 
-// submitReviewTool takes a review turn's answer, once, which the turn sends as its review.completed.
-func submitReviewTool(answered bool, submit func(agent.ReviewCompleted)) Tool {
+// submitReviewTool takes a review turn's answer, once, which the turn sends as its review.completed. A pull request's
+// review turn (pull set) is also offered ranges, suggestions and, with open findings, still_open.
+func submitReviewTool(pull *agent.PullReview, answered bool, submit func(agent.ReviewCompleted)) Tool {
 	var given atomic.Bool
 	given.Store(answered)
+	finding := `"severity":{"type":"string","enum":["high","medium","low"]},"file":{"type":"string"},"line":{"type":"integer","minimum":1},"text":{"type":"string","description":"what is wrong and what to change"}`
+	extra, required := "", `"verdict","summary"`
+	description := "Gives your review of the change to Anorak, once: sign_off when it does what was asked, or changes_needed with what to change. The coding agent and the person read it."
+	if pull != nil {
+		finding += `,"end_line":{"type":"integer","minimum":1,"description":"the range's last line on the new side, at most line + 49"},` +
+			`"suggestion":{"type":"string","description":"the exact lines that replace line to end_line on the new side; empty removes them"}`
+		description = "Gives your review of the pull request, once: sign_off when it is good to merge, or changes_needed with each finding on its line. It is posted on the pull request."
+		if len(pull.Open) > 0 {
+			refs := make([]string, 0, len(pull.Open))
+			for _, f := range pull.Open {
+				refs = append(refs, f.Ref)
+			}
+			enum, _ := json.Marshal(refs)
+			extra = `,"still_open":{"type":"array","items":{"type":"string","enum":` + string(enum) + `},"description":"the refs of your open findings that aren't fixed; empty when all are"}`
+			required += `,"still_open"`
+		}
+	}
 	return Tool{
 		Name:        "submit_review",
-		Description: "Gives your review of the change to Anorak, once: sign_off when it does what was asked, or changes_needed with what to change. The coding agent and the person read it.",
+		Description: description,
 		InputSchema: json.Value(`{"type":"object","properties":{` +
 			`"verdict":{"type":"string","enum":["sign_off","changes_needed"]},` +
 			`"summary":{"type":"string","description":"a few sentences on the change and your verdict"},` +
-			`"findings":{"type":"array","maxItems":30,"items":{"type":"object","properties":{` +
-			`"severity":{"type":"string","enum":["high","medium","low"]},"file":{"type":"string"},"line":{"type":"integer","minimum":1},"text":{"type":"string","description":"what is wrong and what to change"}},` +
-			`"required":["severity","text"],"additionalProperties":false}}},"required":["verdict","summary"],"additionalProperties":false}`),
+			`"findings":{"type":"array","maxItems":30,"items":{"type":"object","properties":{` + finding + `},` +
+			`"required":["severity","text"],"additionalProperties":false}}` + extra + `},"required":[` + required + `],"additionalProperties":false}`),
 		Call: func(_ context.Context, input json.Value) (string, error) {
 			var review agent.ReviewCompleted
 			if err := json.Unmarshal(input, &review); err != nil {
 				return "", err
 			}
-			if review.RecoverFindings(false); review.LeakedMarkup() {
+			if review.RecoverFindings(pull != nil); review.LeakedMarkup() {
 				return "", errLeakedMarkup
 			}
-			review.WithoutPullFields() // a task's review is offered none of them
+			if pull == nil {
+				review.WithoutPullFields() // a task's review is offered none of them
+			}
 			if err := review.Check(); err != nil {
 				return "", err
+			}
+			if pull != nil {
+				if err := review.CheckOpen(pull.Open); err != nil {
+					return "", err
+				}
 			}
 			if !given.CompareAndSwap(false, true) {
 				return "", errReviewGiven
@@ -586,6 +610,33 @@ func submitReviewTool(answered bool, submit func(agent.ReviewCompleted)) Tool {
 		},
 	}
 }
+
+// submitReplyTool takes a reply turn's answer, once, which the turn sends as its pull.replied.
+func submitReplyTool(answered bool, submit func(agent.PullReplied)) Tool {
+	var given atomic.Bool
+	given.Store(answered)
+	return Tool{
+		Name:        "submit_reply",
+		Description: "Gives your answer to the last comment of the conversation, once. It is posted as your reply on the pull request.",
+		InputSchema: json.Value(`{"type":"object","properties":{"text":{"type":"string","description":"a few sentences, in Markdown"}},"required":["text"],"additionalProperties":false}`),
+		Call: func(_ context.Context, input json.Value) (string, error) {
+			var reply agent.PullReplied
+			if err := json.Unmarshal(input, &reply); err != nil {
+				return "", err
+			}
+			if err := reply.Check(); err != nil {
+				return "", err
+			}
+			if !given.CompareAndSwap(false, true) {
+				return "", errReplyGiven
+			}
+			submit(reply)
+			return "Your reply is in. End your turn with a short summary.", nil
+		},
+	}
+}
+
+var errReplyGiven = errors.New("you gave your reply already: end your turn with a short summary")
 
 // disputeTool lets a fix turn's model disagree with one of its findings, which the person then decides.
 func disputeTool(findings int, dispute func(agent.ReviewDisputed)) Tool {

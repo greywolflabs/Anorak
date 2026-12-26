@@ -54,6 +54,7 @@ type toolCall struct {
 	fields map[string]string
 	res    *anorak_model.NodeToolCall // the write's reservation
 	runID  int64                      // the Anorak run, 0 when the Actions run isn't one's
+	run    *actions_model.ActionRun   // the Actions run the node is part of
 	mcp    *mcpCall                   // an agent node's MCP tool, which the server answers
 }
 
@@ -318,20 +319,39 @@ func readDiffTool(ctx context.Context, c *toolCall) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	buf := &limitedBuffer{max: maxDiffBytes}
-	if err := pull_service.DownloadDiffOrPatch(ctx, pr, buf, false, false); err != nil {
-		return nil, err
+	base := pr.MergeBase
+	if b := c.fields["base"]; b != "" {
+		if base, err = c.pullCommit(ctx, pr, b); err != nil {
+			return nil, err
+		}
 	}
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
 	if err != nil {
 		return nil, err
 	}
 	defer closer.Close()
-	files, err := gitRepo.GetFilesChangedBetween(ctx, pr.MergeBase, pr.GetGitHeadRefName())
+	buf := &limitedBuffer{max: maxDiffBytes}
+	if err := gitRepo.GetDiff(ctx, base+"..."+pr.GetGitHeadRefName(), buf); err != nil {
+		return nil, err
+	}
+	files, err := gitRepo.GetFilesChangedBetween(ctx, base, pr.GetGitHeadRefName())
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"diff": cutText(buf.Bytes()), "files": files, "truncated": buf.more}, nil
+}
+
+// pullCommit is the commit sha names when it is one of the pull request's: from its merge base to its head.
+func (c *toolCall) pullCommit(ctx context.Context, pr *issues_model.PullRequest, sha string) (string, error) {
+	outside := refused("base must be a commit of pull request #%d, from its merge base to its head", pr.Index)
+	if !commitIDRe.MatchString(sha) {
+		return "", outside
+	}
+	commit, err := revParseCommit(ctx, c.repo, sha)
+	if err != nil || commit == "" || !isAncestor(ctx, c.repo, pr.MergeBase, commit) || !isAncestor(ctx, c.repo, commit, pr.GetGitHeadRefName()) {
+		return "", outside // an ambiguous short SHA too: the caller's to fix
+	}
+	return commit, nil
 }
 
 func readPipelineRunTool(ctx context.Context, c *toolCall) (map[string]any, error) {

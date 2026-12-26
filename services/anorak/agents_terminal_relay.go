@@ -99,7 +99,8 @@ type heldTerminalControl struct {
 	people  map[int64]int               // attachments asked for or open, by person
 	count   int
 
-	previews previewConns // a preview's connections, apart from the attachments
+	previews previewConns    // a preview's connections, apart from the attachments
+	pictures pictureViewings // pictures' viewings
 }
 
 type pendingTerminal struct {

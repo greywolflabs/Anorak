@@ -160,6 +160,11 @@ func (r *Runner) capabilities() agent.Capabilities {
 	}
 	if r.apps() != nil {
 		c.Extensions = append(c.Extensions, agent.ExtensionPreviews)
+		if pb := r.previewBrowser(); pb != nil {
+			if c.PreviewBrowser = pb.PreviewBrowserReport(); c.PreviewBrowser != nil && c.PreviewBrowser.State == agent.PreviewBrowserReady {
+				c.Extensions = append(c.Extensions, agent.ExtensionPreviewBrowser)
+			}
+		}
 	}
 	if r.engineLogins() != nil {
 		c.Extensions = append(c.Extensions, agent.ExtensionEngineLogin)
@@ -179,13 +184,16 @@ func (r *Runner) capabilities() agent.Capabilities {
 	if r.modelChecks() {
 		c.Extensions = append(c.Extensions, agent.ExtensionModelServers)
 	}
-	c.Extensions = append(c.Extensions, agent.ExtensionReviewTurns, agent.ExtensionReviewFixes, agent.ExtensionFirstTurnAttachments, agent.ExtensionNodeTurns, agent.ExtensionNodeMCPTools, agent.ExtensionAgentInstructions, agent.ExtensionSharedMemory)
+	c.Extensions = append(c.Extensions, agent.ExtensionReviewTurns, agent.ExtensionReviewFixes, agent.ExtensionFirstTurnAttachments, agent.ExtensionNodeTurns, agent.ExtensionNodeMCPTools, agent.ExtensionNodeToolSet, agent.ExtensionAgentInstructions, agent.ExtensionSharedMemory)
 	if r.sandbox != nil { // the added repos' folders are the sandbox's, and it keeps the sessions
 		c.Extensions = append(c.Extensions, agent.ExtensionAddedRepos, agent.ExtensionKeepSessions)
 	}
 	c.KeepSessions = r.cfg.KeepSessions
 	if _, ok := r.sandbox.(TurnSaver); ok {
 		c.Extensions = append(c.Extensions, agent.ExtensionSameFiles)
+	}
+	if sb, ok := r.sandbox.(PullReviewSandbox); ok && sb.PullReviews() {
+		c.Extensions = append(c.Extensions, agent.ExtensionPullReviews)
 	}
 	return c
 }
@@ -498,6 +506,14 @@ func (r *Runner) Run(ctx context.Context) error {
 		a.SetAppsChanged(r.appsChanged)
 		a.StartApps(ctx)
 		defer a.StopApps()
+		if pb := r.previewBrowser(); pb != nil {
+			go func() { // the extension follows with the next heartbeat once the check ends
+				pb.CheckPreviewBrowsers(ctx)
+				r.beat()
+			}()
+			pb.StartPictures(ctx, r.serverHost(), r.pictureClosed)
+			defer pb.StopPictures()
+		}
 	}
 	if t, logins := r.terminals(), r.engineLogins(); t != nil || logins != nil || r.apps() != nil {
 		// stopped after the turns are, the control socket first, then every shell; it also carries the apps' connections

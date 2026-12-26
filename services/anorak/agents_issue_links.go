@@ -145,7 +145,7 @@ func VisibleIssueTasks(ctx context.Context, viewer *user_model.User, publicOnly 
 			if err != nil {
 				return nil, 0, err
 			}
-			if !CanReadAgents(ctx, perm) || NodeTaskHidden(perm, task) {
+			if !CanReadAgents(ctx, perm) || TaskHidden(perm, task) {
 				continue
 			}
 			visible = append(visible, IssueTask{Task: task, Repo: repo, Closes: l.Closes})
@@ -189,7 +189,7 @@ const linkableScan = 200
 func LinkableIssueTasks(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, keyword string) ([]IssueTask, error) {
 	cond := builder.NewCond().And(
 		builder.Neq{"status": agent.StatusDone},
-		builder.Eq{"damaged": false},
+		builder.Eq{"damaged": false, "pull_id": 0},
 		builder.NotIn("id", builder.Select("task_id").From("anorak_agent_issue_link").Where(builder.Eq{"issue_id": issue.ID, "pending_unlink": false})),
 	)
 	if !doer.IsAdmin { // may run agents needs Code write, which only an owner, a collaborator or a team gives
@@ -355,7 +355,7 @@ func MadeIssueTask(ctx context.Context, viewer *user_model.User, issue *issues_m
 	if err != nil {
 		return false, nil, nil, err
 	}
-	if !CanReadAgents(ctx, perm) || NodeTaskHidden(perm, task) {
+	if !CanReadAgents(ctx, perm) || TaskHidden(perm, task) {
 		return true, nil, nil, nil
 	}
 	return true, task, repo, nil

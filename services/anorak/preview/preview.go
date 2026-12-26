@@ -7,7 +7,6 @@ package preview
 
 import (
 	"crypto/rand"
-	"crypto/tls"
 	"encoding/hex"
 	"html/template"
 	"net"
@@ -75,19 +74,15 @@ var (
 	CheckCache    = 5 * time.Second
 	RecheckOpen   = 20 * time.Second
 	SessionExists = session.Exists
-	// TLSConfig is Anorak's own when it serves HTTPS itself, which the preview ports serve with too.
-	TLSConfig *tls.Config
 )
 
 const (
 	enterPath       = "/__anorak/enter"
 	reservedPrefix  = "/__anorak/"
 	cookiePrefix    = "anorak_preview_"
-	browserPrefix   = "anorak_pvb_"
 	maxBody         = 64 * 1024 * 1024
 	maxHeader       = 64 * 1024
 	maxPath         = 2 * 1024
-	maxBrowserPass  = 16
 	errorHeader     = "X-Anorak-Preview-Error"
 	serviceWorker   = "Service-Worker"
 	secFetchSite    = "Sec-Fetch-Site"
@@ -117,13 +112,8 @@ func randomLabel() string {
 	return string(b)
 }
 
-// DomainMode reports whether previews are served under PREVIEW_DOMAIN rather than on PREVIEW_PORTS.
+// DomainMode reports whether the server has PREVIEW_DOMAIN, which offers the Real page beside the picture.
 func DomainMode() bool { return setting.AnorakAgents.PreviewDomain != "" }
-
-// PortModeAvailable reports whether this server can serve preview ports: it has to listen on TCP itself.
-func PortModeAvailable() bool {
-	return setting.Protocol == setting.HTTP || setting.Protocol == setting.HTTPS
-}
 
 func appURL() *url.URL {
 	u, _ := url.Parse(setting.AppURL)
@@ -139,8 +129,7 @@ func anorakOrigin() string {
 // address is where a run's port is served, as the browser sees it.
 type address struct {
 	id        int64
-	port      int    // port mode
-	label     string // domain mode
+	label     string
 	appID     string
 	appPort   int
 	repoID    int64
@@ -159,17 +148,13 @@ func taskKind(task *anorak_model.AgentTask) agent.WorkspaceKind {
 
 func (a *address) key() string { return a.appID + ":" + strconv.Itoa(a.appPort) }
 
-// host is the address's host as the browser sends it, with a port only when the scheme's default isn't it.
+// host is the address's host as the browser sends it: ROOT_URL's port, when it names one, on the label's name.
 func (a *address) host() string {
-	u := appURL()
-	if a.label != "" {
-		h := a.label + "." + setting.AnorakAgents.PreviewDomain
-		if p := u.Port(); p != "" {
-			return net.JoinHostPort(h, p)
-		}
-		return h
+	h := a.label + "." + setting.AnorakAgents.PreviewDomain
+	if p := appURL().Port(); p != "" {
+		return net.JoinHostPort(h, p)
 	}
-	return net.JoinHostPort(u.Hostname(), strconv.Itoa(a.port))
+	return h
 }
 
 func (a *address) origin() string { return appURL().Scheme + "://" + a.host() }

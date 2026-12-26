@@ -49,6 +49,7 @@ var planReads = map[string]bool{
 type session struct {
 	mode         agent.Phase
 	memoryReview bool // a background memory review: only the runner's own tools run
+	pull         bool // a pull request turn: only the runner's own tools run, as in a node turn
 	modelServer  bool // the turn runs on a model server
 	version      string
 	proc         *runner.Process
@@ -830,6 +831,7 @@ func (s *session) hook(ctx context.Context, cb *HookCallback) (*HookOutput, erro
 const (
 	reviewRefusal     = "This review only keeps the memory: use the memory tool, nothing else."
 	nodeRefusal       = "This is a pipeline node: it changes nothing. Read with read_file, list_files and search_files, then give your outputs with submit_outputs."
+	pullRefusal       = "This is a pull request review: it changes nothing and runs nothing. Read with read_diff, read_file, list_files and search_files, then give your answer once."
 	reviewTurnRefusal = "This is a review turn: it changes nothing. Read with Read, Grep, Glob and read-only commands, then give your review with submit_review."
 )
 
@@ -851,6 +853,9 @@ func (s *session) gate(in *HookInput) *HookOutput {
 	case s.memoryReview:
 		s.deny(in.ToolUseID)
 		return PreToolUse(Deny, reviewRefusal)
+	case s.pull:
+		s.deny(in.ToolUseID)
+		return PreToolUse(Deny, pullRefusal)
 	case s.mode == agent.PhaseNode:
 		s.deny(in.ToolUseID)
 		return PreToolUse(Deny, nodeRefusal)
@@ -912,6 +917,8 @@ func (s *session) canUseTool(ctx context.Context, req *CanUseTool) (*PermissionR
 		return &PermissionResult{Behavior: Allow}, nil
 	case s.memoryReview:
 		return &PermissionResult{Behavior: Deny, Message: reviewRefusal}, nil
+	case s.pull:
+		return &PermissionResult{Behavior: Deny, Message: pullRefusal}, nil
 	case s.mode == agent.PhaseNode:
 		return &PermissionResult{Behavior: Deny, Message: nodeRefusal}, nil
 	case s.mode != agent.PhasePlan && s.mode != agent.PhaseBuild:

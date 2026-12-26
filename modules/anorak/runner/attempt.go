@@ -102,7 +102,7 @@ type attempt struct {
 	parent          context.Context    // the runner's: once it ends, a turn that hasn't ended keeps its spool, so the next start resumes it
 	dropped         bool               // a fence or a refusal stopped the attempt, which nothing resumes
 	ownStop         bool               // the attempt stopped for its own reason before the runner did, so the lease runs out instead
-	spent           bool               // a node turn's tool calls ran out, which ended it
+	spent           bool               // a node or pull request turn's tool calls ran out, which ended it
 	stopOnce        sync.Once
 
 	branch branchWatch
@@ -306,10 +306,32 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			a.drain()
 			return
 		}
-		tools = a.budgeted(node)
+		tools = a.budgeted(node, a.lease.Node.MaxTurns, submitOutputs)
 	case agent.PhaseReview: // its answer's tool alone, spent when an earlier attempt answered
-		answered := slices.ContainsFunc(conversation, func(e agent.Envelope) bool { return e.Kind == agent.KindReviewCompleted && e.Turn == a.lease.Turn })
-		tools = []Tool{submitReviewTool(answered, func(r agent.ReviewCompleted) { a.queueEvent(agent.KindReviewCompleted, r) })}
+		answered := slices.ContainsFunc(conversation, func(e agent.Envelope) bool {
+			return (e.Kind == agent.KindReviewCompleted || e.Kind == agent.KindPullReplied) && e.Turn == a.lease.Turn
+		})
+		pull := pullTurn(a.lease)
+		if pull == nil {
+			tools = []Tool{submitReviewTool(nil, answered, func(r agent.ReviewCompleted) { a.queueEvent(agent.KindReviewCompleted, r) })}
+			break
+		}
+		var diff DiffWorkspace
+		if worktree != nil {
+			diff, _ = worktree.ws.(DiffWorkspace)
+		}
+		if diff == nil || pull.Check() != nil || a.lease.BaseSHA != a.lease.Review.HeadSHA || len(a.lease.Repos) > 0 || a.lease.AddRepo ||
+			pull.Reply != nil && !replyAsked(conversation, pull.Reply.CommentID) ||
+			a.lease.Engine != agent.EngineClaude && a.lease.Engine != agent.EngineCodex {
+			a.log.Error("a pull request turn on an engine, a host or a lease that can't run one", "engine", a.lease.Engine)
+			a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "no_reviews"})
+			a.drain()
+			return
+		}
+		tools = a.budgeted(pullTools(worktree.Dir(), diff, a.lease.Review, answered,
+			func(r agent.ReviewCompleted) { a.queueBeforeEnd(agent.KindReviewCompleted, r) },
+			func(r agent.PullReplied) { a.queueBeforeEnd(agent.KindPullReplied, r) },
+		), agent.MaxPullReviewCalls, "submit_review", "submit_reply")
 	default:
 		memory, err = a.r.client.Memory(a.ctx, a.lease.Attempt, a.lease.Gen)
 		if err != nil && !errors.Is(err, ErrNoMemory) && a.ctx.Err() == nil {
@@ -414,7 +436,7 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		}, memory.Shared))
 	}
 	tasks := a.lease.Tasks
-	if a.lease.Mode == agent.PhaseNode { // reads no other task
+	if a.lease.Mode == agent.PhaseNode || pullTurn(a.lease) != nil { // reads no other task
 		tasks = nil
 	}
 	tools = a.asks.guard(applyGroups(tools, taskPermissions(conversation)))
@@ -461,6 +483,8 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			a.log.Error("start the engine", "err", err)
 			if errors.Is(err, ErrEffortUnsupported) {
 				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "effort_unsupported"})
+			} else if errors.Is(err, ErrPullReviewUnsupported) {
+				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "no_reviews"})
 			} else if errors.Is(err, ErrNodeUnsupported) {
 				a.queueEvent(agent.KindTurnFailed, agent.TurnFailed{Reason: "node_unsupported"})
 			} else if errors.Is(err, ErrModeUnsupported) {
@@ -484,8 +508,9 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		a.wg.Go(func() { _ = session.Stop() })
 	}
 	delivered := a.lease.Tasks != nil && (len(a.lease.Tasks.Tasks) > 0 || a.lease.Tasks.LeftOut > 0) // as the prompt gives it
-	first := a.lease.TaskReferences && delivered && !a.tasksRecorded
-	issues := a.lease.IssueReferences && a.lease.Mode != agent.PhaseNode && len(a.lease.Issues) > 0 && !a.issuesRecorded // as the prompt gives them
+	sealed := a.lease.Mode == agent.PhaseNode || pullTurn(a.lease) != nil                            // given no reference block
+	first := a.lease.TaskReferences && delivered && !a.tasksRecorded && pullTurn(a.lease) == nil
+	issues := a.lease.IssueReferences && !sealed && len(a.lease.Issues) > 0 && !a.issuesRecorded // as the prompt gives them
 	a.mu.Unlock()
 	var items []agent.ContextItem // as delivered: the engine doesn't say it read them
 	var keptBlocks []string       // the reference blocks a continued session had, which its turn didn't give again
@@ -730,14 +755,14 @@ func modelServerOf(l *agent.Lease) string {
 // engineExitGrace is how long an engine that ended mid-turn waits for the runner's own stop before the turn fails.
 var engineExitGrace = 500 * time.Millisecond
 
-// budgeted makes a node turn's tools refuse a call past its turns, which ends the turn and stops its engine;
-// submit_outputs counts for none, so a turn can always answer.
-func (a *attempt) budgeted(tools []Tool) []Tool {
+// budgeted makes a node or pull request turn's tools refuse a call past limit, which ends the turn and stops its
+// engine; the answer's tools, free, count for none, so a turn can always answer.
+func (a *attempt) budgeted(tools []Tool, limit int, free ...string) []Tool {
 	var calls atomic.Int64
 	for i, t := range tools {
 		call := t.Call
 		tools[i].Call = func(ctx context.Context, input json.Value) (string, error) {
-			if a.turnSpent() || t.Name != submitOutputs && calls.Add(1) > int64(a.lease.Node.MaxTurns) {
+			if a.turnSpent() || !slices.Contains(free, t.Name) && calls.Add(1) > int64(limit) {
 				a.spend()
 				return "", errTurnsSpent
 			}
@@ -747,7 +772,7 @@ func (a *attempt) budgeted(tools []Tool) []Tool {
 	return tools
 }
 
-var errTurnsSpent = errors.New("the node's turns are used up")
+var errTurnsSpent = errors.New("the turn's tool calls are used up")
 
 func (a *attempt) turnSpent() bool {
 	a.mu.Lock()
@@ -755,7 +780,7 @@ func (a *attempt) turnSpent() bool {
 	return a.spent
 }
 
-// spend ends a node turn whose tool calls ran out, once, and stops its engine.
+// spend ends a node or pull request turn whose tool calls ran out, once, and stops its engine.
 func (a *attempt) spend() {
 	a.mu.Lock()
 	if a.spent {

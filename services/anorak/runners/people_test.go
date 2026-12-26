@@ -71,7 +71,7 @@ func TestPersonUnit(t *testing.T) {
 	assert.Contains(t, unit, "Volume=anorak-home-7:/home/agent\n")
 	assert.Contains(t, unit, "Volume=/usr/local/bin/anorak:/usr/local/bin/anorak:ro\n")
 	assert.Contains(t, unit, "--secret anorak-host-7,target=anorak-host,mode=0400 --uidmap 0:69633:2048 --gidmap 0:69633:2048 "+
-		"--memory 2g --memory-swap 2g --cpus 1.5 --pids-limit 2048 --stop-timeout 60 --security-opt no-new-privileges --add-host anorak.example:host-gateway\n")
+		"--memory 2g --memory-swap 2g --cpus 1.5 --pids-limit 2048 --stop-timeout 60 --security-opt no-new-privileges --security-opt unmask=/proc/* --add-host anorak.example:host-gateway\n")
 	assert.Contains(t, unit, "TimeoutStartSec=1800\nTimeoutStopSec=90\n") // an image copy fits in a start
 	assert.Contains(t, unit, "Network=slirp4netns\n")
 

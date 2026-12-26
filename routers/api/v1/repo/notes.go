@@ -65,6 +65,9 @@ func getNote(ctx *context.APIContext, ref string) {
 		ctx.APIErrorAuto(err)
 		return
 	}
+	if ctx.RefuseHiddenJournal(commit.ID.String()) {
+		return
+	}
 
 	note, lastCommit, err := git.GetNoteWithLastCommit(ctx, ctx.Repo.GitRepo, commit.ID.String())
 	if err != nil {

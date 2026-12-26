@@ -94,7 +94,7 @@ func agentTerminalTask(ctx *context.Context) (*anorak_model.AgentTask, bool) {
 	if err != nil {
 		ctx.ServerError("GetAgentTask", err)
 		return nil, false
-	} else if !has || task.NodeRunID != 0 { // a node task's copy is its pipeline run's alone
+	} else if !has || anorak_service.ServerDriven(task) { // a node task's copy is its pipeline run's alone, and a pull request's task has none
 		ctx.NotFound(nil)
 		return nil, false
 	}

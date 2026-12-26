@@ -5,7 +5,6 @@ package integration
 
 import (
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,17 +12,19 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// previewOrigin is a preview's address in port mode: Anorak's host on a port of PREVIEW_PORTS.
+// previewOrigin is a preview's address: a name under PREVIEW_DOMAIN, set for the rest of the test.
 func previewOrigin(t *testing.T) string {
-	app, err := url.Parse(setting.AppURL)
-	require.NoError(t, err)
-	return "http://" + app.Hostname() + ":47101"
+	if setting.AnorakAgents.PreviewDomain != "preview.test" {
+		t.Cleanup(test.MockVariableValue(&setting.AnorakAgents.PreviewDomain, "preview.test"))
+	}
+	return "https://k3vq2x7ak3vq2x7ak3vq2x7ak3.preview.test"
 }
 
 // TestAnorakOriginGateWalk sends every route with an unsafe method a request from a preview's page and one another

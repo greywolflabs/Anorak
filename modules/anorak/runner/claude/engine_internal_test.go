@@ -329,6 +329,35 @@ func TestNodeTurn(t *testing.T) {
 	assert.Equal(t, Deny, r.Behavior, "never asked")
 }
 
+// TestPullTurn: a pull request turn's CLI runs as a node turn's, bounded by the runner's 60 calls, and refuses all but
+// the runner's tools without asking, also what the person allowed.
+func TestPullTurn(t *testing.T) {
+	e := &Engine{}
+	lease := &agent.Lease{Mode: agent.PhaseReview, Repo: agent.LeaseRepo{Owner: "o", Name: "r"}, Review: &agent.ReviewRange{Pull: &agent.PullReview{Number: 7}}}
+	args, err := e.args(&runner.Turn{Lease: lease, Tools: []runner.Tool{{Name: "read_diff"}, {Name: "submit_review"}}})
+	require.NoError(t, err)
+	joined := strings.Join(args, "\x00")
+	assert.Contains(t, joined, "--tools\x00\x00--strict-mcp-config\x00--setting-sources\x00\x00--settings\x00{\"disableAllHooks\":true}\x00--disable-slash-commands\x00--permission-mode\x00manual\x00--max-turns=62")
+	assert.NotContains(t, joined, "--permission-mode\x00plan", "not a task review's plan mode")
+	assert.Contains(t, joined, "--no-session-persistence")
+	_, err = e.Resume(t.Context(), &runner.Turn{Lease: lease})
+	require.ErrorIs(t, err, runner.ErrResumeUnsupported, "it keeps no session to resume")
+	i := slices.Index(args, "--append-system-prompt")
+	require.GreaterOrEqual(t, i, 0)
+	assert.Contains(t, args[i+1], "You review pull request #7 of the repository o/r")
+
+	grants := conversation.Grants{}
+	grants.AddAll()
+	s := &session{mode: agent.PhaseReview, pull: true, own: map[string]runner.Tool{toolName("read_diff"): {}}, denied: map[string]bool{}, grants: grants}
+	assert.Equal(t, Allow, s.gate(&HookInput{ToolName: toolName("read_diff"), ToolUseID: "a"}).HookSpecificOutput.PermissionDecision)
+	for _, tool := range []string{"Bash", "Read", "Grep", "Glob", "Skill", "mcp__other__x"} {
+		assert.Equal(t, Deny, s.gate(&HookInput{ToolName: tool, ToolUseID: tool, ToolInput: json.Value(`{"command":"ls"}`)}).HookSpecificOutput.PermissionDecision, tool)
+	}
+	r, err := s.canUseTool(t.Context(), &CanUseTool{ToolName: "Read", Input: json.Value(`{"file_path":"CLAUDE.md"}`)})
+	require.NoError(t, err)
+	assert.Equal(t, Deny, r.Behavior, "never asked")
+}
+
 // titleWorkspace starts a shell in place of the CLI, recording its arguments; the shell keeps its standard input in
 // a file and answers with a title.
 type titleWorkspace struct {

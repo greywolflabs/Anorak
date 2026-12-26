@@ -130,11 +130,10 @@ RENDER_CONTENT_MODE = iframe
 STARTER_PROJECT = false
 EOF
 
-# the agents' tests run an agent host against this server, whose task app Preview serves on a free port
+# the agents' tests run an agent host against this server, whose task app Preview shows as a picture and, under the
+# preview domain, as the Real page: browsers take every *.localhost name for this machine
 if [ -n "${ANORAK_E2E_TERMINAL_HOST:-}" ]; then
-  PREVIEW_PORT=$(free_port)
-  while [ "$PREVIEW_PORT" = "$FREE_PORT" ] || [ "$PREVIEW_PORT" = "${PLAYWRIGHT_SERVER_PORT:-}" ]; do PREVIEW_PORT=$(free_port); done
-  printf 'ENABLED = true\nPREVIEW_PORTS = %s-%s\n' "$PREVIEW_PORT" "$PREVIEW_PORT" >> "$WORK_DIR/custom/conf/app.ini" # under [anorak.agents], the last section
+  printf 'ENABLED = true\nPREVIEW_DOMAIN = preview.localhost\n' >> "$WORK_DIR/custom/conf/app.ini" # under [anorak.agents], the last section
 fi
 
 export GITEA_WORK_DIR="$WORK_DIR"

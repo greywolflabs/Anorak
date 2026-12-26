@@ -65,6 +65,7 @@ func Routes() *web.Router {
 		m.Get(agent.TerminalControlPath, routing.MarkLongPolling(), terminalControl)
 		m.Get(agent.TerminalStreamPath+"{attachment}", routing.MarkLongPolling(), terminalStream)
 		m.Get(agent.PreviewStreamPath+"{conn}", routing.MarkLongPolling(), previewStream)
+		m.Get(agent.PictureStreamPath+"{conn}", routing.MarkLongPolling(), pictureStream)
 		m.Get(agent.PreviewOutputPath+"{conn}", routing.MarkLongPolling(), previewStream)
 		m.Post("/poll", poll)
 		m.Post("/titles/{id}", titleResult)

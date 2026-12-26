@@ -1312,3 +1312,68 @@ func TestRunnerKeepSessionsSwitch(t *testing.T) {
 		})
 	}
 }
+
+// TestCodexPullTurn: a pull request turn runs as a node turn, in a thread kept nowhere, only on a version its proof
+// passed on, and only when the thread loaded no instruction file and has no skill but Codex's own; otherwise it fails
+// before any prompt.
+func TestCodexPullTurn(t *testing.T) {
+	defer agent.MockPullReviewVersions(agent.EngineCodex, []string{"0.167."})()
+	system := codex.Skill{Name: "skill-creator", Path: "/sandbox/claude-own/skills/.system/skill-creator/SKILL.md", Scope: "system", Enabled: true}
+	run := func(t *testing.T, fake *codextest.Fake) *fakeServer {
+		t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+		f := newFakeServer(t)
+		f.lease.Mode, f.lease.BaseSHA = agent.PhaseReview, strings.Repeat("b", 40)
+		f.lease.Review = &agent.ReviewRange{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), Pull: &agent.PullReview{Number: 7, PullRef: "refs/pull/7/head", Title: "Add b", Author: "sam", Base: "main", Full: true}}
+		f.conversation = []agent.Envelope{envelope(agent.KindReviewRequested, agent.ActorSystem, agent.ReviewRequested{ReviewRange: *f.lease.Review})}
+		fake.ThreadID, fake.Model, fake.Features = "thread-1", "m", nodeFeatures()
+		if fake.Cwd == "" {
+			fake.Cwd, fake.Home = "/sandbox/claude-own", "/sandbox/claude-own"
+		}
+		runCodexIn(t, f, nil, &fakeSandbox{dir: t.TempDir(), start: func([]string) (*runner.Process, error) {
+			stdin, stdout, wait := fake.Pipe()
+			return runner.NewProcess(stdin, stdout, wait, func() error { return kill(stdin, stdout) }), nil
+		}})
+		return f
+	}
+	_, err := (&codex.Engine{}).Resume(t.Context(), &runner.Turn{Lease: &agent.Lease{Mode: agent.PhaseReview, Review: &agent.ReviewRange{Pull: &agent.PullReview{Number: 7}}}})
+	require.ErrorIs(t, err, runner.ErrResumeUnsupported, "its thread and home are gone")
+	t.Run("Checked", func(t *testing.T) {
+		fake := &codextest.Fake{Version: "0.167.2", Skills: []codex.Skill{system}, Turn: func(turn *codextest.Turn, _ string) {
+			turn.ToolCall("call-1", "submit_review", map[string]any{"verdict": "sign_off", "summary": "Fine."})
+			turn.Message("msg_1", "final_answer", "Done.")
+		}}
+		f := run(t, fake)
+		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
+		thread := fake.Threads()[0]
+		assert.JSONEq(t, `true`, string(thread["ephemeral"]))
+		assert.JSONEq(t, `"never"`, string(thread["approvalPolicy"]))
+		var cfg struct {
+			Features map[string]bool `json:"features"`
+		}
+		require.NoError(t, json.Unmarshal(thread["config"], &cfg))
+		assert.Contains(t, cfg.Features, "shell_tool")
+		assert.False(t, cfg.Features["shell_tool"])
+		tools := string(thread["dynamicTools"])
+		for _, name := range []string{"read_file", "list_files", "search_files", "read_diff", "submit_review"} {
+			assert.Contains(t, tools, `"name":"`+name+`"`)
+		}
+		assert.Equal(t, []agent.ReviewCompleted{{Verdict: agent.VerdictSignOff, Summary: "Fine."}}, sent[agent.ReviewCompleted](f, agent.KindReviewCompleted))
+	})
+	for name, fake := range map[string]*codextest.Fake{
+		"unchecked version":  {Version: "0.171.0", Skills: []codex.Skill{system}},
+		"instruction source": {Version: "0.167.2", Skills: []codex.Skill{system}, InstructionSources: []string{"/fake/cwd/AGENTS.md"}},
+		"repo skill":         {Version: "0.167.2", Skills: []codex.Skill{system, {Name: "canary", Path: "/fake/cwd/.agents/skills/canary/SKILL.md", Scope: "repo", Enabled: true}}},
+		"user skill":         {Version: "0.167.2", Skills: []codex.Skill{{Name: "mine", Path: "/sandbox/claude-own/skills/mine/SKILL.md", Scope: "user", Enabled: true}}},
+		"cwd not its home":   {Version: "0.167.2", Skills: []codex.Skill{system}, Cwd: "/tmp/x", Home: "/sandbox/claude-own"},
+		"no skills list":     {Version: "0.167.2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran := false
+			fake.Turn = func(*codextest.Turn, string) { ran = true }
+			f := run(t, fake)
+			require.Equal(t, agent.KindTurnFailed, waitEnd(t, f))
+			assert.Equal(t, []agent.TurnFailed{{Reason: "no_reviews"}}, sent[agent.TurnFailed](f, agent.KindTurnFailed))
+			assert.False(t, ran)
+		})
+	}
+}

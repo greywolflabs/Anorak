@@ -1346,6 +1346,7 @@ const taskApp = computed(() => task.value.app as TaskApp | undefined);
 const keptPanel: PanelSetting = localUserSettings.getJsonObject<Record<string, PanelSetting>>(panelSettingsKey, {})[props.taskUrl] ?? {};
 const sideTab = shallowRef<'details' | 'preview'>(keptPanel.tab === 'preview' && !new URLSearchParams(window.location.search).has('file') ? 'preview' : 'details');
 const previewPhone = shallowRef(Boolean(keptPanel.phone));
+const previewReal = shallowRef(Boolean(keptPanel.real));
 
 // a sub-agent opened beside the chat, over the side column's cards or its Preview, which wait behind it; full screen
 // without the room. The page's address names it (?sub=<seq>), so each open, switch and close is a step Back undoes
@@ -1365,8 +1366,10 @@ let subFrom: HTMLElement | null = null; // what opened it, which gets the focus 
 let cardsScroll = 0;
 
 const onPreview = computed(() => Boolean(preview.value) && sideTab.value === 'preview' && !subBeside.value && wideEnough.value); // stacked, it opens full screen
-watch([sideTab, previewPhone], () => {
-  localUserSettings.setJsonObject(panelSettingsKey, keepPanelSetting(localUserSettings.getJsonObject(panelSettingsKey, {}), props.taskUrl, {tab: sideTab.value, phone: previewPhone.value}));
+watch([sideTab, previewPhone, previewReal], () => {
+  localUserSettings.setJsonObject(panelSettingsKey, keepPanelSetting(localUserSettings.getJsonObject(panelSettingsKey, {}), props.taskUrl, {
+    tab: sideTab.value, phone: previewPhone.value, ...(previewReal.value && {real: true}),
+  }));
 });
 const sideTabs = ['details', 'preview'] as const;
 const shownTab = computed(() => (onPreview.value ? 'preview' : 'details'));
@@ -1826,7 +1829,7 @@ onBeforeUnmount(() => {
           <dialog id="agent-preview-dialog" ref="previewDialog" class="agent-full-dialog" :aria-label="texts.preview_tab_preview" @close="onPreviewDialogClose"/>
           <Teleport v-if="preview" defer to="#agent-preview-dialog" :disabled="!previewFull">
             <AgentTaskPreview
-              ref="previewPanel" v-show="onPreview || previewFull" id="agent-side-panel-preview" v-model:phone="previewPhone" :role="previewFull ? undefined : 'tabpanel'"
+              ref="previewPanel" v-show="onPreview || previewFull" id="agent-side-panel-preview" v-model:phone="previewPhone" v-model:real="previewReal" :role="previewFull ? undefined : 'tabpanel'"
               :aria-labelledby="previewFull ? undefined : 'agent-side-tab-preview'"
               :preview="preview" :app="taskApp" :drives="may.drive" :driver-name="userName(task.driver_id)" :task-url="taskUrl" :active="onPreview || previewFull" :full="previewFull"
               :can-ask="may.drive && takesMessage" :can-type="may.drive && composerOpen" :terminal="offersTerminal" :texts="texts"

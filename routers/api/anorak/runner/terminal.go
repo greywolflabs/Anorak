@@ -212,3 +212,21 @@ func previewStream(w http.ResponseWriter, req *http.Request) {
 	err = anorak_service.PreviewStream(req.Context(), host.ID, conn, agent.NewPreviewSocketEnd(ws))
 	anorak_service.ClosePreviewSocket(ws, err)
 }
+
+// pictureStream takes the host's stream of a picture's viewing it was asked for, carried to the panel.
+func pictureStream(w http.ResponseWriter, req *http.Request) {
+	host, conn := runnerOf(req), chi.URLParam(req, "conn")
+	if !agent.ValidTerminalAttachment(conn) {
+		http.NotFound(w, req)
+		return
+	}
+	ws, err := gitea_ws.Accept(w, req, nil)
+	if err != nil {
+		return // Accept answered the request
+	}
+	defer ws.CloseNow() //nolint:errcheck // best-effort close
+	end := agent.NewPictureSocketEnd(ws)
+	defer end.Stop()
+	err = anorak_service.PictureStream(req.Context(), host.ID, conn, end)
+	anorak_service.ClosePictureSocket(ws, err)
+}

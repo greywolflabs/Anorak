@@ -30,6 +30,31 @@ RUN case "$TARGETARCH" in \
  && echo "$sum  /usr/local/bin/tea" | sha256sum -c --quiet \
  && chmod 0755 /usr/local/bin/tea
 
+# the preview browser, which shows Preview's picture (docs/anorak/agents.md, "The preview browser"): Chrome for
+# Testing's chrome-headless-shell and the libraries it loads, checked against the sums acpinstall.PreviewBrowser pins
+# (a test keeps them equal), where the host looks for it, and the box's own bubblewrap at the path the machine's
+# AppArmor profile names
+ARG PREVIEW_BROWSER_VERSION=159.0.8154.112
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libexpat1 libgbm1 \
+      libnspr4 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 fonts-liberation \
+ && rm -rf /var/lib/apt/lists/* \
+ && case "$TARGETARCH" in \
+      amd64) platform=linux64 sum=698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802 ;; \
+      arm64) platform=linux-arm64 sum=c9133d3f2ab193c266b6b5611e65d30813c8168896e15d00440df4030757bd00 ;; \
+      *) echo "no preview browser for $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && dir=/usr/local/lib/anorak/preview-browser \
+ && curl -fsSL --proto '=https' "https://storage.googleapis.com/chrome-for-testing-public/$PREVIEW_BROWSER_VERSION/$platform/chrome-headless-shell-$platform.zip" -o /tmp/chrome.zip \
+ && echo "$sum  /tmp/chrome.zip" | sha256sum -c --quiet \
+ && install -d -m 0755 "$dir/chrome-$PREVIEW_BROWSER_VERSION" \
+ && unzip -q /tmp/chrome.zip -d "$dir/chrome-$PREVIEW_BROWSER_VERSION" \
+ && rm /tmp/chrome.zip \
+ && ln -s "chrome-$PREVIEW_BROWSER_VERSION/chrome-headless-shell-$platform" "$dir/current" \
+ && "$dir/current/chrome-headless-shell" --version \
+ && install -m 0755 /usr/bin/bwrap "$dir/bwrap"
+
 # the account the person's agents run as; Podman copies its empty home into a new volume, owner and mode included
 RUN groupadd --gid 1000 agent \
  && useradd --uid 1000 --gid agent --home-dir /home/agent --create-home --shell /bin/bash agent \

@@ -32,18 +32,25 @@ func StartNodeTask(ctx context.Context, doer *user_model.User, repo *repo_model.
 }
 
 // AgentTaskHidden reports whether the task at index is hidden from someone with perm on its repo: a node task shows only
-// to those who read the repo's Actions, as its run's other details do. A task that doesn't exist isn't hidden.
+// to those who read the repo's Actions, as its run's other details do, and a pull request's reviews only to those who read
+// its pull requests, as they hold its text and replies. A task that doesn't exist isn't hidden.
 func AgentTaskHidden(ctx context.Context, perm access_model.Permission, repoID, index int64) (bool, error) {
 	task, has, err := anorak_model.GetAgentTask(ctx, repoID, index)
 	if err != nil || !has {
 		return false, err
 	}
-	return NodeTaskHidden(perm, task), nil
+	return TaskHidden(perm, task), nil
 }
 
-// NodeTaskHidden is AgentTaskHidden for a task already read.
-func NodeTaskHidden(perm access_model.Permission, task *anorak_model.AgentTask) bool {
-	return task.NodeRunID != 0 && !perm.CanRead(unit_model.TypeActions)
+// TaskHidden is AgentTaskHidden for a task already read.
+func TaskHidden(perm access_model.Permission, task *anorak_model.AgentTask) bool {
+	return task.NodeRunID != 0 && !perm.CanRead(unit_model.TypeActions) || task.PullID != 0 && !perm.CanRead(unit_model.TypePullRequests)
+}
+
+// ServerDriven is whether only the server drives the task: a pipeline's node, or a pull request's reviews. Neither is a
+// person's work.
+func ServerDriven(task *anorak_model.AgentTask) bool {
+	return task.NodeRunID != 0 || task.PullID != 0
 }
 
 // NodeTaskEnded is whether the task's pipeline is done with it, which a person's task always is.

@@ -697,6 +697,8 @@ func resolveRefCommit(ctx *context.APIContext, ref string, minCommitIDLen ...int
 	refCommit, err := utils.ResolveRefCommit(ctx, ctx.Repo.Repository, ref, minCommitIDLen...)
 	if err != nil {
 		ctx.APIErrorAuto(err)
+	} else if ctx.RefuseHiddenJournal(refCommit.CommitID) {
+		return nil
 	}
 	return refCommit
 }

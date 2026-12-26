@@ -36,6 +36,14 @@ var NodeTools = []string{
 	"list_pipelines", "read_pipeline", "list_pipeline_runs", "read_pipeline_run",
 	"read_issue", "read_pull_request", "read_diff",
 	"comment_on_pull_request", "comment_on_issue", "merge_pull_request", "add_label", "open_issue", "open_pull_request", "push",
+	"post_pull_review", "reply_to_review_comment",
+}
+
+// NodeToolChoices are the NodeTools an agent node may list now: those of pull request reviews only while they are on.
+func NodeToolChoices() []string {
+	return slices.DeleteFunc(slices.Clone(NodeTools), func(name string) bool {
+		return !PullReviewsOn() && slices.ContainsFunc(tools, func(t ToolSpec) bool { return t.Name == name && t.PullReviews })
+	})
 }
 
 // OutputTypes are the types an outputs line may give.
@@ -89,7 +97,7 @@ func Kinds() map[Kind]KindSpec {
 		{Name: "explain", Description: "Also returns reason, why it answered so, which the log prints when the node fails", Type: InputBoolean, Default: "false", Literal: true},
 	}
 	agent := slices.Concat(model, []InputSpec{
-		{Name: "tools", Description: "The only tools it may use", Type: InputList, Choices: NodeTools},
+		{Name: "tools", Description: "The only tools it may use", Type: InputList, Choices: NodeToolChoices()},
 		{Name: "max-turns", Description: "Turns before it stops", Type: InputNumber, Default: "30"},
 		{Name: "timeout", Description: "Time before it stops", Type: InputDuration, Default: "20m"},
 		{Name: "secrets", Description: "Secrets it may read; none by default", Type: InputList},

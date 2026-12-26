@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -305,6 +306,13 @@ func runServ(ctx context.Context, c *cli.Command) error {
 			command = process.CommandContext(ctx, gitcmd.GitExecutable, verbFields[1], results.RepoStoragePath)
 		}
 	}
+	if len(results.GitConfig) > 0 { // upload-pack hides what the doer may not fetch, given as git's -c
+		var args []string
+		for _, kv := range results.GitConfig {
+			args = append(args, "-c", kv)
+		}
+		command = process.CommandContext(ctx, gitcmd.GitExecutable, append(args, strings.TrimPrefix(verb, "git-"), results.RepoStoragePath)...)
+	}
 	if command == nil {
 		// by default, use the verb (it has been checked above by allowedCommands)
 		command = process.CommandContext(ctx, gitBinVerb, results.RepoStoragePath)
@@ -336,6 +344,9 @@ func runServ(ctx context.Context, c *cli.Command) error {
 	// to avoid breaking, here only use the minimal environment variables for the "gitea serv" command.
 	// it could be re-considered whether to use the same git.CommonGitCmdEnvs() as "git" command later.
 	command.Env = append(command.Env, gitcmd.CommonCmdServEnvs()...)
+	if len(results.GitConfig) > 0 { // protocol v2 takes a want by ID whatever upload-pack's config says
+		command.Env = slices.DeleteFunc(command.Env, func(e string) bool { return strings.HasPrefix(e, "GIT_PROTOCOL=") })
+	}
 
 	if err = command.Run(); err != nil {
 		return fail(ctx, "Failed to execute git command", "Failed to execute git command: %v", err)

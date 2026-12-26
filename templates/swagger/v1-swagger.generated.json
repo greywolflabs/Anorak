@@ -27266,6 +27266,66 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/pulls/comments/{id}/apply": {
+      "post": {
+        "description": "Commits the comment's suggested lines to the pull request's head branch as you, once (a retry with the same Idempotency-Key answers the same). You need to be able to push to that branch; branch protection and signing rules hold as in the web editor. Lines that changed since the review are refused, never guessed.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Apply the suggested change of an agent's review comment",
+        "operationId": "repoApplyPullSuggestion",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the review comment",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/AgentSuggestionApplied"
+          },
+          "403": {
+            "$ref": "#/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/responses/AgentError"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/pulls/comments/{id}/resolve": {
       "post": {
         "produces": [
@@ -27617,6 +27677,76 @@
           },
           "404": {
             "$ref": "#/responses/notFound"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/agent-review": {
+      "post": {
+        "description": "review asks for a review of the whole pull request (Review again); yes lets one from a fork, or from someone who can't write here, be reviewed until it is closed. Both name the head you looked at (409 moved when new commits arrived) and need an Idempotency-Key, bound to the action and the head. A request the review can't start yet waits and answers 202 with the state that holds it.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Ask for a fresh review of a pull request, or say yes to one from a fork",
+        "operationId": "repoAskAgentPullReview",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/AgentPullReviewAskOption"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "$ref": "#/responses/AgentPullReviewAnswer"
+          },
+          "403": {
+            "$ref": "#/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/responses/AgentError"
           }
         }
       }
@@ -29848,6 +29978,7 @@
         }
       },
       "post": {
+        "description": "The context `anorak-review` is refused with 422, whoever asks; only Anorak's pull request reviewer writes it.",
         "produces": [
           "application/json"
         ],
@@ -29895,6 +30026,9 @@
           },
           "404": {
             "$ref": "#/responses/notFound"
+          },
+          "422": {
+            "$ref": "#/responses/validationError"
           }
         }
       }
@@ -40254,6 +40388,50 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "AgentPullReviewAnswer": {
+      "description": "AgentPullReviewAnswer is the pull request's review state after a request",
+      "type": "object",
+      "properties": {
+        "already_queued": {
+          "description": "AlreadyQueued is whether this request changed nothing in the one already queued",
+          "type": "boolean",
+          "x-go-name": "AlreadyQueued"
+        },
+        "queued": {
+          "description": "Queued is whether a request waits on the pull request",
+          "type": "boolean",
+          "x-go-name": "Queued"
+        },
+        "state": {
+          "description": "State is the pull request's review state, as the anorak-review check and the page show it",
+          "type": "string",
+          "x-go-name": "State"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "AgentPullReviewAskOption": {
+      "description": "for the head the page showed",
+      "type": "object",
+      "title": "AgentPullReviewAskOption asks for a fresh review of a pull request (review) or says yes to one from a fork (yes),",
+      "required": [
+        "action",
+        "head"
+      ],
+      "properties": {
+        "action": {
+          "description": "Action is review or yes",
+          "type": "string",
+          "x-go-name": "Action"
+        },
+        "head": {
+          "description": "Head is the full commit ID of the head you looked at",
+          "type": "string",
+          "x-go-name": "Head"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "AgentPullReviewer": {
       "description": "AgentPullReviewer is one of the run_as person's agents that reviews pull requests",
       "type": "object",
@@ -41189,6 +41367,28 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "Total"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "AgentSuggestionApplied": {
+      "description": "AgentSuggestionApplied is the commit that applied a review's suggested change",
+      "type": "object",
+      "properties": {
+        "applied_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "AppliedAt"
+        },
+        "by": {
+          "description": "By is the login of the person who applied it",
+          "type": "string",
+          "x-go-name": "By"
+        },
+        "sha": {
+          "description": "SHA is the commit on the pull request's head branch",
+          "type": "string",
+          "x-go-name": "SHA"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -55818,6 +56018,12 @@
         "$ref": "#/definitions/AgentProjectPick"
       }
     },
+    "AgentPullReviewAnswer": {
+      "description": "AgentPullReviewAnswer",
+      "schema": {
+        "$ref": "#/definitions/AgentPullReviewAnswer"
+      }
+    },
     "AgentRepoDefault": {
       "description": "AgentRepoDefault",
       "schema": {
@@ -55915,6 +56121,12 @@
       "description": "AgentSubAgentDetail",
       "schema": {
         "$ref": "#/definitions/AgentSubAgentDetail"
+      }
+    },
+    "AgentSuggestionApplied": {
+      "description": "AgentSuggestionApplied",
+      "schema": {
+        "$ref": "#/definitions/AgentSuggestionApplied"
       }
     },
     "AgentTask": {

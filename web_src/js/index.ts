@@ -67,6 +67,7 @@ import {initProjectFilesPage} from './features/project-files.ts';
 import {initUserSettingsAgents} from './features/user-settings-agents.ts';
 import {initAgentHostModelServer} from './features/agent-host-model-server.ts';
 import {initAgentHostKeepSessions} from './features/agent-host-keep-sessions.ts';
+import {initRepoSettingsPullReviews} from './features/repo-settings-pull-reviews.ts';
 import {initAdminACPAgents} from './features/admin-acp-agents.ts';
 import {initSettingsNav} from './features/settings-nav.ts';
 import {initAgentsHome} from './features/agents-home.ts';
@@ -201,6 +202,7 @@ const initPerformanceTracer = callInitFunctions([
   initUserSettingsAgents,
   initAgentHostModelServer,
   initAgentHostKeepSessions,
+  initRepoSettingsPullReviews,
   initAdminACPAgents,
   initSettingsNav,
   initAgentsHome,

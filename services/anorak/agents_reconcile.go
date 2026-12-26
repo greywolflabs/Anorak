@@ -41,8 +41,8 @@ var registerSweepAgentSavesTask = func() error {
 
 // ReconcileAgents repairs what a crash or a missed step left behind, as docs/anorak/agents.md ("Crashes and
 // reconciliation") lists: projections behind their journal, including inactive tasks and refs with no projection yet,
-// events not yet published, pending stops, leases left expiring or past their expiry, and receipts whose command is
-// already written.
+// events not yet published, pending stops, leases left expiring or past their expiry, receipts whose command is
+// already written, and pull request reviews lost on the way.
 func ReconcileAgents(ctx context.Context) error {
 	sweepAgentDeltas(2 * time.Minute)
 	if err := deleteExpiredRunnerTokens(ctx); err != nil {
@@ -127,6 +127,7 @@ func ReconcileAgents(ctx context.Context) error {
 	}
 	reconcileTaskRepos(ctx, checked)
 	reconcileAddedPulls(ctx)
+	reconcilePullReviews(ctx)
 	resumeMergeRuns(ctx)
 
 	unlinkTransferredIssues(ctx, 0)
@@ -134,6 +135,9 @@ func ReconcileAgents(ctx context.Context) error {
 		return err
 	}
 	if err := anorak_model.DeleteOrphanAgentMadeIssues(ctx); err != nil {
+		return err
+	}
+	if err := anorak_model.DeleteOrphanAgentMadeComments(ctx); err != nil {
 		return err
 	}
 	noteMadeIssues(ctx)

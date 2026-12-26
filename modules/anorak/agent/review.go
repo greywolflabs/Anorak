@@ -90,6 +90,8 @@ const (
 	MaxSuggestion     = 4 * 1024
 	MaxRequestIDs     = 50
 	MaxRequestIDBytes = 100
+	// MaxPullReviewCalls bounds a pull request turn's tool calls, its answer not counted.
+	MaxPullReviewCalls = 60
 )
 
 var requestIDRe = regexp.MustCompile(`^(comment:[1-9][0-9]{0,18}|key:[0-9a-f]{64}|auto:[0-9a-f]{40}([0-9a-f]{24})?:[0-9]{1,19})$`)

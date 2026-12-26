@@ -264,8 +264,7 @@ func appStops(ctx context.Context, host *anorak_model.AgentRunner, apps []agent.
 	return stops[:min(len(stops), agent.MaxAppReports)], nil
 }
 
-// ReservedPorts are the server's own ports, which a host never reports as an app's: HTTP, SSH and every preview port.
-// PREVIEW_PORTS is bounded so they all fit.
+// ReservedPorts are the server's own ports, which a host never reports as an app's: HTTP and SSH.
 func ReservedPorts() []int {
 	var ports []int
 	if p, err := strconv.Atoi(setting.HTTPPort); err == nil && p > 0 {
@@ -277,9 +276,6 @@ func ReservedPorts() []int {
 				ports = append(ports, p)
 			}
 		}
-	}
-	for p := setting.AnorakAgents.PreviewPortFirst; p <= setting.AnorakAgents.PreviewPortLast; p++ {
-		ports = append(ports, p)
 	}
 	slices.Sort(ports)
 	return slices.Compact(ports)

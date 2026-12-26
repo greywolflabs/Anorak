@@ -8,11 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"syscall"
 
 	"gitea.dev/modules/anorak/agent"
@@ -22,6 +24,7 @@ import (
 	"gitea.dev/modules/anorak/runner/claude"
 	"gitea.dev/modules/anorak/runner/codex"
 	"gitea.dev/modules/anorak/runner/conversation"
+	"gitea.dev/modules/anorak/runner/previewbrowser"
 	"gitea.dev/modules/anorak/runner/sandbox"
 	"gitea.dev/modules/setting"
 
@@ -89,6 +92,23 @@ func newAgentRunnerCommand() *cli.Command {
 				Usage:  "Download the Node.js Anorak pins into a folder, checked against its checksum, for a program that needs one on a machine without: it is then in <dir>/current/bin",
 				Flags:  []cli.Flag{&cli.StringFlag{Name: "dir", Required: true, Usage: "The folder to keep it in, like ~/.local/share/anorak-node"}},
 				Action: runAgentRunnerNodeSetup,
+			},
+			{
+				Name:            "preview-gate",
+				Usage:           "Inside the preview browser's box: hand its way out to the launcher, then start the browser",
+				Hidden:          true,
+				SkipFlagParsing: true,
+				Action:          runAgentRunnerPreviewGate,
+			},
+			{
+				Name:  "preview-browser-setup",
+				Usage: "Download the headless Chrome Anorak pins for Preview's picture into a folder, checked against its checksum (run as root for the default folder)",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "dir", Value: acpinstall.DefaultPreviewBrowserDir, Usage: "The folder to keep it in; a folder other than the default also goes in the host's preview_browser"},
+					&cli.StringSliceFlag{Name: "member", Usage: "An account that may run the preview browser's box, besides those the sandbox config maps (as root)"},
+					sandboxConfigFlag,
+				},
+				Action: runAgentRunnerPreviewBrowserSetup,
 			},
 			{
 				Name:   "unregister",
@@ -234,6 +254,45 @@ func runAgentRunnerNodeSetup(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	_, _ = fmt.Fprintln(c.Root().Writer, filepath.Join(node, "bin"))
+	return nil
+}
+
+// runAgentRunnerPreviewGate takes `--slots N -- PROGRAM ARGS...`, as the launcher starts it inside the box.
+func runAgentRunnerPreviewGate(_ context.Context, c *cli.Command) error {
+	args := c.Args().Slice()
+	if len(args) < 4 || args[0] != "--slots" || args[2] != "--" {
+		return errors.New("usage: preview-gate --slots N -- PROGRAM ARGS")
+	}
+	slots, err := strconv.Atoi(args[1])
+	if err != nil || slots < 1 || slots > agent.MaxPicturesOnHost+1 {
+		return errors.New("--slots takes 1 to 65")
+	}
+	return previewbrowser.RunGate(slots, args[3], args[4:])
+}
+
+func runAgentRunnerPreviewBrowserSetup(ctx context.Context, c *cli.Command) error {
+	dir, err := filepath.Abs(c.String("dir"))
+	if err != nil {
+		return err
+	}
+	rt, platform := acpinstall.PreviewBrowser, acpinstall.Platform()
+	if _, ok := rt.Files[platform]; !ok {
+		return fmt.Errorf("the preview browser has no build for this kind of machine (%s)", cmp.Or(platform, runtime.GOOS+"-"+runtime.GOARCH))
+	}
+	if _, err := acpinstall.EnsureCurrentRuntime(ctx, acpinstall.Client(), dir, rt, platform, acpinstall.DefaultLimits); err != nil {
+		return err
+	}
+	if os.Geteuid() == 0 { // the box's own bubblewrap, which only root sets up
+		members := c.StringSlice("member")
+		if cfg, err := sandbox.LoadAdminConfig(c.String("sandbox-config")); err == nil {
+			members = append(members, slices.Collect(maps.Values(cfg.Users))...)
+		}
+		slices.Sort(members)
+		if err := previewbrowser.SetupBox(ctx, dir, slices.Compact(members)); err != nil {
+			return fmt.Errorf("the preview browser's box: %w", err)
+		}
+	}
+	_, _ = fmt.Fprintln(c.Root().Writer, acpinstall.PreviewBrowserProgram(dir))
 	return nil
 }
 

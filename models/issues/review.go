@@ -544,14 +544,53 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 		}
 	}
 
-	if isApproveOrReject {
-		if err := updateReviewerOfficial(ctx, issue.ID, doer.ID, official); err != nil {
+	if reviewType == ReviewTypePending {
+		return review, nil, committer.Commit()
+	}
+
+	comm, err := submittedReviewComment(ctx, doer, issue, review, official, attachmentUUIDs)
+	if err != nil || comm == nil {
+		return nil, nil, err
+	}
+	return review, comm, committer.Commit()
+}
+
+// SubmitNewReview submits a review of its own at commitID, never taking the doer's pending review, which stays as it is:
+// a review an agent posts in the doer's name, while the doer may be writing one by hand.
+func SubmitNewReview(ctx context.Context, doer *user_model.User, issue *Issue, reviewType ReviewType, content, commitID string, stale bool) (*Review, *Comment, error) {
+	if reviewType == ReviewTypePending {
+		return nil, nil, errors.New("a new review is submitted, never pending")
+	}
+	ctx, committer, err := db.TxContext(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer committer.Close()
+	official := false
+	if reviewType == ReviewTypeApprove || reviewType == ReviewTypeReject {
+		if official, err = IsOfficialReviewer(ctx, issue, doer); err != nil {
 			return nil, nil, err
 		}
 	}
+	review, err := CreateReview(ctx, CreateReviewOptions{Type: reviewType, Issue: issue, Reviewer: doer, Content: content, Official: official, CommitID: commitID, Stale: stale})
+	if err != nil {
+		return nil, nil, err
+	}
+	comm, err := submittedReviewComment(ctx, doer, issue, review, official, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return review, comm, committer.Commit()
+}
 
-	if reviewType == ReviewTypePending {
-		return review, nil, committer.Commit()
+// submittedReviewComment finishes a submitted review: the official flag of the doer's reviews, its timeline comment, and
+// the team review requests an approval or rejection answers.
+func submittedReviewComment(ctx context.Context, doer *user_model.User, issue *Issue, review *Review, official bool, attachmentUUIDs []string) (*Comment, error) {
+	isApproveOrReject := review.Type == ReviewTypeApprove || review.Type == ReviewTypeReject
+	if isApproveOrReject {
+		if err := updateReviewerOfficial(ctx, issue.ID, doer.ID, official); err != nil {
+			return nil, err
+		}
 	}
 
 	comm, err := CreateComment(ctx, &CreateCommentOptions{
@@ -564,32 +603,32 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 		Attachments: attachmentUUIDs,
 	})
 	if err != nil || comm == nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	// try to remove team review request if need
 	if issue.Repo.Owner.IsOrganization() && isApproveOrReject {
 		teamReviewRequests := make([]*Review, 0, 10)
-		if err := sess.SQL("SELECT * FROM review WHERE issue_id = ? AND reviewer_team_id > 0 AND type = ?", issue.ID, ReviewTypeRequest).Find(&teamReviewRequests); err != nil {
-			return nil, nil, err
+		if err := db.GetEngine(ctx).SQL("SELECT * FROM review WHERE issue_id = ? AND reviewer_team_id > 0 AND type = ?", issue.ID, ReviewTypeRequest).Find(&teamReviewRequests); err != nil {
+			return nil, err
 		}
 
 		for _, teamReviewRequest := range teamReviewRequests {
 			ok, err := organization.IsTeamMember(ctx, issue.Repo.OwnerID, teamReviewRequest.ReviewerTeamID, doer.ID)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			} else if !ok {
 				continue
 			}
 
 			if _, err := db.DeleteByID[Review](ctx, teamReviewRequest.ID); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 	}
 
 	comm.Review = review
-	return review, comm, committer.Commit()
+	return comm, nil
 }
 
 // GetReviewByIssueIDAndUserID get the latest review of reviewer for a pull request

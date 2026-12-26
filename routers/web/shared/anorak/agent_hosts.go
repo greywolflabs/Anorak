@@ -86,6 +86,8 @@ type AgentHostRow struct {
 	LevelName  string
 	Link       string
 	Retirement *anorak_service.AgentHostRetirementStatus
+	// NoPicture is a host that runs apps but can't show their picture, with its reason as the host reported it.
+	NoPicture *anorak_service.PreviewBrowserCard
 }
 
 func levelName(ctx *context.Context, level anorak_model.HostLevel) string {
@@ -110,6 +112,9 @@ func hostRows(ctx *context.Context, hosts []*anorak_model.AgentRunner, people ma
 		row := &AgentHostRow{
 			AgentRunner: h, Online: anorak_service.AgentHostOnline(h), People: people[h.ID], Engines: strings.Join(engines, ", "), LevelName: levelName(ctx, h.Level),
 			Link: fmt.Sprintf("%s/hosts/%d", link, h.ID),
+		}
+		if card, ok := anorak_service.AgentHostPreviewBrowser(h); ok && !anorak_service.PreviewBrowserReady(h) {
+			row.NoPicture = card
 		}
 		st, has, err := anorak_service.GetAgentHostRetirementStatus(ctx, h)
 		if err != nil {
@@ -266,6 +271,10 @@ func renderHosts(ctx *context.Context, page *hostsPage, newToken string) {
 			ctx.ServerError("repoDocSourcesData", err)
 			return
 		}
+		if err := pullReviewsData(ctx); err != nil {
+			ctx.ServerError("pullReviewsData", err)
+			return
+		}
 		setting, err := anorak_model.GetAgentRepoSetting(ctx, ctx.Repo.Repository.ID)
 		if err != nil {
 			ctx.ServerError("GetAgentRepoSetting", err)
@@ -381,6 +390,9 @@ func AgentHost(ctx *context.Context) {
 		return
 	}
 	renderKeepSessions(ctx, page, host)
+	if card, ok := anorak_service.AgentHostPreviewBrowser(host); ok {
+		ctx.Data["AgentHostPreviewBrowser"] = card
+	}
 	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(n).PerPageLimit(opts.PageSize).CurPage(opts.Page).Build()
 	ctx.HTML(http.StatusOK, page.hostTpl)
 }
@@ -533,6 +545,7 @@ func RepoAgentPreviewsPost(ctx *context.Context) {
 		ctx.ServerError("SetAgentRepoPreviews", err)
 		return
 	}
+	anorak_service.PublishPreviewSwitch()
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings/agents")
 }

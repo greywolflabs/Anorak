@@ -182,6 +182,12 @@ func (r *Runner) terminalControl(ctx context.Context) error {
 	detach := map[string]context.CancelFunc{}
 	var detachMu sync.Mutex
 	previews := newPreviewSession()
+	pictures := newPictureSession()
+	defer func() { // every picture the session opened closes with it, also one that was still opening
+		endSession()
+		open.Wait()
+		pictures.closeAll(r)
+	}()
 	for {
 		m, err := readTerminalControl(sessionCtx, conn)
 		if err != nil {
@@ -241,6 +247,24 @@ func (r *Runner) terminalControl(ctx context.Context) error {
 				break
 			}
 			previews.appClose(m.Conn)
+			continue
+		case agent.PictureOpenRequest:
+			if m.CheckPictureOpen() != nil {
+				break
+			}
+			r.pictureOpen(sessionCtx, conn, &open, pictures, m)
+			continue
+		case agent.PictureDownloadRequest, agent.PictureUploadRequest:
+			if m.CheckPictureFile() != nil {
+				break
+			}
+			r.appOpen(sessionCtx, conn, &open, previews, m)
+			continue
+		case agent.PictureCloseRequest:
+			if m.CheckPictureClose() != nil {
+				break
+			}
+			r.pictureClose(m)
 			continue
 		}
 		_ = conn.Close(websocket.StatusPolicyViolation, "unexpected message")

@@ -237,8 +237,18 @@ type AgentRepoSetting struct {
 	ReviewApproves      bool               `xorm:"NOT NULL DEFAULT false"`
 	ReviewDraftsOn      bool               `xorm:"NOT NULL DEFAULT false"`
 	ReviewNewCommitsOff bool               `xorm:"NOT NULL DEFAULT false"`
-	UpdatedUnix         timeutil.TimeStamp `xorm:"updated"`
+	// A switch of the reviews whose anorak-review statuses are still owed: on or off, empty when none; and the last pull
+	// request ID done.
+	ReviewStatusSweep      string             `xorm:"VARCHAR(8) NOT NULL DEFAULT ''"`
+	ReviewStatusSweepAfter int64              `xorm:"NOT NULL DEFAULT 0"`
+	UpdatedUnix            timeutil.TimeStamp `xorm:"updated"`
 }
+
+// What a switch of the reviews owes the open pull requests' statuses.
+const (
+	ReviewStatusSweepOn  = "on"
+	ReviewStatusSweepOff = "off"
+)
 
 func (*AgentRepoSetting) TableName() string { return "anorak_agent_repo" }
 
@@ -409,11 +419,37 @@ func PullReviewRows(ctx context.Context, userID int64) ([]*AgentRepoSetting, err
 	return rows, db.GetEngine(ctx).Where(builder.Eq{"review_run_as": userID}).Find(&rows)
 }
 
-// ClearPullReviewsOf switches reviews off where they run as the deleted person, forgetting their picks.
+// ClearPullReviewsOf switches reviews off where they run as the deleted person, forgetting their picks; where they
+// were on, the statuses of switching them off are owed.
 func ClearPullReviewsOf(ctx context.Context, userID int64) error {
+	if _, err := db.GetEngine(ctx).Where(builder.Eq{"review_run_as": userID, "pull_reviews": true}).Cols("review_status_sweep", "review_status_sweep_after").
+		Update(&AgentRepoSetting{ReviewStatusSweep: ReviewStatusSweepOff}); err != nil {
+		return err
+	}
 	_, err := db.GetEngine(ctx).Where(builder.Eq{"review_run_as": userID}).Cols("pull_reviews", "review_run_as", "review_reviewers", "review_approves").
 		Update(&AgentRepoSetting{})
 	return err
+}
+
+// MoveReviewStatusSweep records the repository's switch done up to the pull request, unless another switch replaced it.
+func MoveReviewStatusSweep(ctx context.Context, repoID int64, sweep string, pullID int64) (bool, error) {
+	n, err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": repoID, "review_status_sweep": sweep}).Cols("review_status_sweep_after").
+		Update(&AgentRepoSetting{ReviewStatusSweepAfter: pullID})
+	return n == 1, err
+}
+
+// EndReviewStatusSweep clears the repository's switch once every pull request after after is done, unless another
+// switch replaced it or moved on.
+func EndReviewStatusSweep(ctx context.Context, repoID int64, sweep string, after int64) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": repoID, "review_status_sweep": sweep, "review_status_sweep_after": after}).
+		Cols("review_status_sweep", "review_status_sweep_after").Update(&AgentRepoSetting{})
+	return err
+}
+
+// ReviewStatusSweepRepos are the repositories whose last switch of their reviews still owes statuses, by ID.
+func ReviewStatusSweepRepos(ctx context.Context) ([]int64, error) {
+	var ids []int64
+	return ids, db.GetEngine(ctx).Table(new(AgentRepoSetting)).Where(builder.Neq{"review_status_sweep": ""}).OrderBy("repo_id").Cols("repo_id").Find(&ids)
 }
 
 // AgentHostWorkspace is the server's evidence that a host was given work for a person in a repo, and so may hold

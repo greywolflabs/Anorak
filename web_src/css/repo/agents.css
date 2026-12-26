@@ -2787,23 +2787,27 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   --agent-preview-view: #eceef2;
   --agent-preview-output: var(--color-text);
   --agent-preview-check: #e1e4ea;
+  --agent-preview-spin: #925beb;
 }
 :root[data-theme^="gitea-dark"] .agent-task {
   --agent-preview-view: #0c0d11;
   --agent-preview-output: #c6c7d4;
   --agent-preview-check: #111219;
+  --agent-preview-spin: #b392f0;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme^="gitea-auto"] .agent-task {
     --agent-preview-view: #0c0d11;
     --agent-preview-output: #c6c7d4;
     --agent-preview-check: #111219;
+    --agent-preview-spin: #b392f0;
   }
 }
 
 /* the rules that use them: the components' scoped styles can't see these tokens */
 .agent-task .agent-preview-log,
-.agent-task .agent-preview-output {
+.agent-task .agent-preview-output,
+.agent-task .agent-preview-cmd {
   background: var(--agent-preview-view);
   color: var(--agent-preview-output);
 }
@@ -2815,6 +2819,12 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 }
 .agent-task .agent-preview-view.phone {
   background: repeating-conic-gradient(var(--agent-preview-check) 0 25%, var(--agent-preview-view) 0 50%) 0 0 / 16px 16px;
+}
+.agent-task .agent-preview-view.quiet { /* Opening the app sits on the panel, as drawing C */
+  background: none;
+}
+.agent-task .agent-preview .agent-preview-spin { /* beats the scoped border shorthand, which loads later */
+  border-top-color: var(--agent-preview-spin);
 }
 .agent-task .agent-preview-ask { /* the mockup's .ask */
   display: inline-flex;

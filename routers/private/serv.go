@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/private"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
 	repo_service "gitea.dev/services/repository"
 	wiki_service "gitea.dev/services/wiki"
@@ -306,6 +307,22 @@ func ServCommand(ctx *context.PrivateContext) {
 		// Finally if we're trying to touch the wiki we should init it
 		if err = wiki_service.InitWiki(ctx, repo); err != nil {
 			ctx.PrivateInternalErrorf("Failed to initialize the wiki in %-v, error: %v", repo, err)
+			return
+		}
+	}
+
+	if !results.IsWiki && (verb == git.CmdVerbUploadPack || verb == git.CmdVerbUploadArchive) {
+		userPerm, err := access_model.GetDoerRepoPermission(ctx, repo, user)
+		if err != nil {
+			ctx.PrivateInternalErrorf("Unable to get permissions for %-v with key %d in %-v, error: %v", user, key.ID, repo, err)
+			return
+		}
+		if results.GitConfig, err = anorak_service.UploadPackHideConfig(ctx, repo, userPerm); err != nil {
+			ctx.PrivateInternalErrorf("Unable to read what %-v hides from %-v, error: %v", repo, user, err)
+			return
+		}
+		if len(results.GitConfig) > 0 && verb == git.CmdVerbUploadArchive { // an archive would read what upload-pack hides
+			ctx.PrivateUserErrorf(http.StatusForbidden, "%s is only fetched with git fetch", repoLogName)
 			return
 		}
 	}

@@ -12,16 +12,20 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/pull"
+	commitstatus_service "gitea.dev/services/repository/commitstatus"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -254,4 +258,42 @@ func TestPullStatusDelayCheck(t *testing.T) {
 		assert.Equal(t, issues.PullRequestStatusChecking, issue3.PullRequest.Status)
 		assert.Equal(t, issue3.PullRequest.ID, checkedPrID)
 	})
+}
+
+// TestAnorakReviewStatusReserved: nobody but Anorak's reviewer writes anorak-review, the switch off or on, so a success
+// can't stand over the reviewer's failure.
+func TestAnorakReviewStatusReserved(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	token := getTokenForLoggedInUser(t, loginUser(t, "user2"), auth_model.AccessTokenScopeWriteRepository)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	sha := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo.ID, Name: "master"}).CommitID
+	post := func(statusContext string, code int) {
+		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/"+sha, api.CreateStatusOption{
+			State: commitstatus.CommitStatusSuccess, Context: statusContext,
+		}).AddTokenAuth(token)
+		resp := MakeRequest(t, req, code)
+		if code == http.StatusUnprocessableEntity {
+			assert.Equal(t, commitstatus_service.ReservedStatusMessage, DecodeJSON(t, resp, map[string]any{})["message"])
+		}
+	}
+	for _, on := range []bool{false, true} {
+		t.Cleanup(test.MockVariableValue(&setting.AnorakAgents.PullReviews, on))
+		post("anorak-review", http.StatusUnprocessableEntity)
+		post(" Anorak-Review ", http.StatusUnprocessableEntity)
+		post("anorak/other", http.StatusCreated)
+	}
+
+	require.NoError(t, commitstatus_service.CreateReservedCommitStatus(t.Context(), repo, user_model.NewGunterUser(), sha, &git_model.CommitStatus{
+		State: commitstatus.CommitStatusFailure, Context: commitstatus_service.ReviewStatusContext,
+	}))
+	post("anorak-review", http.StatusUnprocessableEntity)
+	statuses, err := git_model.GetLatestCommitStatus(t.Context(), repo.ID, sha, db.ListOptionsAll)
+	require.NoError(t, err)
+	var states []commitstatus.CommitStatusState
+	for _, s := range statuses {
+		if strings.EqualFold(s.Context, commitstatus_service.ReviewStatusContext) {
+			states = append(states, s.State)
+		}
+	}
+	assert.Equal(t, []commitstatus.CommitStatusState{commitstatus.CommitStatusFailure}, states)
 }

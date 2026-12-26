@@ -4,6 +4,8 @@ import {canRunAgentHost as canRun, requireAgentHost, startAgentHost, stopAgentHo
 
 // A task's app in its Preview tab, against a real agent host (./agents-host.ts) whose engine starts the app with
 // start_app for a task about a preview: the driver opens it from the chat's card, someone else sees only that it runs.
+// The host has no preview browser, so the panel says it can't show the app's picture, and the driver opens the real page
+// (agents-preview-picture.test.ts has the picture).
 test.use({trace: 'off', video: 'off', screenshot: 'off'}); // the sign-in terminal stays out of reports
 
 test.describe.configure({mode: 'default'}); // in turn, on one host
@@ -66,10 +68,17 @@ test("the driver sees the task's app in Preview, live, and stops it; someone els
   await tabs.getByRole('tab', {name: 'Details'}).click();
   await card.getByRole('button', {name: 'Open preview'}).click();
   await expect(previewTab).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('heading', {name: "This agent host can't show the app yet"})).toBeVisible();
+  await expect(panel.getByRole('status').filter({hasText: "This agent host can't show the app yet"})).toBeAttached();
+  await expect(panel).toContainText('Its admin sets it up on that machine, then restarts the agent host:');
+  await expect(panel).toContainText('sudo anorak agent-runner preview-browser-setup');
+  await expect(panel.getByText('Live picture from the agent host')).toBeHidden(); // drawing C: no foot
+  await panel.getByRole('button', {name: 'Show the real page instead'}).click(); // kept for the task
   await expect(panel.getByLabel('Page')).toHaveValue('/settings'); // the page the agent named
   const app = page.frameLocator('.agent-preview-frame');
   await expect(app.getByRole('heading', {name: 'Settings'})).toBeVisible({timeout: 30000 * timeoutFactor});
-  await expect(panel).toContainText('Live from the agent host · localhost:');
+  await expect(panel).toContainText(/Live from the agent host · [a-z2-7]{26}\.preview\.localhost:\d+/); // the Real page's own address
+  await expect(panel.getByRole('button', {name: 'Real page'})).toHaveAttribute('aria-pressed', 'true');
 
   await panel.getByLabel('Page').fill('/');
   await panel.getByLabel('Page').press('Enter');
@@ -165,7 +174,7 @@ test("the driver sees the task's app in Preview, live, and stops it; someone els
   const passes503 = (url: URL) => url.pathname === `${taskPath}/preview`;
   await page.route(passes503, (route) => route.fulfill({status: 503, json: {error: 'host_unreachable'}}));
   await panel.getByRole('button', {name: 'Reload'}).click();
-  await expect(panel.getByText("Can't reach the agent host")).toBeVisible();
+  await expect(panel.getByRole('heading', {name: "Can't reach the agent host"})).toBeVisible();
   await expect(panel.getByRole('button', {name: 'Reconnect'})).toBeVisible();
   await expect(page.locator('.agent-preview-frame')).toHaveCount(0);
   await page.unroute(passes503);
@@ -206,7 +215,7 @@ test("the driver sees the task's app in Preview, live, and stops it; someone els
   await panel.getByRole('button', {name: 'Stop the app'}).click();
   await expect(card).toContainText('App stopped', {timeout: 30000 * timeoutFactor}); // once the host ended it
   await expect(chat.getByText('The app stopped: the driver stopped it')).toBeVisible();
-  await expect(panel.getByText('The app was stopped')).toBeVisible();
+  await expect(panel.getByRole('heading', {name: 'The app was stopped'})).toBeVisible();
   await expect(panel.getByText('You stopped it.')).toBeVisible();
   await expect(previewTab.getByRole('img', {name: 'An app is running'})).toBeHidden();
 
@@ -221,7 +230,7 @@ test("the driver sees the task's app in Preview, live, and stops it; someone els
   await expect(panel.locator('.agent-preview-output')).toBeHidden();
   await panel.getByLabel('Page').fill('/crash');
   await panel.getByLabel('Page').press('Enter');
-  await expect(panel.getByText('The app crashed')).toBeVisible({timeout: 30000 * timeoutFactor});
+  await expect(panel.getByRole('heading', {name: 'The app crashed'})).toBeVisible({timeout: 30000 * timeoutFactor});
   await expect(panel.getByText(/It stopped .* with an error\./)).toBeVisible();
   await expect(panel.locator('.agent-preview-log')).toContainText("Error: Cannot find module './theme'\n    at src/pages/Settings.tsx:3:1");
   await panel.getByRole('button', {name: 'Ask the agent to fix it'}).click();
@@ -261,7 +270,9 @@ test('on a phone the driver opens the app full screen from a folded line, and As
   const app = page.frameLocator('.agent-preview-frame');
   const shows = async (heading: string) => {
     const again = dialog.getByRole('button', {name: 'Try again'});
+    const real = dialog.getByRole('button', {name: 'Show the real page instead'}); // the host has no preview browser
     await expect(async () => { // the test server's one preview port is free within 10 seconds of the end of the run before
+      if (await real.isVisible()) await real.click();
       if (await again.isVisible()) await again.click();
       await expect(app.getByRole('heading', {name: heading})).toBeVisible({timeout: 2000});
     }).toPass({timeout: 30000 * timeoutFactor});
@@ -347,7 +358,7 @@ test('on a phone the driver opens the app full screen from a folded line, and As
   await shows('Settings');
   await more.click();
   await dialog.getByRole('button', {name: 'Stop the app'}).click();
-  await expect(dialog.getByText('The app was stopped')).toBeVisible({timeout: 30000 * timeoutFactor});
+  await expect(dialog.getByRole('heading', {name: 'The app was stopped'})).toBeVisible({timeout: 30000 * timeoutFactor});
   expect(await noSideways()).toBe(true);
   await dialog.getByRole('button', {name: 'Chat'}).click();
   const stopped = page.getByRole('button', {name: 'Preview · the app stopped'});
@@ -355,7 +366,7 @@ test('on a phone the driver opens the app full screen from a folded line, and As
   await page.setViewportSize({width: 1280, height: 900}); // grown while open: it goes on in the Preview tab
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('tab', {name: /Preview/})).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#agent-side-panel-preview').getByText('The app was stopped')).toBeVisible();
+  await expect(page.locator('#agent-side-panel-preview').getByRole('heading', {name: 'The app was stopped'})).toBeVisible();
   await expect(stopped).toBeHidden();
 });
 
@@ -385,12 +396,15 @@ test("an app started by hand in a shared project folder's Terminal shows in the 
   };
   const openPreview = async () => {
     await page.getByRole('tablist', {name: 'Side panel'}).getByRole('tab', {name: /Preview/}).click();
-    await expect(panel).toContainText('from your Terminal', {timeout: 60000 * timeoutFactor}); // the host says so with its next heartbeat
     const again = panel.getByRole('button', {name: 'Try again'});
+    const real = panel.getByRole('button', {name: 'Show the real page instead'}); // the host has no preview browser
+    await expect(real.or(panel.getByText('from your Terminal'))).toBeVisible({timeout: 60000 * timeoutFactor}); // the host finds the app with its next heartbeat
     await expect(async () => { // the test server's one preview port is free within 10 seconds of the end of the run before
+      if (await real.isVisible()) await real.click();
       if (await again.isVisible()) await again.click();
       await expect(page.frameLocator('.agent-preview-frame').getByRole('heading', {name: 'Home'})).toBeVisible({timeout: 2000});
     }).toPass({timeout: 30000 * timeoutFactor});
+    await expect(panel).toContainText('from your Terminal');
   };
 
   await openTerminal(paths[0]);

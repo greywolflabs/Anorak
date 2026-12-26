@@ -4,7 +4,6 @@
 package common
 
 import (
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -26,7 +25,7 @@ func OriginGate() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			origins := req.Header.Values("Origin")
-			if len(origins) > 1 || len(origins) == 1 && isPreviewOrigin(origins[0], req.Host) {
+			if len(origins) > 1 || len(origins) == 1 && isPreviewOrigin(origins[0]) {
 				http.Error(w, "Anorak refuses requests from this origin.", http.StatusForbidden)
 				return
 			}
@@ -90,25 +89,10 @@ func isOwnOrigin(origin, host string) bool {
 	return strings.EqualFold(o.Host, host)
 }
 
-// isPreviewOrigin reports whether an Origin is a preview's address: a port of PREVIEW_PORTS on Anorak's host name (or
-// the one the request came to), or a name under PREVIEW_DOMAIN.
-func isPreviewOrigin(origin, host string) bool {
+// isPreviewOrigin reports whether an Origin is a preview's address: a name under PREVIEW_DOMAIN.
+func isPreviewOrigin(origin string) bool {
 	o, ok := parseOrigin(origin)
-	if !ok {
-		return false
-	}
-	name, port := o.Hostname(), originPort(o)
-	if setting.AnorakAgents.IsPreviewHost(name) {
-		return true
-	}
-	if !setting.AnorakAgents.IsPreviewPort(port) {
-		return false
-	}
-	reqName, _, err := net.SplitHostPort(host)
-	if err != nil {
-		reqName = host
-	}
-	return strings.EqualFold(name, setting.AppDomain) || strings.EqualFold(name, reqName)
+	return ok && setting.AnorakAgents.IsPreviewHost(o.Hostname())
 }
 
 // parseOrigin reads an Origin's scheme and host, lower case, without its scheme's default port.
@@ -125,13 +109,6 @@ func parseOrigin(s string) (*url.URL, bool) {
 		}
 	}
 	return o, true
-}
-
-func originPort(o *url.URL) int {
-	if p, err := strconv.Atoi(o.Port()); err == nil {
-		return p
-	}
-	return defaultPort(o.Scheme)
 }
 
 func defaultPort(scheme string) int {

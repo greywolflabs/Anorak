@@ -14,7 +14,11 @@ import (
 )
 
 func TestNodeToolsMatchTheValidator(t *testing.T) {
+	was := pipeline.PullReviewsOn
+	pipeline.PullReviewsOn = func() bool { return true }
+	defer func() { pipeline.PullReviewsOn = was }()
 	assert.Equal(t, pipeline.NodeTools, NodeTools)
+	assert.Subset(t, NodeTools, NodeToolsBeforeToolSet)
 	assert.Equal(t, pipeline.MaxOutputs, MaxNodeOutputs)
 	for _, name := range NodeTools[len(PipelineNodeTools):] {
 		spec, ok := pipeline.LookupTool(name)

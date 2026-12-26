@@ -1,6 +1,7 @@
 {{range .comments}}
 
 {{$createdStr:= DateUtils.TimeSince .CreatedUnix}}
+{{$made := and $.root.AgentPullReview (index $.root.AgentPullReview.Made .ID)}}
 <div class="comment" id="{{.HashTag}}">
 	<div class="tw-mt-2 tw-mr-4">
 		{{if .OriginalAuthor}}
@@ -28,6 +29,7 @@
 				{{else}}
 					<span class="tw-text-text-light muted-links">
 						{{template "shared/user/namelink" .Poster}}
+						{{if $made}}{{template "repo/issue/agent_made_comment_badge" dict "Made" $made "Poster" .Poster}}{{end}}
 						{{ctx.Locale.Tr "repo.issues.commented_at" .HashTag $createdStr}}
 					</span>
 				{{end}}
@@ -58,6 +60,7 @@
 		</div>
 		<div class="ui attached segment comment-body">
 			<div class="render-content markup" {{if or $.Permission.IsAdmin $.HasIssuesOrPullsWritePermission (and $.root.IsSigned (eq $.root.SignedUserID .PosterID))}}data-can-edit="true"{{end}}>
+			{{if and $made (eq $made.Severity "high")}}<span class="ui mini basic red label agent-severity">{{ctx.Locale.Tr "agents.pull_review.severity_high"}}</span>{{else if and $made (eq $made.Severity "medium")}}<span class="ui mini basic orange label agent-severity">{{ctx.Locale.Tr "agents.pull_review.severity_medium"}}</span>{{else if and $made (eq $made.Severity "low")}}<span class="ui mini basic label agent-severity">{{ctx.Locale.Tr "agents.pull_review.severity_low"}}</span>{{end}}
 			{{if .RenderedContent}}
 				{{.RenderedContent}}
 			{{else}}
@@ -68,6 +71,9 @@
 			<div class="edit-content-zone tw-hidden" data-update-url="{{$.root.RepoLink}}/comments/{{.ID}}" data-content-version="{{.ContentVersion}}" data-context="{{$.root.RepoLink}}" data-attachment-url="{{$.root.RepoLink}}/comments/{{.ID}}/attachments"></div>
 			{{if .Attachments}}
 				{{template "repo/issue/view_content/attachments" dict "Attachments" .Attachments "RenderedContent" .RenderedContent}}
+			{{end}}
+			{{with and $made (index $.root.AgentPullReview.Suggestions .ID)}}
+				{{template "repo/issue/agent_suggestion" dict "Box" . "ID" $made.CommentID "Page" $.root.AgentPullReview "IssueLink" $.root.Issue.Link "RepoLink" $.root.RepoLink "CsrfTokenHtml" $.root.CsrfTokenHtml}}
 			{{end}}
 		</div>
 		{{$reactions := .Reactions.GroupByType}}

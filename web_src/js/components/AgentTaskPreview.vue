@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import {computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, watch} from 'vue';
 import SvgIcon from './SvgIcon.vue';
+import AgentTaskPicture, {type DrawnFrame} from './AgentTaskPicture.vue';
 import {GET, POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {copyToClipboardWithFeedback} from '../modules/clipboard.ts';
@@ -8,6 +9,7 @@ import {terminalRetryDelay} from '../features/agents/terminal-connection.ts';
 import {PassGate, appAddress, barPorts, crashLines, crashText, fenced, firstPath, idleTime, keptPort, lookEvery, phoneWidth, previewView, stillServes, stoppedText, validPath, type TaskApp, type TaskPreview} from '../features/agents/task-preview.ts';
 import {codePath, fromPage, namedPath, pictureThumb, type PageQuestion, type ToPage} from '../features/agents/preview-messages.ts';
 import {newIdempotencyKey} from '../features/agents/idempotency.ts';
+import {PictureConnection, cleanFileName, fileSize, maxPictureFile, pictureView, type BrowserReport, type PictureAt, type PictureChooser, type PictureDownload, type PictureState, type PictureWindow, type TicketAnswer} from '../features/agents/preview-stream.ts';
 
 // the Preview tab's panel (docs/anorak/agents.md, "The page"): the driver's view of the task's running app through a
 // one-time pass, or why there is none. active: the tab is the one open, or it is open full screen (full), where a page
@@ -26,6 +28,7 @@ const props = defineProps<{
   texts: Record<string, string>,
 }>();
 const phone = defineModel<boolean>('phone', {default: false});
+const real = defineModel<boolean>('real', {default: false}); // the Real page rather than the picture, kept per task
 const emit = defineEmits<{ask: [text: string], draft: [text: string], page: [question: PageQuestion], terminal: [], details: [], refresh: [], chat: []}>();
 
 const format = (text: string, ...args: Array<string | number>) => text.replace(/%\[(\d+)\][sd]/g, (m, n) => (Number(n) <= args.length ? String(args[Number(n) - 1]) : m));
@@ -50,9 +53,310 @@ let missed = 0; // looks in a row that found no agent host
 const looking = computed(() => props.active && visible.value);
 const asPhone = computed(() => phone.value || Boolean(props.full));
 const showing = computed(() => view.value === 'app' && looking.value);
-const unreachable = computed(() => view.value === 'app' && error.value === 'host_unreachable');
+const unreachable = computed(() => view.value === 'app' && (error.value === 'host_unreachable' || picture.value && picState.value === 'unreachable'));
 const problem = computed(() => ['crashed', 'stopped'].includes(view.value) || unreachable.value);
 const barred = computed(() => ['crashed', 'stopped'].includes(view.value) || (view.value === 'app' && Boolean(port.value))); // the states with the bar
+
+// the phone width's size badge, and the computer width a question names
+const viewEl = useTemplateRef<HTMLElement>('viewEl');
+const viewHeight = shallowRef(0);
+const viewWidth = shallowRef(0);
+const viewObserver = new ResizeObserver(([entry]) => {
+  viewHeight.value = Math.round(entry.contentRect.height);
+  viewWidth.value = Math.round(entry.contentRect.width);
+});
+watch(viewEl, (el, old) => {
+  if (old) viewObserver.unobserve(old);
+  if (el) viewObserver.observe(el);
+});
+
+// the live picture from the agent host's preview browser (docs/anorak/agents.md, "The panel (step 4)"), or, on a server
+// with a preview domain, the Real page in a frame once the driver chose it
+const realPage = computed(() => Boolean(props.preview.real_page));
+const picture = computed(() => !(realPage.value && real.value));
+const realHost = shallowRef(''); // the Real page's address, which the foot names
+const picState = shallowRef<PictureState>('opening');
+const picCode = shallowRef('');
+const cantShow = shallowRef<{browser?: BrowserReport | null, upgrade?: boolean}>({});
+const frame = shallowRef<DrawnFrame | null>(null);
+const cursor = shallowRef('default');
+const history = shallowRef({back: false, forward: false});
+const pageLoading = shallowRef(false);
+const keyboard = shallowRef(false); // the picture has it
+const touching = shallowRef(window.matchMedia('(pointer: coarse)').matches); // offers the Keyboard button
+const leaveId = useId();
+const pictureEl = useTemplateRef<InstanceType<typeof AgentTaskPicture>>('pictureEl');
+let conn: PictureConnection | null = null;
+// what the app made (drawing D): the newest download not saved yet, the newest window held, and a file picker that
+// couldn't open the person's own by itself
+const download = shallowRef<PictureDownload | null>(null);
+const newWindow = shallowRef<PictureWindow | null>(null);
+const chooser = shallowRef<PictureChooser | null>(null);
+const choosing = shallowRef(false); // the picker waits for Choose a file
+const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
+let copied = ''; // text the app copied, for the person's clipboard on their next click or key in the picture
+let picPath = '/'; // the app's last own path, which a new ticket opens at
+let openWhenSized = false;
+let openFresh = false; // what waits for the size forgets the tab there was
+const atApp = computed(() => view.value === 'app' && Boolean(port.value) && showing.value);
+const picOpening = computed(() => picture.value && atApp.value && !frame.value && ['opening', 'reconnecting'].includes(picState.value));
+const picNoBrowser = computed(() => picture.value && atApp.value && picState.value === 'no_browser');
+const picFailed = computed(() => picture.value && ['busy', 'error', 'ended', 'wrong_address', 'signed_out'].includes(picState.value));
+const quiet = computed(() => picOpening.value || picNoBrowser.value); // drawing C: the bar and the state, no foot
+const pageShown = computed(() => (picture.value ? Boolean(frame.value) && !picFailed.value : Boolean(src.value)));
+const picView = computed(() => {
+  const side = phone.value && !props.full;
+  return pictureView(side ? phoneWidth : viewWidth.value, side ? viewHeight.value - 1 : viewHeight.value, window.devicePixelRatio, asPhone.value); // the phone's frame has a top border
+});
+const pictureLabel = computed(() => (pageTitle.value ? format(props.texts.preview_picture_label, pageTitle.value, shownPath.value) : format(props.texts.preview_picture_label_path, shownPath.value)));
+const cantShowText = computed(() => {
+  const state = cantShow.value.browser?.state ?? 'old';
+  if (['unsupported', 'failed'].includes(state)) return {text: props.texts[`preview_cant_show_${state}`], command: ''};
+  if (cantShow.value.upgrade) return {text: props.texts.preview_cant_show_upgrade, command: 'curl -fsSL https://anorak.sh/install | sudo bash'};
+  if (state === 'no_libraries') return {text: format(props.texts.preview_cant_show_libraries, cantShow.value.browser!.detail ?? ''), command: ''};
+  return {text: props.texts.preview_cant_show_machine, command: 'sudo anorak agent-runner preview-browser-setup'};
+});
+
+// what a screen reader hears as the panel's state changes
+const announced = computed(() => {
+  if (view.value === 'crashed') return props.texts.preview_crashed_title;
+  if (view.value === 'stopped') return props.texts[props.app!.state === 'exited' ? 'preview_ended_title' : 'preview_stopped_title'];
+  if (unreachable.value) return props.texts.preview_unreachable_title;
+  if (picNoBrowser.value) return props.texts.preview_cant_show_title;
+  if (picOpening.value) return props.texts.preview_opening_title;
+  if (choosing.value) return props.texts.preview_chooser;
+  if (newWindow.value) return windowLine.value.join(newWindow.value.path || newWindow.value.url);
+  if (download.value) return `${downloadLine.value.before}${download.value.name}${downloadLine.value.after}`;
+  return '';
+});
+const pictureFailure = computed(() => {
+  if (picState.value === 'wrong_address') return props.texts.preview_wrong_address;
+  if (picState.value === 'signed_out') return props.texts.preview_signed_out;
+  return props.texts[`preview_error_${picCode.value}`] ?? props.texts.preview_error;
+});
+
+// the tab's picture of this task, kept so a reload of the page comes back to the same tab of the host's browser
+const picKey = () => `agents-preview-pic:${props.taskUrl}`;
+function keptPic(): string {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(picKey()) ?? 'null');
+    return kept?.port === port.value && typeof kept.pic === 'string' ? kept.pic : '';
+  } catch {
+    return ''; // no storage, or something else's value: a new tab
+  }
+}
+function keepPic(value: {port: number, pic: string} | null) {
+  try {
+    if (value) sessionStorage.setItem(picKey(), JSON.stringify(value));
+    else sessionStorage.removeItem(picKey());
+  } catch {} // without storage a reload opens a new tab
+}
+async function askTicket(pic: string): Promise<TicketAnswer> {
+  const v = picView.value, asked = port.value, mine = conn;
+  const resp = await POST(`${props.taskUrl}/preview/ticket`, {data: new URLSearchParams({
+    port: String(asked), path: picPath, width: String(v.width), height: String(v.height), ratio: String(v.ratio),
+    ...(v.phone && {phone: 'true'}), ...(pic && {pic}),
+  })});
+  const body = await resp.json().catch(() => ({}));
+  if (resp.ok && body.ticket) {
+    if (conn === mine && port.value === asked) keepPic({port: asked, pic: body.pic}); // not one the panel moved on from
+    return {ticket: body.ticket, pic: body.pic};
+  }
+  return {code: body.error ?? 'error', browser: body.browser, upgrade: body.upgrade === true};
+}
+function pictureUrl(ticket: string): string {
+  const url = new URL(`${props.taskUrl}/preview/picture`, window.location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.searchParams.set('ticket', ticket);
+  return url.href;
+}
+function setFrame(next: DrawnFrame | null) {
+  const old = frame.value;
+  frame.value = next;
+  old?.bitmap.close();
+}
+function pictureConnection(): PictureConnection {
+  if (conn) return conn;
+  const c: PictureConnection = new PictureConnection({
+    ticket: askTicket,
+    socketUrl: pictureUrl,
+    onState: (state, code, answer) => {
+      picState.value = state;
+      picCode.value = code;
+      if (state === 'no_browser') cantShow.value = answer && 'code' in answer ? {browser: answer.browser, upgrade: answer.upgrade} : {};
+      if (state === 'ended') emit('refresh'); // the app ended, or someone else drives now: the journal says which
+    },
+    onFrame: async (f, drawn) => {
+      try {
+        const bitmap = await createImageBitmap(new Blob([f.image], {type: 'image/jpeg'}));
+        if (conn !== c) { // closed while it decoded
+          bitmap.close();
+          return;
+        }
+        setFrame({bitmap, width: f.width, height: f.height});
+      } catch {} // a frame that doesn't decode is skipped
+      drawn();
+    },
+    onMessage: (m) => {
+      if (m.t === 'at') pictureAt(m.at);
+      else if (m.t === 'cursor') cursor.value = m.cursor;
+      else if (m.t === 'loading') pageLoading.value = m.on;
+      else if (m.t === 'copied') copyLater(m.text);
+      else if (m.t === 'download') download.value = m.download;
+      else if (m.t === 'window') newWindow.value = m.window;
+      else openChooser(m.chooser);
+    },
+  });
+  c.pic = keptPic();
+  conn = c;
+  return c;
+}
+function pictureAt(at: PictureAt) {
+  if (at.path) picPath = at.path;
+  pageAt(at.path || at.url, at.title);
+  history.value = {back: at.back, forward: at.forward};
+}
+// copyLater puts what the app copied on the person's clipboard: now when their click or key in the picture still
+// allows it, else at the next one; a write the browser refuses waits for the next one too
+function copyLater(text: string) {
+  copied = text;
+  if (navigator.userActivation?.isActive) writeCopied();
+}
+function writeCopied() {
+  if (!copied) return;
+  const text = copied;
+  navigator.clipboard.writeText(text).then(() => {
+    if (copied === text) copied = '';
+  }, () => {});
+}
+
+const pictureFiles = () => `${props.taskUrl}/preview/picture/${conn?.pic ?? ''}`;
+const downloadUrl = computed(() => (download.value ? `${pictureFiles()}/download/${download.value.id}` : ''));
+const downloadLine = computed(() => {
+  const [before, after] = props.texts.preview_downloaded.split('%[1]s');
+  return {before, after: after.replace('%[2]s', () => fileSize(download.value?.size ?? 0))};
+});
+const windowLine = computed(() => props.texts.preview_new_window.split('%s'));
+function showWindow() {
+  if (newWindow.value) sendPicture({t: 'show_window', id: newWindow.value.id});
+  newWindow.value = null;
+}
+
+// openChooser opens the person's own file picker for the app's: at once when the click that opened the app's still
+// allows it, else from Choose a file
+function openChooser(c: PictureChooser) {
+  chooser.value = c;
+  choosing.value = false;
+  const input = fileInput.value!;
+  input.value = '';
+  input.accept = c.accept;
+  input.multiple = c.multiple;
+  try {
+    if ('showPicker' in input) input.showPicker();
+    else (input as HTMLInputElement).click();
+  } catch {
+    choosing.value = true; // the browser wants a click of the person's
+  }
+}
+function chooseFile() {
+  choosing.value = false;
+  fileInput.value!.click();
+}
+function cancelChooser() {
+  if (chooser.value) sendPicture({t: 'chooser', id: chooser.value.id, files: []});
+  chooser.value = null;
+  choosing.value = false;
+}
+// uploadChosen sends the chosen files up, one by one, and gives the app's picker the ones that went
+async function uploadChosen() {
+  const c = chooser.value, files = Array.from(fileInput.value!.files ?? []).slice(0, c?.multiple ? 16 : 1);
+  if (!c) return;
+  chooser.value = null;
+  const ids: string[] = [];
+  let failed = '';
+  for (const file of files) {
+    if (file.size > maxPictureFile) {
+      failed = 'too_big';
+      continue;
+    }
+    const url = `${pictureFiles()}/upload?${new URLSearchParams({chooser: c.id, name: cleanFileName(file.name)})}`;
+    try {
+      const resp = await POST(url, {body: file, headers: {'content-type': 'application/octet-stream'}});
+      const body = await resp.json().catch(() => ({}));
+      if (resp.ok && body.id) ids.push(body.id);
+      else failed = body.error ?? 'error';
+    } catch {
+      failed = 'error';
+    }
+  }
+  if (failed) showErrorToast(props.texts[`preview_upload_${failed}`] ?? props.texts.preview_upload_error);
+  sendPicture({t: 'chooser', id: c.id, files: ids});
+}
+
+// openPicture opens the port's picture, coming back to the tab there is unless fresh, once the view has its size
+function openPicture(fresh = false) {
+  if (!port.value) return;
+  if (fresh) {
+    setFrame(null);
+    cursor.value = 'default';
+  }
+  if (!viewWidth.value || !viewHeight.value) {
+    openWhenSized = true;
+    openFresh ||= fresh;
+    return;
+  }
+  const again = fresh || openFresh;
+  openWhenSized = openFresh = false;
+  pictureConnection().open(again);
+}
+function closePicture(keep = false) {
+  if (!keep) keepPic(null);
+  conn?.dispose();
+  conn = null;
+  openWhenSized = openFresh = false;
+  setFrame(null);
+  picState.value = 'opening';
+  keyboard.value = false;
+  download.value = newWindow.value = chooser.value = null;
+  choosing.value = false;
+  copied = '';
+}
+function sendPicture(m: Record<string, unknown>) {
+  conn?.send(m);
+}
+let viewTimer: ReturnType<typeof setTimeout> | undefined;
+let sentView = '';
+watch(picView, (v) => {
+  if (openWhenSized && viewWidth.value && viewHeight.value) openPicture();
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => {
+    const key = JSON.stringify(v);
+    if (key === sentView || !conn?.live) return;
+    sentView = key;
+    sendPicture({t: 'view', ...v});
+  }, 150);
+});
+watch(frame, (f, old) => { // a new viewing's first frame: what it was opened at is what it has
+  if (f && !old) sentView = JSON.stringify(picView.value);
+});
+function showRealPage() {
+  if (menuOpen.value) closeMenu();
+  if (!picture.value) return;
+  closePicture();
+  real.value = true;
+  loadFrame();
+}
+function showPicture() {
+  if (menuOpen.value) closeMenu();
+  if (picture.value) return;
+  frameGate.next();
+  forgetPage();
+  clearTimeout(retryTimer);
+  error.value = src.value = '';
+  real.value = false;
+  picPath = shownPath.value; // the picture opens where the frame was
+  openPicture(true);
+}
 
 async function askPass(tab: boolean): Promise<{url?: string, code?: string}> {
   const resp = await POST(`${props.taskUrl}/preview`, {data: new URLSearchParams({port: String(port.value), path: shownPath.value, ...(tab && {tab: 'true'})})});
@@ -60,8 +364,14 @@ async function askPass(tab: boolean): Promise<{url?: string, code?: string}> {
   return resp.ok ? {url: body.url} : {code: body.error ?? 'error'};
 }
 
-// load asks a fresh pass for the frame: an answer that comes after something newer was asked is dropped
-async function load() {
+// load opens the app: its picture, or the real page in a frame after Show the real page instead
+function load() {
+  if (picture.value) openPicture();
+  else loadFrame();
+}
+
+// loadFrame asks a fresh pass for the frame: an answer that comes after something newer was asked is dropped
+async function loadFrame() {
   const n = frameGate.next();
   forgetPage();
   clearTimeout(retryTimer);
@@ -77,6 +387,7 @@ async function load() {
   error.value = '';
   missed = retries = 0;
   src.value = answer.url!;
+  realHost.value = new URL(answer.url!).host;
 }
 
 // what the app's page says of itself through its helper, taken only from the frame's last load
@@ -163,12 +474,18 @@ async function askPage() {
   asking.value = true;
   askEnds = Date.now() + askLimit;
   const width = asPhone.value ? 0 : Math.round(viewWidth.value), asked = port.value;
-  const drawn = new Promise<{at: string, png: Blob | null}>((resolve) => { drawing = (at, png) => resolve({at, png}) });
-  askPicture();
-  const {at, png} = await drawn;
-  clearTimeout(drawingTimer);
-  drawing = undefined;
-  nonces.picture = '';
+  let at: string, png: Blob | null;
+  if (picture.value) { // the preview browser's own picture of its tab
+    at = shownPath.value;
+    png = await (conn?.capture() ?? null);
+  } else {
+    const drawn = new Promise<{at: string, png: Blob | null}>((resolve) => { drawing = (at, png) => resolve({at, png}) });
+    askPicture();
+    ({at, png} = await drawn);
+    clearTimeout(drawingTimer);
+    drawing = undefined;
+    nonces.picture = '';
+  }
   const thumb = await pictureThumb(png, 88, 60);
   if (!askGate.current(n)) return;
   asking.value = false;
@@ -192,6 +509,8 @@ function reconnect() {
 }
 
 function unload() {
+  conn?.leave(); // the host keeps its tab a minute for the panel to come back
+  keyboard.value = false;
   frameGate.next();
   forgetPage();
   clearTimeout(retryTimer);
@@ -206,6 +525,8 @@ watch([showing, () => props.app?.run], ([shown, run], old) => {
     path.value = shownPath.value = firstPath(props.app);
     stopping.value = false;
     outputOpen.value = false;
+    closePicture(!old?.[1]); // only a new run forgets the picture: the page first sees none, then the run it reloaded on
+    picPath = shownPath.value;
   }
   if (shown) {
     port.value = keptPort(port.value, ports.value); // its ports may have moved while it was hidden
@@ -216,7 +537,7 @@ watch([showing, () => props.app?.run], ([shown, run], old) => {
   }
 }, {immediate: true});
 watch([() => props.full, showing], ([full, shown], [wasFull, wasShown]) => { // the frame moved between the side panel and full screen, where it would load its used pass again
-  if (full === wasFull || !shown || !wasShown) return;
+  if (full === wasFull || !shown || !wasShown || picture.value) return; // a picture only draws its last frame again
   unload();
   load();
 });
@@ -224,13 +545,16 @@ watch(ports, (now) => { // the port shown stopped listening
   const next = keptPort(port.value, now);
   if (next === port.value) return;
   port.value = next;
+  closePicture();
+  picPath = '/';
   if (!next) unload(); // none listens now: one coming back, even the same, loads afresh
   else if (showing.value) load();
 });
 
 function pickPort(e: Event) {
   port.value = Number((e.target as HTMLSelectElement).value);
-  path.value = shownPath.value = '/';
+  path.value = shownPath.value = picPath = '/';
+  closePicture();
   load();
 }
 const pathBad = shallowRef(false);
@@ -239,10 +563,21 @@ function goPath() {
   pathBad.value = !validPath(p);
   if (pathBad.value) return;
   path.value = shownPath.value = p;
+  typing = false;
+  if (picture.value && conn?.live) {
+    sendPicture({t: 'go', path: p});
+    return;
+  }
+  picPath = p;
+  if (picture.value) closePicture();
   load();
 }
 function reload() { // a fresh pass, never the frame's first address again
   if (outputOpen.value) readOutput();
+  if (view.value === 'app' && picture.value && conn?.live) {
+    sendPicture({t: 'reload'});
+    return;
+  }
   if (view.value === 'app') {
     load();
     return;
@@ -296,6 +631,10 @@ async function stopApp() {
   const body = await resp?.json().catch(() => ({}));
   showErrorToast(props.texts[`preview_error_${body?.error}`] ?? props.texts.preview_error);
 }
+function goHistory(t: 'back' | 'forward') {
+  closeMenu();
+  sendPicture({t});
+}
 function copyAddress() {
   copyToClipboardWithFeedback(menuButton.value!, appAddress(port.value, shownPath.value)); // the list closes under the pointer
   closeMenu();
@@ -306,11 +645,11 @@ function copyAddress() {
 let lookTimer: ReturnType<typeof setInterval> | undefined;
 async function look() {
   if (!showing.value) return;
-  const frame = src.value; // each load's own address
+  const loadedSrc = src.value; // each load's own address
   const resp = await POST(`${props.taskUrl}/preview/look`).catch(() => null); // a missed one only brings the idle stop nearer
   const code = resp && !resp.ok ? (await resp.json().catch(() => ({}))).error : '';
-  if (src.value !== frame) return; // it says nothing of the page loaded since
-  if (!showing.value || !frame || code !== 'host_unreachable') {
+  if (src.value !== loadedSrc) return; // it says nothing of the page loaded since
+  if (!showing.value || !loadedSrc || picture.value || code !== 'host_unreachable') { // a picture's own socket says the host is gone
     missed = 0;
     if (code && code !== 'host_unreachable') emit('refresh'); // the app ended, or someone else drives now
     return;
@@ -395,19 +734,6 @@ async function reopen() {
 }
 const onVisibility = () => { visible.value = document.visibilityState === 'visible' };
 
-// the phone width's size badge, and the computer width a question names
-const viewEl = useTemplateRef<HTMLElement>('viewEl');
-const viewHeight = shallowRef(0);
-const viewWidth = shallowRef(0);
-const viewObserver = new ResizeObserver(([entry]) => {
-  viewHeight.value = Math.round(entry.contentRect.height);
-  viewWidth.value = Math.round(entry.contentRect.width);
-});
-watch(viewEl, (el, old) => {
-  if (old) viewObserver.unobserve(old);
-  if (el) viewObserver.observe(el);
-});
-
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisibility);
   document.addEventListener('click', onDocClick);
@@ -422,30 +748,33 @@ onBeforeUnmount(() => {
   clearTimeout(lookSoon);
   clearTimeout(retryTimer);
   clearTimeout(drawingTimer);
+  clearTimeout(viewTimer);
+  closePicture(true);
   viewObserver.disconnect();
   for (const gate of [frameGate, askGate, tailGate, outputGate]) gate.next();
 });
 </script>
 
 <template>
-  <div class="agent-preview" :class="{'agent-preview-problem': problem, full}">
+  <div class="agent-preview" :class="{'agent-preview-problem': problem || quiet, full}">
+    <span class="tw-sr-only" role="status">{{ announced }}</span>
     <div v-if="full && !barred" class="agent-preview-bar">
       <button ref="chatButton" class="agent-preview-chat" type="button" :title="texts.preview_chat_title" @click="emit('chat')"><SvgIcon name="octicon-chevron-left"/>{{ texts.preview_chat }}</button>
     </div>
     <div v-if="view === 'off'" class="agent-preview-empty">
       <span class="agent-preview-big"><SvgIcon name="octicon-globe" :size="20"/></span>
-      <strong>{{ texts.preview_off_title }}</strong>
+      <strong role="heading" aria-level="3">{{ texts.preview_off_title }}</strong>
       <p>{{ texts[`preview_off_${preview.off}`] }}</p>
     </div>
     <div v-else-if="view === 'lock'" class="agent-preview-empty">
       <span class="agent-preview-big"><SvgIcon name="octicon-lock" :size="20"/></span>
-      <strong>{{ format(texts.preview_only_title, driverName) }}</strong>
+      <strong role="heading" aria-level="3">{{ format(texts.preview_only_title, driverName) }}</strong>
       <p>{{ format(texts.preview_only_text, driverName) }}</p>
       <p class="agent-preview-small">{{ format(texts.preview_only_hint, driverName) }}</p>
     </div>
     <div v-else-if="view === 'none'" class="agent-preview-empty">
       <span class="agent-preview-big"><SvgIcon name="octicon-globe" :size="20"/></span>
-      <strong>{{ texts.preview_none_title }}</strong>
+      <strong role="heading" aria-level="3">{{ texts.preview_none_title }}</strong>
       <p>{{ preview.reopen ? texts.preview_reopen_text : texts.preview_none_text }}</p>
       <div v-if="drives && (canAsk || terminal || preview.reopen)" class="agent-preview-acts">
         <button v-if="canAsk" class="ui small primary button" type="button" @click="emit('ask', texts.preview_ask_start_text)">{{ texts.preview_ask_start }}</button>
@@ -458,7 +787,7 @@ onBeforeUnmount(() => {
     </div>
     <div v-else-if="view === 'app' && !port" class="agent-preview-empty">
       <span class="agent-preview-big"><SvgIcon name="octicon-globe" :size="20"/></span>
-      <strong>{{ texts.preview_no_port_title }}</strong>
+      <strong role="heading" aria-level="3">{{ texts.preview_no_port_title }}</strong>
       <p>{{ texts.preview_no_port_text }}</p>
       <button v-if="!terminalApp" class="ui small basic button" type="button" :disabled="stopping" @click="stopApp">
         <SvgIcon name="octicon-square-fill"/> {{ texts[stopping ? 'preview_stopping' : 'preview_stop'] }}
@@ -487,14 +816,32 @@ onBeforeUnmount(() => {
           :aria-label="texts.preview_path_label" :aria-invalid="pathBad" :title="pageTitle || undefined" @keydown.enter.prevent="goPath" @input="typePath" @blur="leavePath"
         >
         <button class="agent-preview-ib" type="button" :aria-label="texts.preview_reload" :data-tooltip-content="texts.preview_reload" @click="reload"><SvgIcon name="octicon-sync"/></button>
+        <span v-if="realPage && !full" class="agent-preview-modes" role="group" :aria-label="texts.preview_view">
+          <button type="button" :aria-pressed="picture" @click="showPicture">{{ texts.preview_picture }}</button>
+          <button type="button" :aria-pressed="!picture" @click="showRealPage">{{ texts.preview_real }}</button>
+        </span>
         <span v-if="!full" class="agent-preview-widths" role="group" :aria-label="texts.preview_width">
           <button class="agent-preview-ib" type="button" :aria-pressed="phone" :aria-label="texts.preview_phone" :data-tooltip-content="texts.preview_phone" @click="phone = true"><SvgIcon name="octicon-device-mobile"/></button>
           <button class="agent-preview-ib" type="button" :aria-pressed="!phone" :aria-label="texts.preview_computer" :data-tooltip-content="texts.preview_computer" @click="phone = false"><SvgIcon name="octicon-device-desktop"/></button>
         </span>
-        <button v-if="!full" class="agent-preview-ib" type="button" :aria-label="texts.preview_new_tab" :data-tooltip-content="texts.preview_new_tab" @click="openTab"><SvgIcon name="octicon-link-external"/></button>
+        <button v-if="!full && !picture" class="agent-preview-ib" type="button" :aria-label="texts.preview_new_tab" :data-tooltip-content="texts.preview_new_tab" @click="openTab"><SvgIcon name="octicon-link-external"/></button>
+        <button
+          v-if="picture && frame && touching" class="agent-preview-chat" type="button" :aria-pressed="keyboard"
+          @mousedown.prevent @click="pictureEl?.toggleKeyboard()"
+        >
+          {{ texts.preview_keyboard }}
+        </button>
         <span ref="menuRoot" class="agent-preview-more" @keydown.esc="menuOpen && escapeMenu($event)">
           <button ref="menuButton" class="agent-preview-ib" type="button" :aria-label="texts.preview_more" :aria-expanded="menuOpen" :aria-controls="menuId" @click="menuOpen = !menuOpen"><SvgIcon name="octicon-kebab-horizontal"/></button>
           <ul v-if="menuOpen" :id="menuId" class="agent-preview-menu">
+            <li v-if="realPage && full">
+              <button v-if="picture" type="button" @click="showRealPage"><SvgIcon name="octicon-browser"/> {{ texts.preview_show_real }}</button>
+              <button v-else type="button" @click="showPicture"><SvgIcon name="octicon-image"/> {{ texts.preview_show_picture }}</button>
+            </li>
+            <template v-if="picture">
+              <li><button type="button" :disabled="!history.back || !pageShown" @click="goHistory('back')"><SvgIcon name="octicon-arrow-left"/> {{ texts.preview_back }}</button></li>
+              <li><button type="button" :disabled="!history.forward || !pageShown" @click="goHistory('forward')"><SvgIcon name="octicon-arrow-right"/> {{ texts.preview_forward }}</button></li>
+            </template>
             <li v-if="terminalApp"><span class="agent-preview-menu-note">{{ texts.preview_stop_terminal }}</span></li>
             <li v-else><button type="button" :disabled="stopping" @click="stopApp"><SvgIcon name="octicon-square-fill"/> {{ texts[stopping ? 'preview_stopping' : 'preview_stop'] }}</button></li>
             <li v-if="!terminalApp"><button type="button" @click="openOutput"><SvgIcon name="octicon-log"/> {{ texts.preview_show_output }}</button></li>
@@ -502,6 +849,29 @@ onBeforeUnmount(() => {
           </ul>
         </span>
       </div>
+      <div v-if="keyboard && !outputOpen" :id="leaveId" class="agent-preview-leave">
+        <span>{{ texts.preview_leave_hint }}</span>
+        <button class="agent-preview-chat" type="button" @mousedown.prevent @click="pictureEl?.release()">{{ texts.preview_leave }}</button>
+      </div>
+      <template v-if="picture && !outputOpen">
+        <div v-if="download" class="agent-preview-strip">
+          <SvgIcon class="agent-preview-strip-icon" name="octicon-paperclip" :size="14"/>
+          <span>{{ downloadLine.before }}<b>{{ download.name }}</b>{{ downloadLine.after }}</span>
+          <a class="agent-preview-plain sm" :href="downloadUrl" download @click="download = null">{{ texts.preview_save }}</a>
+        </div>
+        <div v-if="newWindow" class="agent-preview-strip">
+          <SvgIcon class="agent-preview-strip-icon" name="octicon-link-external" :size="14"/>
+          <span>{{ windowLine[0] }}<span class="agent-preview-mono">{{ newWindow.path || newWindow.url }}</span>{{ windowLine[1] }}</span>
+          <button class="agent-preview-plain sm" type="button" @click="showWindow">{{ texts.preview_show_window }}</button>
+        </div>
+        <div v-if="choosing" class="agent-preview-strip">
+          <SvgIcon class="agent-preview-strip-icon" name="octicon-upload" :size="14"/>
+          <span>{{ texts.preview_chooser }}</span>
+          <button class="agent-preview-plain sm" type="button" @click="cancelChooser">{{ texts.cancel }}</button>
+          <button class="agent-preview-plain sm" type="button" @click="chooseFile">{{ texts.preview_choose_file }}</button>
+        </div>
+      </template>
+      <input ref="fileInput" type="file" class="tw-sr-only" tabindex="-1" aria-hidden="true" @change="uploadChosen" @cancel="cancelChooser">
       <template v-if="outputOpen">
         <div class="agent-preview-output-head">
           <button ref="outputBack" class="ui small basic button" type="button" @click="outputOpen = false"><SvgIcon name="octicon-arrow-left"/> {{ texts.preview_output_back }}</button>
@@ -516,7 +886,7 @@ onBeforeUnmount(() => {
       </template>
       <div v-if="view === 'crashed'" v-show="!outputOpen" class="agent-preview-empty">
         <span class="agent-preview-big"><SvgIcon name="octicon-alert" :size="20"/></span>
-        <strong>{{ texts.preview_crashed_title }}</strong>
+        <strong role="heading" aria-level="3">{{ texts.preview_crashed_title }}</strong>
         <p>{{ crash.before }}<relative-time :datetime="app!.ended" prefix=""/>{{ crash.after }}</p>
         <template v-if="yours">
           <pre v-if="tail" ref="tailEl" class="agent-preview-log" role="region" tabindex="0" :aria-label="texts.preview_output_title">{{ tail }}</pre>
@@ -529,39 +899,59 @@ onBeforeUnmount(() => {
       </div>
       <div v-else-if="view === 'stopped'" v-show="!outputOpen" class="agent-preview-empty">
         <span class="agent-preview-big"><SvgIcon name="octicon-square" :size="20"/></span>
-        <strong>{{ texts[app!.state === 'exited' ? 'preview_ended_title' : 'preview_stopped_title'] }}</strong>
+        <strong role="heading" aria-level="3">{{ texts[app!.state === 'exited' ? 'preview_ended_title' : 'preview_stopped_title'] }}</strong>
         <p>{{ stopped }}</p>
         <div v-if="preview.reopen || canAsk" class="agent-preview-acts">
           <button v-if="preview.reopen" class="ui small primary button" type="button" :disabled="reopening" @click="reopen">{{ texts.preview_reopen }}</button>
           <button v-else class="ui small primary button" type="button" @click="emit('ask', texts.preview_ask_start_text)">{{ texts.preview_ask_again }}</button>
         </div>
       </div>
-      <div v-else-if="unreachable" v-show="!outputOpen" class="agent-preview-empty" role="status">
+      <div v-else-if="unreachable" v-show="!outputOpen" class="agent-preview-empty">
         <span class="agent-preview-big"><SvgIcon name="anorak-no-connection" :size="20"/></span>
-        <strong>{{ texts.preview_unreachable_title }}</strong>
+        <strong role="heading" aria-level="3">{{ texts.preview_unreachable_title }}</strong>
         <p>{{ texts.preview_unreachable_text }}</p>
         <div class="agent-preview-acts"><button class="ui small basic button" type="button" @click="reconnect">{{ texts.preview_reconnect }}</button></div>
       </div>
-      <div v-else v-show="!outputOpen" ref="viewEl" class="agent-preview-view" :class="{phone: phone && !full}">
-        <div v-if="error" class="agent-preview-empty">
+      <div v-else-if="picNoBrowser" v-show="!outputOpen" class="agent-preview-empty">
+        <span class="agent-preview-big"><SvgIcon name="octicon-alert" :size="20"/></span>
+        <strong role="heading" aria-level="3">{{ texts.preview_cant_show_title }}</strong>
+        <p>{{ cantShowText.text }}</p>
+        <div v-if="cantShowText.command" class="agent-preview-cmd">{{ cantShowText.command }}</div>
+        <div v-if="realPage" class="agent-preview-acts"><button class="agent-preview-plain" type="button" @click="showRealPage">{{ texts.preview_real_page }}</button></div>
+      </div>
+      <div v-else v-show="!outputOpen" ref="viewEl" class="agent-preview-view" :class="{phone: phone && !full, quiet: picOpening}" :aria-busy="picture && pageLoading">
+        <div v-if="picture && picFailed" class="agent-preview-empty">
+          <p>{{ pictureFailure }}</p>
+          <button v-if="picState !== 'signed_out'" class="ui small basic button" type="button" @click="openPicture(true)">{{ texts.preview_try_again }}</button>
+        </div>
+        <div v-else-if="picOpening" class="agent-preview-empty">
+          <span class="agent-preview-spin" aria-hidden="true"/>
+          <strong role="heading" aria-level="3">{{ texts.preview_opening_title }}</strong>
+          <p>{{ texts.preview_opening_text }}</p>
+        </div>
+        <AgentTaskPicture
+          v-else-if="picture && frame" ref="pictureEl" class="agent-preview-picture" :frame="frame" :width="picView.width" :height="picView.height" :label="pictureLabel"
+          :described-by="leaveId" :cursor="cursor" :send="sendPicture" @keyboard="keyboard = $event" @touched="touching = true" @gesture="writeCopied"
+        />
+        <div v-else-if="!picture && error" class="agent-preview-empty">
           <p>{{ texts[`preview_error_${error}`] ?? texts.preview_error }}</p>
           <button class="ui small basic button" type="button" @click="load">{{ texts.preview_try_again }}</button>
         </div>
         <iframe
-          v-else-if="src" ref="frameEl" class="agent-preview-frame" :src="src" @load="frameLoaded" :title="pageTitle || format(texts.preview_frame_title, port)" referrerpolicy="no-referrer"
+          v-else-if="!picture && src" ref="frameEl" class="agent-preview-frame" :src="src" @load="frameLoaded" :title="pageTitle || format(texts.preview_frame_title, port)" referrerpolicy="no-referrer"
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
         />
         <span v-if="phone && !full && !error" class="agent-preview-size">{{ phoneWidth }} × {{ viewHeight - 14 }}</span>
       </div>
-      <div v-if="!problem && full && canType" class="agent-preview-foot full">
-        <button class="agent-preview-ask" type="button" :disabled="!src || asking || outputOpen" :aria-busy="asking" @click="askPage"><SvgIcon name="octicon-comment" :size="14"/> {{ texts.preview_ask_page }}</button>
+      <div v-if="!problem && !quiet && full && canType" class="agent-preview-foot full">
+        <button class="agent-preview-ask" type="button" :disabled="!pageShown || asking || outputOpen" :aria-busy="asking" @click="askPage"><SvgIcon name="octicon-comment" :size="14"/> {{ texts.preview_ask_page }}</button>
       </div>
-      <div v-else-if="!problem" class="agent-preview-foot">
+      <div v-else-if="!problem && !quiet" class="agent-preview-foot">
         <span class="agent-live" aria-hidden="true"/>
         <span class="agent-preview-foot-text">
-          {{ texts[stopping ? 'preview_stopping' : 'preview_live_from'] }} · <span class="tw-font-mono">localhost:{{ port }}</span><template v-if="terminalApp"> · {{ texts.preview_from_terminal }}</template>
+          {{ texts[stopping ? 'preview_stopping' : picture ? 'preview_live_picture' : 'preview_live_from'] }} · <span class="tw-font-mono">{{ !picture && realHost ? realHost : `localhost:${port}` }}</span><template v-if="terminalApp"> · {{ texts.preview_from_terminal }}</template>
         </span>
-        <button v-if="canType" class="agent-preview-ask" type="button" :disabled="!src || asking || outputOpen" :aria-busy="asking" @click="askPage"><SvgIcon name="octicon-comment" :size="14"/> {{ texts.preview_ask_page }}</button>
+        <button v-if="canType" class="agent-preview-ask" type="button" :disabled="!pageShown || asking || outputOpen" :aria-busy="asking" @click="askPage"><SvgIcon name="octicon-comment" :size="14"/> {{ texts.preview_ask_page }}</button>
       </div>
     </template>
   </div>
@@ -605,6 +995,7 @@ onBeforeUnmount(() => {
 .agent-preview-empty strong {
   color: var(--color-text);
   font-size: 14px;
+  font-weight: var(--font-weight-bold);
 }
 
 .agent-preview-empty p {
@@ -621,6 +1012,91 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   background: var(--color-box-header);
   color: var(--color-text-light-2);
+}
+
+.agent-preview-spin { /* the mockup's .spin */
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-secondary-dark-1);
+  border-radius: 50%;
+  animation: agent-preview-spin 1s linear infinite;
+}
+
+@keyframes agent-preview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-preview-spin {
+    animation: none;
+  }
+}
+
+.agent-preview-cmd { /* the mockup's .cmd */
+  padding: 5px 8px;
+  border: 1px solid var(--color-secondary);
+  border-radius: 6px;
+  font: 12px/1.45 var(--fonts-monospace);
+}
+
+.agent-preview-plain { /* the mockup's .btn */
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 6px;
+  background: var(--color-box-body);
+  color: var(--color-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agent-preview-plain:hover {
+  background: var(--color-hover);
+}
+
+.agent-preview-leave, /* the mockup's .strip: the picture has the keyboard */
+.agent-preview-strip { /* and what the app made, drawing D */
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-secondary);
+  background: var(--color-box-body);
+  color: var(--color-text-light);
+  font-size: 12px;
+}
+
+.agent-preview-leave span,
+.agent-preview-strip > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-preview-strip-icon {
+  color: var(--color-text-light-2);
+}
+
+.agent-preview-mono { /* the mockup's .mono */
+  font-family: var(--fonts-monospace);
+}
+
+.agent-preview-plain.sm { /* the mockup's .btn.sm */
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.agent-preview-view.phone .agent-preview-picture {
+  box-sizing: content-box;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
 }
 
 .agent-preview-log { /* the mockup's .log */
@@ -796,6 +1272,33 @@ onBeforeUnmount(() => {
   color: var(--color-text);
 }
 
+.agent-preview-modes { /* the mockup's .tseg */
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.agent-preview-modes button {
+  padding: 3px 9px;
+  line-height: 1.45; /* the mockup's body line-height, which buttons otherwise reset */
+  border: 0;
+  background: none;
+  color: var(--color-text-light-2);
+  cursor: pointer;
+}
+
+.agent-preview-modes button:hover {
+  color: var(--color-text);
+}
+
+.agent-preview-modes button[aria-pressed="true"] {
+  background: var(--color-box-header);
+  color: var(--color-text);
+}
+
 .agent-preview-more {
   position: relative;
   flex: none;
@@ -845,6 +1348,11 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+.agent-preview-view.quiet { /* drawing C centres Opening the app */
+  display: flex;
+  flex-direction: column;
 }
 
 .agent-preview-view.phone {

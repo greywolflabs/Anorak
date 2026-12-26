@@ -77,7 +77,7 @@ func (m *TerminalControlMessage) CheckAppOpen() error {
 		m.Kind != WorkspaceBuild && m.Kind != WorkspaceProjectFolder || m.Task < 0 || m.Kind == WorkspaceBuild && m.Task < 1 ||
 		(m.Run == "") == (m.Window == "") || m.Run != "" && (!ValidID(m.Run) || m.Task < 1) || m.Window != "" && !appWindowRe.MatchString(m.Window) ||
 		m.Port < 1 || m.Port > 65535 || m.Attachment != "" || m.Protocol != 0 || m.Generation != 0 || m.Rows != 0 || m.Cols != 0 ||
-		m.Code != "" || m.Stage != "" || m.Project != nil || m.Login != nil || m.Req != "" || m.Max != 0 {
+		m.Code != "" || m.Stage != "" || m.Project != nil || m.Login != nil || m.Req != "" || m.Max != 0 || m.Pic != "" || m.Path != "" || m.View != nil || m.File != "" || m.Name != "" || m.Size != 0 {
 		return fmt.Errorf("%w: an app_open", ErrTerminalControl)
 	}
 	return nil
@@ -100,9 +100,9 @@ func (m *TerminalControlMessage) CheckAppClose() error {
 	return nil
 }
 
-// CheckAppFailed checks an app_failed, of a connection or of a read.
+// CheckAppFailed checks an app_failed, of a connection, a read or a picture's viewing.
 func (m *TerminalControlMessage) CheckAppFailed() error {
-	if m.Type == AppOpenFailed && (m.Conn == "") != (m.Req == "") && ValidTerminalAttachment(m.Conn+m.Req) && ValidPreviewFailure(m.Code) {
+	if m.Type == AppOpenFailed && (m.Conn == "") != (m.Req == "") && ValidTerminalAttachment(m.Conn+m.Req) && ValidPictureFailure(m.Code) {
 		return nil
 	}
 	return fmt.Errorf("%w: an app_failed", ErrTerminalControl)

@@ -265,6 +265,8 @@ type Capabilities struct {
 	// KeepSessions is the host's own file's keep_sessions, which wins over the host page's switch; absent when the file
 	// has none.
 	KeepSessions *bool `json:"keep_sessions,omitzero"`
+	// PreviewBrowser is the host's preview browser as its last check found it, from a host with ExtensionPreviews.
+	PreviewBrowser *PreviewBrowserReport `json:"preview_browser,omitzero"`
 }
 
 // Supports reports whether the runner can run a turn on engine with login.
@@ -337,6 +339,14 @@ func (c *Capabilities) Validate() error {
 		if modelsSize += ModelsSize(e.Models); modelsSize > MaxHostModelsBytes {
 			return fmt.Errorf("the engines list more than %d bytes of models", MaxHostModelsBytes)
 		}
+	}
+	if c.PreviewBrowser != nil {
+		if err := c.PreviewBrowser.Validate(); err != nil {
+			return err
+		}
+	}
+	if slices.Contains(c.Extensions, ExtensionPreviewBrowser) && (c.PreviewBrowser == nil || c.PreviewBrowser.State != PreviewBrowserReady || !slices.Contains(c.Extensions, ExtensionPreviews)) {
+		return errors.New("a host lists the preview browser only beside previews, while it is ready")
 	}
 	if c.Platform != "" && !slices.Contains(acpPlatforms, c.Platform) {
 		return fmt.Errorf("platform %q isn't a kind of machine Anorak runs agents on", c.Platform)

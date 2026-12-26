@@ -283,6 +283,9 @@ func (e *Engine) Start(ctx context.Context, turn *runner.Turn) (runner.Session, 
 // turn's next attempt carries on from the conversation.
 func (e *Engine) Resume(ctx context.Context, turn *runner.Turn) (runner.Session, error) {
 	var st state
+	if pullTurn(turn.Lease) { // it keeps no session: the next attempt starts over
+		return nil, runner.ErrResumeUnsupported
+	}
 	if raw := turn.State.Saved(); len(raw) == 0 || json.Unmarshal(raw, &st) != nil || st.Published {
 		return nil, runner.ErrResumeUnsupported
 	}
@@ -339,6 +342,11 @@ func (e *Engine) Continue(ctx context.Context, turn *runner.Turn) (runner.Sessio
 	return s, err
 }
 
+// pullTurn reports whether the turn is a pull request's review or reply turn.
+func pullTurn(l *agent.Lease) bool {
+	return l.Mode == agent.PhaseReview && l.Review != nil && l.Review.Pull != nil
+}
+
 // reviewRule is what a review turn refuses.
 const reviewRule = "Anything that changes something is refused without asking."
 
@@ -365,6 +373,9 @@ func (e *Engine) args(turn *runner.Turn, sessionArgs ...string) ([]string, error
 		args = append(args, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--permission-mode", "manual")
 	case turn.Lease.Mode == agent.PhasePlan: // a build turn keeps the account's own permission mode and MCP servers
 		args = append(args, "--permission-mode", "plan", "--strict-mcp-config", "--settings", planSettings) // only Anorak's own server, as Codex's planning turns
+	case pullTurn(turn.Lease): // a pull request's: as a node turn, the runner's tools alone, bounded by the runner
+		args = append(args, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--settings", `{"disableAllHooks":true}`, "--disable-slash-commands",
+			"--permission-mode", "manual", "--max-turns="+strconv.Itoa(agent.MaxPullReviewCalls+2), "--no-session-persistence")
 	case turn.Lease.Mode == agent.PhaseReview: // reading tools, the runner's own, and only the person's settings, not the reviewed change's
 		args = append(args, "--permission-mode", "plan", "--tools", strings.Join(slices.Sorted(maps.Keys(reviewTools)), ","), "--strict-mcp-config", "--setting-sources", "user")
 	case turn.Lease.Mode == agent.PhaseNode: // the runner's tools alone, no settings file (so no hooks or plugins), a bounded number of turns
@@ -410,7 +421,7 @@ func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.Hi
 		return nil, unsent(err)
 	}
 	s := &session{
-		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, modelServer: turn.Lease.ModelServer != nil, version: e.Version(), state: turn.State, st: st, log: turn.Log,
+		mode: turn.Lease.Mode, memoryReview: turn.MemoryReview, pull: pullTurn(turn.Lease), modelServer: turn.Lease.ModelServer != nil, version: e.Version(), state: turn.State, st: st, log: turn.Log,
 		keep: turn.Keep, records: turn.Lease.KeptSessions && !turn.MemoryReview, base: st.Cost, baseBy: st.Tokens, total: st.Cost,
 		out: make(chan runner.Output), requests: make(chan func()), loopDone: make(chan struct{}), stopped: make(chan struct{}), slot: make(chan struct{}, 1),
 		settled: map[string]bool{}, grants: h.Grants, never: h.Never, decisions: turn.Lease.Decisions, withdraws: turn.Lease.WithdrawApprovals, denied: map[string]bool{},
@@ -460,6 +471,12 @@ func (e *Engine) open(ctx context.Context, turn *runner.Turn, h *conversation.Hi
 	}
 	if ready.Version != "" {
 		s.version = ready.Version
+	}
+	if s.pull && (ready.Version == "" || !agent.PullReviewChecked(Name, ready.Version)) { // the CLI's own word, never an older probe // before the prompt, which holds the pull request
+		_ = s.conn.Close()
+		_ = proc.Stop()
+		_ = proc.Wait()
+		return nil, unsent(fmt.Errorf("%w: Claude Code %s isn't one Anorak checked loads none of a pull request's instructions", runner.ErrPullReviewUnsupported, s.version))
 	}
 	go s.run()
 	blocks := make([]Image, 0, len(images))

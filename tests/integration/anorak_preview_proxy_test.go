@@ -144,30 +144,34 @@ type previewReply struct {
 
 func (r *previewReply) Cookies() []*http.Cookie { return r.cookies }
 
-// freePorts finds n ports in a row nothing listens on.
-func freePorts(t *testing.T, n int) int {
-	for range 50 {
-		ln, err := net.Listen("tcp", net.JoinHostPort(setting.HTTPAddr, "0"))
-		require.NoError(t, err)
-		first, free := int(netip.MustParseAddrPort(ln.Addr().String()).Port()), true
-		_ = ln.Close()
-		for p := first; p < first+n && free; p++ {
-			ln, err := net.Listen("tcp", net.JoinHostPort(setting.HTTPAddr, strconv.Itoa(p)))
-			if free = err == nil; free {
-				_ = ln.Close()
-			}
-		}
-		if free {
-			return first
-		}
-	}
-	t.Fatal("no free ports")
-	return 0
+// secureJar keeps a preview's Secure cookies over the test server's HTTP, as a browser does on localhost names.
+type secureJar struct{ *cookiejar.Jar }
+
+func (j secureJar) SetCookies(u *url.URL, cs []*http.Cookie) { j.Jar.SetCookies(asHTTPS(u), cs) }
+
+func (j secureJar) Cookies(u *url.URL) []*http.Cookie { return j.Jar.Cookies(asHTTPS(u)) }
+
+func asHTTPS(u *url.URL) *url.URL {
+	s := *u
+	s.Scheme = "https"
+	return &s
 }
 
-// TestAnorakPreviewProxy serves a task's app to its driver on a preview port and refuses everyone and everything
-// else: the pass, the cookie, only the preview's own pages, the app's headers and cookies, a WebSocket, checks that
-// end a preview, the switch, a preview domain, and the Preview tab's state, Stop and heartbeat.
+// oldPreviewPorts lists the ports of the old PREVIEW_PORTS default that take a connection now.
+func oldPreviewPorts() (open []int) {
+	for p := 47100; p <= 47131; p++ {
+		if c, err := net.DialTimeout("tcp", net.JoinHostPort(setting.HTTPAddr, strconv.Itoa(p)), 200*time.Millisecond); err == nil {
+			_ = c.Close()
+			open = append(open, p)
+		}
+	}
+	return open
+}
+
+// TestAnorakPreviewProxy serves a task's app to its driver as the Real page under a preview domain and refuses
+// everyone and everything else: the pass, the cookie, only the preview's own pages, the app's headers and cookies, a
+// WebSocket, checks that end a preview, the switch, no listener on the old preview ports, and the Preview tab's state,
+// Stop and heartbeat.
 func TestAnorakPreviewProxy(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		ctx := t.Context()
@@ -176,9 +180,8 @@ func TestAnorakPreviewProxy(t *testing.T) {
 		defer test.MockVariableValue(&anorak_runner_router.TerminalControlCheck, 200*time.Millisecond)()
 		defer test.MockVariableValue(&runner.TerminalReconnectMax, time.Hour)()
 		defer test.MockVariableValue(&anorak_model.PreviewsINI, optional.Some(true))()
-		first := freePorts(t, 2)
-		defer test.MockVariableValue(&setting.AnorakAgents.PreviewPortFirst, first)()
-		defer test.MockVariableValue(&setting.AnorakAgents.PreviewPortLast, first+1)()
+		defer test.MockVariableValue(&setting.AnorakAgents.PreviewDomain, "preview.test")()
+		oldPortsOpen := oldPreviewPorts() // whatever else listens there
 		defer test.MockVariableValue(&preview.ClaimRenew, 200*time.Millisecond)()
 		defer test.MockVariableValue(&preview.RecheckOpen, 300*time.Millisecond)()
 		defer test.MockVariableValue(&preview.CheckCache, time.Duration(0))()
@@ -215,11 +218,19 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			req := NewRequestWithValues(t, "POST", askPath, map[string]string{"port": strconv.Itoa(port), "path": "/hello?x=1"})
 			return DecodeJSON(t, s.MakeRequest(t, req, status), map[string]string{})
 		}
-		jar, err := cookiejar.New(nil)
+		plainJar, err := cookiejar.New(nil)
 		require.NoError(t, err)
+		jar := secureJar{plainJar}
 		jar.SetCookies(appURL, []*http.Cookie{driver.GetRawCookie(setting.SessionConfig.CookieName)}) // a browser's jar: TestSession's keeps attributes as cookies
-		browser := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		pass := func(t *testing.T, port, status int) map[string]string { // the driver's browser asks
+		toAnorak := func() *http.Transport {                                                          // every name under the domain is Anorak's, as its wildcard DNS says
+			return &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, u.Host)
+			}}
+		}
+		noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		browser := &http.Client{Jar: jar, Transport: toAnorak(), CheckRedirect: noRedirect}
+		stranger := &http.Client{Transport: toAnorak(), CheckRedirect: noRedirect} // another browser: no cookies
+		pass := func(t *testing.T, port, status int) map[string]string {           // the driver's browser asks
 			res, err := browser.PostForm(appURL.String()+strings.TrimPrefix(askPath, "/"), url.Values{"port": {strconv.Itoa(port)}, "path": {"/hello?x=1"}})
 			require.NoError(t, err)
 			defer res.Body.Close()
@@ -264,21 +275,20 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			driver.MakeRequest(t, NewRequestWithValues(t, "POST", askPath, map[string]string{"port": strconv.Itoa(appPort), "path": "//evil.example"}), http.StatusBadRequest)
 
 			passURL := pass(t, appPort, http.StatusOK)["url"]
-			require.True(t, strings.HasPrefix(passURL, "http://localhost:"+strconv.Itoa(first)) || strings.HasPrefix(passURL, "http://localhost:"+strconv.Itoa(first+1)), passURL)
-			res, body := do(t, http.DefaultClient, "GET", passURL, nil)
-			assert.Equal(t, http.StatusForbidden, res.StatusCode, "another browser hasn't the pass's cookie")
-			assert.Equal(t, preview.CodeNotAllowed, res.Header.Get("X-Anorak-Preview-Error"))
-			assert.Contains(t, body, `data-preview-error="not_allowed"`)
+			p, err := url.Parse(passURL)
+			require.NoError(t, err)
+			assert.Regexp(t, `^[a-z2-7]{26}\.preview\.test$`, p.Hostname())
+			assert.Equal(t, appURL.Port(), p.Port())
+			for _, c := range jar.Cookies(appURL) {
+				assert.False(t, strings.HasPrefix(c.Name, "anorak_pv"), "Anorak's host gets no cookie of the pass's: %s", c.Name)
+			}
 
 			var wins atomic.Int32
 			var wg sync.WaitGroup
-			for range 4 { // redeemed once, however many ask at the same moment
+			for range 4 { // the pass alone gets in, once, however many ask at the same moment
 				wg.Go(func() {
 					req, _ := http.NewRequestWithContext(ctx, http.MethodGet, passURL, nil)
-					for _, c := range jar.Cookies(appURL) {
-						req.AddCookie(c)
-					}
-					if res, err := http.DefaultClient.Do(req); err == nil {
+					if res, err := stranger.Do(req); err == nil {
 						if res.StatusCode == http.StatusOK {
 							wins.Add(1)
 						}
@@ -290,10 +300,12 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			assert.EqualValues(t, 1, wins.Load())
 
 			passURL = pass(t, appPort, http.StatusOK)["url"]
-			_, err := db.GetEngine(ctx).Table("anorak_agent_preview_pass").Where("redeemed_unix = 0").Update(map[string]any{"expires_unix": time.Now().Unix() - 1})
+			_, err = db.GetEngine(ctx).Table("anorak_agent_preview_pass").Where("redeemed_unix = 0").Update(map[string]any{"expires_unix": time.Now().Unix() - 1})
 			require.NoError(t, err)
-			res, _ = do(t, browser, "GET", passURL, nil)
+			res, body := do(t, browser, "GET", passURL, nil)
 			assert.Equal(t, http.StatusForbidden, res.StatusCode, "a pass lasts a minute")
+			assert.Equal(t, preview.CodeNotAllowed, res.Header.Get("X-Anorak-Preview-Error"))
+			assert.Contains(t, body, `data-preview-error="not_allowed"`)
 
 			passURL = pass(t, appPort, http.StatusOK)["url"]
 			res, body = do(t, browser, "GET", passURL, nil)
@@ -307,7 +319,8 @@ func TestAnorakPreviewProxy(t *testing.T) {
 		})
 
 		origin := enter(t)
-		previewPort := strings.TrimPrefix(origin, "http://localhost:")
+		originURL, err := url.Parse(origin)
+		require.NoError(t, err)
 
 		t.Run("Proxy", func(t *testing.T) {
 			res, body := do(t, browser, "GET", origin+"/hello?x=1", map[string]string{"Authorization": "Basic dXNlcjI6cGFzc3dvcmQ=", "X-Forwarded-For": "10.0.0.1"})
@@ -319,7 +332,7 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			assert.Empty(t, seen["cookie"], "neither Anorak's cookies nor the preview's reach the app")
 			assert.Empty(t, seen["authorization"])
 			assert.Empty(t, seen["xff"])
-			assert.Equal(t, "localhost:"+previewPort, seen["xfh"])
+			assert.Equal(t, originURL.Host, seen["xfh"])
 			assert.Equal(t, "no-store", res.Header.Get("Cache-Control"))
 			assert.Equal(t, "same-origin", res.Header.Get("Referrer-Policy"))
 			assert.Equal(t, "frame-ancestors "+anorakOrigin, res.Header.Get("Content-Security-Policy"))
@@ -347,9 +360,8 @@ func TestAnorakPreviewProxy(t *testing.T) {
 
 		t.Run("OnlyItsOwnPages", func(t *testing.T) {
 			for name, h := range map[string]map[string]string{
-				"cross-site":     {"Sec-Fetch-Site": "cross-site"},
-				"same-site":      {"Sec-Fetch-Site": "same-site"},
-				"service worker": {"Service-Worker": "script"},
+				"cross-site": {"Sec-Fetch-Site": "cross-site"},
+				"same-site":  {"Sec-Fetch-Site": "same-site"},
 			} {
 				res, _ := do(t, browser, "GET", origin+"/", h)
 				assert.Equal(t, http.StatusForbidden, res.StatusCode, name)
@@ -360,8 +372,8 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			}
 			res, _ := do(t, browser, "POST", origin+"/form", nil)
 			assert.Equal(t, http.StatusForbidden, res.StatusCode, "no Origin")
-			res, _ = do(t, browser, "GET", origin+"/", map[string]string{"Host": "attacker.example:" + previewPort})
-			assert.Equal(t, http.StatusMisdirectedRequest, res.StatusCode)
+			res, _ = do(t, browser, "GET", origin+"/", map[string]string{"Host": originURL.Hostname() + ":1"})
+			assert.Equal(t, http.StatusMisdirectedRequest, res.StatusCode, "the label's name on another port")
 			res, body := do(t, browser, "GET", origin+"/__anorak/helper.js", nil) // Anorak's own answer, never the app's
 			if public.AssetFile("web_src/js/preview-helper.ts") == "" {           // no frontend was built
 				assert.Equal(t, http.StatusNotFound, res.StatusCode)
@@ -371,16 +383,16 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			}
 			res, _ = do(t, browser, "GET", origin+"/__anorak/other", nil)
 			assert.Equal(t, http.StatusNotFound, res.StatusCode)
-			res, _ = do(t, http.DefaultClient, "GET", origin+"/", nil)
+			res, _ = do(t, stranger, "GET", origin+"/", nil)
 			assert.Equal(t, http.StatusForbidden, res.StatusCode, "no cookie")
 			var cookie *http.Cookie
-			for _, c := range jar.Cookies(appURL) {
+			for _, c := range jar.Cookies(originURL) {
 				if strings.HasPrefix(c.Name, "anorak_preview_") {
 					cookie = c
 				}
 			}
 			require.NotNil(t, cookie)
-			res, _ = do(t, http.DefaultClient, "GET", origin+"/", map[string]string{"Cookie": cookie.Name + "=" + cookie.Value + "; " + cookie.Name + "=x"})
+			res, _ = do(t, stranger, "GET", origin+"/", map[string]string{"Cookie": cookie.Name + "=" + cookie.Value + "; " + cookie.Name + "=x"})
 			assert.Equal(t, http.StatusForbidden, res.StatusCode, "a cookie planted beside the preview's")
 
 			// a page of the preview's can't act in Anorak, signed in as the driver
@@ -454,36 +466,11 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			}, 5*time.Second, 50*time.Millisecond)
 		})
 
-		t.Run("Busy", func(t *testing.T) {
-			_, err := db.GetEngine(ctx).Where("app_id <> ''").Cols("app_id", "app_port", "claim_process", "claim_expires_unix").Update(&anorak_model.AgentPreviewAddress{})
-			require.NoError(t, err)
-			var held []net.Listener
-			defer func() {
-				for _, ln := range held {
-					_ = ln.Close()
-				}
-			}()
-			require.Eventually(t, func() bool { // something else holds every port, once this process let its own go
-				for p := first; p <= first+1; p++ {
-					if ln, err := net.Listen("tcp", net.JoinHostPort(setting.HTTPAddr, strconv.Itoa(p))); err == nil {
-						held = append(held, ln)
-					}
-				}
-				return len(held) == 2 && pass(t, appPort, NoExpectedStatus)["error"] == preview.CodeBusy
-			}, 5*time.Second, 100*time.Millisecond)
-		})
-
-		t.Run("Domain", func(t *testing.T) {
-			defer test.MockVariableValue(&setting.AnorakAgents.PreviewDomain, "preview.test")()
+		t.Run("Cookie", func(t *testing.T) {
 			passURL := pass(t, appPort, http.StatusOK)["url"]
 			p, err := url.Parse(passURL)
 			require.NoError(t, err)
-			assert.True(t, strings.HasSuffix(p.Hostname(), ".preview.test"), passURL)
-			assert.Equal(t, appURL.Port(), p.Port())
-			viaAnorak := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, network, u.Host)
-			}}, CheckRedirect: browser.CheckRedirect}
-			res, body := do(t, viaAnorak, "GET", passURL, nil)
+			res, body := do(t, stranger, "GET", passURL, nil)
 			require.Equal(t, http.StatusOK, res.StatusCode, body)
 			set := res.Cookies()
 			require.Len(t, set, 1)
@@ -491,19 +478,25 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			assert.True(t, set[0].Partitioned)
 			assert.Equal(t, http.SameSiteNoneMode, set[0].SameSite)
 			origin := p.Scheme + "://" + p.Host
-			res, body = do(t, viaAnorak, "GET", origin+"/hello", map[string]string{"Cookie": set[0].Name + "=" + set[0].Value})
+			res, body = do(t, stranger, "GET", origin+"/hello", map[string]string{"Cookie": set[0].Name + "=" + set[0].Value})
 			require.Equal(t, http.StatusOK, res.StatusCode, body)
 			assert.Contains(t, body, `"host":"localhost:`+strconv.Itoa(appPort)+`"`)
-			res, _ = do(t, viaAnorak, "GET", origin+"/user/login", nil)
+			res, _ = do(t, stranger, "GET", origin+"/user/login", nil)
 			assert.Equal(t, http.StatusForbidden, res.StatusCode, "a preview's name never reaches Anorak's pages")
 			assert.Equal(t, preview.CodeNotAllowed, res.Header.Get("X-Anorak-Preview-Error"))
 		})
 
+		t.Run("NoPorts", func(t *testing.T) {
+			assert.Equal(t, oldPortsOpen, oldPreviewPorts(), "no listener of Anorak's on the old preview ports")
+			defer test.MockVariableValue(&setting.AnorakAgents.PreviewDomain, "")()
+			assert.Equal(t, preview.CodeNotSetUp, pass(t, appPort, http.StatusServiceUnavailable)["error"], "pictures only: no Real page")
+			assert.Equal(t, preview.CodeNotAllowed, ask(t, reader, appPort, http.StatusForbidden)["error"], "others learn nothing of it")
+			p, err := preview.PageState(ctx, nil, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}), task)
+			require.NoError(t, err)
+			assert.False(t, p.RealPage, "the task page offers no switch")
+		})
+
 		t.Run("Terminal", func(t *testing.T) { // the host knows a terminal's app by its window
-			defer test.MockVariableValue(&setting.AnorakAgents.PreviewDomain, "preview.test")() // an address for each
-			viaAnorak := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, network, u.Host)
-			}}, CheckRedirect: browser.CheckRedirect}
 			index := int64(52)
 			for window, kind := range sandbox.windows {
 				mode := agent.WorkspaceWorktree
@@ -518,12 +511,12 @@ func TestAnorakPreviewProxy(t *testing.T) {
 				}))
 				reply := driver.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/user2/repo1/agents/%d/preview", index), map[string]string{"port": strconv.Itoa(appPort), "path": "/"}), http.StatusOK)
 				passURL := DecodeJSON(t, reply, map[string]string{})["url"]
-				res, body := do(t, viaAnorak, "GET", passURL, nil)
+				res, body := do(t, stranger, "GET", passURL, nil)
 				require.Equal(t, http.StatusOK, res.StatusCode, body)
 				require.Len(t, res.Cookies(), 1)
 				p, err := url.Parse(passURL)
 				require.NoError(t, err)
-				res, body = do(t, viaAnorak, "GET", p.Scheme+"://"+p.Host+"/hello", map[string]string{"Cookie": res.Cookies()[0].Name + "=" + res.Cookies()[0].Value})
+				res, body = do(t, stranger, "GET", p.Scheme+"://"+p.Host+"/hello", map[string]string{"Cookie": res.Cookies()[0].Name + "=" + res.Cookies()[0].Value})
 				assert.Equal(t, http.StatusOK, res.StatusCode, body)
 				assert.Contains(t, body, `"path":"/hello"`, kind)
 				index++
@@ -544,7 +537,7 @@ func TestAnorakPreviewProxy(t *testing.T) {
 				require.NoError(t, err)
 				return p
 			}
-			assert.Equal(t, &preview.TaskPreview{Idle: 120}, tab(t))
+			assert.Equal(t, &preview.TaskPreview{Idle: 120, RealPage: true}, tab(t))
 			require.NoError(t, anorak_model.SetAgentRepoPreviews(ctx, 1, false))
 			assert.Equal(t, &preview.TaskPreview{Off: "repo"}, tab(t))
 			act(t, driver, "look", "", http.StatusNotFound)
@@ -558,7 +551,7 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			assert.Equal(t, &preview.TaskPreview{Off: "host"}, tab(t), "a host that doesn't run apps")
 			_, err := db.GetEngine(ctx).ID(old.ID).Cols("state").Update(&anorak_model.AgentRunner{State: anorak_model.HostRetiring})
 			require.NoError(t, err)
-			assert.Equal(t, &preview.TaskPreview{Idle: 120}, tab(t), "no host the driver may use isn't one known not to run apps")
+			assert.Equal(t, &preview.TaskPreview{Idle: 120, RealPage: true}, tab(t), "no host the driver may use isn't one known not to run apps")
 			require.NoError(t, anorak_model.SetAgentRepoHost(ctx, 1, cfg.ID))
 
 			// a fresh run, which this process hasn't noted as looked at yet
@@ -620,8 +613,8 @@ func TestAnorakPreviewProxy(t *testing.T) {
 			assert.Equal(t, preview.CodeNoApp, act(t, driver, "reopen", "", http.StatusNotFound), "it runs")
 			_, err = db.GetEngine(ctx).ID(terminal).Cols("state", "listens", "stop_reason").Update(&anorak_model.AgentApp{State: agent.AppStopped, Listens: true, StopReason: agent.AppStopIdle})
 			require.NoError(t, err)
-			assert.Equal(t, &preview.TaskPreview{Idle: 120, Reopen: appPort + 1}, tabOf(t, 2))
-			assert.Equal(t, &preview.TaskPreview{Idle: 120}, tabOf(t, 4), "for its driver alone")
+			assert.Equal(t, &preview.TaskPreview{Idle: 120, Reopen: appPort + 1, RealPage: true}, tabOf(t, 2))
+			assert.Equal(t, &preview.TaskPreview{Idle: 120, RealPage: true}, tabOf(t, 4), "for its driver alone")
 			assert.Equal(t, preview.CodeNotAllowed, act(t, reader, "reopen", "", http.StatusForbidden))
 			act(t, driver, "reopen", "", http.StatusNoContent)
 			live, err := anorak_model.LiveAgentAppOfTask(ctx, task.ID)

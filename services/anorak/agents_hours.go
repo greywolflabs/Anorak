@@ -147,6 +147,9 @@ func AgentHours(ctx context.Context, scope HoursScope, rng int, loc *time.Locati
 		if !scope.Perm.CanRead(unit_model.TypeActions) {
 			cond = cond.And(builder.Eq{"anorak_agent_task.node_run_id": 0})
 		}
+		if !scope.Perm.CanRead(unit_model.TypePullRequests) {
+			cond = cond.And(builder.Eq{"anorak_agent_task.pull_id": 0})
+		}
 	}
 	var turns []*anorak_model.AgentTurn
 	if err := db.GetEngine(ctx).Table("anorak_agent_turn").Select("anorak_agent_turn.*").

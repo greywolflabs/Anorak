@@ -143,6 +143,7 @@ func (u *UnixUser) appsChanged() {
 	if f != nil {
 		f()
 	}
+	go u.checkPictures() // a picture's box takes a while to stop
 }
 
 // StartApps lets apps start, each lasting until ctx ends, StopApps, or it is stopped.

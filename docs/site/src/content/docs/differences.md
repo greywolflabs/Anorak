@@ -163,6 +163,9 @@ reference at `/api/swagger` on your server):
   use it.
 - **Commit statuses.** A pipeline run reports one status, `anorak/<name>`, instead of one per Actions job,
   and the buttons on the Actions run pages it started act on the whole pipeline run: Re-run starts a new one.
+  The status `anorak-review` is kept for Anorak's pull request reviewer: Gitea lets anyone who can write to a
+  repository post a status of any name, and Anorak answers 422 to anyone posting one named `anorak-review`, a CI job or
+  an agent too.
 - **Agents in every repository.** Every repository has the **Agents** unit, new ones and old ones alike. A repository
   admin can turn it off under **Settings → Repository**.
 - **[Staying signed in](/phone-app/#staying-signed-in).** A browser or phone stays signed in until it goes 7 days

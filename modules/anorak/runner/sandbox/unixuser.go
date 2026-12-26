@@ -48,6 +48,7 @@ type UnixUser struct {
 	imports    importSpace // room imports take on the sandboxes' filesystem, when the spool is elsewhere
 	terms      terminals
 	apps       apps
+	pictures   previewBrowsers
 	locksMu    sync.Mutex
 	locks      map[any]chan struct{} // one per workspace key, and one per scope taken before it; held while full
 	// acpInstalled and acpChanged are the runner's, for agents from the ACP list: where one is installed, and whom to
@@ -292,6 +293,9 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 	if lease.Node != nil {
 		req.PullRef = lease.Node.PullRef
 	}
+	if lease.Mode == agent.PhaseReview && lease.Review != nil && lease.Review.Pull != nil { // a fork's head is only there
+		req.PullRef = lease.Review.Pull.PullRef
+	}
 	call := func() (*PrepareResponse, error) {
 		resp, err := u.prepareCall(ctx, osUser, lease.CredentialOwner, &req)
 		if err != nil || resp.Action != ActionEvacuate || req.Hold {
@@ -404,7 +408,10 @@ func (u *UnixUser) Prepare(ctx context.Context, lease *agent.Lease, resume bool)
 	if lease.WorkspaceMode == agent.WorkspaceSameFiles { // its save is the host's: the agent's git fetches with the read token and pushes nothing
 		token = lease.ReadToken
 	}
-	return &workspace{u: u, key: key, gen: rec.Gen, attempt: lease.Attempt, osUser: osUser, person: lease.CredentialOwner, dir: resp.Dir, added: folders, token: token, readToken: lease.ReadToken, cloneURL: lease.Repo.CloneURL, pushRepos: pushReposOf(lease), mcpAllowed: lease.MCPAllowed, author: lease.Author, node: lease.Mode == agent.PhaseNode, modelServer: lease.ModelServer, model: lease.Model, readOnly: lease.Mode == agent.PhasePlan || lease.Mode == agent.PhaseReview, made: made}, note, nil
+	return &workspace{
+		u: u, key: key, gen: rec.Gen, attempt: lease.Attempt, osUser: osUser, person: lease.CredentialOwner, dir: resp.Dir, added: folders, token: token, readToken: lease.ReadToken, cloneURL: lease.Repo.CloneURL, pushRepos: pushReposOf(lease), mcpAllowed: lease.MCPAllowed, author: lease.Author, node: lease.Mode == agent.PhaseNode, modelServer: lease.ModelServer, model: lease.Model, readOnly: lease.Mode == agent.PhasePlan || lease.Mode == agent.PhaseReview, made: made,
+		pull: lease.Mode == agent.PhaseReview && lease.Review != nil && lease.Review.Pull != nil,
+	}, note, nil
 }
 
 func newBlocker(code agent.BlockerCode, detail string) *agent.Blocker {
@@ -1264,6 +1271,7 @@ type workspace struct {
 	modelServer         *agent.LeaseModelServer
 	model               string
 	made                bool // this attempt's prepare made the folder
+	pull                bool // a pull request turn's, whose engine gets none of the repo's instructions (ExecHeader.NoRepoContext)
 }
 
 func (w *workspace) Dir() string { return w.dir }
@@ -1339,7 +1347,7 @@ func (w *workspace) StartWith(ctx context.Context, stderr io.Writer, opts runner
 	w.mu.Lock()
 	pushRepos, added := w.pushRepos, w.added
 	w.mu.Unlock()
-	h := ExecHeader{Token: w.token, ReadToken: w.readToken, CloneURL: w.cloneURL, PushRepos: pushRepos, Author: w.author, Node: w.node, ReadOnly: w.readOnly, Tools: opts.Tools, Attempt: w.attempt, Added: added}
+	h := ExecHeader{Token: w.token, ReadToken: w.readToken, CloneURL: w.cloneURL, PushRepos: pushRepos, Author: w.author, Node: w.node, ReadOnly: w.readOnly, Tools: opts.Tools, Attempt: w.attempt, Added: added, NoRepoContext: w.pull}
 	if w.modelServer != nil {
 		h.ModelServer, h.Model = w.modelServer, w.model
 	}

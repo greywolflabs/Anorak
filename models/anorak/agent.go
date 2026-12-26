@@ -68,6 +68,7 @@ type AgentTask struct {
 	AutoTitle        bool                `xorm:"NOT NULL DEFAULT false"`                  // the title came from the instruction, until the agent renames the task
 	NodeRunID        int64               `xorm:"INDEX NOT NULL DEFAULT 0"`                // a pipeline's agent node: the Actions run it belongs to
 	PullID           int64               `xorm:"INDEX NOT NULL DEFAULT 0"`                // a pull request's reviews: the pull request
+	PullRound        *PullRound          `xorm:"JSON TEXT"`                               // their latest round
 	Unlisted         bool                `xorm:"NOT NULL DEFAULT false"`                  // a node task kept out of task lists: its run links to it
 	TitleLocked      bool                `xorm:"NOT NULL DEFAULT false"`                  // a person renamed the task, so nothing renames it automatically
 	PullLinesSeq     int64               `xorm:"NOT NULL DEFAULT 0"`                      // the latest event that changes its pull requests' issue lines
@@ -162,6 +163,9 @@ type AgentTurn struct {
 	StartedUnix  int64                  `xorm:"INDEX NOT NULL DEFAULT 0"`        // its turn.started's time, 0 for turns from before it was kept
 	EndedUnix    int64                  `xorm:"INDEX NOT NULL DEFAULT 0"`        // when it finished, failed or was stopped, 0 while it runs
 	Waits        []TurnWait             `xorm:"JSON TEXT"`                       // the approval cards and questions it waited on
+	PullPost     string                 `xorm:"VARCHAR(8) NOT NULL DEFAULT ''"`  // a pull request answer's pull.review_posted or _dropped: posted or dropped
+	ReplyText    string                 `xorm:"TEXT"`                            // a reply turn's pull.replied
+	ReplyComment int64                  `xorm:"NOT NULL DEFAULT 0"`              // the comment its reply was posted as
 	CreatedUnix  timeutil.TimeStamp     `xorm:"created"`
 }
 
@@ -490,7 +494,7 @@ const FailedWaitsFor = 3 * 24 * time.Hour
 // is live but asks nothing.
 func NeedsDriverCond(userID int64, now time.Time) builder.Cond {
 	failedSince := timeutil.TimeStamp(now.Add(-FailedWaitsFor).Unix())
-	return builder.Eq{"driver_id": userID, "node_run_id": 0}.And(
+	return builder.Eq{"driver_id": userID, "node_run_id": 0, "pull_id": 0}.And(
 		builder.In("status", agent.StatusNeedsYou, agent.StatusPlanReady).
 			Or(builder.Eq{"status": agent.StatusIdle}.And(builder.Eq{"replies_live": true}.And(builder.Neq{"replies": "[]"}).Or(builder.Neq{"review_stalled": ""}))).
 			Or(builder.Eq{"status": agent.StatusFailed}.And(builder.Gte{"status_since": failedSince})).
@@ -583,7 +587,7 @@ func DeleteAgentRowsByRepo(ctx context.Context, repoID int64) error {
 	if err := deleteAgentApps(ctx, builder.Eq{"repo_id": repoID}); err != nil { // their host is told to stop a run the server doesn't have
 		return err
 	}
-	for _, table := range slices.Concat(agentRepoTables, agentPersonRepoTables) {
+	for _, table := range slices.Concat(agentRepoTables, agentPersonRepoTables, []any{new(PullReview), new(PullConversation), new(PullRequestID), new(AgentMadeComment), new(PullSuggestion)}) {
 		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(table); err != nil {
 			return err
 		}
@@ -613,7 +617,7 @@ func DeleteAgentTaskRows(ctx context.Context, task *AgentTask) ([]string, error)
 		if _, err := repo_model.DeleteAttachments(ctx, attachments, false); err != nil {
 			return nil, err
 		}
-		for _, table := range []any{new(AgentPlanRevision), new(AgentTurn), new(AgentAttempt), new(AgentLease), new(AgentEvent), new(AgentAttachment), new(MemoryReview), new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink), new(AgentTaskRepo), new(AgentSubAgent), new(ProjectOp)} {
+		for _, table := range []any{new(AgentPlanRevision), new(AgentTurn), new(AgentAttempt), new(AgentLease), new(AgentEvent), new(AgentAttachment), new(MemoryReview), new(AgentPrivateEvent), new(AgentTitleJob), new(AgentIssueLink), new(AgentTaskRepo), new(AgentSubAgent), new(ProjectOp), new(PullRequestID)} {
 			if _, err := db.GetEngine(ctx).Where("task_id = ?", task.ID).Delete(table); err != nil {
 				return nil, err
 			}
@@ -634,6 +638,9 @@ func DeleteAgentTaskRows(ctx context.Context, task *AgentTask) ([]string, error)
 			}
 		}
 		if err := forgetAgentMadeIssueTasks(ctx, builder.Eq{"task_id": task.ID}); err != nil { // the issues it made stay
+			return nil, err
+		}
+		if err := forgetAgentMadeCommentTasks(ctx, builder.Eq{"task_id": task.ID}); err != nil { // the comments it posted stay
 			return nil, err
 		}
 		if _, err := db.GetEngine(ctx).Table(new(AgentEpic)).Where("maker_task_id = ?", task.ID).Update(map[string]any{"maker_task_id": 0}); err != nil { // its epic stays

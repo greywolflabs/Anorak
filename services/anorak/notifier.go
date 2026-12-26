@@ -53,8 +53,8 @@ func (n *Notifier) TransferRepository(ctx context.Context, _ *user_model.User, r
 	pushRepoPilots(ctx, repo)
 }
 
-// DeleteIssue removes the agent tasks' links to the issue and its made by agent marker. Reconciliation removes any this
-// misses.
+// DeleteIssue removes the agent tasks' links to the issue, its made by agent marker and a pull request's reviews' row.
+// Reconciliation removes any links or marker this misses.
 func (n *Notifier) DeleteIssue(ctx context.Context, _ *user_model.User, issue *issues_model.Issue) {
 	pushHistory(anorak_model.HistoryIssue, issue.ID) // its worker finds it gone
 	if err := anorak_model.DeleteAgentIssueLinksByIssue(ctx, issue.ID); err != nil {
@@ -65,6 +65,9 @@ func (n *Notifier) DeleteIssue(ctx context.Context, _ *user_model.User, issue *i
 	}
 	if err := forgetDeletedEpicIssue(ctx, issue.ID); err != nil {
 		log.Error("%s DeleteIssue: epic of issue %d: %v", logPrefix, issue.ID, err)
+	}
+	if issue.PullRequest != nil {
+		deletePullReview(ctx, issue.PullRequest.ID)
 	}
 }
 
@@ -183,6 +186,7 @@ func (n *Notifier) NewPullRequest(ctx context.Context, pr *issues_model.PullRequ
 	log.Info("%s event=NewPullRequest repo=%s ref=%s->%s old_sha= new_sha=%s pusher=%s pr_index=%d",
 		logPrefix, pr.Issue.Repo.FullName(), pr.HeadBranch, pr.BaseBranch, pr.HeadCommitID, pusherName(pr.Issue.Poster), pr.Index)
 	matchPullRequest(ctx, pr.Issue.Poster, pr, &pullActivity{name: "opened"})
+	notePullReview(ctx, pr, anorak_model.PullReviewOpened)
 	bumpHistoryIssue(ctx, pr.Issue)
 	if err := recordTaskPull(ctx, pr); err != nil {
 		log.Error("%s NewPullRequest: record it as its task's: %v", logPrefix, err)
@@ -206,6 +210,7 @@ func (n *Notifier) PullRequestSynchronized(ctx context.Context, doer *user_model
 	log.Info("%s event=PullRequestSynchronized repo=%s ref=%s old_sha=%s new_sha=%s pusher=%s pr_index=%d",
 		logPrefix, pr.Issue.Repo.FullName(), pr.HeadBranch, before, after, pusherName(doer), pr.Index)
 	matchPullRequest(ctx, doer, pr, &pullActivity{name: "synchronize", before: before, head: after})
+	notePullReview(ctx, pr, anorak_model.PullReviewPushed)
 }
 
 // MergePullRequest also runs closed, which a merge doesn't send through IssueChangeStatus.
@@ -217,6 +222,7 @@ func (n *Notifier) MergePullRequest(ctx context.Context, doer *user_model.User, 
 	noteFleetMerge(ctx, doer, pr) // not an auto-merge: its head can move on after a site admin scheduled it
 	turnOnMovedTriggers(ctx, pr, userIDOf(doer))
 	matchPullRequest(ctx, doer, pr, &pullActivity{name: "closed"})
+	notePullClosed(ctx, pr)
 	dropMergedDraft(ctx, doer, pr)
 }
 
@@ -259,6 +265,7 @@ func (n *Notifier) AutoMergePullRequest(ctx context.Context, doer *user_model.Us
 	}
 	turnOnMovedTriggers(ctx, pr, userIDOf(doer))
 	matchPullRequest(ctx, doer, pr, &pullActivity{name: "closed"})
+	notePullClosed(ctx, pr)
 	dropMergedDraft(ctx, doer, pr)
 }
 
@@ -286,19 +293,30 @@ func (n *Notifier) IssueChangeStatus(ctx context.Context, doer *user_model.User,
 	}
 	if !isClosed {
 		matchPullRequest(ctx, doer, issue.PullRequest, &pullActivity{name: "reopened"})
+		notePullReview(ctx, issue.PullRequest, anorak_model.PullReviewReopened)
 		return
 	}
 	matchPullRequest(ctx, doer, issue.PullRequest, &pullActivity{name: "closed", commitID: commitID})
+	notePullClosed(ctx, issue.PullRequest)
 }
 
 // PullRequestChangeTargetBranch runs the triggers of the new target branch that take edited, as Actions.
 func (n *Notifier) PullRequestChangeTargetBranch(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldBranch string) {
 	matchPullRequest(ctx, doer, pr, &pullActivity{name: "edited", oldBase: oldBranch})
+	notePullReview(ctx, pr, anorak_model.PullReviewRetargeted)
 }
 
+// IssueChangeTitle also marks a pull request ready for its reviews when its title loses the work-in-progress prefix.
 func (n *Notifier) IssueChangeTitle(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, oldTitle string) {
 	bumpHistoryIssue(ctx, issue)
 	matchPullRequestEdit(ctx, doer, issue)
+	if issue.IsPull && !issue.IsClosed && issues_model.HasWorkInProgressPrefix(oldTitle) && !issues_model.HasWorkInProgressPrefix(issue.Title) {
+		if err := issue.LoadPullRequest(ctx); err != nil {
+			log.Error("%s IssueChangeTitle: issue.LoadPullRequest: %v", logPrefix, err)
+		} else {
+			notePullReview(ctx, issue.PullRequest, anorak_model.PullReviewReady)
+		}
+	}
 	matchIssue(ctx, doer, issue, &issueActivity{name: "edited", oldTitle: &oldTitle})
 }
 
@@ -375,7 +393,7 @@ func (n *Notifier) PullRequestReviewRequest(ctx context.Context, doer *user_mode
 }
 
 // PullRequestReview runs the triggers that take a submitted review. Pending reviews never get here.
-func (n *Notifier) PullRequestReview(ctx context.Context, pr *issues_model.PullRequest, review *issues_model.Review, _ *issues_model.Comment, _ []*user_model.User) {
+func (n *Notifier) PullRequestReview(ctx context.Context, pr *issues_model.PullRequest, review *issues_model.Review, c *issues_model.Comment, _ []*user_model.User) {
 	bumpHistoryIssueID(ctx, pr.IssueID)
 	if err := review.LoadReviewer(ctx); err != nil {
 		log.Error("%s PullRequestReview: review.LoadReviewer: %v", logPrefix, err)
@@ -383,7 +401,11 @@ func (n *Notifier) PullRequestReview(ctx context.Context, pr *issues_model.PullR
 	} else if review.Reviewer == nil {
 		return // a migrated review
 	}
-	matchPullRequestReview(ctx, review.Reviewer, pr, review, "submitted", "", "")
+	var commentID int64
+	if c != nil {
+		commentID = c.ID
+	}
+	matchPullRequestReview(ctx, review.Reviewer, pr, review, "submitted", "", "", commentID)
 }
 
 // UpdateComment runs the triggers that take an edited comment, or an edited review when a review's summary changes.
@@ -404,16 +426,21 @@ func (n *Notifier) UpdateComment(ctx context.Context, doer *user_model.User, c *
 	matchReviewOfIssue(ctx, doer, review, "edited", "", "")
 }
 
-// CreateIssueComment runs the triggers that take a created comment. It and the comment hooks below also read the
+// CreateIssueComment runs the triggers that take a created comment, and a pull request's reviews read it. It and the comment hooks below also read the
 // issue's text again for search.
 func (n *Notifier) CreateIssueComment(ctx context.Context, doer *user_model.User, _ *repo_model.Repository, issue *issues_model.Issue, c *issues_model.Comment, _ []*user_model.User) {
 	bumpHistoryIssue(ctx, issue)
 	matchComment(ctx, doer, c, &commentActivity{name: "created"})
+	notePullComments(ctx, issue, c)
 }
 
-// DeleteComment runs the triggers that take a deleted comment.
+// DeleteComment runs the triggers that take a deleted comment, and removes its made by agent marker and suggestion;
+// reconciliation removes those of comments that went without this.
 func (n *Notifier) DeleteComment(ctx context.Context, doer *user_model.User, c *issues_model.Comment) {
 	bumpHistoryIssueID(ctx, c.IssueID)
+	if err := anorak_model.DeleteAgentMadeComment(ctx, c.ID); err != nil {
+		log.Error("%s DeleteComment: marker of comment %d: %v", logPrefix, c.ID, err)
+	}
 	matchComment(ctx, doer, c, &commentActivity{name: "deleted"})
 }
 
@@ -436,7 +463,7 @@ func matchReviewOfIssue(ctx context.Context, doer *user_model.User, review *issu
 		log.Error("%s %s review %d: issue.LoadPullRequest: %v", logPrefix, activity, review.ID, err)
 		return
 	}
-	matchPullRequestReview(ctx, doer, review.Issue.PullRequest, review, activity, before, headSHA)
+	matchPullRequestReview(ctx, doer, review.Issue.PullRequest, review, activity, before, headSHA, 0)
 }
 
 // NewRelease runs the triggers that take a published release, also one published from a draft or made from a tag, as

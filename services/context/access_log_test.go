@@ -80,6 +80,11 @@ func TestAccessLoggerRedacts(t *testing.T) {
 	recorder.record(time.Now(), &testAccessLoggerResponseWriterMock{}, req)
 	assert.Equal(t, []string{`"POST /user/invite/REDACTED" "https://anorak.example/user/invite/REDACTED"`}, mockLogger.logs)
 	assert.Equal(t, "/user/invite/secret", req.URL.Path, "the request itself is left alone")
+
+	mockLogger.logs = nil
+	req = &http.Request{Method: http.MethodGet, URL: &url.URL{Path: "/o/r/agents/1/preview/picture", RawQuery: "ticket=id.secret"}, Header: http.Header{}}
+	recorder.record(time.Now(), &testAccessLoggerResponseWriterMock{}, req)
+	assert.Equal(t, []string{`"GET /o/r/agents/1/preview/picture" ""`}, mockLogger.logs, "a picture's ticket")
 }
 
 func TestAccessLoggerRequestID(t *testing.T) {

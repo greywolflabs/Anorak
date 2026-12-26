@@ -29,6 +29,8 @@ from what's on the task's branch, and what the old driver hadn't pushed stays in
   "Anyone who can see this repo's code can see this task". On a public repository that includes visitors who aren't signed in.
 - Conversations are stored in a hidden Git repository beside the code, `<owner>/<name>.agents.git`, which code readers
   can fetch from but a normal clone never touches.
+- A [pipeline node's](/pipelines/nodes/) task shows only to those who can also read the repository's Actions. For
+  everyone else a fetch leaves its conversation out, and its commits, opened by their ID, aren't found.
 - Forks and push mirrors leave conversations out.
 - A task that also changes other repositories stays readable to everyone who reads its home repository, added
   repositories' names included: see [Tasks across repos](/ai-workspace/repos/#who-sees-what).

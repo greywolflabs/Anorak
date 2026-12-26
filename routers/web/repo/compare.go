@@ -177,9 +177,10 @@ func (cpi *comparePageInfoType) parseCompareInfo(ctx *context.Context, comparePa
 
 	// If we're not merging from the same repo:
 	isSameRepo := baseRepo.ID == headRepo.ID
+	permHead := permBase
 	if !isSameRepo {
 		// Assert ctx.Doer has permission to read headRepo's codes
-		permHead, err := access_model.GetDoerRepoPermission(ctx, headRepo, ctx.Doer)
+		permHead, err = access_model.GetDoerRepoPermission(ctx, headRepo, ctx.Doer)
 		if err != nil {
 			return err
 		}
@@ -296,6 +297,11 @@ func (cpi *comparePageInfoType) parseCompareInfo(ctx *context.Context, comparePa
 		}
 	}
 
+	if hidden, err := common.CompareHidesJournal(ctx, baseRepo, permBase, baseRef, headRepo, permHead, headRef); err != nil {
+		return err
+	} else if hidden {
+		return util.NewNotExistErrorf("")
+	}
 	compareInfo, err := git_service.GetCompareInfo(ctx, baseRepo, headRepo, headGitRepo, baseRef, headRef, compareReq.DirectComparison(), fileOnly)
 	if err != nil {
 		return err
@@ -732,6 +738,9 @@ func ExcerptBlob(ctx *context.Context) {
 	commit, err := gitRepo.GetCommit(ctx, commitID)
 	if err != nil {
 		ctx.ServerError("GetCommit", err)
+		return
+	}
+	if ctx.Data["PageIsWiki"] != true && ctx.RefuseHiddenJournal(commit.ID.String()) {
 		return
 	}
 	blob, err := commit.GetBlobByPath(ctx, gitRepo, filePath)

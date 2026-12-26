@@ -61,6 +61,9 @@ func GetTree(ctx *context.APIContext) {
 		ctx.APIError(http.StatusBadRequest, "sha not provided")
 		return
 	}
+	if id, err := ctx.Repo.GitRepo.ConvertToGitID(ctx, sha); err == nil && ctx.RefuseHiddenJournal(id.String()) {
+		return
+	}
 	if tree, err := files_service.GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, sha, ctx.FormInt("page"), ctx.FormInt("per_page"), ctx.FormBool("recursive")); err != nil {
 		ctx.APIErrorAuto(err)
 	} else {

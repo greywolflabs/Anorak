@@ -46,6 +46,9 @@ func GetBlob(ctx *context.APIContext) {
 		ctx.APIError(http.StatusBadRequest, "sha not provided")
 		return
 	}
+	if id, err := ctx.Repo.GitRepo.ConvertToGitID(ctx, sha); err == nil && ctx.RefuseHiddenJournal(id.String()) {
+		return
+	}
 
 	if blob, err := files_service.GetBlobBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, sha); err != nil {
 		ctx.APIError(http.StatusBadRequest, err.Error())

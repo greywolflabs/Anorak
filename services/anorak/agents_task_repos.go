@@ -79,6 +79,9 @@ func planAddedRepos(ctx context.Context, driver *user_model.User, home *repo_mod
 	if task.NodeRunID != 0 {
 		return nil, agentErr(http.StatusConflict, "pipeline_task", "a pipeline's task changes only its own repository")
 	}
+	if task.PullID != 0 {
+		return nil, pullTaskRefusal(ctx, task)
+	}
 	if task.WorkspaceMode.OrDefault() == agent.WorkspaceProject {
 		return nil, agentErr(http.StatusConflict, "project_mode", "added repositories need the task's own folder: start the task in its own folder")
 	}

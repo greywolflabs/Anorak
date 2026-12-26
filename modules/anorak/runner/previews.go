@@ -39,7 +39,7 @@ func (r *Runner) appOpen(session context.Context, control *websocket.Conn, open 
 		r.appFailed(session, control, m, agent.PreviewError)
 		return
 	}
-	app, id := m.Run+m.Window, m.Conn+m.Req
+	app, id := m.Run+m.Window+m.Pic, m.Conn+m.Req
 	s.mu.Lock()
 	_, dup := s.open[id]
 	busy := dup || len(s.open) >= agent.MaxPreviewConnsPerHost || s.byApp[app] >= agent.MaxPreviewConnsPerRun
@@ -56,9 +56,14 @@ func (r *Runner) appOpen(session context.Context, control *websocket.Conn, open 
 		return
 	}
 	open.Go(func() {
-		if m.Type == agent.AppOutputRequest {
+		switch m.Type {
+		case agent.AppOutputRequest:
 			r.sendAppOutput(ctx, session, control, a, m)
-		} else {
+		case agent.PictureDownloadRequest:
+			r.sendPictureFile(ctx, session, control, m)
+		case agent.PictureUploadRequest:
+			r.takePictureFile(ctx, session, control, m)
+		default:
 			r.carryApp(ctx, session, control, a, m)
 		}
 		s.mu.Lock()

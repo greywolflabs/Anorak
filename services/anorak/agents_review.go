@@ -39,11 +39,13 @@ type turnOutcome struct {
 // a fix turn, its re-check unless it disputed a finding or changed nothing. The branch's tip is the head, not its last
 // checkpoint, which misses a push the host couldn't record.
 func eventsAfterTurn(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, turn *anorak_model.AgentTurn, out turnOutcome) ([]agent.Envelope, error) {
-	host, err := hostFor(ctx, repo, task.DriverID) // the loop's turns run where the driver's do
+	if task.PullID != 0 { // a pull request's round moves on in the write path, whatever ended the turn; it never fixes
+		return nil, nil
+	}
+	l, err := newLoop(ctx, repo, task)
 	if err != nil {
 		return nil, err
 	}
-	l := &loop{repo: repo, task: task, hostRuns: func(ext string) bool { return host != nil && slices.Contains(host.Capabilities.Extensions, ext) }}
 
 	switch {
 	case turn.Mode == agent.PhaseReview:
@@ -91,10 +93,21 @@ func eventsAfterTurn(ctx context.Context, repo *repo_model.Repository, task *ano
 
 // loop gathers the events that move a task's review loop on.
 type loop struct {
-	repo     *repo_model.Repository
-	task     *anorak_model.AgentTask
-	hostRuns func(ext string) bool
-	events   []agent.Envelope
+	repo   *repo_model.Repository
+	task   *anorak_model.AgentTask
+	host   *anorak_model.AgentRunner // where the loop's turns run: the driver's host, nil for none
+	pull   *pullRound                // a pull request's round
+	events []agent.Envelope
+}
+
+// newLoop is the task's loop, whose turns run where the driver's do.
+func newLoop(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask) (*loop, error) {
+	host, err := hostFor(ctx, repo, task.DriverID)
+	return &loop{repo: repo, task: task, host: host}, err
+}
+
+func (l *loop) hostRuns(ext string) bool {
+	return l.host != nil && slices.Contains(l.host.Capabilities.Extensions, ext)
 }
 
 func (l *loop) add(kind agent.Kind, data any) {
@@ -103,7 +116,24 @@ func (l *loop) add(kind agent.Kind, data any) {
 }
 
 func (l *loop) skip(reviewer agent.Copy, reason string) {
-	l.add(agent.KindReviewSkipped, agent.ReviewSkipped{Reviewer: reviewer.Named(), Reason: reason})
+	d := agent.ReviewSkipped{Reviewer: reviewer.Named(), Reason: reason}
+	if l.pull != nil {
+		d.RequestIDs = l.pull.ids
+	}
+	l.add(agent.KindReviewSkipped, d)
+}
+
+// reviews is whether the reviewer's engine reviews here: a pull request's only on a version checked for it, as the
+// host reports it.
+func (l *loop) reviews(engine string) bool {
+	if l.pull == nil {
+		return agent.Reviews(engine)
+	}
+	if !agent.ReviewsPulls(engine) || l.host == nil {
+		return false
+	}
+	i := slices.IndexFunc(l.host.Capabilities.Engines, func(e agent.EngineInfo) bool { return e.Name == engine })
+	return i >= 0 && agent.PullReviewChecked(engine, l.host.Capabilities.Engines[i].Version)
 }
 
 func (l *loop) stall(reason string) {
@@ -118,11 +148,15 @@ func (l *loop) review(ctx context.Context, change agent.ReviewRange) (bool, erro
 		if err != nil {
 			return false, err
 		}
-		if !agent.Reviews(reviewer.Engine) {
+		if !l.reviews(reviewer.Engine) {
 			l.skip(reviewer, agent.ReviewNoReviews)
 			continue
 		}
-		if !l.hostRuns(agent.ExtensionReviewTurns) {
+		ext := agent.ExtensionReviewTurns
+		if l.pull != nil {
+			ext = agent.ExtensionPullReviews
+		}
+		if !l.hostRuns(ext) {
 			l.skip(reviewer, agent.ReviewHostUnsupported) // once: no reviewer of the round runs
 			return false, nil
 		}
@@ -134,7 +168,14 @@ func (l *loop) review(ctx context.Context, change agent.ReviewRange) (bool, erro
 			l.skip(reviewer, agent.ReviewNotConnected)
 			continue
 		}
-		requested, _ := json.Marshal(agent.ReviewRequested{Reviewer: reviewer.Named(), ReviewRange: change})
+		req := agent.ReviewRequested{Reviewer: reviewer.Named(), ReviewRange: change}
+		if l.pull != nil {
+			if change, err = l.pull.rangeOf(ctx, l.repo, l.task, reviewer.ID, change); err != nil {
+				return false, err
+			}
+			req.ReviewRange, req.RequestIDs = change, l.pull.ids
+		}
+		requested, _ := json.Marshal(req)
 		started, _ := json.Marshal(agent.TurnStarted{Mode: agent.PhaseReview, Identity: turnIdentity(l.repo, reviewer, l.task.DriverID, l.task.DriverID, login), Review: &change})
 		system := agent.Actor{Type: agent.ActorSystem}
 		l.events = append(l.events, startsTurn(

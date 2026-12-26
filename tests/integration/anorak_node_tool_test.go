@@ -21,6 +21,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -33,6 +34,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 // toolJob is a tool node job; with holds its with: lines after tool.
@@ -66,6 +68,12 @@ func TestAnorakNodeTool(t *testing.T) {
 			"pipelines/push.yaml":         head + toolJob("push", "", "push", "          branch: ${{ github.event.branch }}\n          sha: ${{ github.event.sha }}\n          create: ${{ github.event.create }}\n"),
 			"pipelines/issue-stored.yaml": head + toolJob("issue", "", "open_issue", "          title: restarted\n"),
 			"pipelines/open-stored.yaml":  head + toolJob("open", "", "open_pull_request", "          head: restarted\n          title: restarted pull\n"),
+			"pipelines/review.yaml": head + toolJob("review", "", "post_pull_review", "          number: ${{ github.event.number }}\n          verdict: sign_off\n          summary: Looks fine\n"+
+				`          findings: '[{"severity":"high","file":"review.txt","line":1,"text":"Say more","suggestion":"review, said more"},{"severity":"low","text":"Not on the diff"}]'`+"\n"),
+			"pipelines/review-bad.yaml": head + toolJob("review", "", "post_pull_review", "          number: ${{ github.event.number }}\n          verdict: changes_needed\n          summary: Bad\n"+
+				`          findings: '[{"severity":"huge","text":"x"}]'`+"\n"),
+			"pipelines/reply.yaml": head + toolJob("reply", "", "reply_to_review_comment", "          comment_id: ${{ github.event.comment }}\n          body: Done\n"),
+			"pipelines/diff.yaml":  head + toolJob("diff", "", "read_diff", "          number: ${{ github.event.number }}\n          base: ${{ github.event.base }}\n"),
 			"pipelines/loop.yaml": head + toolJob("push", "", "push", "          branch: next\n          sha: ${{ github.sha }}\n          create: true\n") +
 				toolJob("open", "push", "open_pull_request", "          head: next\n          title: Loop\n") +
 				"  approve:\n    needs: open\n    runs-on: anorak\n    steps:\n      - uses: anorak/approval@v1\n        with:\n          approvers: user2\n" +
@@ -393,6 +401,127 @@ func TestAnorakNodeTool(t *testing.T) {
 		})
 
 		// last: its trigger runs on every later push to main
+		t.Run("PullRequestReviews", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
+			t.Cleanup(func() {
+				require.NoError(t, db.TruncateBeans(ctx, &anorak_model.AgentMadeComment{}, &anorak_model.PullSuggestion{}))
+			})
+			s, err := anorak_model.GetAgentRepoSetting(ctx, rig.codeRepo.ID)
+			require.NoError(t, err)
+			had := s.ID != 0
+			s.ReviewApproves = true // a pipeline's review still never approves
+			_, err = anorak_model.SaveAgentRepoSettingIf(ctx, s, builder.Eq{"repo_id": rig.codeRepo.ID}, "review_approves")
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				s.ReviewApproves = false
+				if had {
+					_, err = anorak_model.SaveAgentRepoSettingIf(ctx, s, builder.Eq{"repo_id": rig.codeRepo.ID}, "review_approves")
+				} else {
+					_, err = db.DeleteByID[anorak_model.AgentRepoSetting](ctx, s.ID)
+				}
+				require.NoError(t, err)
+			})
+			pr, sha := openPR(t, rig.codeRepo, user2, "review", "review")
+			number := fmt.Sprintf(`{"number":%d}`, pr.Index)
+			reviews := func() int64 {
+				n, err := db.GetEngine(ctx).Where("issue_id = ? AND reviewer_id = ?", pr.IssueID, user2.ID).Count(new(issues_model.Review))
+				require.NoError(t, err)
+				return n
+			}
+
+			run := startWith("pipelines/review.yaml", user2.ID, number)
+			waitRun(t, run, actions_model.StatusSuccess)
+			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, ReviewerID: user2.ID})
+			assert.Equal(t, issues_model.ReviewTypeComment, review.Type, "never an approval, whatever the option says")
+			out := outputs(builtinTaskOf(t, run, "review"))
+			assert.Equal(t, strconv.FormatInt(review.ID, 10), out["id"])
+			timeline := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ReviewID: review.ID, Type: issues_model.CommentTypeReview})
+			assert.Contains(t, out["url"], fmt.Sprintf("#issuecomment-%d", timeline.ID))
+			assert.Contains(t, timeline.Content, "Looks fine")
+			assert.Contains(t, timeline.Content, "Not on the diff", "a finding without a place goes in the text")
+			made := unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentMadeComment{CommentID: timeline.ID})
+			assert.Equal(t, anorak_model.AgentMadeComment{Source: "pipeline", Pipeline: "review", Kind: "review", Verdict: "sign_off", High: 1, Low: 1, HeadSHA: sha},
+				anorak_model.AgentMadeComment{Source: made.Source, Pipeline: made.Pipeline, Kind: made.Kind, Verdict: made.Verdict, High: made.High, Low: made.Low, HeadSHA: made.HeadSHA})
+			assert.Zero(t, made.TaskID)
+			code := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ReviewID: review.ID, Type: issues_model.CommentTypeCode})
+			assert.Equal(t, "review.txt", code.TreePath)
+			assert.Equal(t, "high", unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentMadeComment{CommentID: code.ID, Source: "pipeline"}).Severity)
+			assert.Equal(t, []string{"review, said more"}, unittest.AssertExistsAndLoadBean(t, &anorak_model.PullSuggestion{CommentID: code.ID}).NewLines, "Apply works on it")
+			feet, err := anorak_model.AgentMadeReviewsOfIssue(ctx, pr.IssueID)
+			require.NoError(t, err)
+			assert.Empty(t, feet, "no Review again under a pipeline's review")
+			statuses, err := git_model.GetLatestCommitStatus(ctx, rig.codeRepo.ID, sha, db.ListOptionsAll)
+			require.NoError(t, err)
+			for _, st := range statuses {
+				assert.NotEqual(t, "anorak-review", st.Context)
+			}
+
+			t.Run("MalformedFindings", func(t *testing.T) {
+				before := reviews()
+				failsWith(t, startWith("pipelines/review-bad.yaml", user2.ID, number), "review", "a finding needs a severity of high, medium or low")
+				assert.Equal(t, before, reviews())
+			})
+			t.Run("RetryPostsOnce", func(t *testing.T) {
+				before := reviews()
+				run, _ := lost("pipelines/review.yaml", "post_pull_review", number, func(*anorak_model.NodeToolCall) {}) // the crash came before the post committed
+				waitRun(t, run, actions_model.StatusSuccess)
+				assert.Equal(t, before+1, reviews())
+				run, task := lost("pipelines/review.yaml", "post_pull_review", number, func(call *anorak_model.NodeToolCall) {
+					require.NoError(t, anorak_model.SetNodeToolCallWritten(ctx, call.ID, timeline.ID)) // it committed, the result wasn't stored
+				})
+				waitRun(t, run, actions_model.StatusSuccess)
+				assert.Equal(t, before+1, reviews(), "it reads back what it posted")
+				assert.Equal(t, strconv.FormatInt(review.ID, 10), outputs(task)["id"])
+			})
+			t.Run("Reply", func(t *testing.T) {
+				run := startWith("pipelines/reply.yaml", user2.ID, fmt.Sprintf(`{"comment":%d}`, code.ID))
+				waitRun(t, run, actions_model.StatusSuccess)
+				reply := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Content: "Done"})
+				assert.Equal(t, []any{issues_model.CommentTypeCode, review.ID, code.TreePath, code.Line, user2.ID}, []any{reply.Type, reply.ReviewID, reply.TreePath, reply.Line, reply.PosterID})
+				m := unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentMadeComment{CommentID: reply.ID})
+				assert.Equal(t, []string{"pipeline", "reply", "reply"}, []string{m.Source, m.Kind, m.Pipeline})
+				assert.Equal(t, strconv.FormatInt(reply.ID, 10), outputs(builtinTaskOf(t, run, "reply"))["id"])
+				unittest.AssertNotExistsBean(t, &anorak_model.PullConversation{FirstCommentID: code.ID}) // no reply turn
+				failsWith(t, startWith("pipelines/reply.yaml", user2.ID, `{"comment":4}`), "reply", rig.codeRepo.FullName()+" has no review comment 4")
+				gitRepo, err := git.OpenRepository(ctx, rig.codeRepo)
+				require.NoError(t, err)
+				defer gitRepo.Close()
+				pending, err := pull_service.CreateCodeComment(ctx, user4, gitRepo, pr.Issue, 1, "draft", "review.txt", true, 0, sha, nil)
+				require.NoError(t, err)
+				failsWith(t, startWith("pipelines/reply.yaml", user2.ID, fmt.Sprintf(`{"comment":%d}`, pending.ID)), "reply", fmt.Sprintf("has no review comment %d", pending.ID)) // only its author sees it
+			})
+			t.Run("LockedReply", func(t *testing.T) {
+				require.NoError(t, issues_model.LockIssue(ctx, &issues_model.IssueLockOptions{Doer: user2, Issue: pr.Issue}))
+				defer func() {
+					issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
+					issue.Repo = rig.codeRepo
+					require.NoError(t, issues_model.UnlockIssue(ctx, &issues_model.IssueLockOptions{Doer: user2, Issue: issue}))
+				}()
+				failsWith(t, startWith("pipelines/reply.yaml", user4.ID, fmt.Sprintf(`{"comment":%d}`, code.ID)), "reply", fmt.Sprintf("pull request #%d is locked, and user4 can't write to it", pr.Index))
+			})
+			t.Run("ReadDiffFromBase", func(t *testing.T) {
+				second := testCreateFileInBranch(t, user2, rig.codeRepo, createFileInBranchOptions{OldBranch: "review", NewBranch: "review"}, map[string]string{"second.txt": "2"}).Commit.SHA
+				gitRepo, err := git.OpenRepository(ctx, rig.codeRepo)
+				require.NoError(t, err)
+				defer gitRepo.Close()
+				require.Eventually(t, func() bool {
+					id, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+					return err == nil && id == second
+				}, 20*time.Second, 50*time.Millisecond, "the pull request's head moves")
+				run := startWith("pipelines/diff.yaml", user2.ID, fmt.Sprintf(`{"number":%d,"base":%q}`, pr.Index, sha))
+				waitRun(t, run, actions_model.StatusSuccess)
+				out := outputs(builtinTaskOf(t, run, "diff"))
+				assert.JSONEq(t, `["second.txt"]`, out["files"], "only the commits after base")
+				assert.NotContains(t, out["diff"], "review.txt")
+				failsWith(t, startWith("pipelines/diff.yaml", user2.ID, fmt.Sprintf(`{"number":%d,"base":%q}`, pr.Index, sha1)), "diff", fmt.Sprintf("base must be a commit of pull request #%d", pr.Index))
+				failsWith(t, startWith("pipelines/diff.yaml", user2.ID, fmt.Sprintf(`{"number":%d,"base":"main"}`, pr.Index)), "diff", "base must be a commit")
+			})
+		})
+
+		t.Run("PullRequestReviewsOff", func(t *testing.T) {
+			failsWith(t, startWith("pipelines/reply.yaml", user2.ID, `{"comment":1}`), "reply", `"reply_to_review_comment" isn't an Anorak tool`)
+		})
+
 		t.Run("LoopGuard", func(t *testing.T) {
 			_, err := anorak_service.CreateTrigger(ctx, rig.codeRepo, anorak_service.TriggerChangeBy{Doer: user2}, anorak_service.TriggerOptions{
 				Name: "loop", CIRepoID: rig.ciRepo.ID, CIRefType: anorak_model.CIRefBranch, CIRef: "main", Pipelines: "pipelines/loop.yaml",

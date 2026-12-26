@@ -103,7 +103,7 @@ func pushHistory(kind string, id int64) {
 
 // pushHistoryTaskEvents pushes a task whose newly published events end a turn or change what its entry holds.
 func pushHistoryTaskEvents(task *anorak_model.AgentTask, events []agent.Envelope) {
-	if task.NodeRunID != 0 {
+	if ServerDriven(task) {
 		return
 	}
 	for i := range events {
@@ -395,7 +395,7 @@ func readHistoryTask(ctx context.Context, taskID int64) (*anorak_model.HistorySe
 	if err != nil {
 		return nil, err
 	}
-	if !has || task.NodeRunID != 0 {
+	if !has || ServerDriven(task) {
 		return nil, historyGone(ctx, s)
 	}
 	repo, err := repo_model.GetRepositoryByID(ctx, task.RepoID)
@@ -740,7 +740,7 @@ func (p *pastWork) hit(h *docs_indexer.Hit, id int64, allowed []string) *DriveSe
 	file := &DriveSearchFile{NameMatch: h.TitleMatch}
 	if h.Source == docs_indexer.SourceTask {
 		t := p.tasks[id]
-		if t == nil || t.RepoID != repoID || t.NodeRunID != 0 {
+		if t == nil || t.RepoID != repoID || ServerDriven(t) {
 			return nil
 		}
 		s, file.Task = p.taskRows[id], t

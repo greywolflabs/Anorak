@@ -385,6 +385,7 @@ func ViewIssue(ctx *context.Context) {
 			prViewInfo.prepareViewInfo,
 			prViewInfo.prepareMergeBox,
 			prepareIssueViewAgentPullSet,
+			prepareIssueViewAgentPullReview,
 		)
 	}
 	for _, prepareFunc := range prepareFuncs {

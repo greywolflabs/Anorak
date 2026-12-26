@@ -5,7 +5,7 @@ export type TaskApp = {run: string, state: string, ports?: number[], path?: stri
 // the switches, as the task page reads them: absent when Preview is off for the instance, which shows no tab
 // idle is after how many minutes nobody looked an app is stopped, reopen the port of an app in the driver's Terminal whose
 // preview was stopped, to open it again
-export type TaskPreview = {off?: 'repo' | 'host', idle?: number, reopen?: number};
+export type TaskPreview = {off?: 'repo' | 'host', idle?: number, reopen?: number, real_page?: boolean}; // real_page: a preview domain offers the Real page
 
 export const maxBarPorts = 4; // the bar's list; the host reports up to 8
 export const phoneWidth = 375;
@@ -103,8 +103,8 @@ export function appCardLook(run: string, ended: string, app: TaskApp | undefined
   return 'stopped';
 }
 
-// the open tab and the width, kept per task in the browser, for the tasks opened last
-export type PanelSetting = {tab?: 'details' | 'preview', phone?: boolean};
+// the open tab, the width and Show the real page instead, kept per task in the browser, for the tasks opened last
+export type PanelSetting = {tab?: 'details' | 'preview', phone?: boolean, real?: boolean};
 export const panelSettingsKey = 'agents-side-panel';
 const keptTasks = 50;
 

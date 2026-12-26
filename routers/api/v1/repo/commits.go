@@ -82,6 +82,9 @@ func getCommit(ctx *context.APIContext, identifier string, toCommitOpts convert.
 		ctx.APIErrorInternal(err)
 		return
 	}
+	if ctx.RefuseHiddenJournal(commit.ID.String()) {
+		return
+	}
 
 	json, err := convert.ToCommit(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, commit, nil, toCommitOpts)
 	if err != nil {
@@ -219,6 +222,9 @@ func GetAllCommits(ctx *context.APIContext) {
 				ctx.APIErrorAuto(err)
 				return
 			}
+			if ctx.RefuseHiddenJournal(baseCommit.ID.String()) {
+				return
+			}
 		}
 
 		// Total commit count
@@ -242,6 +248,8 @@ func GetAllCommits(ctx *context.APIContext) {
 	} else {
 		if len(sha) == 0 {
 			sha = ctx.Repo.Repository.DefaultBranch
+		} else if id, err := ctx.Repo.GitRepo.ConvertToGitID(ctx, sha); err == nil && ctx.RefuseHiddenJournal(id.String()) {
+			return
 		}
 
 		commitsCountTotal, err = git.CommitsCount(ctx, ctx.Repo.Repository,
@@ -358,6 +366,9 @@ func DownloadCommitDiffOrPatch(ctx *context.APIContext) {
 	//     "$ref": "#/responses/notFound"
 	sha := ctx.PathParam("sha")
 	diffType := git.RawDiffType(ctx.PathParam("diffType"))
+	if id, err := ctx.Repo.GitRepo.ConvertToGitID(ctx, sha); err == nil && ctx.RefuseHiddenJournal(id.String()) {
+		return
+	}
 
 	if err := git.GetRawDiff(ctx, ctx.Repo.GitRepo, sha, diffType, ctx.Resp); err != nil {
 		if git.IsErrNotExist(err) {

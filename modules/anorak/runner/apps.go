@@ -6,6 +6,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/url"
 	"slices"
@@ -72,6 +73,83 @@ var appsBeatEvery = 2 * time.Second
 func (r *Runner) apps() AppSandbox {
 	if a, ok := r.sandbox.(AppSandbox); ok && a.PreviewsAvailable() {
 		return a
+	}
+	return nil
+}
+
+// PreviewBrowserSandbox is an AppSandbox with preview browsers, which show a Preview as a picture
+// (docs/anorak/agents.md, "The preview browser").
+type PreviewBrowserSandbox interface {
+	// PreviewBrowserReport is its last self-check's, nil before the first one ends.
+	PreviewBrowserReport() *agent.PreviewBrowserReport
+	// CheckPreviewBrowsers runs the self-check, as each account the host maps, one at a time.
+	CheckPreviewBrowsers(ctx context.Context)
+	// StartPictures lets pictures open until ctx ends or StopPictures. server is the Anorak server's host name,
+	// whose ports no picture reaches; closed is told each picture that closed, with why.
+	StartPictures(ctx context.Context, server string, closed func(pic, code string))
+	// StopPictures closes every picture as the host stops.
+	StopPictures()
+	// OpenPicture opens a picture of a task's app, reaching only that app's ports on the host, or finds the one o.Pic
+	// names open already when it shows the same app and port, and answers a viewing of it at o.View: the tab's end of
+	// the picture's stream, which counts as its viewer until closed. It refuses with ErrNoPictures, ErrPicturesBusy,
+	// ErrAppNotFound or ErrNotTheApp.
+	OpenPicture(ctx context.Context, o PictureOpen) (PictureViewing, error)
+	// ClosePicture closes a picture with why.
+	ClosePicture(pic, code string)
+	// PictureDownload opens a file a picture's app downloaded, file by its ID, for the picture's person, and answers
+	// its name and size; ErrPictureNoFile when there is no such picture or file.
+	PictureDownload(pic string, person int64, file string) (io.ReadCloser, string, int64, error)
+	// PictureUpload puts a file of size bytes from r in a picture's box for the app's open file picker, chooser by its
+	// ID, and answers the upload's ID once it has every byte; ErrPictureNoFile, ErrPictureNoChooser or ErrPictureFull
+	// when it can't.
+	PictureUpload(pic string, person int64, chooser, name string, size int64, r io.Reader) (string, error)
+}
+
+// PictureViewing is one viewing of a picture's tab: its reads end with an *agent.PictureEndError once the tab closed.
+type PictureViewing interface {
+	agent.PictureEnd
+	Close()
+}
+
+var (
+	// ErrNoPictures is a picture asked of a host whose preview browser isn't ready, or while pictures are stopped.
+	ErrNoPictures = errors.New("this host shows no pictures")
+	// ErrPicturesBusy is a host, or a person on it, with as many pictures open as it shows.
+	ErrPicturesBusy = errors.New("too many pictures are open")
+	// ErrPictureNoFile is no such picture of the person's open, or no such download in it.
+	ErrPictureNoFile = errors.New("no such picture or file")
+	// ErrPictureNoChooser is a picture whose app's file picker closed.
+	ErrPictureNoChooser = errors.New("the app's file picker closed")
+	// ErrPictureFull is a picture holding as many uploads as it takes.
+	ErrPictureFull = errors.New("the picture holds as many uploads as it takes")
+)
+
+// PictureOpen is a picture the server asked for: of the app App names, its page at App.Port and Path, in View.
+type PictureOpen struct {
+	Pic  string
+	App  AppDial
+	Path string
+	View agent.PictureView
+}
+
+// serverHost is the host name of the server's URL.
+func (r *Runner) serverHost() string {
+	u, err := url.Parse(r.cfg.URL)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// pictureClosed is a picture that closed, with why.
+func (r *Runner) pictureClosed(pic, code string) {
+	r.log.Debug("picture closed", "pic", pic, "why", code)
+}
+
+// previewBrowser is the sandbox's preview browsers, for a host that runs apps.
+func (r *Runner) previewBrowser() PreviewBrowserSandbox {
+	if pb, ok := r.apps().(PreviewBrowserSandbox); ok {
+		return pb
 	}
 	return nil
 }

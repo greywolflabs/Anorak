@@ -183,18 +183,34 @@ func appendAgentTaskAs(ctx context.Context, repo *repo_model.Repository, index i
 		}
 		now := agentNow()
 		var repos repoRowsCheck
-		for i := range p.events {
-			e := &p.events[i]
-			e.V, e.Task, e.Seq, e.Time = agent.EnvelopeVersion, index, next.HeadSeq+1, now
-			if e.ID == "" {
-				e.ID = newAgentID()
+		apply := func(events []agent.Envelope) error {
+			for i := range events {
+				e := &events[i]
+				e.V, e.Task, e.Seq, e.Time = agent.EnvelopeVersion, index, next.HeadSeq+1, now
+				if e.ID == "" {
+					e.ID = newAgentID()
+				}
+				if err := applyEventState(next, e); err != nil {
+					return err
+				}
+				if err := repos.follow(ctx, next, e); err != nil {
+					return err
+				}
 			}
-			if err := applyEventState(next, e); err != nil {
+			return nil
+		}
+		if err := apply(p.events); err != nil {
+			return nil, err
+		}
+		if task != nil && next.PullID != 0 { // a pull request's round moves on however its review turn ended
+			more, err := pullRoundNext(ctx, repo, task, next, p.events)
+			if err != nil {
 				return nil, err
 			}
-			if err := repos.follow(ctx, next, e); err != nil {
+			if err := apply(more); err != nil {
 				return nil, err
 			}
+			p.events = append(p.events, more...)
 		}
 		if j.git == nil {
 			if j, err = activateAgentStore(ctx, repo); err != nil {
@@ -225,6 +241,9 @@ func appendAgentTaskAs(ctx context.Context, repo *repo_model.Repository, index i
 		}
 		if afterAgentProjection != nil {
 			afterAgentProjection(ctx, repo, index)
+		}
+		if task != nil && next.PullID != 0 && pullWriteSettles(task, next, p.events) {
+			pushPullReview(next.PullID)
 		}
 		task, _, err = catchUpTask(ctx, repo, j, index)
 		if err != nil {

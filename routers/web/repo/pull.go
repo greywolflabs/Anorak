@@ -832,6 +832,9 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		ctx.ServerError("LoadAttachments", err)
 		return
 	}
+	if setAgentPullReviewFiles(ctx, issue, allComments); ctx.Written() {
+		return
+	}
 
 	pb := prViewInfo.ProtectedBranchRule
 	if prViewInfo.ProtectedBranchRule != nil {

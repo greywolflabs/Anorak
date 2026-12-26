@@ -173,6 +173,11 @@ func TestSharedNodeTools(t *testing.T) {
 	require.Error(t, err)
 	assert.NotEqual(t, keys[0], keys[len(keys)-1], "an answered call's key is spent")
 
+	node.Tools = []string{"comment_on_issue", "post_later_tool", "update_pipeline"}
+	tools, err = nodeTools(node, t.TempDir(), nil, append(specs, agent.NodeToolSpec{Name: "post_later_tool", Write: true}), call, nil, false, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "post_later_tool", tools[len(tools)-2].Name, "a tool of the set this build doesn't know is offered as the lease describes it")
+
 	answers = []error{&APIError{Status: http.StatusForbidden, Code: "refused", Message: "alex can't sign in"}, nil}
 	keys = nil
 	_, err = comment.Call(t.Context(), json.Value(`{"number":4,"body":"x"}`))
@@ -222,4 +227,43 @@ func TestSharedNodeTools(t *testing.T) {
 	out, err = comment.Call(t.Context(), json.Value(`{"number":3,"body":"same"}`))
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"id":"`+lostKey+`"}`, out, "the same call again finishes the one whose answer was lost")
+}
+
+type fakeDiff struct{ asked []DiffRequest }
+
+func (f *fakeDiff) Diff(_ context.Context, req DiffRequest) (*DiffAnswer, error) {
+	f.asked = append(f.asked, req)
+	return &DiffAnswer{Diff: "+x", Files: []string{"a.go"}, Truncated: true}, nil
+}
+
+// TestPullTools: a pull request turn has the workspace's reads, read_diff and its answer's tool, nothing else, and
+// read_diff asks the sandbox for the lease's range only, with a clean file.
+func TestPullTools(t *testing.T) {
+	diff := &fakeDiff{}
+	rng := &agent.ReviewRange{BaseSHA: "aaa", HeadSHA: "bbb", Pull: &agent.PullReview{Number: 7, Full: true}}
+	names := func(tools []Tool) []string {
+		var out []string
+		for _, tool := range tools {
+			out = append(out, tool.Name)
+		}
+		return out
+	}
+	tools := pullTools(t.TempDir(), diff, rng, false, nil, nil)
+	assert.Equal(t, []string{"read_file", "list_files", "search_files", "read_diff", "submit_review"}, names(tools))
+	reply := *rng
+	reply.Pull = &agent.PullReview{Number: 7, Reply: &agent.PullReply{CommentID: 3}}
+	assert.Equal(t, []string{"read_file", "list_files", "search_files", "read_diff", "submit_reply"}, names(pullTools(t.TempDir(), diff, &reply, false, nil, nil)))
+
+	read := tools[3]
+	for _, bad := range []string{`{"file":"../x"}`, `{"file":".git/config"}`, `{"file":"/etc/passwd"}`, `{"file":"a/../b"}`, `{"file":"-p"}`} {
+		_, err := read.Call(t.Context(), json.Value(bad))
+		assert.Error(t, err, bad)
+	}
+	out, err := read.Call(t.Context(), json.Value(`{"file":"src/a.go"}`))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(out, nodeToolReference), "others' words")
+	assert.Contains(t, out, `"truncated":true`)
+	_, err = read.Call(t.Context(), json.Value(`{}`))
+	require.NoError(t, err)
+	assert.Equal(t, []DiffRequest{{Base: "aaa", Head: "bbb", Full: true, File: "src/a.go"}, {Base: "aaa", Head: "bbb", Full: true}}, diff.asked)
 }

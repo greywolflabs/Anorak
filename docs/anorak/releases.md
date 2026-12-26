@@ -153,7 +153,7 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
 A failed run is started again with the same tag (re-running only its publish job works for two days, while the build's
 copy is kept): what an earlier try already put in production is checked and kept, a
 tag already in production must hold the same files, and production's `main` moving during a run fails it rather than
-overwriting anything. Promoting production's latest release again puts that release's own docs back over any
+overwriting anything. Promoting production's latest release again puts that release's own docs and homepage back over any
 [published between releases](#publishing-docs-between-releases).
 
 Both jobs run in the `production` environment, which holds the workflow's two secrets, so a run from any other branch
@@ -183,22 +183,25 @@ run's summary links it at the host's address and port, or at the repository vari
 
 ## Publishing docs between releases
 
-A docs fix for what production's latest release already does goes out without a release through the `promote-docs`
-workflow (`.github/workflows/promote-docs.yml`, `tools/promote.sh docs-check` and `export-docs`). An admin starts it
+A docs or homepage fix for what production's latest release already does goes out without a release through the
+`promote-docs` workflow (`.github/workflows/promote-docs.yml`, `tools/promote.sh docs-check` and `export-docs`). An admin starts it
 from the workflow's page on `develop`; **Dry run** is on by default and changes nothing in production. It:
 
 1. **checks** (`docs-check`) that each change merged to `develop` since production's latest release that touched
-   `docs/site` touched only docs (anything under `docs/` and Markdown files at the root) and the homepage (`website/`,
-   which still goes out only with a release), and refuses otherwise, since
+   `docs/site` or the homepage (`website/`) touched only docs (anything under `docs/` and Markdown files at the root)
+   and the homepage, and refuses otherwise, since
    a pull request that changes code and its docs together describes code that release doesn't have: those docs go out
    with the next release. The install page's `version=` line must name that release. Each change is one commit on
    `develop`'s first-parent history, a whole pull request for a merge commit, and a renamed file counts under both
    names;
-2. **builds** the docs from that release's files with `develop`'s `docs/site` in place of its own, as promote builds
-   them, with the same link and search-engine checks, in a job without `PROD_REPO_TOKEN`;
-3. **publishes** them, from a fresh checkout in a job of its own that scans the built site for anything private first,
-   on greywolflabs/anorak-docs's `gh-pages` as promote's step 6 does, never forcing the push. A dry run stops before the push. The
-   run's summary lists every pull request whose docs go out, with its title and the pages it changed.
+2. **builds** the docs from that release's files with `develop`'s `docs/site` and `website/` in place of its own, as
+   promote builds them, with the same link and search-engine checks, in a job without `PROD_REPO_TOKEN`, and puts that
+   release's `install.sh`, downloaded from production and checked against its `SHA256SUMS`, in the homepage as
+   `install`;
+3. **publishes** both, from a fresh checkout in a job of its own that scans them for anything private first, on
+   greywolflabs/anorak-docs's and greywolflabs/anorak-website's `gh-pages` as promote's step 6 does, never forcing the
+   push. A dry run stops before the push. The run's summary lists every pull request whose docs or homepage go out,
+   with its title and the pages it changed.
 
 The check can't tell what a page describes: a docs-only pull request about code that merged without its docs and isn't
 released yet passes it, so read the dry run's list before the real run. The workflow runs in the `production`

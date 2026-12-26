@@ -50,13 +50,15 @@ when tasks elsewhere need you, and **All** brings everything back.
 Press **Publish** in a repository and Anorak makes the repository on GitHub, GitLab (gitlab.com or your own) or
 Bitbucket, pushes your code and keeps it up to date as your work merges. Sign in to each host once in your account
 settings. Anorak never overwrites work on the host: when someone merges there, pushing pauses until you bring their
-commits in. Pushes to a public repository are checked for keys and passwords first.
+commits in. Pushes to a public repository are checked for keys and passwords first. You can also have an agent,
+with the model and prompt you pick, or one of your pipelines run before each push: to check it, or to add release
+notes to it.
 
-### Preview behind any reverse proxy
+### Voice typing
 
-A task's Preview shows the app as a live picture, sent through Anorak's own address like the chat and the Terminal, so
-it works behind Traefik, Caddy, nginx or any other proxy with nothing to set up. A hidden browser on the agent host opens
-the app, and your clicks, scrolling and typing go to it. A server with a preview domain can still show the real page.
+A mic button in every prompt box: click it, talk, and the words show up in the box as you speak, ready to check and
+send. An admin points Anorak at a speech server once, such as a Whisper server you already run, and your voice goes
+only there. Nothing is recorded or kept.
 
 ### After the beta
 
@@ -70,6 +72,25 @@ the app, and your clicks, scrolling and typing go to it. A server with a preview
 
 Only the releases published here are listed: a version missing between two of them was a test build, and its
 changes are in the next newer release, the one above it.
+
+### 0.3.0-beta.4
+
+2026-12-26
+
+- **Preview behind any reverse proxy.** A task's Preview shows the app as a live picture from a browser on the agent
+  host, next to the app, sent over Anorak's own address like the chat, so it works behind Traefik, Caddy, nginx or any
+  other proxy with no ports to open and nothing to set up. Your clicks, scrolling and typing go to the app, Esc twice
+  gives the keyboard back, text the app copies lands on your clipboard, its downloads and file pickers come to your
+  own computer, and a link that opens a new window shows in the picture. The app's links to `localhost`, a second
+  port it calls and live reload work as they do on the agent host. A server with a preview domain can switch to the
+  real page, the app running in your own browser with its developer tools. Agent hosts on a Mac don't show the
+  picture yet. See
+  [The picture and the real page](/ai-workspace/preview/#the-picture-and-the-real-page).
+- Claude Code agents no longer load the repository's own `.claude/settings.json` and hooks on a turn that has no MCP
+  server allowed, which is most turns.
+- People who can read a repository's code but not its pipelines can no longer fetch a pipeline node's task and its
+  commits with git, by commit ID, in archives or through the API.
+- Anorak has a slogan: *Anorak knows your projects.*
 
 ### 0.3.0-beta.3
 

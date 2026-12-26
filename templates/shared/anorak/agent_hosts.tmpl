@@ -21,7 +21,7 @@
 			{{range .AgentHosts}}
 			<tr>
 				<td><a href="{{.Link}}">{{.Name}}</a></td>
-				<td>{{template "shared/anorak/agent_host_status" .}}</td>
+				<td>{{template "shared/anorak/agent_host_status" .}}{{if .NoPicture}} <a class="ui small basic label" href="{{.Link}}#preview-browser">{{ctx.Locale.Tr "agents.preview_browser.no_picture"}}</a>{{end}}</td>
 				<td>{{.People}}</td>
 				<td>{{or .Engines "-"}}</td>
 				<td>{{or .Version "-"}}</td>

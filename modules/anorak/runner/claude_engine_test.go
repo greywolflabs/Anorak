@@ -1599,3 +1599,43 @@ func TestClaudeAsksTools(t *testing.T) {
 		assert.Zero(t, f.removals.Load())
 	})
 }
+
+// TestClaudePullTurn: a pull request turn runs on a Claude Code version its proof passed on, with only the runner's
+// tools, and answers once; any other version fails it before the CLI gets the pull request.
+func TestClaudePullTurn(t *testing.T) {
+	t.Cleanup(runner.SetTimings(time.Minute, 50*time.Millisecond, 50*time.Millisecond, time.Second))
+	defer agent.MockPullReviewVersions(agent.EngineClaude, []string{"2.1."})()
+	pullLease := func(f *fakeServer) {
+		f.lease.Mode, f.lease.BaseSHA = agent.PhaseReview, strings.Repeat("b", 40)
+		f.lease.Review = &agent.ReviewRange{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), Pull: &agent.PullReview{Number: 7, PullRef: "refs/pull/7/head", Title: "Add b", Author: "sam", Base: "main", Full: true}}
+		f.conversation = []agent.Envelope{envelope(agent.KindReviewRequested, agent.ActorSystem, agent.ReviewRequested{ReviewRange: *f.lease.Review})}
+	}
+	t.Run("Checked", func(t *testing.T) {
+		f := newFakeServer(t)
+		pullLease(f)
+		var bash claudetest.Decision
+		var diff string
+		fake := &claudetest.Fake{SessionID: "s1", Model: "m", Version: "2.1.323", Turn: func(turn *claudetest.Turn, text string) {
+			bash = turn.ToolUse("toolu_0", "Bash", map[string]any{"command": "cat CLAUDE.md"})
+			_, diff, _ = turn.MCPToolUse("toolu_1", "mcp__anorak__read_diff", map[string]any{})
+			turn.MCPToolUse("toolu_2", "mcp__anorak__submit_review", map[string]any{"verdict": "sign_off", "summary": "Fine."})
+		}}
+		started := runClaude(t, f, nil, fake)
+		require.Equal(t, agent.KindTurnCompleted, waitEnd(t, f))
+		args := <-started
+		assert.Contains(t, strings.Join(args, " "), "--max-turns=62")
+		assert.Equal(t, claude.Deny, bash.Behavior)
+		assert.Contains(t, diff, "+fixed")
+		assert.Equal(t, []agent.ReviewCompleted{{Verdict: agent.VerdictSignOff, Summary: "Fine."}}, sent[agent.ReviewCompleted](f, agent.KindReviewCompleted))
+	})
+	t.Run("Unchecked", func(t *testing.T) {
+		f := newFakeServer(t)
+		pullLease(f)
+		ran := false
+		fake := &claudetest.Fake{SessionID: "s1", Model: "m", Version: "3.0.0", Turn: func(*claudetest.Turn, string) { ran = true }}
+		runClaude(t, f, nil, fake)
+		require.Equal(t, agent.KindTurnFailed, waitEnd(t, f))
+		assert.Equal(t, []agent.TurnFailed{{Reason: "no_reviews"}}, sent[agent.TurnFailed](f, agent.KindTurnFailed))
+		assert.False(t, ran)
+	})
+}

@@ -1,0 +1,39 @@
+{{/* a reviewer's suggested change under its code comment: Box, ID (the comment's), Page (AgentPullReview), IssueLink, RepoLink, CsrfTokenHtml */}}
+{{$box := .Box}}
+<div class="ai-suggest">
+	<div class="ai-suggest-head">
+		{{svg "octicon-light-bulb" 14}} {{ctx.Locale.Tr "agents.pull_review.suggested_change"}}
+		<span class="tw-text-text-light-2">{{if gt $box.EndLine $box.Line}}{{ctx.Locale.Tr "agents.pull_review.suggested_lines" $box.Line $box.EndLine}}{{else}}{{ctx.Locale.Tr "agents.pull_review.suggested_line" $box.Line}}{{end}}</span>
+	</div>
+	<div class="diff-file-box">
+		<div class="file-body file-code code-diff code-diff-unified">
+			<table>
+				<colgroup><col width="50"><col width="50"><col width="10"><col width="10"><col></colgroup>
+				<tbody>
+				{{range $box.Rows}}
+					<tr class="{{.Type}}-code" data-line-type="{{.Type}}">
+						<td class="lines-num lines-num-old" data-line-num="{{if .Old}}{{.Old}}{{end}}"><span></span></td>
+						<td class="lines-num lines-num-new" data-line-num="{{if .New}}{{.New}}{{end}}"><span></span></td>
+						<td class="lines-escape"></td>
+						<td class="lines-type-marker"><span class="tw-font-mono" data-type-marker="{{if eq .Type "del"}}-{{else}}+{{end}}"></span></td>
+						<td class="chroma lines-code{{if eq .Type "del"}} lines-code-old{{end}}"><code class="code-inner">{{.Code}}</code></td>
+					</tr>
+				{{end}}
+				</tbody>
+			</table>
+		</div>
+	</div>
+	{{if $box.AppliedSHA}}
+		<div class="ai-suggest-foot ai-suggest-done">
+			{{svg "octicon-check" 16 "tw-text-green"}}
+			{{ctx.Locale.Tr "agents.pull_review.applied_by" (HTMLFormat `<a class="tw-font-mono" href="%s/commit/%s">%s</a>` .RepoLink $box.AppliedSHA (slice $box.AppliedSHA 0 7)) (HTMLFormat `<b>%s</b>` $box.AppliedBy.GetDisplayName)}}
+		</div>
+	{{else if .Page.MayApply}}
+		<form class="ai-suggest-foot form-fetch-action" method="post" action="{{.IssueLink}}/comments/{{.ID}}/apply">
+			{{.CsrfTokenHtml}}
+			<input type="hidden" name="idempotency_key" value="{{.Page.Key}}">
+			<button type="submit" class="ui tiny primary button">{{svg "octicon-check" 14}} {{ctx.Locale.Tr "agents.pull_review.apply"}}</button>
+			<span class="ai-suggest-hint">{{ctx.Locale.Tr "agents.pull_review.apply_hint" (HTMLFormat `<code>%s</code>` .Page.HeadBranch)}}</span>
+		</form>
+	{{end}}
+</div>

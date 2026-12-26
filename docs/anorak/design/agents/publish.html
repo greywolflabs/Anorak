@@ -109,6 +109,7 @@
             <div class="radio"><span class="r"></span><div>Every push, all branches</div></div>
             <div class="radio"><span class="r"></span><div>Only when I press Push now</div></div>
           </div>
+          <div><div class="lbl">Before each push</div><div class="row"><span class="sel">Nothing</span><span class="faint">or one agent, or a pipeline (frame 4)</span></div></div>
           <div class="hint">Anorak never overwrites work on GitHub. If GitHub gets commits Anorak doesn't have, pushing pauses and asks you.</div>
         </div>
         <div class="df"><span class="btn">Cancel</span><span class="btn primary">Publish</span></div>
@@ -138,5 +139,39 @@
     <div class="note">Left: the normal state. Right: someone changed main on GitHub. “Bring them in” merges GitHub's commits into Anorak's main and pushing carries on.</div>
   </div>
 
+
+  <div>
+    <div class="cap">4 · Publish settings → Before each push (an agent or a pipeline in the middle)</div>
+    <div class="win"><div class="cards">
+      <div class="card"><div class="ch">Before each push</div><div class="cb">
+        <div class="radio"><span class="r"></span><div>Nothing<small>Push straight away.</small></div></div>
+        <div class="radio"><span class="r on"></span><div>One agent</div></div>
+        <div style="margin-left:20px;display:flex;flex-direction:column;gap:8px">
+          <div><div class="lbl">Model</div><span class="sel">Claude · Opus 5.5</span></div>
+          <div><div class="lbl">Prompt</div><div class="input" style="color:var(--text);min-height:58px;line-height:17px;font-family:system-ui">Write release notes for the commits since the last push and add them to CHANGELOG.md. Say no if anything looks unfinished.</div></div>
+          <div><div class="lbl">It may</div>
+            <div class="radio"><span class="r"></span><div>Only check<small>It answers yes or no. No stops the push.</small></div></div>
+            <div class="radio"><span class="r on"></span><div>Check and add commits<small>Its commits land on main in Anorak first, then everything is pushed together.</small></div></div>
+          </div>
+        </div>
+        <div class="radio"><span class="r"></span><div>A pipeline<small>Pick one from this repository. Agents, prompts and approvals in it all run; the push waits for it to finish.</small></div></div>
+        <div style="margin-left:20px"><span class="sel" style="opacity:.5">pipelines/before-publish.yaml</span></div>
+        <div class="row"><span class="faint" style="font-size:11px">Runs as greywolflabs, with your Claude sign-in</span><span class="sp"></span><span class="btn primary">Save</span></div>
+      </div></div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="card"><div class="ch"><span class="dot i"></span>Published · getting ready</div><div class="cb">
+          <div><a>github.com/greywolflabs/weather-app ↗</a></div>
+          <div class="dim">Agent running on 3 new commits · 1 min · pushes when it's done</div>
+          <div class="row"><span class="btn">Watch it</span><span class="btn">Skip this time</span></div>
+        </div></div>
+        <div class="card"><div class="ch"><span class="dot a"></span>Published · held</div><div class="cb">
+          <div><a>github.com/greywolflabs/weather-app ↗</a></div>
+          <div class="warn">The agent said no: “The new settings page still has a TODO in the save button.” Nothing was pushed.</div>
+          <div class="row"><span class="btn primary">See what it said</span><span class="btn">Push anyway</span></div>
+        </div></div>
+      </div>
+    </div></div>
+    <div class="note">Left: the choice, in the repository's Publish settings and in the Publish dialog. Right: a push waiting on the agent, and a push it held back. The agent's own commits don't start it again. “Skip this time” and “Push anyway” are for repository admins.</div>
+  </div>
 </div>
 </body></html>

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	anorak_model "gitea.dev/models/anorak"
+	issues_model "gitea.dev/models/issues"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/anorak/memory"
@@ -733,4 +734,123 @@ func SetAgentRepoPullReviews(ctx *context.APIContext) {
 		return
 	}
 	writeAgentRepoPullReviews(ctx)
+}
+
+// AskAgentPullReview asks for a fresh review of a pull request, or says yes to one that needs it
+func AskAgentPullReview(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/pulls/{index}/agent-review repository repoAskAgentPullReview
+	// ---
+	// summary: Ask for a fresh review of a pull request, or say yes to one from a fork
+	// description: review asks for a review of the whole pull request (Review again); yes lets one from a fork, or from
+	//   someone who can't write here, be reviewed until it is closed. Both name the head you looked at (409 moved when
+	//   new commits arrived) and need an Idempotency-Key, bound to the action and the head. A request the review can't
+	//   start yet waits and answers 202 with the state that holds it.
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the pull request
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: Idempotency-Key
+	//   in: header
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/AgentPullReviewAskOption"
+	// responses:
+	//   "202":
+	//     "$ref": "#/responses/AgentPullReviewAnswer"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	opt, ok := decodeAgentBody[api.AgentPullReviewAskOption](ctx)
+	if !ok {
+		return
+	}
+	pr, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if issues_model.IsErrPullRequestNotExist(err) {
+		ctx.APIErrorNotFound()
+		return
+	} else if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	answer, err := anorak_service.AskPullReviewAs(ctx, ctx.Doer, ctx.Repo.Repository, pr, opt.Action, opt.Head, ctx.Req.Header.Get("Idempotency-Key"))
+	if err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusAccepted, api.AgentPullReviewAnswer{State: string(answer.State), Queued: answer.Queued, AlreadyQueued: answer.AlreadyQueued})
+}
+
+// ApplyPullSuggestion commits a review comment's suggested change to its pull request's head branch
+func ApplyPullSuggestion(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/pulls/comments/{id}/apply repository repoApplyPullSuggestion
+	// ---
+	// summary: Apply the suggested change of an agent's review comment
+	// description: Commits the comment's suggested lines to the pull request's head branch as you, once (a retry with
+	//   the same Idempotency-Key answers the same). You need to be able to push to that branch; branch protection and
+	//   signing rules hold as in the web editor. Lines that changed since the review are refused, never guessed.
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: id
+	//   in: path
+	//   description: id of the review comment
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: Idempotency-Key
+	//   in: header
+	//   type: string
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentSuggestionApplied"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	answer, err := anorak_service.ApplySuggestion(ctx, ctx.Doer, ctx.Repo.Repository, ctx.PathParamInt64("id"), ctx.Req.Header.Get("Idempotency-Key"))
+	if err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, api.AgentSuggestionApplied{SHA: answer.SHA, By: answer.By, AppliedAt: answer.AppliedAt})
 }

@@ -26,6 +26,22 @@
 	</div>
 </div>
 {{end}}
+{{with .AgentHostPreviewBrowser}}
+<h4 class="ui top attached header" id="preview-browser">{{ctx.Locale.Tr "agents.preview_browser.title"}}</h4>
+<div class="ui attached segment">
+	{{if .Older}}
+	<p>{{ctx.Locale.Tr "agents.preview_browser.older"}}</p>
+	{{else if eq .State "ready"}}
+	<p>{{ctx.Locale.Tr "agents.preview_browser.ready" .Version}}</p>
+	{{else}}
+	<div class="ui warning message">
+		<p>{{if eq .State "old"}}{{ctx.Locale.Tr "agents.preview_browser.old" .Version .Pin}}{{else if eq .State "no_libraries"}}{{ctx.Locale.Tr "agents.preview_browser.no_libraries" .Detail}}{{else}}{{ctx.Locale.Tr (print "agents.preview_browser." .State)}}{{end}}{{if .Account}} {{ctx.Locale.Tr "agents.preview_browser.account" .Account}}{{end}}</p>
+		{{if and (eq .State "no_libraries") (not .Upgrade)}}<p>{{ctx.Locale.Tr "agents.preview_browser.fix_no_libraries" .Libraries}}</p>
+		{{else if ne .State "unsupported"}}<p>{{ctx.Locale.Tr (print "agents.preview_browser.fix_" .State (Iif .Upgrade "_upgrade" ""))}}</p>{{end}}
+	</div>
+	{{end}}
+</div>
+{{end}}
 {{with .AgentHostKeepSessions}}
 <h4 class="ui top attached header">{{ctx.Locale.Tr "agents.keep_sessions.title"}}</h4>
 <div class="ui attached segment">

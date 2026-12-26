@@ -74,8 +74,6 @@ func TestPreviewAppReports(t *testing.T) {
 	assert.Empty(t, cfg.StopApps)
 	assert.Equal(t, agent.AppRunning, row(a).State)
 	assert.Equal(t, []int{5173}, row(a).Ports)
-	assert.Contains(t, cfg.ReservedPorts, setting.AnorakAgents.PreviewPortFirst)
-	assert.Contains(t, cfg.ReservedPorts, setting.AnorakAgents.PreviewPortLast)
 	assert.LessOrEqual(t, len(cfg.ReservedPorts), agent.MaxReservedPorts)
 
 	// only forward: a late report of starting changes nothing

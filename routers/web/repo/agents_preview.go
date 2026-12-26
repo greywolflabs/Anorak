@@ -113,7 +113,7 @@ func AgentTaskPreview(ctx *context.Context) {
 		ctx.JSON(http.StatusBadRequest, api.AgentError{Error: "bad_path", Message: "the path has to be one of the app's"})
 		return
 	}
-	url, code, err := preview.Issue(ctx, ctx.Resp, ctx.Req, &preview.PassRequest{
+	url, code, err := preview.Issue(ctx, &preview.PassRequest{
 		Doer: ctx.Doer, Perm: ctx.Repo.Permission, Repo: repo, Task: task, SessionID: ctx.Session.ID(),
 		Port: ctx.FormInt("port"), Path: path, Tab: ctx.FormBool("tab"),
 	})

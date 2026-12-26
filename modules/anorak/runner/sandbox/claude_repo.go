@@ -76,7 +76,7 @@ func (l layout) newTurnDir(kind, workspace string) (string, error) {
 // claudeArgs are Claude Code's arguments and environment for a turn in the folder dir, with what they name put in
 // own, an empty private folder: only the account's settings, and the repo's instructions, skills without hooks and
 // allowed MCP servers given back, the servers not in a turn that starts only Anorak's own; a turn that names its own
-// setting sources keeps them.
+// setting sources keeps them. A pull request turn's gets none of it (ExecHeader.NoRepoContext).
 func claudeArgs(dir, own string, c *ClaudeExec, children []string, strictMCP, ownSources bool) (args, env []string, err error) {
 	args = []string{"--add-dir", dir}
 	if !ownSources {

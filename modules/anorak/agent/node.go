@@ -38,7 +38,19 @@ var PipelineNodeTools = []string{"list_pipelines", "read_pipeline", "list_pipeli
 var NodeTools = append(slices.Clone(PipelineNodeTools),
 	"read_issue", "read_pull_request", "read_diff",
 	"comment_on_pull_request", "comment_on_issue", "merge_pull_request", "add_label", "open_issue", "open_pull_request", "push",
+	"post_pull_review", "reply_to_review_comment",
 )
+
+// NodeToolsBeforeToolSet are the tool set's names an agent host without ExtensionNodeToolSet offers a node: it offers
+// only the names its own build knows.
+var NodeToolsBeforeToolSet = []string{
+	"read_issue", "read_pull_request", "read_diff",
+	"comment_on_pull_request", "comment_on_issue", "merge_pull_request", "add_label", "open_issue", "open_pull_request", "push",
+}
+
+// ExtensionNodeToolSet is a host that offers a node every tool of the set the lease describes for it, whether or not
+// its build knows the name; the server dispatches a node listing one outside NodeToolsBeforeToolSet to no other.
+const ExtensionNodeToolSet = ExtensionCapabilityPrefix + "node-tool-set"
 
 // NodeToolSpec is a tool of the Anorak tool set that a node turn's node lists, as the server describes it: the host
 // offers it to the engine and sends each call to the server, which runs it as the node's person.

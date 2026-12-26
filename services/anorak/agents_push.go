@@ -194,6 +194,9 @@ func CheckAgentAPIAccess(ctx context.Context, doer *user_model.User, attemptID s
 	if err != nil || !has {
 		return cmp.Or[error](err, errPushRefused)
 	}
+	if pullTurn(turn) { // the pull request's author wrote what it reads: like a node turn, no API at all
+		return agentErr(http.StatusForbidden, "push_refused", "a pull request's review turn has no API access")
+	}
 	w, err := agentWriteAnswer(ctx, task, turn.Mode, doer, req)
 	if err != nil || w == nil {
 		return err
@@ -410,7 +413,7 @@ func CheckAgentReadAccess(ctx context.Context, repo *repo_model.Repository, doer
 	if err != nil || !has {
 		return cmp.Or[error](err, errReadRefused)
 	}
-	if turn.Identity.CredentialOwnerID != doer.ID || turn.Mode == agent.PhaseNode {
+	if turn.Identity.CredentialOwnerID != doer.ID || turn.Mode == agent.PhaseNode || pullTurn(turn) {
 		return errReadRefused
 	}
 	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)

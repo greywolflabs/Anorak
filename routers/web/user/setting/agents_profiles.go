@@ -30,6 +30,7 @@ var agentProfilesTexts = []string{
 	"delete_next_reviewer", "delete_leaves", "delete_empty", "delete_empty_reviewers", "delete_messages",
 	"delete_last", "delete_tasks_one", "delete_tasks_other", "ordinal_one", "ordinal_two", "ordinal_few", "ordinal_other",
 	"delete_repo_coding", "delete_repo_reviewers_one", "delete_repo_reviewers_other", "delete_repo_reviewers_empty",
+	"delete_repo_pull_reviews",
 }
 
 // agentProfilesCard is the card's state: the doer's agents, oldest first, and their lists.

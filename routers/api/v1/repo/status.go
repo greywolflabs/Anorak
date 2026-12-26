@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -23,6 +24,7 @@ func NewCommitStatus(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/statuses/{sha} repository repoCreateStatus
 	// ---
 	// summary: Create a commit status
+	// description: The context `anorak-review` is refused with 422, whoever asks; only Anorak's pull request reviewer writes it.
 	// produces:
 	// - application/json
 	// parameters:
@@ -52,6 +54,8 @@ func NewCommitStatus(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "422":
+	//     "$ref": "#/responses/validationError"
 
 	form := web.GetForm[*api.CreateStatusOption](ctx)
 	sha := ctx.PathParam("sha")
@@ -65,7 +69,10 @@ func NewCommitStatus(ctx *context.APIContext) {
 		Description: form.Description,
 		Context:     form.Context,
 	}
-	if err := commitstatus_service.CreateCommitStatus(ctx, ctx.Repo.Repository, ctx.Doer, sha, status); err != nil {
+	if err := commitstatus_service.CreateCommitStatus(ctx, ctx.Repo.Repository, ctx.Doer, sha, status); errors.Is(err, commitstatus_service.ErrReservedStatusContext) {
+		ctx.APIError(http.StatusUnprocessableEntity, commitstatus_service.ReservedStatusMessage)
+		return
+	} else if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}

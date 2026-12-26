@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>The one place that knows everything about your development.</strong>
+  <strong>Anorak knows your projects.</strong>
 </p>
 
 Anorak is a self-hosted forge that oversees the whole of your development: your code and its history, every review,

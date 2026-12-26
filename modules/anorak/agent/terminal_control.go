@@ -135,6 +135,14 @@ type TerminalControlMessage struct {
 	// Req and Max, with Run, are a read of an app's output (preview_relay.go).
 	Req string `json:"req,omitzero"`
 	Max int    `json:"max,omitzero"`
+	// Pic, Path and View, with an app's, are a picture of it (picture.go).
+	Pic  string       `json:"pic,omitzero"`
+	Path string       `json:"path,omitzero"`
+	View *PictureView `json:"view,omitzero"`
+	// File, Name and Size, with Req, Person and Pic, are a picture's download or upload (picture.go).
+	File string `json:"file,omitzero"`
+	Name string `json:"name,omitzero"`
+	Size int64  `json:"size,omitzero"`
 }
 
 // ValidTerminalAttachment reports whether id is an attachment's: 64 lowercase hex digits, 256 random bits.

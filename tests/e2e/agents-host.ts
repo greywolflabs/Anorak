@@ -27,8 +27,9 @@ export function requireAgentHost(): boolean {
   return canRunAgentHost;
 }
 
-// startAgentHost makes a user with a repo, or the project named so, registers a host for it that maps them, and assigns it
-export async function startAgentHost(request: APIRequestContext, prefix: string, project?: string): Promise<AgentHost> {
+// startAgentHost makes a user with a repo, or the project named so, registers a host for it that maps them, and assigns it.
+// pictures gives the host a fake preview browser, so its Preview shows the app as a picture
+export async function startAgentHost(request: APIRequestContext, prefix: string, project?: string, {pictures = false} = {}): Promise<AgentHost> {
   const username = `${prefix}-${randomString(8)}`;
   let repo = `${prefix}-${randomString(8)}`;
   await apiCreateUser(request, username);
@@ -45,7 +46,7 @@ export async function startAgentHost(request: APIRequestContext, prefix: string,
   expect(tokenResponse.status()).toBe(201);
   const dir = mkdtempSync(join(tmpdir(), 'ae2e-')); // short, as the tmux socket path under it must be
   const config = join(dir, 'host.json');
-  writeFileSync(config, JSON.stringify({url: baseUrl(), token: (await tokenResponse.json()).token, person, root: dir}), {mode: 0o600});
+  writeFileSync(config, JSON.stringify({url: baseUrl(), token: (await tokenResponse.json()).token, person, root: dir, pictures}), {mode: 0o600});
 
   const proc = spawn(hostBinary!, [], {env: {...env, ANORAK_E2E_HOST_CONFIG: config}, stdio: ['ignore', 'pipe', 'pipe']});
   const exit = new Promise<{code: number | null, signal: string | null}>((resolve) => proc.once('exit', (code, signal) => resolve({code, signal})));

@@ -5,7 +5,9 @@ package agent
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -166,6 +168,7 @@ var engines = []Engine{
 			Args: []string{"acp"}, Efforts: []string{"low", "medium", "high"}, EffortVersions: []string{"2.5."},
 			PlanVersions: []string{"2.5."}, PlanMode: "plan", ResumeVersions: []string{"2.5."},
 			ContinueVersions: []string{"2.5.0"}, SessionGone: `^Invalid params: session not found: `, CompactionMeta: "opencode/compaction", // #1525's hand tests
+			// CacheLife stays the default, Anthropic's through it, though one session on its free default stayed cached 65 minutes: issue 1573
 			VersionArgs: []string{"--version"}, MinVersion: "2.5.0",
 			Status: SignInStatus{Args: []string{"auth", "list", "--standalone", "--format", "json"}, Rules: []SignInRule{
 				{Match: `"method":\s*"key"`, Login: LoginAPIKey},
@@ -264,6 +267,17 @@ func Reviews(name string) bool {
 func ReviewsPulls(name string) bool {
 	e, ok := EngineByName(name)
 	return ok && !e.FromList && len(e.PullReviewVersions) > 0
+}
+
+var releaseRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`) // a prerelease may differ from the release checked
+
+// PullReviewChecked reports whether the engine's program at version is one the proof passed on: a release that one of
+// its PullReviewVersions names, as a prefix ending in a dot or whole.
+func PullReviewChecked(name, version string) bool {
+	e, ok := EngineByName(name)
+	return ok && !e.FromList && releaseRe.MatchString(version) && slices.ContainsFunc(e.PullReviewVersions, func(v string) bool {
+		return v == version || strings.HasSuffix(v, ".") && strings.HasPrefix(version, v)
+	})
 }
 
 // MockPullReviewVersions gives the engine those versions, for other packages' tests; it answers the undo.

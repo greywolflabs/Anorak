@@ -77,7 +77,7 @@ type AgentTaskFilter struct {
 	DriverID  int64
 	NoCatchUp bool         // the rows as stored, for a glance on a page that doesn't read the journal
 	Cond      builder.Cond // any other condition on the rows, nil for none
-	// Perm leaves out the node tasks it may not see (NodeTaskHidden); nil leaves out none
+	// Perm leaves out the node tasks it may not see (TaskHidden); nil leaves out none
 	Perm *access_model.Permission
 	// WithUnlisted keeps the node tasks kept out of lists, as a person's pins do
 	WithUnlisted bool
@@ -115,6 +115,9 @@ func ListAgentTasks(ctx context.Context, repo *repo_model.Repository, f AgentTas
 	}
 	if f.Perm != nil && !f.Perm.CanRead(unit_model.TypeActions) {
 		sess = sess.And("node_run_id = 0")
+	}
+	if f.Perm != nil && !f.Perm.CanRead(unit_model.TypePullRequests) {
+		sess = sess.And("pull_id = 0")
 	}
 	if !f.WithUnlisted {
 		sess = sess.And("unlisted = ?", false)

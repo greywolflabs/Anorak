@@ -94,7 +94,7 @@ func AgentTasksDeletable(ctx context.Context, doer *user_model.User, perm access
 	}
 	for _, t := range tasks {
 		deletable[t.Index] = canDeleteAgentTask(doer, perm, t) && agentTaskIdle(t, leaseOf[t.ID]) && !slices.Contains(busy, t.Index) &&
-			(t.NodeRunID == 0 || nodeEnded[t.Index] && !NodeTaskHidden(perm, t))
+			(t.NodeRunID == 0 || nodeEnded[t.Index] && !TaskHidden(perm, t))
 	}
 	return deletable, nil
 }
@@ -145,6 +145,11 @@ func DeleteAgentTask(ctx context.Context, doer *user_model.User, perm access_mod
 		if derr := anorak_model.DeleteChatMCPCalls(ctx, task.ID); derr != nil {
 			log.Error("deleting the MCP calls of task %d: %v", task.ID, derr)
 		}
+		if task.PullID != 0 {
+			if derr := pullTaskDeleted(ctx, task); derr != nil { // the next task's create finds its key's task gone
+				log.Error("telling pull request %d its task %d was deleted: %v", task.PullID, task.Index, derr)
+			}
+		}
 	}
 	return err
 }
@@ -168,7 +173,7 @@ func deleteAgentTaskLocked(ctx context.Context, doer *user_model.User, perm acce
 	if task == nil {
 		return "", nil, errAgentsNotFound
 	}
-	if NodeTaskHidden(perm, task) {
+	if TaskHidden(perm, task) {
 		return "", nil, errAgentsNotFound
 	}
 	if ended, err := NodeTaskEnded(ctx, task); err != nil {

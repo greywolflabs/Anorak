@@ -31,6 +31,9 @@ func RenderFile(ctx *context.Context) {
 		}
 		return
 	}
+	if ctx.Repo.TreePath == "" && ctx.RefuseHiddenJournal(blob.ID.String()) {
+		return
+	}
 
 	blobReader, err := blob.DataAsync(ctx)
 	if err != nil {

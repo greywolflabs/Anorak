@@ -11,6 +11,7 @@ const texts: Record<string, string> = {
   summary_new_one: '%[1]d new agent', summary_new_other: '%[1]d new agents', summary_edited_one: '%[1]d agent changed',
   summary_edited_other: '%[1]d agents changed', summary_coding: 'Coding agents changed', summary_reviewers: 'Reviewers changed',
   delete_repo_reviewers_one: '%[1]s: %[2]s stays', delete_repo_reviewers_other: '%[1]s: %[2]s stay', delete_repo_reviewers_empty: '%[1]s: empty',
+  delete_repo_pull_reviews: '%[1]s pull reviews: gone',
 };
 
 test('rows: badges, labels, engine letters', () => {
@@ -114,9 +115,10 @@ test('delete dialog: what happens in each list', () => {
     {repository: 'o/a', coding: true, reviewer: true, reviewers_left: [2]},
     {repository: 'o/b', coding: false, reviewer: true, reviewers_left: [2, 3]},
     {repository: 'o/c', coding: false, reviewer: true, reviewers_left: []},
+    {repository: 'o/d', coding: false, reviewer: false, reviewers_left: null, pull_reviews: true},
   ];
   expect(deleteLines({coding_place: 0, reviewer_place: 0, open_tasks: 1, repos}, saved, texts, 'en', 'A')).toEqual([
-    'o/a coding: default', 'o/a: B stays', 'o/b: B and C stay', 'o/c: empty', '1 open task keeps A (deleted)',
+    'o/a coding: default', 'o/a: B stays', 'o/b: B and C stay', 'o/c: empty', 'o/d pull reviews: gone', '1 open task keeps A (deleted)',
   ]);
   expect([3, 11, 22, 103].map((n) => ordinal(n, 'en-US', texts))).toEqual(['3rd', '11th', '22nd', '103rd']);
   expect(ordinal(1, 'not a tag!', texts)).toBe('1th'); // a bad tag falls back to "other"

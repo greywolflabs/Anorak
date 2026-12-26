@@ -1,0 +1,57 @@
+{{with .AgentPullReview}}{{with .Row}}
+{{$page := $.AgentPullReview}}
+<div class="timeline-item event" id="agent-pull-review-row">
+	{{if or (eq .State "due") (eq .State "running")}}
+		<span class="badge">{{svg "gitea-running" 16 "rotate-clockwise tw-text-yellow"}}</span>
+		<span class="comment-text-line">
+			{{template "shared/user/authorlink" .Person}}
+			{{template "repo/issue/agent_made_comment_badge" dict "Made" (dict "Source" "reviewer" "Engine" .Engine) "Poster" .Person}}
+			{{ctx.Locale.Tr "agents.pull_review.state.running" (DateUtils.TimeSince .Since)}}
+		</span>
+	{{else if eq .State "draft"}}
+		<span class="badge">{{svg "octicon-git-pull-request-draft"}}</span>
+		<span class="comment-text-line"><span class="tw-text-text">{{ctx.Locale.Tr "agents.pull_review.state.draft"}}</span></span>
+	{{else if eq .State "waiting"}}
+		<span class="badge">{{svg "octicon-repo-forked"}}</span>
+		<span class="comment-text-line"><span class="tw-text-text">{{ctx.Locale.Tr "agents.pull_review.state.waiting" .Person.Name}}</span></span>
+		{{if and .MayYes $page.Head}}
+			<form class="form-fetch-action tw-ml-auto" method="post" action="{{$.Issue.Link}}/agent-review">
+				{{$.CsrfTokenHtml}}
+				<input type="hidden" name="action" value="yes">
+				<input type="hidden" name="head" value="{{$page.Head}}">
+				<input type="hidden" name="idempotency_key" value="{{$page.Key}}">
+				<button type="submit" class="ui small basic button" data-tooltip-content="{{ctx.Locale.Tr "agents.pull_review.state.yes_desc"}}">{{ctx.Locale.Tr "agents.pull_review.state.yes"}}</button>
+			</form>
+		{{end}}
+	{{else}}
+		<span class="badge">{{svg "octicon-alert" 16 "tw-text-yellow"}}</span>
+		<span class="comment-text-line">
+			<span class="tw-text-text">
+				{{- if eq .State "no_login"}}{{ctx.Locale.Tr "agents.pull_review.state.no_login" .Person.Name}}
+				{{- else if eq .State "host_update"}}{{ctx.Locale.Tr "agents.pull_review.state.host_update"}}
+				{{- else if eq .State "limited"}}{{ctx.Locale.Tr "agents.pull_review.state.limited"}}
+				{{- else if eq .State "not_reviewed"}}{{ctx.Locale.Tr "agents.pull_review.state.not_reviewed"}}
+				{{- else if eq .State "failed"}}{{ctx.Locale.Tr "agents.pull_review.state.failed" (or .Reviewer (ctx.Locale.Tr "agents.pull_review.a_reviewer")) (ctx.Locale.Tr .ReasonKey)}}
+				{{- else if eq .State "stopped"}}{{ctx.Locale.Tr "agents.pull_review.state.stopped" .Person.Name}}
+				{{- else if eq .State "dropped"}}
+					{{- $why := ctx.Locale.Tr "agents.pull_review.dropped.other"}}
+					{{- if eq .Reason "cannot_post"}}{{$why = ctx.Locale.Tr "agents.pull_review.dropped.cannot_post" .Person.Name}}
+					{{- else if eq .Reason "not_eligible"}}{{$why = ctx.Locale.Tr "agents.pull_review.dropped.not_eligible" .Person.Name}}
+					{{- else if eq .Reason "not_cleared"}}{{$why = ctx.Locale.Tr "agents.pull_review.dropped.not_cleared"}}{{end}}
+					{{- ctx.Locale.Tr "agents.pull_review.state.dropped" $why}}
+				{{- end -}}
+			</span>
+			{{if .SettingsLink}} <a class="tw-text-primary" href="{{.SettingsLink}}">{{ctx.Locale.Tr "agents.pull_review.state.open_settings"}}</a>{{end}}
+		</span>
+		{{if and (or (eq .State "failed") (eq .State "stopped")) $page.MayAsk $page.Head}}
+			<form class="form-fetch-action tw-ml-auto" method="post" action="{{$.Issue.Link}}/agent-review">
+				{{$.CsrfTokenHtml}}
+				<input type="hidden" name="action" value="review">
+				<input type="hidden" name="head" value="{{$page.Head}}">
+				<input type="hidden" name="idempotency_key" value="{{$page.Key}}">
+				<button type="submit" class="ui small basic button">{{svg "octicon-sync" 14}} {{ctx.Locale.Tr "agents.pull_review.review_again"}}</button>
+			</form>
+		{{end}}
+	{{end}}
+</div>
+{{end}}{{end}}

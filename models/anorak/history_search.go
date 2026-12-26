@@ -239,7 +239,7 @@ func ListTasksBehindHistory(ctx context.Context, afterID int64, limit int) ([]*A
 	var list []*AgentTask
 	return list, db.GetEngine(ctx).Table("anorak_agent_task").
 		Join("LEFT", "anorak_history_search", builder.Expr("anorak_history_search.kind = ? AND anorak_history_search.item_id = anorak_agent_task.id", HistoryTask)).
-		Where(builder.Gt{"anorak_agent_task.id": afterID}.And(builder.Eq{"anorak_agent_task.node_run_id": 0}).And(builder.Or(
+		Where(builder.Gt{"anorak_agent_task.id": afterID}.And(builder.Eq{"anorak_agent_task.node_run_id": 0, "anorak_agent_task.pull_id": 0}).And(builder.Or(
 			builder.IsNull{"anorak_history_search.id"},
 			builder.Expr("anorak_agent_task.head_seq > anorak_history_search.read_seq"),
 			builder.Expr("anorak_agent_task.title <> anorak_history_search.title"),
@@ -250,11 +250,11 @@ func ListTasksBehindHistory(ctx context.Context, afterID int64, limit int) ([]*A
 }
 
 // ListHistoryOrphans lists the IDs of rows of a kind, after afterID, whose item is gone or, for tasks, is now a
-// node's, or that are marked deleted.
+// node's or a pull request's, or that are marked deleted.
 func ListHistoryOrphans(ctx context.Context, kind string, afterID int64, limit int) ([]int64, error) {
 	table, cond := "issue", builder.Cond(builder.IsNull{"issue.id"})
 	if kind == HistoryTask {
-		table, cond = "anorak_agent_task", builder.Or(builder.IsNull{"anorak_agent_task.id"}, builder.Neq{"anorak_agent_task.node_run_id": 0})
+		table, cond = "anorak_agent_task", builder.Or(builder.IsNull{"anorak_agent_task.id"}, builder.Neq{"anorak_agent_task.node_run_id": 0}, builder.Neq{"anorak_agent_task.pull_id": 0})
 	}
 	var ids []int64
 	return ids, db.GetEngine(ctx).Table("anorak_history_search").

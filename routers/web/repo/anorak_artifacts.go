@@ -106,7 +106,7 @@ func readableArtifactTask(ctx *context.Context, index int64) (*anorak_model.Agen
 		return nil, false, nil
 	}
 	task, has, err := anorak_model.GetAgentTask(ctx, ctx.Repo.Repository.ID, index)
-	if err != nil || !has || anorak_service.NodeTaskHidden(ctx.Repo.Permission, task) {
+	if err != nil || !has || anorak_service.TaskHidden(ctx.Repo.Permission, task) {
 		return nil, false, err
 	}
 	return task, true, nil

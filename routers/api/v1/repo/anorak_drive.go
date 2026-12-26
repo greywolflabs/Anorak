@@ -216,7 +216,7 @@ func apiDriveTaskIndexes(ctx *context.APIContext, repoID int64, taskIDs map[int6
 	for id := range taskIDs {
 		if t, has, err := db.GetByID[anorak_model.AgentTask](ctx, id); err != nil {
 			return err
-		} else if has && t.RepoID == repoID && !anorak_service.NodeTaskHidden(ctx.Repo.Permission, t) {
+		} else if has && t.RepoID == repoID && !anorak_service.TaskHidden(ctx.Repo.Permission, t) {
 			taskIDs[id] = t.Index
 		}
 	}
@@ -1097,7 +1097,7 @@ func apiArtifactTask(ctx *context.APIContext) *anorak_model.AgentTask {
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return nil
-	} else if !has || anorak_service.NodeTaskHidden(ctx.Repo.Permission, task) {
+	} else if !has || anorak_service.TaskHidden(ctx.Repo.Permission, task) {
 		ctx.APIErrorNotFound()
 		return nil
 	}

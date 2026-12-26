@@ -52,6 +52,8 @@ type Fake struct {
 	RefuseTurn *codex.RPCError
 	// Version is what its user agent says, 0.0.0-fake without one.
 	Version string
+	// Cwd and Home are the thread's folder and the Codex home it reports, /fake/cwd and /fake/.codex without them.
+	Cwd, Home string
 	// Features answer experimentalFeature/list; without them the fake doesn't know the method, as an older Codex.
 	Features []Feature
 	// Sandbox, when set, is the sandbox type every thread reports, whatever it asked for, as a Codex ignoring the ask.
@@ -207,7 +209,7 @@ func (s *server) request(id json.Value, method string, raw json.Value) error {
 		f.mu.Lock()
 		f.client = p.ClientInfo
 		f.mu.Unlock()
-		return s.answer(id, map[string]any{"userAgent": p.ClientInfo.Name + "/" + cmp.Or(f.Version, "0.0.0-fake") + " (fake; x86_64)", "codexHome": "/fake/.codex", "platformFamily": "unix", "platformOs": "linux"})
+		return s.answer(id, map[string]any{"userAgent": p.ClientInfo.Name + "/" + cmp.Or(f.Version, "0.0.0-fake") + " (fake; x86_64)", "codexHome": cmp.Or(f.Home, "/fake/.codex"), "platformFamily": "unix", "platformOs": "linux"})
 	case codex.MethodModelList: // two pages, the first with a hidden model
 		var p codex.ModelListParams
 		_ = json.Unmarshal(raw, &p)
@@ -296,7 +298,7 @@ func (s *server) request(id json.Value, method string, raw json.Value) error {
 		var asked codex.ThreadParams
 		_ = json.Unmarshal(raw, &asked)
 		sandbox := cmp.Or(f.Sandbox, map[string]string{"read-only": "readOnly", "workspace-write": "workspaceWrite", "danger-full-access": "dangerFullAccess"}[asked.Sandbox], "workspaceWrite")
-		return s.answer(id, map[string]any{"thread": map[string]any{"id": f.ThreadID, "preview": ""}, "model": f.Model, "modelProvider": "openai", "cwd": "/fake/cwd", "instructionSources": append([]string{}, f.InstructionSources...), "approvalPolicy": cmp.Or(asked.ApprovalPolicy, "on-request"), "approvalsReviewer": cmp.Or(asked.ApprovalsReviewer, "user"), "sandbox": map[string]any{"type": sandbox, "networkAccess": false}})
+		return s.answer(id, map[string]any{"thread": map[string]any{"id": f.ThreadID, "preview": ""}, "model": f.Model, "modelProvider": "openai", "cwd": cmp.Or(f.Cwd, "/fake/cwd"), "instructionSources": append([]string{}, f.InstructionSources...), "approvalPolicy": cmp.Or(asked.ApprovalPolicy, "on-request"), "approvalsReviewer": cmp.Or(asked.ApprovalsReviewer, "user"), "sandbox": map[string]any{"type": sandbox, "networkAccess": false}})
 	case codex.MethodFeatureList:
 		if f.Features == nil {
 			break

@@ -35,6 +35,9 @@ func Init(ctx context.Context) error {
 	if err := initMergeAll(ctx); err != nil {
 		return err
 	}
+	if err := initPullReviews(ctx); err != nil {
+		return err
+	}
 	dropWikiFromDefaultUnits()
 	if err := addAgentsUnitToEveryRepo(ctx); err != nil {
 		return err
@@ -82,6 +85,9 @@ func Init(ctx context.Context) error {
 		return err
 	}
 	if err := anorak_model.DropPublishedPipelines(ctx); err != nil {
+		return err
+	}
+	if err := anorak_model.DropPreviewPorts(ctx); err != nil {
 		return err
 	}
 	if err := NormalizeOwnStores(ctx); err != nil {

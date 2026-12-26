@@ -1,0 +1,118 @@
+/* the reviewer's review on the pull request page, values from docs/anorak/design/agents/pull-request-reviews */
+.ai-review-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ai-review-verdict .ui.label {
+  margin: 0;
+}
+
+.ai-review-range {
+  margin-top: 8px;
+  color: var(--color-text-light);
+  font-size: 13px;
+}
+
+.ai-review-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px -1em -1em;
+  padding: 8px 1em;
+  border-top: 1px solid var(--color-secondary);
+  background: var(--color-box-header);
+  border-radius: 0 0 var(--border-radius) var(--border-radius);
+}
+
+.ai-review-foot .ui.button {
+  margin: 0;
+}
+
+/* floats so the comment's first line runs beside it, as an inline label would */
+.markup > .agent-severity {
+  float: left;
+  margin: 1px 4px 0 0;
+}
+
+.ai-suggest {
+  margin-top: 8px;
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+  background: var(--color-code-bg);
+}
+
+.ai-suggest-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: var(--font-weight-semibold);
+  background: var(--color-box-header);
+  border-bottom: 1px solid var(--color-secondary);
+}
+
+.ai-suggest .diff-file-box {
+  border: 0;
+  margin: 0;
+}
+
+.ai-suggest .code-diff table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ai-suggest-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--color-secondary);
+  background: var(--color-box-header);
+}
+
+.ai-suggest-foot .ui.button {
+  margin: 0;
+}
+
+.ai-suggest-hint {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--color-text-light-2);
+}
+
+.ai-suggest-done {
+  font-size: 13px;
+  color: var(--color-text-light);
+}
+
+.ai-suggest-done b {
+  color: var(--color-text);
+}
+
+/* the box is a unified diff also inside a split one, whose cell rules would reach it */
+.ai-suggest .code-diff .del-code td:not(.lines-num) {
+  background: var(--color-diff-removed-row-bg);
+}
+
+.ai-suggest .code-diff .add-code td:not(.lines-num) {
+  background: var(--color-diff-added-row-bg);
+}
+
+.ai-suggest .code-diff .del-code td.lines-num {
+  background: var(--color-diff-removed-linenum-bg);
+}
+
+.ai-suggest .code-diff .add-code td.lines-num {
+  background: var(--color-diff-added-linenum-bg);
+}
+
+.ai-suggest .code-diff tbody tr td:nth-child(5) {
+  border-left: 0;
+}

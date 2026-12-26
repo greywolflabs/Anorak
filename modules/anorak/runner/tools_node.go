@@ -61,12 +61,15 @@ func nodeTools(node *agent.NodeTurn, root string, anorak []Tool, specs []agent.N
 		switch {
 		case agent.IsNodeMCPTool(name):
 			offered = agent.NodeMCPEngineName(name)
-		case slices.Contains(agent.PipelineNodeTools, name) || !slices.Contains(agent.NodeTools, name):
+		case slices.Contains(agent.PipelineNodeTools, name):
 			continue
 		}
 		i := slices.IndexFunc(specs, func(s agent.NodeToolSpec) bool { return s.Name == offered })
-		if i < 0 {
+		switch {
+		case i < 0 && slices.Contains(agent.NodeTools, name) || i < 0 && agent.IsNodeMCPTool(name):
 			return nil, fmt.Errorf("the lease doesn't describe the node's tool %s", name)
+		case i < 0:
+			continue // not a tool of the set
 		}
 		if j := slices.IndexFunc(node.MCPTools, func(t agent.NodeMCPTool) bool { return t.Name == name }); j >= 0 && node.MCPTools[j].Program != nil {
 			if programs == nil {

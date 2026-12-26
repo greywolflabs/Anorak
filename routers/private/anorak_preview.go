@@ -59,3 +59,50 @@ func AnorakPreviewStream(ctx *context.PrivateContext) {
 	})
 	anorak_service.ClosePreviewSocket(conn, err)
 }
+
+// AnorakPictureOpen is another process asking, for a panel's socket it holds, a viewing of a picture from the host
+// whose control socket this process holds: the first message is the request, answered "connected" once the host's
+// stream came, then the viewing's messages. It never forwards again.
+func AnorakPictureOpen(ctx *context.PrivateContext) {
+	conn, err := gitea_ws.Accept(ctx.Resp, ctx.Req, nil)
+	if err != nil {
+		return // Accept answered the request
+	}
+	defer conn.CloseNow() //nolint:errcheck // best-effort close
+	end := agent.NewPictureSocketEnd(conn)
+	defer end.Stop()
+	readCtx, cancel := gocontext.WithTimeout(ctx, anorakTerminalRequestTimeout)
+	typ, b, err := conn.Read(readCtx)
+	cancel()
+	var req anorak_service.PictureRequest
+	if err != nil || typ != gitea_ws.MessageText || len(b) > 4*1024 || json.Unmarshal(b, &req) != nil || req.Check() != nil {
+		_ = conn.Close(gitea_ws.StatusPolicyViolation, "bad request")
+		return
+	}
+	err = anorak_service.RelayPicture(ctx, req, end, func() error {
+		return conn.Write(ctx, gitea_ws.MessageText, []byte(agent.PreviewConnected))
+	})
+	anorak_service.ClosePictureSocket(conn, err)
+}
+
+// AnorakPictureStream is another process carrying here a host's stream for a viewing this process waits for, answered
+// "connected" once it is one, then the viewing's messages. It never forwards again.
+func AnorakPictureStream(ctx *context.PrivateContext) {
+	hostID, err := strconv.ParseInt(ctx.Req.Header.Get(anorak_service.TerminalHostHeader), 10, 64)
+	id := ctx.PathParam("conn")
+	if err != nil || hostID < 1 || !agent.ValidTerminalAttachment(id) {
+		ctx.HTTPError(http.StatusBadRequest)
+		return
+	}
+	conn, err := gitea_ws.Accept(ctx.Resp, ctx.Req, nil)
+	if err != nil {
+		return // Accept answered the request
+	}
+	defer conn.CloseNow() //nolint:errcheck // best-effort close
+	end := agent.NewPictureSocketEnd(conn)
+	defer end.Stop()
+	err = anorak_service.AcceptPictureStream(ctx, hostID, id, end, func() error {
+		return conn.Write(ctx, gitea_ws.MessageText, []byte(agent.PreviewConnected))
+	})
+	anorak_service.ClosePictureSocket(conn, err)
+}

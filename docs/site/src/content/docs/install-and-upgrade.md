@@ -62,6 +62,9 @@ sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /e
 sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
 ```
 
+The agent host's preview browser needs none of this: the install gives its box a copy of bubblewrap of its own, which
+only Anorak's account can run, and on Ubuntu 24.04 an AppArmor profile for that copy alone.
+
 The script warns when Codex's sandbox doesn't start. Without it, a Codex task asks before every command, even one that
 only reads, and a planning turn can't run commands at all. Windows (WSL2) runs without AppArmor, so it needs only the
 `bubblewrap` package, and a Mac needs neither: Codex uses macOS's own sandbox there.
@@ -72,7 +75,7 @@ To read the script before running it, or to install another release, download it
 and check it. Each release carries its own `install.sh`, which installs only that release:
 
 ```bash
-version=v0.3.0-beta.3   # the release to install
+version=v0.3.0-beta.4   # the release to install
 mkdir -p ~/anorak-"$version" && cd ~/anorak-"$version"
 wget -q https://github.com/greywolflabs/Anorak/releases/download/"$version"/{install.sh,SHA256SUMS}
 grep '  install.sh$' SHA256SUMS | sha256sum -c -
@@ -276,6 +279,11 @@ The install also:
   `--gemini` (or your account already has them). Antigravity the agent host installs the first time someone connects
   it, or the script does ahead of time with `--antigravity`. It never signs in to them: you do that in Anorak.
 - installs `tea`, Gitea's command-line tool, which agents use for pull requests and issues
+- on Linux and Windows (WSL2), installs the preview browser, a headless Chrome Anorak pins and checks, into
+  `/usr/local/lib/anorak/preview-browser`, with `bubblewrap` and the libraries it needs, and its box's own copy of
+  bubblewrap, which only Anorak's account can run (on Ubuntu 24.04 with an AppArmor profile for it). It will show apps in a task's
+  Preview as a live picture. If it can't, the install goes on and the agent host's page says why
+  ([Preview on an agent host](/agent-hosts/#preview-on-an-agent-host)).
 - turns sign-up off. People join with an [invite link](#invite-people).
 - runs Git over SSH through Anorak's own SSH server on port 2222, as `git@<your machine>:2222`, and leaves the
   system's SSH and your `~/.ssh` alone
@@ -322,8 +330,8 @@ doesn't need to reach its own public address. On an HTTPS install it uses `ROOT_
 To [mount the Drive](/drive/mount/), the proxy must also pass the WebDAV methods (`PROPFIND`,
 `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`) and the `Host` header unchanged, and allow request bodies and
 timeouts for files up to `MAX_FILE_SIZE`.
-For the [Preview](/ai-workspace/preview/), the proxy must also serve the preview ports, or you set a preview domain:
-see [Preview](#preview).
+The [Preview](/ai-workspace/preview/) needs nothing more from the proxy: its picture comes over Anorak's own address.
+The real page needs a preview domain: see [A preview domain](#a-preview-domain).
 
 ### Gemini CLI
 
@@ -547,7 +555,8 @@ It:
    `~/.local/share/anorak/runners/.uninstalled`, so none runs or starts at boot
 3. backs up the settings and database into `/var/backups/anorak/upgrades`, as an upgrade does
 4. removes the services, `/usr/local/bin/anorak`, `/usr/local/lib/anorak`, the lock folder (`/run/anorak`, or
-   `/var/run/anorak` on macOS) and `/usr/local/bin/tea` when the script installed it. On WSL2 it also removes the
+   `/var/run/anorak` on macOS), `/usr/local/bin/tea` when the script installed it, and the preview browser's AppArmor
+   profile, apt hook and `anorak-preview` group. On WSL2 it also removes the
    **Anorak (WSL)** shortcut from your Windows Startup folder. `instanceIdleTimeout=-1` stays in your `.wslconfig`, as
    it keeps every WSL distro running: take that line out if you don't need it.
 
@@ -712,47 +721,78 @@ then on nobody gets one, and those already made stay.
 
 ## Preview
 
-A task's [Preview](/ai-workspace/preview/) shows the web app its agent runs, on a web address of its own, apart from
-Anorak's, so the app's scripts can't act on Anorak as the person looking. Preview is on after the install and after an
-upgrade. A site administrator switches it under **Site Administration → Agents → Previews**, which also shows where
-previews are served; `PREVIEWS` (`true` or `false`) in the `[anorak.agents]` section of `app.ini`, when it's there,
-decides instead. A repository's admins can switch it off for their repository under **Settings → Agents**.
+A task's [Preview](/ai-workspace/preview/) shows the web app its agent runs as a live picture, sent over Anorak's own
+address like the chat. There are no ports to open or forward, on the server or on agent hosts, and no DNS or proxy
+settings: it works wherever Anorak's own address does, behind any reverse proxy. The agent host shows the picture with
+its [preview browser](/agent-hosts/#the-preview-browser), which the install and each upgrade set up on the built-in host
+and in people's containers.
 
-### Preview ports
-
-By default each preview gets a port of Anorak's own address, from the range `PREVIEW_PORTS` (`47100-47131`, in
-`[anorak.agents]`): the address people use with that port instead of Anorak's, such as `http://192.168.1.20:47100`.
-On one machine that people reach directly, this needs nothing more:
-
-- **Linux**: people reach the ports as they reach Anorak's. With a firewall on (such as `ufw`), open them too:
-  `sudo ufw allow 47100:47131/tcp`.
-- **Windows (WSL2)**: on the PC itself `localhost` works as for Anorak. From other devices, let the ports in as you let
-  Anorak's in under [Change the address](#change-the-address): add `47100-47131` to `-LocalPorts`.
-- **macOS**: the firewall, when it's on, lets them in once `anorak` is allowed, as for Anorak itself.
-- **`--domain`**: Anorak serves the ports with HTTPS and its own certificate too.
-
-Behind your own reverse proxy, the proxy has to serve each port of the range on the public name, with HTTPS when Anorak
-is on HTTPS, and pass it to the same port on Anorak's machine with the `Host` header unchanged and WebSocket upgrades
-forwarded (apps' live reload uses them). Or set a preview domain instead. Keep these ports for previews only: something
-else served on them earlier could have left a service worker in people's browsers that would see the previews on that
-port.
+Preview is on after the install and after an upgrade. A site administrator switches it under **Site Administration →
+Agents → Previews**, which also says whether previews are pictures only or also real pages; `PREVIEWS` (`true` or
+`false`) in the `[anorak.agents]` section of `app.ini`, when it's there, decides instead. A repository's admins can
+switch it off for their repository under **Settings → Agents**.
 
 ### A preview domain
 
+A preview domain is needed only for the real page: it lets drivers switch a task's Preview from the picture to the
+app itself, running in their own browser with its developer tools. Without one, nothing is missing but that switch.
+
 `PREVIEW_DOMAIN` in `[anorak.agents]`, such as `preview.example.net`, gives each app a name of its own under it, such
-as `k3vq2x7a.preview.example.net`, instead of a port. It needs:
+as `k3vq2x7a.preview.example.net`. It needs:
 
 - a wildcard DNS record, `*.preview.example.net`, pointing at the machine or proxy that serves Anorak;
-- a wildcard certificate for it (from Let's Encrypt only with a DNS check, which the install's `--domain` doesn't do),
-  so serve it from your own reverse proxy, passed to Anorak's web port with the `Host` header unchanged and WebSocket
-  upgrades forwarded;
+- a wildcard certificate for it, which Let's Encrypt gives only with a DNS check (the install's `--domain` doesn't do
+  one), so serve it from your own reverse proxy, passed to Anorak's web port with the `Host` header unchanged and
+  WebSocket upgrades forwarded;
 - HTTPS. The name can't be Anorak's own or one above it.
 
-A domain is recommended for a server on the internet. On ports, every preview shares Anorak's address and so its
-cookies: an app the person runs could sign them out of Anorak, or with some work into another account (whose name then
-shows), and what an app keeps in the browser stays with its port for the next app shown there. A domain outside Anorak's
-own keeps apps and Anorak apart entirely, and each app gets a fresh name. A domain under Anorak's own, such as
-`preview.git.example.com`, works but keeps the port mode's sharing.
+Pick a domain outside Anorak's own: it keeps apps and Anorak apart entirely, and each app gets a fresh name. A domain
+under Anorak's own, such as `preview.git.example.com`, works, but an app shown there can set cookies Anorak's address
+gets: it could sign the person out of Anorak, or with some work into another account (whose name then shows).
+
+With [Traefik](https://doc.traefik.io/traefik/) in front of Anorak on the same machine, a certificate resolver with a
+[DNS challenge](https://doc.traefik.io/traefik/https/acme/#dnschallenge) for your DNS provider (Cloudflare here) in its
+static configuration:
+
+```yaml
+certificatesResolvers:
+  dns:
+    acme:
+      email: admin@example.net
+      storage: /etc/traefik/acme.json
+      dnsChallenge:
+        provider: cloudflare # reads its token from CF_DNS_API_TOKEN
+```
+
+and a router for the preview names in its dynamic configuration, sent to Anorak's web port like Anorak's own router.
+Traefik keeps the `Host` header and forwards WebSockets by default:
+
+```yaml
+http:
+  routers:
+    anorak-previews:
+      rule: 'HostRegexp(`^[a-z0-9]+\.preview\.example\.net$`)'
+      entryPoints: [websecure]
+      service: anorak
+      tls:
+        certResolver: dns
+        domains:
+          - main: "*.preview.example.net"
+  services:
+    anorak:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:3000"
+```
+
+Then set the domain in `app.ini` and restart Anorak:
+
+```ini
+[anorak.agents]
+PREVIEW_DOMAIN = preview.example.net
+```
+
+**Site Administration → Agents → Previews** then says drivers can switch to the real page.
 
 ### How long apps run
 

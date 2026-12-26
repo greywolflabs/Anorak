@@ -24,6 +24,9 @@ import (
 	"time"
 
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/anorak/runner"
+	"gitea.dev/modules/anorak/runner/acpinstall"
+	"gitea.dev/modules/anorak/runner/previewbrowser"
 	"gitea.dev/modules/json"
 )
 
@@ -157,8 +160,8 @@ type ExecHeader struct {
 	// Author is the lease's, who the engine's commits name by default (see authorEnv).
 	Author *agent.LeaseAuthor `json:"author,omitempty"`
 	// Claude is set for a Claude Code turn, which reads none of the folder's own settings (see claudeArgs).
-	Claude *ClaudeExec `json:"claude,omitempty"`
-	Node   bool        `json:"node,omitempty"` // a pipeline node's turn, which an ACP engine's Env may run differently
+	Claude *ClaudeExec `json:"claude,omitzero"` // not omitempty, which drops an empty ClaudeExec
+	Node   bool        `json:"node,omitempty"`  // a pipeline node's turn, which an ACP engine's Env may run differently
 	// ReadOnly is a planning or review turn, which Antigravity CLI runs with its file reads alone (see antigravityTurn).
 	ReadOnly bool `json:"read_only,omitempty"`
 	// ModelServer is the model server the turn runs on, its key included, and Model the turn's model there.
@@ -171,6 +174,9 @@ type ExecHeader struct {
 	Attempt string `json:"attempt,omitempty"`
 	// Added are the task's added repos' folders inside the workspace, which Claude Code is also given.
 	Added []string `json:"added,omitempty"`
+	// NoRepoContext is a pull request turn's: its engine starts in an empty private folder of its own, with none of
+	// the repository's instruction files, skills or settings, and reads the code only through the runner's tools.
+	NoRepoContext bool `json:"no_repo_context,omitempty"`
 }
 
 // Launch is `agent-runner sandbox <op>`, which the runner starts with sudo as a person's OS user. It does only these
@@ -202,7 +208,8 @@ type ExecHeader struct {
 //     runner, and bridge-dial is the stub the person's agent runs itself to connect to it;
 //   - processes lists the account's programs holding a record's folder open, before a clear saves and removes it;
 //   - app-run runs a task's app in its folder for as long as the runner, or until told to stop, and app-forget removes
-//     an ended run's output and lock.
+//     an ended run's output and lock;
+//   - preview-browser starts a preview browser in its box and hands the box's way out to the runner.
 //
 // With --os-user and --uid instead of --user, probe, settle, export, remove and processes act for the OS user a record
 // names, which the config may no longer map: the launcher must run as exactly that account, and acts only on that
@@ -212,7 +219,7 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 		defer func() { passRefusal(err) }()
 	}
 	if len(args) == 0 {
-		return errors.New("usage: sandbox prepare|cleanup|settle|exec|probe|processes|export|import|save-turn|saved-turn|drive-put|artifact-read|remove|inventory|terminal-server|terminal-ensure|terminal-window|terminal-attach|terminal-close|engine-login|review|mcp|model-server|bridge|bridge-dial|app-run|app-forget [flags]")
+		return errors.New("usage: sandbox prepare|cleanup|settle|exec|diff|probe|processes|export|import|save-turn|saved-turn|drive-put|artifact-read|remove|inventory|terminal-server|terminal-ensure|terminal-window|terminal-attach|terminal-close|engine-login|review|mcp|model-server|bridge|bridge-dial|app-run|app-forget|preview-browser [flags]")
 	}
 	flags := flag.NewFlagSet("sandbox "+args[0], flag.ContinueOnError)
 	configPath := flags.String("config", DefaultConfigPath, "the admin's sandbox config")
@@ -311,6 +318,12 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 		return json.NewEncoder(stdout).Encode(resp)
 	case "exec":
 		return l.exec(c, osUser, *dir, *execID, *runnerPID, flags.Args(), stdin, stdout)
+	case "diff":
+		var req runner.DiffRequest
+		if err := json.NewDecoder(io.LimitReader(stdin, 64*1024)).Decode(&req); err != nil {
+			return fmt.Errorf("diff reads a request: %w", err)
+		}
+		return l.diff(ctx, c, osUser, *dir, &req, stdout)
 	case "engine":
 		return l.engine(c, osUser, *runnerPID, *fromStderr, flags.Args(), stdout)
 	case "review":
@@ -378,6 +391,18 @@ func Launch(ctx context.Context, args []string, stdin io.Reader, stdout io.Write
 			return fmt.Errorf("app-run reads a request: %w", err)
 		}
 		return l.appRun(c, osUser, *runnerPID, &req, in, stdout)
+	case "preview-browser":
+		// its input stays open after the request's line: its end is the host's
+		in := bufio.NewReaderSize(stdin, 4096)
+		line, err := in.ReadSlice('\n')
+		var req previewbrowser.BoxRequest
+		if err == nil {
+			err = json.Unmarshal(line, &req)
+		}
+		if err != nil {
+			return fmt.Errorf("preview-browser reads a request: %w", err)
+		}
+		return previewbrowser.RunBox(ctx, acpinstall.PreviewBrowserProgram(c.previewBrowserDir()), &req, in, stdout)
 	case "app-forget":
 		return l.appForget(*execID)
 	case "app-output":
@@ -691,6 +716,23 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 	if err := engineReady(args[0], env); err != nil {
 		return err
 	}
+	cwd, codexHome, personCodex := dir, "", "" // where the program starts, and a pull request turn's Codex home
+	if header.NoRepoContext {
+		if args[0] != agent.EngineCodex && args[0] != agent.EngineClaude {
+			return fmt.Errorf("no engine but Claude Code and Codex reviews a pull request, not %s", args[0])
+		}
+		own, err := l.newTurnDir(args[0], dir)
+		if err != nil {
+			return err
+		}
+		if args[0] == agent.EngineCodex {
+			if env, personCodex, err = privateCodexHome(env, l.home(), own); err != nil {
+				return err
+			}
+			codexHome = own
+		}
+		cwd, children, drive = own, nil, ""
+	}
 	if args[0] == agent.EngineGemini {
 		more, err := l.geminiTurn(dir, env, &header)
 		if err != nil {
@@ -706,7 +748,7 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 		defer done()
 		args = append(args, more...)
 	}
-	if header.Claude != nil {
+	if header.Claude != nil && !header.NoRepoContext { // a pull request turn's Claude Code gets none of the repo's
 		own, err := l.newTurnDir("claude", dir)
 		if err != nil {
 			return err
@@ -724,7 +766,7 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 	if _, err := exec.LookPath(cmd.Path); err != nil { // missing or not a program: said before programStarts, unlike a start that fails later
 		return err
 	}
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, stdout, os.Stderr
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = cwd, env, stdout, os.Stderr
 	// copied outside Wait, which would otherwise wait for the runner to close its end even after the program exited
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
@@ -743,6 +785,13 @@ func (l layout) exec(c *AdminConfig, osUser, dir, execID string, runnerPID int, 
 	_, _ = fmt.Fprintln(os.Stderr, programStarts) // the program's own writes come only after it
 	code, err := superviseWith(cmd, runnerPID, superviseOpts{stop: stop})
 	release() // supervise returns only once every program it started is confirmed gone
+	if codexHome != "" {
+		if err := keepCodexLogin(codexHome, personCodex); err != nil { // the folder stays, holding what may be the only copy of a refreshed login
+			fmt.Fprintf(os.Stderr, "keep the login Codex wrote in a pull request turn's home %s: %v\n", codexHome, err)
+		} else if err := os.RemoveAll(codexHome); err != nil { //nolint:gosec // the turn's own folder; what Codex kept of the pull request goes, the links but not their files
+			fmt.Fprintf(os.Stderr, "remove a pull request turn's Codex home: %v\n", err)
+		}
+	}
 	if err != nil {
 		return err
 	}
