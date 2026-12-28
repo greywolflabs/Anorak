@@ -1,0 +1,301 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Anorak mockup: the Terminal, Mono and Ember themes</title>
+<style>
+body { margin: 0; padding: 16px; background: #0e0f14; color: #e6e6ef; }
+.wrap { max-width: 900px; margin: 0 auto; }
+.wrap { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--foreground, inherit); font-size: 13px; line-height: 1.5; }
+.lead { margin: 0 0 4px; color: var(--muted-foreground, #9a9bb0); }
+.lead b { color: var(--foreground, inherit); font-weight: 600; }
+.cap { font-size: 15px; font-weight: 600; margin: 26px 0 4px; }
+.cap small { font-weight: 400; color: var(--muted-foreground, #9a9bb0); font-size: 12.5px; margin-left: 6px; }
+.sw { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: 11.5px; color: var(--muted-foreground, #9a9bb0); }
+.swi { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.swi i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border, #55566a); }
+.swi code { font: 11px var(--font-mono, ui-monospace, monospace); }
+.scale { width: 100%; overflow-x: auto; }
+
+/* the picker, on Anorak's Dark settings page */
+.pick { box-sizing: border-box; min-width: 664px; padding: 16px; border-radius: var(--radius, 10px); background: #14151b; color: #e6e6ef; font: 13px/20px system-ui, -apple-system, "Segoe UI", sans-serif; }
+.pick * { box-sizing: border-box; }
+.pick h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+.pick .hint { margin: 0 0 12px; font-size: 12.5px; color: #9a9bb0; }
+.cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.pc { position: relative; padding: 6px 6px 7px; border: 1px solid #2a2c3a; border-radius: 8px; background: #1b1c24; }
+.pc.sel { border-color: #925beb; box-shadow: 0 0 0 1px #925beb; }
+.pv { display: flex; flex-direction: column; gap: 5px; height: 54px; padding: 8px; border-radius: 5px; background: var(--pbg); border: 1px solid var(--pline); }
+.pv i { display: block; width: 72%; height: 4px; border-radius: 2px; background: var(--ptext); }
+.pv i.s { width: 46%; opacity: .55; }
+.pv b { display: block; width: 26px; height: 9px; margin-top: auto; align-self: flex-end; border-radius: 5px; background: var(--pacc); }
+.pv.auto { padding: 0; overflow: hidden; background: linear-gradient(115deg, #ffffff 0 50%, #14151b 50% 100%); }
+.pn { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.radio { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #6d6e84; }
+.pc.sel .radio { border: 4px solid #925beb; background: #fff; }
+.newtag { position: absolute; top: 11px; right: 11px; padding: 0 5px; border-radius: 99px; background: #3a2a63; color: #d9c2ff; font-size: 10px; font-weight: 600; line-height: 16px; }
+.ps { min-height: 16px; margin: 1px 0 0; font-size: 11px; line-height: 16px; color: #888aa0; white-space: nowrap; }
+.pfoot { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 12px; color: #888aa0; }
+.pfoot .save { padding: 6px 14px; border-radius: 6px; background: #4183c4; color: #fff; font-weight: 600; font-size: 13px; }
+
+/* the task page with the task list beside it: sizes and shapes as today, only the colours (and Terminal's font) change */
+.app {
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --sans: -apple-system, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Liberation Sans", sans-serif;
+  box-sizing: border-box; min-width: 696px; background: var(--bg); color: var(--text); border: 1px solid var(--line2);
+  border-radius: var(--radius, 10px); overflow: hidden; font: 14px/20px var(--font);
+}
+.app * { box-sizing: border-box; }
+.app p, .app h1, .app pre { margin: 0; }
+.app a { color: var(--acc2); }
+.app.mono a, .app.terminal a { text-decoration: underline; text-underline-offset: 2px; }
+.app svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.app .sp { flex: 1; }
+.top { display: flex; align-items: center; gap: 18px; height: 44px; padding: 0 14px; background: var(--nav); border-bottom: 1px solid var(--line); }
+.logo { font: 800 20px/1 var(--sans); color: var(--acc); letter-spacing: -1px; }
+.top a { color: var(--text); font-weight: 500; text-decoration: none !important; }
+.top svg.i { color: var(--t2); }
+.okpill { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border: 1px solid var(--line2); border-radius: 99px; color: var(--t1); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--amber); }
+.dot.g { background: var(--green); }
+.ava { width: 22px; height: 22px; border-radius: 4px; background: linear-gradient(135deg, var(--line2), var(--hl)); border: 1px solid var(--line2); }
+.body { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+.side { padding: 10px 8px 12px; border-right: 1px solid var(--line); min-width: 0; }
+.new { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; background: var(--active); color: var(--text); font-weight: 600; }
+.new kbd { margin-left: auto; font: 500 10px/1 var(--sans); padding: 3px 5px; border-radius: 4px; border: 1px solid var(--line2); color: var(--t2); }
+.search { display: flex; align-items: center; gap: 8px; padding: 7px 10px; color: var(--t2); }
+.h { display: flex; align-items: center; gap: 6px; padding: 12px 10px 5px; font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: .06em; text-transform: uppercase; color: var(--t3); }
+.cnt { padding: 2px 6px; border-radius: 99px; background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); font-size: 10px; letter-spacing: 0; }
+.t { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; border-radius: 6px; min-width: 0; }
+.t .dot, .t .spin, .t > svg.i { margin-top: 6px; }
+.t > svg.i { width: 10px; height: 10px; margin-left: -1px; margin-right: -1px; color: var(--t3); stroke-width: 2; }
+.t .tx { min-width: 0; flex: 1; }
+.t .ti, .t .me { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .me { font-size: 12px; color: var(--t3); }
+.t.done .ti { color: var(--t2); }
+.t.sel { background: var(--asurf); }
+.t.sel .ti { color: var(--strong); font-weight: 600; }
+.turn { color: var(--amber); }
+.spin { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--aline); border-top-color: var(--acc); }
+.links { padding: 12px 10px 0; font-size: 12px; }
+.main { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; min-width: 0; }
+.head { display: flex; align-items: center; gap: 8px; }
+.head h1 { flex: 1; min-width: 0; font: 600 16px/24px var(--font); color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn { flex: none; padding: 4px 11px; border: 1px solid var(--line2); border-radius: 6px; background: var(--hl); color: var(--text); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.btn.pri { border-color: var(--acc); background: var(--acc); color: var(--accOn); font-weight: 600; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 99px; font-size: 12px; line-height: 20px; color: var(--t1); white-space: nowrap; }
+.pill.mono { font-family: var(--mono); font-size: 11.5px; }
+.pill svg.i { width: 12px; height: 12px; color: var(--t3); }
+.pill.work { border-color: var(--aline); background: var(--asurf); color: var(--strong); }
+.pill.ok { border-color: color-mix(in srgb, var(--green) 70%, transparent); color: var(--green); }
+.pill.bad { border-color: color-mix(in srgb, var(--red) 70%, transparent); color: var(--red); }
+.pill.ok svg.i, .pill.bad svg.i { color: inherit; stroke-width: 2; }
+.msg { display: flex; gap: 10px; }
+.msg.human { justify-content: flex-end; }
+.bubble { max-width: 85%; padding: 8px 12px; border-radius: 16px; background: var(--hl); font-size: 14px; }
+.aava { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--asurf); color: var(--acc); font: 800 14px/1 var(--sans); }
+.mbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.mbody code, .st code { padding: .15em .4em; font: 85% var(--mono); background: var(--codein); border-radius: 4px; }
+.steps { display: grid; gap: 2px; font-size: 12.5px; color: var(--t2); }
+.st { display: flex; align-items: center; gap: 7px; }
+.st svg.ok { color: var(--green); stroke-width: 2; } .st svg.bad { color: var(--red); stroke-width: 2; }
+.add { color: var(--green); font-family: var(--mono); font-size: 12px; } .rem { color: var(--red); font-family: var(--mono); font-size: 12px; margin-left: -2px; }
+.cbox { border: 1px solid var(--line); border-radius: 8px; background: var(--codebg); overflow: hidden; }
+.chead { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 6px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--t2); }
+.lang { padding: 0 7px; border-radius: 6px; color: var(--t1); font-weight: 500; }
+.fn { font: 11.5px var(--mono); color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx { margin-left: auto; display: grid; place-items: center; width: 22px; height: 22px; color: var(--t2); }
+.cbody { padding: 8px 12px; font: 12px/20px var(--mono); color: var(--sf); white-space: pre; overflow: hidden; }
+.cbody .k { color: var(--sk); font-weight: 600; } .cbody .p { color: var(--sp); } .cbody .n { color: var(--sn); } .cbody .s { color: var(--ss); } .cbody .c { color: var(--sc); font-style: italic; }
+.diff { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font: 12px/20px var(--mono); color: var(--t1); }
+.dr { padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr.rm { background: var(--rembg); } .dr.rm b { color: var(--red); }
+.dr.ad { background: var(--addbg); } .dr.ad b { color: var(--green); }
+.comp { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; padding: 10px 12px 9px; border: 1px solid var(--acc); border-radius: 16px; background: var(--box); }
+.ph { padding: 2px; font-size: 14px; color: var(--t3); }
+.caret { display: inline-block; width: 1.5px; height: 1.1em; margin-left: 2px; background: var(--acc); vertical-align: text-bottom; }
+.crow { display: flex; align-items: center; gap: 6px; }
+.ic { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--active); color: var(--text); }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; padding: 3px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--hl); color: var(--t1); font-size: 12.5px; white-space: nowrap; }
+.chip svg.i { width: 13px; height: 13px; color: var(--t2); }
+.eng { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; background: #b85a3a; color: #fff; font: 700 9.5px/1 var(--sans); }
+.seg { display: inline-flex; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; font-size: 12.5px; }
+.seg span { padding: 3px 10px; color: var(--t2); }
+.seg span.on { background: var(--active); color: var(--strong); font-weight: 600; }
+.send { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--acc); color: var(--accOn); }
+.send svg.i { stroke-width: 2; }
+
+.app.terminal { --bg: #030303; --nav: #000000; --box: #070b06; --hl: #0e1f0b; --line: #183512; --line2: #25521c; --strong: #a9eb93; --text: #88dc6c; --t1: #78c45f; --t2: #68aa52; --t3: #5a9347; --acc: #88dc6c; --acc2: #a9eb93; --accOn: #000000; --amber: #f0bd3c; --green: #88dc6c; --red: #f26a61; --sk: #a9eb93; --ss: #e3dc72; --sn: #76dcdc; --sc: #5a9347; --sf: #88dc6c; --sp: #88dc6c; --asurf: rgba(136,220,108,.14); --aline: rgba(136,220,108,.5); --active: rgba(136,220,108,.10); --codebg: #050805; --codein: rgba(136,220,108,.16); --addbg: #10280c; --rembg: #2c1010; --font: var(--mono); }
+.app.mono { --bg: #0a0a0a; --nav: #000000; --box: #141414; --hl: #1e1e1e; --line: #2a2a2a; --line2: #3a3a3a; --strong: #ffffff; --text: #ededed; --t1: #cfcfcf; --t2: #a3a3a3; --t3: #8c8c8c; --acc: #ffffff; --acc2: #ffffff; --accOn: #000000; --amber: #e2b340; --green: #3fb950; --red: #f0564a; --sk: #ffffff; --ss: #b8b8b8; --sn: #dcdcdc; --sc: #8c8c8c; --sf: #ffffff; --sp: #cfcfcf; --asurf: rgba(255,255,255,.09); --aline: rgba(255,255,255,.4); --active: rgba(255,255,255,.09); --codebg: #141414; --codein: rgba(255,255,255,.13); --addbg: #10261a; --rembg: #2b1414; --font: var(--sans); }
+.app.ember { --bg: #262624; --nav: #1f1e1d; --box: #30302e; --hl: #3a3936; --line: #45443f; --line2: #57554f; --strong: #faf9f5; --text: #ebe9e1; --t1: #d1cfc5; --t2: #b3b1a7; --t3: #a8a69d; --acc: #d97757; --acc2: #eda07f; --accOn: #1f1e1d; --amber: #f0c95a; --green: #8fbf6f; --red: #f2857b; --sk: #e8906f; --ss: #a8c47a; --sn: #f0c95a; --sc: #a8a69d; --sf: #f3d9b1; --sp: #d1cfc5; --asurf: rgba(217,119,87,.16); --aline: rgba(217,119,87,.55); --active: rgba(250,249,245,.08); --codebg: #1f1e1d; --codein: rgba(250,249,245,.10); --addbg: #2c3a2a; --rembg: #45302c; --font: var(--sans); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.5 13.8a1.6 1.6 0 0 0 3 0"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></symbol>
+  <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5" r="1.5"/><path d="M4.5 5v6M11.5 6.5c0 3-7 2-7 4.5"/></symbol>
+  <symbol id="i-repo" viewBox="0 0 16 16"><path d="M4 2.5h8.5v11H4a1.5 1.5 0 0 1 0-3h8.5M4 2.5A1.5 1.5 0 0 0 2.5 4v8"/></symbol>
+</svg>
+<div class="wrap">
+<p class="lead"><b>Three new themes.</b> Each one is the same task page with the task list beside it. Shapes and sizes stay as they are today; a theme changes the colours, and Terminal also changes the letters.</p>
+
+<p class="cap" style="margin-top:14px">Picking one <small>Settings → Appearance, drawn as cards with a small preview (a dropdown today)</small></p>
+<div class="scale"><div class="pick">
+  <h4>Theme</h4>
+  <p class="hint">Pick how Anorak looks for you.</p>
+  <div class="cards"><div class="pc" style="--pbg:#14151b;--pline:#353748;--ptext:#e6e6ef;--pacc:#925beb"><div class="pv auto"><span></span></div><div class="pn"><span class="radio"></span>Auto</div><div class="ps">as your device</div></div><div class="pc" style="--pbg:#ffffff;--pline:#d0d7de;--ptext:#30363b;--pacc:#925beb"><div class="pv"><i></i><i class="s"></i><b></b></div><div class="pn"><span class="radio"></span>Light</div><div class="ps"></div></div><div class="pc" style="--pbg:#14151b;--pline:#353748;--ptext:#e6e6ef;--pacc:#925beb"><div class="pv"><i></i><i class="s"></i><b></b></div><div class="pn"><span class="radio"></span>Dark</div><div class="ps"></div></div><div class="pc sel" style="--pbg:#030303;--pline:#25521c;--ptext:#88dc6c;--pacc:#88dc6c"><div class="pv"><i></i><i class="s"></i><b></b></div><div class="pn"><span class="radio"></span>Terminal<span class="newtag">new</span></div><div class="ps">black and green</div></div><div class="pc" style="--pbg:#0a0a0a;--pline:#3a3a3a;--ptext:#ededed;--pacc:#ffffff"><div class="pv"><i></i><i class="s"></i><b></b></div><div class="pn"><span class="radio"></span>Mono<span class="newtag">new</span></div><div class="ps">black and white</div></div><div class="pc" style="--pbg:#262624;--pline:#57554f;--ptext:#ebe9e1;--pacc:#d97757"><div class="pv"><i></i><i class="s"></i><b></b></div><div class="pn"><span class="radio"></span>Ember<span class="newtag">new</span></div><div class="ps">orange and grey</div></div></div>
+  <div class="pfoot"><span class="save">Update theme</span>The colour-blind versions of Auto, Light and Dark stay in a list under the cards.</div>
+</div></div>
+
+<p class="cap">Terminal <small>black and one green, typewriter letters everywhere</small></p>
+<div class="sw"><span class="swi"><i style="background:#030303"></i>page <code>#030303</code></span><span class="swi"><i style="background:#070b06"></i>boxes <code>#070b06</code></span><span class="swi"><i style="background:#88dc6c"></i>words <code>#88dc6c</code></span><span class="swi"><i style="background:#88dc6c"></i>buttons and links <code>#88dc6c</code></span></div>
+<div class="scale"><div class="app terminal">
+  <div class="top">
+    <span class="logo">A</span><a>Issues</a><a>Pull requests</a><a>Explore</a><span class="sp"></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><span class="ava"></span>
+  </div>
+  <div class="body">
+    <div class="side">
+      <div class="new"><svg class="i"><use href="#i-plus"/></svg>New task<kbd>⌘K</kbd></div>
+      <div class="search"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h">Needs you <span class="cnt">2</span></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Fix login redirect</div><div class="me">web-app · <span class="turn">your turn</span></div></div></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Deploy Go template</div><div class="me">pipeline-repo · 1d</div></div></div>
+      <div class="h">Working</div>
+      <div class="t sel"><span class="spin"></span><div class="tx"><div class="ti">Theme picker cards</div><div class="me">anorak · now</div></div></div>
+      <div class="h">Finished</div>
+      <div class="t done"><svg class="i"><use href="#i-tick"/></svg><div class="tx"><div class="ti">Bump Go to 1.27</div><div class="me">web-app · 3h</div></div></div>
+      <div class="t done"><svg class="i"><use href="#i-tick"/></svg><div class="tx"><div class="ti">Windows guide</div><div class="me">docs · 1d</div></div></div>
+      <div class="links"><a>+ New repository</a></div>
+    </div>
+    <div class="main">
+      <div class="head"><h1>Theme picker cards</h1><span class="btn">Stop</span><span class="btn pri">Review changes</span></div>
+      <div class="pills"><span class="pill work"><span class="spin"></span>Working</span><span class="pill mono"><svg class="i"><use href="#i-branch"/></svg>t3/theme-cards</span><span class="pill ok"><svg class="i"><use href="#i-tick"/></svg>PR #1801</span><span class="pill bad"><svg class="i"><use href="#i-x"/></svg>1 failed</span></div>
+      <div class="msg human"><div class="bubble">Show each theme as a card with a small preview, and keep the Save button.</div></div>
+      <div class="msg"><span class="aava">A</span><div class="mbody">
+        <p>Done. Each card reads its name from the theme's <code>.css</code> file, and the page still posts the same form. Details in <a>PR #1801</a>.</p>
+        <div class="steps">
+          <div class="st"><svg class="i ok"><use href="#i-tick"/></svg>Edited <code>appearance.tmpl</code><span class="add">+18</span><span class="rem">−9</span></div>
+          <div class="st"><svg class="i bad"><use href="#i-x"/></svg>Ran <code>make lint-css</code> · 1 problem</div>
+        </div>
+        <div class="cbox"><div class="chead"><span class="lang">CSS</span><span class="fn">theme-anorak-terminal.css</span><span class="cx"><svg class="i"><use href="#i-copy"/></svg></span></div>
+<pre class="cbody"><span class="k">gitea-theme-meta-info</span> {
+  <span class="p">--theme-display-name</span>: <span class="s">"Terminal"</span>;
+}
+<span class="k">:root</span> {
+  <span class="p">--color-primary</span>: <span class="n">#88dc6c</span>; <span class="c">/* buttons, links */</span>
+}</pre></div>
+        <div class="diff"><div class="dr rm"><b>−</b> &lt;div class="ui selection dropdown"&gt;</div><div class="dr ad"><b>+</b> &lt;div class="theme-cards" role="radiogroup"&gt;</div></div>
+      </div></div>
+      <div class="comp">
+        <div class="ph">Reply, or ask for a change<span class="caret"></span></div>
+        <div class="crow"><span class="ic"><svg class="i"><use href="#i-plus"/></svg></span><span class="chip"><svg class="i"><use href="#i-repo"/></svg>anorak</span><span class="chip"><span class="eng">C</span>Claude · medium</span><span class="sp"></span><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="send"><svg class="i"><use href="#i-up"/></svg></span></div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<p class="cap">Mono <small>black and white, colour only for status</small></p>
+<div class="sw"><span class="swi"><i style="background:#0a0a0a"></i>page <code>#0a0a0a</code></span><span class="swi"><i style="background:#141414"></i>boxes <code>#141414</code></span><span class="swi"><i style="background:#ededed"></i>words <code>#ededed</code></span><span class="swi"><i style="background:#ffffff"></i>buttons and links <code>#ffffff</code></span></div>
+<div class="scale"><div class="app mono">
+  <div class="top">
+    <span class="logo">A</span><a>Issues</a><a>Pull requests</a><a>Explore</a><span class="sp"></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><span class="ava"></span>
+  </div>
+  <div class="body">
+    <div class="side">
+      <div class="new"><svg class="i"><use href="#i-plus"/></svg>New task<kbd>⌘K</kbd></div>
+      <div class="search"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h">Needs you <span class="cnt">2</span></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Fix login redirect</div><div class="me">web-app · <span class="turn">your turn</span></div></div></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Deploy Go template</div><div class="me">pipeline-repo · 1d</div></div></div>
+      <div class="h">Working</div>
+      <div class="t sel"><span class="spin"></span><div class="tx"><div class="ti">Theme picker cards</div><div class="me">anorak · now</div></div></div>
+      <div class="h">Finished</div>
+      <div class="t done"><svg class="i"><use href="#i-tick"/></svg><div class="tx"><div class="ti">Bump Go to 1.27</div><div class="me">web-app · 3h</div></div></div>
+      <div class="t done"><svg class="i"><use href="#i-tick"/></svg><div class="tx"><div class="ti">Windows guide</div><div class="me">docs · 1d</div></div></div>
+      <div class="links"><a>+ New repository</a></div>
+    </div>
+    <div class="main">
+      <div class="head"><h1>Theme picker cards</h1><span class="btn">Stop</span><span class="btn pri">Review changes</span></div>
+      <div class="pills"><span class="pill work"><span class="spin"></span>Working</span><span class="pill mono"><svg class="i"><use href="#i-branch"/></svg>t3/theme-cards</span><span class="pill ok"><svg class="i"><use href="#i-tick"/></svg>PR #1801</span><span class="pill bad"><svg class="i"><use href="#i-x"/></svg>1 failed</span></div>
+      <div class="msg human"><div class="bubble">Show each theme as a card with a small preview, and keep the Save button.</div></div>
+      <div class="msg"><span class="aava">A</span><div class="mbody">
+        <p>Done. Each card reads its name from the theme's <code>.css</code> file, and the page still posts the same form. Details in <a>PR #1801</a>.</p>
+        <div class="steps">
+          <div class="st"><svg class="i ok"><use href="#i-tick"/></svg>Edited <code>appearance.tmpl</code><span class="add">+18</span><span class="rem">−9</span></div>
+          <div class="st"><svg class="i bad"><use href="#i-x"/></svg>Ran <code>make lint-css</code> · 1 problem</div>
+        </div>
+        <div class="cbox"><div class="chead"><span class="lang">CSS</span><span class="fn">theme-anorak-mono.css</span><span class="cx"><svg class="i"><use href="#i-copy"/></svg></span></div>
+<pre class="cbody"><span class="k">gitea-theme-meta-info</span> {
+  <span class="p">--theme-display-name</span>: <span class="s">"Mono"</span>;
+}
+<span class="k">:root</span> {
+  <span class="p">--color-primary</span>: <span class="n">#ffffff</span>; <span class="c">/* buttons, links */</span>
+}</pre></div>
+        <div class="diff"><div class="dr rm"><b>−</b> &lt;div class="ui selection dropdown"&gt;</div><div class="dr ad"><b>+</b> &lt;div class="theme-cards" role="radiogroup"&gt;</div></div>
+      </div></div>
+      <div class="comp">
+        <div class="ph">Reply, or ask for a change<span class="caret"></span></div>
+        <div class="crow"><span class="ic"><svg class="i"><use href="#i-plus"/></svg></span><span class="chip"><svg class="i"><use href="#i-repo"/></svg>anorak</span><span class="chip"><span class="eng">C</span>Claude · medium</span><span class="sp"></span><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="send"><svg class="i"><use href="#i-up"/></svg></span></div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<p class="cap">Ember <small>warm grey with orange</small></p>
+<div class="sw"><span class="swi"><i style="background:#262624"></i>page <code>#262624</code></span><span class="swi"><i style="background:#30302e"></i>boxes <code>#30302e</code></span><span class="swi"><i style="background:#ebe9e1"></i>words <code>#ebe9e1</code></span><span class="swi"><i style="background:#d97757"></i>buttons and links <code>#d97757</code></span></div>
+<div class="scale"><div class="app ember">
+  <div class="top">
+    <span class="logo">A</span><a>Issues</a><a>Pull requests</a><a>Explore</a><span class="sp"></span>
+    <span class="okpill"><span class="dot g"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><span class="ava"></span>
+  </div>
+  <div class="body">
+    <div class="side">
+      <div class="new"><svg class="i"><use href="#i-plus"/></svg>New task<kbd>⌘K</kbd></div>
+      <div class="search"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="h">Needs you <span class="cnt">2</span></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Fix login redirect</div><div class="me">web-app · <span class="turn">your turn</span></div></div></div>
+      <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Deploy Go template</div><div class="me">pipeline-repo · 1d</div></div></div>
+      <div class="h">Working</div>
+      <div class="t sel"><span class="spin"></span><div class="tx"><div class="ti">Theme picker cards</div><div class="me">anorak · now</div></div></div>
+      <div class="h">Finished</div>
+      <div class="t done"><svg class="i"><use href="#i-tick"/></svg><div class="tx"><div class="ti">Bump Go to 1.27</div><div class="me">web-app · 3h</div></div></div>
+      <div class="t done"><svg class="i"><use href="#i-tick"/></svg><div class="tx"><div class="ti">Windows guide</div><div class="me">docs · 1d</div></div></div>
+      <div class="links"><a>+ New repository</a></div>
+    </div>
+    <div class="main">
+      <div class="head"><h1>Theme picker cards</h1><span class="btn">Stop</span><span class="btn pri">Review changes</span></div>
+      <div class="pills"><span class="pill work"><span class="spin"></span>Working</span><span class="pill mono"><svg class="i"><use href="#i-branch"/></svg>t3/theme-cards</span><span class="pill ok"><svg class="i"><use href="#i-tick"/></svg>PR #1801</span><span class="pill bad"><svg class="i"><use href="#i-x"/></svg>1 failed</span></div>
+      <div class="msg human"><div class="bubble">Show each theme as a card with a small preview, and keep the Save button.</div></div>
+      <div class="msg"><span class="aava">A</span><div class="mbody">
+        <p>Done. Each card reads its name from the theme's <code>.css</code> file, and the page still posts the same form. Details in <a>PR #1801</a>.</p>
+        <div class="steps">
+          <div class="st"><svg class="i ok"><use href="#i-tick"/></svg>Edited <code>appearance.tmpl</code><span class="add">+18</span><span class="rem">−9</span></div>
+          <div class="st"><svg class="i bad"><use href="#i-x"/></svg>Ran <code>make lint-css</code> · 1 problem</div>
+        </div>
+        <div class="cbox"><div class="chead"><span class="lang">CSS</span><span class="fn">theme-anorak-ember.css</span><span class="cx"><svg class="i"><use href="#i-copy"/></svg></span></div>
+<pre class="cbody"><span class="k">gitea-theme-meta-info</span> {
+  <span class="p">--theme-display-name</span>: <span class="s">"Ember"</span>;
+}
+<span class="k">:root</span> {
+  <span class="p">--color-primary</span>: <span class="n">#d97757</span>; <span class="c">/* buttons, links */</span>
+}</pre></div>
+        <div class="diff"><div class="dr rm"><b>−</b> &lt;div class="ui selection dropdown"&gt;</div><div class="dr ad"><b>+</b> &lt;div class="theme-cards" role="radiogroup"&gt;</div></div>
+      </div></div>
+      <div class="comp">
+        <div class="ph">Reply, or ask for a change<span class="caret"></span></div>
+        <div class="crow"><span class="ic"><svg class="i"><use href="#i-plus"/></svg></span><span class="chip"><svg class="i"><use href="#i-repo"/></svg>anorak</span><span class="chip"><span class="eng">C</span>Claude · medium</span><span class="sp"></span><span class="seg"><span class="on">Work</span><span>Plan</span></span><span class="send"><svg class="i"><use href="#i-up"/></svg></span></div>
+      </div>
+    </div>
+  </div>
+</div></div>
+</div>
+</body>
+</html>

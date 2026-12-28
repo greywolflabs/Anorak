@@ -1,4 +1,4 @@
-import {agentsSidebarRoom, clampSideWidth, dragCollapses, dragSideWidth, maxSideWidth, pipelinesWidths, sideWidthKey} from './side-width.ts';
+import {agentsSidebarRoom, besideListRoom, besidePage, clampSideWidth, dragCollapses, dragSideWidth, maxSideWidth, pipelinesDrawerBelow, pipelinesWidths, sideWidthKey} from './side-width.ts';
 
 test('agents sidebar width', () => {
   const clamp = (px: number, ws: number) => clampSideWidth(px, agentsSidebarRoom(ws), 260);
@@ -26,6 +26,14 @@ test('agents sidebar width', () => {
   expect(dragSideWidth(start, 0, 600, 'left', 260)).toBe(200);
   expect(dragCollapses(start, 150, 'left')).toBe(false); // 150 wide: held at the minimum
   expect(dragCollapses(start, 110, 'left')).toBe(true);
+});
+
+test('the list beside a page leaves it its room, and the pipeline builder enough for its own sides', () => {
+  const page = document.createElement('div');
+  expect([besidePage(page).from, besideListRoom(1084, besidePage(page).pageMin)]).toEqual([1100, 284]);
+  page.innerHTML = '<div class="pb-ws"></div>';
+  expect([besidePage(page).from, besideListRoom(1384, besidePage(page).pageMin)]).toEqual([1400, 284]);
+  expect(besidePage(page).pageMin - 2 * 32).toBeGreaterThan(pipelinesDrawerBelow); // less the page's margins
 });
 
 test('a right side widens towards the left', () => {

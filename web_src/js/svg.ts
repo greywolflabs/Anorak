@@ -1,5 +1,6 @@
 import {parseDom, serializeXml} from './utils.ts';
 import {htmlRaw} from './utils/html.ts';
+import anorakMic from '../../public/assets/img/svg/anorak-mic.svg';
 import anorakNoConnection from '../../public/assets/img/svg/anorak-no-connection.svg';
 import giteaDoubleChevronLeft from '../../public/assets/img/svg/gitea-double-chevron-left.svg';
 import giteaDoubleChevronRight from '../../public/assets/img/svg/gitea-double-chevron-right.svg';
@@ -140,6 +141,7 @@ import octiconZoomIn from '../../public/assets/img/svg/octicon-zoom-in.svg';
 import octiconZoomOut from '../../public/assets/img/svg/octicon-zoom-out.svg';
 
 const svgs = {
+  'anorak-mic': anorakMic,
   'anorak-no-connection': anorakNoConnection,
   'gitea-double-chevron-left': giteaDoubleChevronLeft,
   'gitea-double-chevron-right': giteaDoubleChevronRight,

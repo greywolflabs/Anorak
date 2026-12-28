@@ -136,6 +136,39 @@ const heldNames: Record<number, string> = {1: 'left', 2: 'right', 4: 'middle', 8
 // heldButton is the button a move drags with, from the event's buttons, '' for none
 export const heldButton = (buttons: number) => heldNames[buttons & -buttons] ?? '';
 
+// TouchPoints are the fingers down on the picture, at most five, each with an id of its own from 0: Safari's
+// pointerIds are huge, even negative, and the host takes 0 to 1000
+export class TouchPoints {
+  private fingers = new Map<number, {x: number, y: number, id: number}>();
+
+  has(pointerId: number): boolean {
+    return this.fingers.has(pointerId);
+  }
+
+  // set places a finger, false for a sixth, which the picture ignores until it lifts
+  set(pointerId: number, x: number, y: number): boolean {
+    const finger = this.fingers.get(pointerId);
+    if (finger) {
+      finger.x = x;
+      finger.y = y;
+      return true;
+    }
+    if (this.fingers.size >= 5) return false;
+    let id = 0;
+    while (Array.from(this.fingers.values()).some((f) => f.id === id)) id++;
+    this.fingers.set(pointerId, {x, y, id});
+    return true;
+  }
+
+  delete(pointerId: number): boolean {
+    return this.fingers.delete(pointerId);
+  }
+
+  points(): Array<{x: number, y: number, id: number}> {
+    return Array.from(this.fingers.values(), ({x, y, id}) => ({x, y, id}));
+  }
+}
+
 // wheelPixels is a wheel event's deltas in CSS pixels, whatever unit it came in
 export function wheelPixels(e: {deltaX: number, deltaY: number, deltaMode: number}, pageHeight: number): [number, number] {
   const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageHeight : 1;

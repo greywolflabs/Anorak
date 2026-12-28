@@ -177,9 +177,9 @@ func TestPullReviewPassFair(t *testing.T) {
 		assert.True(t, retry >= before+seconds && retry <= after+seconds, "waits %d s: %d not in [%d, %d]", seconds, retry, before+seconds, after+seconds)
 	}
 
-	setting.AnorakAgents.PullReviews = false
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false)
 	p.pass()
-	setting.AnorakAgents.PullReviews = true
+	switchedOff()
 	assert.Zero(t, first().Failures, "nothing while the switch is off")
 
 	start = timeutil.TimeStampNow()

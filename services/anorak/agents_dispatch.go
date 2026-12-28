@@ -157,6 +157,7 @@ func placement(ctx context.Context, runner *anorak_model.AgentRunner, repo *repo
 		turn.Mode == agent.PhaseNode && nodeNeedsToolSet(turn.Node) && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeToolSet) ||
 		turn.Mode == agent.PhaseNode && slices.ContainsFunc(turn.Node.MCPTools, func(t agent.NodeMCPTool) bool { return t.Program != nil }) && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionNodeMCPPrograms) ||
 		turn.Fix != nil && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionReviewFixes) ||
+		task.PublishAttempt != "" && turn.Mode == agent.PhaseBuild && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionPublishAnswer) || // an older host has no answer_push
 		turnInstructions(turn) != "" && !slices.Contains(host.Capabilities.Extensions, agent.ExtensionAgentInstructions) {
 		return nil, PausedHostCantRun, nil
 	}
@@ -409,6 +410,10 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 	if err != nil {
 		return nil, err
 	}
+	publishAnswer, err := leasePublishAnswer(ctx, repo, task, turn)
+	if err != nil {
+		return nil, err
+	}
 	var server *agent.LeaseModelServer
 	if turn.Identity.Login == agent.LoginModelServer {
 		if server, err = leaseModelServer(ctx, attempt, turn); err != nil {
@@ -444,9 +449,9 @@ func leaseOf(ctx context.Context, repo *repo_model.Repository, attemptID string,
 		Task: task.Index, Turn: turn.TurnID, Mode: turn.Mode, Engine: turn.Identity.Engine, Login: turn.Identity.Login, Model: turn.Identity.ModelRequested,
 		CredentialOwner: turn.Identity.CredentialOwnerID,
 		BaseBranch:      task.BaseBranch, Branch: task.Branch, BaseSHA: attempt.BaseSHA, GitToken: gitToken, ReadToken: readToken, Author: author, Head: attempt.Seq, Decisions: agent.ApprovalOptions(),
-		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, KeptSessions: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: !ciRepo && task.WorkspaceMode != agent.WorkspaceSameFiles, DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: artifactLimits.File, RunnerTemplates: runnerTemplates, FleetDrafts: fleetDrafts, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, SetSteps: setSteps, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true, WithdrawApprovals: true, AddRepo: addRepo, AppTools: appTools, UnsavedChanges: leaseHistoryRepos(task, turn),
+		Effort: turn.Identity.EffortRequested, Instructions: turnInstructions(turn), ContextReports: true, TaskReferences: true, IssueReferences: true, ContextItems: true, KeptSessions: true, PipelineTools: pipelines, PipelineRuns: pipelines, PipelineCreate: pipelines && !ciRepo, PipelineActions: pipelines && !ciRepo && turn.Mode == agent.PhaseBuild, CIBranches: !ciRepo && task.WorkspaceMode != agent.WorkspaceSameFiles, DocsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsFetch: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsArtifacts: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsWrite: turn.Mode == agent.PhaseBuild, DocsMine: docsMine, DocsSources: docsSources, DocsHistory: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, DocsHistoryRepos: leaseHistoryRepos(task, turn), DocsSourceList: docsSourceList, ArtifactsTools: turn.Mode == agent.PhasePlan || turn.Mode == agent.PhaseBuild, ArtifactMaxSize: artifactLimits.File, RunnerTemplates: runnerTemplates, FleetDrafts: fleetDrafts, AskPermission: turn.Mode == agent.PhaseBuild, CreateIssue: createIssue, SetSteps: setSteps, PublishAnswer: publishAnswer, MCPAllowed: task.MCPAllowed, PersonalMCP: personalMCP, ToolCards: true, WithdrawApprovals: true, AddRepo: addRepo, AppTools: appTools, UnsavedChanges: leaseHistoryRepos(task, turn),
 		WorkspaceMode: task.WorkspaceMode.OrDefault(), Review: turn.Review, Fix: turn.Fix, Node: turn.Node, NodeTools: nodeToolSpecs(turn.Node), Tasks: tasks,
-		Issues: issues, PullLines: pullLines, Epic: epic, ModelServer: server, Repos: repos,
+		Issues: issues, PullLines: pullLines, FixesPull: task.FixCommentID != 0, Epic: epic, ModelServer: server, Repos: repos,
 	}, nil
 }
 

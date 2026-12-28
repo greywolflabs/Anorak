@@ -4,6 +4,7 @@ import type {Config} from 'stylelint';
 const cssVarFiles = [
   fileURLToPath(new URL('web_src/css/base.css', import.meta.url)),
   fileURLToPath(new URL('web_src/css/modules/jump-box.css', import.meta.url)),
+  fileURLToPath(new URL('web_src/css/modules/theme-defaults.css', import.meta.url)),
   fileURLToPath(new URL('web_src/css/themes/theme-gitea-light.css', import.meta.url)),
   fileURLToPath(new URL('web_src/css/themes/theme-gitea-dark.css', import.meta.url)),
 ];
@@ -28,6 +29,10 @@ export default {
     {
       files: ['**/*.vue'],
       customSyntax: 'postcss-html',
+    },
+    {
+      files: ['web_src/css/themes/**'],
+      rules: {'selector-disallowed-list': null}, // a theme file may name the built-in themes
     },
   ],
   rules: {
@@ -135,6 +140,7 @@ export default {
     'property-no-vendor-prefix': true,
     'scale-unlimited/declaration-strict-value': [['/color$/', 'fill', 'stroke', 'font-weight'], {ignoreValues: '/^(inherit|transparent|unset|initial|currentcolor|none)$/', ignoreAtRules: ['@font-face', '@page'], ignoreFunctions: true, disableFix: true, expandShorthand: true}],
     'selector-attribute-quotes': 'always',
+    'selector-disallowed-list': [/(?<!\.tippy-box)\[\s*data-theme\s*([\^$*~|]?=|\])/], // styles pick by data-color-scheme, never by the theme's name (docs/anorak/themes.md)
     'selector-no-vendor-prefix': true,
     'selector-pseudo-element-colon-notation': 'double',
     'selector-type-case': 'lower',

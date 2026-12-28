@@ -1,4 +1,15 @@
 /* the pipeline builder, ported from the design mockup (design/pipeline-builder); kind colours and sizes are the mockup's */
+/* on :root, so they also reach a toast or a dialog outside the boxes below */
+:root {
+  --pb-amber-rgb: var(--color-anorak-amber-tint-rgb);
+  --pb-go-text: var(--color-anorak-green-contrast);
+  --pb-ok-word: var(--color-anorak-green-text);
+  --pb-bad-word: var(--color-anorak-red-text);
+  --pb-toast-bg: var(--color-success-bg);
+  --pb-toast-text: var(--color-success-text);
+  --pb-wsurf-start: color-mix(in srgb, var(--color-text-light-2) 12%, transparent);
+  --pb-bline: color-mix(in srgb, var(--color-primary) 45%, transparent);
+}
 .pipeline-builder,
 .pipelines-subnav,
 .pipelines-linkline,
@@ -12,26 +23,26 @@
 .agent-fleet-card,
 .pipelines-versions-page .pb-restore-waiting,
 .action-run-pipeline-graph {
-  --pb-purple: #925beb;
-  --pb-purple2: #bd96fa;
-  --pb-psurf: rgba(146, 91, 235, 0.14);
-  --pb-green: #3fb950;
-  --pb-gsurf: rgba(63, 185, 80, 0.13);
-  --pb-amber: #d29922;
-  --pb-asurf: rgba(210, 153, 34, 0.13);
-  --pb-teal: #2fb5a5;
-  --pb-tsurf: rgba(47, 181, 165, 0.14);
-  --pb-blue: #5b8def;
-  --pb-red: #f85149;
-  --pb-pend: #3a3c4c;
-  --pb-st-text: #0b0b10;
-  --pb-on-amber: #1a1202;
-  --pb-on-green: #08130a;
-  --pb-go-bg: #238636; /* the fleet mockup's .btn.bg */
-  --pb-go-line: #2ea043;
-  --pb-bsurf: rgba(91, 141, 239, 0.14);
-  --pb-wsurf: rgba(154, 155, 176, 0.14);
-  --pb-dash: #7a5bb5;
+  --pb-purple: var(--color-anorak-accent);
+  --pb-purple2: var(--color-anorak-accent-light);
+  --pb-psurf: rgba(var(--color-anorak-accent-tint-rgb), 0.14);
+  --pb-green: var(--color-anorak-green);
+  --pb-gsurf: rgba(var(--color-anorak-green-tint-rgb), 0.13);
+  --pb-amber: var(--color-anorak-amber);
+  --pb-asurf: rgba(var(--pb-amber-rgb), 0.13);
+  --pb-teal: var(--color-teal);
+  --pb-tsurf: color-mix(in srgb, var(--color-teal) 14%, transparent);
+  --pb-blue: var(--color-primary);
+  --pb-red: var(--color-anorak-red);
+  --pb-pend: var(--color-secondary-dark-2);
+  --pb-st-text: var(--color-anorak-green-contrast);
+  --pb-on-amber: var(--color-anorak-green-contrast);
+  --pb-on-green: var(--color-anorak-green-contrast);
+  --pb-go-bg: var(--color-anorak-green); /* the fleet mockup's .btn.bg */
+  --pb-go-line: var(--color-anorak-green);
+  --pb-bsurf: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  --pb-wsurf: color-mix(in srgb, var(--color-text-light-2) 14%, transparent);
+  --pb-dash: var(--color-anorak-accent);
   --pb-claude: #c96442;
   --pb-codex: #3b3d4a;
   --pb-codex-border: #555555;
@@ -40,16 +51,16 @@
   --pb-line: var(--color-secondary);
   --pb-panel: var(--color-box-body);
   --pb-panel2: var(--color-secondary-alpha-40);
-  --pb-purple-hover: #a06df0;
-  --pb-purple-btn: #8250df; /* a step darker than --pb-purple so white text reaches 4.5:1 */
-  --pb-purple-btn-hover: #6d35c6;
-  --pb-rsurf: rgba(248, 81, 73, 0.12);
-  --pb-live-ring: rgba(189, 150, 250, 0.25);
-  --pb-ok-text: #8fdc9b;
-  --pb-fail-text: #ffa198;
-  --pb-new-text: #a9c4ff;
-  --pb-amber-text: #e3b341;
-  --pb-amber-bold: #f0c661;
+  --pb-purple-hover: var(--color-anorak-accent-light);
+  --pb-purple-btn: var(--color-anorak-accent); /* Light and Dark set a darker step, so their white text reaches 4.5:1 */
+  --pb-purple-btn-hover: var(--color-anorak-accent-text);
+  --pb-rsurf: rgba(var(--color-anorak-red-tint-rgb), 0.12);
+  --pb-live-ring: color-mix(in srgb, var(--color-anorak-accent-light) 25%, transparent);
+  --pb-ok-text: var(--color-anorak-green-text);
+  --pb-fail-text: var(--color-anorak-red-text);
+  --pb-new-text: var(--color-primary);
+  --pb-amber-text: var(--color-anorak-amber-text);
+  --pb-amber-bold: var(--color-anorak-amber-text);
 }
 
 body:has(.pipeline-builder-page) > .page-footer {
@@ -117,7 +128,7 @@ body:has(.pipeline-builder-page) > .page-footer {
 .pb-new {
   background: var(--pb-purple);
   border: 1px solid var(--pb-purple);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
   border-radius: 6px;
   padding: 0 9px;
 }
@@ -483,7 +494,7 @@ a.pb-node:hover {
 }
 
 .k-workflow .pb-ic {
-  background: rgba(154, 155, 176, 0.14);
+  background: var(--pb-wsurf);
   color: var(--pb-dim);
 }
 
@@ -512,7 +523,7 @@ a.pb-node:hover {
 }
 
 .k-start .pb-ic {
-  background: rgba(154, 155, 176, 0.12);
+  background: var(--pb-wsurf-start);
   color: var(--pb-dim);
 }
 
@@ -590,7 +601,7 @@ a.pb-node:hover {
   border-radius: 4px;
   background: var(--color-body);
   color: var(--pb-amber);
-  font: var(--font-weight-semibold) 9px/1 system-ui;
+  font: var(--font-weight-semibold) 9px/1 var(--fonts-theme, system-ui);
 }
 
 .pb-elabel {
@@ -846,7 +857,7 @@ a.pb-node:hover {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font: var(--font-weight-bold) 9px/1 system-ui;
+  font: var(--font-weight-bold) 9px/1 var(--fonts-theme, system-ui);
   color: var(--pb-st-text);
   border: 2px solid var(--color-body);
 }
@@ -951,7 +962,7 @@ div.pb-node {
 .pb-btn.on {
   background: var(--pb-purple);
   border-color: var(--pb-purple);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
 }
 
 /* the mockup's green .bg: Promote */
@@ -1534,7 +1545,7 @@ input.pb-in.tw-font-mono {
 }
 
 .pb-note-line {
-  border: 1px solid rgba(146, 91, 235, 0.45);
+  border: 1px solid rgba(var(--color-anorak-accent-tint-rgb), 0.45);
   background: var(--pb-psurf);
   border-radius: 7px;
   padding: 6px 8px;
@@ -1542,12 +1553,12 @@ input.pb-in.tw-font-mono {
 }
 
 .pb-okb {
-  border: 1px solid rgba(63, 185, 80, 0.4);
+  border: 1px solid rgba(var(--color-anorak-green-tint-rgb), 0.4);
   background: var(--pb-gsurf);
   border-radius: 7px;
   padding: 6px 8px;
   font-size: 11px;
-  color: light-dark(#1a7f37, #9be3a6);
+  color: var(--pb-ok-word);
 }
 
 .pb-mcp-connect {
@@ -1607,9 +1618,9 @@ input.pb-in.tw-font-mono {
   gap: 8px;
   flex-wrap: wrap;
   padding: 7px 12px;
-  border: 1px solid rgba(63, 185, 80, 0.4);
-  background: light-dark(#eaf7ed, #15241a);
-  color: light-dark(#1a7f37, #cfeed5);
+  border: 1px solid rgba(var(--color-anorak-green-tint-rgb), 0.4);
+  background: var(--pb-toast-bg);
+  color: var(--pb-toast-text);
   font-size: 11.5px;
 }
 
@@ -1723,13 +1734,13 @@ input.pb-in.tw-font-mono {
 }
 
 .pb-diff .pb-diff-a {
-  background: rgba(63, 185, 80, 0.12);
-  color: light-dark(#1a7f37, #9be3a6);
+  background: rgba(var(--color-anorak-green-tint-rgb), 0.12);
+  color: var(--pb-ok-word);
 }
 
 .pb-diff .pb-diff-r {
-  background: rgba(248, 81, 73, 0.12);
-  color: light-dark(#cf222e, #f4a19c);
+  background: rgba(var(--color-anorak-red-tint-rgb), 0.12);
+  color: var(--pb-bad-word);
 }
 
 .pb-diff .pb-diff-c,
@@ -1962,7 +1973,7 @@ input.pb-in.tw-font-mono {
   border: 0;
   border-radius: 50%;
   background: var(--pb-purple);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
   display: grid;
   place-items: center;
   font-size: 11px;
@@ -2089,7 +2100,7 @@ input.pb-in.tw-font-mono {
 }
 
 .pb-ftag-del {
-  background: rgba(248, 81, 73, 0.12);
+  background: rgba(var(--color-anorak-red-tint-rgb), 0.12);
   color: var(--pb-red);
 }
 
@@ -2266,7 +2277,7 @@ input.pb-in.tw-font-mono {
 }
 
 .pb-card.pb-card-warn {
-  border-color: rgba(210, 153, 34, 0.55);
+  border-color: rgba(var(--pb-amber-rgb), 0.55);
 }
 
 .pb-card-warn .pb-allow-h {
@@ -2280,7 +2291,7 @@ input.pb-in.tw-font-mono {
 }
 
 .pb-json .pb-hl {
-  background: rgba(210, 153, 34, 0.2);
+  background: rgba(var(--pb-amber-rgb), 0.2);
   color: var(--color-warning-text);
   border-radius: 3px;
   padding: 0 3px;
@@ -2303,7 +2314,7 @@ input.pb-in.tw-font-mono {
 
 /* the Node file and Inputs cards' fields take the mockup's own font: 12px system-ui, a default 11px */
 .pb-in.pb-nf-in {
-  font: 12px system-ui;
+  font: 12px var(--fonts-theme, system-ui);
 }
 
 .pb-in.pb-nf-default {
@@ -2402,7 +2413,7 @@ textarea.pb-in.pb-prompt-file {
   gap: 6px;
   border: 1px solid var(--pb-purple);
   background: var(--pb-purple);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
   border-radius: 6px;
   padding: 5px 9px;
   font-weight: var(--font-weight-medium);
@@ -2412,7 +2423,7 @@ textarea.pb-in.pb-prompt-file {
 
 .pipelines-subnav-btn:hover {
   background: var(--pb-purple-hover);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
 }
 
 .pipelines-subnav-btn.pipelines-subnav-plain {
@@ -2480,12 +2491,12 @@ textarea.pb-in.pb-prompt-file {
 .pb-btn.pb-bp {
   background: var(--pb-purple);
   border-color: var(--pb-purple);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
 }
 
 .pb-btn.pb-bp:hover {
   background: var(--pb-purple-hover);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
 }
 
 .pb-btn.pb-bp:disabled {
@@ -2653,19 +2664,19 @@ textarea.pb-in.pb-prompt-file {
 /* a server page's Test connection result, as the mockup's .ok, .err, .tl and .badge */
 .pb-check-ok,
 .pb-check-err {
-  border: 1px solid rgba(63, 185, 80, 0.45);
+  border: 1px solid rgba(var(--color-anorak-green-tint-rgb), 0.45);
   background: var(--pb-gsurf);
   border-radius: 7px;
   padding: 6px 8px;
   font-size: 11px;
-  color: light-dark(#1a7f37, #9be3a6);
+  color: var(--pb-ok-word);
   overflow-wrap: anywhere;
 }
 
 .pb-check-err {
-  border-color: rgba(248, 81, 73, 0.45);
-  background: rgba(248, 81, 73, 0.12);
-  color: light-dark(#cf222e, #f4a19c);
+  border-color: rgba(var(--color-anorak-red-tint-rgb), 0.45);
+  background: rgba(var(--color-anorak-red-tint-rgb), 0.12);
+  color: var(--pb-bad-word);
 }
 
 .pb-check-tool {
@@ -2997,7 +3008,7 @@ textarea.pb-in.pb-prompt-file {
   border-radius: 7px;
   padding: 8px 12px;
   background: var(--pb-purple-btn);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
   font-size: 14px;
   font-weight: var(--font-weight-semibold);
   line-height: 1.45;
@@ -3006,7 +3017,7 @@ textarea.pb-in.pb-prompt-file {
 
 .pb-newbtn:hover {
   background: var(--pb-purple-btn-hover);
-  color: var(--color-white); /* the single-place link would take a:hover's colour and underline */
+  color: var(--color-anorak-accent-contrast); /* the single-place link would take a:hover's colour and underline */
   text-decoration-line: none;
 }
 
@@ -3226,13 +3237,13 @@ textarea.pb-in.pb-prompt-file {
 }
 
 .pb-hchip.pb-hchip-ok {
-  border-color: rgba(63, 185, 80, 0.4);
+  border-color: rgba(var(--color-anorak-green-tint-rgb), 0.4);
   background: var(--pb-gsurf);
   color: var(--pb-ok-text);
 }
 
 .pb-hchip.pb-hchip-fail {
-  border-color: rgba(248, 81, 73, 0.4);
+  border-color: rgba(var(--color-anorak-red-tint-rgb), 0.4);
   background: var(--pb-rsurf);
   color: var(--pb-fail-text);
 }
@@ -3835,7 +3846,8 @@ textarea.pb-in.pb-prompt-file {
   }
 
   body:has(.pb-ws) > .full.height,
-  .full.height > .page-content:has(.pb-ws),
+  .agent-list-main:has(.pb-ws),
+  :is(.full.height, .agent-list-main) > .page-content:has(.pb-ws),
   .page-content > .ui.container:has(> .pb-ws) {
     display: flex;
     flex-direction: column;
@@ -3843,9 +3855,28 @@ textarea.pb-in.pb-prompt-file {
     padding-bottom: 0;
   }
 
-  .full.height > .page-content:has(.pb-ws),
+  .full.height > .agent-list-page:has(.pb-ws), /* the task list beside it (agents.css) scrolls by itself too */
+  :is(.full.height, .agent-list-main) > .page-content:has(.pb-ws),
   .page-content > .ui.container:has(> .pb-ws) {
     flex: 1;
+  }
+
+  .full.height > .agent-list-page:has(.pb-ws) {
+    display: flex; /* in a window too narrow for the list as well */
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .agent-list-page:has(.pb-ws) > .agent-list-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .agent-list-page:has(.pb-ws) > .agent-sidebar {
+    min-height: 0;
+    max-height: none;
+    margin-bottom: 0;
+    overscroll-behavior: contain;
   }
 
   /* margins that collapsed while these were blocks: a flex item keeps its children's inside it, and its own beside the next's */
@@ -3945,8 +3976,8 @@ textarea.pb-in.pb-prompt-file {
 .pipelines-move {
   display: flex;
   gap: 10px;
-  border: 1px solid rgba(146, 91, 235, 0.45);
-  background: linear-gradient(0deg, rgba(146, 91, 235, 0.07), rgba(146, 91, 235, 0.07)), var(--pb-panel);
+  border: 1px solid rgba(var(--color-anorak-accent-tint-rgb), 0.45);
+  background: linear-gradient(0deg, rgba(var(--color-anorak-accent-tint-rgb), 0.07), rgba(var(--color-anorak-accent-tint-rgb), 0.07)), var(--pb-panel);
   border-radius: 9px;
   padding: 11px 12px;
   margin-bottom: 10px;
@@ -3994,7 +4025,7 @@ textarea.pb-in.pb-prompt-file {
 }
 
 .pipelines-move .pb-btn.pb-bp {
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
 }
 
 .pipelines-move-files,
@@ -4491,7 +4522,7 @@ textarea.pb-in.pb-prompt-file {
 
 /* a pinned use's newer versions */
 .pb-use-update {
-  border: 1px solid rgba(91, 141, 239, 0.45);
+  border: 1px solid var(--pb-bline);
   background: var(--pb-bsurf);
   border-radius: 9px;
   padding: 10px 12px;
@@ -4518,7 +4549,7 @@ textarea.pb-in.pb-prompt-file {
 }
 
 .pb-hchip.pb-hchip-new {
-  border-color: rgba(91, 141, 239, 0.45);
+  border-color: var(--pb-bline);
   background: var(--pb-bsurf);
   color: var(--pb-new-text);
 }
@@ -4555,7 +4586,7 @@ textarea.pb-in.pb-prompt-file {
 .pb-btn.pb-btn-primary {
   background: var(--pb-purple);
   border-color: var(--pb-purple);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
 }
 
 .pb-btn.pb-btn-primary:disabled {
@@ -4599,7 +4630,7 @@ textarea.pb-in.pb-prompt-file {
 }
 
 .pb-vr.now {
-  background: rgba(63, 185, 80, 0.06);
+  background: rgba(var(--color-anorak-green-tint-rgb), 0.06);
 }
 
 .pb-v {
@@ -4679,7 +4710,7 @@ textarea.pb-in.pb-prompt-file {
 .agent-draft-card {
   margin-left: 38px; /* past the avatar, as the work is */
   max-width: 86%;
-  border: 1px solid rgba(146, 91, 235, 0.45);
+  border: 1px solid rgba(var(--color-anorak-accent-tint-rgb), 0.45);
   border-radius: 10px;
   background: var(--pb-panel);
   font-size: 12px;
@@ -4784,7 +4815,7 @@ textarea.pb-in.pb-prompt-file {
 .agent-fleet-card .pb-btn.go {
   background: var(--pb-go-bg);
   border-color: var(--pb-go-line);
-  color: var(--color-white);
+  color: var(--pb-go-text);
 }
 
 .agent-fleet-mark {

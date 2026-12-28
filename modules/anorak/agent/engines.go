@@ -31,8 +31,9 @@ type Engine struct {
 	Homes []Home
 	// NodeVersions are the version prefixes (ending in a dot) or whole versions checked to run nothing in a node turn with the adapter's settings.
 	NodeVersions []string
-	// PullReviewVersions are the versions, in NodeVersions' form, checked to review a pull request end to end; none yet
-	// (issue 1462 fills them).
+	// PullReviewVersions are the version prefixes (ending in a dot) or whole versions the pull-reviews scenario of
+	// tools/real-cli-check.go passed on, a prefix standing for the release line of a proven version: any other version
+	// reviews no pull request until it passes too.
 	PullReviewVersions []string
 	// Review, Title and Summary are the models of a memory review, a task's title and a history summary; an engine
 	// without a Model makes no such call.
@@ -149,12 +150,12 @@ var engines = []Engine{
 		Name: EngineClaude, Display: "Claude", Letter: "C", SignIn: []string{"auth", "login"}, SignOut: []string{"auth", "logout"},
 		Homes:  []Home{{"CLAUDE_CONFIG_DIR", ".claude"}},
 		Review: ModelPick{"claude-sonnet-5-5", "medium"}, Title: ModelPick{Model: "haiku"}, Summary: ModelPick{"claude-sonnet-5-5", "medium"},
-		FallbackModels: []string{"opus", "sonnet", "haiku"}, SharedLogin: true, NodeTurns: true,
+		FallbackModels: []string{"opus", "sonnet", "haiku"}, SharedLogin: true, NodeTurns: true, PullReviewVersions: []string{"2.1."},
 		RepoFiles: RepoFiles{SkillDirs: []string{".claude"}, MCP: ".mcp.json", Settings: ".claude/settings.json", Instructions: "CLAUDE.md", RulesDir: ".claude/rules/"},
 	},
 	{
 		Name: EngineCodex, Display: "Codex", Letter: "X", SignIn: []string{"login", "--device-auth"}, SignOut: []string{"logout"},
-		Homes: []Home{{"CODEX_HOME", ".codex"}}, NodeVersions: []string{"0.167.", "0.171.", "0.172.", "0.173."},
+		Homes: []Home{{"CODEX_HOME", ".codex"}}, NodeVersions: []string{"0.167.", "0.171.", "0.172.", "0.173."}, PullReviewVersions: []string{"0.171."},
 		Review: ModelPick{"gpt-6-luna", "low"}, Title: ModelPick{"gpt-6-luna", "low"}, Summary: ModelPick{"gpt-6-luna", "medium"},
 		SharedLogin: true, NodeTurns: true, ToolsAtStart: true, // no fallback models: none every account has
 		RepoFiles: RepoFiles{SkillDirs: []string{".agents", ".codex"}, Settings: ".codex/config.toml"},
@@ -271,8 +272,8 @@ func ReviewsPulls(name string) bool {
 
 var releaseRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`) // a prerelease may differ from the release checked
 
-// PullReviewChecked reports whether the engine's program at version is one the proof passed on: a release that one of
-// its PullReviewVersions names, as a prefix ending in a dot or whole.
+// PullReviewChecked reports whether the engine's program at version is covered by the proof: a release that one of its
+// PullReviewVersions names, whole or as the release line (a prefix ending in a dot) of a proven version.
 func PullReviewChecked(name, version string) bool {
 	e, ok := EngineByName(name)
 	return ok && !e.FromList && releaseRe.MatchString(version) && slices.ContainsFunc(e.PullReviewVersions, func(v string) bool {

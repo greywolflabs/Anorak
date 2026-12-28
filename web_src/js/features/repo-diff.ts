@@ -29,10 +29,10 @@ function initDiffFileViewToggle(el: HTMLElement) {
   }));
 }
 
-function initRepoDiffConversationForm() {
+export function initRepoDiffConversationForm() {
   // FIXME: there could be various different form in a conversation-holder (for example: reply form, edit form).
   // This listener is for "reply form" only, it should clearly distinguish different forms in the future.
-  addDelegatedEventListener<HTMLFormElement, SubmitEvent>(document, 'submit', '.conversation-holder form', async (form, e) => {
+  addDelegatedEventListener<HTMLFormElement, SubmitEvent>(document, 'submit', '.conversation-holder form:not(.form-fetch-action)', async (form, e) => {
     e.preventDefault();
     const textArea = form.querySelector<HTMLTextAreaElement>('textarea')!;
     if (!validateTextareaNonEmpty(textArea)) return;

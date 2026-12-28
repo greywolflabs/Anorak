@@ -114,7 +114,7 @@ the connection of the person it [runs as](/pipelines/nodes/#who-an-agent-node-ru
   it once and starts again; a tool call itself is never repeated.
 - A person who hasn't connected the server, or whose connection needs reconnecting, fails the node at once:
   *sam hasn't connected slack (https://mcp.slack.com/mcp), which this node uses with each person's own account*, with a
-  link to **Settings → Agents** to connect it, then re-run the job. Their Home's [Overview](/getting-started/#overview) lists it under
+  link to **Settings → AI → Agents** to connect it, then re-run the job. Their Home's [Overview](/getting-started/#overview) lists it under
   **Needs your connection**, grouped by server, with **Connect**, which brings them back to Home, and **Open run**; while
   Overview is closed, a line above Home's prompt box offers **Connect** too. An entry goes when a connection that serves it is made, when they dismiss it with **×**, or when they can no
   longer read the pipeline repository.

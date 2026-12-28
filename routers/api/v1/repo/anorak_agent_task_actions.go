@@ -233,6 +233,56 @@ func SendAgentTaskUpstream(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, result)
 }
 
+// FetchAgentTaskUpstream fetches the upstream's branches for a task's sender
+func FetchAgentTaskUpstream(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/agents/tasks/{index}/upstream/fetch repository repoAgentFetchTaskUpstream
+	// ---
+	// summary: Fetch the upstream's branches with your sign-in, and get the task's send preview again
+	// description: For the task's driver or a repository admin, signed in to GitHub with the repository's sign-in or
+	//   else their own from their Git hosts; a private upstream that Anorak can't fetch by itself gets its base branch
+	//   this way. Up to 10 minutes. 502 fetch_failed when the fetch fails; 409 fetching while another runs.
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the task
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/AgentUpstreamPreview"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+	//   "502":
+	//     "$ref": "#/responses/AgentError"
+	index, ok := agentTaskIndex(ctx)
+	if !ok {
+		return
+	}
+	result, err := anorak_service.FetchTaskUpstream(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, index)
+	if err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, result)
+}
+
 // UploadAgentTaskAttachment uploads a file for the driver's next message
 func UploadAgentTaskAttachment(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/agents/tasks/{index}/attachments repository repoAgentUploadAttachment

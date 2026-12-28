@@ -245,6 +245,12 @@ func appendAgentTaskAs(ctx context.Context, repo *repo_model.Repository, index i
 		if task != nil && next.PullID != 0 && pullWriteSettles(task, next, p.events) {
 			pushPullReview(next.PullID)
 		}
+		if task != nil && next.FixCommentID != 0 && task.Status.IsActive() && !next.Status.IsActive() {
+			pushPullFix(next.ID) // its loop ended: land it, outside this write
+		}
+		if task != nil && next.PublishAttempt != "" && task.Status.IsActive() && !next.Status.IsActive() {
+			pushPublishLand(next.ID) // its turn ended: land or hold it, outside this write
+		}
 		task, _, err = catchUpTask(ctx, repo, j, index)
 		if err != nil {
 			return nil, err

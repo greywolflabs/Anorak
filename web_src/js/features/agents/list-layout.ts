@@ -47,6 +47,7 @@ export function initListLayout(sidebar: HTMLElement, rows: HTMLElement, refresh:
   const say = (line: string) => { said.textContent = said.textContent === line ? `${line} ` : line }; // the same line twice is read twice
   const editing = () => sidebar.classList.contains('editing');
   const searching = () => sidebar.classList.contains('searching');
+  new ResizeObserver(() => sidebar.style.setProperty('--agent-sidebar-foot', `${foot.offsetHeight}px`)).observe(foot); // a focused row scrolls clear of it, however it wraps
 
   const sections = () => rows.querySelector<HTMLElement>(lists.sections.within)!;
   const itemsOf = (within: Element, kind: ListKind) => Array.from(within.querySelectorAll<HTMLElement>(`:scope > ${lists[kind].item}`));
@@ -132,7 +133,7 @@ export function initListLayout(sidebar: HTMLElement, rows: HTMLElement, refresh:
     if (e.button || e.ctrlKey || drag || resetting || searching()) return; // Ctrl+click is a Mac's right-click; startSideDrag ends a drag on a second finger
     const target = e.target as Element;
     const thing = thingAt(target);
-    if (!thing || target.closest('.agent-sidebar-repo-tile')) return;
+    if (!thing || target.closest('.agent-sidebar-repo-tile, .agent-sidebar-repo-new')) return;
     if (e.pointerType === 'touch' && !(editing() && keyOf(target))) return; // elsewhere a finger scrolls
     const {kind, el} = thing;
     if (kind === 'pins' && el.querySelector('[data-live-hold]')) return; // being renamed, or its menu is open

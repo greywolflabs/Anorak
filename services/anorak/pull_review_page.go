@@ -31,6 +31,7 @@ type PullReviewPage struct {
 
 	Suggestions map[int64]*SuggestionBox // by comment ID
 	MayApply    bool                     // the viewer may apply a suggested change not applied yet
+	MayFix      bool                     // the viewer may hand a suggested change to a coding agent
 	HeadBranch  string
 }
 
@@ -63,14 +64,23 @@ func GetPullReviewPage(ctx context.Context, doer *user_model.User, repo *repo_mo
 	if page.Feet, err = pullReviewFeet(ctx, pr.IssueID); err != nil {
 		return nil, err
 	}
-	if page.Suggestions, err = pullSuggestionBoxes(ctx, page.Made); err != nil {
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
+	if err != nil {
+		return nil, err
+	}
+	if page.Suggestions, err = pullSuggestionBoxes(ctx, repo, page.Made, CanReadAgents(ctx, perm)); err != nil {
 		return nil, err
 	}
 	pr.BaseRepo, page.HeadBranch = repo, pr.HeadBranch
 	for _, box := range page.Suggestions {
-		if box.AppliedSHA == "" {
+		if box.AppliedSHA == "" && !box.Fixing {
 			if page.MayApply, err = mayApplySuggestion(ctx, pr, doer); err != nil {
 				return nil, err
+			}
+			if page.MayApply && fixesOn() {
+				if page.MayFix, err = mayFixOnPage(ctx, perm, repo, pr, doer); err != nil {
+					return nil, err
+				}
 			}
 			break
 		}
@@ -82,11 +92,7 @@ func GetPullReviewPage(ctx context.Context, doer *user_model.User, repo *repo_mo
 	if err != nil {
 		return nil, err
 	}
-	var perm access_model.Permission
 	if doer != nil {
-		if perm, err = access_model.GetDoerRepoPermission(ctx, repo, doer); err != nil {
-			return nil, err
-		}
 		if page.MayAsk, err = pullMayAsk(ctx, repo, pr, r, doer); err != nil {
 			return nil, err
 		}

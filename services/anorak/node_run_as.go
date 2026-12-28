@@ -87,7 +87,7 @@ func NodeActor(ctx context.Context, run *actions_model.ActionRun, file, node str
 			return draftRunActor(ctx, run, r, file, node)
 		}
 	}
-	if run.ApprovedBy != 0 {
+	if run.ApprovedBy > 0 { // Anorak's own approval, as of a Before publishing run, is nobody's
 		return person(ctx, run.ApprovedBy, "the writer who approved this run")
 	}
 	if run.TriggerUserID > 0 {

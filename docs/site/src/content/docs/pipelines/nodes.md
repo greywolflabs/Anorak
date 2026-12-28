@@ -92,9 +92,9 @@ review:
   - `read_pipeline_run`: one run, with its jobs and, when the person it runs as can read the repository's Actions,
     the last lines of a failed job's log
   - the [tool nodes'](#tool-nodes) tools, with the same fields and results: the reads `read_issue`,
-    `read_pull_request` and `read_diff`, and the writes `comment_on_pull_request`, `comment_on_issue`,
-    `merge_pull_request`, `add_label`, `open_issue`, `open_pull_request` and `push`. See
-    [Tools in an agent node](#tools-in-an-agent-node).
+    `read_pull_request` and `read_diff`, and the writes `comment_on_pull_request`, `post_pull_review`,
+    `reply_to_review_comment`, `comment_on_issue`, `merge_pull_request`, `add_label`, `open_issue`,
+    `open_pull_request` and `push`. See [Tools in an agent node](#tools-in-an-agent-node).
   - [MCP tools](/pipelines/mcp-tools/) of the pipeline repository's servers, each named as `server.tool`, such as
     `slack.post_message`. List them one by one: `slack.*` doesn't work.
 - `max-turns` (default 30, at most 200) is how many tool calls the agent may make. Each read of a file, listing,
@@ -131,6 +131,10 @@ JSON; a label name can't hold a comma. A `number` left out on a pull request too
   node needs, and keep `merge_pull_request` and `push` for nodes whose prompt and inputs you trust.
 - An MCP tool works the same way: the agent picks its arguments, Anorak calls it from the server as the node's person,
   and the server's own error comes back as the tool's error. See [MCP tools in an agent node](/pipelines/mcp-tools/#mcp-tools-in-an-agent-node).
+- An agent node that lists `post_pull_review` or `reply_to_review_comment` needs an agent host of this version or
+  newer, which reports `ext:node-tool-set`: on an older host the run says
+  `<repo>'s agent host can't offer the node's tools: update the agent host`. A tool node calls them on the server and
+  needs no agent host.
 
 The node's log says who it runs as and links to its task. On the node's page, **Last run** has a **Transcript** tab
 beside **Log** for people who can read the code repository's Actions: each tool the agent called, what it said, and
@@ -175,7 +179,7 @@ summarize:
 - `chat` (default `false`; **Show as a chat task** on the card) lists the node's task among the code repository's tasks,
   in the task list, **All tasks** and search. Without it, the task is still made, but only its run leads to it: the
   log's link and the node page's **Transcript**. Its page has **Delete** once the run is done with it, as any node
-  task's. Either way it never shows under **Needs you**, on Home or in the count on **AI** in the top bar: the run reads its answer.
+  task's. Either way it never shows under **Needs you**, on Home or in the number beside the **Ai** mark in the top bar: the run reads its answer.
   A task you pin from its page stays in your pinned tasks.
 - The model gets the prompt, with its `${{ }}` values filled in and the run it's part of, as on an
   [agent node](#agent-nodes), and one tool, which returns the outputs. Claude Code
@@ -212,8 +216,10 @@ sign-in to the engine:
 
 1. A run that waited for approval, such as a pull request from a fork, runs as the writer who approved it.
 2. Otherwise it runs as the person who started the run: the pusher, the pull request's author, or whoever clicked **Run**.
-3. A run nobody started, such as a scheduled one, runs as the person the node's `when-no-starter:` names, and only
-   with their **Run as OK**. Without one, the node fails and says why.
+3. A run nobody started, such as a scheduled one or a [Before publishing](/pipelines/starts/#before-publishing) one,
+   runs as the person the node's `when-no-starter:` names, and only with their **Run as OK**. Without one, the node
+   fails and says why. A Before publishing run never runs as the admin who picked the pipeline or whoever's push
+   started the publish.
 
 `when-no-starter:` names one person by username; an expression isn't allowed there. That person gives their OK on
 the node's page (click its card on the **Pipelines** tab): the **Runs as** card has **Run as me when no person starts
@@ -275,6 +281,7 @@ the code:
 | `<repo>'s agent host can't run agent nodes: update the agent host` | The agent host is too old for agent nodes. |
 | `<repo>'s agent host can't run prompt nodes: update the agent host` | The agent host is too old for prompt nodes. |
 | `<repo>'s agent host can't offer MCP tools to agent nodes: update the agent host` | The node lists an MCP tool, and the agent host is too old for that. |
+| `<repo>'s agent host can't offer the node's tools: update the agent host` | The node lists `post_pull_review` or `reply_to_review_comment`, and the agent host is too old for them. |
 | `slack has no tool post_message` | When the node started, the MCP server didn't list a tool the node lists. A server Anorak couldn't reach or read says so the same way, as in a [tool node](/pipelines/mcp-tools/). The agent didn't start. |
 | `The node's agent failed: its agent host can't run this node safely: update the agent host` | The agent host runs a Codex version Anorak hasn't checked for agent nodes, or Codex couldn't turn one of its features off. |
 | `The node's agent failed: the engine's free models don't run pipeline nodes: …` | The node ran on [OpenCode's free models](/agent-hosts/#what-opencode-may-do), which answer only requests with OpenCode's own tools, and a node has only Anorak's. Give it a `model` of a provider its person signed in to, or a `model-server`. |
@@ -381,9 +388,11 @@ a list takes names separated by commas.
 |---|---|---|---|
 | `read_issue` | `number`* | `number`, `title`, `body`, `state`, `author`, `labels`, `url` | to read issues |
 | `read_pull_request` | `number` | `number`, `title`, `body`, `state` (`open`, `closed` or `merged`), `author`, `head`, `base`, `head_sha`, `draft`, `merged`, `mergeable`, `labels`, `url` | to read pull requests |
-| `read_diff` | `number` | `diff` (the unified diff, cut at 256 KiB), `files` (the paths it changes), `truncated` | to read pull requests and code |
+| `read_diff` | `number`, `base` | `diff` (the unified diff, cut at 256 KiB), `files` (the paths it changes), `truncated` | to read pull requests and code |
 | `read_pipeline_run` | `run_id`* | `id`, `status`, `event`, `ref`, `sha`, `started_by`, `url`, `pipeline`, `message`, `jobs` | to read the repository's pipeline runs |
 | `comment_on_pull_request` | `number`, `body`* | `id`, `url` | to read pull requests; to write them when it's locked |
+| `post_pull_review` | `number`, `verdict`*, `summary`*, `findings` | `id` (the review's), `url` | to read pull requests; to write them when it's locked |
+| `reply_to_review_comment` | `comment_id`*, `body`* | `id`, `url` | to read pull requests; to write them when it's locked |
 | `comment_on_issue` | `number`*, `body`* | `id`, `url` | to read issues; to write them when it's locked |
 | `merge_pull_request` | `number`, `style`, `message` | `merged`, `sha` (the commit it made) | to merge it, as the **Merge** button: the branch protection's approvals, checks and allowlists hold |
 | `add_label` | `number`*, `labels`* | `labels` (all it has now) | to write issues, or pull requests for a pull request |
@@ -391,6 +400,23 @@ a list takes names separated by commas.
 | `open_pull_request` | `head`*, `base`, `title`*, `body`, `draft` | `number`, `url` | to read pull requests and code |
 | `push` | `branch`*, `sha`*, `create` | `branch`, `sha`, `previous_sha` | to write code, and to push to the branch when its protection limits who may |
 
+- `read_diff` reads the whole pull request, from where it branches off its base (the merge base) to its head. `base`,
+  a commit SHA of the pull request (the merge base, the head or a commit between them, never a branch name), reads
+  only the changes after it, such as the commits since a review.
+- `post_pull_review` posts a review of the whole pull request, from its merge base to its head now, as a
+  [pull request review](/ai-workspace/pull-request-reviews/#reviews-by-a-pipeline) labelled **Made by pipeline ·
+  \<pipeline name\>**, the name its Pipelines tab shows. `verdict` is `sign_off` (shown as **Looks good**) or
+  `changes_needed` (**Changes needed**). `summary` is its text, at most 16 KiB. `findings` is a JSON array of at most
+  30 findings, each with `severity` (`high`, `medium` or `low`) and `text`, and optionally `file` and `line`,
+  `end_line` (the last line of a range of at most 50 lines) and `suggestion` (the lines that replace `line` to
+  `end_line`, empty to remove them), such as
+  `[{"severity": "high", "file": "main.go", "line": 12, "text": "The error is dropped."}]`. A finding on a line the diff shows
+  becomes a comment on that line, its `suggestion` a suggested change people can apply; the others are listed in the
+  review's text under "Also:". It never approves, never counts toward the `anorak-review` check, and the reviewer doesn't answer replies to
+  it.
+- `reply_to_review_comment` replies in the conversation of a review comment on a line of a pull request of the code
+  repository, as **Reply** does, labelled like `post_pull_review`'s. `comment_id` is that comment's ID; any other
+  comment is refused as not there.
 - `merge_pull_request` merges the head the node saw when it checked the pull request; if new commits arrive
   meanwhile, nothing is merged and the node fails. `style` is `merge`, `rebase`, `rebase-merge`, `squash` or
   `fast-forward-only` (empty: the repository's default), and must be allowed in its settings. It never deletes the
@@ -414,7 +440,7 @@ it fails instead of writing again. Re-running the run is a new write.
 
 A pull request or issue a tool node or an agent node's tool opens, its push (also one that makes a new branch, as
 **Branch or tag created**), the label it adds, its merge (as closed) or the push of its merge, a package a pipeline
-run publishes or an issue it opens or labels with its token, a comment a tool node or a pipeline's token writes, and an artifact an agent node publishes to the Drive, can start pipelines of their own, which can call those nodes again, and so can a run finishing, through a
+run publishes or an issue it opens or labels with its token, a comment or a review a tool node or a pipeline's token writes, and an artifact an agent node publishes to the Drive, can start pipelines of their own, which can call those nodes again, and so can a run finishing, through a
 **Pipeline run finished** event. Anorak follows that chain: a run started by such an event belongs to the run whose
 node caused it, or the run that finished. It doesn't start a pipeline file that already ran in that chain, so a
 pipeline can't set itself off again, and it starts none more than three steps deep. Such a run shows in the
@@ -455,6 +481,9 @@ A failed tool node says why in its log, such as:
 | `alex can't push to the protected branch main` | The branch protection doesn't let the person push. |
 | `alex can't push to main: the push was rejected: …` | The repository refused the push, such as for a protected file or a missing signature. |
 | `main moved since an earlier attempt, so the node can't tell whether it pushed; nothing was pushed again` | Anorak restarted mid-push and the branch moved meanwhile. |
+| `findings must be a JSON array of findings: …`, `a review needs a summary of at most 16 KiB and at most 30 findings` | `post_pull_review` got `findings` it can't read, or more than it takes. |
+| `acme/app has no review comment 345` | `reply_to_review_comment` takes only a comment on a line of a published review, on a pull request of the code repository. |
+| `base must be a commit of pull request #12, from its merge base to its head` | `read_diff`'s `base` isn't one of the pull request's commits. |
 | `the comment an earlier attempt posted was deleted` | Anorak restarted after the node commented, and the comment was deleted before the node finished. It isn't posted again. |
 
 ### Your own nodes

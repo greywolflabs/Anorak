@@ -148,7 +148,8 @@ workflow's page with the release's tag; **Dry run** is on by default and changes
    `.nojekyll` file; promoting an older or maintenance release leaves the docs as they are. The homepage in `website/`
    (plain files, no build) goes to https://anorak.sh the same way, on the `gh-pages` branch of
    [greywolflabs/anorak-website](https://github.com/greywolflabs/anorak-website), with a `CNAME` holding `anorak.sh` and the release's `install.sh` as `install`, so
-   `wget -qO- https://anorak.sh/install | sudo bash` installs the latest release.
+   `wget -qO- https://anorak.sh/install | sudo bash` installs the latest release, and
+   [`version.json`](#versionjson), which Anorak's daily update check reads.
 
 A failed run is started again with the same tag (re-running only its publish job works for two days, while the build's
 copy is kept): what an earlier try already put in production is checked and kept, a
@@ -197,7 +198,7 @@ from the workflow's page on `develop`; **Dry run** is on by default and changes 
 2. **builds** the docs from that release's files with `develop`'s `docs/site` and `website/` in place of its own, as
    promote builds them, with the same link and search-engine checks, in a job without `PROD_REPO_TOKEN`, and puts that
    release's `install.sh`, downloaded from production and checked against its `SHA256SUMS`, in the homepage as
-   `install`;
+   `install`, and its [`version.json`](#versionjson) from `develop`'s changelog page;
 3. **publishes** both, from a fresh checkout in a job of its own that scans them for anything private first, on
    greywolflabs/anorak-docs's and greywolflabs/anorak-website's `gh-pages` as promote's step 6 does, never forcing the
    push. A dry run stops before the push. The run's summary lists every pull request whose docs or homepage go out,
@@ -206,6 +207,31 @@ from the workflow's page on `develop`; **Dry run** is on by default and changes 
 The check can't tell what a page describes: a docs-only pull request about code that merged without its docs and isn't
 released yet passes it, so read the dry run's list before the real run. The workflow runs in the `production`
 environment and the `promote` concurrency group, so it never runs beside a promotion.
+
+## version.json
+
+`https://anorak.sh/version.json` names production's latest release for the update check every Anorak server runs once
+a day (`modules/updatechecker`, the `update_checker` cron task), which keeps the answer so site admins can be offered
+a newer release. Both
+workflows write it next to `install` whenever they publish the homepage, with `build/anorak-version.go`
+(`build/versionfile`) from the release's `### <version>` section of the changelog page, and print it in the run's
+summary, dry runs too:
+
+```json
+{"version":"0.3.0-beta.4","date":"2026-12-26","notes":"https://docs.anorak.sh/changelog/#030-beta4","highlights":["Preview behind any reverse proxy"]}
+```
+
+- `version`: the tag without its `v`.
+- `date`: the section's date line, or the tag's date when it has none.
+- `notes`: the section's address on docs.anorak.sh, or the changelog page's when the release has no section.
+- `highlights`: up to 5 bold titles that start the section's bullets, as plain text of at most 80 characters, a
+  title's wrapped lines joined and a closing full stop dropped; bullets without a bold title are left out, and a
+  release without a section gets none.
+
+promote runs the writer of its own revision, not the tag's, so promoting a tag from before it still writes the file.
+A server refuses an answer over 16 KB, slower than 10 seconds, whose `version` isn't a release version or whose
+`notes` isn't on docs.anorak.sh, and keeps the last good one; it offers a release only when it runs a release itself,
+never on a dev build. Its request carries nothing but itself.
 
 ## The homepage's recording
 

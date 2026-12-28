@@ -25,6 +25,7 @@ const (
 	MethodModelList      = "model/list"
 	MethodSkillsList     = "skills/list"
 	MethodFeatureList    = "experimentalFeature/list"
+	MethodRateLimitsRead = "account/rateLimits/read"
 )
 
 // Notifications and requests the server sends.
@@ -42,6 +43,7 @@ const (
 	NotifySettings         = "thread/settings/updated"
 	NotifyRequestResolved  = "serverRequest/resolved"
 	NotifyError            = "error"
+	NotifyRateLimits       = "account/rateLimits/updated" // no threadId: it is the account's
 	RequestCommandApproval = "item/commandExecution/requestApproval"
 	RequestFileApproval    = "item/fileChange/requestApproval"
 	RequestPermissions     = "item/permissions/requestApproval"

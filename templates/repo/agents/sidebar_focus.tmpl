@@ -1,0 +1,21 @@
+{{/* the focus button's list (agents/focus.ts), read when it opens: a click picks, Shift+click adds, the gear sets a repo up */}}
+{{with .FocusList}}
+<div class="agent-focus-options" role="listbox" aria-multiselectable="true" id="agent-focus-options" aria-label="{{ctx.Locale.Tr "agents.focus.button"}}">
+	<div class="agent-focus-row" role="option" id="agent-focus-all" data-repo="all" data-name="{{ctx.Locale.Tr "agents.focus.all"}}" aria-selected="{{.All}}">
+		<span class="agent-focus-tile"><span class="repo-tile" aria-hidden="true">{{svg "octicon-three-bars" 11}}</span><span class="agent-focus-tick" aria-hidden="true">{{svg "octicon-check" 8}}</span></span>
+		<span class="agent-focus-name gt-ellipsis">{{ctx.Locale.Tr "agents.focus.all"}}</span>
+	</div>
+	{{if .Projects}}
+	<div role="group" aria-labelledby="agent-focus-projects"><div class="agent-focus-head" id="agent-focus-projects" role="presentation">{{ctx.Locale.Tr "agents.project.projects"}}</div>
+		{{range .Projects}}{{template "repo/agents/sidebar_focus_row" .}}{{end}}
+	</div>
+	{{end}}
+	{{if .Repos}}
+	<div role="group" aria-labelledby="agent-focus-repos"><div class="agent-focus-head" id="agent-focus-repos" role="presentation">{{ctx.Locale.Tr "agents.sidebar.repos"}}</div>
+		{{range .Repos}}{{template "repo/agents/sidebar_focus_row" .}}{{end}}
+	</div>
+	{{end}}
+</div>
+<p class="agent-focus-none tw-hidden" role="status">{{ctx.Locale.Tr "agents.focus.no_match"}}</p>
+{{if .More}}<p class="agent-focus-more">{{ctx.Locale.Tr "agents.home.more_repos" (print AppSubUrl "/user/dashboard")}}</p>{{end}}
+{{end}}

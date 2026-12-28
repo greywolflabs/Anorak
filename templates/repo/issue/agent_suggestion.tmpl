@@ -28,12 +28,40 @@
 			{{svg "octicon-check" 16 "tw-text-green"}}
 			{{ctx.Locale.Tr "agents.pull_review.applied_by" (HTMLFormat `<a class="tw-font-mono" href="%s/commit/%s">%s</a>` .RepoLink $box.AppliedSHA (slice $box.AppliedSHA 0 7)) (HTMLFormat `<b>%s</b>` $box.AppliedBy.GetDisplayName)}}
 		</div>
-	{{else if .Page.MayApply}}
-		<form class="ai-suggest-foot form-fetch-action" method="post" action="{{.IssueLink}}/comments/{{.ID}}/apply">
-			{{.CsrfTokenHtml}}
-			<input type="hidden" name="idempotency_key" value="{{.Page.Key}}">
-			<button type="submit" class="ui tiny primary button">{{svg "octicon-check" 14}} {{ctx.Locale.Tr "agents.pull_review.apply"}}</button>
-			<span class="ai-suggest-hint">{{ctx.Locale.Tr "agents.pull_review.apply_hint" (HTMLFormat `<code>%s</code>` .Page.HeadBranch)}}</span>
-		</form>
+	{{else}}
+		{{$fix := $box.Fix}}
+		{{if $fix}}
+			{{$task := ctx.Locale.Tr "agents.pull_review.fix.task" $fix.Task}}
+			{{if $fix.Readable}}{{$task = HTMLFormat `<a href="%s/agents/%d">%s</a>` .RepoLink $fix.Task $task}}{{end}}
+			<div class="ai-suggest-foot ai-suggest-done">
+				{{if eq $fix.State "working"}}
+					{{svg "gitea-running" 16 "rotate-clockwise tw-text-yellow"}}
+					{{if $fix.Title}}{{$task = HTMLFormat `<a href="%s/agents/%d">%s</a>` .RepoLink $fix.Task (ctx.Locale.Tr "agents.pull_review.fix.task_titled" $fix.Task $fix.Title)}}{{end}}
+					{{ctx.Locale.Tr $fix.Key $task}}
+				{{else if eq $fix.State "fixed"}}
+					{{svg "octicon-check" 16 "tw-text-green"}}
+					{{ctx.Locale.Tr $fix.Key (HTMLFormat `<a class="tw-font-mono" href="%s/commit/%s">%s</a>` .RepoLink $fix.SHA $fix.ShortSHA) $task}}
+				{{else}}
+					{{ctx.Locale.Tr $fix.Key $task}}
+				{{end}}
+			</div>
+		{{end}}
+		{{if and .Page.MayApply (not $box.Fixing)}}
+			<div class="ai-suggest-foot">
+				<form class="tw-contents form-fetch-action" method="post" action="{{.IssueLink}}/comments/{{.ID}}/apply">
+					{{.CsrfTokenHtml}}
+					<input type="hidden" name="idempotency_key" value="{{.Page.Key}}">
+					<button type="submit" class="ui tiny primary button">{{svg "octicon-check" 14}} {{ctx.Locale.Tr "agents.pull_review.apply"}}</button>
+				</form>
+				{{if .Page.MayFix}}
+					<form class="tw-contents form-fetch-action" method="post" action="{{.IssueLink}}/comments/{{.ID}}/fix">
+						{{.CsrfTokenHtml}}
+						<input type="hidden" name="idempotency_key" value="{{.Page.Key}}">
+						<button type="submit" class="ui tiny basic button">{{svg "octicon-dependabot" 14}} {{ctx.Locale.Tr "agents.pull_review.fix.button"}}</button>
+					</form>
+				{{end}}
+				<span class="ai-suggest-hint">{{ctx.Locale.Tr "agents.pull_review.apply_hint" (HTMLFormat `<code>%s</code>` .Page.HeadBranch)}}</span>
+			</div>
+		{{end}}
 	{{end}}
 </div>

@@ -67,12 +67,12 @@ says so and keeps its last good text. Click a title to read the text Anorak fetc
 
 ## Link a source to a repository
 
-A repository's administrators link sources under **Settings → Agents → Outside sources**. The section lists the
+A repository's administrators link sources under **Settings → Agents → Host → Outside sources**. The section lists the
 sources linked to the repository, with whose they are, their kind, pages and last fetch, and **Link source** links one
 more. You can link only your own sources, so nobody else's login reaches a repository through you. Any administrator
 of the repository can **Unlink** a source, which takes its pages out of the repository's search at once.
 
-![Settings → Agents → Outside sources with one linked source, one paused source and the Link source list](../../../assets/docs-repo-sources.png)
+![Settings → Agents → Host → Outside sources with one linked source, one paused source and the Link source list](../../../assets/docs-repo-sources.png)
 
 Everyone who can read the repository's Drive can search and read a linked source's pages, also pages fetched with your
 login, so link a source with a login only where all of them may read what it holds.

@@ -1,8 +1,8 @@
 .home {
-  --home-purple: #925beb;
-  --home-purple-fill: #7c44dc; /* white text needs more contrast than the logo's purple gives */
-  --home-purple-text: light-dark(#6d35c6, #b594f7);
-  --home-psurf: rgba(146, 91, 235, 0.14);
+  --home-purple: var(--color-anorak-accent);
+  --home-purple-fill: var(--color-anorak-accent); /* Light and Dark set a darker fill, so their white text reaches 4.5:1 */
+  --home-purple-text: var(--color-anorak-accent-text);
+  --home-psurf: rgba(var(--color-anorak-accent-tint-rgb), 0.14);
 }
 
 .home a {
@@ -16,7 +16,7 @@
 .home-start {
   padding: 64px 48px 56px;
   text-align: center;
-  background: radial-gradient(ellipse 620px 330px at 50% -40px, rgba(146, 91, 235, 0.2), transparent 72%);
+  background: radial-gradient(ellipse 620px 330px at 50% -40px, rgba(var(--color-anorak-accent-tint-rgb), 0.2), transparent 72%);
 }
 
 .page-content.home-start > .home-wordmark {
@@ -78,7 +78,7 @@
 .home-start .home-btn.primary {
   border-color: var(--home-purple-fill);
   background: var(--home-purple-fill);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
 }
 
 .home-start .home-btn.primary:hover {
@@ -129,7 +129,7 @@
 }
 
 .home-start .home-step.done {
-  border-color: rgba(146, 91, 235, 0.55);
+  border-color: rgba(var(--color-anorak-accent-tint-rgb), 0.55);
   color: var(--color-text);
 }
 
@@ -155,7 +155,7 @@
 }
 
 .home-start .home-card:hover {
-  border-color: rgba(146, 91, 235, 0.55);
+  border-color: rgba(var(--color-anorak-accent-tint-rgb), 0.55);
 }
 
 .home-start .home-card-icon {

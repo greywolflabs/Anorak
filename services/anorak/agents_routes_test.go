@@ -28,6 +28,9 @@ func TestAgentRouteFirstMatch(t *testing.T) {
 		{"PUT", "/api/v1/repos/o/r/drive/storage", "", routeRefused},
 		{"POST", "/api/v1/user/drive/storage/test", "", routeRefused},
 		{"POST", "/api/v1/repos/o/r/drive/storage/check", "", routeRefused},
+		{"POST", "/api/v1/repos/alex/webapp/publish", `{"owner": "alex", "name": "webapp"}`, routeRefused},
+		{"POST", "/api/v1/repos/alex/webapp/publish/push", "", routeRefused},
+		{"DELETE", "/api/v1/repos/alex/webapp/publish", "", routeRefused},
 		{"POST", "/api/v1/admin/actions/runners/registration-token", "", agent.GroupSiteAdmin},
 		{"DELETE", "/api/v1/admin/users/Alex", "", routeRefused},
 		{"POST", "/api/v1/admin/users/alex/keys", "", routeRefused},
@@ -167,6 +170,10 @@ func TestAgentPermissionsAnswers(t *testing.T) {
 	assert.Equal(t, []string{"refused", agent.GroupAccess}, []string{ae.Code, ae.Group})
 	assertAgentErr(t, check("POST", "/api/v1/admin/users", ""), "refused")
 	assertAgentErr(t, check("POST", "/api/v1/user/keys", ""), "refused")
+	require.NoError(t, check("GET", "/api/v1/user/git-hosts", ""), "an agent reads its driver's Git hosts")
+	assertAgentErr(t, check("POST", "/api/v1/user/git-hosts", `{"host": "github", "token": "ghp_x"}`), "refused")
+	assertAgentErr(t, check("POST", "/api/v1/user/git-hosts/github/check", ""), "refused")
+	assertAgentErr(t, check("DELETE", "/api/v1/user/git-hosts/github", ""), "refused")
 	assertAgentErr(t, check("POST", "/api/v1/repos/user2/repo1/pipelines", ""), "needs_approval")
 	require.NoError(t, check("POST", "/api/v1/repos/user2/repo1/issues", ""))
 

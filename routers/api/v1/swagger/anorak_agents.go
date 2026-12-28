@@ -250,11 +250,60 @@ type swaggerResponseAgentSuggestionApplied struct {
 	Body api.AgentSuggestionApplied `json:"body"`
 }
 
+// AgentFixStarted
+// swagger:response AgentFixStarted
+type swaggerResponseAgentFixStarted struct {
+	// in:body
+	Body api.AgentFixStarted `json:"body"`
+}
+
 // AgentPullReviewAnswer
 // swagger:response AgentPullReviewAnswer
 type swaggerResponseAgentPullReviewAnswer struct {
 	// in:body
 	Body api.AgentPullReviewAnswer `json:"body"`
+}
+
+// GitHost
+// swagger:response GitHost
+type swaggerResponseGitHost struct {
+	// in:body
+	Body api.GitHost `json:"body"`
+}
+
+// GitHostList
+// swagger:response GitHostList
+type swaggerResponseGitHostList struct {
+	// in:body
+	Body []api.GitHost `json:"body"`
+}
+
+// PublishState
+// swagger:response PublishState
+type swaggerResponsePublishState struct {
+	// in:body
+	Body api.PublishState `json:"body"`
+}
+
+// PublishBeforePipelineList
+// swagger:response PublishBeforePipelineList
+type swaggerResponsePublishBeforePipelineList struct {
+	// in:body
+	Body []api.PublishBeforePipeline `json:"body"`
+}
+
+// PublishOwners
+// swagger:response PublishOwners
+type swaggerResponsePublishOwners struct {
+	// in:body
+	Body api.PublishOwners `json:"body"`
+}
+
+// PublishTarget
+// swagger:response PublishTarget
+type swaggerResponsePublishTarget struct {
+	// in:body
+	Body api.PublishTarget `json:"body"`
 }
 
 // AgentRepoUpstream
@@ -276,6 +325,20 @@ type swaggerResponseAgentRepoDefault struct {
 type swaggerResponseAgentRepoDefaultList struct {
 	// in:body
 	Body []*api.AgentRepoDefault `json:"body"`
+}
+
+// AgentUsageLimits
+// swagger:response AgentUsageLimits
+type swaggerResponseAgentUsageLimits struct {
+	// in:body
+	Body api.AgentUsageLimits `json:"body"`
+}
+
+// AgentUsageTokens
+// swagger:response AgentUsageTokens
+type swaggerResponseAgentUsageTokens struct {
+	// in:body
+	Body api.AgentUsageTokens `json:"body"`
 }
 
 // AgentError
@@ -350,6 +413,22 @@ type swaggerAnorakAgentBodies struct {
 	// in:body
 	AgentRepoUpstreamOption api.AgentRepoUpstreamOption
 	// in:body
+	GitHostSignInOption api.GitHostSignInOption
+	// in:body
+	PublishOption api.PublishOption
+	// in:body
+	PublishChangeOption api.PublishChangeOption
+	// in:body
+	PublishPushOption api.PublishPushOption
+	// in:body
+	PublishNotSecretOption api.PublishNotSecretOption
+	// in:body
+	PublishBringInOption api.PublishBringInOption
+	// in:body
+	PublishBeforePushOption api.PublishBeforePushOption
+	// in:body
+	PublishAttemptOption api.PublishAttemptOption
+	// in:body
 	AgentRepoPullReviewsOption api.AgentRepoPullReviewsOption
 	// in:body
 	AgentPullReviewAskOption api.AgentPullReviewAskOption
@@ -365,6 +444,8 @@ type swaggerAnorakAgentBodies struct {
 	ForgetAgentRunnerOption api.ForgetAgentRunnerOption
 	// in:body
 	SetAgentRunnerKeepSessionsOption api.SetAgentRunnerKeepSessionsOption
+	// in:body
+	EditVoiceTypingOption api.EditVoiceTypingOption
 	// in:body
 	AddPipelineTriggerOption api.AddPipelineTriggerOption
 	// in:body
@@ -440,4 +521,25 @@ type swaggerResponsePersonContainer struct {
 type swaggerResponsePersonContainerList struct {
 	// in:body
 	Body []api.PersonContainer `json:"body"`
+}
+
+// VoiceTypingSettings
+// swagger:response VoiceTypingSettings
+type swaggerResponseVoiceTypingSettings struct {
+	// in:body
+	Body api.VoiceTypingSettings `json:"body"`
+}
+
+// VoiceTypingSaved
+// swagger:response VoiceTypingSaved
+type swaggerResponseVoiceTypingSaved struct {
+	// in:body
+	Body api.VoiceTypingSaved `json:"body"`
+}
+
+// VoiceTypingTestResult
+// swagger:response VoiceTypingTestResult
+type swaggerResponseVoiceTypingTestResult struct {
+	// in:body
+	Body api.VoiceTypingTestResult `json:"body"`
 }

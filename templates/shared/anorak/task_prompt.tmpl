@@ -12,6 +12,9 @@ takes files (agents-home-composer.ts); the repos the task changes besides it are
 		<input class="agent-attach-input" type="file" multiple hidden>
 		<input type="hidden" name="attachments" value="" autocomplete="off">
 		<span class="agent-composer-issue-slot"></span>
+		{{/* code boxes in the box (modules/prompt-editor): shown once the editor took the textarea's place, never on a phone */}}
+		<button class="agent-composer-icon agent-code tw-hidden" type="button" aria-pressed="false" aria-label="{{ctx.Locale.Tr "agents.code_box.button"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.code_box.button"}} (```)"
+			data-texts="{{JsonUtils.EncodeToString (dict "plain_text" (ctx.Locale.Tr "agents.code_box.plain_text") "hint_new_line" (ctx.Locale.Tr "agents.code_box.hint_new_line") "hint_leaves" (ctx.Locale.Tr "agents.code_box.hint_leaves") "remove" (ctx.Locale.Tr "agents.code_box.remove") "empty" (ctx.Locale.Tr "agents.code_box.empty") "language" (ctx.Locale.Tr "agents.code_box.language") "languages" (ctx.Locale.Tr "agents.code_box.languages") "search" (ctx.Locale.Tr "agents.code_box.search") "in_repo" (ctx.Locale.Tr "agents.code_box.in_repo") "common" (ctx.Locale.Tr "agents.code_box.common") "rest" (ctx.Locale.Tr "agents.code_box.rest") "none" (ctx.Locale.Tr "agents.code_box.none") "pasted" (ctx.Locale.Tr "agents.code_box.pasted") "offer_box" (ctx.Locale.Tr "agents.code_box.offer_box") "offer_dismiss" (ctx.Locale.Tr "agents.code_box.offer_dismiss"))}}">{{svg "octicon-code" 16}}</button>
 		<div class="ui dropdown custom agent-prompt-chip agents-home-repo ays-ignore" aria-label="{{ctx.Locale.Tr "agents.home.start_repo"}}">
 			<input type="hidden" name="repo" value="{{if .Repo}}{{.Repo.ID}}{{end}}">
 			<span class="agents-home-repo-tile">{{with .Repo}}{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}{{end}}</span>
@@ -70,7 +73,16 @@ takes files (agents-home-composer.ts); the repos the task changes besides it are
 				<button {{if .Plan}}class="active" {{end}}type="button" data-mode="plan" aria-pressed="{{if .Plan}}true{{else}}false{{end}}">{{ctx.Locale.Tr "agents.chat.mode_plan"}}</button>
 			</div>
 			<input type="hidden" name="mode" value="{{if .Plan}}plan{{else}}build{{end}}" class="ays-ignore" autocomplete="off">
+			{{if .Voice}}{{/* voice typing (agents/voice-prompt.ts): shown once the browser may use a microphone here */}}
+			<span class="agent-voice-meter tw-hidden" aria-hidden="true"><span class="agent-voice-bars">{{range 7}}<i></i>{{end}}</span><span class="agent-voice-time">0:00</span></span>
+			<button class="agent-composer-icon agent-voice tw-hidden" type="button" aria-pressed="false" aria-label="{{ctx.Locale.Tr "agents.voice_typing.mic"}}" data-tooltip-content="{{ctx.Locale.Tr "agents.voice_typing.mic"}} (Ctrl+Shift+Space)"
+				data-texts="{{JsonUtils.EncodeToString (dict "mic" (ctx.Locale.Tr "agents.voice_typing.mic") "stop" (ctx.Locale.Tr "agents.voice_typing.mic_stop") "listening" (ctx.Locale.Tr "agents.voice_typing.listening") "listening_short" (ctx.Locale.Tr "agents.voice_typing.listening_short") "stopped" (ctx.Locale.Tr "agents.voice_typing.stopped") "blocked" (ctx.Locale.Tr "agents.voice_typing.mic_blocked") "no_mic" (ctx.Locale.Tr "agents.voice_typing.no_mic") "lost" (ctx.Locale.Tr "agents.voice_typing.lost") "check" (ctx.Locale.Tr "agents.voice_typing.check_setting") "admins_only" (ctx.Locale.Tr "agents.voice_typing.admins_only"))}}"
+				{{if .VoiceAdmin}}data-admin-url="{{AppSubUrl}}/-/admin/agents#voice-typing"{{end}}>{{svg "anorak-mic" 16 "agent-voice-mic"}}{{svg "octicon-square-fill" 12 "agent-voice-stop"}}<span class="agent-voice-spin"></span></button>
+			{{end}}
 			<button class="agent-prompt-send" type="submit">{{ctx.Locale.Tr "agents.home.start_task"}} <kbd aria-hidden="true">⏎</kbd></button>
 		</div>
 	</div>
 </div>
+{{if .Voice}}<div class="agent-voice-line tw-hidden"></div><span class="agent-voice-said tw-sr-only" role="status"></span>{{end}}
+<div class="agent-usage-line tw-hidden"></div>{{/* the picked engine low or at a limit: usage-line.ts */}}
+<span class="agent-usage-line-said tw-sr-only" role="status"></span>

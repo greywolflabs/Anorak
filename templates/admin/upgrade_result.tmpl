@@ -1,0 +1,20 @@
+{{/* how an upgrade ended (frame 5), for a services/upgrade View: on the progress page and, once, on each site admin's next page */}}
+<div class="upgrade-result {{if .Good}}good{{else}}bad{{end}}" role="status">
+	{{if .Good}}{{svg "octicon-check-circle-fill" 20 "upgrade-result-icon"}}{{else}}{{svg "octicon-x-circle-fill" 20 "upgrade-result-icon"}}{{end}}
+	<div class="upgrade-result-text">
+		{{if .Good}}
+		<b>{{ctx.Locale.Tr "admin.upgrade.done" .Version}}</b>
+		<span>{{if lt .Took 120}}{{ctx.Locale.Tr "admin.upgrade.took_seconds" .Took}}{{else}}{{ctx.Locale.Tr "admin.upgrade.took_minutes" .TookMinutes}}{{end}}{{if .BackupDir}} {{ctx.Locale.Tr "admin.upgrade.backup_in" .BackupDir}}{{end}} <a href="{{.Notes}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "admin.update.whats_new_link"}}</a></span>
+		{{else}}
+		<b>{{ctx.Locale.Tr "admin.upgrade.failed"}}</b>
+		<span>
+			{{- if eq .Outcome "restored"}}{{ctx.Locale.Tr "admin.upgrade.restored" .Version .From}}
+			{{- else if eq .Outcome "failed-before-change"}}
+				{{- if eq .Reason "download"}}{{ctx.Locale.Tr "admin.upgrade.failed_download" .Version}}
+				{{- else if eq .Reason "checksum"}}{{ctx.Locale.Tr "admin.upgrade.failed_checksum"}}
+				{{- else}}{{ctx.Locale.Tr "admin.upgrade.failed_install"}}{{end}} {{ctx.Locale.Tr "admin.upgrade.still_on" .From}}
+			{{- else}}{{ctx.Locale.Tr "admin.upgrade.down"}}{{end}} <a href="{{AppSubUrl}}/-/admin/update/log">{{ctx.Locale.Tr "admin.upgrade.show_log"}}</a></span>
+		{{if .Restore}}<div class="update-offer-cmd"><code class="update-offer-line">{{.Restore}}</code><button type="button" class="update-offer-copy" data-clipboard-text="{{.Restore}}" aria-label="{{ctx.Locale.Tr "copy"}}" data-tooltip-content="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy"}}</button></div>{{end}}
+		{{end}}
+	</div>
+</div>

@@ -150,6 +150,11 @@ func DeleteAgentTask(ctx context.Context, doer *user_model.User, perm access_mod
 				log.Error("telling pull request %d its task %d was deleted: %v", task.PullID, task.Index, derr)
 			}
 		}
+		if task.FixCommentID != 0 { // after the journal went, so a failed delete leaves it working; the pass heals a crash and settles a recorded landing
+			if derr := anorak_model.StopPullFix(ctx, repo.ID, task.FixCommentID, task.Index); derr != nil {
+				log.Error("stopping the fix of comment %d after its task %d was deleted: %v", task.FixCommentID, task.Index, derr)
+			}
+		}
 	}
 	return err
 }

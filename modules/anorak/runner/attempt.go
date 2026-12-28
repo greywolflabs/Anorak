@@ -84,12 +84,13 @@ type attempt struct {
 	reserved   int64 // offsets below it are spooled as used
 	queue      []*agent.RenewResponse
 	ack        int64
-	done       map[string]bool // commands carried out
-	waiting    bool            // an approval request is out
-	close      bool            // the agent asked to close the task when the turn ends
-	title      string          // the title the agent gave the task, sent with the turn's end
-	headline   string          // the agent's one line for the task list, sent with the turn's end
-	steps      []agent.Step    // the agent's last set_steps, sent with plan revisions after it and the turn's end
+	done       map[string]bool      // commands carried out
+	waiting    bool                 // an approval request is out
+	close      bool                 // the agent asked to close the task when the turn ends
+	title      string               // the title the agent gave the task, sent with the turn's end
+	headline   string               // the agent's one line for the task list, sent with the turn's end
+	steps      []agent.Step         // the agent's last set_steps, sent with plan revisions after it and the turn's end
+	publish    *agent.PublishAnswer // a Before each push task's answer_push, sent with the turn's end
 	// tasksRecorded: the context.loaded for the lease's snapshot is queued; lookupsRecorded counts those for lookups
 	tasksRecorded   bool
 	issuesRecorded  bool // the context.loaded for the lease's linked issues is queued
@@ -145,6 +146,7 @@ func newAttempt(parent context.Context, r *Runner, lease *agent.Lease, sentAt ti
 	if recovered != nil {
 		a.engine = recovered.EngineState
 		a.close, a.title, a.headline, a.steps, a.tasksRecorded, a.issuesRecorded = recovered.Close, recovered.Title, recovered.Headline, recovered.Steps, recovered.TasksRecorded, recovered.IssuesRecorded
+		a.publish = recovered.Publish
 		if recovered.Held != nil && recovered.Save != nil {
 			a.held, a.save, a.ended = recovered.Held, recovered.Save, true
 		}
@@ -403,6 +405,7 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 		tools = append(tools, artifactTools(a.lease, a.artifactCalls())...)
 		tools = append(tools, appTools(a.lease, a.appCalls())...)
 		tools = append(tools, stepsTool(a.lease, a.setSteps)...)
+		tools = append(tools, answerPushTool(a.lease, a.setPublish)...)
 		tools = append(tools, createIssueTool(a.lease, func(ctx context.Context, in *agent.IssueCreate) (*agent.IssueCreatedAnswer, error) {
 			return a.r.client.CreateIssue(ctx, a.lease.Attempt, a.lease.Gen, in)
 		})...)
@@ -592,6 +595,10 @@ func (a *attempt) run(start func(context.Context, *Turn) (Session, error)) {
 			a.mu.Lock()
 			a.context, a.contextDue = out.Context, true
 			a.mu.Unlock()
+		case out.Limits != nil:
+			if a.lease.Login == agent.LoginSubscription && a.lease.ModelServer == nil {
+				a.r.setLimits(connKey{a.lease.CredentialOwner, a.lease.Engine}, out.Limits, time.Now())
+			}
 		}
 	}
 	a.mu.Lock()
@@ -960,6 +967,14 @@ func (a *attempt) setSteps(steps []agent.Step) {
 	a.saveSpool()
 }
 
+// setPublish keeps the agent's latest answer_push for the turn's end.
+func (a *attempt) setPublish(answer agent.PublishAnswer) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.publish = &answer
+	a.saveSpool()
+}
+
 // setTitle keeps the title the agent gave the task for the turn's end.
 func (a *attempt) setTitle(title string) {
 	a.mu.Lock()
@@ -1179,7 +1194,7 @@ func (a *attempt) saveSpool() {
 // hand it over again. The caller holds a.mu.
 func (a *attempt) writeSpool(reserved int64) error {
 	done := slices.Sorted(maps.Keys(a.done))
-	return a.r.spool.save(&spoolFile{Lease: *a.lease, Events: a.pending, NextOffset: reserved, Ack: a.ack, Done: done, Delivering: cmp.Or(a.delivering, a.uncertain), EngineState: a.engine, Close: a.close, Title: a.title, Headline: a.headline, Steps: a.steps, TasksRecorded: a.tasksRecorded, IssuesRecorded: a.issuesRecorded, Held: a.held, Save: a.save})
+	return a.r.spool.save(&spoolFile{Lease: *a.lease, Events: a.pending, NextOffset: reserved, Ack: a.ack, Done: done, Delivering: cmp.Or(a.delivering, a.uncertain), EngineState: a.engine, Close: a.close, Title: a.title, Headline: a.headline, Steps: a.steps, Publish: a.publish, TasksRecorded: a.tasksRecorded, IssuesRecorded: a.issuesRecorded, Held: a.held, Save: a.save})
 }
 
 // lookupsRecordedMax bounds an attempt's context.loaded for lookups, so a model paging one event at a time can't flood
@@ -1267,8 +1282,8 @@ func (a *attempt) encode(data any) (any, json.Value, error) {
 func (a *attempt) withCalls(data any) any {
 	switch d := data.(type) {
 	case agent.TurnCompleted:
-		if a.close || a.title != "" || a.headline != "" || a.steps != nil {
-			d.Close, d.Title, d.Headline, d.Steps = a.close, a.title, a.headline, a.steps
+		if a.close || a.title != "" || a.headline != "" || a.steps != nil || a.publish != nil {
+			d.Close, d.Title, d.Headline, d.Steps, d.Publish = a.close, a.title, a.headline, a.steps, a.publish
 		}
 		return d
 	case agent.PlanRevised:

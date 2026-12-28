@@ -1,9 +1,11 @@
+import {userEvent} from 'vitest/browser';
 import '../../fomantic/build/fomantic.js';
 import {initGiteaFomantic} from '../modules/fomantic.ts';
 import {GET, POST} from '../modules/fetch.ts';
 import {applyAreYouSure, shouldTriggerAreYouSure} from '../modules/are-you-sure.ts';
 import {initRepoAgentTaskNew} from './repo-agents-new.ts';
-import {initAgentChip} from './agents/agent-chip.ts';
+import {initAgentChip, type ChipEngine} from './agents/agent-chip.ts';
+import type {ModelGroup} from './agents/model-choices.ts';
 
 vi.mock('../modules/fetch.ts', () => ({GET: vi.fn(), POST: vi.fn()}));
 
@@ -90,6 +92,30 @@ test('the agent the chip picks, the mode and the branch never ask before leaving
   text.value = 'Add dark mode';
   text.dispatchEvent(new Event('input', {bubbles: true}));
   expect(shouldTriggerAreYouSure()).toBe(true);
+});
+
+test('the chip names the engines on a sign-in, and picks one as a click in its menu does', () => {
+  const agent = (id: number, engine: string, server = '') => ({id, name: `A${id}`, engine, model: '', effort: '', model_server: server, model_server_source: server && 'user'});
+  const engine = (name: string, groups: ModelGroup[] = []): ChipEngine => ({name, connected: true, signed_in: name !== 'opencode', models: [], efforts: [], groups});
+  document.body.innerHTML = `<form><div class="ui dropdown agent-pick"><input type="hidden" name="agent" value=""><div class="text">Agent</div>
+    <div class="menu agent-menu"><div class="divider agent-menu-end"></div><div class="item agent-menu-default tw-hidden" data-value="default"><span class="agent-menu-cb"></span><span class="agent-menu-default-text"></span></div><a class="item agent-menu-foot" data-value="manage" href="/user/settings/agents">Manage agents…</a></div></div></form>`;
+  const picks = vi.fn();
+  const input = document.querySelector<HTMLInputElement>('input[name=agent]')!;
+  const changed = vi.fn();
+  input.addEventListener('change', changed);
+  const chip = initAgentChip(document.querySelector('.agent-pick')!, {signed_in: 'signed in', not_signed_in: 'not signed in', default_model: 'default model', sign_in_to: 'Sign in to %[1]s', server_down: '%[1]s is down'}, () => false, picks);
+  chip.apply([agent(1, 'claude'), agent(2, 'opencode', 'lab'), agent(3, 'codex'), agent(4, 'codex')],
+    [engine('claude'), engine('opencode', [{answers: true, source: 'user', server: 'lab', checked: 0, models: []}]), engine('codex')], false);
+  expect([chip.picked()!.id, picks.mock.calls.length]).toEqual([1, 1]);
+  expect(chip.planEngines()).toEqual(['claude', 'codex']); // OpenCode runs only on its model server here, on no plan
+  changed.mockClear();
+  chip.pickEngine('codex');
+  expect([chip.picked()!.id, picks.mock.calls.length]).toEqual([3, 2]); // its first
+  expect(changed).toHaveBeenCalled(); // and the form hears of it, as of a click
+  chip.pickEngine('opencode');
+  expect(chip.picked()!.id).toBe(3);
+  chip.apply([agent(1, 'claude'), agent(3, 'codex', 'lab')], [engine('claude'), engine('codex', [{answers: true, source: 'user', server: 'lab', checked: 0, models: []}])], true);
+  expect([chip.picked()!.id, chip.planEngines(), picks.mock.calls.length]).toEqual([3, ['claude'], 3]); // kept by its ID, now on a model server: told
 });
 
 test('a sent task opens with no leave prompt, though Enter came up after the submit', async () => {
@@ -292,4 +318,41 @@ test('an issue the instruction names is only suggested, and only when it is an i
   suggestion.querySelector<HTMLButtonElement>('.agent-issue-suggest-link')!.click();
   await vi.waitFor(() => expect(form.querySelector('.agent-issue-suggest')).toBeNull());
   expect(JSON.parse(form.querySelector<HTMLInputElement>('input[name=issues]')!.value)).toMatchObject([{id: 40, closes: true}]);
+});
+
+test('with the code-box editor in its place the box sends its Markdown, takes a suggestion, and says why an empty one sends nothing', async () => {
+  document.body.innerHTML = `<form class="agent-task-form" data-action="/o/r/agents" data-task-url="#task-" data-texts='{"failed":"Failed"}'>
+    <div class="agent-composer agent-prompt"><div class="agent-uploads"></div><label for="t">Prompt</label>
+      <textarea id="t" name="text" required data-enter-sends></textarea>
+      <button class="agent-code tw-hidden" type="button" data-texts='{"plain_text":"Plain text","hint_new_line":"new line","hint_leaves":"leaves the box","remove":"Make it plain text","empty":"Type what the agent should do.","language":"Language: %s","languages":"Languages","search":"Search languages","in_repo":"In %s","common":"Common","rest":"Search finds every other language","none":"No language matches"}'></button>
+      <button class="agent-attach" type="button"></button><input class="agent-attach-input" type="file" hidden>
+      <input type="hidden" name="attachments" value=""></div>
+    <div class="agent-start-suggestions"><button type="button" data-prompt="Plan the tests">tests</button></div>
+    <div class="agent-task-new-mode"><button type="button" data-mode="build">Work</button><button type="button" data-mode="plan">Plan</button></div>
+    <input type="hidden" name="mode" value="build">
+    <div class="agent-task-new-error tw-hidden" role="alert"></div>
+    <button type="submit"><span></span></button>
+  </form>`;
+  const form = document.querySelector('form')!;
+  applyAreYouSure(form);
+  initRepoAgentTaskNew();
+  const button = form.querySelector<HTMLButtonElement>('.agent-code')!;
+  await vi.waitFor(() => expect(button.classList.contains('tw-hidden')).toBe(false)); // swapped after the page's load
+  const content = form.querySelector<HTMLElement>('.cm-content')!;
+
+  content.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(vi.mocked(POST)).not.toHaveBeenCalled();
+  expect(form.querySelector('.agent-task-new-error')!.textContent).toBe('Type what the agent should do.');
+  expect(content.getAttribute('aria-invalid')).toBe('true');
+
+  form.querySelector<HTMLButtonElement>('[data-prompt]')!.click();
+  expect(form.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Plan the tests');
+  expect(content.hasAttribute('aria-invalid')).toBe(false);
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}```sh{Enter}make test{ArrowDown}Then report.');
+  expect(shouldTriggerAreYouSure()).toBe(true);
+  vi.mocked(POST).mockResolvedValue(Response.json({index: 2}, {status: 201}));
+  await userEvent.keyboard('{Enter}');
+  await vi.waitFor(() => expect(window.location.hash).toBe('#task-2'));
+  expect(vi.mocked(POST).mock.calls[0][1]!.data).toMatchObject({text: 'Plan the tests\n```sh\nmake test\n```\nThen report.', mode: 'plan'});
 });

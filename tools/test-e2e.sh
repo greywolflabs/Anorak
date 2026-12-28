@@ -136,6 +136,10 @@ if [ -n "${ANORAK_E2E_TERMINAL_HOST:-}" ]; then
   printf 'ENABLED = true\nPREVIEW_DOMAIN = preview.localhost\n' >> "$WORK_DIR/custom/conf/app.ini" # under [anorak.agents], the last section
 fi
 
+# an admin's own theme file, for the theme picker's test
+mkdir -p "$WORK_DIR/custom/public/assets/css"
+echo 'gitea-theme-meta-info { --theme-display-name: "Zebra"; }' > "$WORK_DIR/custom/public/assets/css/theme-e2e-own.css"
+
 export GITEA_WORK_DIR="$WORK_DIR"
 export GITEA_TEST_E2E=true
 

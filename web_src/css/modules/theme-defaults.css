@@ -1,0 +1,44 @@
+/* Anorak's own colours, which every theme may set in its :root (docs/anorak/themes.md). These are the values Light,
+   Dark, Auto and their colour-blind versions use, picked by the theme file's light-or-dark line; a theme file that
+   sets none of them gets the same */
+:root {
+  --color-anorak-accent: #925beb;
+  --color-anorak-accent-tint-rgb: 146, 91, 235;
+  --color-anorak-accent-text: #7d48d8;
+  --color-anorak-accent-light: #bd96fa;
+  --color-anorak-accent-contrast: #ffffff;
+  --color-anorak-amber: #b7862a;
+  --color-anorak-amber-tint-rgb: 210, 153, 34;
+  --color-anorak-amber-text: #9a6c10;
+  --color-anorak-green: #2f9e47;
+  --color-anorak-green-tint-rgb: 63, 185, 80;
+  --color-anorak-green-text: #2f8a3f;
+  --color-anorak-green-contrast: #ffffff;
+  --color-anorak-red: #cf222e;
+  --color-anorak-red-tint-rgb: 248, 81, 73;
+  --color-anorak-red-text: #b42318;
+}
+:root:where([data-color-scheme="dark"]) {
+  --color-anorak-accent-text: #bd96fa;
+  --color-anorak-amber: #e3b45d;
+  --color-anorak-amber-tint-rgb: 227, 180, 93;
+  --color-anorak-amber-text: #edc77c;
+  --color-anorak-green: #3fb950;
+  --color-anorak-green-text: #7fd18b;
+  --color-anorak-green-contrast: #0b1a0f;
+  --color-anorak-red: #f85149;
+  --color-anorak-red-text: #e07070;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where([data-color-scheme="auto"]) {
+    --color-anorak-accent-text: #bd96fa;
+    --color-anorak-amber: #e3b45d;
+    --color-anorak-amber-tint-rgb: 227, 180, 93;
+    --color-anorak-amber-text: #edc77c;
+    --color-anorak-green: #3fb950;
+    --color-anorak-green-text: #7fd18b;
+    --color-anorak-green-contrast: #0b1a0f;
+    --color-anorak-red: #f85149;
+    --color-anorak-red-text: #e07070;
+  }
+}

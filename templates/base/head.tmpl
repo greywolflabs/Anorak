@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ctx.Locale.Lang}}" data-theme="{{ctx.CurrentWebTheme.InternalName}}">
+<html lang="{{ctx.Locale.Lang}}" data-theme="{{ctx.CurrentWebTheme.InternalName}}" data-color-scheme="{{ctx.CurrentWebTheme.ColorScheme}}">
 <head>
 	{{ctx.HeadMetaContentSecurityPolicy}}
 	<meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,7 +33,9 @@
 		{{template "custom/body_inner_pre" .}}
 
 		{{if not .PageIsInstall}}
+			{{template "base/head_upgrade_line" .}}
 			{{template "base/head_navbar" .}}
+			{{template "repo/agents/list_page_start" .}}
 		{{end}}
 
 {{if false}}

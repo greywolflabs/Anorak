@@ -6,6 +6,7 @@ package repo
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/base"
@@ -74,6 +75,40 @@ func PullApplySuggestion(ctx *context.Context) {
 		ctx.Flash.Success(ctx.Tr("repo.pulls.agent_review.applied", base.ShortSha(answer.SHA)))
 	}
 	ctx.JSONRedirect(issue.Link() + "/files")
+}
+
+// PullFixSuggestion is the page's Fix with an agent on a suggested change, posted by form-fetch-action: it goes to the
+// task it made, or back to the pull request's changed files flashing a refusal's sentence.
+func PullFixSuggestion(ctx *context.Context) {
+	if !setting.AnorakAgents.PullReviews || !setting.AnorakAgents.PullReviewFixes {
+		ctx.NotFound(nil)
+		return
+	}
+	issue, ok := getPullInfo(ctx)
+	if !ok {
+		return
+	}
+	comment, err := issues_model.GetCommentByID(ctx, ctx.PathParamInt64("id"))
+	if issues_model.IsErrCommentNotExist(err) || err == nil && comment.IssueID != issue.ID {
+		ctx.NotFound(nil)
+		return
+	} else if err != nil {
+		ctx.ServerError("GetCommentByID", err)
+		return
+	}
+	answer, err := anorak_service.FixSuggestion(ctx, ctx.Doer, ctx.Repo.Repository, comment.ID, ctx.FormString("idempotency_key"))
+	if refused, ok := errors.AsType[*anorak_service.AgentError](err); ok && refused.Status == http.StatusNotFound {
+		ctx.NotFound(nil)
+		return
+	} else if ok && refused.Status < http.StatusInternalServerError {
+		ctx.Flash.Error(refused.Msg)
+		ctx.JSONRedirect(issue.Link() + "/files")
+		return
+	} else if err != nil {
+		ctx.ServerError("FixSuggestion", err)
+		return
+	}
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/agents/" + strconv.FormatInt(answer.Task, 10))
 }
 
 // agentPullReviewPage is the reviewer's part of the pull request page, with the head the page shows and a key for its

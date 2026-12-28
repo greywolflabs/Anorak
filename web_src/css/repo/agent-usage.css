@@ -1,0 +1,677 @@
+/* the usage button in the task list's footer, its popup (usage-button.ts), the All usage page (usage-page.ts) and the
+   line under the prompt boxes (usage-line.ts, AgentTask.vue); values from docs/anorak/design/agents/token-usage.html
+   frames 1 to 6 */
+.agent-usage-btn,
+.agent-usage,
+.agent-usage-page,
+.agent-usage-line {
+  --au-box: var(--color-box-body);
+  --au-card: var(--color-body);
+  --au-line: var(--color-secondary);
+  --au-line2: var(--color-secondary-dark-1);
+  --au-text: var(--color-text);
+  --au-t1: var(--color-text-light);
+  --au-t2: var(--color-text-light-1);
+  --au-t3: var(--color-text-light-2);
+  --au-btn: var(--color-hover);
+  --au-fill: var(--color-secondary-dark-4);
+  --au-mini: var(--color-text-light-2);
+  --au-claude: #c4633f;
+  --au-amber: var(--color-anorak-amber);
+  --au-amber-text: var(--color-anorak-amber-text);
+  --au-red: var(--color-red);
+  --au-red-text: var(--color-anorak-red-text);
+  --au-stripe1: var(--color-secondary);
+  --au-stripe2: var(--color-secondary-light-2);
+  --au-shadow: rgba(0, 0, 0, .18);
+  --au-plain: var(--color-secondary-dark-4);
+  --au-deco: var(--color-text-light-3);
+  --au-link: var(--color-anorak-accent-text);
+}
+:root:where([data-color-scheme="dark"]) .agent-usage-btn,
+:root:where([data-color-scheme="dark"]) .agent-usage,
+:root:where([data-color-scheme="dark"]) .agent-usage-page,
+:root:where([data-color-scheme="dark"]) .agent-usage-line {
+  --au-t2: var(--color-text-light-2);
+  --au-t3: var(--color-text-light-3);
+  --au-btn: var(--color-button);
+  --au-fill: var(--color-text-light-1);
+  --au-claude: #d97757;
+  --au-stripe2: var(--color-secondary-light-1);
+  --au-shadow: rgba(0, 0, 0, .6);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where([data-color-scheme="auto"]) .agent-usage-btn,
+  :root:where([data-color-scheme="auto"]) .agent-usage,
+  :root:where([data-color-scheme="auto"]) .agent-usage-page,
+  :root:where([data-color-scheme="auto"]) .agent-usage-line {
+    --au-t2: var(--color-text-light-2);
+    --au-t3: var(--color-text-light-3);
+    --au-btn: var(--color-button);
+    --au-fill: var(--color-text-light-1);
+    --au-claude: #d97757;
+    --au-stripe2: var(--color-secondary-light-1);
+    --au-shadow: rgba(0, 0, 0, .6);
+  }
+}
+
+/* the button: one small bar per engine, or the lowest engine's words (rule 7) */
+.agent-usage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 7px;
+  margin-left: -3px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--au-t1);
+  font-size: 11.5px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.agent-usage-btn[hidden] {
+  display: none;
+}
+.agent-usage-btn:hover {
+  background: var(--color-hover);
+}
+.agent-usage-btn:focus-visible {
+  outline: 2px solid var(--agent-side-acc2, var(--color-primary));
+  outline-offset: -2px;
+}
+.agent-usage-btn.open {
+  background: var(--au-btn);
+  box-shadow: 0 0 0 1px var(--au-line2);
+}
+.agent-usage-btn.low {
+  color: var(--au-amber-text);
+}
+.agent-usage-btn.out {
+  color: var(--au-red-text);
+}
+.agent-usage-lbl {
+  color: var(--au-t3);
+}
+.agent-usage-icon {
+  flex: none;
+}
+.agent-usage-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-usage-m {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.agent-usage-mini {
+  display: inline-block;
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--au-line2);
+  overflow: hidden;
+}
+.agent-usage-mini > i {
+  display: block;
+  height: 100%;
+  background: var(--au-mini);
+}
+.agent-usage-mini.low > i {
+  background: var(--au-amber);
+}
+.agent-usage-mini.out > i {
+  background: var(--au-red);
+}
+.agent-eng.agent-usage-tile {
+  width: 13px;
+  height: 13px;
+  border: 0;
+  border-radius: 3px;
+  font-size: 8.5px;
+}
+
+/* Customize moves right of it, and gives its words to a warning when the row is short of room */
+.agent-side-cz.agent-usage-on .agent-sidebar-customize {
+  margin-left: auto;
+}
+.agent-side-cz.agent-usage-fold .agent-sidebar-customize:not(.on) > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* the popup, placed over the list by usage-button.ts */
+.agent-usage {
+  position: fixed;
+  inset: auto;
+  width: 316px;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--au-line2);
+  border-radius: 11px;
+  background: var(--au-box);
+  box-shadow: 0 12px 32px var(--au-shadow);
+  color: var(--au-text);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+.agent-usage-grab {
+  display: none;
+}
+.agent-usage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.agent-usage-head b {
+  font-size: 13.5px;
+  font-weight: var(--font-weight-semibold);
+}
+.agent-usage-x {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--au-t3);
+  font-size: 15px;
+  cursor: pointer;
+}
+.agent-usage-x:hover {
+  color: var(--au-text);
+}
+.agent-usage-card {
+  padding: 8px 10px 9px;
+  margin-bottom: 8px;
+  border: 1px solid var(--au-line);
+  border-radius: 9px;
+  background: var(--au-card);
+}
+.agent-usage-card:last-child {
+  margin-bottom: 0;
+}
+.agent-usage-ch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 2px;
+  font-weight: var(--font-weight-semibold);
+}
+.agent-usage-who {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--au-t3);
+  font-size: 10.5px;
+  font-weight: var(--font-weight-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-usage-w {
+  margin-top: 6px;
+}
+.agent-usage-wl {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+}
+.agent-usage-pct {
+  margin-left: auto;
+  font-weight: var(--font-weight-semibold);
+}
+.agent-usage-pct.low {
+  color: var(--au-amber-text);
+}
+.agent-usage-pct.out {
+  color: var(--au-red-text);
+}
+.agent-usage-bar {
+  position: relative;
+  height: 6px;
+  margin: 4px 0 3px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(135deg, var(--au-stripe1) 0 3px, var(--au-stripe2) 3px 6px);
+}
+.agent-usage-bar > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 3px;
+  background: var(--au-fill);
+}
+.agent-usage-bar.claude > i {
+  background: var(--au-claude);
+}
+.agent-usage-bar.low > i {
+  background: var(--au-amber);
+}
+.agent-usage-bar.out > i {
+  background: var(--au-red);
+}
+.agent-usage-pace { /* where the bar would be with the window used evenly (rule 5) */
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 12px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--au-text);
+  box-shadow: 0 0 0 1.5px var(--au-card);
+}
+.agent-usage-ws {
+  display: flex;
+  color: var(--au-t3);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.agent-usage-p {
+  margin-left: auto;
+}
+.agent-usage-p.ahead {
+  color: var(--au-amber-text);
+}
+.agent-usage-nolim {
+  margin-top: 3px;
+  color: var(--au-t3);
+  font-size: 11px;
+}
+.agent-usage-empty {
+  margin: 0;
+  color: var(--au-t2);
+  font-size: 12px;
+}
+.agent-usage-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 9px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--au-line);
+  color: var(--au-t3);
+  font-size: 10.5px;
+  line-height: 20px;
+}
+.agent-usage-checked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-usage-checked[hidden],
+.agent-usage-counted[hidden] {
+  display: none;
+}
+.agent-usage-all {
+  margin-left: auto;
+  color: var(--au-link);
+}
+
+/* the Limits | Tokens tabs and the range buttons (frame 2) */
+.agent-usage-seg {
+  display: flex;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border: 1px solid var(--au-line2);
+  border-radius: 999px;
+  font-size: 11.5px;
+}
+.agent-usage-seg > button {
+  flex: 1;
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  color: var(--au-t2);
+  font: inherit;
+  line-height: 20px;
+  cursor: pointer;
+}
+.agent-usage-seg > button:hover {
+  color: var(--au-text);
+}
+.agent-usage-seg > button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+  border-radius: 999px;
+}
+.agent-usage-seg > button[aria-selected="true"],
+.agent-usage-seg > button[aria-pressed="true"] {
+  background: var(--au-line2);
+  color: var(--au-text);
+  font-weight: var(--font-weight-semibold);
+}
+.agent-usage-seg.sm {
+  display: inline-flex;
+  flex: none;
+  margin: 0 0 0 auto;
+}
+.agent-usage-seg.sm > button {
+  flex: none;
+  padding: 0 9px;
+}
+
+/* the Tokens view (usage-tokens.ts): the popup's tab, and full width on the page */
+.agent-usage-th {
+  display: flex;
+  align-items: center;
+}
+.agent-usage-tot {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin: 2px 6px 6px 0;
+  white-space: nowrap;
+}
+.agent-usage-tot b {
+  font-size: 20px;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -.3px;
+}
+.agent-usage-tot span {
+  overflow: hidden;
+  color: var(--au-t3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+.agent-usage-tstat {
+  margin: 0 0 6px;
+  color: var(--au-t3);
+  font-size: 11px;
+}
+.agent-usage-tokens[aria-busy="true"] :is(.agent-usage-tot b, .agent-usage-chart, .agent-usage-days, .agent-usage-keyl, .agent-usage-lists) {
+  opacity: .5;
+}
+.agent-usage-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  height: 74px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--au-line2);
+}
+.agent-usage-chart.month {
+  gap: 2px;
+}
+.agent-usage-col {
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  gap: 1px;
+  min-width: 0;
+  height: 100%;
+  border-radius: 2px;
+}
+.agent-usage-col:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.agent-usage-col > i {
+  display: block;
+  min-height: 2px;
+  border-radius: 2px;
+  background: var(--eng-bg, var(--au-plain));
+  opacity: .85;
+}
+.agent-usage-col.today > i,
+.agent-usage-col.picked > i {
+  opacity: 1;
+}
+.agent-usage-days {
+  display: flex;
+  gap: 7px;
+  padding: 2px 2px 0;
+  color: var(--au-t3);
+  font-size: 9.5px;
+}
+.agent-usage-days > span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.agent-usage-days.month {
+  gap: 2px;
+}
+.agent-usage-days.month > span { /* a date every 7th day, wider than its day */
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+.agent-usage-days.month > span:last-child {
+  justify-content: flex-end;
+}
+.agent-usage-keyl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 6px 0 4px;
+  color: var(--au-t2);
+  font-size: 10.5px;
+}
+.agent-usage-keyl > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.agent-usage-keyl i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--eng-bg, var(--au-plain));
+}
+.agent-usage-keyl b {
+  color: var(--au-text);
+  font-weight: var(--font-weight-semibold);
+}
+.agent-usage-ph {
+  margin: 9px 0 2px;
+  color: var(--au-t3);
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+.agent-usage-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: inherit;
+  font-size: 12px;
+}
+a.agent-usage-row:hover {
+  color: inherit;
+}
+a.agent-usage-row:hover .agent-usage-nm {
+  text-decoration: underline;
+}
+.agent-usage-nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--au-t1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-usage-row.hidden-task .agent-usage-nm {
+  color: var(--au-t3);
+}
+.agent-usage-v {
+  color: var(--au-text);
+  font-variant-numeric: tabular-nums;
+}
+.agent-usage-s {
+  flex: none;
+  width: 92px;
+  overflow: hidden;
+  color: var(--au-t3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-usage-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--au-deco);
+}
+
+/* the All usage page: the cards side by side, the Tokens view taller and its lists side by side (frame 6) */
+.agent-usage-page .ui.attached.segment {
+  color: var(--au-text);
+  line-height: 20px;
+}
+.agent-usage-page .ui.attached.segment > * { /* the popup's type, in the settings pages' segments */
+  font-size: 12.5px;
+}
+.agent-usage-sh.ui.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-usage-sh small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--au-t3);
+  font-size: 11px;
+  font-weight: var(--font-weight-normal);
+}
+.agent-usage-desc {
+  margin: 0 0 10px;
+  color: var(--au-t2);
+}
+.agent-usage-page .agent-usage-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+.agent-usage-page .agent-usage-card {
+  margin: 0;
+}
+.agent-usage-tokens.big .agent-usage-chart {
+  height: 150px;
+  gap: 4px;
+}
+.agent-usage-tokens.big .agent-usage-days {
+  gap: 4px;
+}
+.agent-usage-tokens.big .agent-usage-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 0 28px;
+}
+.agent-usage-tokens.big .agent-usage-row {
+  line-height: 24px;
+}
+.agent-usage-tokens.big .agent-usage-s {
+  width: 130px;
+}
+
+/* a sheet from the bottom on a phone, with 32px tap targets (rule 9) */
+@media (max-width: 767.98px) {
+  .agent-usage-btn {
+    min-height: 32px;
+  }
+  .agent-usage {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 85dvh;
+    padding: 8px 14px 18px;
+    border: 0;
+    border-top: 1px solid var(--au-line2);
+    border-radius: 18px 18px 0 0;
+    box-shadow: none;
+  }
+  .agent-usage::backdrop {
+    background: rgba(0, 0, 0, .5);
+  }
+  .agent-usage-grab {
+    display: block;
+    width: 38px;
+    height: 4px;
+    margin: 0 auto 10px;
+    border-radius: 2px;
+    background: var(--au-line2);
+  }
+  .agent-usage-x {
+    width: 32px;
+    height: 32px;
+    margin-right: -6px;
+  }
+  .agent-usage-empty a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+  }
+  .agent-usage-seg > button,
+  a.agent-usage-row,
+  .agent-usage-all {
+    min-height: 32px;
+  }
+  .agent-usage-all {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* frame 4: the line under the prompt box when the picked engine is low */
+.agent-usage-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 7px 2px 0;
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--au-amber-text);
+  text-align: left;
+}
+.agent-usage-line-icon {
+  flex: none;
+}
+.agent-usage-line-use {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--au-link);
+  cursor: pointer;
+}
+.agent-usage-line-use:hover {
+  text-decoration: underline;
+}
+.agent-usage-line-use[aria-disabled="true"] {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+  text-decoration: none;
+}
+@media (pointer: coarse) { /* at least 32px to tap */
+  .agent-usage-line-use {
+    min-height: 32px;
+  }
+}

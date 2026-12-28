@@ -24,16 +24,21 @@ export function markTile(tile: Element, mark: RepoMark) {
 // click opens the repo's popup, a tick or pick saves at once and refreshes the rows, whose links, colour and icon
 // follow, and a changed colour or icon tells the rest of the page. The popup sits outside the refreshed rows, so a
 // refresh leaves it, its ticks and its focus be; it gives the call to make after each refresh, which keeps it under
-// what opened it or closes it.
-export function initRepoSetup(sidebar: HTMLElement, rows: HTMLElement, refresh: (invalidate?: boolean) => Promise<void>): () => void {
+// what opened it or closes it, and openUnder, which opens a repo's popup from outside the rows (the focus list's gear)
+// under another button.
+export function initRepoSetup(sidebar: HTMLElement, rows: HTMLElement, refresh: (invalidate?: boolean) => Promise<void>): {morphed: () => void, openUnder: (button: HTMLElement, under: HTMLElement) => void} {
   const popup = sidebar.querySelector<HTMLElement>('#agent-setup')!;
   let repo = ''; // the repo whose popup is open
   let url = '';
   let opener = openers[0]; // what opened it, which it sits under
+  let under: HTMLElement | null = null; // opened from outside the rows: what it sits under instead
   let saving: Promise<void> = Promise.resolve();
   let opening = 0; // the latest open asked for, whose answer alone shows
 
-  const plus = () => Array.from(rows.querySelectorAll<HTMLButtonElement>(opener)).find((b) => repo && b.getAttribute('data-repo') === repo);
+  const plus = () => {
+    if (under) return under.isConnected ? under : undefined;
+    return Array.from(rows.querySelectorAll<HTMLButtonElement>(opener)).find((b) => repo && b.getAttribute('data-repo') === repo);
+  };
   const markOf = (from: ParentNode = popup): RepoMark | null => { // the popup's, or an answer's
     const tile = from.querySelector<HTMLElement>('.agent-setup-head .repo-tile');
     return tile ? {repo, color: tile.getAttribute('data-color')!, icon: tile.getAttribute('data-pick')!} : null;
@@ -41,8 +46,10 @@ export function initRepoSetup(sidebar: HTMLElement, rows: HTMLElement, refresh: 
   const place = () => {
     const button = plus();
     if (!button) return false;
-    button.setAttribute('aria-expanded', 'true');
-    button.classList.add('active');
+    if (!under) { // a button outside the rows says what it opens itself
+      button.setAttribute('aria-expanded', 'true');
+      button.classList.add('active');
+    }
     const box = sidebar.getBoundingClientRect();
     const at = button.getBoundingClientRect();
     const left = Math.min(at.left - box.left, sidebar.clientWidth - popup.offsetWidth - 4);
@@ -54,14 +61,17 @@ export function initRepoSetup(sidebar: HTMLElement, rows: HTMLElement, refresh: 
     opening++;
     if (!repo) return;
     const button = plus();
-    button?.setAttribute('aria-expanded', 'false');
-    button?.classList.remove('active');
+    if (!under) {
+      button?.setAttribute('aria-expanded', 'false');
+      button?.classList.remove('active');
+    }
     repo = '';
+    under = null;
     popup.hidden = true;
     popup.replaceChildren();
     if (focus) button?.focus();
   };
-  const open = async (button: HTMLButtonElement) => {
+  const open = async (button: HTMLElement, below: HTMLElement | null = null) => {
     close(false);
     const asked = ++opening;
     const resp = await GET(button.getAttribute('data-setup-url')!);
@@ -69,7 +79,8 @@ export function initRepoSetup(sidebar: HTMLElement, rows: HTMLElement, refresh: 
     if (!resp.ok || asked !== opening) return; // failed, or another "+" was clicked or the popup closed meanwhile
     repo = button.getAttribute('data-repo')!;
     url = button.getAttribute('data-setup-url')!;
-    opener = openers.find((sel) => button.matches(sel))!;
+    opener = openers.find((sel) => button.matches(sel)) ?? openers[0];
+    under = below;
     popup.innerHTML = html;
     popup.hidden = false;
     if (!place()) {
@@ -109,7 +120,7 @@ export function initRepoSetup(sidebar: HTMLElement, rows: HTMLElement, refresh: 
   rows.addEventListener('click', (e) => {
     const button = (e.target as Element).closest<HTMLButtonElement>(openers.join(', '));
     if (!button) return;
-    if (repo === button.getAttribute('data-repo') && button.matches(opener)) {
+    if (repo === button.getAttribute('data-repo') && button.matches(opener) && !under) {
       close();
       return;
     }
@@ -159,7 +170,10 @@ export function initRepoSetup(sidebar: HTMLElement, rows: HTMLElement, refresh: 
     if (repo && !popup.contains(target) && !plus()?.contains(target)) close(false);
   });
 
-  return () => { // after a refresh: under its "+" again, or closed with it gone
-    if (repo && !place()) close(false);
+  return {
+    morphed: () => { // after a refresh: under its "+" again, or closed with it gone
+      if (repo && !place()) close(false);
+    },
+    openUnder: (button, below) => { open(button, below) },
   };
 }

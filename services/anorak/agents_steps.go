@@ -29,7 +29,7 @@ func stepsAllowed(turn *anorak_model.AgentTurn, steps []agent.Step) bool {
 // node task or step task and has no epic, in a repo whose setting makes issues for tasks, whose driver could post an
 // issue there.
 func leaseSetSteps(ctx context.Context, repo *repo_model.Repository, task *anorak_model.AgentTask, turn *anorak_model.AgentTurn) (bool, error) {
-	if !stepsTurn(turn) || task.NodeRunID != 0 {
+	if !stepsTurn(turn) || task.NodeRunID != 0 || task.PublishAttempt != "" {
 		return false, nil
 	}
 	if _, has, err := anorak_model.GetTaskEpic(ctx, task.ID); err != nil || has {

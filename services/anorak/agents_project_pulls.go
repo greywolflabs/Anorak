@@ -28,6 +28,19 @@ var pullKinds = map[agent.Kind]pullKind{
 	agent.KindPullReplyPosted:    {func() interface{ Check() error } { return new(agent.PullReplyPosted) }, agent.ActorSystem},
 }
 
+// fixKinds are the kinds of a fix task's landing (docs/anorak/agents.md, "Fix with an agent"), all the server's.
+var fixKinds = map[agent.Kind]func() interface{ Check() error }{
+	agent.KindPullFixLanding: func() interface{ Check() error } { return new(agent.PullFixLanding) },
+	agent.KindPullFixLanded:  func() interface{ Check() error } { return new(agent.PullFixLanded) },
+	agent.KindPullFixHeld:    func() interface{ Check() error } { return new(agent.PullFixHeld) },
+}
+
+// publishKinds are the kinds of a Before each push task's landing, all the server's.
+var publishKinds = map[agent.Kind]func() interface{ Check() error }{
+	agent.KindPublishLanding: func() interface{ Check() error } { return new(agent.PublishLanding) },
+	agent.KindPublishEnded:   func() interface{ Check() error } { return new(agent.PublishEnded) },
+}
+
 // checkPullEvent checks what a pull request's reviews add to the journal against the task's state before the event:
 // their kinds and fields only on a pull request's task, and of their form, as applyEventState does for every kind.
 func checkPullEvent(task *anorak_model.AgentTask, e *agent.Envelope) error {
@@ -46,7 +59,10 @@ func checkPullEvent(task *anorak_model.AgentTask, e *agent.Envelope) error {
 			return err
 		}
 		if d.Origin != nil && d.Origin.Check() != nil {
-			return damaged("comes from a pipeline run or a pull request, never both")
+			return damaged("comes from a pipeline run, a pull request or a fix, only one")
+		}
+		if d.Origin != nil && (d.Origin.Fix != nil || d.Origin.Publish != nil) && (d.Mode != agent.PhaseBuild || d.Branch == "" || d.BranchSHA == "") {
+			return damaged("of a fix or a publish task builds on a branch of its own from the start")
 		}
 	case agent.KindReviewRequested:
 		var d agent.ReviewRequested
@@ -73,6 +89,40 @@ func checkPullEvent(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		if d.Review != nil && d.Review.Pull != nil && (!pull || d.Review.Pull.Check() != nil) {
 			return damaged("reads a pull request only on its task")
 		}
+	}
+	if newFix, ok := fixKinds[e.Kind]; ok {
+		d := newFix()
+		var of struct {
+			CommentID int64 `json:"comment_id"`
+		}
+		if err := decode(d); err != nil {
+			return err
+		}
+		_ = json.Unmarshal(e.Data, &of)
+		if task.FixCommentID == 0 || of.CommentID != task.FixCommentID || e.Actor.Type != agent.ActorSystem {
+			return damaged("is written by the system on the fix task of its comment")
+		}
+		if err := d.Check(); err != nil {
+			return damaged(err.Error())
+		}
+		return nil
+	}
+	if newPublish, ok := publishKinds[e.Kind]; ok {
+		d := newPublish()
+		var of struct {
+			Attempt string `json:"attempt"`
+		}
+		if err := decode(d); err != nil {
+			return err
+		}
+		_ = json.Unmarshal(e.Data, &of)
+		if task.PublishAttempt == "" || of.Attempt != task.PublishAttempt || e.Actor.Type != agent.ActorSystem {
+			return damaged("is written by the system on the publish task of its attempt")
+		}
+		if err := d.Check(); err != nil {
+			return damaged(err.Error())
+		}
+		return nil
 	}
 	k, ok := pullKinds[e.Kind]
 	if !ok {
@@ -185,6 +235,37 @@ func projectPullRows(ctx context.Context, task *anorak_model.AgentTask, e *agent
 			return err
 		}
 		return anorak_model.ProjectPullReviewer(ctx, task, anorak_model.PullReviewer{ID: d.Reviewer, Head: d.Head, BaseSeq: d.BaseSeq, Turn: d.Turn})
+	}
+	return nil
+}
+
+// projectFixRow keeps what a fix task's events change on its suggestion's row (docs/anorak/agents.md, "Fix with an
+// agent"): working from its creation, then the commit about to land, and how the fix ended, only while it works.
+func projectFixRow(ctx context.Context, task *anorak_model.AgentTask, e *agent.Envelope) error {
+	fix := func(row *anorak_model.PullSuggestion, cols ...string) error {
+		return anorak_model.ProjectPullFix(ctx, task.RepoID, task.FixCommentID, task.Index, row, cols...)
+	}
+	switch e.Kind {
+	case agent.KindTaskCreated:
+		return anorak_model.StartPullFix(ctx, task.RepoID, task.FixCommentID, task.Index)
+	case agent.KindPullFixLanding:
+		var d agent.PullFixLanding
+		_ = json.Unmarshal(e.Data, &d)
+		return fix(&anorak_model.PullSuggestion{LandingSHA: d.SHA}, "landing_sha")
+	case agent.KindPullFixLanded:
+		var d agent.PullFixLanded
+		_ = json.Unmarshal(e.Data, &d)
+		return fix(&anorak_model.PullSuggestion{FixState: anorak_model.FixFixed, FixedSHA: d.SHA}, "fix_state", "fixed_sha")
+	case agent.KindPullFixHeld:
+		var d agent.PullFixHeld
+		_ = json.Unmarshal(e.Data, &d)
+		state := anorak_model.FixHeld
+		if agent.FixFailed(d.Reason) {
+			state = anorak_model.FixFailed
+		}
+		return fix(&anorak_model.PullSuggestion{FixState: state, FixReason: d.Reason}, "fix_state", "fix_reason")
+	case agent.KindTaskStopped, agent.KindTaskClosed:
+		return anorak_model.StopPullFix(ctx, task.RepoID, task.FixCommentID, task.Index)
 	}
 	return nil
 }

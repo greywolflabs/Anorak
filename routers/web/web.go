@@ -329,6 +329,7 @@ func Routes() *web.Router {
 	}
 
 	mid = append(mid, goGet)
+	common.TaskListBeside = shared_anorak.TaskListBeside
 	mid = append(mid, common.PageGlobalData)
 	mid = append(mid, common.BlockExpensive(), common.QoS(), web.RouterMockPoint(RouterMockPointBeforeWebRoutes))
 
@@ -793,6 +794,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Group("/agents", func() {
 			m.Get("", user_setting.Agents)
 			m.Get("/connections", user_setting.AgentsConnections)
+			m.Get("/usage", user_setting.AgentsUsage)
 			m.Post("/host", user_setting.AgentsOwnHostPost)
 			m.Group("/model-servers", func() {
 				m.Post("", user_setting.AgentModelServersPost)
@@ -818,6 +820,12 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/{id}/chat", user_setting.AgentsMCPChatPost)
 				m.Post("/needs/{id}/dismiss", user_setting.AgentsMCPNeedDismissPost)
 			})
+		})
+		m.Group("/git-hosts", func() {
+			m.Get("", user_setting.GitHosts)
+			m.Post("/{host}", user_setting.GitHostSignInPost)
+			m.Post("/{host}/check", user_setting.GitHostCheckPost)
+			m.Post("/{host}/delete", user_setting.GitHostDeletePost)
 		})
 		m.Combo("/memory").Get(user_setting.Memory).Post(user_setting.MemoryPost)
 		m.Post("/memory/review", user_setting.MemoryReviewPost)
@@ -883,11 +891,17 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("/dashboard", reqSignIn, user.Dashboard) // "/" is the agents home for whom may use agents
 		m.Get("/agents/home", reqSignIn, user.AgentsHomeContent)
 		m.Get("/agents/sidebar", reqSignIn, user.AgentsSidebar)
+		m.Get("/agents/sidebar/whole", reqSignIn, user.AgentsSidebarWhole)
+		m.Post("/agents/sidebar/shown", reqSignIn, user.AgentsSidebarShown)
 		m.Get("/agents/sidebar/search", reqSignIn, user.AgentsSidebarSearch)
 		m.Post("/agents/sidebar/fold", reqSignIn, user.AgentsSidebarFold)
+		m.Get("/agents/focus", reqSignIn, user.AgentsFocusList)
+		m.Post("/agents/focus", reqSignIn, user.AgentsFocus)
 		m.Get("/agents/layout", reqSignIn, user.AgentsLayout)
 		m.Post("/agents/layout", reqSignIn, user.AgentsLayoutPost)
 		m.Get("/agents/jump", reqSignIn, user.AgentsJump)
+		m.Get("/agents/usage/limits", reqSignIn, shared_anorak.AgentsOn, user.AgentsUsageLimits)
+		m.Get("/agents/usage/tokens", reqSignIn, shared_anorak.AgentsOn, user.AgentsUsageTokens)
 		m.Get("/agents/pill", reqSignIn, user.AgentsPill)
 		m.Get("/agents/needs-you", reqSignIn, user.AgentsNeedsYou)
 		m.Get("/agents/repo-picker", reqSignIn, user.AgentsRepoPicker)
@@ -910,6 +924,15 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("", admin.Dashboard)
 		m.Get("/system_status", admin.SystemStatus)
 		m.Post("", web.Bind[*forms.AdminDashboardForm](), admin.DashboardPost)
+		m.Post("/update/later", admin.UpdateLater)
+		m.Group("/update", func() {
+			m.Get("", admin.Upgrade)
+			m.Get("/status", admin.UpgradeStatus)
+			m.Get("/question", admin.UpgradeQuestion)
+			m.Get("/log", admin.UpgradeLog)
+			m.Post("/start", admin.UpgradeStart)
+			m.Post("/withdraw", admin.UpgradeWithdraw)
+		})
 
 		m.Get("/self_check", admin.SelfCheck)
 		m.Post("/self_check", admin.SelfCheckPost)
@@ -1060,6 +1083,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Group("/agents", func() {
 			addAgentHostRoutes()
 			m.Post("/settings", shared_anorak.AgentSettingsPost)
+			m.Post("/voice-typing", shared_anorak.VoiceTypingPost)
+			m.Post("/voice-typing/test", shared_anorak.VoiceTypingTestPost)
 			m.Post("/containers/{user_id}/delete", shared_anorak.PersonContainerDeletePost)
 			m.Group("/acp", func() { // agents from the ACP list, site admins only
 				m.Get("", shared_anorak.ACPAgents)
@@ -1076,6 +1101,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		})
 	}, adminReq, ctxDataSet(reqctx.ContextData{"EnableOAuth2": setting.OAuth2.Enabled, "EnablePackages": setting.Packages.Enabled}))
 	// ***** END: Admin *****
+	m.Get("/-/admin/panel", optSignIn, admin.Panel) // outside the group: a 404 for everyone else, not the group's 403 or sign-in
 
 	// tokens only authenticate feeds, the other variants render data outside any token scope
 	allowBasicForFeeds := types.PreMiddlewareProvider(func(next http.Handler) http.Handler {
@@ -1401,6 +1427,26 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/{id}", web.Bind[*forms.ProtectTagForm](), context.RepoMustNotBeArchived(), repo_setting.EditProtectedTagPost)
 		})
 
+		m.Group("/publish", func() {
+			m.Combo("").Get(repo_setting.Publish).Post(context.RepoMustNotBeArchived(), repo_setting.PublishPost)
+			m.Get("/options", repo_setting.PublishOptions)
+			m.Get("/engines", repo_setting.PublishEngines)
+			m.Get("/commits-warning", repo_setting.PublishCommitsWarning)
+			m.Get("/pipelines", repo_setting.PublishPipelines)
+			m.Get("/target", repo_setting.PublishTarget)
+			m.Get("/state", repo_setting.PublishState)
+			m.Post("/change", repo_setting.PublishChangePost)
+			m.Post("/push", repo_setting.PublishPushPost)
+			m.Post("/not-secret", repo_setting.PublishNotSecretPost)
+			m.Post("/bring-in", context.RepoMustNotBeArchived(), repo_setting.PublishBringInPost)
+			m.Post("/take-over", repo_setting.PublishTakeOverPost)
+			m.Post("/before-push/take-over", repo_setting.PublishTakeOverBeforePost)
+			m.Post("/skip", repo_setting.PublishSkipPost)
+			m.Post("/push-anyway", repo_setting.PublishPushAnywayPost)
+			m.Post("/check-again", repo_setting.PublishCheckAgainPost)
+			m.Post("/stop", repo_setting.PublishStopPost)
+		})
+
 		m.Group("/hooks/git", func() {
 			m.Get("", repo_setting.GitHooks)
 			m.Combo("/{name}").Get(repo_setting.GitHooksEdit).
@@ -1630,6 +1676,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	m.Group("/{username}/{reponame}/agents", func() {
 		m.Post("", reqSignIn, repo.AgentTaskCreate)
 		m.Get("/start", reqSignIn, repo.AgentStart)
+		m.Get("/languages", reqSignIn, repo.AgentLanguages)
 		m.Post("/default", reqSignIn, repo.AgentDefaultPost)
 		m.Post("/attachments", reqSignIn, repo.AgentUploadAttachment)
 		m.Post("/attachments/{uuid}/remove", reqSignIn, repo.AgentTaskRemoveAttachment)
@@ -1689,6 +1736,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/reopen", repo.AgentTaskReopen)
 				m.Post("/delete", repo.AgentTaskDelete)
 				m.Post("/upstream", repo.AgentTaskSendUpstream)
+				m.Post("/upstream/fetch", repo.AgentTaskFetchUpstream)
 			}, reqSignIn)
 		}, repo.AgentTaskVisible)
 	}, optSignIn, context.RepoAssignment, repo.AgentsJSONReadable)
@@ -1921,6 +1969,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	m.Get("/{username}/{reponame}/agents/{index}/preview/picture", routing.MarkLongPolling(), optSignIn, context.RepoAssignment, repo.AgentTaskPreviewPicture)
 	m.Get("/{username}/{reponame}/agents/terminal", routing.MarkLongPolling(), optSignIn, context.RepoAssignment, repo.AgentsTerminal)
 	m.Get("/user/settings/agents/login", routing.MarkLongPolling(), optSignIn, repo.AgentsSignIn)
+	m.Get("/-/agents/voice", routing.MarkLongPolling(), optSignIn, repo.AgentsVoice)
 	m.Get("/user/settings/agents/mcp/client/{key}", user_setting.AgentsMCPClientDocument) // the provider fetches it, signed out
 
 	m.Group("/{username}/{reponame}", func() { // repo releases
@@ -2089,6 +2138,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/cleanup", context.RepoMustNotBeArchived(), repo.CleanUpPullRequest)
 			m.Post("/agent-review", reqSignIn, context.RepoMustNotBeArchived(), repo.PullAgentReview)
 			m.Post("/comments/{id}/apply", reqSignIn, context.RepoMustNotBeArchived(), repo.PullApplySuggestion)
+			m.Post("/comments/{id}/fix", reqSignIn, context.RepoMustNotBeArchived(), repo.PullFixSuggestion)
 			m.Group("/files", func() {
 				m.Get("", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.SetShowOutdatedComments, repo.ViewPullFilesForAllCommitsOfPr)
 				m.Get("/{shaFrom:[a-f0-9]{7,64}}..{shaTo:[a-f0-9]{7,64}}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.SetShowOutdatedComments, repo.ViewPullFilesForRange)
@@ -2242,6 +2292,10 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/repo-action-view/runs/{run}/attempts/{attempt}", web.Bind[*actions.ViewRequest](), devtest.MockActionsRunsJobs)
 			m.Post("/repo-action-view/runs/{run}/jobs/{job}", web.Bind[*actions.ViewRequest](), devtest.MockActionsRunsJobs)
 		})
+	}
+
+	if setting.IsInE2eTesting() { // never in a server that isn't running the e2e tests
+		m.Post("/devtest/upgrade-button", adminReq, devtest.UpgradeButton)
 	}
 
 	m.NotFound(func(w http.ResponseWriter, req *http.Request) {

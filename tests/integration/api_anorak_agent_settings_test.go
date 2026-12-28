@@ -14,6 +14,7 @@ import (
 	anorak_model "gitea.dev/models/anorak"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
@@ -228,13 +229,33 @@ func TestAPIAnorakPullReviewSettings(t *testing.T) {
 	}
 	on, off, user2Name, user4Name, nobody := true, false, "user2", "user4", "nobody"
 
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false) // a server without the feature
 	MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token2), http.StatusNotFound)
 	MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token5), http.StatusNotFound) // not an admin either
 	put(token2, api.AgentRepoPullReviewsOption{Enabled: &off}, http.StatusNotFound)
-	defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
+	switchedOff()
+	defer agent.MockPullReviewVersions("codex", nil)() // an engine that can't review pull requests yet
 	c2, x2 := reviewers(token2)
-	put(token2, api.AgentRepoPullReviewsOption{Enabled: &on, Reviewers: &[]int64{c2}}, http.StatusUnprocessableEntity) // no engine reviews pull requests yet
-	defer agent.MockPullReviewVersions("claude", []string{"2.5."})()
+	undo := agent.MockPullReviewVersions("claude", nil)
+	put(token2, api.AgentRepoPullReviewsOption{Enabled: &on, Reviewers: &[]int64{c2}}, http.StatusUnprocessableEntity) // no engine reviews pull requests
+	undo()
+
+	// on by default, an existing repository's open pull request gets no review and no check until an admin turns reviews on
+	var opened api.PullRequest
+	DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/3").AddTokenAuth(token2), http.StatusOK), &opened)
+	reviewStatus := func() []string {
+		statuses, err := git_model.GetLatestCommitStatus(t.Context(), 1, opened.Head.Sha, db.ListOptionsAll)
+		require.NoError(t, err)
+		var out []string
+		for _, st := range statuses {
+			if st.Context == "anorak-review" {
+				out = append(out, string(st.State)+" "+st.Description)
+			}
+		}
+		return out
+	}
+	unittest.AssertNotExistsBean(t, &anorak_model.PullReview{PullID: opened.ID})
+	assert.Empty(t, reviewStatus())
 
 	s := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", path).AddTokenAuth(token2), http.StatusOK), &api.AgentRepoPullReviews{})
 	assert.Equal(t, api.AgentRepoPullReviews{Reviewers: []*api.AgentPullReviewer{}, SkipDrafts: true, ReviewNewCommits: true}, *s, "a repository without a row reads as off")
@@ -248,6 +269,8 @@ func TestAPIAnorakPullReviewSettings(t *testing.T) {
 	assert.Equal(t, "user2", runAs(s), "switching on with nobody picked saves the saver")
 	assert.Equal(t, []int64{c2}, ids(s))
 	assert.NotZero(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.AgentRepoSetting{RepoID: 1}).PullReviewsSince)
+	assert.Equal(t, []string{"pending Not reviewed yet. Write /review to ask for a review."}, reviewStatus(), "opened before reviews were on")
+	assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &anorak_model.PullReview{PullID: opened.ID}).TaskIndex, "no review starts by itself")
 	assert.Equal(t, "invalid", refused(token2, api.AgentRepoPullReviewsOption{Reviewers: &[]int64{}}, http.StatusUnprocessableEntity), "the last reviewer while on")
 	MakeRequest(t, NewRequestWithJSON(t, "PUT", path, api.AgentRepoPullReviewsOption{Enabled: &off}).AddTokenAuth(token5), http.StatusForbidden)
 

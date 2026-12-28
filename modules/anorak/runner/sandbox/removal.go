@@ -157,7 +157,7 @@ func (u *UnixUser) Removals() ([]runner.InventoryEntry, error) {
 	var entries []runner.InventoryEntry
 	for _, r := range recs {
 		if r.Removal != nil {
-			entries = append(entries, recordEntry(r))
+			entries = append(entries, stepEntry(r))
 		}
 	}
 	for _, m := range mirrors {
@@ -231,14 +231,17 @@ func (u *UnixUser) FinishRemoval(ctx context.Context, e runner.InventoryEntry) e
 		if ok, changed := accountReady(rec.OSUser, rec.UID, &rec.Blocker); !ok {
 			return cmp.Or(writeIf(changed, func() error { return u.records.save(rec) }), errSaveNotReady)
 		}
-		if clearing(rec.Clear) && rec.Removal.Reason == agent.RemovalSaved {
+		saved := rec.Removal.Reason == agent.RemovalSaved
+		if clearing(rec.Clear) && (saved || rec.State == StateRecoveryRequired) {
 			// a clear's folder is checked a last time: what holds it open now may have written after the export
 			_, busy, err := u.quietLocked(ctx, rec)
 			switch {
 			case err != nil:
 				return err
-			case busy != "": // a program, execution or terminal now may have written after the export
+			case busy != "" && saved: // a program, execution or terminal now may have written after the export
 				return u.restartRemoval(&rec.Clear, &rec.Save, &rec.Removal, &rec.Blocker, func() error { return u.records.save(rec) })
+			case busy != "":
+				return errSaveNotReady
 			}
 			rec.Execs = nil
 		} else {

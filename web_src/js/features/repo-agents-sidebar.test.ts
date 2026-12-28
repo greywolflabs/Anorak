@@ -1,5 +1,5 @@
 import {GET, POST} from '../modules/fetch.ts';
-import {listSearch, setListSearch} from './agents/list-search.ts';
+import {listSearch, setListSearch, type ListSearch} from './agents/list-search.ts';
 import {initRepoAgentsSidebar} from './repo-agents-sidebar.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
 
@@ -17,13 +17,16 @@ const sidebar = () => document.querySelector<HTMLElement>('#agent-sidebar')!;
 const asked = () => vi.mocked(GET).mock.calls.map(([url]) => new URL(url).searchParams.get('q'));
 const hits = () => Array.from(document.querySelectorAll('.agent-sidebar-hit:not(.agent-sidebar-folded)'), (el) => el.textContent);
 
+const listHtml = `<aside id="agent-sidebar" data-url="/rows" data-search-url="/search"><a class="agent-sidebar-new"></a><button class="agent-sidebar-collapse"></button>
+    <label class="agent-sidebar-search"><input type="search"></label><button class="agent-sidebar-focus"><span class="agent-sidebar-focus-none"></span><span class="agent-sidebar-focus-mark"></span><span class="agent-sidebar-focus-more"></span></button>
+    <div id="agent-focus"><input><button class="agent-focus-setup"></button><div class="agent-focus-body"></div></div><p class="agent-sidebar-said"></p>
+    <div class="agent-sidebar-rows"><a class="agent-sidebar-task" href="#t" data-title="Fix login"><span class="agent-sidebar-name">Fix login</span></a></div>
+    <div id="agent-setup" hidden></div><div class="agent-sidebar-matches"></div><p class="agent-sidebar-no-match"></p></aside>`;
+
 function mount(home = true, arrival = 'reload') {
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{type: arrival} as PerformanceNavigationTiming]);
-  document.body.innerHTML = `<div class="agent-workspace"><aside id="agent-sidebar" data-url="/rows" data-search-url="/search"><a class="agent-sidebar-new"></a><button class="agent-sidebar-collapse"></button>
-    <label class="agent-sidebar-search"><input type="search"></label>
-    <div class="agent-sidebar-rows"><a class="agent-sidebar-task" href="#t" data-title="Fix login"><span class="agent-sidebar-name">Fix login</span></a></div>
-    <div id="agent-setup" hidden></div><div class="agent-sidebar-matches"></div><p class="agent-sidebar-no-match"></p></aside>
-    <div class="agent-sidebar-resize"></div><button class="agent-sidebar-toggle"></button>${home ? '<textarea id="agents-home-text"></textarea>' : ''}</div>`;
+  document.body.innerHTML = `<div class="agent-workspace">${listHtml}
+    <div class="agent-sidebar-resize"></div><button class="agent-list-tab"></button><button class="agent-sidebar-toggle"></button>${home ? '<textarea id="agents-home-text"></textarea>' : ''}</div>`;
   initRepoAgentsSidebar();
 }
 
@@ -50,7 +53,7 @@ test('words from the jump box open the list, fill its search and ask, in place o
   expect(search().value).toBe('login');
   if (wide) document.querySelector<HTMLElement>('.agent-sidebar-collapse')!.click();
   expect(isOpen()).toBe(false);
-  listSearch()!('kubernetes');
+  (listSearch() as ListSearch)('kubernetes');
   expect(isOpen()).toBe(true);
   expect([search().value, document.activeElement]).toEqual(['kubernetes', search()]);
   expect(document.querySelector('.agent-sidebar-task')!.classList.contains('tw-hidden')).toBe(true); // titles narrow at once
@@ -94,7 +97,7 @@ test('the page a hit opens takes the search once: a reload keeps it, a later lin
 
 test('the page a hit was opened from shows the search again on Back, as many hits unfolded, until it is cleared', async () => {
   mount();
-  listSearch()!('kubernetes');
+  (listSearch() as ListSearch)('kubernetes');
   await vi.waitFor(() => expect(hits()).toEqual(['Hit 1']));
   document.querySelector<HTMLElement>('.agent-sidebar-more-hits')!.click();
   await vi.waitFor(() => expect(hits()).toEqual(['Hit 1', 'Hit 2']));
@@ -157,4 +160,125 @@ test('a section folds by its title, and the session remembers it', async () => {
   expect(fold.getAttribute('aria-expanded')).toBe('false');
   fold.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
   expect(section.classList.contains('folded')).toBe(false);
+});
+
+test('Show all ends the focus and the button takes the keyboard focus', async () => {
+  mount();
+  document.querySelector('.agent-sidebar-focus')!.setAttribute('data-failed', 'failed');
+  document.querySelector('.agent-sidebar-rows')!.insertAdjacentHTML('afterbegin', '<p class="agent-sidebar-elsewhere"><button type="button" data-focus-all>Show all</button></p>');
+  vi.mocked(POST).mockReset();
+  vi.mocked(POST).mockResolvedValue(new Response(null, {status: 204}));
+  document.querySelector<HTMLElement>('[data-focus-all]')!.click();
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('.agent-sidebar-focus')));
+  expect((vi.mocked(POST).mock.calls[0][1]!.data as URLSearchParams).toString()).toBe('all=true');
+});
+
+test.runIf(wide)('hidden, the list leaves its tab on the edge, which takes the keyboard focus and shows the list again', () => {
+  mount();
+  const tab = document.querySelector<HTMLElement>('.agent-list-tab')!;
+  document.querySelector<HTMLElement>('.agent-sidebar-collapse')!.click();
+  expect([isOpen(), document.activeElement]).toEqual([false, tab]);
+  tab.click();
+  expect([isOpen(), document.activeElement]).toEqual([true, search()]);
+});
+
+const told = () => vi.mocked(POST).mock.calls.map(([url, init]) => `${url}?${(init!.data as URLSearchParams).toString()}`); // what the session heard
+const roomy = () => { // a window wide enough for the list beside a page that is no AI page
+  vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{type: 'navigate'} as PerformanceNavigationTiming]);
+  vi.spyOn(window, 'matchMedia').mockReturnValue({matches: true, addEventListener: vi.fn()} as unknown as MediaQueryList);
+};
+
+test.runIf(wide)('beside another page the list is read once it shows, and the session hears whether to send the next page with it', async () => {
+  roomy();
+  localUserSettings.setBoolean('agents-sidebar-collapsed', true);
+  document.body.innerHTML = `<div class="agent-list-page sidebar-collapsed" data-shown="false" data-shown-url="/shown" data-whole-url="/whole">
+    <aside class="agent-sidebar agent-list-shell"></aside><div class="agent-sidebar-resize"></div><button class="agent-list-tab"></button></div>`;
+  const page = document.querySelector<HTMLElement>('.agent-list-page')!;
+  const tab = document.querySelector<HTMLElement>('.agent-list-tab')!;
+  vi.mocked(POST).mockReset();
+  vi.mocked(POST).mockResolvedValue(new Response(null, {status: 204}));
+  initRepoAgentsSidebar();
+  expect([vi.mocked(GET).mock.calls, told()]).toEqual([[], []]); // hidden, as the session has it: nothing to read or say
+
+  vi.mocked(GET).mockResolvedValueOnce(new Response(null, {status: 500}));
+  tab.click();
+  await vi.waitFor(() => expect(page.classList.contains('sidebar-collapsed')).toBe(true)); // the tab is back to ask again
+  vi.mocked(GET).mockResolvedValueOnce(new Response(null, {status: 500}));
+  expect(await listSearch()).toBeNull(); // the jump box finds no list to read: it hands its words to Home, as from a page without one
+  expect(page.classList.contains('sidebar-collapsed')).toBe(true);
+  vi.mocked(GET).mockResolvedValueOnce(new Response(listHtml));
+  tab.click();
+  await vi.waitFor(() => expect(document.activeElement).toBe(search()));
+  expect(vi.mocked(GET).mock.calls.map(([url]) => url)).toEqual(['/whole', '/whole', '/whole']);
+  expect([page.classList.contains('sidebar-collapsed'), document.querySelector('.agent-list-shell'), told()]).toEqual([false, null, ['/shown?shown=true']]);
+
+  document.querySelector<HTMLElement>('.agent-sidebar-collapse')!.click();
+  expect([document.activeElement, told()]).toEqual([tab, ['/shown?shown=true', '/shown?shown=false']]);
+  (await listSearch())!('kubernetes'); // the jump box's search stays on the page
+  await vi.waitFor(() => expect([search().value, document.activeElement]).toEqual(['kubernetes', search()]));
+  expect([page.classList.contains('sidebar-collapsed'), told().length]).toEqual([false, 3]);
+});
+
+test.runIf(wide)('a list that came with the page starts as it is, and a hidden one tells the session once', async () => {
+  roomy();
+  const beside = (collapsed: boolean) => {
+    document.body.innerHTML = `<div class="agent-list-page${collapsed ? ' sidebar-collapsed' : ''}" data-shown="true" data-shown-url="/shown">${listHtml}
+      <div class="agent-sidebar-resize"></div><button class="agent-list-tab"></button></div>`;
+    initRepoAgentsSidebar();
+  };
+  vi.mocked(POST).mockReset();
+  vi.mocked(POST).mockResolvedValue(new Response(null, {status: 204}));
+  beside(false);
+  expect(vi.mocked(POST)).not.toHaveBeenCalled();
+  (await listSearch())!('login');
+  await vi.waitFor(() => expect(vi.mocked(GET).mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/search'])); // never the whole list
+  expect(search().value).toBe('login');
+
+  beside(true);
+  expect(told()).toEqual(['/shown?shown=false']);
+});
+
+test('a repository\'s row menu focuses on it, takes it out or ends the focus, and sets up its buttons, and its New task link stays a link', async () => {
+  mount();
+  for (const [name, text] of Object.entries({this: 'Focus on this', end: 'End the focus on %s', 'take-out': 'Take %s out of the focus'})) sidebar().setAttribute(`data-focus-${name}`, text);
+  sidebar().setAttribute('data-setup-buttons', 'Set up buttons…');
+  document.querySelector('.agent-sidebar-focus')!.setAttribute('data-failed', 'failed');
+  const group = (id: number, attrs = '') => `<div class="agent-sidebar-repo-group" data-repo="${id}" data-name="repo${id}"${attrs}><div class="agent-sidebar-repo-line" data-row-menu>
+    <span class="agent-sidebar-chev"></span><button type="button" class="agent-sidebar-repo-tile" data-repo="${id}" data-setup-url="/setup/${id}"></button>
+    <button type="button" class="agent-sidebar-repo" aria-expanded="false" data-open-url="/open/${id}"></button><a class="agent-sidebar-repo-new" href="#new"></a></div></div>`;
+  const show = (focus = '') => {
+    document.querySelector('.agent-sidebar-rows')!.innerHTML = `<div class="agent-sidebar-sections"${focus && ` data-focus="${focus}"`}>${group(1, ' data-can-focus')}${group(2)}</div>`;
+  };
+  const line = (id: number) => document.querySelector<HTMLElement>(`[data-repo="${CSS.escape(String(id))}"] > .agent-sidebar-repo-line`)!;
+  const contextmenu = (el: Element) => el.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+  const items = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+  const menuOf = (id: number) => {
+    contextmenu(line(id).querySelector('.agent-sidebar-repo')!);
+    return items().map((el) => el.textContent);
+  };
+  vi.mocked(POST).mockReset();
+  vi.mocked(POST).mockResolvedValue(new Response(null, {status: 204}));
+  const sent = () => vi.mocked(POST).mock.calls.map(([, init]) => (init!.data as URLSearchParams).toString());
+
+  show();
+  expect(menuOf(2)).toEqual(['Set up buttons…']); // listed for the page alone
+  items()[0].click();
+  expect(document.activeElement).toBe(line(2).querySelector('.agent-sidebar-repo')); // the row itself takes no focus
+  await vi.waitFor(() => expect(GET).toHaveBeenCalledWith('/setup/2'));
+  expect(menuOf(1)).toEqual(['Focus on this', 'Set up buttons…']);
+  items()[0].click();
+  show('1');
+  expect(menuOf(1)).toEqual(['End the focus on repo1', 'Set up buttons…']);
+  items()[0].click();
+  show('1,2');
+  expect(menuOf(2)).toEqual(['Take repo2 out of the focus', 'Set up buttons…']);
+  items()[0].click();
+  await vi.waitFor(() => expect(sent()).toEqual(['repo=1', 'all=true', 'remove=2']));
+
+  const link = line(1).querySelector<HTMLElement>('.agent-sidebar-repo-new')!;
+  expect(contextmenu(link)).toBe(true); // the browser's own, with its new tab
+  expect(items()).toEqual([]);
+  link.click();
+  expect(line(1).querySelector('.agent-sidebar-repo')!.getAttribute('aria-expanded')).toBe('false'); // nor does it open the group
+  expect(sent()).toHaveLength(3);
 });

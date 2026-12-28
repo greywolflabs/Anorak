@@ -1,0 +1,5 @@
+{{/* the one-line upgrade, shared by the dashboard's card and the admin panel's box where the Upgrade button can't
+work (rule 4); an install from a private repository adds its token file, which is never named here */}}
+{{$cmd := "curl -fsSL https://anorak.sh/install | sudo bash"}}{{if .Token}}{{$cmd = "curl -fsSL https://anorak.sh/install | sudo bash -s -- --token-file TOKEN_FILE"}}{{end}}
+<div class="update-offer-cmd"><code class="update-offer-line">{{$cmd}}</code><button type="button" class="update-offer-copy" data-clipboard-text="{{$cmd}}" aria-label="{{ctx.Locale.Tr "copy"}}" data-tooltip-content="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy"}}</button></div>
+{{if .Token}}<p class="update-offer-fine">{{ctx.Locale.Tr "admin.update.token_file"}}</p>{{end}}

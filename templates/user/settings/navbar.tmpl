@@ -26,15 +26,20 @@
 		<a class="{{if .PageIsSettingsApplications}}active {{end}}item" href="{{AppSubUrl}}/user/settings/applications">
 			{{ctx.Locale.Tr "settings.applications"}}
 		</a>
-		{{if or .EnableAgentConnections .ShowMemorySettings .ShowPersonalDrive .ShowDocSources}}
-		<details class="item" {{if or .PageIsSettingsAgents .PageIsSettingsMemory .PageIsSettingsDrive .PageIsSettingsSources}}open{{end}}>
+		<details class="item" {{if or .PageIsSettingsAgents .PageIsSettingsUsage .PageIsSettingsGitHosts .PageIsSettingsMemory .PageIsSettingsDrive .PageIsSettingsSources}}open{{end}}>
 			<summary>{{ctx.Locale.Tr "agents.settings_nav"}}</summary>
 			<div class="menu">
 				{{if .EnableAgentConnections}}
 				<a class="{{if .PageIsSettingsAgents}}active {{end}}item" href="{{AppSubUrl}}/user/settings/agents">
 					{{ctx.Locale.Tr "agents.connections.title"}}
 				</a>
+				<a class="{{if .PageIsSettingsUsage}}active {{end}}item" href="{{AppSubUrl}}/user/settings/agents/usage">
+					{{ctx.Locale.Tr "agents.usage.usage"}}
+				</a>
 				{{end}}
+				<a class="{{if .PageIsSettingsGitHosts}}active {{end}}item" href="{{AppSubUrl}}/user/settings/git-hosts">
+					{{ctx.Locale.Tr "agents.git_hosts.title"}}
+				</a>
 				{{if .ShowMemorySettings}}
 				<a class="{{if .PageIsSettingsMemory}}active {{end}}item" href="{{AppSubUrl}}/user/settings/memory">
 					{{ctx.Locale.Tr "agents.memory.title"}}
@@ -52,7 +57,6 @@
 				{{end}}
 			</div>
 		</details>
-		{{end}}
 		{{if not ($.UserDisabledFeatures.Contains "manage_ssh_keys" "manage_gpg_keys")}}
 		<a class="{{if .PageIsSettingsKeys}}active {{end}}item" href="{{AppSubUrl}}/user/settings/keys">
 			{{ctx.Locale.Tr "settings.ssh_gpg_keys"}}

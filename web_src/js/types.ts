@@ -94,9 +94,10 @@ export type ServerUserEventMessage =
   {eventType: 'logout'} |
   {eventType: 'agent-connections'} |
   {eventType: 'agent-tasks'} |
-  {eventType: 'agent-activity'};
+  {eventType: 'agent-activity'} |
+  {eventType: 'upgrading', eventData: {version: string}};
 
-export const serverUserEventTypes = ['notification-count', 'stopwatches', 'logout', 'agent-connections', 'agent-tasks', 'agent-activity'] as const satisfies ReadonlyArray<ServerUserEventMessage['eventType']>;
+export const serverUserEventTypes = ['notification-count', 'stopwatches', 'logout', 'agent-connections', 'agent-tasks', 'agent-activity', 'upgrading'] as const satisfies ReadonlyArray<ServerUserEventMessage['eventType']>;
 
 export type UserEventMessage = ServerUserEventMessage |
   {eventType: 'worker-unavailable'} |

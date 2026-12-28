@@ -60,7 +60,7 @@ onMounted(() => {
           :y="bar.yOffset"
           :dy="bar.labelInside ? '15px' : '-5px'"
           text-anchor="middle"
-          :style="{fill: bar.labelInside ? colors.textAltColor : colors.textColor, font: '10px sans-serif'}"
+          :style="{fill: bar.labelInside ? colors.textAltColor : colors.textColor, font: '10px var(--fonts-theme, sans-serif)'}"
         >{{ bar.author.commits }}</text>
         <a v-if="bar.author.home_link" :href="bar.author.home_link">
           <image :x="barMidPoint - avatarSize / 2" :y="innerChartHeight + 4" :height="avatarSize" :width="avatarSize" :href="bar.author.avatar_link"/>

@@ -41,12 +41,16 @@ var registerUpstreamPullsTask = func() error {
 // refreshUpstreamPull reads the send's pull request from GitHub unless what it said last is still fresh: the pull
 // request itself, then its head's checks and its reviews, whose reads failing keep what was read of them before. A
 // failed read counts as a read too, so a pull request GitHub won't show waits its turn like the others.
-func refreshUpstreamPull(ctx context.Context, repo *repo_model.Repository, sent *anorak_model.AgentUpstreamSend) error {
+//
+// Without the repo's own sign-in it reads with accountToken, the account sign-in of the person looking who may send the
+// task, or anonymously, as a public repo allows; the background pass never uses a person's sign-in (rule 17).
+func refreshUpstreamPull(ctx context.Context, repo *repo_model.Repository, sent *anorak_model.AgentUpstreamSend, accountToken string) error {
 	fresh := upstreamPullFresh
 	if sent.PullState == "closed" || sent.PullState == "merged" {
 		fresh = upstreamPullSettle
 	}
-	if sent.PullNumber == 0 || time.Since(sent.PolledUnix.AsTime()) < fresh {
+	// an anonymous read may have failed on a private upstream, which the viewer's own sign-in reads at once
+	if sent.PullNumber == 0 || time.Since(sent.PolledUnix.AsTime()) < fresh && (sent.PolledSignedIn || accountToken == "") {
 		return nil
 	}
 	owner, name, ok := upstreamOf(repo)
@@ -54,27 +58,28 @@ func refreshUpstreamPull(ctx context.Context, repo *repo_model.Repository, sent 
 		return errNoUpstream
 	}
 	sent.PolledUnix = timeutil.TimeStampNow()
-	c, err := upstreamPullClient(ctx, repo, sent, owner, name)
+	c, err := upstreamPullClient(ctx, repo, sent, owner, name, accountToken)
 	if err == nil {
 		err = readUpstreamPull(ctx, c, fmt.Sprintf("/repos/%s/%s", owner, name), sent)
 	}
+	sent.PolledSignedIn = err == nil && c.token != "" // a sign-in that couldn't read it lets another try at once
 	// only onto the pull request it read, as a send may have moved the row to a new one meanwhile; also when the read ran
 	// out of time, so it waits its turn
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if _, saveErr := db.GetEngine(saveCtx).ID(sent.ID).Where("pull_number = ?", sent.PullNumber).
-		Cols("pull_state", "checks_state", "approvals", "changes_requested", "polled_unix").Update(sent); saveErr != nil {
+		Cols("pull_state", "checks_state", "approvals", "changes_requested", "polled_unix", "polled_signed_in").Update(sent); saveErr != nil {
 		return saveErr
 	}
 	return err
 }
 
-// upstreamPullClient signs in to read the upstream's pull request as the send does to open it, or reads anonymously
-// without a sign-in, as a public repo allows.
-func upstreamPullClient(ctx context.Context, repo *repo_model.Repository, sent *anorak_model.AgentUpstreamSend, owner, name string) (*githubClient, error) {
+// upstreamPullClient signs in to read the upstream's pull request as the repo's own sign-in opens it, else with
+// accountToken, or reads anonymously, as a public repo allows.
+func upstreamPullClient(ctx context.Context, repo *repo_model.Repository, sent *anorak_model.AgentUpstreamSend, owner, name, accountToken string) (*githubClient, error) {
 	row, has, err := anorak_model.GetAgentUpstream(ctx, repo.ID)
 	if err != nil || !has || row.Kind == "" {
-		return &githubClient{}, err
+		return &githubClient{token: accountToken}, err
 	}
 	token, err := upstreamToken(ctx, row)
 	if err == nil && row.Kind == upstreamApp && (sent.HeadOwner != owner || sent.HeadName != name) {
@@ -216,7 +221,7 @@ func syncUpstreamPulls(ctx context.Context) error {
 			continue
 		}
 		_, err = globallock.TryLockAndDo(ctx, fmt.Sprintf("anorak_upstream_pull_%d", sent.ID), func(ctx context.Context) error {
-			return refreshUpstreamPull(ctx, repo, sent)
+			return refreshUpstreamPull(ctx, repo, sent, "")
 		})
 		if err != nil && !errors.Is(err, errNoUpstream) {
 			log.Warn("read %s's pull request upstream for task %d: %v", repo.FullName(), sent.TaskIndex, err)

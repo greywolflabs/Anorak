@@ -1,0 +1,499 @@
+gitea-theme-meta-info {
+  --theme-display-name: "Ember";
+  --theme-color-scheme: "dark";
+  --theme-browser-color: "#1f1e1d";
+  --theme-preview-bg: "#262624";
+  --theme-preview-line: "#57554f";
+  --theme-preview-text: "#ebe9e1";
+  --theme-preview-accent: "#d97757";
+  --theme-description: "orange and grey";
+}
+
+:root {
+  /* the mockup's values: docs/anorak/design/settings/themes.html */
+  --is-dark-theme: true;
+  --color-primary: #eda07f;
+  --color-primary-contrast: #1f1e1d;
+  --color-primary-dark-1: #efaa8c;
+  --color-primary-dark-2: #f1b399;
+  --color-primary-dark-3: #f2bca5;
+  --color-primary-dark-4: #f4c6b2;
+  --color-primary-dark-5: #f8d9cc;
+  --color-primary-dark-6: #fbece5;
+  --color-primary-dark-7: #fef9f7;
+  --color-primary-light-1: #e39a7b;
+  --color-primary-light-2: #da9476;
+  --color-primary-light-3: #d08e72;
+  --color-primary-light-4: #c7886e;
+  --color-primary-light-5: #bd8269;
+  --color-primary-light-6: #4e3e36;
+  --color-primary-light-7: #322d29;
+  --color-primary-alpha-10: #d977570e;
+  --color-primary-alpha-20: #d977571b;
+  --color-primary-alpha-30: #d9775729;
+  --color-primary-alpha-40: #d9775736;
+  --color-primary-alpha-50: #d9775744;
+  --color-primary-alpha-60: #d9775752;
+  --color-primary-alpha-70: #d977575f;
+  --color-primary-alpha-80: #d977576d;
+  --color-primary-alpha-90: #d977577a;
+  --color-primary-hover: var(--color-primary-light-1);
+  --color-primary-active: var(--color-primary-light-2);
+  --color-secondary: #45443f;
+  --color-secondary-dark-1: #57554f;
+  --color-secondary-dark-2: #5a5852;
+  --color-secondary-dark-3: #67655f;
+  --color-secondary-dark-4: #73716b;
+  --color-secondary-dark-5: #7f7d76;
+  --color-secondary-dark-6: #8c8a84;
+  --color-secondary-dark-7: #98968f;
+  --color-secondary-dark-8: #a5a39c;
+  --color-secondary-dark-9: #b1afa8;
+  --color-secondary-dark-10: #bdbbb4;
+  --color-secondary-dark-11: #c9c7bf;
+  --color-secondary-dark-12: #d6d4cd;
+  --color-secondary-dark-13: #e2e0d8;
+  --color-secondary-light-1: #3a3936;
+  --color-secondary-light-2: #30302e;
+  --color-secondary-light-3: #2b2b29;
+  --color-secondary-light-4: #262624;
+  --color-secondary-alpha-10: #45443f19;
+  --color-secondary-alpha-20: #45443f33;
+  --color-secondary-alpha-30: #45443f4b;
+  --color-secondary-alpha-40: #45443f66;
+  --color-secondary-alpha-50: #45443f80;
+  --color-secondary-alpha-60: #45443f99;
+  --color-secondary-alpha-70: #45443fb3;
+  --color-secondary-alpha-80: #45443fcc;
+  --color-secondary-alpha-90: #45443fe1;
+  --color-secondary-button: var(--color-secondary-dark-4);
+  --color-secondary-hover: var(--color-secondary-dark-3);
+  --color-secondary-active: var(--color-secondary-dark-2);
+  /* console colors - used for actions console and console files */
+  --color-console-fg: #f3d9b1;
+  --color-console-fg-subtle: #d1cfc5;
+  --color-console-bg: #1f1e1d;
+  --color-console-hover-bg: #45443f;
+  --color-console-active-bg: #57554f;
+  --color-console-link: #b3b1a7;
+  /* named colors */
+  --color-red: #f2857b;
+  --color-orange: #eea370;
+  --color-yellow: #f0c95a;
+  --color-olive: #b0c16c;
+  --color-green: #8fbf6f;
+  --color-teal: #4fcdc6;
+  --color-blue: #7fbcfb;
+  --color-violet: #b3abfa;
+  --color-purple: #cfa2ea;
+  --color-pink: #ed99be;
+  --color-brown: #bb9c83;
+  --color-black: #1f1e1d;
+  --color-red-light: #fe998f;
+  --color-orange-light: #fdb482;
+  --color-yellow-light: #ffda74;
+  --color-olive-light: #c0d17c;
+  --color-green-light: #9ecf7e;
+  --color-teal-light: #62ddd6;
+  --color-blue-light: #9cccfd;
+  --color-violet-light: #c3befd;
+  --color-purple-light: #dfb2fb;
+  --color-pink-light: #fea9ce;
+  --color-brown-light: #cbac92;
+  --color-black-light: #57554f;
+  --color-red-dark-1: #e4796f;
+  --color-orange-dark-1: #e09664;
+  --color-yellow-dark-1: #e3bc4c;
+  --color-olive-dark-1: #a4b460;
+  --color-green-dark-1: #83b263;
+  --color-teal-dark-1: #3fc0b9;
+  --color-blue-dark-1: #73afed;
+  --color-violet-dark-1: #a79eec;
+  --color-purple-dark-1: #c296dd;
+  --color-pink-dark-1: #df8db1;
+  --color-brown-dark-1: #b09278;
+  --color-black-dark-1: #45443f;
+  --color-red-dark-2: #e4786f;
+  --color-orange-dark-2: #d38a57;
+  --color-yellow-dark-2: #d6af3d;
+  --color-olive-dark-2: #97a853;
+  --color-green-dark-2: #77a657;
+  --color-teal-dark-2: #2db3ad;
+  --color-blue-dark-2: #66a3e0;
+  --color-violet-dark-2: #9a92df;
+  --color-purple-dark-2: #b589cf;
+  --color-pink-dark-2: #d280a5;
+  --color-brown-dark-2: #b09278;
+  --color-black-dark-2: #3a3936;
+  /* ansi colors used for actions console and console files */
+  --color-ansi-black: #57554f;
+  --color-ansi-red: #f2857b;
+  --color-ansi-green: #8fbf6f;
+  --color-ansi-yellow: #f0c95a;
+  --color-ansi-blue: #7fbcfb;
+  --color-ansi-magenta: #ed99be;
+  --color-ansi-cyan: #4fcdc6;
+  --color-ansi-white: var(--color-console-fg-subtle);
+  --color-ansi-bright-black: #a8a69d;
+  --color-ansi-bright-red: #fe998f;
+  --color-ansi-bright-green: #9ecf7e;
+  --color-ansi-bright-yellow: #ffda74;
+  --color-ansi-bright-blue: #9cccfd;
+  --color-ansi-bright-magenta: #fea9ce;
+  --color-ansi-bright-cyan: #62ddd6;
+  --color-ansi-bright-white: var(--color-console-fg);
+  /* 16-color series */
+  --color-series-16-0: #f499a7;
+  --color-series-16-1: #45ad8a;
+  --color-series-16-2: #db9ede;
+  --color-series-16-3: #8ca352;
+  --color-series-16-4: #a9affc;
+  --color-series-16-5: #bd8e40;
+  --color-series-16-6: #69c2f3;
+  --color-series-16-7: #d37d6b;
+  --color-series-16-8: #4fcdc6;
+  --color-series-16-9: #c97ba4;
+  --color-series-16-10: #89ca8b;
+  --color-series-16-11: #a587d0;
+  --color-series-16-12: #c7b861;
+  --color-series-16-13: #6b99db;
+  --color-series-16-14: #eea370;
+  --color-series-16-15: #26a9c0;
+  /* other colors */
+  --color-grey: #807e76;
+  --color-grey-light: #a8a69d;
+  --color-gold: #f0c95a;
+  --color-white: #1f1e1d;  /* the words on a filled colour, as Gitea uses it: the fills are light here */
+  --color-diff-added-fg: #8fbf6f;
+  --color-diff-added-linenum-bg: #364731;
+  --color-diff-added-row-bg: #2c3a2a;
+  --color-diff-added-row-border: #405538;
+  --color-diff-added-word-bg: #3c4f35;
+  --color-diff-moved-row-bg: #524a30;
+  --color-diff-moved-row-border: #9f8844;
+  --color-diff-removed-fg: #f2857b;
+  --color-diff-removed-linenum-bg: #563834;
+  --color-diff-removed-row-bg: #45302c;
+  --color-diff-removed-row-border: #6b433d;
+  --color-diff-removed-word-bg: #613e39;
+  --color-diff-inactive: #3a3936;
+  --color-error-border: #784c47;
+  --color-error-bg: #41322f;
+  --color-error-bg-active: #573d39;
+  --color-error-bg-hover: #4b3734;
+  --color-error-text: #f2857b;
+  --color-success-border: #506342;
+  --color-success-bg: #343a2e;
+  --color-success-text: #8fbf6f;
+  --color-warning-border: #77673a;
+  --color-warning-bg: #403b2b;
+  --color-warning-text: #f0c95a;
+  --color-info-border: #6a6a64;
+  --color-info-bg: #3c3c39;
+  --color-info-text: #d1cfc5;
+  --color-priority-border: #885340;
+  --color-priority-bg: #43332c;
+  --color-priority-text: #eda07f;
+  --color-red-badge: #f2857b;
+  --color-red-badge-bg: #f2857b1a;
+  --color-red-badge-hover-bg: #f2857b4d;
+  --color-green-badge: #8fbf6f;
+  --color-green-badge-bg: #8fbf6f1a;
+  --color-green-badge-hover-bg: #8fbf6f4d;
+  --color-yellow-badge: #f0c95a;
+  --color-yellow-badge-bg: #f0c95a1a;
+  --color-yellow-badge-hover-bg: #f0c95a4d;
+  --color-orange-badge: #eea370;
+  --color-orange-badge-bg: #eea3701a;
+  --color-orange-badge-hover-bg: #eea3704d;
+  --color-git: #f05133;
+  --color-logo: #d97757;
+  /* a repository's colour, picked per person, 3:1 on the page and on its tile */
+  --color-repo-grey: #b3b1a7;
+  --color-repo-blue: #7fbcfb;
+  --color-repo-teal: #4fcdc6;
+  --color-repo-green: #8fbf6f;
+  --color-repo-yellow: #f0c95a;
+  --color-repo-orange: #eea370;
+  --color-repo-pink: #ed99be;
+  --color-repo-purple: #cfa2ea;
+  /* target-based colors */
+  --color-body: #262624;
+  --color-box-header: #3a3936;
+  --color-box-body: #30302e;
+  --color-box-body-highlight: #3a3936;
+  --color-text-dark: #faf9f5;
+  --color-text: #ebe9e1;
+  --color-text-light: #d1cfc5;
+  --color-text-light-1: #b3b1a7;
+  --color-text-light-2: #b3b1a7;
+  --color-text-light-3: #a8a69d;
+  --color-footer: var(--color-nav-bg);
+  --color-timeline: #57554f;
+  --color-input-text: var(--color-text-dark);
+  --color-input-background: #30302e;
+  --color-input-toggle-background: #a8a69d;
+  --color-input-border: var(--color-secondary-dark-1);
+  --color-light: #00000028;
+  --color-light-border: #faf9f51a;
+  --color-hover: #faf9f50e;
+  --color-hover-opaque: #323230;
+  --color-active: #faf9f514;
+  --color-menu: #30302e;
+  --color-card: #30302e;
+  --color-markup-table-row: #faf9f50a;
+  --color-markup-code-block: #faf9f50b;
+  --color-markup-code-inline: #faf9f51a;
+  --color-button: #3a3936;
+  --color-button-border: var(--color-secondary-dark-1);
+  --color-button-hover: var(--color-secondary);
+  --color-button-active: var(--color-secondary-dark-1);
+  --color-code-bg: #1f1e1d;
+  --color-shadow: #00000058;
+  --color-shadow-opaque: #000000;
+  --color-secondary-bg: #3a3936;
+  --color-expand-button: #45443f;
+  --color-placeholder-text: var(--color-text-light-3);
+  --color-editor-line-highlight: var(--color-secondary-alpha-40);
+  --color-editor-selection: var(--color-primary-alpha-50);
+  --color-project-column-bg: var(--color-secondary-light-2);
+  --color-caret: #d97757;
+  --color-reaction-bg: #faf9f50b;
+  --color-reaction-hover-bg: var(--color-primary-alpha-20);
+  --color-reaction-active-bg: var(--color-primary-alpha-30);
+  --color-tooltip-text: #faf9f5;
+  --color-tooltip-bg: #3a3936;
+  --color-nav-bg: #1f1e1d;
+  --color-nav-hover-bg: var(--color-secondary-light-1);
+  --color-nav-text: var(--color-text);
+  --color-secondary-nav-bg: #1f1e1d;
+  --color-label-text: var(--color-text);
+  --color-label-bg: #a8a69d4b;
+  --color-label-hover-bg: #a8a69d77;
+  --color-label-active-bg: #a8a69d77;
+  --color-accent: var(--color-primary-light-1);
+  --color-small-accent: var(--color-primary-alpha-30);
+  --color-highlight-fg: #8b783f;
+  --color-highlight-bg: #3e3a2a;
+  --color-overlay-backdrop: #000000c0;
+  --color-danger: var(--color-red);
+  --color-transparency-grid-light: #45443f;
+  --color-transparency-grid-dark: #3a3936;
+  --color-workflow-edge-hover: #a8a69d;
+  --color-syntax-keyword: #fda381;
+  --color-syntax-bool: #f0c95a;
+  --color-syntax-control: #fda381;
+  --color-syntax-name: #d1cfc5;
+  --color-syntax-type: #d1cfc5;
+  --color-syntax-number: #f0c95a;
+  --color-syntax-operator: #fda381;
+  --color-syntax-regexp: #a8c47a;
+  --color-syntax-string: #a8c47a;
+  --color-syntax-comment: #bbb9b0;
+  --color-syntax-invalid: #f2857b;
+  --color-syntax-link: var(--color-primary);
+  --color-syntax-tag: #fda381;
+  --color-syntax-attribute: #d1cfc5;
+  --color-syntax-property: #d1cfc5;
+  --color-syntax-variable: #f3d9b1;
+  --color-syntax-string-special: #a8c47a;
+  --color-syntax-escape: #f0c95a;
+  --color-syntax-entity: #d1cfc5;
+  --color-syntax-preproc: #fda381;
+  --color-syntax-preproc-file: #a8c47a;
+  --color-syntax-decorator: #fda381;
+  --color-syntax-namespace: #f3d9b1;
+  --color-syntax-name-pseudo: #d1cfc5;
+  --color-syntax-comment-special: #bbb9b0;
+  --color-syntax-text: #f3d9b1;
+  --color-syntax-text-alt: #d1cfc5;
+  --color-syntax-punctuation: #d1cfc5;
+  --color-syntax-whitespace: #bbb9b0;
+  --color-syntax-diff-fg: #faf9f5;
+  --color-syntax-deleted-bg: #613e39;
+  --color-syntax-inserted-bg: #3c4f35;
+  --color-syntax-emph: #f3d9b1;
+  --color-syntax-strong: #faf9f5;
+  --color-syntax-heading: #fda381;
+  --color-syntax-subheading: #a8c47a;
+  --color-syntax-output: #bbb9b0;
+  --color-syntax-prompt: #fda381;
+  --color-syntax-traceback: #f2857b;
+  --color-syntax-matching-bracket-bg: #8fbf6f48;
+  --color-syntax-nonmatching-bracket-bg: #f2857b48;
+  /* agent activity: docs/anorak/design/activity/agent-activity.html */
+  --color-agent-plan: #7fbcfb;
+  --color-agent-build: #4fcdc6;
+  --color-agent-review: #f0c95a;
+  --color-agent-fix: #cfa2ea;
+  --color-agent-node: #ed99be;
+  --color-agent-byagent: #8fbf6f;
+  --color-agent-bypeople: #807e76;
+  --color-agent-busy: #d97757;
+  --color-agent-track: #faf9f508;
+  --color-agent-ghost: #faf9f512;
+  --color-agent-tip-border: #57554f;
+  --color-agent-tip-shadow: #0009;
+  /* model servers: docs/anorak/design/agents/model-servers.html */
+  --color-model-server-bg: #43332c;
+  --color-model-server-text: #eda07f;
+  accent-color: var(--color-accent);
+  color-scheme: dark;
+  /* Anorak's own colours; the built-in themes get theirs from modules/theme-defaults.css */
+  --color-anorak-accent: #d97757;
+  --color-anorak-accent-tint-rgb: 217, 119, 87;
+  --color-anorak-accent-text: #eda07f;
+  --color-anorak-accent-light: #eda07f;
+  --color-anorak-accent-contrast: #1f1e1d;
+  --color-anorak-amber: #f0c95a;
+  --color-anorak-amber-tint-rgb: 240, 201, 90;
+  --color-anorak-amber-text: #f0c95a;
+  --color-anorak-green: #8fbf6f;
+  --color-anorak-green-tint-rgb: 143, 191, 111;
+  --color-anorak-green-text: #8fbf6f;
+  --color-anorak-green-contrast: #1f1e1d;
+  --color-anorak-red: #f2857b;
+  --color-anorak-red-tint-rgb: 242, 133, 123;
+  --color-anorak-red-text: #fd8e84;
+  --eng-fg: #ffffff; /* an engine's tile keeps its own colour and its white letter */
+  --color-primary-button-hover: #e18767; /* the filled button is the theme's colour; --color-primary is its lighter step, readable as words */
+  --color-primary-button-active: #e99877;
+}
+
+/* invert emojis that are hard to read otherwise */
+.emoji[data-alias="heavy_check_mark"],
+.emoji[data-alias="currency_exchange"],
+.emoji[data-alias="top"],
+.emoji[data-alias="end"],
+.emoji[data-alias="on"],
+.emoji[data-alias="soon"],
+.emoji[data-alias="heavy_dollar_sign"],
+.emoji[data-alias="copyright"],
+.emoji[data-alias="registered"],
+.emoji[data-alias="tm"],
+.emoji[data-alias="heavy_multiplication_x"],
+.emoji[data-alias="heavy_plus_sign"],
+.emoji[data-alias="heavy_minus_sign"],
+.emoji[data-alias="heavy_division_sign"],
+.emoji[data-alias="curly_loop"],
+.emoji[data-alias="loop"],
+.emoji[data-alias="wavy_dash"],
+.emoji[data-alias="feet"],
+.emoji[data-alias="musical_note"],
+.emoji[data-alias="notes"] {
+  filter: invert(100%) hue-rotate(180deg);
+}
+
+.ui.primary.button:not(.basic),
+.ui.primary.buttons .button:not(.basic) {
+  background: var(--color-anorak-accent);
+}
+
+.ui.primary.button:not(.basic):hover,
+.ui.primary.buttons .button:not(.basic):hover {
+  background: var(--color-primary-button-hover);
+}
+
+.ui.primary.button:not(.basic):active,
+.ui.primary.buttons .button:not(.basic):active {
+  background: var(--color-primary-button-active);
+}
+
+/* "white" is the dark words on a fill here; these sit on a dark surface */
+a.ui.ui.ui.grey.label:hover {
+  color: var(--color-label-text);
+}
+
+.ui.modal > .close {
+  color: var(--color-text-dark);
+}
+
+:root .agents-home {
+  --inbox-alert-strong: var(--color-text-dark);
+}
+
+:root .pb-tog.off::after,
+:root .agent-mcp-switch.off::after {
+  background: var(--color-text-light);
+}
+
+/* the old editor paints its selection in a fill meant for dark words; the words under it are light */
+:root .EasyMDEContainer .CodeMirror-selected,
+:root .EasyMDEContainer .CodeMirror-line::selection,
+:root .EasyMDEContainer .CodeMirror-line > span::selection,
+:root .EasyMDEContainer .CodeMirror-line > span > span::selection {
+  background: var(--color-editor-selection);
+}
+
+/* fills and lines that follow --color-primary elsewhere: the theme's colour, as the filled button */
+.agent-send {
+  background: var(--color-anorak-accent);
+}
+
+.agent-send:hover {
+  background: var(--color-primary-button-hover);
+}
+
+:root .agent-task .agent-composer-box:focus-within,
+:root .agent-task .agent-composer-box:has(.agent-code-lang[aria-expanded="true"]) {
+  border-color: var(--color-anorak-accent);
+}
+
+/* the picked row, as the mockup draws it */
+.agent-sidebar-item.active {
+  background: var(--color-primary-alpha-30);
+  color: var(--color-text-dark);
+}
+
+/* on Anorak's own pages purple is the product's colour and blue an agent at work: the theme's colour here */
+.agent-task-status,
+.agent-where,
+.agent-ask-button,
+.agent-found,
+.agent-find,
+.agent-permission,
+.agent-epic-step-done,
+.agent-files-row,
+.agent-sidebar-hit,
+.agent-sidebar-more,
+.agent-prompt-where-check,
+.agents-home-new-project,
+.new-project-alt,
+.project-line {
+  --color-purple: var(--color-anorak-accent);
+  --color-purple-light: var(--color-anorak-accent-text);
+}
+
+.agent-issue-chip-closes,
+.agent-permission-title,
+.docs-bin-agent { /* as words */
+  --color-purple: var(--color-anorak-accent-text);
+}
+
+.agent-used-pulse,
+.agent-eng,
+.agent-files-dot {
+  --color-blue: var(--color-anorak-accent);
+}
+
+/* the list's marks also differ by shape, as the mockup's: a ring works, a cross failed, a dot waits */
+.agent-dot-blue {
+  border: 2px solid rgba(var(--color-anorak-accent-tint-rgb), .55);
+  border-top-color: var(--color-anorak-accent);
+  background: none;
+  box-sizing: border-box;
+}
+
+.agent-dot-red {
+  border-radius: 0;
+  clip-path: polygon(22% 0, 50% 28%, 78% 0, 100% 22%, 72% 50%, 100% 78%, 78% 100%, 50% 72%, 22% 100%, 0 78%, 28% 50%, 0 22%);
+}
+
+.agent-sub-pill {
+  --color-blue: var(--color-anorak-accent-text);
+}
+
+.agent-task-status.blue,
+.agent-sidebar-hit-status-blue { /* "Your turn" waits for you */
+  --color-blue: var(--color-anorak-amber-text);
+}

@@ -276,7 +276,7 @@ async function onPlusKey(e: KeyboardEvent) {
   padding: 0;
   border: 0;
   border-radius: 4px;
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
   opacity: 0;
   pointer-events: none;
   cursor: pointer;

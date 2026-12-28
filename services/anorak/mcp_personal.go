@@ -102,7 +102,7 @@ func personalFailure(actor *user_model.User, server *pipeline.MCPServer, url, re
 	default:
 		first = fmt.Sprintf("%s's %s connection (%s) can't serve this node: %s, so %s.", actor.Name, server.Name, url, reason, fix)
 	}
-	return mcpFailure{Text: first + "\nConnect it in Settings → Agents: " + MCPConnectLink() + ", then re-run this job.", Connection: true}
+	return mcpFailure{Text: first + "\nConnect it in Settings → AI → Agents: " + MCPConnectLink() + ", then re-run this job.", Connection: true}
 }
 
 // mcpUsesLine is the log line of a node using its person's connection.

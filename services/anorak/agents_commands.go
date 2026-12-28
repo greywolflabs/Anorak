@@ -94,6 +94,8 @@ type AgentCommand struct {
 	MCPAllowed     *string                `json:"mcp_allowed,omitzero"`      // settings: the digest of the repo's MCP servers allowed, when set
 	Node           *NodeStart             `json:"node,omitzero"`             // create: a pipeline's agent node, never from a person's request
 	Pull           *PullStart             `json:"pull,omitzero"`             // create: a pull request's reviews, never from a person's request
+	Fix            *FixStart              `json:"fix,omitzero"`              // create: Fix with an agent's task, from FixSuggestion only
+	Publish        *PublishStart          `json:"publish,omitzero"`          // create: Before each push's task, from the publish gate only
 	Pipeline       bool                   `json:"pipeline,omitzero"`         // the built-in runner drives a node task, never a person's request
 	IssueID        int64                  `json:"issue_id,omitzero"`         // link and unlink
 	Closes         bool                   `json:"closes,omitzero"`           // link: the pull request closes the issue on merge
@@ -694,6 +696,14 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a task needs a title, a base branch and an agent or engine")
 		}
 		first := cmp.Or(cmd.Mode, agent.PhasePlan)
+		if cmd.Fix != nil && (cmd.Node != nil || cmd.Pull != nil || cmd.Mode != agent.PhaseBuild || len(cmd.Attachments) > 0 || len(cmd.Issues) > 0 || len(cmd.Repos) > 0 ||
+			cmd.WorkspaceMode != "" || cmd.Autopilot || cmd.Fix.Origin.PullID <= 0 || cmd.Fix.Origin.CommentID <= 0 || cmd.Fix.Start == "") {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a fix task builds from the pull request's head, with nothing else")
+		}
+		if cmd.Publish != nil && (cmd.Fix != nil || cmd.Node != nil || cmd.Pull != nil || cmd.Mode != agent.PhaseBuild || len(cmd.Attachments) > 0 || len(cmd.Issues) > 0 ||
+			len(cmd.Repos) > 0 || cmd.WorkspaceMode != "" || cmd.Autopilot || (&agent.NodeOrigin{Publish: &cmd.Publish.Origin}).Check() != nil || cmd.Publish.Start == "") {
+			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a publish task builds from the commit about to go out, with nothing else")
+		}
 		if cmd.Pull != nil && (cmd.Node != nil || cmd.Mode != "" || len(cmd.Attachments) > 0 || len(cmd.Issues) > 0 || len(cmd.Repos) > 0 || cmd.WorkspaceMode != "" ||
 			cmd.Pull.Origin.ID <= 0 || cmd.Pull.Origin.Index <= 0 || len(cmd.Pull.Reviewers) == 0) {
 			return nil, agentErr(http.StatusUnprocessableEntity, "invalid", "a pull request's task needs the pull request, its reviewers and nothing a person sends")
@@ -715,6 +725,9 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			coding = pullReviewers[0]
 		} else if cmd.Node != nil { // a pipeline's node runs its YAML's engine, model and effort, with no person's instructions
 			coding, err = oneOffCopy(ctx, doer, agent.AIModel{Engine: cmd.Engine, Model: cmd.Model, Server: cmd.ModelServer, ServerSource: cmd.ServerSource})
+			coding.Effort = cmd.Effort
+		} else if cmd.Publish != nil { // Before each push's engine, model and effort, as the admin saved them
+			coding, err = oneOffCopy(ctx, doer, agent.AIModel{Engine: cmd.Engine, Model: cmd.Model})
 			coding.Effort = cmd.Effort
 		} else if picked, ok, pickErr := pickedCopy(ctx, doer, cmd); pickErr != nil || ok {
 			coding, err = picked, pickErr
@@ -767,7 +780,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			return nil, err
 		}
 		mode := repoSetting.WorkspaceMode.OrDefault()
-		if cmd.Pull != nil {
+		if cmd.Pull != nil || cmd.Fix != nil || cmd.Publish != nil { // a fix or a publish task lands its own branch's commits
 			mode = agent.WorkspaceWorktree
 		}
 		if cmd.WorkspaceMode == agent.WorkspaceSameFiles {
@@ -790,6 +803,7 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			perms[agent.GroupCommands] = agent.PermissionAsk
 			reviewers = pullReviewers
 		case mode == agent.WorkspaceSameFiles: // its work is in the project before a review could hold it back
+		case cmd.Publish != nil: // the agent is the check, and the push waits on it
 		case cmd.Reviewers != nil:
 			reviewers, err = reviewerCopies(ctx, doer.ID, *cmd.Reviewers, nil)
 		default:
@@ -820,6 +834,12 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 			if created.Branch, created.BranchSHA, err = newTaskBranch(ctx, repo, &named); err != nil {
 				return nil, err
 			}
+			if cmd.Fix != nil { // the pull request's head as the request read it, never the upstream's
+				created.BranchSHA = cmd.Fix.Start
+			}
+			if cmd.Publish != nil { // the commit the attempt checks, never the branch's head now
+				created.BranchSHA = cmd.Publish.Start
+			}
 		}
 		issueIDs := make([]int64, 0, len(cmd.Issues))
 		for _, l := range cmd.Issues {
@@ -841,6 +861,12 @@ func planCommand(ctx context.Context, doer *user_model.User, perm access_model.P
 		if cmd.Pull != nil { // idle until a round's own events queue it
 			created.Origin = &agent.NodeOrigin{Pull: &cmd.Pull.Origin}
 			return []agent.Envelope{ev(agent.KindTaskCreated, user, created)}, nil
+		}
+		if cmd.Fix != nil {
+			created.Origin = &agent.NodeOrigin{Fix: &cmd.Fix.Origin}
+		}
+		if cmd.Publish != nil {
+			created.Origin = &agent.NodeOrigin{Publish: &cmd.Publish.Origin}
 		}
 		if cmd.Node != nil {
 			started := turnStart(first, doer.ID)
@@ -1403,7 +1429,7 @@ func checkRepoAgent(ctx context.Context, repo *repo_model.Repository, userID int
 	case StartNoHost:
 		return agentErr(http.StatusConflict, StartNoHost, "this repository has no agent host; a repository admin picks one in its Agents settings")
 	case StartNoOwnHost:
-		e := agentErr(http.StatusConflict, StartNoOwnHost, "this repository runs agents in each person's own container, and yours isn't set up yet: sign in to %s in Settings → Agents", engineDisplays("or"))
+		e := agentErr(http.StatusConflict, StartNoOwnHost, "this repository runs agents in each person's own container, and yours isn't set up yet: sign in to %s in Settings → AI → Agents", engineDisplays("or"))
 		e.ConnectURL = setting.AppURL + "user/settings/agents"
 		return e
 	case StartNotMapped:

@@ -1366,7 +1366,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   border: 0;
-  background: var(--color-white); /* the app's own page, until it paints */
+  background: rgb(255, 255, 255); /* the app's own page, until it paints */
 }
 
 .agent-preview-view.phone .agent-preview-frame {
@@ -1384,7 +1384,7 @@ onBeforeUnmount(() => {
   padding: 1px 6px;
   border-radius: 4px;
   background: rgba(0, 0, 0, .7);
-  color: var(--color-white);
+  color: rgb(255, 255, 255); /* on its own black, in every theme */
   font-size: 11px;
 }
 

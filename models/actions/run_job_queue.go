@@ -54,6 +54,11 @@ var jobQueueOrderBy = fmt.Sprintf(
 	"CASE WHEN `action_run_job`.status IN (%d, %d) THEN 0 ELSE 1 END ASC, CASE WHEN `action_run_job`.status IN (%d, %d) THEN `action_run_job`.started ELSE `action_run_job`.updated END ASC, `action_run_job`.id ASC",
 	StatusRunning, StatusCancelling, StatusRunning, StatusCancelling)
 
+// CountJobQueueJobs counts the job queue's jobs without loading any.
+func CountJobQueueJobs(ctx context.Context, opts JobQueueOptions) (int64, error) {
+	return opts.session(ctx).Count(new(ActionRunJob))
+}
+
 // FindJobQueueJobs returns one page of the job queue and its total count.
 func FindJobQueueJobs(ctx context.Context, opts JobQueueOptions, page, pageSize int) ([]*ActionRunJob, int64, error) {
 	total, err := opts.session(ctx).Count(new(ActionRunJob))

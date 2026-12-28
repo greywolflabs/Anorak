@@ -15,6 +15,9 @@ vi.mock('./agents/live-fragment.ts', () => ({liveFragment: (_el: HTMLElement, _u
   return vi.fn();
 }}));
 
+const removed: Array<(done: boolean) => void> = [];
+vi.mock('./agents/focus.ts', () => ({focusEvent: 'agent-focus', setFocus: () => new Promise((resolve) => { removed.push(resolve) })}));
+
 const press = (key: string, more: Partial<KeyboardEvent> = {}, target: Element = document.body) =>
   composeKey({key, target, ctrlKey: false, altKey: false, metaKey: false, isComposing: false, defaultPrevented: false, ...more});
 
@@ -83,4 +86,19 @@ test('on a phone Overview opens full screen only when asked, which a computer do
   expect(el.classList.contains('overview-open')).toBe(true);
   el.querySelector<HTMLButtonElement>('.agents-home-side-x')!.click();
   expect(localUserSettings.getBoolean(overviewKey)).toBe(true);
+});
+
+test('a chip\'s × leaves the keyboard on the next chip\'s ×, found again after a refresh redrew the chips, else on the prompt box', async () => {
+  const chip = (id: number) => `<span class="agents-home-focus-chip"><button type="button" class="agents-home-focus-x" id="agents-home-focus-x-${id}" data-focus-remove="${id}">×</button></span>`;
+  const el = setUp();
+  el.querySelector('.agents-home-grid')!.insertAdjacentHTML('afterbegin', `<div class="agents-home-focus" data-failed="failed">${chip(1)}${chip(2)}</div><textarea id="agents-home-text"></textarea>`);
+  const x = (id: number) => document.querySelector<HTMLElement>(`#agents-home-focus-x-${id}`)!;
+  x(1).focus();
+  x(1).click();
+  Idiomorph.morph(el.querySelector('.agents-home-focus')!, chip(2), {morphStyle: 'innerHTML'}); // the refresh lands first
+  removed.shift()!(true);
+  await vi.waitFor(() => expect(document.activeElement).toBe(x(2)));
+  x(2).click();
+  removed.shift()!(true);
+  await vi.waitFor(() => expect(document.activeElement!.id).toBe('agents-home-text'));
 });

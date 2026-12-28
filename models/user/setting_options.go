@@ -24,4 +24,8 @@ const (
 	SettingEmailNotificationGiteaActionsDisabled    = "disabled"
 
 	SettingsKeyActionsConfig = "actions.config"
+
+	SettingsKeyUpdateSeen  = "admin.update_seen"  // the release whose dot on the admin cog this site admin cleared
+	SettingsKeyUpdateLater = "admin.update_later" // the release whose dashboard card this site admin put off
+	SettingsKeyUpgradeSeen = "admin.upgrade_seen" // the last upgrade result this site admin was shown
 )

@@ -172,7 +172,7 @@ func LoadJump(ctx *context.Context, q string, open JumpOpen) (*Jump, error) {
 	for _, t := range ready {
 		review[keyOf(t)] = true
 	}
-	_, pins, err := loadPinned(ctx, nil)
+	_, pins, err := loadPinned(ctx, nil, nil)
 	if err != nil {
 		return nil, err
 	}

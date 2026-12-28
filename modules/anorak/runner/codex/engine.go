@@ -189,10 +189,9 @@ type state struct {
 // continue: Codex then reads all of it uncached, more than a new thread's start, about 40,000 tokens.
 const pauseContext = 45_000
 
-// cacheLife is how long Codex's prompt cache of a thread is known to last unread: the longest pause measured
-//, longer ones untested
-//.
-const cacheLife = time.Hour
+// cacheLife is how long Codex's prompt cache of a thread was measured to last unread: warm after 2 hours, cold after 4
+//. OpenAI promises only 30 minutes.
+const cacheLife = 2 * time.Hour
 
 // pauseWhy is why a kept thread can't continue at now for its age or size: "state" when either isn't known (or it
 // ended after now), "pause" when its cache ran out and its context is past pauseContext.
@@ -376,6 +375,7 @@ func (s *session) begin(ctx context.Context, turn *runner.Turn, threadID string,
 	case err != nil:
 		return err
 	}
+	go s.sessionLimits(ctx)
 	if turn.Lease.ContextItems && !s.memoryReview {
 		items := s.contextItems(ctx, init.CodexHome, thread)
 		s.mu.Lock()

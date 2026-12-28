@@ -6,7 +6,7 @@
 * .SignedUser (optional)
 */}}
 <!DOCTYPE html>
-<html lang="{{ctx.Locale.Lang}}" data-theme="{{ctx.CurrentWebTheme.InternalName}}">
+<html lang="{{ctx.Locale.Lang}}" data-theme="{{ctx.CurrentWebTheme.InternalName}}" data-color-scheme="{{ctx.CurrentWebTheme.ColorScheme}}">
 <head>
 	{{ctx.HeadMetaContentSecurityPolicy}}
 	<meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,7 +22,7 @@
 			<div class="ui container tw-flex">
 				<div class="item tw-flex-1">
 					<a href="{{AppSubUrl}}/" aria-label="{{ctx.Locale.Tr "home_title"}}">
-						<img width="30" height="30" src="{{AssetUrlPrefix}}/img/logo.svg" alt="{{ctx.Locale.Tr "logo"}}" aria-hidden="true">
+						<svg class="navbar-logo-mark" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><path d="M4 56 26 8h14L18 56zm39-39 18 39H47l-5-11H24l5.5-12h7L35 30z"/></svg>
 					</a>
 				</div>
 				<div class="item">

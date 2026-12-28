@@ -12,7 +12,9 @@ import (
 	"time"
 
 	anorak_model "gitea.dev/models/anorak"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/globallock"
@@ -37,15 +39,16 @@ const (
 // errUpstreamFetching is a fetch asked for while another of the same repo runs.
 var errUpstreamFetching = agentErr(http.StatusConflict, "fetching", "upstream's branches are being fetched already")
 
-// FetchRepoUpstream fetches the repo's upstream's branches into refs/upstream/heads/, signed in when the repo has a
-// sign-in, and records when and how it went; while another fetch of the repo runs, it says so.
-func FetchRepoUpstream(ctx context.Context, repo *repo_model.Repository, timeout time.Duration) error {
+// FetchRepoUpstream fetches the repo's upstream's branches into refs/upstream/heads/, signed in with the repo's own
+// sign-in, else doer's account sign-in when a person asked for it (nil when Anorak fetches by itself), and records when
+// and how it went; while another fetch of the repo runs, it says so.
+func FetchRepoUpstream(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, timeout time.Duration) error {
 	if _, _, ok := upstreamOf(repo); !ok {
 		return errNoUpstream
 	}
 	var err error
 	acquired, lockErr := globallock.TryLockAndDo(ctx, fmt.Sprintf("anorak_upstream_fetch_%d", repo.ID), func(ctx context.Context) error {
-		err = fetchRepoUpstream(ctx, repo, timeout)
+		err = fetchRepoUpstream(ctx, doer, repo, timeout)
 		return nil
 	})
 	if lockErr == nil && !acquired {
@@ -54,7 +57,7 @@ func FetchRepoUpstream(ctx context.Context, repo *repo_model.Repository, timeout
 	return cmp.Or(lockErr, err)
 }
 
-func fetchRepoUpstream(ctx context.Context, repo *repo_model.Repository, timeout time.Duration) error {
+func fetchRepoUpstream(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, timeout time.Duration) error {
 	owner, name, _ := upstreamOf(repo)
 	row, has, err := anorak_model.GetAgentUpstream(ctx, repo.ID)
 	if err != nil {
@@ -63,7 +66,11 @@ func fetchRepoUpstream(ctx context.Context, repo *repo_model.Repository, timeout
 	if !has {
 		row = &anorak_model.AgentUpstream{RepoID: repo.ID}
 	}
-	token, err := upstreamToken(ctx, row)
+	var token string
+	signer, err := upstreamSignIn(ctx, row, doer)
+	if err == nil {
+		token, err = signer.Token(ctx)
+	}
 	env := upstreamGitEnv(token)
 	if err == nil {
 		_, stderr, runErr := gitcmd.NewCommand("fetch", "--no-tags", "--prune", "--no-write-fetch-head", "--quiet").
@@ -103,7 +110,29 @@ func fetchUpstreamIfStale(ctx context.Context, repo *repo_model.Repository) {
 		}
 	}
 	// to its end even when the request goes; another running fetch is as good
-	if err := FetchRepoUpstream(context.WithoutCancel(ctx), repo, 30*time.Second); err != nil && !errors.Is(err, errUpstreamFetching) {
+	if err := FetchRepoUpstream(context.WithoutCancel(ctx), nil, repo, 30*time.Second); err != nil && !errors.Is(err, errUpstreamFetching) {
 		log.Warn("fetch the upstream of %s: %v", repo.FullName(), err)
 	}
+}
+
+// FetchTaskUpstream fetches the repo's upstream's branches for someone who may send the task, with their sign-in, and
+// answers the task's preview again: a private upstream that Anorak can't fetch by itself gets its base this way.
+func FetchTaskUpstream(ctx context.Context, doer *user_model.User, perm access_model.Permission, repo *repo_model.Repository, index int64) (*UpstreamPreview, error) {
+	task, has, err := anorak_model.GetAgentTask(ctx, repo.ID, index)
+	if err != nil {
+		return nil, err
+	} else if !has {
+		return nil, errAgentsNotFound
+	}
+	if may, err := mayTaskSendUpstream(ctx, doer, perm, repo, task); err != nil || !may {
+		return nil, cmp.Or(err, error(agentErr(http.StatusForbidden, "forbidden", "only the task's driver or a repository admin fetches its upstream")))
+	}
+	// to its end even when the request goes, so what it fetched is recorded
+	if err := FetchRepoUpstream(context.WithoutCancel(ctx), doer, repo, 10*time.Minute); err != nil {
+		if _, ok := errors.AsType[*AgentError](err); ok {
+			return nil, err
+		}
+		return nil, agentErr(http.StatusBadGateway, "fetch_failed", "fetching upstream's branches failed: %s", err.Error())
+	}
+	return PreviewUpstreamSend(ctx, doer, perm, repo, task)
 }

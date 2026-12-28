@@ -2,10 +2,10 @@ import {agentInFolder, clampDrawerHeight, dragHeight, drawerHeightKey, driverBui
 import type {AgentEvent} from './chat-model.ts';
 
 test('terminalPlace', () => {
-  const texts = {task_folder: "this task's folder", task_project_folder: 'your project folder, where task #%[1]d runs'};
-  expect(terminalPlace(texts, {index: 7, workspace_mode: 'worktree', branch: 'task/7-add-dark-mode'})).toEqual({where: "this task's folder", branch: 'task/7-add-dark-mode'});
-  expect(terminalPlace(texts, {index: 7, workspace_mode: 'worktree', branch: ''})).toEqual({where: "this task's folder", branch: ''}); // no Work turn yet
-  expect(terminalPlace(texts, {index: 7, workspace_mode: 'project', branch: 'task/7-add-dark-mode'})).toEqual({where: 'your project folder, where task #7 runs', branch: ''});
+  const texts = {task_folder: "This task's folder", task_project_folder: 'Your project folder, where task #%[1]d runs'};
+  expect(terminalPlace(texts, {index: 7, workspace_mode: 'worktree', branch: 'task/7-add-dark-mode'})).toEqual({where: "This task's folder", branch: 'task/7-add-dark-mode'});
+  expect(terminalPlace(texts, {index: 7, workspace_mode: 'worktree', branch: ''})).toEqual({where: "This task's folder", branch: ''}); // no Work turn yet
+  expect(terminalPlace(texts, {index: 7, workspace_mode: 'project', branch: 'task/7-add-dark-mode'})).toEqual({where: 'Your project folder, where task #7 runs', branch: ''});
 });
 
 test('drawer height', () => {

@@ -23,7 +23,7 @@ test('durable events show once, in order', () => {
   expect(m.addEvents([said])).toBe(false);
   expect(m.head).toBe(3);
   expect(m.items().map((i) => i.type)).toEqual(['user', 'agent']); // turn.started is bookkeeping
-  expect(m.items()[0]).toMatchObject({mode: 'plan', attachments: []});
+  expect(m.items()[0], 'by its event, which the page\'s drawn text is keyed by').toMatchObject({id: 'id1', mode: 'plan', attachments: []});
   const building = new ChatModel();
   const logo = {id: 'u1', name: 'logo.png', size: 3};
   building.addEvents([ev('task.created', {text: 'build it', mode: 'build', attachments: [logo]})]);
@@ -167,6 +167,7 @@ test('lines of their own, and nothing for bookkeeping or what another issue show
   ]);
   expect(m.items().map((i) => (i.type === 'system' ? i.kind : i.type))).toEqual(['comment', 'checkpoint', 'turn.failed', 'x.lint.reported', 'task.settings', 'memory.reviewed', 'task.renamed']);
   expect(m.items()[1]).toMatchObject({sha: 'a1b2c3d4', adopted: true});
+  expect(m.items()[0]).toMatchObject({id: 'id1', text: 'looks good'});
 });
 
 test('a failed turn says why in words for the workspace reasons, the blocked one with its cause', () => {

@@ -1,6 +1,10 @@
 gitea-theme-meta-info {
   --theme-display-name: "Dark";
   --theme-color-scheme: "dark";
+  --theme-preview-bg: "#14151b";
+  --theme-preview-line: "#353748";
+  --theme-preview-text: "#e6e6ef";
+  --theme-preview-accent: "#925beb";
 }
 
 :root {
@@ -360,4 +364,156 @@ gitea-theme-meta-info {
 .emoji[data-alias="musical_note"],
 .emoji[data-alias="notes"] {
   filter: invert(100%) hue-rotate(180deg);
+}
+
+/* Dark's own shades for Anorak's pages, as their mockups draw them. Only the built-in themes get them: a theme under any
+   other name takes these colours from its own variables (docs/anorak/themes.md) */
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) {
+  --jb-rowline: #262733;
+  --jb-hover: #23242f;
+  --jb-amber: #cc9903;
+  --jb-blue: #62a6dc;
+  --jb-red: #e0736c;
+  --uo-code-bg: #0e0f14;
+  --uo-code-text: #c9d1d9;
+  --uo-warn: rgba(204, 153, 3, .12);
+  --uo-warn-text: #e3c35a;
+  --mr-line: #2e3040;
+  --mr-faint: #6d6e84;
+  --mr-stoptx: #ffb3ae;
+  --mr-chipbg: #25242e;
+  --fl-amber-rgb: 210, 153, 34;
+  --fl-go-text: var(--color-white);
+  --fl-bsurf: rgba(91, 141, 239, 0.14);
+  --fl-bline: rgba(91, 141, 239, 0.5);
+  --pb-amber-rgb: 210, 153, 34;
+  --pb-go-text: var(--color-white);
+  --pb-ok-word: light-dark(#1a7f37, #9be3a6);
+  --pb-bad-word: light-dark(#cf222e, #f4a19c);
+  --pb-toast-bg: light-dark(#eaf7ed, #15241a);
+  --pb-toast-text: light-dark(#1a7f37, #cfeed5);
+  --pb-wsurf-start: rgba(154, 155, 176, 0.12);
+  --pb-bline: rgba(91, 141, 239, 0.45);
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .admin-fleet {
+  --fl-go-bg: #238636;
+  --fl-go-line: #2ea043;
+  --fl-amber: #d29922;
+  --fl-asurf: rgba(210, 153, 34, 0.13);
+  --fl-blue: #5b8def;
+  --fl-pend: #3a3c4c;
+  --fl-prob-text: #f4a19c;
+  --fl-gate-text: #e6c06b;
+  --fl-log-text: #cfd0dc;
+  --fl-diff-a-text: #9be3a6;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .admin-fleet .pb-store-clone {
+  --pb-line: #3a3c4c;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .home {
+  --home-purple-fill: #7c44dc;
+  --home-purple-text: light-dark(#6d35c6, #b594f7);
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(#navbar .navbar-ai, .agent-list-tab) {
+  --navbar-ai-count-bg: #493b24;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.agent-usage-btn, .agent-usage, .agent-usage-page, .agent-usage-line) {
+  --au-fill: #b7b8c8;
+  --au-red-text: #e48b8b;
+  --au-plain: #55576a;
+  --au-deco: #6d6e84;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-voice-line.agent-voice-trouble {
+  --voice-trouble: #e5a19c;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-git {
+  --agent-files-lilac: #b392f0;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agents-home {
+  --inbox-deco: #6d6e84;
+  --inbox-amber-pill-bg: #493b24;
+  --inbox-red: #f47770;
+  --inbox-err: #ffb3ad;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agents-pill {
+  --pill-bad: #f47770;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-task {
+  --agent-preview-view: #0c0d11;
+  --agent-preview-check: #111219;
+  --agent-preview-spin: #b392f0;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.agent-side, .agent-sidebar) {
+  --agent-side-acc: #8a5cf0;
+  --agent-side-acc2: #b79cf7;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.page-content.docs, .docs-upload-panel) {
+  --docs-folder: #79b8ff;
+  --docs-latest: #7fd18b;
+  --docs-latest-bg: rgba(63, 185, 80, 0.12);
+  --docs-latest-line: rgba(63, 185, 80, 0.35);
+  --docs-warn: #e3c97a;
+  --docs-warn-bg: #2b2617;
+  --docs-warn-line: #6b5a22;
+  --docs-fail: #e07070;
+  --docs-fail-text: #eaa;
+  --docs-fail-bg: #2a1a1c;
+  --docs-fail-line: #6b2f2f;
+  --docs-mark: #f3dfb0;
+  --docs-sandbox-bg: #191a22;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .docs-storage-modal {
+  --docs-radio-line: #4a4c60;
+  --docs-input-line: #33354a;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.pipeline-builder, .pipelines-subnav, .pipelines-linkline, .pipelines-move, .pipelines-list, .pipelines-runs, .pipelines-empty, .pipelines-versions, .pipelines-restore, .agent-draft-card, .agent-fleet-card, .pipelines-versions-page .pb-restore-waiting, .action-run-pipeline-graph) {
+  --pb-amber: #d29922;
+  --pb-asurf: rgba(210, 153, 34, 0.13);
+  --pb-teal: #2fb5a5;
+  --pb-tsurf: rgba(47, 181, 165, 0.14);
+  --pb-blue: #5b8def;
+  --pb-pend: #3a3c4c;
+  --pb-st-text: #0b0b10;
+  --pb-on-amber: #1a1202;
+  --pb-on-green: #08130a;
+  --pb-go-bg: #238636;
+  --pb-go-line: #2ea043;
+  --pb-bsurf: rgba(91, 141, 239, 0.14);
+  --pb-wsurf: rgba(154, 155, 176, 0.14);
+  --pb-dash: #7a5bb5;
+  --pb-purple-hover: #a06df0;
+  --pb-purple-btn: #8250df;
+  --pb-purple-btn-hover: #6d35c6;
+  --pb-live-ring: rgba(189, 150, 250, 0.25);
+  --pb-ok-text: #8fdc9b;
+  --pb-fail-text: #ffa198;
+  --pb-new-text: #a9c4ff;
+  --pb-amber-text: #e3b341;
+  --pb-amber-bold: #f0c661;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-perms {
+  --perm-no-bg: rgba(204, 72, 72, .16);
+  --perm-risky-bg: #493b24;
+  --perm-risky: #e3b45d;
+}
+:root:is([data-theme="gitea-dark"], [data-theme="gitea-dark-protanopia-deuteranopia"], [data-theme="gitea-dark-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.agent-profiles, .agent-eng, .agent-menu, .agent-used, .agent-sub, .agent-sub-view) {
+  --ap-eng-bg: #3b3d4a;
+  --ap-eng-line: #55576a;
+  --ap-open-bg: #1f2029;
+  --ap-off: #45475a;
+  --ap-warn-bg: #2b2617;
+  --ap-warn-line: #6b5a22;
+  --ap-warn: #e3c97a;
+  --ap-line: #2f3140;
+  --ap-sep: #2c2e3a;
+  --ap-sel-bg: #262735;
+  --ap-in-line: #3a3c4b;
+  --ap-in-bg: #1f2029;
+  --ap-strong: #e6e8f0;
+  --ap-muted: #8b8fa3;
+  --ap-faint: #7b7f93;
+  --ap-btn-bg: #262733;
+  --ap-danger-line: #6b3a3a;
+  --ap-menu-bg: #20212b;
+  --ap-menu-hl: #2e2a45;
 }

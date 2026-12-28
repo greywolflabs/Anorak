@@ -37,26 +37,34 @@ still opens in its own window and works the same.
 
 ![Home on a phone: Tasks and Overview at the top, the question "What should we build in Home lab plans?", then the prompt box with the project and its Same files chip on the first row, the agent, Work and Plan and Start task on the second](../../assets/phone-home.png)
 
-- **The Anorak logo** takes you to **Home**: a question and the prompt box to start a task. **Overview**, top right
-  of Home, opens full screen with the approvals and sign-ins waiting for you, your agents' pull requests, failing
-  pipelines and your agent hosts; **‹ Home** goes back ([Overview](/getting-started/#overview)).
-- **AI**, next to the bell, also takes you to **Home**, and shows how many tasks need you. From inside a repository
-  where you can run agents, Home opens with that repository picked.
+- **The Ai mark**, top left (the Anorak logo's A followed by an i), takes you to **Home**: a question and the prompt
+  box to start a task. The number beside it is how many tasks need you, and from inside a repository where you can
+  run agents, Home opens with that repository picked. **Overview**, top right of Home, opens full screen with the
+  approvals and sign-ins waiting for you, your agents' pull requests, failing pipelines and your agent hosts;
+  **‹ Home** goes back ([Overview](/getting-started/#overview)).
 - **Tasks** (top left of Home and a task's page) slides the task list in from the side: **Needs you**, **Ready to
   review**, your [projects](/ai-workspace/projects/) and your repositories, and dims the page behind it. **+ New
   project** under Projects opens its box at the top of the screen, so the keyboard never covers it or **Create**. Tap the dimmed page to close it. **Customize** at its bottom lets you
   [drag its sections, your pinned tasks and your repositories into your own order](/ai-workspace/#put-the-list-in-your-order) by their dots,
-  and the links under an open repository by themselves.
+  and the links under an open repository by themselves. Each project and repository has a **New task** button on its
+  row, which opens Home with it picked; long-press the row for **Focus on this** and **Set up buttons…**.
+- **The funnel** beside **Search tasks** in that list [focuses on a project or
+  repository](/ai-workspace/#focus-on-a-project-or-repository): tap it and its list opens across the task list,
+  without the keyboard, so every row shows; tap its search box to type. Tap a name to focus on just that one, or a
+  row's icon to add it to the focus or take it out. Every row has its gear for [its setup](/ai-workspace/#set-up-a-repository).
+  The task list and Home then show only its work, with a chip above Home's question; the chip's **×** ends it.
 - **The bell** opens your notifications. **☰** opens the menu: Issues, Pull Requests, Milestones, Explore, **+**
   to create, and your account menu with Settings and Sign Out.
-- **The dot** next to **AI** is your agent hosts: green when one is online for you, red when none is. Tap it for
+- **The cogwheel**, between the bell and **☰**, is for site administrators only: it slides up every page of Site
+  Administration, with the site's health and a few counts on top ([Site administration](/getting-started/#site-administration)).
+- **The dot** before the bell is your agent hosts: green when one is online for you, red when none is. Tap it for
   **Settings → AI**.
 - **In a repository**, the tabs that fit (Code, Drive, Issues) show across the top and **⋯** holds the rest: Pull
   Requests, Pipelines, Boards, Releases, Packages, Activity and Settings. A project's four tabs (Files, Drive, Memory,
   Settings) all fit in the row.
 - **In the prompt box**, a project's **Same files** chip opens its choices from the bottom of the screen.
 
-![The Tasks list slid in from the side on a phone: New task, Needs you, Projects with General questions, Home lab plans and + New project, then your repositories](../../assets/phone-tasks.png)
+![The Tasks list slid in from the side on a phone: New task, Search tasks with the focus funnel beside it, Needs you, Projects with General questions, Home lab plans and + New project, then your repositories, each project and repository with its New task button, and Usage and Customize at the bottom](../../assets/phone-tasks.png)
 
 ![The open menu on a phone with the account menu open, down to Sign Out](../../assets/phone-account-menu.png)
 
@@ -64,10 +72,15 @@ still opens in its own window and works the same.
 
 - **Answer an agent.** Open a task from **Needs you** to read where it stopped, then tap a suggested reply, approve or
   refuse what it asks, or type an answer: the reply box and its send button stay above the keyboard. See
-  [AI workspace and tasks](/ai-workspace/).
+  [AI workspace and tasks](/ai-workspace/). Code boxes work in the reply box as in the prompt box below.
 - **Start a task.** Type what you want in the prompt box on Home, pick the repository, the
   branch, **Work** or **Plan**, and tap **Start task**. The box's chips wrap onto two rows, so none is cut off, and the
   box stays above the keyboard while you type.
+  For code, paste it: after you paste several lines, tap **Make it a code box** under the text and the lines go in a
+  box. Or type <code>```</code> at the start of a line and tap the keyboard's return key: a
+  [code box](/ai-workspace/#code-boxes) opens, its long lines scroll sideways, and its **×** is big enough to tap. Tap
+  its language for the language menu, a sheet from the bottom; tap its search field to search. The **</>** button
+  isn't there on a phone.
 - **Review a pull request.** **Files changed** wraps long lines so a diff reads without scrolling sideways, and the
   tabs scroll to keep the one you're on in view. Comment, approve or ask for changes as on a computer.
 - **Issues.** Read, comment and close; the comment box and its buttons stay above the keyboard.

@@ -468,6 +468,10 @@ type HeartbeatRequest struct {
 	// Connections are the engine sign-ins of the people the host maps, as it last checked them by asking each engine
 	// as each person, at most MaxConnectionReports of them. One missing says nothing.
 	Connections []ConnectionReport `json:"connections,omitzero"`
+	// Limits are the plan limit windows of the people's sign-ins, as their engines last said them, at most
+	// MaxLimitReports and MaxLimitBytes of them, in turns when there are more, sent only to a server whose answer said
+	// it takes them. One missing, or a window missing from one, says nothing.
+	Limits []LimitReport `json:"limits,omitzero"`
 	// TitleRoom is 1 when a host with ExtensionTaskTitles can take a title job now, as on PollRequest.
 	TitleRoom int `json:"title_room,omitzero"`
 	// MCPRoom is 1 when a host with ExtensionMCPPrograms can take an MCP job now, as on PollRequest.
@@ -714,6 +718,8 @@ type RunnerConfig struct {
 	Clears bool `json:"clears,omitzero"`
 	// ConnectionNotes says the server takes connection reports with a Result: an older server is sent none.
 	ConnectionNotes bool `json:"connection_notes,omitzero"`
+	// PlanLimits says the server takes plan limit reports: an older server is sent none.
+	PlanLimits bool `json:"plan_limits,omitzero"`
 	// CloseTerminals are reported terminal windows the host must close: their person may no longer use the repo's
 	// agents on it.
 	CloseTerminals []TerminalWindowReport `json:"close_terminals,omitzero"`
@@ -870,7 +876,10 @@ type Lease struct {
 	DocsHistoryRepos bool `json:"docs_history_repos,omitzero"`
 	// CreateIssue says the server takes create_issue (POST /leases/<attempt>/issues): a build turn whose driver could post
 	// an issue in the task's repo or a pipeline repo it links.
-	CreateIssue bool `json:"create_issue,omitzero"`
+	// PublishAnswer says the turn is a Before each push task's, so the runner offers answer_push and sends its answer
+	// with the turn's end (docs/anorak/agents.md, "Before each push").
+	PublishAnswer bool `json:"publish_answer,omitzero"`
+	CreateIssue   bool `json:"create_issue,omitzero"`
 	// SetSteps says the server takes set_steps' steps on the turn's plan.revised and turn.completed: a planning or build
 	// turn, not a fix, of a task that may still become an epic.
 	SetSteps bool `json:"set_steps,omitzero"`
@@ -911,6 +920,9 @@ type Lease struct {
 	// PullLines is the block of the task's linked issues for a pull request the agent opens, as the server would write
 	// it; empty without one.
 	PullLines string `json:"pull_lines,omitzero"`
+	// FixesPull says the task is a Fix with an agent task, whose commits Anorak puts on the pull request it fixes; an
+	// older server sends none.
+	FixesPull bool `json:"fixes_pull,omitzero"`
 	// Epic is the epic of a step task's step as the attempt was granted, as reference for its engine; none for other
 	// tasks, and an older server sends none.
 	Epic *LeaseEpic `json:"epic,omitzero"`

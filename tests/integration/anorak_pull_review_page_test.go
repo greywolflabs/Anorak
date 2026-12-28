@@ -13,6 +13,8 @@ import (
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
@@ -36,7 +38,7 @@ func TestAnorakPullReviewPage(t *testing.T) {
 	require.NoError(t, db.TruncateBeans(ctx, new(anorak_model.AgentInstance)))
 	t.Cleanup(func() {
 		require.NoError(t, db.TruncateBeans(context.Background(), new(anorak_model.AgentInstance), new(anorak_model.AgentMadeComment), new(anorak_model.PullReview),
-			new(anorak_model.PullSuggestion)))
+			new(anorak_model.PullSuggestion), new(anorak_model.AgentTask)))
 	})
 	require.NoError(t, anorak_model.SetAgentInstance(ctx, 0, 2, anorak_model.AgentPolicyWriters))
 	enableAnorakAgents(t, 1)
@@ -89,12 +91,13 @@ func TestAnorakPullReviewPage(t *testing.T) {
 		return out
 	}
 	session2 := loginUser(t, "user2")
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false) // a server without the feature
 	for _, path := range []string{conv, files} {
 		doc := page(session2, path)
 		assert.Zero(t, doc.Find(".agent-made-issue, .ai-review-verdict, .agent-severity").Length(), "switched off: %s", path)
 	}
+	switchedOff()
 
-	defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
 	doc := page(session2, conv)
 	assert.Equal(t, []string{"Made by agent · Claude", "Made by agent · Claude", "Made by agent · Claude", "Made by agent · Claude", "Made by pipeline · lint"},
 		texts(doc.Find(".agent-made-issue")), "the first review, its two code comments, the second review, the pipeline's")
@@ -128,7 +131,7 @@ func TestAnorakPullReviewPage(t *testing.T) {
 				tr.Find(".lines-num-new").AttrOr("data-line-num", "")+" "+strings.TrimSuffix(tr.Find(".lines-code").Text(), "\n"))
 		})
 		assert.Equal(t, []string{"del 4/ Description for repo1", "del 5/ ", "add /4 <b>Described</b>"}, rows, path)
-		assert.Equal(t, applyAt, b.Find("form.ai-suggest-foot").AttrOr("action", ""), path)
+		assert.Equal(t, applyAt, b.Find(".ai-suggest-foot form").AttrOr("action", ""), path)
 		assert.Equal(t, "Apply adds one commit with these lines to branch2.", texts(b.Find(".ai-suggest-hint"))[0], path)
 	}
 	for name, session := range map[string]*TestSession{"signed out": emptyTestSession(t), "a reader": loginUser(t, "user5")} {
@@ -139,6 +142,75 @@ func TestAnorakPullReviewPage(t *testing.T) {
 	assert.Zero(t, box(session2, conv).Find(".ai-suggest-foot").Length(), "closed")
 	_, err = db.GetEngine(ctx).ID(pr.IssueID).Cols("is_closed").Update(&issues_model.Issue{IsClosed: false})
 	require.NoError(t, err)
+
+	// Fix with an agent, while it is on: the button after Apply for those who may ask, a line for each state, no buttons
+	// while it works or once it landed, both again after held, failed and stopped
+	fixAt := fmt.Sprintf("/user2/repo1/pulls/3/comments/%d/fix", suggested.Marker.CommentID)
+	fixForm := `form[action="` + fixAt + `"]`
+	fixesOff := test.MockVariableValue(&setting.AnorakAgents.PullReviewFixes, false) // a server without it
+	assert.Zero(t, page(session2, files).Find(fixForm).Length(), "switched off")
+	fixesOff()
+	for _, path := range []string{conv, files} {
+		assert.Equal(t, []string{"Apply", "Fix with an agent"}, texts(box(session2, path).Find(".ai-suggest-foot button")), path)
+		assert.Equal(t, 1, page(session2, path).Find(fixForm).Length(), "only in the suggested change box: %s", path)
+	}
+	assert.Zero(t, box(loginUser(t, "user5"), files).Find(".ai-suggest-foot").Length(), "a reader")
+	require.NoError(t, anorak_model.SetAgentInstance(ctx, 2, 1, anorak_model.AgentPolicyOwner))
+	assert.Equal(t, []string{"Apply"}, texts(box(session2, files).Find(".ai-suggest-foot button")), "may push, may not run agents")
+	require.NoError(t, anorak_model.SetAgentInstance(ctx, 1, 2, anorak_model.AgentPolicyWriters))
+	require.NoError(t, db.Insert(ctx, &anorak_model.AgentTask{OwnerID: 2, RepoID: 1, Index: 42, Title: "Stop retrying a <b>refused</b> upload"}))
+	fix := func(state, reason, sha string) *goquery.Selection {
+		t.Helper()
+		_, err := db.GetEngine(ctx).Where("comment_id = ?", suggested.Marker.CommentID).Cols("fix_task_index", "fix_state", "fix_reason", "fixed_sha").
+			Update(&anorak_model.PullSuggestion{FixTaskIndex: 42, FixState: state, FixReason: reason, FixedSHA: sha})
+		require.NoError(t, err)
+		return box(session2, files)
+	}
+	b := fix(anorak_model.FixWorking, "", "")
+	assert.Equal(t, []string{"An agent is fixing this · Task #42: Stop retrying a <b>refused</b> upload"}, texts(b.Find(".ai-suggest-done")), "the title is text")
+	assert.Equal(t, "/user2/repo1/agents/42", b.Find(".ai-suggest-done a").AttrOr("href", ""))
+	assert.Equal(t, 1, b.Find(".ai-suggest-done .rotate-clockwise").Length())
+	assert.Zero(t, b.Find("form").Length(), "working")
+	b = box(emptyTestSession(t), conv)
+	assert.Equal(t, []string{"An agent is fixing this · Task #42: Stop retrying a <b>refused</b> upload"}, texts(b.Find(".ai-suggest-done")), "signed out")
+	fixesOff = test.MockVariableValue(&setting.AnorakAgents.PullReviewFixes, false)
+	assert.Zero(t, box(session2, files).Find(".ai-suggest-done").Length(), "a working fix while switched off")
+	fixesOff()
+	codeUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: 1, Type: unit_model.TypeCode})
+	_, err = db.DeleteByID[repo_model.RepoUnit](ctx, codeUnit.ID)
+	require.NoError(t, err)
+	restored := false
+	restoreCode := func() {
+		if !restored {
+			restored, codeUnit.ID = true, 0
+			require.NoError(t, db.Insert(context.Background(), codeUnit))
+		}
+	}
+	t.Cleanup(restoreCode)
+	b = box(session2, conv)
+	assert.Equal(t, []string{"An agent is fixing this · Task #42"}, texts(b.Find(".ai-suggest-done")), "tasks are read with Code read")
+	assert.Zero(t, b.Find(".ai-suggest-done a").Length(), "tasks are read with Code read")
+	restoreCode()
+	b = fix(anorak_model.FixFixed, "", head)
+	assert.Equal(t, []string{"Fixed in commit 985f030 by an agent · Task #42"}, texts(b.Find(".ai-suggest-done")))
+	assert.Equal(t, []string{"/user2/repo1/commit/" + head, "/user2/repo1/agents/42"}, []string{b.Find(".ai-suggest-done a").First().AttrOr("href", ""), b.Find(".ai-suggest-done a").Last().AttrOr("href", "")})
+	assert.Zero(t, b.Find("form").Length(), "fixed")
+	for _, c := range []struct{ state, reason, line string }{
+		{anorak_model.FixHeld, "moved", "The agent's fix wasn't pushed: the pull request moved on · Task #42"},
+		{anorak_model.FixHeld, "rewritten", "The agent's fix wasn't pushed: the task's branch was rewritten · Task #42"},
+		{anorak_model.FixHeld, "closed", "The agent's fix wasn't pushed: the pull request was closed · Task #42"},
+		{anorak_model.FixHeld, "no_push", "The agent's fix wasn't pushed: you can no longer push to its branch · Task #42"},
+		{anorak_model.FixHeld, "protected", "The agent's fix wasn't pushed: branch protection refused it · Task #42"},
+		{anorak_model.FixFailed, "no_change", "The agent made no change · Task #42"},
+		{anorak_model.FixFailed, "turn_failed", "The agent couldn't fix this · Task #42"},
+		{anorak_model.FixStopped, "", "The fix was stopped · Task #42"},
+	} {
+		b = fix(c.state, c.reason, "")
+		assert.Equal(t, []string{c.line}, texts(b.Find(".ai-suggest-done")), c.reason)
+		assert.Zero(t, b.Find(".ai-suggest-done svg").Length(), c.reason)
+		assert.Equal(t, []string{"Apply", "Fix with an agent"}, texts(b.Find(".ai-suggest-foot button")), c.reason)
+	}
+	fix("", "", "")
 	_, err = db.GetEngine(ctx).Where("comment_id = ?", suggested.Marker.CommentID).Cols("applied_sha", "applied_by").
 		Update(&anorak_model.PullSuggestion{AppliedSHA: head, AppliedBy: 2})
 	require.NoError(t, err)
@@ -194,8 +266,9 @@ func TestAnorakPullReviewRow(t *testing.T) {
 	action := func(s *goquery.Selection) string { return s.Find(`form [name="action"]`).AttrOr("value", "") }
 
 	set(anorak_model.PullReviewDraft, nil)
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false) // a server without the feature
 	assert.Zero(t, row(admin).Length(), "switched off")
-	defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
+	switchedOff()
 
 	for _, state := range []anorak_model.PullReviewState{anorak_model.PullReviewDue, anorak_model.PullReviewRunning} {
 		set(state, nil)

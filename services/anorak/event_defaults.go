@@ -216,7 +216,7 @@ func onEventNote(name string, file bool) string {
 	switch name {
 	case "push", "pull_request", "pull_request_review", "create", "delete", "release", "registry_package", "issues", "issue_comment", "schedule", "workflow_dispatch", webhookEvent:
 		return ""
-	case "drive", "workflow_run":
+	case "drive", "workflow_run", BeforePublishingEvent:
 		if file {
 			return ""
 		}
@@ -228,6 +228,8 @@ func onEventNote(name string, file bool) string {
 		return name + " (only runs from another workflow)"
 	case "drive":
 		return name + " (add it on the shared pipeline's card in the repository using it: Actions has no Drive event)"
+	case BeforePublishingEvent:
+		return name + " (only a pipeline file can have it: Publish starts it)"
 	case "workflow_run":
 		return name + " (add Pipeline run finished on the shared pipeline's card in the repository using it and pick the pipelines: Anorak waits for pipelines, not workflows)"
 	}

@@ -75,7 +75,7 @@ To read the script before running it, or to install another release, download it
 and check it. Each release carries its own `install.sh`, which installs only that release:
 
 ```bash
-version=v0.3.0-beta.4   # the release to install
+version=v0.3.0-beta.5   # the release to install
 mkdir -p ~/anorak-"$version" && cd ~/anorak-"$version"
 wget -q https://github.com/greywolflabs/Anorak/releases/download/"$version"/{install.sh,SHA256SUMS}
 grep '  install.sh$' SHA256SUMS | sha256sum -c -
@@ -236,7 +236,7 @@ The same `launchctl` commands take `sh.anorak.agent-host` for the agent host. Th
 
 ### What's different on macOS
 
-- **Connect Claude in Anorak.** Connect Claude and Codex under **Settings → Agents** once Anorak runs. The agent host
+- **Connect Claude in Anorak.** Connect Claude and Codex under **Settings → AI → Agents** once Anorak runs. The agent host
   runs in the background, outside your login, so it may not see a Claude Code sign-in you made in Terminal, which
   Claude Code keeps in your login Keychain, the Mac's own store for passwords. Codex keeps its sign-in in
   `~/.codex/auth.json`, as on Linux.
@@ -298,6 +298,7 @@ Anorak keeps its files in the same places on every system:
 | `/var/backups/anorak` | backups |
 | `~/.anorak` | your agents' and terminals' folders |
 | `anorak.service`, `anorak-agent-host.service`, `anorak-dump.timer` on Linux and Windows, the `sh.anorak.server`, `sh.anorak.agent-host` and `sh.anorak.dump` launchd jobs on a Mac ([Start at boot](#start-at-boot)) | the server, the built-in agent host and the nightly backup |
+| `/var/lib/anorak-upgrade`, `anorak-upgrade.path` and `anorak-upgrade.service` on Linux and Windows, the `sh.anorak.upgrade` launchd job on a Mac | the upgrade helper ([Upgrades from Anorak](#upgrades-from-anorak)) |
 
 ### Options
 
@@ -320,6 +321,7 @@ Anorak keeps its files in the same places on every system:
 | `--non-interactive` | never ask; fail instead |
 | `--allow-restart` | restart a running Anorak for an upgrade without asking |
 | `--full-backup` | back up the repositories too before an upgrade |
+| `--proxy URL`, `--no-proxy` | the proxy the upgrade helper reaches GitHub through, kept for later runs, or none (see [Upgrades from Anorak](#upgrades-from-anorak)) |
 | `--uninstall`, `--uninstall --purge` | remove Anorak, keeping its data or removing it too (see [Remove Anorak](#remove-anorak)) |
 
 Behind your own reverse proxy (Traefik, Caddy, nginx and others), set `--root-url` to the public address and forward
@@ -441,7 +443,7 @@ can read. Whether they run agents too depends on the install:
   site administrator sets **Who uses agents** to **Anyone who can write to a repository** under
   **Site Administration → Agents** and [adds another agent host](/agent-hosts/#add-another-agent-host) on a Linux
   machine, with an OS user for each person. A repository admin then picks that host under the repository's
-  **Settings → Agents**, and each person signs in on it with their own account
+  **Settings → Agents → Host**, and each person signs in on it with their own account
   ([Accounts and terms](/agent-hosts/#accounts-and-terms)).
 - **Multi-user**, on Linux and Windows (WSL2), amd64 only for now: everyone who can write to a repository runs agents,
   each in an agent host of their own, a container on the server that keeps their sign-ins and work while they're away.
@@ -490,6 +492,109 @@ Run the one-line install again, which installs the latest release, or a newer re
 If the backup fails, nothing changes and the old version starts again. If the new version fails to start, Anorak stays
 stopped and the script names the backup to put back.
 
+### Upgrades from Anorak
+
+When you install with the one-line command, or a release's own `install.sh`, the script also sets up a small upgrade
+helper, so Anorak can upgrade itself when a site administrator asks. The helper runs as root, only when asked, and
+does one thing: it runs the newest release's own `install.sh`, after checking it against the release's checksums, the
+same upgrade as above. If the new version fails to start, it puts the backup back by itself. It also runs once at each
+start of the machine, to notice an upgrade a restart cut short. On Linux and Windows it is the
+`anorak-upgrade.path` and `anorak-upgrade.service` units, on a Mac the `sh.anorak.upgrade` launchd job, and its
+files are in `/var/lib/anorak-upgrade`.
+
+It isn't set up, and upgrading stays the command above, when Anorak was installed from a binary you built or
+downloaded yourself (`--local-binary`), or by a script that didn't come with a release, and on an install from before
+this helper until its next upgrade with the script. `--uninstall` removes it.
+
+If the server reaches GitHub only through a proxy, give the helper that proxy once, and later runs keep it:
+
+```bash
+wget -qO- https://anorak.sh/install | sudo bash -s -- --proxy http://proxy.example:3128
+```
+
+`--no-proxy` takes it away again. The script's own downloads use the proxy in your environment (`https_proxy`), as
+before. A password in the proxy's address shows in the list of running programs while the script runs.
+
+### New releases
+
+Once a day Anorak checks for a new release: it reads `https://anorak.sh/version.json`, which names the latest
+release, through the proxy in `app.ini`'s `[proxy]` section when one is set. The request sends nothing but itself: no
+ID, version or settings, so all anorak.sh sees is the address it comes from. To turn the check off, add this to
+`/etc/anorak/app.ini` and restart Anorak:
+
+```ini
+[cron.update_checker]
+ENABLED = false
+```
+
+**Run** next to **Update checker** under **Site Administration → Monitoring → Cron Tasks** checks right away.
+
+When it finds a newer release, only site administrators see it:
+
+- a dot on the admin cog in the top bar, until you open the panel
+- a box at the top of the admin panel: the version you run, **What's new** and **Upgrade**
+- a card at the top of **Site Administration**: the release's date and highlights, **All changes**, **Later** and
+  **Upgrade**. **Later** hides the card for you until the next release; the other administrators still see it, and
+  the panel's box stays.
+
+![The Site Administration card for a new release, with its highlights, Later and Upgrade](../../assets/admin-new-release.png)
+
+**Upgrade** is there when the [upgrade helper](#upgrades-from-anorak) is set up. Everywhere else the box and the card
+show the one-line install above with a copy button and **How to upgrade** instead; run it on the server to upgrade. On
+a server installed from a private repository with `--token-file`, the command ends with `--token-file TOKEN_FILE`: put
+the path of your token file there.
+
+### The Upgrade button
+
+**Upgrade** first asks whether you're sure:
+
+![The question before an upgrade, with the agent tasks it stops](../../assets/admin-upgrade-question.png)
+
+- Anorak stops while it upgrades, usually for about a minute, then starts on the new version. Pages people have open
+  carry on by themselves.
+- It says how many agent tasks are working on this server. The upgrade stops them; send each a message afterwards to
+  carry on. Agent hosts on other machines keep theirs.
+- On a [multi-user](#using-anorak-with-a-team) server it first waits up to 10 minutes for people's agents to end their
+  turns, then stops them anyway.
+
+**Upgrade now** asks the helper for the upgrade, to the version you were shown, and opens the upgrade's own page. It
+follows the helper's steps: downloaded and checked against the release's checksum; on multi-user, waiting for people's
+agents; stopping Anorak; backed up; switched and the database updated; started and answering as the new version. While
+Anorak is away the page says "Anorak is restarting" and keeps trying every few seconds, for up to 30 minutes.
+
+Everyone else sees "Anorak is upgrading to …" at the top of their pages from your click until Anorak stops; open pages
+of people who are signed in get it too. A page opened while Anorak is stopped gets the browser's own "can't connect"
+error; it works again once Anorak is back.
+
+When it's over, the page says how it ended:
+
+- **You're on** the new version, how long it took and where the backup is.
+- **The upgrade didn't finish**, and why: the new version didn't start, so Anorak went back to the version before and
+  its backup; or the download or its checksum failed, and nothing changed. **Show what happened** opens the helper's
+  log.
+
+Every other site administrator sees the same once, at the top of the next page they open, for 7 days.
+
+The helper may say no, and the page then says why: a newer release came out meanwhile (**Upgrade to** it asks for that
+one), an upgrade started less than 10 minutes ago, the version isn't newer than the one installed, GitHub's list of
+releases didn't load, or the helper is on hold after an upgrade that may have left Anorak down (below). If the helper
+hasn't picked the request up after a minute, the page says so: **Withdraw the request** takes it back while the helper
+hasn't, so it can't upgrade later by surprise, and nothing changes.
+
+### When an upgrade doesn't come back
+
+If the new version doesn't start, the helper puts the backup back by itself. Only when that fails too, or the machine
+stopped in the middle, is Anorak left stopped, and nothing can show it in the browser. Then, on the server:
+
+```bash
+sudo tail -n 40 /var/lib/anorak-upgrade/status/log
+sudo bash /var/lib/anorak-upgrade/work/install.sh --restore <snapshot>
+```
+
+The log's last lines name the backup (`<snapshot>`) and the command. The helper waits ("on hold") until Anorak runs
+again: the restore, or any run of the install script that leaves Anorak running, ends the hold. If the log names no
+backup, [Put a backup back](#put-a-backup-back) lists them.
+
 ### Pipeline stores become pipeline repositories
 
 Earlier releases kept each repository's [Anorak pipelines](/pipelines/anorak/) in a hidden **pipeline store**,
@@ -535,6 +640,14 @@ sudo bash install.sh --restore-last   # the last backup taken while Anorak was h
 ```
 
 What was there before moves to `/var/backups/anorak/failed`, which keeps the last 2.
+
+Running an older release on the data of a newer one is different. A server that ran
+[pull request reviews](/ai-workspace/pull-request-reviews/) and is rolled back to a release older than
+v0.3.0-beta.1 marks the tasks that hold those reviews damaged, since it doesn't know what they record. Reviews and
+comments already posted stay on the pull requests as ordinary ones, without their labels. In the same way, a server
+rolled back to v0.3.0-beta.4 or older marks the tasks that ran
+[Fix with an agent](/ai-workspace/pull-request-reviews/#fix-with-an-agent) damaged; the commits they pushed stay on the
+pull requests.
 
 ## Remove Anorak
 
@@ -643,7 +756,7 @@ A site administrator can change the Drive limits without editing `app.ini` or re
 - **Site Administration → Configuration → Settings → Drive** sets the largest file, the space of each repository's Drive
   and the space of each person's own Drive for the whole site. Once saved, it replaces `MAX_FILE_SIZE`,
   `MAX_DOCS_SIZE` and `MAX_PERSONAL_SIZE`. An empty field goes back to `app.ini`'s value, shown greyed.
-- **A repository's Settings → Drive limits** (at the bottom, only site administrators see it) sets that repository's own
+- **A repository's Settings → Repository → Drive limits** (at the bottom, only site administrators see it) sets that repository's own
   largest file and Drive space.
 - **Site Administration → User Accounts → Edit → Drive** sets the same two for that person's own Drive.
 
@@ -730,7 +843,7 @@ and in people's containers.
 Preview is on after the install and after an upgrade. A site administrator switches it under **Site Administration →
 Agents → Previews**, which also says whether previews are pictures only or also real pages; `PREVIEWS` (`true` or
 `false`) in the `[anorak.agents]` section of `app.ini`, when it's there, decides instead. A repository's admins can
-switch it off for their repository under **Settings → Agents**.
+switch it off for their repository under **Settings → Agents → Host**.
 
 ### A preview domain
 
@@ -798,6 +911,14 @@ PREVIEW_DOMAIN = preview.example.net
 
 An app nobody looks at stops after two hours: set `PREVIEW_IDLE` in `[anorak.agents]` (from `15m` to `24h`) to change
 that. How many apps run, and where, is in [Preview on an agent host](/agent-hosts/#preview-on-an-agent-host).
+
+
+## Voice typing
+
+People can talk instead of typing in the prompt boxes once a site administrator points Anorak at a speech server, such
+as a Whisper server, under **Site Administration → Agents → Voice typing**, or in the `[anorak.voice_typing]` section
+of `app.ini`. Anorak's server calls the speech server, so it must be reachable from there. See
+[Voice typing](/ai-workspace/voice-typing/).
 
 ## The anorak command
 

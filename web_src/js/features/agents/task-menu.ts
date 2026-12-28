@@ -8,10 +8,12 @@ const pressMs = 500;
 const slopPx = 10;
 const swallowMs = 400;
 
-// initTaskMenu gives the rows of container that carry an action's data-*-url a menu of items: on a right-click, the
-// ContextMenu key or Shift+F10, and a long press on a touch screen. The other rows keep the browser's menu.
-export function initTaskMenu(container: HTMLElement, rowSelector: string, items: (row: HTMLElement) => TaskMenuItem[]) {
-  const selector = `${rowSelector}:is([data-pin-url], [data-unpin-url], [data-rename-url], [data-stop-url], [data-fix-url], [data-close-url], [data-archive-url], [data-delete-url], [data-dismiss-url])`;
+// initTaskMenu gives the rows of container that carry an action's data-*-url, or data-row-menu, a menu of items: on a
+// right-click, the ContextMenu key or Shift+F10, and a long press on a touch screen. The other rows keep the browser's
+// menu, and so does what matches skip inside a row. A row that takes no focus names in focusOf what gets it back.
+export function initTaskMenu(container: HTMLElement, rowSelector: string, items: (row: HTMLElement) => TaskMenuItem[], {skip = '', focusOf = (row: HTMLElement) => row} = {}) {
+  const selector = `${rowSelector}:is([data-pin-url], [data-unpin-url], [data-rename-url], [data-stop-url], [data-fix-url], [data-close-url], [data-archive-url], [data-delete-url], [data-dismiss-url], [data-row-menu])`;
+  const rowOf = (target: Element) => (skip && target.closest(skip) ? null : target.closest<HTMLElement>(selector));
   let menu: {tippy: Instance, row: HTMLElement, abort: AbortController} | null = null;
   let press: {row: HTMLElement, x: number, y: number, timer: ReturnType<typeof setTimeout>} | null = null;
   let swallowUntil = 0; // the click that ends a long press, lest the link opens
@@ -24,7 +26,7 @@ export function initTaskMenu(container: HTMLElement, rowSelector: string, items:
     tippy.destroy();
     row.removeAttribute('aria-controls');
     row.removeAttribute('data-live-hold');
-    if (refocus && row.isConnected) row.focus({preventScroll: true}); // the row may have been scrolled away meanwhile
+    if (refocus && row.isConnected) focusOf(row).focus({preventScroll: true}); // the row may have been scrolled away meanwhile
     row.dispatchEvent(new CustomEvent('live-release', {bubbles: true}));
   };
 
@@ -104,7 +106,7 @@ export function initTaskMenu(container: HTMLElement, rowSelector: string, items:
   };
 
   container.addEventListener('contextmenu', (e) => {
-    const row = (e.target as Element).closest<HTMLElement>(selector);
+    const row = rowOf(e.target as Element);
     if (!row) return;
     e.preventDefault();
     if (press) {
@@ -119,7 +121,7 @@ export function initTaskMenu(container: HTMLElement, rowSelector: string, items:
 
   container.addEventListener('pointerdown', (e) => {
     cancelPress();
-    const row = (e.target as Element).closest<HTMLElement>(selector);
+    const row = rowOf(e.target as Element);
     if (!row || e.pointerType !== 'touch') return;
     press = {row, x: e.clientX, y: e.clientY, timer: setTimeout(firePress, pressMs)};
   });

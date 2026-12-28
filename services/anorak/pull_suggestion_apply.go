@@ -119,8 +119,8 @@ func ApplySuggestion(ctx context.Context, doer *user_model.User, repo *repo_mode
 	if pr.Issue.IsClosed || pr.HasMerged {
 		return nil, agentErr(http.StatusConflict, "closed", "This pull request is closed")
 	}
-	if s.AppliedSHA != "" {
-		return nil, appliedErr(s)
+	if err := fixRefusal(s); err != nil {
+		return nil, err
 	}
 	ok, release, err := globallock.TryLock(ctx, anorak_model.PullSuggestionLockKey(s.ID))
 	if err != nil {
@@ -129,6 +129,9 @@ func ApplySuggestion(ctx context.Context, doer *user_model.User, repo *repo_mode
 		return nil, errApplyBusy
 	}
 	defer release()
+	if err := catchUpRepoAgentTasks(ctx, repo.ID); err != nil { // a fix task whose create stopped before its projection counts
+		return nil, err
+	}
 	return applySuggestionLocked(ctx, doer, pr, s.ID, clientKey)
 }
 
@@ -151,8 +154,8 @@ func applySuggestionLocked(ctx context.Context, doer *user_model.User, pr *issue
 			return answer, db.WithTx(ctx, func(ctx context.Context) error { return writeApplyReceipt(ctx, pr, s, key, answer) })
 		}
 	}
-	if s.AppliedSHA != "" {
-		return nil, appliedErr(s)
+	if err := fixRefusal(s); err != nil {
+		return nil, err
 	}
 	head, err := revParseCommit(ctx, pr.HeadRepo, git.BranchPrefix+pr.HeadBranch)
 	if err != nil {

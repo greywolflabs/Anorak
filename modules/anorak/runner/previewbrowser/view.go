@@ -449,7 +449,10 @@ func (v *Viewing) WriteMsg(ctx context.Context, msg agent.PictureMsg) error {
 	v.p.mu.Lock()
 	view := v.p.view
 	v.p.mu.Unlock()
-	inView := func(x, y float64) bool { return x <= float64(view.Width) && y <= float64(view.Height) }
+	// a panel resized ahead of its view message isn't refused: past the view is at its edge
+	inView := func(x, y float64) (float64, float64) {
+		return min(x, float64(view.Width)), min(y, float64(view.Height))
+	}
 	c, s := v.cdp, v.p.Tab().Session
 	switch m.T {
 	case agent.PictureMsgAck:
@@ -457,10 +460,8 @@ func (v *Viewing) WriteMsg(ctx context.Context, msg agent.PictureMsg) error {
 	case agent.PictureMsgView:
 		return v.resize(ctx, m.View().Fit())
 	case agent.PictureMsgPointer:
-		if !inView(m.X, m.Y) {
-			return agent.ErrPictureMessage
-		}
-		params := map[string]any{"x": m.X, "y": m.Y, "modifiers": m.Mods}
+		x, y := inView(m.X, m.Y)
+		params := map[string]any{"x": x, "y": y, "modifiers": m.Mods}
 		switch m.A {
 		case "down", "up":
 			if m.A == "up" {
@@ -470,7 +471,7 @@ func (v *Viewing) WriteMsg(ctx context.Context, msg agent.PictureMsg) error {
 			params["button"], params["buttons"], params["clickCount"] = cmpButton(m.Button), m.Buttons, max(m.Clicks, 1)
 		case "move":
 			params["type"], params["button"], params["buttons"] = "mouseMoved", cmpButton(m.Button), m.Buttons
-			v.cursorLater(m.X, m.Y)
+			v.cursorLater(x, y)
 		case "wheel":
 			params["type"], params["deltaX"], params["deltaY"] = "mouseWheel", m.DX, m.DY
 			v.scrolled()
@@ -503,10 +504,8 @@ func (v *Viewing) WriteMsg(ctx context.Context, msg agent.PictureMsg) error {
 	case agent.PictureMsgTouch:
 		points := make([]map[string]any, 0, len(m.Points))
 		for _, p := range m.Points {
-			if !inView(p.X, p.Y) {
-				return agent.ErrPictureMessage
-			}
-			points = append(points, map[string]any{"x": p.X, "y": p.Y, "id": p.ID})
+			x, y := inView(p.X, p.Y)
+			points = append(points, map[string]any{"x": x, "y": y, "id": p.ID})
 		}
 		typ := map[string]string{"start": "touchStart", "move": "touchMove", "end": "touchEnd", "cancel": "touchCancel"}[m.A]
 		if m.A == "end" {

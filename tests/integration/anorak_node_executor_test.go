@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
 	anorak_model "gitea.dev/models/anorak"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -37,8 +39,11 @@ import (
 	"gitea.dev/modules/anorak/pipeline"
 	"gitea.dev/modules/anorak/runner"
 	"gitea.dev/modules/anorak/runner/runnertest"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/secret"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 	webhook_module "gitea.dev/modules/webhook"
@@ -183,6 +188,7 @@ func TestAnorakNodeExecutor(t *testing.T) {
 
 		files := map[string]string{"pipelines/nobody.yaml": agentReview("claude", "pass", "          when-no-starter: user2\n"), "pipelines/summarize.yaml": mockupSummarize(t)}
 		files["pipelines/summarize-nobody.yaml"] = withoutLine(files["pipelines/summarize.yaml"], "when-no-starter")
+		files["pipelines/before.yaml"] = strings.Replace(agentReview("claude", "pass", "          when-no-starter: user2\n"), "on: workflow_call", "on:\n  before_publishing:", 1)
 		for _, name := range []string{"security-review", "release-notes", "comment-findings"} { // the mockup's own nodes
 			b, err := os.ReadFile("../../modules/anorak/pipeline/testdata/nodes/" + name + ".yaml")
 			require.NoError(t, err)
@@ -202,7 +208,7 @@ func TestAnorakNodeExecutor(t *testing.T) {
 		var promptMu sync.Mutex
 		var promptSeen []string // each prompt node turn's folder and tools
 		var promptText string   // the last prompt node turn's prompt
-		var securityPrompt, leakPrompt string
+		var securityPrompt, leakPrompt, beforePrompt string
 		script := func(s *runnertest.Session) {
 			submit := func(v string) {
 				for _, tool := range s.Turn.Tools {
@@ -254,6 +260,11 @@ func TestAnorakNodeExecutor(t *testing.T) {
 				s.Event(agent.KindToolResult, agent.ToolResult{CallID: "c1", Status: agent.ToolOK, Output: "ok"})
 				s.Event(agent.KindMessageAgent, agent.MessageAgent{Text: "No public API changes."})
 				submit(`{"verdict":"` + mode + `","notes":"two new tests"}`)
+			case "before": // the agent before each push says no
+				promptMu.Lock()
+				beforePrompt = scriptedPrompt(s)
+				promptMu.Unlock()
+				submit(`{"ok":false,"reason":"A TODO is left."}`)
 			case "secfail":
 				promptMu.Lock()
 				securityPrompt = scriptedPrompt(s)
@@ -384,6 +395,165 @@ func TestAnorakNodeExecutor(t *testing.T) {
 			task := builtinTaskOf(t, run, "review")
 			assert.Equal(t, "fail", outputs(task)["verdict"], "later jobs still see what it returned")
 			assert.Contains(t, taskLogText(t, task.ID), "fail-if is true")
+		})
+
+		t.Run("BeforePublishing", func(t *testing.T) { // rule 18: the agent before each push runs on the built-in runner as the admin
+			dir := t.TempDir()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/user":
+					_ = json.NewEncoder(w).Encode(map[string]string{"login": "tj"})
+				case r.URL.Path == "/user/repos", strings.HasPrefix(r.URL.Path, "/repositories/"), strings.HasPrefix(r.URL.Path, "/repos/"):
+					if r.Method == http.MethodPost {
+						w.WriteHeader(http.StatusCreated)
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"id": 8, "name": "before", "private": true, "default_branch": "main",
+						"owner": map[string]string{"login": "tj"}, "permissions": map[string]bool{"push": true},
+					})
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			defer anorak_service.MockGitHub(srv.URL, "file://"+dir+"/")()
+			enc, err := secret.EncryptSecret(setting.SecretKey, "ghp_before1234")
+			require.NoError(t, err)
+			require.NoError(t, anorak_model.SaveGitHostSignIn(ctx, &anorak_model.GitHostSignIn{UserID: user2.ID, Host: "github", Kind: "classic", TokenEnc: enc, TokenHint: "1234", Login: "tj"}))
+			hostRepo := filepath.Join(dir, "tj", "before.git")
+			_, _, err = gitcmd.NewCommand("init", "--bare", "--quiet").AddDynamicArguments(hostRepo).RunStdString(ctx)
+			require.NoError(t, err)
+			hostRef := func(ref string) string {
+				out, _, _ := gitcmd.NewCommand("rev-parse", "--verify", "--quiet").AddDynamicArguments(ref).WithDir(hostRepo).RunStdString(ctx)
+				return strings.TrimSpace(out)
+			}
+			_, err = anorak_service.Publish(ctx, user2, rig.codeRepo, api.PublishOption{Owner: "tj", Name: "before", Private: true, Sync: "all"})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool { return hostRef("refs/heads/main") == rig.codeSHA }, 20*time.Second, 50*time.Millisecond, "with nothing before each push it goes")
+
+			// the admin saves One agent in the dialog; a push to Anorak then waits for it, and its no holds the push
+			admin := loginUser(t, "user2")
+			admin.MakeRequest(t, NewRequestWithValues(t, "POST", rig.codeRepo.Link()+"/settings/publish/change", map[string]string{
+				"sync": "all", "before_kind": "agent", "before_engine": "claude", "before_prompt": "MODE:before Keep ${{ github.token }} as text.", "before_mode": "check",
+			}), http.StatusOK)
+			pushed := testCreateFileInBranch(t, user2, rig.codeRepo, createFileInBranchOptions{OldBranch: "main", NewBranch: "before-check"}, map[string]string{"todo.txt": "TODO"}).Commit.SHA
+			var held api.PublishAttempt
+			require.Eventually(t, func() bool {
+				s, err := anorak_service.GetPublishState(ctx, user2, rig.codeRepo)
+				require.NoError(t, err)
+				if len(s.Attempts) == 1 && s.Attempts[0].State == "held" {
+					held = s.Attempts[0]
+					return true
+				}
+				return false
+			}, 30*time.Second, 50*time.Millisecond, "the agent's no holds the push")
+			assert.Equal(t, []string{"refs/heads/before-check", "said_no", "A TODO is left.", pushed}, []string{held.Ref, held.Reason, held.Message, held.Commit})
+			promptMu.Lock()
+			assert.Contains(t, beforePrompt, "Anorak is about to push branch before-check of this repository to GitHub, tj/before")
+			assert.Contains(t, beforePrompt, "Keep ${{ github.token }} as text.", "the admin's prompt is text, not an expression")
+			promptMu.Unlock()
+			runID, err := strconv.ParseInt(path.Base(held.RunURL), 10, 64)
+			require.NoError(t, err, held.RunURL)
+			run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: runID})
+			assert.Equal(t, []any{user2.ID, false}, []any{run.ApprovedBy, run.NeedApproval}, "approved as the admin it runs as")
+			assert.Empty(t, hostRef("refs/heads/before-check"), "nothing was pushed")
+
+			admin.MakeRequest(t, NewRequestWithValues(t, "POST", rig.codeRepo.Link()+"/settings/publish/push-anyway", map[string]string{"ref": held.Ref, "attempt": "stale"}), http.StatusConflict)
+			admin.MakeRequest(t, NewRequestWithValues(t, "POST", rig.codeRepo.Link()+"/settings/publish/push-anyway", map[string]string{"ref": held.Ref, "attempt": held.Attempt}), http.StatusOK)
+			require.Eventually(t, func() bool { return hostRef("refs/heads/before-check") == pushed }, 20*time.Second, 50*time.Millisecond, "Push anyway sends that commit")
+
+			token := getUserToken(t, user2.Name, auth_model.AccessTokenScopeWriteRepository)
+			req := NewRequestWithJSON(t, "PUT", "/api/v1/repos/"+rig.codeRepo.FullName()+"/publish/before-push", api.PublishBeforePushOption{Kind: "nothing"}).AddTokenAuth(token)
+			assert.Equal(t, "nothing", DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PublishState{}).BeforePush.Kind)
+			require.NoError(t, anorak_service.StopPublishing(ctx, user2, rig.codeRepo))
+		})
+
+		t.Run("BeforePublishingPipeline", func(t *testing.T) { // rule 18: a pipeline before each push, nobody's, decides the push
+			dir := t.TempDir()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/user":
+					_ = json.NewEncoder(w).Encode(map[string]string{"login": "tj"})
+				case r.URL.Path == "/user/repos", strings.HasPrefix(r.URL.Path, "/repositories/"), strings.HasPrefix(r.URL.Path, "/repos/"):
+					if r.Method == http.MethodPost {
+						w.WriteHeader(http.StatusCreated)
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"id": 9, "name": "before-pipe", "private": true, "default_branch": "main",
+						"owner": map[string]string{"login": "tj"}, "permissions": map[string]bool{"push": true},
+					})
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			defer anorak_service.MockGitHub(srv.URL, "file://"+dir+"/")()
+			enc, err := secret.EncryptSecret(setting.SecretKey, "ghp_beforepipe1234")
+			require.NoError(t, err)
+			require.NoError(t, anorak_model.SaveGitHostSignIn(ctx, &anorak_model.GitHostSignIn{UserID: user2.ID, Host: "github", Kind: "classic", TokenEnc: enc, TokenHint: "1234", Login: "tj"}))
+			hostRepo := filepath.Join(dir, "tj", "before-pipe.git")
+			_, _, err = gitcmd.NewCommand("init", "--bare", "--quiet").AddDynamicArguments(hostRepo).RunStdString(ctx)
+			require.NoError(t, err)
+			hostRef := func(ref string) string {
+				out, _, _ := gitcmd.NewCommand("rev-parse", "--verify", "--quiet").AddDynamicArguments(ref).WithDir(hostRepo).RunStdString(ctx)
+				return strings.TrimSpace(out)
+			}
+			_, err = anorak_model.AddCILink(ctx, rig.codeRepo.ID, rig.ciRepo.ID, user2.ID)
+			require.NoError(t, err)
+			require.NoError(t, anorak_service.SyncStartRules(ctx, rig.ciRepo, anorak_service.TriggerChangeBy{Doer: user2}, false))
+			def, err := anorak_service.ReadNodeDefinition(ctx, rig.ciRepo, rig.ciSHA, "pipelines/before.yaml", "review")
+			require.NoError(t, err)
+			require.NoError(t, anorak_model.SaveNodeRunAsOK(ctx, &anorak_model.NodeRunAsOK{OwnerID: rig.ciRepo.OwnerID, CIRepoID: rig.ciRepo.ID, File: "pipelines/before.yaml", Node: "review", UserID: user2.ID, Hash: def.Hash}))
+			_, err = anorak_service.Publish(ctx, user2, rig.codeRepo, api.PublishOption{Owner: "tj", Name: "before-pipe", Private: true, Sync: "all"})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool { return hostRef("refs/heads/main") != "" }, 20*time.Second, 50*time.Millisecond, "with nothing before each push it goes")
+
+			// the dialog lists the pipeline and saves it; a push to Anorak waits for its run, which runs as the node's
+			// when-no-starter person, and its pass sends the push
+			admin := loginUser(t, "user2")
+			var pipelines []api.PublishBeforePipeline
+			DecodeJSON(t, admin.MakeRequest(t, NewRequest(t, "GET", rig.codeRepo.Link()+"/settings/publish/pipelines"), http.StatusOK), &pipelines)
+			i := slices.IndexFunc(pipelines, func(p api.PublishBeforePipeline) bool { return p.File == "pipelines/before.yaml" })
+			require.GreaterOrEqual(t, i, 0, "%+v", pipelines)
+			assert.Empty(t, pipelines[i].Problem)
+			admin.MakeRequest(t, NewRequestWithValues(t, "POST", rig.codeRepo.Link()+"/settings/publish/change", map[string]string{
+				"sync": "all", "before_kind": "pipeline", "before_trigger": strconv.FormatInt(pipelines[i].ID, 10),
+			}), http.StatusOK)
+			oldMain := hostRef("refs/heads/main")
+			pushed := testCreateFileInBranch(t, user2, rig.codeRepo, createFileInBranchOptions{OldBranch: "main"}, map[string]string{"notes.txt": "before publishing"}).Commit.SHA
+			move := unittest.AssertExistsAndLoadBean(t, &anorak_model.PublishMove{RepoID: rig.codeRepo.ID, NewSHA: pushed})
+			assert.Equal(t, []any{oldMain, user2.ID, int64(0)}, []any{move.OldSHA, move.PusherID, move.Run}, "a person's push, recorded as it landed")
+			var passed api.PublishAttempt
+			require.Eventually(t, func() bool {
+				s, err := anorak_service.GetPublishState(ctx, user2, rig.codeRepo)
+				require.NoError(t, err)
+				for _, a := range s.Attempts {
+					if a.Ref == "refs/heads/main" && a.Commit == pushed && a.State == "passed" {
+						passed = a
+						return true
+					}
+				}
+				return false
+			}, 30*time.Second, 50*time.Millisecond, "the pipeline's pass lets the push go")
+			require.Eventually(t, func() bool { return hostRef("refs/heads/main") == pushed }, 20*time.Second, 50*time.Millisecond)
+			runID, err := strconv.ParseInt(path.Base(passed.RunURL), 10, 64)
+			require.NoError(t, err, passed.RunURL)
+			run := unittest.AssertExistsAndLoadBean(t, &anorak_model.Run{ID: runID})
+			assert.Equal(t, []any{anorak_service.BeforePublishingEvent, int64(0), true}, []any{run.TriggerEvent, run.TriggerUserID, run.NoStatus})
+			runFiles, err := anorak_model.ListRunFiles(ctx, run.ID)
+			require.NoError(t, err)
+			require.Len(t, runFiles, 1)
+			actionRun := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: runFiles[0].ActionRunID})
+			assert.Equal(t, []any{user_model.ActionsUserID, false}, []any{actionRun.ApprovedBy, actionRun.NeedApproval}, "let go by Anorak, which is nobody")
+			assert.Equal(t, user2.ID, agentTaskOf(builtinTaskOf(t, actionRun, "review")).DriverID, "the node's when-no-starter person")
+
+			token := getUserToken(t, user2.Name, auth_model.AccessTokenScopeWriteRepository)
+			req := NewRequest(t, "GET", "/api/v1/repos/"+rig.codeRepo.FullName()+"/publish/before-push/pipelines").AddTokenAuth(token)
+			assert.NotEmpty(t, *DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &[]api.PublishBeforePipeline{}))
+			req = NewRequestWithJSON(t, "PUT", "/api/v1/repos/"+rig.codeRepo.FullName()+"/publish/before-push", api.PublishBeforePushOption{Kind: "pipeline", Trigger: pipelines[i].ID}).AddTokenAuth(token)
+			assert.Equal(t, "pipelines/before.yaml", DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PublishState{}).BeforePush.Pipeline.File, "the same choice again")
+			require.NoError(t, anorak_service.StopPublishing(ctx, user2, rig.codeRepo))
+			require.NoError(t, anorak_service.UnlinkCIRepo(ctx, user2, rig.codeRepo, rig.ciRepo.ID))
 		})
 
 		t.Run("PromptNodeReturnsBody", func(t *testing.T) { // the mockup's summarize node

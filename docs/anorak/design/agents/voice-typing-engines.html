@@ -1,0 +1,224 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Anorak voice typing: pick what writes it out</title>
+<style>
+  body{margin:0;background:#0e0f14;padding:16px}
+  .mk{--bg:#14151b;--panel:#1b1c24;--panel2:#22232d;--line:#2e3040;--line2:#3a3d50;--text:#e6e6ef;--dim:#9a9bb0;--faint:#6d6e84;--purple:#925beb;--blue:#4183c4;--green:#3fb950;--amber:#d29922;
+    font:14px/20px system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);display:flex;flex-direction:column;gap:26px;max-width:980px;margin:0 auto}
+  .mk *{box-sizing:border-box}
+  h1{font:600 18px/26px system-ui;margin:0}
+  .lead{color:var(--dim);margin:4px 0 0}
+  .cap{font:600 11px/1 system-ui;color:#ccc;opacity:.75;letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px 2px}
+  .note{color:#8a8b9c;margin:8px 2px 0;font-size:12px;line-height:18px}
+  .note b{color:#c9c9d6;font-weight:600}
+  .stage{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:22px 26px}
+  .dim{color:var(--dim)} .faint{color:var(--faint)}
+  svg{display:block;flex:none}
+  /* the section, as templates/admin/agents_voice_typing.tmpl renders it */
+  .hd{padding:10px 14px;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:6px 6px 0 0;font-weight:600}
+  .bd{border:1px solid var(--line);border-radius:0 0 6px 6px;padding:14px;display:flex;flex-direction:column;gap:16px;background:var(--bg);position:relative}
+  .field label{display:block;font-weight:600;margin-bottom:6px;font-size:13px}
+  .field small,.help{display:block;color:var(--faint);font-size:13px;line-height:20px;margin-top:6px}
+  .input{border:1px solid var(--line);border-radius:4px;background:#101116;padding:8px 14px;color:var(--text);min-height:38px}
+  .input.ph{color:var(--faint)}
+  .sel{border:1px solid var(--line);border-radius:4px;background:#101116;padding:8px 14px;display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:38px}
+  .sel::after{content:"";border:4px solid transparent;border-top-color:var(--dim);margin-top:4px}
+  .sel .l{display:flex;align-items:center;gap:8px}
+  .two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);background:var(--panel2);color:var(--text);border-radius:4px;padding:8px 14px;font:500 13px/18px system-ui;white-space:nowrap}
+  .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.sm{padding:5px 10px}
+  .rowb{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .grow{flex:1}
+  /* the open menu */
+  .menu{border:1px solid var(--line2);border-radius:4px;background:#1a1b23;box-shadow:0 8px 24px rgba(0,0,0,.5);margin-top:-12px;overflow:hidden}
+  .menu .it{display:flex;gap:10px;align-items:flex-start;padding:9px 14px;border-top:1px solid var(--line)}
+  .menu .it:first-child{border-top:0}
+  .menu .it.on{background:var(--panel2)}
+  .menu .it b{font-weight:600;display:block}
+  .menu .it span.d{color:var(--dim);font-size:13px}
+  .menu .grp{padding:6px 14px 4px;font:600 11px/16px system-ui;color:var(--faint);letter-spacing:.04em;text-transform:uppercase;border-top:1px solid var(--line);background:#16171e}
+  .ico{width:16px;height:16px;margin-top:2px;color:var(--dim)}
+  /* the model list */
+  .models{border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .models .top{display:flex;gap:10px;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .models .top .input{flex:1;min-height:32px;padding:5px 10px}
+  .m{display:flex;gap:14px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}
+  .m:first-of-type{border-top:0}
+  .m .n{font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .m .d{color:var(--dim);font-size:13px}
+  .m .s{color:var(--faint);font-size:13px;display:flex;gap:14px;flex-wrap:wrap}
+  .m .s b{color:var(--text);font-weight:600}
+  .m.use{background:rgba(63,185,80,.06);box-shadow:inset 2px 0 var(--green)}
+  .tag{font:500 11px/16px system-ui;border:1px solid var(--line2);border-radius:4px;padding:1px 6px;color:var(--dim);display:inline-flex;gap:4px;align-items:center}
+  .tag.live{color:#c9b3f5;border-color:rgba(146,91,235,.5)}
+  .tag.ok{color:var(--green);border-color:#2c5f37}
+  .bar{height:6px;border-radius:3px;background:var(--panel2);flex:1;max-width:260px;overflow:hidden}
+  .prog{display:flex;gap:10px;align-items:center;margin-top:6px;color:var(--dim);font-size:13px}
+  .bar i{display:block;height:100%;width:62%;background:var(--blue)}
+  .chk{display:flex;gap:10px;align-items:flex-start}
+  .box{width:16px;height:16px;border-radius:3px;background:var(--blue);display:grid;place-items:center;color:#fff;margin-top:2px;flex:none}
+  .result{border:1px solid #2c5f37;background:rgba(63,185,80,.08);border-radius:4px;padding:10px 14px;font-size:13px}
+  .warn{border:1px solid #6b5416;background:rgba(210,153,34,.08);border-radius:4px;padding:10px 14px;font-size:13px;color:#e3c77a}
+  @media (max-width:700px){.two{grid-template-columns:1fr}.m{flex-wrap:wrap}}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="mic" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1a2.75 2.75 0 0 0-2.75 2.75v4a2.75 2.75 0 0 0 5.5 0v-4A2.75 2.75 0 0 0 8 1Zm-1.25 2.75a1.25 1.25 0 0 1 2.5 0v4a1.25 1.25 0 0 1-2.5 0ZM3.75 7a.75.75 0 0 1 .75.75 3.5 3.5 0 0 0 7 0 .75.75 0 0 1 1.5 0 5 5 0 0 1-4.25 4.944V14.5h1.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5h1.5v-1.806A5 5 0 0 1 3 7.75.75.75 0 0 1 3.75 7Z"/></symbol>
+  <symbol id="off" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M2 2l12 12M5.5 5v3a2.5 2.5 0 0 0 4.2 1.8M10.5 7V4a2.5 2.5 0 0 0-4.6-1.4M3.5 8a4.5 4.5 0 0 0 7.4 3.4M12.5 8c0 .5-.1 1-.2 1.4M8 12.5V15"/></symbol>
+  <symbol id="srv" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2 3.5h12v4H2zM2 8.5h12v4H2z"/><circle cx="4.5" cy="5.5" r=".9" fill="currentColor"/><circle cx="4.5" cy="10.5" r=".9" fill="currentColor"/></symbol>
+  <symbol id="link" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-1 1M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l1-1"/></symbol>
+  <symbol id="cloud" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M4.5 12.5a3 3 0 0 1-.4-6 4 4 0 0 1 7.7 1 2.5 2.5 0 0 1-.3 5z"/></symbol>
+  <symbol id="dl" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></symbol>
+  <symbol id="check" viewBox="0 0 16 16"><path fill="currentColor" d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></symbol>
+  <symbol id="wave" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M2 7v2M5 4.5v7M8 2.5v11M11 5v6M14 7v2"/></symbol>
+</svg>
+
+<div class="mk">
+  <div>
+    <h1>Voice typing: pick what writes it out</h1>
+    <p class="lead">One menu on Site Administration › Agents › Voice typing. Anorak can download a speech model and run it itself, keep using a speech server you run, or send the sound to a cloud service with your key. The mic in the prompt boxes stays as it is.</p>
+  </div>
+  <section>
+    <p class="cap">1 · The menu, open</p>
+    <div class="stage"><div class="hd">Voice typing</div>
+    <div class="bd">
+      <div class="field">
+        <label>Write it out with</label>
+        <div class="sel"><span class="l"><svg class="ico" style="margin:0"><use href="#srv"/></svg>This Anorak server</span></div>
+      </div>
+      <div class="menu">
+        <div class="it"><svg class="ico"><use href="#off"/></svg><div><b>Off</b><span class="d">No mic in the prompt boxes.</span></div></div>
+        <div class="it on"><svg class="ico"><use href="#srv"/></svg><div><b>This Anorak server</b><span class="d">Anorak downloads a speech model and runs it itself. Nothing else to set up, and no voice leaves the server.</span></div></div>
+        <div class="it"><svg class="ico"><use href="#link"/></svg><div><b>Your own speech server</b><span class="d">A whisper.cpp server or any OpenAI-style address you run. What Anorak does today.</span></div></div>
+        <div class="grp">Cloud, with your key</div>
+        <div class="it"><svg class="ico"><use href="#cloud"/></svg><div><b>OpenAI</b></div></div>
+        <div class="it"><svg class="ico"><use href="#cloud"/></svg><div><b>Grok Voice Transcribe</b></div></div>
+        <div class="it"><svg class="ico"><use href="#cloud"/></svg><div><b>OpenRouter</b></div></div>
+      </div>
+    </div></div>
+    <p class="note"><b>Off</b> replaces today's "Show a mic in the prompt boxes" tick box. A server already set up keeps working: it opens as <b>Your own speech server</b>.</p>
+  </section>
+
+  <section>
+    <p class="cap">2 · This Anorak server: pick a model</p>
+    <div class="stage"><div class="hd">Voice typing</div>
+    <div class="bd">
+      <div class="two">
+        <div class="field">
+          <label>Write it out with</label>
+          <div class="sel"><span class="l"><svg class="ico" style="margin:0"><use href="#srv"/></svg>This Anorak server</span></div>
+        </div>
+        <div class="field">
+          <label>Language</label>
+          <div class="sel">English</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>Model</label>
+        <div class="models">
+          <div class="top"><div class="input ph">Search models</div><span class="dim" style="font-size:13px">Models for English · best first</span></div>
+          <div class="m use">
+            <div class="grow">
+              <div class="n">Parakeet Unified English 0.6B <span class="tag">★ Recommended</span><span class="tag live"><svg width="12" height="12"><use href="#wave"/></svg>Words while you talk</span><span class="tag ok">In use</span></div>
+              <div class="d">Best all-around choice for English dictation</div>
+              <div class="s"><span>English: <b>A-</b> (3.99% wrong)</span><span>Speed: <b>2.15 s</b> per 30 s of talk</span><span>697 MB</span></div>
+            </div>
+            <span class="btn sm">Remove</span>
+          </div>
+          <div class="m">
+            <div class="grow">
+              <div class="n">Nemotron Streaming 3.5 <span class="tag">★ Recommended</span><span class="tag live"><svg width="12" height="12"><use href="#wave"/></svg>Words while you talk</span></div>
+              <div class="d">Fast and accurate in many European languages</div>
+              <div class="s"><span>English: <b>B</b> (7.9% wrong)</span><span>Speed: <b>2.83 s</b> per 30 s</span><span>28 languages</span><span>716 MB</span></div>
+              <div class="prog"><div class="bar"><i></i></div><span>Downloading, 444 of 716 MB</span></div>
+            </div>
+            <span class="btn sm">Cancel</span>
+          </div>
+          <div class="m">
+            <div class="grow">
+              <div class="n">Canary 180M Flash <span class="tag">★ Recommended</span></div>
+              <div class="d">Tiny, fast, and runs well on any hardware</div>
+              <div class="s"><span>English: <b>B+</b> (5.98% wrong)</span><span>Speed: <b>1.38 s</b> per 30 s</span><span>4 languages</span><span>208 MB</span></div>
+            </div>
+            <span class="btn sm"><svg width="14" height="14"><use href="#dl"/></svg>Download</span>
+          </div>
+          <div class="m">
+            <div class="grow">
+              <div class="n">Whisper Large v3 Turbo</div>
+              <div class="d">Accurate in many languages. Slow without a graphics card</div>
+              <div class="s"><span>Speed: <b>20.98 s</b> per 30 s</span><span>100 languages</span><span>845 MB</span></div>
+            </div>
+            <span class="btn sm"><svg width="14" height="14"><use href="#dl"/></svg>Download</span>
+          </div>
+          <div class="m" style="background:var(--panel)">
+            <div class="input ph grow" style="min-height:32px;padding:5px 10px">Already have the file? Paste its path on the server</div>
+            <span class="btn sm">Use it</span>
+          </div>
+        </div>
+        <small>Speed is measured on an ordinary processor, without a graphics card. Models download from Hugging Face to Anorak's data folder; each shows its licence before the download starts.</small>
+      </div>
+      <div class="field">
+        <label>Words it should know</label>
+        <div class="input">Anorak, Proxmox, Kubernetes</div>
+        <small>Names it would otherwise misspell. Comma separated.</small>
+      </div>
+      <div class="chk"><span class="box"><svg width="12" height="12"><use href="#check"/></svg></span><div><b style="font-weight:600">Skip silence</b><span class="help" style="margin-top:0">Only the parts with talking are written out, so quiet moments cost nothing.</span></div></div>
+      <div class="chk"><span class="box"><svg width="12" height="12"><use href="#check"/></svg></span><div><b style="font-weight:600">Leave out filler words</b><span class="help" style="margin-top:0">Drops "um" and "uh".</span></div></div>
+      <div class="rowb"><span class="btn"><svg width="14" height="14"><use href="#mic"/></svg>Test with my voice</span><span class="btn">Test with a sample</span><span class="grow"></span><span class="btn primary">Save</span></div>
+      <div class="result">Works. Heard "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country." in 0.9 s (Parakeet Unified English 0.6B, on this server).</div>
+    </div></div>
+    <p class="note">The list shows the models that know the picked language, the recommended ones first, with the same marks T3 shows. A model marked <b>Words while you talk</b> writes as you speak, so there is hardly any wait after you stop. Picking a model that isn't downloaded starts its download; Save is enough once it's there.</p>
+  </section>
+
+  <section>
+    <p class="cap">3 · Your own speech server: as today</p>
+    <div class="stage"><div class="hd">Voice typing</div>
+    <div class="bd">
+      <div class="two">
+        <div class="field">
+          <label>Write it out with</label>
+          <div class="sel"><span class="l"><svg class="ico" style="margin:0"><use href="#link"/></svg>Your own speech server</span></div>
+        </div>
+        <div class="field">
+          <label>Language</label>
+          <div class="sel">Browser language</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>Speech server address</label>
+        <div class="input">http://whisper.example.lan:8080</div>
+        <small>A Whisper server (whisper.cpp, faster-whisper, Speaches) or any service with an OpenAI-style transcription address.</small>
+      </div>
+      <div class="two" style="grid-template-columns:1fr 1fr">
+        <div class="field"><label>Key</label><div class="input ph">None needed</div></div>
+        <div class="field"><label>Model</label><div class="input ph">Anorak picks one</div></div>
+      </div>
+      <div class="dim" style="font-size:13px">… Words it should know, the two tests and Save, as in frame 2 …</div>
+    </div></div>
+  </section>
+
+  <section>
+    <p class="cap">4 · A cloud service: only a key</p>
+    <div class="stage"><div class="hd">Voice typing</div>
+    <div class="bd">
+      <div class="two">
+        <div class="field">
+          <label>Write it out with</label>
+          <div class="sel"><span class="l"><svg class="ico" style="margin:0"><use href="#cloud"/></svg>OpenAI</span></div>
+        </div>
+        <div class="field">
+          <label>Language</label>
+          <div class="sel">Browser language</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>OpenAI key</label>
+        <div class="input ph">sk-…</div>
+        <small>Stored encrypted and never shown again. It is sent only to OpenAI.</small>
+      </div>
+      <div class="warn">With a cloud service, people's voices leave your server: Anorak sends the sound to OpenAI, which bills your key. The mic's tooltip tells people where their voice goes.</div>
+      <div class="dim" style="font-size:13px">… Words it should know, the two tests and Save, as in frame 2. OpenRouter also gets a model menu, filled from its list …</div>
+    </div></div>
+  </section>
+</div>
+</body></html>

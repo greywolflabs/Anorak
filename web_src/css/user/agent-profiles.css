@@ -6,27 +6,27 @@
 .agent-used,
 .agent-sub,
 .agent-sub-view {
-  --ap-psurf: rgba(146, 91, 235, .14);
-  --ap-pline: rgba(146, 91, 235, .4);
-  --ap-purple: #7d48d8;
-  --ap-eng-bg: #6c6f85;
-  --ap-eng-line: #8a8ca0;
-  --ap-rev-bg: rgba(63, 185, 80, .12);
-  --ap-rev-line: rgba(63, 185, 80, .35);
-  --ap-rev: #2f8a3f;
+  --ap-psurf: rgba(var(--color-anorak-accent-tint-rgb), .14);
+  --ap-pline: rgba(var(--color-anorak-accent-tint-rgb), .4);
+  --ap-purple: var(--color-anorak-accent-text);
+  --ap-eng-bg: var(--color-grey);
+  --ap-eng-line: var(--color-secondary-dark-4);
+  --ap-rev-bg: rgba(var(--color-anorak-green-tint-rgb), .12);
+  --ap-rev-line: rgba(var(--color-anorak-green-tint-rgb), .35);
+  --ap-rev: var(--color-anorak-green-text);
   --ap-edit-bg: var(--color-box-header);
   --ap-open-bg: var(--color-hover);
   --ap-off: var(--color-secondary-dark-2);
   --ap-danger: var(--color-red);
-  --ap-ok: #2f9e47;
+  --ap-ok: var(--color-anorak-green);
   --ap-warn-bg: var(--color-warning-bg);
   --ap-warn-line: var(--color-warning-border);
   --ap-warn: var(--color-warning-text);
-  --ap-tick: #925beb;
+  --ap-tick: var(--color-anorak-accent);
   --ap-line: var(--color-secondary);
   --ap-sep: var(--color-secondary);
   --ap-sel-bg: var(--color-hover);
-  --ap-new-bg: rgba(146, 91, 235, .10);
+  --ap-new-bg: rgba(var(--color-anorak-accent-tint-rgb), .10);
   --ap-in-line: var(--color-secondary-dark-1);
   --ap-in-bg: var(--color-input-background);
   --ap-strong: var(--color-text);
@@ -37,68 +37,26 @@
   --ap-menu-bg: var(--color-menu);
   --ap-menu-hl: var(--ap-psurf);
 }
-:root[data-theme^="gitea-dark"] .agent-profiles,
-:root[data-theme^="gitea-dark"] .agent-eng,
-:root[data-theme^="gitea-dark"] .agent-menu,
-:root[data-theme^="gitea-dark"] .agent-used,
-:root[data-theme^="gitea-dark"] .agent-sub,
-:root[data-theme^="gitea-dark"] .agent-sub-view {
-  --ap-purple: #bd96fa;
-  --ap-eng-bg: #3b3d4a;
-  --ap-eng-line: #55576a;
-  --ap-rev: #7fd18b;
-  --ap-edit-bg: #17181f;
-  --ap-open-bg: #1f2029;
-  --ap-off: #45475a;
-  --ap-danger: #e07070;
-  --ap-ok: #3fb950;
-  --ap-warn-bg: #2b2617;
-  --ap-warn-line: #6b5a22;
-  --ap-warn: #e3c97a;
-  --ap-line: #2f3140;
-  --ap-sep: #2c2e3a;
-  --ap-sel-bg: #262735;
-  --ap-in-line: #3a3c4b;
-  --ap-in-bg: #1f2029;
-  --ap-strong: #e6e8f0;
-  --ap-muted: #8b8fa3;
-  --ap-faint: #7b7f93;
-  --ap-btn-bg: #262733;
-  --ap-danger-line: #6b3a3a;
-  --ap-menu-bg: #20212b;
-  --ap-menu-hl: #2e2a45;
+:root:where([data-color-scheme="dark"]) .agent-profiles,
+:root:where([data-color-scheme="dark"]) .agent-eng,
+:root:where([data-color-scheme="dark"]) .agent-menu,
+:root:where([data-color-scheme="dark"]) .agent-used,
+:root:where([data-color-scheme="dark"]) .agent-sub,
+:root:where([data-color-scheme="dark"]) .agent-sub-view {
+  --ap-edit-bg: var(--color-secondary-light-3);
+  --ap-danger: var(--color-anorak-red-text);
+  --ap-danger-line: var(--color-error-border);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .agent-profiles,
-  :root[data-theme^="gitea-auto"] .agent-eng,
-  :root[data-theme^="gitea-auto"] .agent-menu,
-  :root[data-theme^="gitea-auto"] .agent-used,
-  :root[data-theme^="gitea-auto"] .agent-sub,
-  :root[data-theme^="gitea-auto"] .agent-sub-view {
-    --ap-purple: #bd96fa;
-    --ap-eng-bg: #3b3d4a;
-    --ap-eng-line: #55576a;
-    --ap-rev: #7fd18b;
-    --ap-edit-bg: #17181f;
-    --ap-open-bg: #1f2029;
-    --ap-off: #45475a;
-    --ap-danger: #e07070;
-    --ap-ok: #3fb950;
-    --ap-warn-bg: #2b2617;
-    --ap-warn-line: #6b5a22;
-    --ap-warn: #e3c97a;
-    --ap-line: #2f3140;
-    --ap-sep: #2c2e3a;
-    --ap-sel-bg: #262735;
-    --ap-in-line: #3a3c4b;
-    --ap-in-bg: #1f2029;
-    --ap-strong: #e6e8f0;
-    --ap-muted: #8b8fa3;
-    --ap-faint: #7b7f93;
-    --ap-btn-bg: #262733;
-    --ap-danger-line: #6b3a3a;
-    --ap-menu-bg: #20212b;
-    --ap-menu-hl: #2e2a45;
+  :root:where([data-color-scheme="auto"]) .agent-profiles,
+  :root:where([data-color-scheme="auto"]) .agent-eng,
+  :root:where([data-color-scheme="auto"]) .agent-menu,
+  :root:where([data-color-scheme="auto"]) .agent-used,
+  :root:where([data-color-scheme="auto"]) .agent-sub,
+  :root:where([data-color-scheme="auto"]) .agent-sub-view {
+    --ap-edit-bg: var(--color-secondary-light-3);
+    --ap-danger: var(--color-anorak-red-text);
+    --ap-danger-line: var(--color-error-border);
   }
 }
 
@@ -850,7 +808,7 @@
   content: "";
   width: 7px;
   height: 4px;
-  border-left: 2px solid var(--color-white);
-  border-bottom: 2px solid var(--color-white);
+  border-left: 2px solid var(--color-anorak-accent-contrast);
+  border-bottom: 2px solid var(--color-anorak-accent-contrast);
   transform: rotate(-45deg) translate(1px, -1px);
 }

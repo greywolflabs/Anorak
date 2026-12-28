@@ -32,11 +32,11 @@ what it changed, without leaving the task.
 
 ![A task's page with the terminal open under the chat, in the task's folder, on the task's branch](../../assets/terminal-task.png)
 
-- The drawer's bar says where you are: **this task's folder** and the task's branch. A task that hasn't had a Work turn
+- The drawer's bar says where you are: **This task's folder** and the task's branch. A task that hasn't had a Work turn
   yet has no folder, and the bar says so: see [On a task](#on-a-task).
 - The chat and the message box stay above the drawer and keep working, also while the agent works.
 - The cross, or **Terminal** again, hides the drawer. The shell keeps running, so it's as you left it when you open it
-  again. The arrow opens the same shell on the full-height Terminal page, in a new tab. That page's bar says **this
+  again. The arrow opens the same shell on the full-height Terminal page, in a new tab. That page's bar says **This
   task's folder** too, and the page starts with a link back to the task, its name, which opens the task's chat.
 - **Ctrl+\`** (the key left of 1, whatever your keyboard prints on it) opens and hides the drawer from anywhere on the
   task's page, also from inside the terminal. It's Ctrl on a Mac too, as ⌘+\` switches windows there. Opening puts the
@@ -47,7 +47,7 @@ what it changed, without leaving the task.
 - Reload the page and a drawer you had open comes back. That's kept per task and per browser tab, so a task you open
   for the first time starts with the drawer closed.
 - In a repository set to **One project folder**, tasks work in your project folder, so the drawer opens that folder
-  and says **your project folder, where task #7 runs**. A blue line under the bar says it's the same shell as the
+  and says **Your project folder, where task #7 runs**. A blue line under the bar says it's the same shell as the
   repository's Terminal.
 - Only the task's driver can open it. Anyone else who can run the repository's agents sees the button greyed out, and
   its tooltip says who has the folder. Each person's folders are their own, so **Take over** the task to get one: the
@@ -123,7 +123,7 @@ The bar above the terminal says why. The common reasons:
 
 | Message | What to do |
 |---|---|
-| This repo has no agent host. | A repository admin picks one under **Settings → Agents**. |
+| This repo has no agent host. | A repository admin picks one under **Settings → Agents → Host**. |
 | This repo runs agents in each person's own container, and yours isn't set up yet. | Set it up under **Settings → AI → Agents**. |
 | The host's admin needs to add you before you can use a terminal on it. | The host doesn't run agents for you. Out of the box, only the owner gets agents and terminals: see [Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team). |
 | The repo's agent host has no terminals. | The host's admin adds tmux 3.2 or later to its sandbox config. |

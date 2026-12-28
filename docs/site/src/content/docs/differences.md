@@ -48,7 +48,7 @@ canvas and save live, with agent, approval and tool steps. This page lists what'
   task in any of your repositories, with your tasks in the task list beside it. **Overview**, a tab on the page's
   edge, holds approvals and sign-ins waiting for you, your agents' pull requests, failing pipelines, and whether each
   agent host is online and signed in (see [Getting started](/getting-started/#2-home)). A pill in the top bar of every page
-  sums up your agent hosts, and an **AI** button there leads back to Home and counts the tasks that need you.
+  sums up your agent hosts, and the **Ai** mark where the logo sits leads back to Home and counts the tasks that need you.
 
 ### Agent hosts and the terminal
 
@@ -173,10 +173,11 @@ reference at `/api/swagger` on your server):
   Device** starts ticked, and signing in with another site or a passkey remembers the device too. Signing out cancels
   the device's remembered sign-in on the server as well.
 - **Sign-up is off** on an install made by the install script. People join with an invite link.
-- **No update checker.** Anorak doesn't ask Gitea's servers for new versions.
-- **Dark theme.** New accounts, and pages for people who aren't signed in, use the dark theme by default. Pick
-  another under **Settings → Appearance**, or set `DEFAULT_THEME` under `[ui]` in `app.ini` (`gitea-auto` follows your
-  device).
+- **[Its own update check](/install-and-upgrade/#new-releases).** Once a day Anorak asks anorak.sh for its latest
+  release, never Gitea's servers, and the admin dashboard no longer links Gitea's blog.
+- **[Themes](/themes/).** New accounts, and pages for people who aren't signed in, use the dark theme by default. Pick
+  another from the cards under **Settings → Appearance**, or set `DEFAULT_THEME` under `[ui]` in `app.ini`
+  (`gitea-auto` follows your device). Terminal, Mono and Ember are Anorak's own themes.
 - **Help** in the menus opens these docs, as does **How to start a runner** in the runner list's
   **Create new Runner** menu.
 - **Names.** The app is called Anorak, the command is `anorak` rather than `gitea`, and the install script keeps

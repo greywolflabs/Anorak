@@ -149,10 +149,14 @@ body:has(.agent-workspace) > .page-footer {
 }
 
 .agent-sidebar {
-  --agent-setup-accent: #7d48d8; /* the "+" and its popup, in the purple of the AI button */
-  --agent-setup-tick: #8a5cf0;
-  --agent-setup-surface: rgba(146, 91, 235, .1);
-  --agent-setup-line: rgba(146, 91, 235, .45);
+  --agent-setup-accent: var(--color-anorak-accent-text); /* the "+" and its popup, in the purple of the AI button */
+  --agent-setup-tick: var(--color-anorak-accent);
+  --agent-focus-amber: var(--color-anorak-amber); /* the focus's needs-you numbers and line, as Home's amber */
+  --agent-focus-amber-text: var(--color-anorak-amber-text);
+  --agent-focus-wash: rgba(var(--color-anorak-amber-tint-rgb), .09);
+  --agent-focus-shadow: rgba(0, 0, 0, .18);
+  --agent-setup-surface: rgba(var(--color-anorak-accent-tint-rgb), .1);
+  --agent-setup-line: rgba(var(--color-anorak-accent-tint-rgb), .45);
   position: sticky;
   top: calc(var(--agent-navbar-height) + 14px); /* where the page puts it, under the top bar */
   width: clamp(200px, var(--agent-sidebar-width, 260px), min(560px, 50%)); /* the bounds of side-width.ts */
@@ -164,7 +168,8 @@ body:has(.agent-workspace) > .page-footer {
   max-height: calc(100vh - var(--agent-navbar-height) - 14px);
   overflow-y: auto;
   scrollbar-width: none; /* a bar would cover the rows' ends; wheel, touch and keys still scroll */
-  padding: 0 4px 14px 0; /* the handle adds 8px before its line */
+  scroll-padding-bottom: var(--agent-sidebar-foot, 64px); /* Customize's line, measured by list-layout.ts */
+  padding: 0 4px 0 0; /* the handle adds 8px before its line; Customize's line holds the space below */
 }
 
 .agent-sidebar-scrim {
@@ -199,7 +204,7 @@ body:has(.agent-workspace) > .page-footer {
   outline: none; /* the line is the focus ring */
 }
 
-.agent-workspace.sidebar-resizing {
+:is(.agent-workspace, .agent-list-page).sidebar-resizing {
   cursor: col-resize;
   user-select: none;
 }
@@ -226,13 +231,102 @@ body:has(.agent-workspace) > .page-footer {
     display: none;
   }
 
-  .sidebar-collapsed > .agent-workspace-main {
-    padding-left: 0;
+  .sidebar-collapsed > .agent-list-edge {
+    display: flex;
+  }
+}
+
+.agent-list-edge { /* the tab that opens the hidden list, on the page's left edge: Overview's, mirrored */
+  display: none;
+  flex: none;
+  align-self: stretch;
+  justify-content: center;
+  width: 30px;
+  padding-top: 12px;
+  border-right: 1px solid var(--color-secondary);
+}
+
+/* the list beside a page that is no AI page (templates/repo/agents/list_page_start.tmpl), in a window wide enough
+   to leave the page its room (side-width.ts besidePage): the page scrolls as before and the list stays in view,
+   where the AI pages have it */
+.agent-list-page {
+  --agent-navbar-height: 50px;
+}
+
+@media (min-width: 1100px) {
+  .full.height:has(> .agent-list-page) { /* the list's column and its lines reach the footer, on a short page too */
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
   }
 
-  .sidebar-collapsed .agent-sidebar-toggle.ui.button {
-    display: inline-flex;
-    margin-bottom: 12px;
+  .agent-list-page {
+    flex: 1;
+    display: flex;
+    align-items: flex-start;
+    margin-left: min(var(--page-margin-x), 16px);
+  }
+
+  .agent-list-main {
+    flex: 1;
+    min-width: 0;
+    padding-bottom: var(--page-space-bottom);
+  }
+
+  .agent-list-page > .agent-sidebar {
+    top: 14px; /* the top bar scrolls away here */
+    width: clamp(200px, var(--agent-sidebar-width, 260px), min(560px, 50%, 100% - 800px)); /* besideListRoom */
+    --agent-list-room: calc(100vh - var(--agent-navbar-height) - 51px); /* 14px above it and the footer's 37px: it adds no scrolling to a short page, and stays whole at a long one's end */
+    min-height: min(70vh, var(--agent-list-room));
+    max-height: var(--agent-list-room);
+    margin-top: 14px;
+  }
+
+  .agent-list-page > .agent-list-edge {
+    padding-top: 26px; /* its tab where the AI pages have it */
+  }
+
+  .agent-list-page > .agent-list-edge > .agent-list-tab {
+    position: sticky;
+    top: 12px;
+  }
+
+  .full.height:has(> .fullscreen) > .agent-list-page { /* a part of the page shown over the whole window */
+    display: none;
+  }
+}
+
+@media (max-width: 1099.98px) {
+  .agent-list-page > :is(.agent-sidebar, .agent-sidebar-resize, .agent-list-edge) {
+    display: none;
+  }
+}
+
+/* the pipeline builder has two sides of its own: the list is beside it from 1400px and leaves it 1084px (side-width.ts besideBuilder) */
+@media (min-width: 1100px) and (max-width: 1399.98px) {
+  .agent-list-page:has(.pb-ws) {
+    margin-left: 0;
+  }
+
+  .agent-list-page:has(.pb-ws) > :is(.agent-sidebar, .agent-sidebar-resize, .agent-list-edge) {
+    display: none;
+  }
+}
+
+@media (min-width: 1400px) {
+  .agent-list-page:has(.pb-ws) > .agent-sidebar {
+    width: clamp(200px, var(--agent-sidebar-width, 260px), min(560px, 50%, 100% - 1100px));
+  }
+}
+
+@media print {
+  .agent-list-page {
+    display: block;
+    margin-left: 0;
+  }
+
+  .agent-list-page > :is(.agent-sidebar, .agent-sidebar-resize, .agent-list-edge) {
+    display: none;
   }
 }
 
@@ -276,6 +370,336 @@ body:has(.agent-workspace) > .page-footer {
   box-shadow: none;
   background: transparent;
   color: var(--color-text);
+}
+
+/* the focus (docs/anorak/design/agents/focus.html): its button beside Search tasks, its list, its line */
+.agent-sidebar-find {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.agent-sidebar-find .agent-sidebar-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-sidebar-focus {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  margin-right: 2px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-light-2);
+  cursor: pointer;
+}
+
+.agent-sidebar-focus:hover,
+.agent-sidebar-focus.open,
+.agent-sidebar-focus.on {
+  background: var(--color-button);
+}
+
+.agent-sidebar-focus.on {
+  box-shadow: 0 0 0 1px var(--color-secondary-dark-1);
+}
+
+.agent-sidebar-focus:focus-visible,
+.agent-focus-body.keyed .agent-focus-row.active,
+.agents-home-focus-x:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.agent-sidebar-focus-mark:not(.tw-hidden),
+.agent-sidebar-focus-none:not(.tw-hidden) {
+  display: inline-flex;
+}
+
+.agent-sidebar-focus .repo-tile,
+.agent-focus-tile .repo-tile,
+.agents-home-focus-chip .repo-tile {
+  width: 15px;
+  height: 15px;
+}
+
+.agent-sidebar-focus-more {
+  font-size: 10.5px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-light);
+}
+
+.agent-sidebar-focus-car {
+  font-size: 7px;
+  color: var(--color-text-light-3);
+}
+
+.agent-sidebar-elsewhere {
+  display: flex;
+  flex-wrap: wrap; /* "Show all" goes under the words when both don't fit, never cut */
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--agent-focus-wash);
+  color: var(--agent-focus-amber-text);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.agent-sidebar-elsewhere .agent-dot { /* in the words, so a long line wraps with it */
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+.agent-sidebar-elsewhere-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-sidebar-elsewhere button {
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--agent-setup-accent);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agent-sidebar-elsewhere button:hover {
+  text-decoration: underline;
+}
+
+.agent-sidebar-no-tasks {
+  margin: 0;
+  padding: 4px 10px 2px 29px;
+  font-size: 12px;
+  color: var(--color-text-light-3);
+}
+
+.agent-focus {
+  position: fixed; /* placed under the button by repo-agents-sidebar.ts */
+  inset: auto;
+  width: min(292px, calc(100vw - 16px));
+  max-height: min(440px, calc(100dvh - 80px));
+  margin: 0;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 9px;
+  background: var(--color-box-body);
+  box-shadow: 0 10px 28px var(--agent-focus-shadow);
+  color: var(--color-text-light);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.agent-focus-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  margin-bottom: 6px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--color-primary);
+  color: var(--color-text-light-3);
+}
+
+.agent-focus-search input,
+.agent-focus-search input:focus {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.agent-focus-setup:not(:focus) { /* the keyboard's gear, seen only while it has the focus */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.agent-focus-setup {
+  display: block;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 5px;
+  background: var(--color-hover);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-focus-head {
+  margin: 9px 4px 3px;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--color-text-light-3);
+}
+
+.agent-focus-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agent-focus-row.active {
+  background: var(--color-box-body-highlight);
+  color: var(--color-text);
+}
+
+.agent-focus-tile {
+  display: inline-flex;
+}
+
+.agent-focus-tick { /* placed in its row */
+  position: absolute;
+  visibility: hidden;
+  top: calc(50% - .75px); /* on the tile's corner, whatever the row's height */
+  left: 15px;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-white);
+  box-shadow: 0 0 0 2px var(--color-box-body);
+}
+
+.agent-focus-row[aria-selected="true"] .agent-focus-tick {
+  visibility: visible;
+}
+
+.agent-focus-row.active .agent-focus-tick {
+  box-shadow: 0 0 0 2px var(--color-box-body-highlight);
+}
+
+.agent-focus-tick svg {
+  width: 7px;
+  height: 7px;
+}
+
+.agent-focus-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-focus-count {
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--agent-focus-amber);
+}
+
+.agent-focus-gear {
+  display: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-light-2);
+  cursor: pointer;
+}
+
+.agent-focus-row:hover .agent-focus-gear,
+.agent-focus-row.active .agent-focus-gear {
+  display: inline-flex;
+}
+
+.agent-focus-foot {
+  margin: 6px 0 0;
+  padding: 7px 6px 1px;
+  border-top: 1px solid var(--color-secondary);
+  font-size: 11px;
+  color: var(--color-text-light-3);
+}
+
+.agent-focus-foot-tap,
+.agent-focus-body:empty + .agent-focus-foot {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) { /* no Shift: a tap on a row's icon adds it (agents/focus.ts) */
+  .agent-focus-foot-click {
+    display: none;
+  }
+
+  .agent-focus-foot-tap {
+    display: inline;
+  }
+
+}
+
+@media (hover: none) { /* a finger has no hover: every row shows its gear */
+  .agent-focus-row .agent-focus-gear {
+    display: inline-flex;
+  }
+}
+
+@media (pointer: coarse) { /* the focus at least 32px to tap (docs/anorak/design/agents/focus.html, notes 15 to 18) */
+  .agent-sidebar-focus {
+    height: 32px;
+    min-width: 32px;
+    padding: 0 7px;
+  }
+
+  .agent-focus-row {
+    min-height: 32px;
+    gap: 9px; /* the icon's tap area stops before the name */
+  }
+
+  .agent-focus-tile {
+    margin: -8.5px;
+    padding: 8.5px;
+  }
+
+  .agent-focus-gear {
+    margin: -9px -6px -9px 0;
+    padding: 9px;
+  }
+
+  .agent-sidebar-elsewhere {
+    padding: 0 0 0 7px;
+  }
+
+  .agent-sidebar-elsewhere button {
+    min-height: 32px;
+    padding: 0 8px;
+  }
+}
+
+.agent-focus-none,
+.agent-focus-more {
+  margin: 6px 6px 2px;
+  font-size: 11px;
+  color: var(--color-text-light-3);
 }
 
 .agent-sidebar-head {
@@ -483,12 +907,13 @@ body:has(.agent-workspace) > .page-footer {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding-left: 6px;
+  padding: 0 10px 0 6px;
   border-radius: var(--border-radius-medium);
   cursor: pointer;
 }
 
-.agent-sidebar-repo-line:hover {
+.agent-sidebar-repo-line:hover,
+.agent-sidebar-repo-line[data-live-hold] { /* its menu is open (task-menu.ts) */
   background: var(--color-hover);
 }
 
@@ -640,7 +1065,7 @@ body:has(.agent-workspace) > .page-footer {
 
 .agent-sidebar.editing .agent-sidebar-section > .agent-sidebar-head { /* room for the dots beside the arrow */
   padding-left: 14px;
-  background: rgba(146, 91, 235, .1);
+  background: rgba(var(--color-anorak-accent-tint-rgb), .1);
 }
 
 .agent-sidebar.editing .agent-sidebar-section.ghost > .agent-sidebar-head {
@@ -651,12 +1076,12 @@ body:has(.agent-workspace) > .page-footer {
 
 .agent-sidebar.editing .agent-sidebar-pinned {
   border-radius: var(--border-radius-medium);
-  box-shadow: inset 0 0 0 1px rgba(146, 91, 235, .3);
+  box-shadow: inset 0 0 0 1px rgba(var(--color-anorak-accent-tint-rgb), .3);
 }
 
 .agent-sidebar.editing .agent-sidebar-repos .agent-sidebar-repo-line { /* room for the dots beside the arrow */
   padding-left: 14px;
-  box-shadow: inset 0 0 0 1px rgba(146, 91, 235, .3);
+  box-shadow: inset 0 0 0 1px rgba(var(--color-anorak-accent-tint-rgb), .3);
 }
 
 .agent-sidebar-section.drag,
@@ -672,8 +1097,13 @@ body.agent-side-dragging .agent-sidebar-rows { /* no tooltip of a row that slide
   pointer-events: none;
 }
 
-.agent-side-cz.agent-sidebar-cz { /* the links above have their own space */
-  margin-top: 4px;
+.agent-side-cz.agent-sidebar-cz { /* always at the list's foot, in view as the rows scroll under it */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: auto;
+  padding-bottom: 14px;
+  background: var(--color-body);
 }
 
 .agent-sidebar-customize[aria-disabled="true"] {
@@ -697,7 +1127,7 @@ body.agent-side-dragging .agent-sidebar-rows { /* no tooltip of a row that slide
   align-items: center;
   gap: 7px;
   min-width: 0;
-  padding: 7px 10px 7px 0;
+  padding: 7px 0;
   border: none;
   background: none;
   color: var(--color-text);
@@ -705,6 +1135,37 @@ body.agent-side-dragging .agent-sidebar-rows { /* no tooltip of a row that slide
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.agent-sidebar-repo-new { /* a new task on it: shows with the pointer or the keyboard on the row, always where nothing hovers */
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 2px;
+  border-radius: 5px;
+  background: var(--color-button);
+  box-shadow: 0 0 0 1px var(--color-secondary-dark-1);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.agent-sidebar-repo-new:hover {
+  background: var(--color-button-hover);
+  color: var(--color-text);
+}
+
+.agent-sidebar-repo-line:hover > .agent-sidebar-repo-new,
+.agent-sidebar-repo-line:has(:focus-visible) > .agent-sidebar-repo-new { /* the keyboard's focus: a clicked row doesn't keep it */
+  display: inline-flex;
+}
+
+@media (hover: none) {
+  .agent-sidebar-repo-new {
+    display: inline-flex;
+  }
 }
 
 .agent-sidebar-chev {
@@ -775,16 +1236,14 @@ body.agent-side-dragging .agent-sidebar-rows { /* no tooltip of a row that slide
 }
 
 /* a repo's "+" and its popup (repo-setup.ts) */
-:root[data-theme^="gitea-dark"] .agent-sidebar {
-  --agent-setup-accent: #bd96fa;
-  --agent-setup-tick: #925beb;
-  --agent-setup-surface: rgba(146, 91, 235, .14);
+:root:where([data-color-scheme="dark"]) .agent-sidebar {
+  --agent-focus-shadow: rgba(0, 0, 0, .55);
+  --agent-setup-surface: rgba(var(--color-anorak-accent-tint-rgb), .14);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .agent-sidebar {
-    --agent-setup-accent: #bd96fa;
-    --agent-setup-tick: #925beb;
-    --agent-setup-surface: rgba(146, 91, 235, .14);
+  :root:where([data-color-scheme="auto"]) .agent-sidebar {
+    --agent-focus-shadow: rgba(0, 0, 0, .55);
+    --agent-setup-surface: rgba(var(--color-anorak-accent-tint-rgb), .14);
   }
 }
 
@@ -1168,8 +1627,8 @@ a.agent-sidebar-more { /* a long name's second line starts under the first */
 /* the box that starts a task on Home and a repo's AI page (templates/shared/anorak/task_prompt.tmpl), drawn as
    Home's mockup: square-ish chips, the Work / Plan switch and a purple Start task button */
 .agent-prompt {
-  --prompt-purple: #925beb;
-  --prompt-psurf: rgba(146, 91, 235, .14);
+  --prompt-purple: var(--color-anorak-accent);
+  --prompt-psurf: rgba(var(--color-anorak-accent-tint-rgb), .14);
   width: 100%;
   padding: 12px 14px;
   background: var(--color-box-body);
@@ -1178,7 +1637,8 @@ a.agent-sidebar-more { /* a long name's second line starts under the first */
   transition: border-color .15s;
 }
 
-.agent-prompt:focus-within {
+.agent-prompt:focus-within,
+.agent-prompt:has(.agent-code-lang[aria-expanded="true"]) { /* the language menu holds the focus outside the box */
   border-color: var(--prompt-purple);
 }
 
@@ -1196,6 +1656,534 @@ a.agent-sidebar-more { /* a long name's second line starts under the first */
   color: var(--color-text);
   font-family: inherit;
   font-size: 16px;
+}
+
+/* the code-box editor that takes the textarea's place (modules/prompt-editor), as code-box.html frames 1 and 4 draw it:
+   outside a box it looks like the textarea above */
+.agent-prompt .agent-prompt-editor {
+  max-height: 40vh;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.agent-prompt .agent-prompt-editor.cm-focused {
+  outline: none;
+}
+
+.agent-prompt-editor .cm-scroller {
+  overflow: hidden auto;
+  font-family: inherit;
+  line-height: 22px;
+}
+
+.agent-prompt-editor .cm-content {
+  min-width: 0; /* a code line never wraps; it scrolls inside its box rather than widening the editor */
+  min-height: 56px;
+  padding: 4px 4px 10px;
+  caret-color: var(--color-text);
+}
+
+.agent-prompt-editor .cm-line {
+  padding: 0;
+}
+
+.agent-prompt-editor .cm-placeholder {
+  color: var(--color-placeholder-text);
+}
+
+.agent-prompt-editor .cm-cursor {
+  border-left-color: var(--color-text);
+}
+
+.agent-prompt-editor .cm-selectionBackground,
+.agent-prompt-editor.cm-focused .cm-selectionBackground {
+  background: var(--color-primary-alpha-30);
+}
+
+/* the same editor in a task's reply box (AgentTask.vue), which looks like the textarea it replaces: 14px, 1.5 lines */
+.agent-composer-box .agent-prompt-editor {
+  font: inherit;
+  line-height: 21px;
+  color: var(--color-text);
+  max-height: 50dvh; /* grows with its lines up to half the window, then scrolls */
+}
+
+.agent-composer-box .agent-prompt-editor.cm-focused {
+  outline: none;
+}
+
+.agent-composer-box .agent-prompt-editor .cm-scroller {
+  line-height: 21px;
+}
+
+.agent-composer-box .agent-prompt-editor .cm-content {
+  min-height: 24px;
+  padding: 4px 2px;
+}
+
+@media (min-width: 768px) {
+  .agent-composer-box .agent-prompt-editor .cm-content { /* three lines to write in; phones keep one, the keyboard takes their room */
+    min-height: 63px;
+  }
+}
+
+.agent-composer-box .agent-prompt-editor-off .cm-content { /* as the disabled textarea */
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.agent-composer-box:has(.agent-code-lang[aria-expanded="true"]) { /* the language menu holds the focus outside the box */
+  border-color: var(--color-primary);
+}
+
+.agent-prompt-editor .agent-code-head { /* the gap above the box is the widget's own: CodeMirror measures no margins */
+  padding-top: 8px;
+}
+
+.agent-prompt-editor .agent-code-row,
+.agent-prompt-editor .agent-code-open {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 4px;
+  background: var(--color-markup-code-block);
+  border: 1px solid var(--color-secondary);
+  border-radius: 8px 8px 0 0;
+  color: var(--color-text-light-2);
+  font-family: var(--fonts-regular);
+  font-size: 12.5px;
+  line-height: 20px;
+  cursor: default;
+}
+
+.agent-prompt-editor .agent-code-open { /* the fence line opened for typing */
+  display: block;
+  margin-top: 8px;
+  padding: 3px 12px;
+  color: var(--color-text-light);
+  font-family: var(--fonts-monospace);
+  cursor: text;
+}
+
+.agent-prompt-editor .agent-code-lang { /* a button that opens the language menu (language-menu.ts) */
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 7px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  color: var(--color-text-light);
+  cursor: pointer;
+}
+
+.agent-prompt-editor .agent-code-lang::after {
+  content: "▾";
+  margin-left: -2px; /* the mockup's caret follows a space, not the gap */
+}
+
+.agent-prompt-editor .agent-code-lang:hover,
+.agent-prompt-editor .agent-code-lang[aria-expanded="true"] {
+  background: var(--agent-code-menu-surface);
+  color: var(--color-text);
+}
+
+.agent-prompt-editor .agent-code-lang-icon {
+  display: inline-flex;
+}
+
+.agent-prompt-editor .agent-code-lang-icon:empty {
+  display: none;
+}
+
+.agent-prompt-editor .agent-code-lang svg,
+.agent-code-menu-item svg.git-entry-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.agent-prompt-editor .agent-code-lang-unknown {
+  font-family: var(--fonts-monospace);
+}
+
+.agent-prompt-editor .agent-code-hint {
+  margin-left: auto;
+  color: var(--color-text-light-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.agent-prompt-editor .agent-code-hint kbd {
+  display: inline;
+  padding: 2px 4px;
+  background: none;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 4px;
+  color: var(--color-text-light-2);
+  font: 10.5px/1 var(--fonts-monospace);
+}
+
+.agent-prompt-editor .agent-code-x {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--color-text-light-2);
+  cursor: pointer;
+}
+
+.agent-prompt-editor .agent-code-hint + .agent-code-x {
+  margin-left: 2px;
+}
+
+.agent-prompt-editor .agent-code-x:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+@media (pointer: coarse) {
+  .agent-prompt-editor .agent-code-x {
+    width: 32px;
+    height: 32px;
+  }
+  .agent-prompt-editor .agent-code-lang {
+    min-height: 32px;
+  }
+}
+
+.agent-prompt-editor,
+.agent-code-menu,
+.agent-code-offer {
+  --agent-code-menu-accent: var(--color-anorak-accent-text); /* the purple of the AI button, as the sidebar's setup popup */
+  --agent-code-menu-surface: rgba(var(--color-anorak-accent-tint-rgb), .1);
+}
+:root:where([data-color-scheme="dark"]) :is(.agent-prompt-editor, .agent-code-menu, .agent-code-offer) {
+  --agent-code-menu-surface: rgba(var(--color-anorak-accent-tint-rgb), .14);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where([data-color-scheme="auto"]) :is(.agent-prompt-editor, .agent-code-menu, .agent-code-offer) {
+    --agent-code-menu-surface: rgba(var(--color-anorak-accent-tint-rgb), .14);
+  }
+}
+
+/* the offer under the text after a paste of several lines (prompt-editor.ts), as code-box.html frame 3, mark 9 */
+.agent-code-offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 8px;
+  background: var(--color-box-header);
+  color: var(--color-text-light-2);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.agent-code-offer[hidden] {
+  display: none;
+}
+
+.agent-prompt .agent-code-offer { /* the editor's 10px under the text, then the row's own gap */
+  margin-top: -2px;
+}
+
+.agent-code-offer-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--agent-code-menu-surface);
+  color: var(--agent-code-menu-accent);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.agent-code-offer-x {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-light-2);
+  cursor: pointer;
+}
+
+.agent-code-offer-box:hover {
+  color: var(--color-text);
+}
+
+.agent-code-offer-x:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+@media (pointer: coarse) { /* at least 32px to tap (rule 15) */
+  .agent-code-offer-box {
+    min-height: 32px;
+  }
+  .agent-code-offer-x {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* the code box's language menu, in the top layer (language-menu.ts): under the language, a sheet at phone width */
+.agent-code-menu {
+  position: fixed;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  width: 270px;
+  margin: 0;
+  padding: 6px;
+  background: var(--color-box-body);
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 8px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .45);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text);
+  overflow: visible;
+}
+
+.agent-code-menu-scrim {
+  display: none;
+}
+
+.agent-code-menu-search {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--color-secondary);
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--color-text-light-3);
+}
+
+.agent-code-menu-search:focus-within {
+  border-color: var(--color-secondary-dark-1);
+}
+
+.agent-code-menu-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  line-height: 20px;
+  color: var(--color-text);
+}
+
+.agent-code-menu-search input::placeholder {
+  color: var(--color-text-light-3);
+}
+
+.agent-code-menu-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  outline: 0;
+}
+
+.agent-code-menu-head {
+  margin: 9px 8px 3px;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--color-text-light-3);
+}
+
+.agent-code-menu-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.agent-code-menu-item.active {
+  background: var(--agent-code-menu-surface);
+}
+
+.agent-code-menu-check {
+  margin-left: auto;
+  color: var(--agent-code-menu-accent);
+}
+
+.agent-code-menu-none {
+  padding: 7px 8px;
+  color: var(--color-text-light-2);
+}
+
+.agent-code-menu-foot {
+  flex: none;
+  margin: 4px 8px 3px;
+  padding-top: 7px;
+  border-top: 1px solid var(--color-secondary);
+  font-size: 11.5px;
+  color: var(--color-text-light-3);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .agent-code-menu { /* a sheet from the bottom over the dimmed page, as the where-it-works menu */
+    inset: auto 0 0;
+    width: auto;
+    max-height: 80vh;
+    padding: 12px 8px 16px;
+    border-width: 1px 0 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: none;
+  }
+  .agent-code-menu::backdrop {
+    background: rgba(0, 0, 0, .55);
+  }
+  .agent-code-menu-scrim { /* takes the tap on the dimmed page */
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: -1; /* under the sheet's rows, over the page */
+  }
+  .agent-code-menu-item {
+    padding: 12px 10px; /* a row of at least 44px to tap */
+  }
+}
+
+/* code lines never wrap (rule 10): the box's sideways offset is a text-indent the editor sets, the 12px sides are
+   borders in the box's colour so the shifted code stays inside them, and the frame's sides are shadows */
+.agent-prompt-editor .agent-code-line {
+  overflow: hidden;
+  margin: 0 1px; /* the frame's shadow lines up with the top row's border */
+  padding: 0;
+  background: var(--color-markup-code-block);
+  background-clip: padding-box;
+  border-right: 12px solid var(--color-markup-code-block);
+  border-left: 12px solid var(--color-markup-code-block);
+  box-shadow: -1px 0 0 var(--color-secondary), 1px 0 0 var(--color-secondary);
+  color: var(--color-syntax-text);
+  font-family: var(--fonts-monospace);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.agent-prompt-editor .agent-code-first {
+  padding-top: 10px;
+}
+
+.agent-prompt-editor .agent-code-last {
+  padding-bottom: 10px;
+}
+
+.agent-prompt-editor .agent-code-more { /* more code to the right */
+  mask-image: linear-gradient(to left, transparent, #000 36px);
+}
+
+.agent-prompt-editor .agent-code-probe { /* measures the code font and the room a code line has */
+  position: absolute;
+  top: 0;
+  right: 4px;
+  left: 4px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.agent-prompt-editor .agent-code-foot {
+  padding-bottom: 8px;
+}
+
+.agent-prompt-editor .agent-code-end {
+  min-height: 1px;
+  background: var(--color-markup-code-block);
+  border: 1px solid var(--color-secondary);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+}
+
+.agent-prompt-editor .agent-code-scroll {
+  display: none;
+  overflow-x: auto;
+  margin: 0 12px 2px;
+  scrollbar-width: thin;
+}
+
+.agent-prompt-editor .agent-code-scrolls .agent-code-scroll {
+  display: block;
+}
+
+.agent-prompt-editor .agent-code-scroll > div {
+  height: 1px;
+}
+
+.agent-prompt-editor .agent-code-in .agent-code-row,
+.agent-prompt-editor .agent-code-open.agent-code-in,
+.agent-prompt-editor .agent-code-in .agent-code-end {
+  border-color: var(--color-secondary-dark-1);
+}
+
+.agent-prompt-editor .agent-code-line.agent-code-in {
+  box-shadow: -1px 0 0 var(--color-secondary-dark-1), 1px 0 0 var(--color-secondary-dark-1);
+}
+
+/* colours only inside a box, the file editor's (codeeditor.css), so Markdown around it looks like plain text */
+.agent-code-line .tok-keyword,
+.agent-code-line .tok-atom { color: var(--color-syntax-keyword); }
+.agent-code-line .tok-variableName2 { color: var(--color-syntax-keyword); }
+.agent-code-line .tok-typeName,
+.agent-code-line .tok-className { color: var(--color-syntax-type); }
+.agent-code-line .tok-namespace { color: var(--color-syntax-namespace); }
+.agent-code-line .tok-macroName,
+.agent-code-line .tok-labelName { color: var(--color-syntax-name); }
+.agent-code-line .tok-number { color: var(--color-syntax-number); }
+.agent-code-line .tok-string { color: var(--color-syntax-string); }
+.agent-code-line .tok-string2 { color: var(--color-syntax-regexp); }
+.agent-code-line .tok-operator { color: var(--color-syntax-operator); }
+.agent-code-line .tok-punctuation { color: var(--color-syntax-punctuation); }
+.agent-code-line .tok-comment { color: var(--color-syntax-comment); }
+.agent-code-line .tok-meta { color: var(--color-syntax-preproc); }
+.agent-code-line .tok-invalid { color: var(--color-syntax-invalid); }
+.agent-code-line .tok-function { color: var(--color-syntax-name); }
+.agent-code-line .tok-bool { color: var(--color-syntax-bool); }
+
+:is(.agent-prompt-row, .agent-composer-controls) .agent-code[aria-pressed="true"] {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+:is(.agent-prompt-row, .agent-composer-controls) .agent-code[aria-disabled="true"] {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+@media (max-width: 640px) { /* no room in a phone's row: ``` and pasting open boxes there */
+  :is(.agent-prompt-row, .agent-composer-controls) .agent-code.agent-code {
+    display: none;
+  }
 }
 
 .agent-prompt-row { /* what doesn't fit wraps, Work / Plan and Start task first, so no chip is cut to … */
@@ -1559,7 +2547,7 @@ a.agent-sidebar-more { /* a long name's second line starts under the first */
   background: var(--prompt-purple);
   border: 0;
   border-radius: 8px;
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
   font: 600 13px/1 var(--fonts-regular);
   cursor: pointer;
 }
@@ -1687,6 +2675,153 @@ a.agent-sidebar-more { /* a long name's second line starts under the first */
 .agent-composer-icon:disabled {
   opacity: var(--opacity-disabled);
   cursor: default;
+}
+
+/* voice typing in Home's prompt box and a task's reply box (agents/voice-prompt.ts), as the voice typing mockup draws
+   it; the box's form or composer carries data-voice while it listens or finishes */
+.agent-voice,
+.agent-voice-meter {
+  --voice-red: var(--color-anorak-red);
+  --voice-rsurf: rgba(var(--color-anorak-red-tint-rgb), .14);
+}
+
+.agent-voice .agent-voice-stop,
+.agent-voice .agent-voice-spin,
+[data-voice] .agent-voice .agent-voice-mic {
+  display: none;
+}
+
+[data-voice="listening"] .agent-voice .agent-voice-stop,
+[data-voice="finishing"] .agent-voice .agent-voice-spin {
+  display: block;
+}
+
+[data-voice="listening"] .agent-voice.agent-voice { /* over .agent-composer-icon's hover */
+  background: var(--voice-red);
+  color: var(--color-white);
+  box-shadow: 0 0 0 4px var(--voice-rsurf);
+}
+
+.agent-composer-ends .agent-composer-icon.agent-voice { /* as send beside it */
+  width: 32px;
+  height: 32px;
+}
+
+.agent-composer[data-voice] .agent-seg,
+.agent-composer[data-voice] .agent-code {
+  display: none; /* Work / Plan and </> step aside while it listens, as Work / Plan do in Home's box */
+}
+
+.agent-composer[data-voice] .agent-send,
+.agent-composer[data-voice] .agent-stop-send,
+.agent-composer[data-voice] .agent-composer-controls > .ui.button { /* they wait for the words */
+  opacity: .6;
+}
+
+.agent-voice-spin {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-secondary-dark-2);
+  border-top-color: var(--color-text-light-2);
+  border-radius: 50%;
+  animation: rotate-clockwise-keyframes 1s linear infinite;
+}
+
+.agent-task-form[data-voice] .agent-task-new-mode,
+.agent-task-form[data-voice] .agent-start-suggestions {
+  display: none; /* Work / Plan steps aside while it listens, and a suggestion can't replace the words */
+}
+
+.agent-task-form[data-voice] .agent-prompt-send {
+  opacity: .6;
+}
+
+.agent-voice-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-light-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-voice-bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+
+.agent-voice-bars > i {
+  display: block;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--voice-red);
+  transform: scaleY(.2);
+  transition: transform .1s linear;
+}
+
+@media (max-width: 640px) { /* tap size, as the phone mockup */
+  .agent-composer-icon.agent-voice {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+.agent-task-form[data-voice] .agent-prompt {
+  position: relative; /* the mirror sits on the box's textarea */
+}
+
+.agent-voice-mirror { /* the box's text while it listens, with the live words grey: a textarea can't colour part of its text */
+  position: absolute;
+  overflow: hidden;
+  box-sizing: border-box;
+  border-color: transparent;
+  border-style: solid;
+  color: var(--color-text);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.agent-voice-live {
+  color: var(--color-text-light-3);
+}
+
+.agent-prompt textarea.agent-prompt-text.agent-voice-hidden-text {
+  color: transparent;
+  caret-color: var(--color-text);
+}
+
+@media (forced-colors: active) { /* the system's colours show the box's own text, so the mirror would double it */
+  .agent-voice-mirror {
+    display: none;
+  }
+}
+
+.agent-voice-line {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-text-light-2);
+}
+
+.agent-voice-line.agent-voice-trouble {
+  --voice-trouble: var(--color-anorak-red-text);
+  color: var(--voice-trouble);
+}
+
+.agent-voice-line a {
+  color: var(--color-primary);
+}
+
+.agent-voice-alert {
+  flex: none;
+  margin-top: 2px;
 }
 
 .agent-composer-issues-chips {
@@ -2045,7 +3180,7 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
     width: 280px;
     min-height: 0;
     max-height: none;
-    padding: 14px 12px;
+    padding: 14px 12px 0;
     background: var(--color-body);
     box-shadow: 0 0 24px var(--color-shadow);
   }
@@ -2087,24 +3222,22 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
    them: its purple, and its amber in dark themes (a darker one keeps the light theme's line readable) */
 .agent-git {
   --agent-file-num: 3ch; /* an open file's line numbers: the page widens it to the last number's digits */
-  --agent-files-purple: #925beb;
-  --agent-files-amber: #9a6c10;
-  --agent-files-mark: rgba(146, 91, 235, .35);
-  --agent-files-lilac: #7d48d8; /* Ask about this file's sparkle: the mockup's lilac, darker on a light page */
-  --agent-files-ask-line: rgba(146, 91, 235, .5);
-  --agent-files-ask-surface: rgba(146, 91, 235, .12);
-  --agent-files-picked: rgba(146, 91, 235, .24); /* lines picked for a note */
-  --agent-files-changed-bar: #3fb950; /* an open file's added lines */
-  --agent-files-changed-line: rgba(63, 185, 80, .08);
+  --agent-files-purple: var(--color-anorak-accent);
+  --agent-files-amber: var(--color-anorak-amber-text);
+  --agent-files-mark: rgba(var(--color-anorak-accent-tint-rgb), .35);
+  --agent-files-lilac: var(--color-anorak-accent-text); /* Ask about this file's sparkle */
+  --agent-files-ask-line: rgba(var(--color-anorak-accent-tint-rgb), .5);
+  --agent-files-ask-surface: rgba(var(--color-anorak-accent-tint-rgb), .12);
+  --agent-files-picked: rgba(var(--color-anorak-accent-tint-rgb), .24); /* lines picked for a note */
+  --agent-files-changed-bar: var(--color-anorak-green); /* an open file's added lines */
+  --agent-files-changed-line: rgba(var(--color-anorak-green-tint-rgb), .08);
 }
-:root[data-theme^="gitea-dark"] .agent-git {
-  --agent-files-amber: #e3b45d;
-  --agent-files-lilac: #b392f0;
+:root:where([data-color-scheme="dark"]) .agent-git {
+  --agent-files-amber: var(--color-anorak-amber);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .agent-git {
-    --agent-files-amber: #e3b45d;
-    --agent-files-lilac: #b392f0;
+  :root:where([data-color-scheme="auto"]) .agent-git {
+    --agent-files-amber: var(--color-anorak-amber);
   }
 }
 .agent-git .agent-git-tab[aria-selected="true"] { /* .agent-git: above the components' own scoped rules */
@@ -2201,43 +3334,25 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   --inbox-dim: var(--color-text-light-2);
   --inbox-faint: var(--color-text-light-3);
   --inbox-deco: var(--color-text-light-3);
-  --inbox-purple2: #7d48d8;
-  --inbox-amber: #b7862a;
-  --inbox-amber-pill-bg: rgba(210, 153, 34, .18);
-  --inbox-amber-pill: #9a6c10;
-  --inbox-need-bg: rgba(210, 153, 34, .07);
-  --inbox-green: #2f9e47;
-  --inbox-red: #e0453c;
-  --inbox-err-bg: rgba(248, 81, 73, .1);
-  --inbox-err-line: rgba(248, 81, 73, .35);
-  --inbox-err: #b42318;
+  --inbox-purple2: var(--color-anorak-accent-text);
+  --inbox-amber: var(--color-anorak-amber);
+  --inbox-amber-pill-bg: rgba(var(--color-anorak-amber-tint-rgb), .18);
+  --inbox-amber-pill: var(--color-anorak-amber-text);
+  --inbox-need-bg: rgba(var(--color-anorak-amber-tint-rgb), .07);
+  --inbox-green: var(--color-anorak-green);
+  --inbox-red: var(--color-anorak-red);
+  --inbox-err-bg: rgba(var(--color-anorak-red-tint-rgb), .1);
+  --inbox-err-line: rgba(var(--color-anorak-red-tint-rgb), .35);
+  --inbox-err: var(--color-anorak-red-text);
   --inbox-alert-strong: var(--inbox-err);
 }
-:root[data-theme^="gitea-dark"] .agents-home {
-  --inbox-deco: #6d6e84;
-  --inbox-purple2: #bd96fa;
-  --inbox-amber: #e3b45d;
-  --inbox-amber-pill-bg: #493b24;
-  --inbox-amber-pill: #edc77c;
-  --inbox-need-bg: rgba(227, 180, 93, .07);
-  --inbox-green: #3fb950;
-  --inbox-red: #f47770;
-  --inbox-err-bg: rgba(248, 81, 73, .12);
-  --inbox-err: #ffb3ad;
+:root:where([data-color-scheme="dark"]) .agents-home {
+  --inbox-err-bg: rgba(var(--color-anorak-red-tint-rgb), .12);
   --inbox-alert-strong: var(--color-white);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .agents-home {
-    --inbox-deco: #6d6e84;
-    --inbox-purple2: #bd96fa;
-    --inbox-amber: #e3b45d;
-    --inbox-amber-pill-bg: #493b24;
-    --inbox-amber-pill: #edc77c;
-    --inbox-need-bg: rgba(227, 180, 93, .07);
-    --inbox-green: #3fb950;
-    --inbox-red: #f47770;
-    --inbox-err-bg: rgba(248, 81, 73, .12);
-    --inbox-err: #ffb3ad;
+  :root:where([data-color-scheme="auto"]) .agents-home {
+    --inbox-err-bg: rgba(var(--color-anorak-red-tint-rgb), .12);
     --inbox-alert-strong: var(--color-white);
   }
 }
@@ -2265,10 +3380,69 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 }
 .agents-home-main > * {
   width: 100%;
-  max-width: 720px;
+  max-width: 880px; /* the box's chips, Work / Plan and Start task fit one row */
 }
+.agents-home-focus { /* the focus's chips, above the question */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.agents-home-focus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 5px 0 4px;
+  border: 1px solid var(--color-secondary-dark-1);
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--inbox-text);
+}
+
+.agents-home-focus-chip > .gt-ellipsis {
+  min-width: 0; /* a long name is cut with … inside the chip */
+}
+
+.agents-home-focus-x {
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: var(--inbox-faint);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.agents-home-focus-x:hover {
+  color: var(--inbox-text);
+}
+
+@media (pointer: coarse) { /* a chip's × at least 32px to tap (focus.html, note 17) */
+  .agents-home-focus {
+    row-gap: 10px; /* two rows' × areas don't overlap */
+  }
+
+  .agents-home-focus-x {
+    position: relative;
+  }
+
+  .agents-home-focus-x::before {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 32px;
+    height: 32px;
+    translate: -50% -50%;
+  }
+}
+
 .agents-home-ask {
   margin: 0 0 18px;
+  overflow-wrap: anywhere; /* a long name never widens a phone's page */
   text-align: center;
   font-size: 26px;
   line-height: 32px;
@@ -2371,7 +3545,8 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 .overview-open .agents-home-edge {
   display: none;
 }
-.agents-home-tab {
+.agents-home-tab,
+.agent-list-tab {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2385,14 +3560,22 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   color: var(--color-text-light);
   cursor: pointer;
 }
-.agents-home-tab:hover {
+.agents-home-tab:hover,
+.agent-list-tab:hover {
   background: var(--color-button-hover);
 }
-.agents-home-tab-t {
+.agents-home-tab-t,
+.agent-list-tab-t {
   writing-mode: vertical-rl;
   font-size: 11px;
   font-weight: var(--font-weight-semibold);
   letter-spacing: .02em;
+}
+.agent-list-tab .navbar-ai-count { /* Overview's count, in the top bar's own amber */
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.4;
 }
 .agents-home-cnt {
   padding: 0 5px;
@@ -2694,8 +3877,8 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   }
 }
 .agents-pill {
-  --pill-ok: #2f9e47;
-  --pill-bad: #e0453c;
+  --pill-ok: var(--color-anorak-green);
+  --pill-bad: var(--color-anorak-red);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2705,16 +3888,6 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
   font-size: 12px;
   line-height: 1.2;
   color: var(--color-text-light-2);
-}
-:root[data-theme^="gitea-dark"] .agents-pill {
-  --pill-ok: #3fb950;
-  --pill-bad: #f47770;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .agents-pill {
-    --pill-ok: #3fb950;
-    --pill-bad: #f47770;
-  }
 }
 .agents-pill-dot {
   flex: none;
@@ -2764,43 +3937,41 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
 }
 
 /* the task terminal's line while the agent works in its folder (AgentTaskTerminal.vue): the mockup's text on the dark theme's warning colours */
-:root[data-theme^="gitea-dark"] .agent-task-terminal {
-  --agent-terminal-warning-text: #edc77c;
+:root:where([data-color-scheme="dark"]) .agent-task-terminal {
+  --agent-terminal-warning-text: var(--color-anorak-amber-text);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .agent-task-terminal {
-    --agent-terminal-warning-text: #edc77c;
+  :root:where([data-color-scheme="auto"]) .agent-task-terminal {
+    --agent-terminal-warning-text: var(--color-anorak-amber-text);
   }
 }
 
 /* the task page's Preview tab and app card, as their mockup (docs/anorak/design/agents/task-preview.html) draws them:
    the app's frame sits on the mockup's near-black in dark themes, a light grey otherwise */
 .agent-task {
-  --agent-preview-live: #3fb950;
-  --agent-preview-live-ring: rgba(63, 185, 80, .18);
-  --agent-preview-bad: #f85149;
-  --agent-preview-bad-ring: rgba(248, 81, 73, .18);
-  --agent-preview-card-line: rgba(63, 185, 80, .4);
-  --agent-preview-tab-line: #925beb;
-  --agent-preview-ask: rgba(146, 91, 235, .12);
-  --agent-preview-ask-line: rgba(146, 91, 235, .5);
-  --agent-preview-view: #eceef2;
+  --agent-preview-live: var(--color-anorak-green);
+  --agent-preview-live-ring: rgba(var(--color-anorak-green-tint-rgb), .18);
+  --agent-preview-bad: var(--color-anorak-red);
+  --agent-preview-bad-ring: rgba(var(--color-anorak-red-tint-rgb), .18);
+  --agent-preview-card-line: rgba(var(--color-anorak-green-tint-rgb), .4);
+  --agent-preview-tab-line: var(--color-anorak-accent);
+  --agent-preview-ask: rgba(var(--color-anorak-accent-tint-rgb), .12);
+  --agent-preview-ask-line: rgba(var(--color-anorak-accent-tint-rgb), .5);
+  --agent-preview-view: var(--color-secondary-bg);
   --agent-preview-output: var(--color-text);
-  --agent-preview-check: #e1e4ea;
-  --agent-preview-spin: #925beb;
+  --agent-preview-check: var(--color-secondary-light-1);
+  --agent-preview-spin: var(--color-anorak-accent);
 }
-:root[data-theme^="gitea-dark"] .agent-task {
-  --agent-preview-view: #0c0d11;
-  --agent-preview-output: #c6c7d4;
-  --agent-preview-check: #111219;
-  --agent-preview-spin: #b392f0;
+:root:where([data-color-scheme="dark"]) .agent-task {
+  --agent-preview-view: var(--color-nav-bg);
+  --agent-preview-output: var(--color-text-light);
+  --agent-preview-check: var(--color-nav-bg);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .agent-task {
-    --agent-preview-view: #0c0d11;
-    --agent-preview-output: #c6c7d4;
-    --agent-preview-check: #111219;
-    --agent-preview-spin: #b392f0;
+  :root:where([data-color-scheme="auto"]) .agent-task {
+    --agent-preview-view: var(--color-nav-bg);
+    --agent-preview-output: var(--color-text-light);
+    --agent-preview-check: var(--color-nav-bg);
   }
 }
 
@@ -2872,10 +4043,10 @@ a[data-rename-url] { /* a long press opens the task menu, not the phone's link p
    components; sizes from docs/anorak/design/agents/side-panels.html */
 .agent-side,
 .agent-sidebar {
-  --agent-side-acc: #8a5cf0;
-  --agent-side-acc2: #b79cf7;
-  --agent-side-soft: rgba(146, 91, 235, .45);
-  --agent-side-psurf: rgba(146, 91, 235, .14);
+  --agent-side-acc: var(--color-anorak-accent);
+  --agent-side-acc2: var(--color-anorak-accent-light);
+  --agent-side-soft: rgba(var(--color-anorak-accent-tint-rgb), .45);
+  --agent-side-psurf: rgba(var(--color-anorak-accent-tint-rgb), .14);
 }
 
 .agent-side-list {
@@ -3097,7 +4268,7 @@ body.agent-side-dragging * {
 }
 
 .agent-side.rows .agent-side-card.off {
-  border-color: rgba(146, 91, 235, .225); /* the soft edge, dimmed as its row */
+  border-color: rgba(var(--color-anorak-accent-tint-rgb), .225); /* the soft edge, dimmed as its row */
 }
 
 .agent-side.rows .agent-side-card > :not(.agent-side-grip, .agent-side-title, .agent-side-eye) {
@@ -3161,7 +4332,7 @@ body.agent-side-dragging * {
 .agent-side-cz-btn.on {
   border-color: var(--agent-side-acc);
   background: var(--agent-side-acc);
-  color: var(--color-white);
+  color: var(--color-anorak-accent-contrast);
 }
 
 .agent-side-cz-note {
@@ -3208,4 +4379,26 @@ body.agent-side-dragging * {
 
 .markup.agent-sub-view-answer :is(p, ul, ol, pre) { /* as tight as docs/anorak/design/agents/agents-used.html, scene 3 */
   margin-bottom: 6px;
+}
+
+/* a person's own message, drawn by the server: text as typed between code boxes, as frame 3 of
+   docs/anorak/design/agents/code-box.html */
+.agent-bubble-markup.markup {
+  line-height: 20px !important; /* the plain bubble's line, .markup forces 1.5 with !important */
+}
+
+.agent-bubble-markup.markup > p,
+.agent-bubble-markup.markup > .code-block-container,
+.agent-bubble-markup.markup > .code-block-container > pre {
+  margin: 0;
+}
+
+.agent-bubble-markup.markup > p {
+  white-space: pre-wrap;
+}
+
+.agent-bubble-markup.markup > p + .code-block-container,
+.agent-bubble-markup.markup > .code-block-container + p,
+.agent-bubble-markup.markup > .code-block-container + .code-block-container {
+  margin-top: 10px;
 }

@@ -391,6 +391,7 @@ func finishRun(ctx context.Context, id int64, status anorak_model.RunStatus, mes
 	}
 	postRunStatus(ctx, run, state, description)
 	matchFinishedRun(ctx, run)
+	beforePipelineEnded(ctx, run)
 	return true
 }
 

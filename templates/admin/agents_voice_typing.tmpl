@@ -1,0 +1,80 @@
+{{$v := .VoiceTyping}}
+<h4 class="ui top attached header" id="voice-typing">{{ctx.Locale.Tr "agents.voice_typing.title"}}</h4>
+<div class="ui attached segment">
+	<form class="ui form" id="voice-typing-form" method="post" action="{{AppSubUrl}}/-/admin/agents/voice-typing" data-test-url="{{AppSubUrl}}/-/admin/agents/voice-typing/test" data-failed="{{ctx.Locale.Tr "agents.voice_typing.request_failed"}}"
+		data-voice-listening="{{ctx.Locale.Tr "agents.voice_typing.test_voice_listening" "%s"}}" data-voice-stop="{{ctx.Locale.Tr "agents.voice_typing.test_voice_stop"}}"
+		data-voice-blocked="{{ctx.Locale.Tr "agents.voice_typing.mic_blocked"}}" data-voice-no-mic="{{ctx.Locale.Tr "agents.voice_typing.no_mic"}}" data-voice-lost="{{ctx.Locale.Tr "agents.voice_typing.lost"}}"
+		data-voice-https="{{ctx.Locale.Tr "agents.voice_typing.test_voice_https"}}">
+		{{$locked := $v.Locked "enabled"}}
+		<div class="field">
+			<div class="ui checkbox{{if $locked}} disabled{{end}}">
+				<input id="voice-typing-enabled" name="enabled" type="checkbox"{{if $v.Enabled}} checked{{end}}{{if $locked}} disabled{{end}}>
+				<label for="voice-typing-enabled">{{ctx.Locale.Tr "agents.voice_typing.enabled"}}</label>
+			</div>
+			<p class="help">{{if $locked}}{{ctx.Locale.Tr "agents.voice_typing.ini" "ENABLED"}}{{else}}{{ctx.Locale.Tr "agents.voice_typing.enabled_desc"}}{{end}}</p>
+			{{if .VoiceTypingNeedsHTTPS}}<p class="help tw-text-yellow">{{ctx.Locale.Tr "agents.voice_typing.needs_https"}}</p>{{end}}
+		</div>
+		{{$locked = $v.Locked "address"}}
+		<div class="field">
+			<label for="voice-typing-address">{{ctx.Locale.Tr "agents.voice_typing.address"}}</label>
+			<input id="voice-typing-address" name="address" type="url" maxlength="512" value="{{$v.Address}}" placeholder="http://whisper.example.lan:8080" spellcheck="false"{{if $locked}} disabled{{end}}>
+			<p class="help">{{if $locked}}{{ctx.Locale.Tr "agents.voice_typing.ini" "ADDRESS"}}{{else}}{{ctx.Locale.Tr "agents.voice_typing.address_desc"}}{{end}}</p>
+		</div>
+		<div class="two fields">
+			{{$locked = $v.Locked "key"}}
+			<div class="field">
+				<label for="voice-typing-key">{{ctx.Locale.Tr "agents.voice_typing.key"}}</label>
+				<input id="voice-typing-key" name="key" type="password" maxlength="512" autocomplete="new-password" spellcheck="false"
+					placeholder="{{.VoiceKeyPlaceholder}}"{{if $locked}} disabled{{end}}>
+				{{if $locked}}
+				<p class="help">{{ctx.Locale.Tr "agents.voice_typing.ini" "KEY"}}</p>
+				{{else}}
+				<p class="help">{{ctx.Locale.Tr "agents.voice_typing.key_desc"}}</p>
+				<div class="ui checkbox voice-typing-remove-key{{if not $v.KeySet}} tw-hidden{{end}}">
+					<input id="voice-typing-remove-key" name="remove_key" type="checkbox">
+					<label for="voice-typing-remove-key">{{ctx.Locale.Tr "agents.voice_typing.key_remove"}}</label>
+				</div>
+				{{end}}
+			</div>
+			{{$locked = $v.Locked "language"}}
+			<div class="field">
+				<label for="voice-typing-language">{{ctx.Locale.Tr "agents.voice_typing.language"}}</label>
+				<div class="ui search selection dropdown{{if $locked}} disabled{{end}}">
+					<input id="voice-typing-language" name="language" type="hidden" value="{{$v.Language}}"{{if $locked}} disabled{{end}}>
+					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					<div class="text">{{if not $v.Language}}{{ctx.Locale.Tr "agents.voice_typing.language_detect"}}{{else if eq $v.Language "auto"}}{{ctx.Locale.Tr "agents.voice_typing.language_sound"}}{{end}}{{range .VoiceLanguages}}{{if eq $v.Language .Code}}{{.Name}}{{end}}{{end}}</div>
+					<div class="menu">
+						<div class="item{{if not $v.Language}} active selected{{end}}" data-value="">{{ctx.Locale.Tr "agents.voice_typing.language_detect"}}</div>
+						<div class="item{{if eq $v.Language "auto"}} active selected{{end}}" data-value="auto">{{ctx.Locale.Tr "agents.voice_typing.language_sound"}}</div>
+						{{range .VoiceLanguages}}
+						<div class="item{{if eq $v.Language .Code}} active selected{{end}}" data-value="{{.Code}}">{{.Name}}</div>
+						{{end}}
+					</div>
+				</div>
+				<p class="help">{{if $locked}}{{ctx.Locale.Tr "agents.voice_typing.ini" "LANGUAGE"}}{{else}}{{ctx.Locale.Tr "agents.voice_typing.language_desc"}}{{end}}</p>
+			</div>
+		</div>
+		{{$locked = $v.Locked "words"}}
+		<div class="field">
+			<label for="voice-typing-words">{{ctx.Locale.Tr "agents.voice_typing.words"}}</label>
+			<input id="voice-typing-words" name="words" maxlength="1000" value="{{$v.Words}}" placeholder="Anorak, Gitea, Proxmox, Kubernetes"{{if $locked}} disabled{{end}}>
+			<p class="help">{{if $locked}}{{ctx.Locale.Tr "agents.voice_typing.ini" "WORDS"}}{{else}}{{ctx.Locale.Tr "agents.voice_typing.words_desc"}}{{end}}</p>
+		</div>
+		{{$locked = $v.Locked "model"}}
+		<div class="field">
+			<label for="voice-typing-model">{{ctx.Locale.Tr "agents.voice_typing.model"}}</label>
+			<input id="voice-typing-model" name="model" maxlength="128" value="{{$v.Model}}" spellcheck="false" placeholder="{{if $v.FoundModel}}{{$v.FoundModel}}{{else}}{{ctx.Locale.Tr "agents.voice_typing.model_pick"}}{{end}}"{{if $locked}} disabled{{end}}>
+			<p class="help">{{if $locked}}{{ctx.Locale.Tr "agents.voice_typing.ini" "MODEL"}}{{else}}{{ctx.Locale.Tr "agents.voice_typing.model_desc"}}{{end}}</p>
+		</div>
+		<div class="flex-text-block tw-flex-wrap">
+			<button type="button" class="ui button" id="voice-typing-test-voice" aria-pressed="false">
+				{{svg "anorak-mic" 16}}<span class="voice-typing-test-voice-label">{{ctx.Locale.Tr "agents.voice_typing.test_voice"}}</span>
+				<span class="voice-typing-level tw-hidden" aria-hidden="true"><span></span></span>
+			</button>
+			<button type="button" class="ui button" id="voice-typing-test">{{ctx.Locale.Tr "agents.voice_typing.test_sample"}}</button>
+			<span class="tw-flex-1"></span>
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "agents.voice_typing.save"}}</button>
+		</div>
+		<div class="voice-typing-result tw-hidden tw-mt-4" role="status" aria-live="polite"></div>
+	</form>
+</div>

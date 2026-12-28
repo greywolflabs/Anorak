@@ -91,7 +91,7 @@ func TestToolNodePersonalMCP(t *testing.T) {
 
 	res, log := run(9201, "slack.whoami")
 	assert.Equal(t, actions_model.StatusFailure, res.Status)
-	assert.True(t, strings.HasPrefix(log, "Runs as user2\nuser2 hasn't connected slack ("+f.MCPURL()+"), which this node uses with each person's own account.\nConnect it in Settings → Agents: "), log)
+	assert.True(t, strings.HasPrefix(log, "Runs as user2\nuser2 hasn't connected slack ("+f.MCPURL()+"), which this node uses with each person's own account.\nConnect it in Settings → AI → Agents: "), log)
 	assert.NotContains(t, log, "uses user2's slack connection", "it never got to use one")
 	assert.Nil(t, seen.Load(), "nothing reached the server")
 	unittest.AssertExistsAndLoadBean(t, &anorak_model.MCPConnectNeed{UserID: user2.ID, Node: "notify", Server: "slack"})

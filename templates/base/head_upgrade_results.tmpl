@@ -1,0 +1,4 @@
+{{/* each upgrade that ended, once on a site admin's next page for 7 days (rule 9) */}}
+{{with and .IsAdmin .PageGlobalData}}{{with call .GetUpgradeResults}}
+<div class="ui container upgrade-results">{{range .}}{{template "admin/upgrade_result" .}}{{end}}</div>
+{{end}}{{end}}

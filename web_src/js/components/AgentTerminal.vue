@@ -260,7 +260,8 @@ onBeforeUnmount(() => {
       <span :class="drawer ? 'tw-min-w-0' : 'tw-flex-1'" role="status" aria-live="polite" aria-atomic="true">
         <slot v-if="quiet" name="say"/>
         <template v-else>
-          {{ texts[state] }}<template v-if="state === 'connected' && where"> · {{ where }}</template>
+          <template v-if="state === 'connected' && where"><span class="tw-sr-only">{{ texts.connected }}. </span>{{ where }}</template><!-- the mockup's bar says the place alone -->
+          <template v-else>{{ texts[state] }}</template>
           <a v-if="state === 'signed_out'" :href="signInUrl">{{ texts.sign_in }}</a>
           <a v-if="state === 'wrong_address'" :href="rootUrlHere()">{{ texts.open_root_url }}</a>
         </template>

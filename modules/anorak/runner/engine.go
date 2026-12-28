@@ -483,6 +483,12 @@ type ModelLister interface {
 	ListModels(ctx context.Context, start ProbeStart) ([]agent.ModelInfo, error)
 }
 
+// LimitsReader is an engine whose program says a signed-in person's plan limits without a turn. Limits without windows
+// are a sign-in that has none to say, such as an API key's.
+type LimitsReader interface {
+	ReadLimits(ctx context.Context, start ProbeStart) (*Limits, error)
+}
+
 // ProbeStart starts an engine's program with args as one person, in an empty folder of its own, which the Process
 // names, with no git credential.
 type ProbeStart func(ctx context.Context, args ...string) (*Process, error)
@@ -884,6 +890,17 @@ type Output struct {
 	Event   *Event
 	Delta   *Delta
 	Context *agent.ContextWindow // the session's context window as it stands, live only
+	Limits  *Limits              // plan limit windows the engine reported, live only
+}
+
+// Limits are plan limit windows an engine reported, read now: each replaces the window of its name, and the others
+// stay as they were read. Limited is the engine saying the plan refuses work now, nil when this report doesn't say.
+type Limits struct {
+	Limited *bool
+	Windows []agent.LimitWindow
+	// NoRefusals says the report can't tell a refusal, only how much is used: a window keeps the one it had until its
+	// reset time passes, and the plan's ends only when the whole-engine windows that kept one no longer do.
+	NoRefusals bool
 }
 
 // Event is a durable event. The runner gives it its ID and turn, and sanitizes it before it leaves.

@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
@@ -254,7 +255,7 @@ func TestPullReviewRound(t *testing.T) {
 	assert.Equal(t, anorak_model.PullReviewRunning, p.row().State)
 	assert.Len(t, p.row().Rounds, 7)
 
-	setting.AnorakAgents.PullReviews = false
+	t.Cleanup(test.MockVariableValue(&setting.AnorakAgents.PullReviews, false))
 	seq = p.pullTask().HeadSeq
 	assert.False(t, p.start("comment:6", false, anorak_model.PullReviewCommand))
 	assert.Equal(t, seq, p.pullTask().HeadSeq, "the feature off writes nothing")

@@ -1,0 +1,10 @@
+{{$p := .AnorakPublish}}
+{{$shown := or .AnorakPublishShown $p.State}}
+{{if .Permission.IsAdmin}}
+<a class="ui compact small basic button repo-published-button" href="{{.RepoLink}}/settings/publish" data-global-init="initRepoPublishedButton" data-state-url="{{.RepoLink}}/settings/publish/state" data-state="{{$shown}}">
+	<span class="repo-publish-dot {{if eq $shown "published"}}tw-text-green{{else if or (eq $shown "paused") (eq $shown "held")}}tw-text-yellow{{else}}tw-text-text-light-2{{end}}">{{svg "octicon-dot-fill" 16}}</span>
+	{{ctx.Locale.Tr "repo.publish.on_host" $p.HostName}}
+</a>
+{{else if not $p.Private}}
+<a class="ui compact small basic button" href="{{$p.PageURL}}" target="_blank" rel="noopener noreferrer">{{svg (Iif (eq $p.Host "gitlab") "gitea-gitlab" (Iif (eq $p.Host "bitbucket") "gitea-bitbucket" "octicon-mark-github")) 16}} {{ctx.Locale.Tr "repo.publish.on_host" $p.HostName}}</a>
+{{end}}

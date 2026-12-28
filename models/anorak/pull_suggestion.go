@@ -36,7 +36,23 @@ type PullSuggestion struct {
 	AppliedSHA  string             `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`
 	AppliedBy   int64              `xorm:"NOT NULL DEFAULT 0"`
 	AppliedUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
+
+	// Fix with an agent's latest task and how it stands, written by that task's projection
+	FixTaskIndex int64  `xorm:"NOT NULL DEFAULT 0"`
+	FixState     string `xorm:"VARCHAR(16) INDEX NOT NULL DEFAULT ''"`
+	FixReason    string `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
+	LandingSHA   string `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"` // the commit about to be pushed, recorded before the push
+	FixedSHA     string `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`
 }
+
+// The states of a suggestion's fix (docs/anorak/agents.md, "Fix with an agent").
+const (
+	FixWorking = "working"
+	FixFixed   = "fixed"
+	FixHeld    = "held"
+	FixFailed  = "failed"
+	FixStopped = "stopped"
+)
 
 func (*PullSuggestion) TableName() string { return "anorak_pull_suggestion" }
 
@@ -100,4 +116,34 @@ func ClaimedPullSuggestions(ctx context.Context, after int64, n int) ([]*PullSug
 	var rows []*PullSuggestion
 	return rows, db.GetEngine(ctx).Where(builder.Neq{"claimed_by": 0}.And(builder.Eq{"applied_sha": ""}).And(builder.Gt{"id": after})).
 		OrderBy("id").Limit(n).Find(&rows)
+}
+
+// StartPullFix records fix task index as the suggestion's, working, unless a later task's is recorded already: task
+// indexes only grow, so a rebuild of an older fix task never takes the row back, and one of the current task replays
+// its later events after this.
+func StartPullFix(ctx context.Context, repoID, commentID, index int64) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"comment_id": commentID, "repo_id": repoID}.And(builder.Lte{"fix_task_index": index})).
+		Cols("fix_task_index", "fix_state", "fix_reason", "landing_sha", "fixed_sha").Update(&PullSuggestion{FixTaskIndex: index, FixState: FixWorking})
+	return err
+}
+
+// StopPullFix writes stopped while fix task index's fix is working and no landing was recorded; landing decides one
+// that was.
+func StopPullFix(ctx context.Context, repoID, commentID, index int64) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"comment_id": commentID, "repo_id": repoID, "fix_task_index": index, "fix_state": FixWorking, "landing_sha": ""}).
+		Cols("fix_state").Update(&PullSuggestion{FixState: FixStopped})
+	return err
+}
+
+// WorkingPullFixes are up to n suggestions whose fix is working with an ID after after, by ID.
+func WorkingPullFixes(ctx context.Context, after int64, n int) ([]*PullSuggestion, error) {
+	var rows []*PullSuggestion
+	return rows, db.GetEngine(ctx).Where(builder.Eq{"fix_state": FixWorking}.And(builder.Gt{"id": after})).OrderBy("id").Limit(n).Find(&rows)
+}
+
+// ProjectPullFix writes cols of fix on the suggestion while fix task index's fix is working.
+func ProjectPullFix(ctx context.Context, repoID, commentID, index int64, fix *PullSuggestion, cols ...string) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"comment_id": commentID, "repo_id": repoID, "fix_task_index": index, "fix_state": FixWorking}).
+		Cols(cols...).Update(fix)
+	return err
 }

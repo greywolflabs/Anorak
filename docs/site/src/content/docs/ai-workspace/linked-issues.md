@@ -65,7 +65,7 @@ Anorak writes the block when it opens the pull request, when it sees one opened 
 the driver change. It edits the pull request as the driver, and only between the block's two hidden markers, so the
 rest of the description stays as you or the agent wrote it. A merged pull request keeps its lines.
 
-![A task's pull request whose description ends with Close #1 and Refs sam/design-system#1](../../../assets/pull-request-issue-lines.png)
+![A task's pull request whose description ends with Close #1 and Refs sam/design-system#1, with the task list on the left](../../../assets/pull-request-issue-lines.png)
 
 Some issues get a different line, or none, and the card says why:
 

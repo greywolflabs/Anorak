@@ -18,6 +18,8 @@ import (
 	"gitea.dev/modules/setting"
 	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/context"
+	cron_service "gitea.dev/services/cron"
+	upgrade_service "gitea.dev/services/upgrade"
 )
 
 // StopwatchTmplInfo is a view on a stopwatch specifically for template rendering
@@ -78,7 +80,35 @@ type pageGlobalDataType struct {
 	GetActiveStopwatch         func() *StopwatchTmplInfo
 	GetAgentsPill              func() *AgentsPillTmpl
 	GetAINav                   func() *AINavTmpl
+	GetTaskList                func() *TaskListTmpl
 	CanMakeProjects            func() bool
+	GetUpdateDot               func() bool
+	GetUpgrading               func() string
+	GetUpgradeResults          func() []*upgrade_service.View
+}
+
+// TaskListTmpl is the task list beside a page that is no AI page (templates/repo/agents/list_page_start.tmpl).
+type TaskListTmpl struct {
+	Sidebar  any    // the list, drawn into the page; nil for the shell the page's script fills once the list shows
+	Shown    bool   // this browser showed the list last, as the session has it
+	WholeURL string // where the script asks for the list, naming the page's repo and its link
+}
+
+// TaskListBeside loads it. routers/web sets it, the list being drawn above this package.
+var TaskListBeside func(ctx *context.Context) *TaskListTmpl
+
+// taskList is the page's, nil for one without: nobody with a Home, an AI page, which has the list itself, and the
+// pages a person sets things up on rather than works on.
+func taskList(ctx *context.Context, nav *AINavTmpl) *TaskListTmpl {
+	if nav == nil || nav.Active || TaskListBeside == nil {
+		return nil
+	}
+	for _, key := range []string{"MustChangePassword", "PageIsInstall", "PageIsAdmin", "PageIsUserSettings", "PageIsOrgSettings"} {
+		if on, _ := ctx.Data[key].(bool); on {
+			return nil
+		}
+	}
+	return TaskListBeside(ctx)
 }
 
 // AINavTmpl is the navbar's AI button (templates/base/head_navbar_ai.tmpl) as the page shows it.
@@ -156,6 +186,7 @@ func PageGlobalData(ctx *context.Context) {
 	data.GetActiveStopwatch = sync.OnceValue(func() *StopwatchTmplInfo { return getActiveStopwatch(ctx) })
 	data.GetAgentsPill = sync.OnceValue(func() *AgentsPillTmpl { return AgentsPill(ctx) })
 	data.GetAINav = sync.OnceValue(func() *AINavTmpl { return AINav(ctx) })
+	data.GetTaskList = sync.OnceValue(func() *TaskListTmpl { return taskList(ctx, data.GetAINav()) })
 	data.CanMakeProjects = sync.OnceValue(func() bool {
 		can, err := anorak_service.CanMakeProjects(ctx, ctx.Doer)
 		if err != nil && !errors.Is(err, goctx.Canceled) {
@@ -163,5 +194,29 @@ func PageGlobalData(ctx *context.Context) {
 		}
 		return can && err == nil
 	})
+	data.GetUpdateDot = sync.OnceValue(func() bool { return cron_service.OfferDot(ctx, ctx.Doer) })
+	data.GetUpgrading = upgrade_service.Upgrading
+	data.GetUpgradeResults = sync.OnceValue(func() []*upgrade_service.View { return upgradeResults(ctx) })
 	ctx.Data["PageGlobalData"] = data
+}
+
+// upgradeResults are the upgrades that ended which this site admin hasn't seen, shown once on this page (rule 9); the
+// progress page shows its own.
+func upgradeResults(ctx *context.Context) []*upgrade_service.View {
+	if on, _ := ctx.Data["PageIsAdminUpgrade"].(bool); on {
+		return nil
+	}
+	unseen, err := upgrade_service.Unseen(ctx, ctx.Doer)
+	if err != nil {
+		log.Error("upgrade: %v", err)
+	}
+	if len(unseen) == 0 {
+		return nil
+	}
+	views := make([]*upgrade_service.View, 0, len(unseen))
+	for _, r := range unseen {
+		views = append(views, upgrade_service.ViewOf(ctx, r))
+	}
+	upgrade_service.MarkSeen(ctx, ctx.Doer, unseen[len(unseen)-1].ID)
+	return views
 }

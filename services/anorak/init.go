@@ -26,6 +26,9 @@ func Init(ctx context.Context) error {
 	if err := initAgents(); err != nil {
 		return err
 	}
+	if err := LoadVoiceTypingINI(); err != nil {
+		return err
+	}
 	if err := initEpicCards(ctx); err != nil {
 		return err
 	}
@@ -36,6 +39,15 @@ func Init(ctx context.Context) error {
 		return err
 	}
 	if err := initPullReviews(ctx); err != nil {
+		return err
+	}
+	if err := initPullFixes(ctx); err != nil {
+		return err
+	}
+	if err := initPublishLanding(ctx); err != nil {
+		return err
+	}
+	if err := initPublish(graceful.GetManager().ShutdownContext()); err != nil {
 		return err
 	}
 	dropWikiFromDefaultUnits()
@@ -58,6 +70,9 @@ func Init(ctx context.Context) error {
 		return err
 	}
 	if err := registerBackfillAgentTitlesTask(); err != nil {
+		return err
+	}
+	if err := registerFillAgentTokenUsageTask(); err != nil {
 		return err
 	}
 	if err := registerReportJournalMemoryTask(); err != nil {

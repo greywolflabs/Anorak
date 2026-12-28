@@ -175,6 +175,8 @@
 			{{else}}{{ctx.Locale.Tr "agents.upstream.token_set_fine_grained" .RepoUpstream.TokenHint .RepoUpstream.TokenLogin}}{{end}}
 			{{if .RepoUpstream.Fork}}{{ctx.Locale.Tr "agents.upstream.to_fork" .RepoUpstream.Fork}}{{end}}
 		</div>
+		{{else}}
+		<div class="ui message">{{ctx.Locale.Tr "agents.upstream.no_sign_in" (print AppSubUrl "/user/settings/git-hosts")}}</div>
 		{{end}}
 		<div class="flex-text-block tw-flex-wrap tw-mb-4">
 			<span class="tw-flex-1">

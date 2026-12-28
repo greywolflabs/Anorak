@@ -30,7 +30,10 @@ func renderAgentSettings(ctx *context.Context) error {
 	ctx.Data["AgentsRunsPersonal"] = instance.Multi() && instance.RunsIn == anorak_model.RunsInPersonal
 	owner, err := agentOwnerName(ctx, instance)
 	ctx.Data["AgentOwnerName"] = owner
-	return err
+	if err != nil {
+		return err
+	}
+	return renderVoiceTyping(ctx)
 }
 
 // agentOwnerName is the instance's owner's name, empty when none is saved or the account is gone.

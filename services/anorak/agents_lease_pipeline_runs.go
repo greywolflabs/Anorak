@@ -141,7 +141,7 @@ func (d *pipelineDriver) run(ctx context.Context, runID int64) (*agent.PipelineR
 		PipelineRun: list[0], Pipeline: agent.PipelineName{ID: run.TriggerID, Name: run.TriggerName}, Message: run.Message, File: run.PipelinePath,
 		Stages: make([][]agent.PipelineRunFile, 0, len(stages)), Jobs: []agent.PipelineRunJob{},
 	}
-	if out.File != "" && len(stages) == 1 && len(stages[0]) == 1 && stages[0][0].ActionRun != nil && stages[0][0].ActionRun.ApprovedBy != 0 {
+	if out.File != "" && len(stages) == 1 && len(stages[0]) == 1 && stages[0][0].ActionRun != nil && stages[0][0].ActionRun.ApprovedBy > 0 {
 		if _, u, err := user_model.GetPossibleUserByID(ctx, stages[0][0].ActionRun.ApprovedBy); err == nil {
 			out.ApprovedBy = u.Name
 		}

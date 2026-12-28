@@ -65,9 +65,7 @@
   .hero h1 span, .accent { color: var(--accent); }
   .hero h1 span { display: block; }
   .lead { margin: 0; font-size: 20px; line-height: 1.55; color: var(--muted); max-width: 700px; }
-  .get { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 100%; }
-  .systems { font-family: var(--mono); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; }
-  .systems b { font-weight: 400; color: var(--text); }
+  .get { display: flex; flex-direction: column; align-items: center; gap: 24px; max-width: 100%; }
   .pick { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 100%; }
   .pick .cmds { display: none; }
   .pick[data-os="linux"] .for-linux, .pick[data-os="windows"] .for-windows, .pick[data-os="macos"] .for-macos, .pick[data-os="all"] .for-all { display: grid; }
@@ -77,6 +75,13 @@
   .others button { appearance: none; background: none; border: 0; cursor: pointer; padding: 10px 6px; min-height: 44px; font: 14px var(--sans); color: var(--accent); }
   .others button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
   .others a { padding: 10px 6px; }
+  .tabs .others { flex-wrap: nowrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--deep); }
+  .tabs .others button { padding: 0 clamp(12px, 4.7vw, 18px); min-height: 40px; border-radius: 8px; color: var(--muted); }
+  .tabs .others button:hover { color: var(--text); }
+  .tabs .others button[aria-pressed="true"] { background: var(--line); color: var(--text); text-decoration: none; }
+  .tabs .note { text-align: center; }
+  .js .tabs .cmd:not(.step) { padding-left: 20px; }
+  .js .tabs .cmd:not(.step) .os { display: none; }
   .demo { width: 100%; max-width: 1080px; margin-top: 32px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg-2); box-shadow: 0 40px 120px -30px rgba(146,91,235,.45); }
   .demo .chrome { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--line); }
   .demo .chrome i { width: 11px; height: 11px; border-radius: 50%; background: var(--line-2); }
@@ -181,9 +186,21 @@
     .demo .steps button { padding: 10px 4px; font-size: 13px; line-height: 1.25; }
     .demo .steps .mono { display: none; }
   }
-  html:not(.js) .copy, html:not(.js) .others button, html:not(.js) .others .label, html:not(.js) .others [aria-hidden], html:not(.js) .demo .steps, html:not(.js) .demo .play, .demo.failed .steps, .demo.failed .play { display: none; }
+  .video .wrap { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .film { position: relative; display: block; width: 100%; max-width: 1080px; aspect-ratio: 16 / 9; min-height: 202px; margin-top: 40px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--deep); color: var(--text); box-shadow: 0 40px 120px -30px rgba(146,91,235,.45); }
+  .film img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .4s; }
+  .film:hover img { transform: scale(1.02); }
+  .film .go { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 26px 0 20px; border-radius: 999px; background: var(--button); color: #FFFFFF; font-size: 17px; font-weight: 600; white-space: nowrap; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+  .film .go .mono { font-size: 14px; font-weight: 500; opacity: .85; }
+  .film-note { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+  @media (max-width: 767.98px) {
+    .film .go { min-height: 48px; padding: 0 18px 0 14px; gap: 8px; font-size: 15px; bottom: 6%; }
+    .film .go .mono { font-size: 13px; }
+  }
+  html:not(.js) .film-note, html:not(.js) .copy, html:not(.js) .tabs .others, html:not(.js) .others button, html:not(.js) .others .label, html:not(.js) .others [aria-hidden], html:not(.js) .demo .steps, html:not(.js) .demo .play, .demo.failed .steps, .demo.failed .play { display: none; }
   @media (prefers-reduced-motion: reduce) {
-    .demo .stage video { transition: none; }
+    .demo .stage video, .film img { transition: none; }
+    .film:hover img { transform: none; }
   }
 </style>
 <script>document.documentElement.classList.add('js')</script>
@@ -224,6 +241,15 @@
       "sameAs": ["https://github.com/greywolflabs/Anorak"],
       "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
       "publisher": {"@id": "https://anorak.sh/#org"}
+    },
+    {
+      "@type": "VideoObject",
+      "name": "Meet Anorak",
+      "description": "What Anorak does in five minutes: a self-hosted Git server with AI agents that plan, write and review code.",
+      "thumbnailUrl": "https://anorak.sh/video.jpg",
+      "uploadDate": "2026-12-25",
+      "duration": "PT5M25S",
+      "embedUrl": "https://www.youtube-nocookie.com/embed/yqQAiu4yyOg"
     }
   ]
 }
@@ -260,18 +286,20 @@
     <h1>Self-hosted Git with AI agents <span>that code, review and fix their own work.</span></h1>
     <p class="lead">An open-source Git forge built on Gitea. Its AI agents run on your own machines, with your own Claude Code, Codex or Gemini subscription.</p>
     <div class="get">
-      <div class="pick" data-os="all">
+      <div class="pick tabs" data-os="all">
+        <div class="others" role="group" aria-label="Your system"><button type="button" data-pick="linux" aria-pressed="false">Linux</button><button type="button" data-pick="windows" aria-pressed="false">Windows</button><button type="button" data-pick="macos" aria-pressed="false">macOS</button></div>
         <div class="cmds for-linux">
           <div class="cmd"><span class="os">Linux</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
+          <p class="note">Debian 13, Ubuntu 24.04 or Ubuntu 26.04</p>
         </div>
         <div class="cmds for-windows">
           <div class="cmd step"><span class="os">1 · PowerShell<br>(Admin)</span><span aria-hidden="true">&gt;</span><code>wsl --install -d Ubuntu-24.04</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
           <div class="cmd step"><span class="os">2 · In Ubuntu</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
-          <p class="note">On Windows 11, Anorak runs in Ubuntu under WSL2, Windows' built-in Linux.</p>
+          <p class="note">Windows 11, in Ubuntu through WSL2</p>
         </div>
         <div class="cmds for-macos">
           <div class="cmd"><span class="os">macOS</span><span aria-hidden="true">$</span><code>curl -fsSL https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
-          <p class="note">In Terminal, on a Mac with Apple silicon (M1 or later) and macOS 13 or later.</p>
+          <p class="note">macOS 13 or later, on Apple silicon</p>
         </div>
         <div class="cmds for-all">
           <div class="cmd"><span class="os">Linux</span><span aria-hidden="true">$</span><code>wget -qO- https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
@@ -279,14 +307,11 @@
           <div class="cmd"><span class="os">macOS</span><span aria-hidden="true">$</span><code>curl -fsSL https://anorak.sh/install | sudo bash</code><button type="button" class="small-btn copy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span aria-live="polite">Copy</span></button></div>
           <p class="note">On Windows, first run <code>wsl --install -d Ubuntu-24.04</code> in PowerShell (Admin), then the Windows line in Ubuntu.</p>
         </div>
-        <div class="others"><span class="label">Show only:</span><button type="button" data-pick="linux" aria-pressed="false">Linux</button><button type="button" data-pick="windows" aria-pressed="false">Windows</button><button type="button" data-pick="macos" aria-pressed="false">macOS</button><span aria-hidden="true">·</span><a href="https://docs.anorak.sh/install-and-upgrade/#pick-your-system">Install guide</a></div>
       </div>
-      <p class="solo">Out of the box only the owner runs agents; with <code>--mode multi</code>, everyone who can write to a repository gets an agent host of their own. <a href="https://docs.anorak.sh/install-and-upgrade/#using-anorak-with-a-team">Using Anorak with a team</a></p>
       <div class="btn-row">
         <a class="btn btn-primary" href="https://docs.anorak.sh/install-and-upgrade/#pick-your-system">Get started<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a>
-        <a class="btn btn-ghost" href="https://github.com/greywolflabs/Anorak">View on GitHub</a>
+        <a class="btn btn-ghost" href="#video"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"></path></svg>Watch the video</a>
       </div>
-      <div class="systems"><span><b>Linux</b> Debian 13 · Ubuntu 24.04 or 26.04 · amd64 or arm64</span><span><b>Windows 11</b> through WSL2</span><span><b>macOS 13+</b> on Apple silicon</span></div>
     </div>
 
     <div class="demo" role="group" aria-label="Anorak at work, step by step">
@@ -309,6 +334,16 @@
         <button type="button" aria-pressed="false" data-at="11.6"><span class="mono">05</span><span>Merge</span></button>
       </div>
     </div>
+  </div>
+</section>
+
+<section id="video" class="section ruled video">
+  <div class="wrap">
+    <div class="eyebrow">The video</div>
+    <h2>See what Anorak does in five minutes.</h2>
+    <p class="sub" style="max-width: 640px">From the first question to the finished work, with your files, your agents and your rules.</p>
+    <a class="film" href="https://www.youtube.com/watch?v=yqQAiu4yyOg" data-video="yqQAiu4yyOg" aria-label="Watch the video, 5 minutes 25 seconds, with sound"><img src="video.jpg" width="1920" height="1080" alt="" loading="lazy"><span class="go"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"></path></svg>Watch the video <span class="mono">5:25</span></span></a>
+    <p class="film-note">Plays here, from YouTube. Nothing loads from YouTube until you press play.</p>
   </div>
 </section>
 
@@ -631,12 +666,27 @@
   new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; sync(); }).observe(video);
   sync();
 
-  // show the visitor's own install line; phones, tablets and anything unknown keep all three, as you install on a computer
+  // YouTube loads only once the video is asked for, in the picture's place; without scripts the picture links to it
+  const film = document.querySelector('.film');
+  film.addEventListener('click', (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const player = document.createElement('iframe');
+    player.className = 'film';
+    player.title = 'The Anorak video, on YouTube';
+    player.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+    player.referrerPolicy = 'strict-origin-when-cross-origin'; // YouTube refuses to play without a referrer
+    player.src = `https://www.youtube-nocookie.com/embed/${film.dataset.video}?autoplay=1&playsinline=1&rel=0`;
+    film.replaceWith(player);
+    player.focus();
+  });
+
+  // show the visitor's own install line; phones, tablets and anything unknown keep all three, as you install on a computer, and open the hero's tabs on Linux
   const picks = document.querySelectorAll('.pick');
   const show = (os) => picks.forEach((p) => {
-    p.dataset.os = os;
-    p.querySelector('.label').textContent = os === 'all' ? 'Show only:' : 'Other systems:';
-    p.querySelectorAll('[data-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pick === os)));
+    p.dataset.os = os === 'all' && p.matches('.tabs') ? 'linux' : os; // tabs always have one open
+    p.querySelectorAll('.label').forEach((l) => { l.textContent = os === 'all' ? 'Show only:' : 'Other systems:'; });
+    p.querySelectorAll('[data-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pick === p.dataset.os)));
   });
   const platform = navigator.userAgentData?.platform || navigator.platform || '';
   const ua = navigator.userAgent;
@@ -644,6 +694,7 @@
   else if (/win/i.test(platform)) show('windows');
   else if (/mac/i.test(platform)) show('macos'); // "macOS" or "MacIntel"
   else if (/linux|x11/i.test(platform + ua)) show('linux');
+  else show('all');
   document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => show(b.dataset.pick)));
 
   document.querySelectorAll('.copy').forEach((button) => {

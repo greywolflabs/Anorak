@@ -31,12 +31,15 @@ import (
 
 // The side column and banner of Home (docs/anorak/agents.md, "Home").
 const (
-	homePullsRead  = 20 // the doer's latest tasks with a pull request looked at, of which Home shows
 	homePullsShown = 5
-	homeFailing    = 5
 	homeFailingAge = 30 * 24 * time.Hour // a failure older than this stops showing, a deleted workflow's too
 	homeFailingTTL = 60
 	homeApprovals  = 10
+)
+
+var (
+	homePullsRead = 20 // the doer's latest tasks with a pull request looked at, of which Home shows homePullsShown
+	homeFailing   = 5
 )
 
 // PausedWaitingSignIn is Home's word for a turn that runs as someone else and waits on their account, whose state it

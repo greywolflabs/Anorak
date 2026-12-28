@@ -1,4 +1,4 @@
-<div class="agents-home-grid">
+<div class="agents-home-grid"{{if .HomeFocus}} data-focus="{{.HomeFocus}}" data-focus-start="{{.HomeFocusStart}}"{{end}}>
 	<div class="agents-home-main">
 		{{range .HomeAlerts}}
 		<div class="agents-home-alert" role="status"><span aria-hidden="true">●</span><span><b>{{.Title}}</b><br>{{.Line}}{{if .Link}} · <a href="{{.Link}}">{{.LinkText}}</a>{{end}}</span></div>
@@ -9,6 +9,9 @@
 			{{- else if .HomeApprovals}}{{with index .HomeApprovals 0}}<span>{{ctx.Locale.Tr "agents.home.waits_approval" .Node .Repo}} <span class="agents-home-need-ag">· <relative-time format="micro" tense="future" datetime="{{.Deadline.AsTime.Format "2006-01-02T15:04:05Z07:00"}}" data-tooltip-content data-tooltip-interactive="true">{{DateUtils.AbsoluteShort .Deadline}}</relative-time> {{ctx.Locale.Tr "agents.home.waits_left"}}</span></span><a class="agents-home-need-act" href="{{.Link}}">{{ctx.Locale.Tr "agents.home.waits_open"}}</a>{{end}}
 			{{- else}}{{with index .HomeMCPNeeds 0}}<span>{{ctx.Locale.Tr "agents.home.waits_sign_in" .Server}}</span><button type="button" class="agents-home-need-act" data-mcp-connect="{{JsonUtils.EncodeToString .Connect}}" data-replace-header="{{ctx.Locale.Tr "agents.mcp.replace_header"}}">{{ctx.Locale.Tr "agents.mcp.connect"}}</button>{{end}}{{end -}}
 		</div>
+		{{end}}
+		{{if .HomeFocusChips}}
+		<div class="agents-home-focus" data-failed="{{ctx.Locale.Tr "agents.focus.failed"}}">{{$several := gt (len .HomeFocusChips) 1}}{{range .HomeFocusChips}}<span class="agents-home-focus-chip">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}<span class="gt-ellipsis">{{.Name}}</span>{{$end := ctx.Locale.Tr (Iif $several "agents.focus.take_out" "agents.focus.end") .Name}}<button type="button" class="agents-home-focus-x" id="agents-home-focus-x-{{.ID}}" data-focus-remove="{{.ID}}" aria-label="{{$end}}" data-tooltip-content="{{$end}}">×</button></span>{{end}}</div>
 		{{end}}
 		{{/* kept across refreshes: it names what the prompt box picks (agents-home.ts) */}}
 		<h1 class="agents-home-ask" id="agents-home-ask" data-live-keep data-ask="{{ctx.Locale.Tr "agents.home.ask"}}" data-ask-any="{{ctx.Locale.Tr "agents.home.ask_any"}}">{{if .HomeStartRepo}}{{ctx.Locale.Tr "agents.home.ask" .HomeStartRepo.Short}}{{else}}{{ctx.Locale.Tr "agents.home.ask_any"}}{{end}}</h1>

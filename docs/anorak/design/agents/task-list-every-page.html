@@ -1,0 +1,200 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Anorak mockup: the task list on every page, closed as a tab on the left edge</title>
+<style>
+body { margin: 0; }
+.wrap { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--foreground, inherit); font-size: 13px; line-height: 1.5; }
+.cap { font-size: 14px; font-weight: 600; margin: 22px 0 8px; }
+.cap:first-child { margin-top: 0; }
+.cap small { font-weight: 400; color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin-left: 6px; }
+.note { color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin: 8px 0 0; }
+.note b { color: var(--foreground, inherit); font-weight: 600; }
+
+/* Anorak's dark theme, as the other mockups in docs/anorak/design/agents */
+.an {
+  --bg: #14151b; --box: #1b1c24; --hl: #22232d; --nav: #101117; --line: #2a2c3a; --line2: #353748;
+  --text: #e6e6ef; --t1: #c6c7d4; --t2: #9a9bb0; --t3: #888aa0; --deco: #6d6e84;
+  --primary: #4183c4; --ai: #925beb; --ai2: #bd96fa; --green: #87ab63; --btn: #252630;
+  --amber: #e3b45d; --amberbg: #493b24; --ambertx: #edc77c;
+  box-sizing: border-box; position: relative; background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: var(--radius, 10px);
+  overflow: hidden; font-size: 12px; line-height: 1.4;
+}
+.an * { box-sizing: border-box; }
+.an svg.i { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.grow { flex: 1; }
+.n { position: absolute; z-index: 6; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: #ff5fa2; color: #14151b; font: 700 10px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+
+.top { display: flex; align-items: center; gap: 13px; height: 36px; padding: 0 12px; background: var(--nav); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.logo { font: 800 18px/1 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ai); letter-spacing: -1px; }
+.logo i { font-style: normal; color: #fff; }
+.top a { color: var(--text); font-weight: 500; font-size: 11.5px; }
+.okpill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--line2); border-radius: 99px; color: var(--t1); font-size: 11px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--amber); }
+.dot.ok { background: var(--green); }
+.ava { width: 20px; height: 20px; border-radius: 4px; flex: none; background: linear-gradient(135deg, #5a5d75, #2c2e3d); }
+
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 30px; min-height: 318px; }
+.body.open { grid-template-columns: minmax(0, 1fr) 292px; }
+.pg { min-width: 0; padding: 12px 10px; }
+.box { width: 100%; max-width: 396px; margin: 0 auto; }
+.rh { display: flex; align-items: center; gap: 7px; font-size: 13.5px; white-space: nowrap; }
+.tile { width: 16px; height: 16px; border-radius: 4px; flex: none; background: rgba(232, 137, 74, .24); box-shadow: inset 0 0 0 4px rgba(232, 137, 74, .0); position: relative; }
+.tile::after { content: ""; position: absolute; inset: 4.5px; border-radius: 2px; background: #e8894a; }
+.lbl { font-size: 10px; padding: 0 5px; border: 1px solid var(--line2); border-radius: 4px; color: var(--t1); }
+.rtabs { display: flex; gap: 13px; margin: 9px -10px 12px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--t2); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+.rtabs span { padding: 5px 0 7px; }
+.rtabs .on { color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--text); }
+.rtabs .c { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: var(--btn); font-size: 10px; font-weight: 600; color: var(--t1); box-shadow: none; }
+.bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.b { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 9px; border: 1px solid var(--line2); border-radius: 5px; background: var(--box); color: var(--text); font-size: 11.5px; white-space: nowrap; }
+.b.ask { border-color: var(--ai); color: var(--ai2); }
+.b.blue { background: var(--primary); border-color: var(--primary); color: #fff; }
+.b.hot { box-shadow: 0 0 0 2px rgba(146, 91, 235, .45); }
+.ft { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.fr { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border-top: 1px solid var(--line); color: var(--t1); white-space: nowrap; }
+.fr:first-child { border-top: 0; background: var(--box); color: var(--text); }
+.fr .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fr .ag { color: var(--t3); font-size: 11px; }
+.fr svg.i { color: var(--t3); }
+.fr svg.fo { color: #5b9cf5; }
+.fr svg.op { color: var(--green); }
+.fr b { font-weight: 600; color: var(--text); }
+
+/* new: the tab on the right edge, drawn as Home's Overview tab */
+.edge { position: relative; display: flex; justify-content: center; padding-top: 10px; border-left: 1px solid var(--line); }
+.etab { display: flex; flex-direction: column; align-items: center; gap: 7px; width: 22px; height: max-content; padding: 8px 0; border-radius: 6px; background: var(--btn); color: var(--t1); }
+.etab .tx { writing-mode: vertical-rl; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
+.etab svg.i { color: var(--ai2); }
+.cnt { padding: 0 5px; border-radius: 99px; background: var(--amberbg); color: var(--ambertx); font-size: 10px; font-weight: 600; line-height: 1.4; }
+
+/* new: the panel */
+.pn { position: relative; display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--line); }
+.ph { display: flex; align-items: center; gap: 7px; padding: 8px 9px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ph h2 { margin: 0; font-size: 12.5px; font-weight: 600; }
+.ph .ic { display: inline-flex; padding: 3px; border-radius: 5px; background: var(--btn); color: var(--t1); }
+.ph .back { color: var(--t2); font-size: 11.5px; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 7px 0 5px; border: 1px solid var(--line2); border-radius: 6px; font-size: 11px; color: var(--text); min-width: 0; }
+.chip .tile { width: 13px; height: 13px; }
+.chip .tile::after { inset: 3.5px; }
+.chip .car { font-size: 7px; color: var(--t3); }
+.pb { flex: 1; padding: 9px; min-height: 0; }
+.ask2 { position: relative; display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 7px 10px; border: 1px solid var(--line2); border-radius: 11px; background: var(--box); }
+.ask2 .phd { flex: 1; color: var(--t3); padding-bottom: 14px; }
+.snd { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; background: var(--ai); color: #fff; flex: none; }
+.an .snd svg.i { width: 11px; height: 11px; stroke-width: 2; }
+.h { display: flex; align-items: center; gap: 6px; margin: 12px 0 3px 3px; font-size: 9.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); }
+.h.need { color: var(--amber); }
+.t { position: relative; display: flex; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; }
+.t.on { background: var(--hl); }
+.t .txx { flex: 1; min-width: 0; }
+.t .ti { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .me { font-size: 10.5px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .age { font-size: 10.5px; color: var(--t3); }
+.t .ck { width: 7px; color: var(--t3); font-size: 10.5px; flex: none; }
+.t.done .ti { color: var(--t2); }
+.ring { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ai2); border-right-color: transparent; flex: none; }
+.all { margin: 10px 3px 0; font-size: 11px; color: var(--t2); }
+
+.th { padding: 8px 10px 9px; border-bottom: 1px solid var(--line); }
+.th .nm { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th .me { margin-top: 3px; display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--t3); white-space: nowrap; }
+.pill { padding: 0 6px; border-radius: 99px; background: var(--amberbg); color: var(--ambertx); font-size: 10px; font-weight: 600; }
+.chat { flex: 1; display: flex; flex-direction: column; gap: 9px; padding: 10px; min-height: 0; }
+.me1 { align-self: flex-end; max-width: 88%; padding: 6px 9px; border-radius: 10px; background: var(--hl); }
+.ai1 { color: var(--t1); }
+.step { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--t3); }
+.appr { position: relative; padding: 8px 9px; border: 1px solid rgba(227, 180, 93, .5); border-radius: 8px; background: rgba(227, 180, 93, .07); }
+.appr .q { font-weight: 600; margin-bottom: 5px; }
+.appr code { display: block; padding: 4px 7px; border-radius: 5px; background: var(--nav); font: 11px/1.4 var(--font-mono, ui-monospace, monospace); color: var(--t1); }
+.appr .row { display: flex; gap: 6px; margin-top: 7px; }
+.appr .b.yes { background: var(--ai); border-color: var(--ai); color: #fff; }
+.reply { position: relative; margin: 0 9px 9px; }
+
+/* the task list as Home draws it */
+.body.left { grid-template-columns: 214px minmax(0, 1fr); min-height: 0; }
+.body.shut { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.side { position: relative; padding: 9px 9px 12px; border-right: 1px solid var(--line); min-width: 0; }
+.newrow { display: flex; gap: 8px; align-items: center; color: var(--t2); }
+.new { flex: 1; display: flex; align-items: center; gap: 7px; padding: 5px 9px; background: var(--btn); border-radius: 7px; font-weight: 600; color: var(--text); }
+.find { display: flex; align-items: center; gap: 7px; padding: 7px 2px 0 9px; color: var(--t2); }
+.side .h { margin-left: 4px; }
+.repo { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px; color: var(--t2); white-space: nowrap; }
+.repo b { color: var(--text); font-weight: 500; }
+.repo .car { font-size: 8px; color: var(--deco); }
+.repo .c { margin-left: auto; color: var(--amber); font-weight: 600; font-size: 11px; }
+.side .t { margin-left: 12px; padding: 4px 6px; }
+.side .t.flat { margin-left: 0; }
+.tabs { position: relative; display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 6px 16px; }
+.tab { position: relative; display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid var(--line2); border-radius: 5px; color: var(--t1); font-size: 10.5px; }
+.tab.here { background: var(--hl); color: var(--text); border-color: var(--t3); }
+.tab.add { color: var(--ai2); border-style: dashed; }
+.side .all { margin: 2px 0 6px 16px; }
+.tgl { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; margin-bottom: 10px; border: 1px solid var(--line2); border-radius: 5px; color: var(--text); font-size: 11.5px; }
+
+.body.shutl { grid-template-columns: 30px minmax(0, 1fr); min-height: 0; }
+.body.both { grid-template-columns: 30px minmax(0, 1fr) 30px; min-height: 0; }
+.edge.l { border-left: 0; border-right: 1px solid var(--line); }
+.edge.l .etab svg.i, .body.both .etab svg.i { color: var(--t1); }
+.pg.home { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 46px 16px 56px; }
+.hq { font-size: 17px; font-weight: 600; text-align: center; }
+</style></head>
+<body><div class="wrap">
+
+<div class="cap">A. Open on a repository page<small>the task list as it is on Home: same list, same place, same width</small></div>
+<div class="an">
+  <div class="top"><span class="logo">A<i>i</i></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span><span class="okpill"><span class="dot ok"></span>Agents ok</span><span class="ava"></span></div>
+  <div class="body left">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New task</div><svg class="i" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg><span class="n" style="top:2px;right:-2px">1</span></div>
+      <div class="find"><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/></svg>Search tasks</div>
+      <div class="h need">Needs you <span class="cnt">1</span></div>
+      <div class="t flat"><span class="dot"></span><div class="txx"><div class="ti">Add /api/version endpoint</div><div class="me">example-go-app · 2m</div></div><span class="n" style="top:-5px;right:-4px">3</span></div>
+      <div class="h">Repositories</div>
+      <div class="repo"><span class="car">▼</span><span class="tile"></span><span>admin1/<b>example-go-app</b></span><span class="c">1</span></div>
+      <div class="t"><span class="dot"></span><div class="ti txx">Add /api/version endpoint</div><span class="age">2m</span></div>
+      <div class="t"><span class="ring"></span><div class="ti txx">Per-page meta descriptions</div><span class="age">now</span></div>
+      <div class="t done"><span class="ck">✓</span><div class="ti txx">Update build.yml</div><span class="age">16h</span></div>
+      <div class="tabs"><span class="tab here">Code<span class="n" style="top:-11px;left:-9px">2</span></span><span class="tab">Issues</span><span class="tab">Pulls</span><span class="tab">Pipelines</span><span class="tab">Drive</span><span class="tab add">+</span></div>
+      <div class="all">All tasks in example-go-app →</div>
+      <div class="repo"><span class="car">▶</span><span class="tile" style="filter:hue-rotate(95deg)"></span><span>admin1/<b>pipeline-repo</b></span></div>
+      <div class="repo"><span class="car">▶</span><span class="tile" style="filter:hue-rotate(190deg)"></span><span>admin1/<b>deploy-sentinel</b></span></div>
+    </div>
+    <div class="pg"><div class="box">
+      <div class="rh"><span class="tile"></span><span>admin1 / example-go-app</span><span class="lbl">Private</span></div>
+      <div class="rtabs"><span class="on">Code</span><span>Drive</span><span>Issues<span class="c">3</span></span><span>Pull Requests</span><span>Pipelines</span><span>Boards</span><span>⋯</span></div>
+      <div class="bar"><span class="b">main <span style="font-size:7px;color:var(--t3)">▼</span></span><span class="grow"></span><span class="b ask"><svg class="i" viewBox="0 0 16 16"><path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z"/></svg>Ask Anorak</span><span class="b blue">Code <span style="font-size:7px">▼</span></span></div>
+      <div class="ft"><div class="fr"><b>admin1</b><span class="nm">ci(build): update build.yml</span><span class="ag">16 hours ago</span></div><div class="fr"><svg class="i fo" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg><span class="nm">.gitea/workflows</span><span class="ag">16 hours ago</span></div><div class="fr"><svg class="i fo" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg><span class="nm">templates</span><span class="ag">16 hours ago</span></div><div class="fr"><svg class="i" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/></svg><span class="nm">Dockerfile</span><span class="ag">18 hours ago</span></div><div class="fr"><svg class="i" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/></svg><span class="nm">go.mod</span><span class="ag">last month</span></div><div class="fr"><svg class="i" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/></svg><span class="nm">main.go</span><span class="ag">16 hours ago</span></div><div class="fr"><svg class="i" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/></svg><span class="nm">README.md</span><span class="ag">16 hours ago</span></div></div>
+    </div></div>
+  </div>
+</div>
+<p class="note"><b>1</b> One open/closed switch for every page: close it here and it is closed on Home too.<br>
+<b>2</b> The repository you are in is open, with the page you are on lit.<br>
+<b>3</b> A click opens the task's page. The list stays where it is; the Code button brings you back.</p>
+
+<div class="cap">B. Closed<small>a tab on the left edge, the mirror of Home's Overview tab</small></div>
+<div class="an">
+  <div class="top"><span class="logo">A<i>i</i></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span><span class="okpill"><span class="dot ok"></span>Agents ok</span><span class="ava"></span></div>
+  <div class="body shutl">
+    <div class="edge l"><span class="n" style="top:4px;right:-9px">1</span><div class="etab"><svg class="i" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10M8.8 6.5L10.5 8 8.8 9.5"/></svg><span class="tx">Tasks</span><span class="cnt">1</span></div></div>
+    <div class="pg"><div class="box">
+      <div class="rh"><span class="tile"></span><span>admin1 / example-go-app</span><span class="lbl">Private</span></div>
+      <div class="rtabs"><span class="on">Code</span><span>Drive</span><span>Issues<span class="c">3</span></span><span>Pull Requests</span><span>Pipelines</span><span>Boards</span><span>⋯</span></div>
+      <div class="bar"><span class="b">main <span style="font-size:7px;color:var(--t3)">▼</span></span><span class="grow"></span><span class="b ask"><svg class="i" viewBox="0 0 16 16"><path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z"/></svg>Ask Anorak</span><span class="b blue">Code <span style="font-size:7px">▼</span></span></div>
+      <div class="ft"><div class="fr"><b>admin1</b><span class="nm">ci(build): update build.yml</span><span class="ag">16 hours ago</span></div><div class="fr"><svg class="i fo" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg><span class="nm">.gitea/workflows</span><span class="ag">16 hours ago</span></div><div class="fr"><svg class="i fo" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg><span class="nm">templates</span><span class="ag">16 hours ago</span></div><div class="fr"><svg class="i" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/></svg><span class="nm">Dockerfile</span><span class="ag">18 hours ago</span></div></div>
+    </div></div>
+  </div>
+</div>
+<p class="note"><b>1</b> Takes no row above the page, which the Tasks button did. The amber number is the tasks waiting for you.</p>
+
+<div class="cap">C. Home, both closed<small>the two tabs mirror each other</small></div>
+<div class="an">
+  <div class="top"><span class="logo">A<i>i</i></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span><span class="okpill"><span class="dot ok"></span>Agents ok</span><span class="ava"></span></div>
+  <div class="body both">
+    <div class="edge l"><div class="etab"><svg class="i" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10M8.8 6.5L10.5 8 8.8 9.5"/></svg><span class="tx">Tasks</span><span class="cnt">1</span></div></div>
+    <div class="pg home"><div class="hq">What should we build in example-go-app?</div><div class="ask2" style="width:100%;max-width:400px"><span class="phd" style="padding-bottom:26px">Ask an agent to do something…</span><span class="snd"><svg class="i" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span></div></div>
+    <div class="edge"><div class="etab"><svg class="i" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M10 3v10M7.2 6.5L5.5 8l1.7 1.5"/></svg><span class="tx">Overview</span></div></div>
+  </div>
+</div>
+<p class="note">Home and the task pages get the same tab in place of today's Tasks button, so closed looks the same on every page. Phones keep what they have.</p>
+<p class="note">Drawn small. Sizes are not taken from this drawing: the list is the one Anorak has, and the tab takes the Overview tab's own sizes and colours. At 1700 wide the 260 wide list fits in the empty space beside the 1280 wide page, so the page keeps its width.</p>
+
+</div></body></html>

@@ -239,7 +239,7 @@ var filesTexts = []string{
 	"new_title", "new_node_title", "copy_title", "name", "name_hint", "node_name_hint", "start_from", "blank", "blank_agent",
 	"blank_prompt", "blank_tool", "copy_of", "create", "cancel", "new_tag", "renamed_tag", "deleted_tag", "unsaved_tag", "renamed_from", "no_storage",
 	"node_used_none", "starts_on", "starts_on_push_pr", "starts_on_schedule", "starts_on_issue", "starts_on_manual",
-	"starts_on_none", "starts_on_hint", "add_server", "server_title", "server_name",
+	"starts_on_before_publishing", "starts_on_none", "starts_on_hint", "add_server", "server_title", "server_name",
 	"server_name_hint", "server_url", "server_url_hint", "server_secret", "server_secret_note", "server_description", "optional",
 	"add", "server_problem",
 }

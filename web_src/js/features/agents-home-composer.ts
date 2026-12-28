@@ -6,6 +6,9 @@ import {initAgentChip, type ChipAgent, type ChipEngine} from './agents/agent-chi
 import {keepHomeDraft} from './agents/drafts.ts';
 import {focusComposer} from './agents/compose.ts';
 import {openNewProject} from './agents/new-project.ts';
+import {initUsageLine} from './agents/usage-line.ts';
+import {initVoicePrompt} from './agents/voice-prompt.ts';
+import {promptSurface} from './agents/prompt-surface.ts';
 import {applyAreYouSure} from '../modules/are-you-sure.ts';
 import {svg, type SvgName} from '../svg.ts';
 
@@ -46,7 +49,7 @@ const staleCodes = new Set(['no_host', 'no_own_host', 'not_mapped', 'not_connect
 // The prompt box of Home (templates/user/agents_home_composer.tmpl): it starts a task through the form code of
 // repo-agents-new.ts in the picked repo, and blocks sending while that repo's state is read or says no task can
 // start. A refresh of the page keeps it and hands it the repos again (reconcile); a project just made is picked (add).
-export function initHomeComposer(wrap: HTMLElement, onPick: (repo: StartRepo | undefined) => void = () => {}): {reconcile: () => void, add: (repo: StartRepo) => void} | null {
+export function initHomeComposer(wrap: HTMLElement, onPick: (repo: StartRepo | undefined) => void = () => {}): {reconcile: () => void, add: (repo: StartRepo) => void, follow: (id: number) => void} | null {
   const form = wrap.querySelector<HTMLFormElement>('form');
   if (!form) return null;
   const texts: Record<string, string> = JSON.parse(form.getAttribute('data-texts')!);
@@ -71,12 +74,14 @@ export function initHomeComposer(wrap: HTMLElement, onPick: (repo: StartRepo | u
     applyAreYouSure(form); // what's kept is no unsaved change
   }
   form.addEventListener('agent-task-started', draft.sent);
+  initVoicePrompt(form);
   let repos: StartRepo[] = JSON.parse(wrap.getAttribute('data-repos')!);
   let current = repos.find((r) => String(r.id) === repoInput.value);
   let seq = 0; // only the latest read applies
   let listed = ''; // the repo, engines and agents the agent menu lists, which a re-read leaves alone when they're the same
   let offered = false; // the repo's host has engines, so the chip opens
   let wherePicked = false; // the person picked how the project's chat works since they picked the project, which a re-read keeps
+  let handPicked = false; // the person picked a repo here, which a new focus leaves be
   const busy = () => form.hasAttribute('aria-busy');
   const edited = () => form.dispatchEvent(new Event('change')); // a programmatic pick is a new send, with a new key
 
@@ -113,7 +118,22 @@ export function initHomeComposer(wrap: HTMLElement, onPick: (repo: StartRepo | u
     send.setAttribute('aria-disabled', String(blocked));
   };
 
-  const chip = initAgentChip(agentPick, texts, busy);
+  let usageLine: {update: () => void} | null = null;
+  const chip = initAgentChip(agentPick, texts, busy, () => usageLine?.update());
+  usageLine = initUsageLine(wrap.querySelector<HTMLElement>('.agent-usage-line'), wrap.querySelector<HTMLElement>('.agent-usage-line-said'), {
+    picked: () => {
+      const a = chip.picked();
+      return a && !a.model_server ? a.engine : null;
+    },
+    others: chip.planEngines,
+    models: chip.lineModels,
+    swap: (engine) => {
+      chip.pickEngine(engine);
+      promptSurface(text).focus(); // the line goes with its button, so the focus goes back to the message
+    },
+    busy,
+  });
+  if (usageLine) new MutationObserver(usageLine.update).observe(form, {attributeFilter: ['aria-busy']}); // Use waits for a send, as the chip does
   const listBranches = (branches: string[], branch: string) => {
     branchItems.replaceChildren(...branches.map((name) => {
       const item = document.createElement('div');
@@ -294,7 +314,9 @@ export function initHomeComposer(wrap: HTMLElement, onPick: (repo: StartRepo | u
   });
   phoneWidth.addEventListener('change', () => fomanticQuery(wherePick).dropdown('hide')); // a turned phone gets the computer's menu
   repoInput.addEventListener('change', () => { // the hidden input's change, which bubbles to the form's
-    if (!busy() && repoInput.value !== String(current?.id)) pick(repos.find((r) => String(r.id) === repoInput.value));
+    if (busy() || repoInput.value === String(current?.id)) return;
+    handPicked = true;
+    pick(repos.find((r) => String(r.id) === repoInput.value));
   });
   const settle = () => { // once nothing is on its way, the picked repo follows Home's list: gone, it gives way to the first; moved, on a new default branch or a project given code pages, it's picked again
     if (busy()) return;
@@ -363,6 +385,7 @@ export function initHomeComposer(wrap: HTMLElement, onPick: (repo: StartRepo | u
 
   return {
     add(repo: StartRepo) {
+      handPicked = true;
       repos = [repo, ...repos.filter((r) => r.id !== repo.id)];
       list();
       if (busy()) return; // what's on its way keeps the repo it asked for, and a refusal its text and reason
@@ -380,6 +403,11 @@ export function initHomeComposer(wrap: HTMLElement, onPick: (repo: StartRepo | u
         fomanticQuery(repoPick).dropdown('set selected', String(current!.id), undefined, true);
       }
       settle();
+    },
+    follow(id: number) { // a new focus's repo, while nothing was typed or picked here
+      const to = repos.find((r) => r.id === id);
+      if (!to || to.id === current?.id || handPicked || text.value.trim() || busy()) return;
+      pick(to);
     },
   };
 }

@@ -96,6 +96,7 @@ func subAgentResult(ctx context.Context, task *anorak_model.AgentTask, e *agent.
 		return err
 	}
 	var changed []*anorak_model.AgentSubAgent
+	counted := false
 	if own := subAgentByCall(rows, r.CallID); own != nil && own.ResultSeq == 0 { // also an unanswered one
 		if own.Status == anorak_model.SubAgentRunning {
 			task.SubAgentsRunning--
@@ -103,6 +104,7 @@ func subAgentResult(ctx context.Context, task *anorak_model.AgentTask, e *agent.
 		own.Status, own.ResultSeq, own.EndedUnix = string(r.Status), e.Seq, e.Time.Unix()
 		if s := r.SubAgent; s != nil {
 			own.Model, own.Tokens, own.DurationMS, own.StepsClaimed = s.Model, s.Tokens, s.DurationMS, s.Steps
+			counted = s.Tokens > 0
 			if s.LaunchedOnly && r.Status == agent.ToolOK {
 				own.Status = anorak_model.SubAgentLaunched
 			}
@@ -125,7 +127,10 @@ func subAgentResult(ctx context.Context, task *anorak_model.AgentTask, e *agent.
 		}
 		break
 	}
-	return updateSubAgents(ctx, changed)
+	if err := updateSubAgents(ctx, changed); err != nil || !counted {
+		return err
+	}
+	return sumTurnSubAgents(ctx, task.ID, e.Turn) // a result after its turn ended still counts
 }
 
 // subAgentStep is a step's title as a sub-agent's latest step: one line, cut short, never a memory call's or a title

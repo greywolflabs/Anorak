@@ -196,7 +196,7 @@ func TestAnorakPipelinesTabPages(t *testing.T) {
 			assert.Contains(t, opened["url"], base+"/pulls/", "the pull request opens in the repo that holds the file")
 			owner.MakeRequest(t, NewRequestWithJSON(t, "POST", base+"/pipelines/propose", map[string]any{"branch": "main", "files": []any{map[string]any{"path": "a.yaml", "op": "create", "content": job}}, "check": true}), http.StatusNotFound)
 
-			assert.Equal(t, base+"/pipelines?workflow=ci.yml", page(owner, base+"/src/branch/main/"+wf).Find(`a[href^="`+base+`/pipelines?"]`).AttrOr("href", ""), "the code view opens it in the editor")
+			assert.Equal(t, base+"/pipelines?workflow=ci.yml", page(owner, base+"/src/branch/main/"+wf).Find(`a[href^="`+base+`/pipelines?workflow="]`).AttrOr("href", ""), "the code view opens it in the editor")
 
 			// Starts on: the graph's first card and its page, which edits on: field by field
 			startsOn := base + "/pipelines/" + wf + "/~on?wf_ref=main&wf_ref_type=branch"

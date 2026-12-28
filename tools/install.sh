@@ -40,6 +40,13 @@ containers_conf=$etc/containers.json
 # couldn't be opened by root (fs.protected_regular)
 lock=/run/anorak/install.lock
 repo=greywolflabs/Anorak
+production=greywolflabs/Anorak # the only repository whose releases the upgrade helper upgrades to
+# the upgrade helper's folder and script, root's (docs/anorak/install.md, The upgrade helper)
+upgrade_dir=/var/lib/anorak-upgrade
+helper=/usr/local/lib/anorak/anorak-upgrade-helper
+origin_file=$etc/install-source # where the install came from, for the server, which can't read the install state
+root_uid=0
+proxy_re='^(https?|socks5h?)://[^[:space:]]+$'
 # the release this copy installs, written in by the release build (docs/anorak/releases.md); the repo's copy has none
 release_tag=''
 # what the container check runs, pinned by digest; amd64 and arm64
@@ -55,7 +62,7 @@ version='' token_file='' local_binary='' local_image='' release_json='' checksum
 accept_acme_tos=false admin_user='' admin_email='' admin_password_file='' non_interactive=false allow_restart=false
 full_backup=false restore='' allow_unsupported_os=false result_file='' install_user='' ssh_port=2222 reset_legacy=false
 install_claude=true install_codex=true install_opencode=false install_gemini=false install_antigravity=false mode='' containers='' engine='' engine_socket=''
-uninstall=false purge=false memory_noted=false max_people='' drain_wait=10 staging=''
+uninstall=false purge=false memory_noted=false proxy='' proxy_given=false progress_file='' max_people='' drain_wait=10 staging=''
 user='' uid='' gid='' group='' home='' login_shell='' claude='' claude_dir='' codex='' codex_dir='' opencode='' opencode_dir='' gemini='' gemini_dir='' antigravity='' antigravity_dir='' node_dir='' found='' found_dir='' engine_env='{}'
 host_changed=false
 # a switch from single- to multi-user (issue 351, part I), and who uses
@@ -162,6 +169,13 @@ email, then a username made from it, then the password twice; a first --non-inte
   --result-file FILE         write what this run did there: outcome=fresh, unchanged, upgraded, switched,
                              reinstalled, restored, failed-before-change or failed-after-change, and snapshot=the
                              backup it took
+  --progress-file FILE       the upgrade helper's: add a "<unix time> <step>" line to FILE as an upgrade goes on
+
+The upgrade helper (every run; only an install of a production release by its own install.sh sets it up):
+  --proxy URL                the proxy the helper reaches GitHub through (http://, https:// or socks5://); kept for
+                             later runs, which without it keep the one saved, or take https_proxy from their
+                             environment when none is; this script's own downloads use the environment's proxy
+  --no-proxy                 the helper reaches GitHub directly
 EOF
 }
 
@@ -190,6 +204,9 @@ while (($#)); do
   --full-backup) full_backup=true; shift ;;
   --allow-unsupported-os) allow_unsupported_os=true; shift ;;
   --result-file) result_file=$2; shift 2 ;;
+  --progress-file) progress_file=$2; shift 2 ;;
+  --proxy) proxy=$2; proxy_given=true; shift 2 ;;
+  --no-proxy) proxy=''; proxy_given=true; shift ;;
   --install-user) install_user=$2; shift 2 ;;
   --ssh-port) ssh_port=$2; shift 2 ;;
   --reset-legacy) reset_legacy=true; shift ;;
@@ -223,6 +240,7 @@ multi) ;;
 esac
 
 if [[ "$purge" == true && "$uninstall" == false ]]; then fail "--purge goes with --uninstall"; fi
+if [[ -n "$proxy" && ! "$proxy" =~ $proxy_re ]]; then fail "--proxy is a URL like http://proxy.example:3128 (http, https or socks5)"; fi
 if [[ -n "$local_image" && ( -z "$local_binary" || "$mode" != multi ) ]]; then fail "--local-image goes with --local-binary and --mode multi"; fi
 if [[ ! "$drain_wait" =~ ^[0-9]+$ ]] || ((drain_wait > 1440)); then fail "--drain-wait is a number of minutes from 0 to 1440"; fi
 if [[ -n "$max_people" ]]; then
@@ -1199,17 +1217,14 @@ mac_host() {
 
 # plist puts a launchd job's plist, read from stdin, in place, root's as launchd needs, once plutil reads it as valid,
 # and says whether it changed
-plist() {
-  local file=$1
-  cat >"$file.new"
-  chown "root:$rootgroup" "$file.new"
-  chmod 0644 "$file.new"
+plist() { # path; returns 1 when unchanged, as callers run it in a condition, where errexit is off
+  local file=$1 same=false
+  cat >"$file.new" || fail "can't write $file.new"
+  { chown "root:$rootgroup" "$file.new" && chmod 0644 "$file.new"; } || fail "can't set $file.new's owner and mode"
   plutil -lint -s "$file.new" || fail "$file isn't valid"
-  if cmp -s "$file.new" "$file"; then
-    rm -f "$file.new"
-    return 1
-  fi
-  mv -f "$file.new" "$file"
+  if cmp -s "$file.new" "$file"; then same=true; fi
+  mv -f "$file.new" "$file" || fail "can't replace $file" # also when unchanged, for its owner and mode
+  [[ "$same" == false ]]
 }
 
 # mac_write_jobs writes the server's and the nightly dump's launchd jobs, which start at boot with nobody logged in, as
@@ -1876,7 +1891,11 @@ upgrade() {
   fi
   healthy "$installed" "$(state_get digest)" && was_healthy=true
   # people's turns end only through a server that answers; its stop then keeps any grant or reconcile from starting more
-  if [[ "$mode" == multi && "$switching" == false && "$was_healthy" == true ]]; then drain_people; fi
+  if [[ "$mode" == multi && "$switching" == false && "$was_healthy" == true ]]; then
+    progress waiting-for-agents
+    drain_people
+  fi
+  progress stopping
   local host_ran=false
   if svc_active anorak-agent-host; then host_ran=true; fi
   svc_stop anorak-agent-host 2>/dev/null || true
@@ -1894,6 +1913,7 @@ upgrade() {
     fail "backing up failed, so nothing changed: Anorak $installed runs again"
   fi
   outcome='failed-after-change'
+  progress backed-up
   if [[ "$was_healthy" == true ]]; then state_set "last_good_backup=$snapshot"; fi
   if [[ "$switching" == true ]]; then state_set "switch=backed-up" "switch_backup=$snapshot"; fi
   state_set "previous_binary=$(readlink -f "$bin")"
@@ -1910,12 +1930,14 @@ upgrade() {
     recovery_hint "$snapshot"
     fail "switching the instance to multi-user failed"
   fi
+  progress switched
   svc_start anorak
   if ! healthy "$version" "$digest"; then
     svc_stop anorak
     recovery_hint "$snapshot"
     fail "Anorak $version doesn't answer healthy: $(logs_of anorak)"
   fi
+  progress started
   ensure_admin
   if [[ "$mode" == single ]]; then
     setup_host
@@ -2230,6 +2252,207 @@ restore_backup() {
   if [[ "$multi" == true ]]; then rm -f -- "${rollback_pending:?}"; fi # a multi-user install again, with no built-in host to set up
   outcome=restored
   say "restored Anorak $was from $file; what was there is in $failed"
+  clear_hold
+}
+
+progress() {
+  if [[ -n "$progress_file" ]]; then printf '%s %s\n' "$(date +%s)" "$1" >>"$progress_file" 2>/dev/null || true; fi
+}
+
+# the release build writes tools/upgrade-helper.sh in; the repository's copy has none
+helper_script() {
+  cat <<'ANORAK_UPGRADE_HELPER'
+ANORAK_UPGRADE_HELPER
+}
+
+# only production's releases are what the helper upgrades to
+install_origin() {
+  if [[ -n "$local_binary" ]]; then
+    echo local
+  elif [[ -n "$token_file" || "$repo" != "$production" ]]; then
+    echo token
+  else
+    echo release
+  fi
+}
+
+root_path() { [[ -n "$(find "$1" -maxdepth 0 -type "$2" -user "$root_uid" ! -perm -0020 ! -perm -0002 2>/dev/null)" ]]; }
+
+# in the install state, which only root reads, as a proxy URL may hold a password
+save_proxy() {
+  local p
+  if [[ "$proxy_given" == true ]]; then
+    state_set "proxy=$proxy"
+  elif ! grep -q '^proxy=' "$state" 2>/dev/null; then
+    p=${https_proxy:-${HTTPS_PROXY:-${all_proxy:-${ALL_PROXY:-}}}}
+    if [[ "$p" =~ $proxy_re ]]; then
+      state_set "proxy=$p"
+    elif [[ -n "$p" ]]; then
+      say "the environment's proxy isn't a URL the upgrade helper takes, so it gets none: give it with --proxy URL"
+    fi
+  fi
+}
+
+put_file() { # path, mode; sets changed
+  changed=true
+  (umask 077 && cat >"$1.new") || fail "can't write $1.new"
+  { chown "root:$rootgroup" "$1.new" && chmod "$2" "$1.new"; } || fail "can't set $1.new's owner and mode"
+  if cmp -s "$1.new" "$1"; then changed=false; fi
+  mv -f "$1.new" "$1" || fail "can't replace $1" # also when unchanged, for its owner and mode
+}
+
+# It never stops the helper's service, which runs this script during an upgrade.
+setup_helper() {
+  local d path_changed=false
+  for d in "$upgrade_dir" "$upgrade_dir/status" "$upgrade_dir/work"; do
+    if [[ -e "$d" || -L "$d" ]] && ! root_path "$d" d; then fail "$d isn't a folder only root writes to: remove it, then run this again"; fi
+  done
+  if [[ -e "$upgrade_dir/requests" || -L "$upgrade_dir/requests" ]] && [[ -z "$(find "$upgrade_dir/requests" -maxdepth 0 -type d)" ]]; then
+    fail "$upgrade_dir/requests isn't a folder: remove it, then run this again"
+  fi
+  install -d -o root -g "$rootgroup" -m 0755 "$upgrade_dir"
+  install -d -o root -g "$rootgroup" -m 0700 "$upgrade_dir/work"
+  install -d -o "$user" -g "$gid" -m 0700 "$upgrade_dir/requests"
+  if [[ "$macos" == true ]]; then # every account's group is staff there, so only an ACL lets the account alone read it
+    install -d -o root -g "$rootgroup" -m 0750 "$upgrade_dir/status"
+    chmod -N "$upgrade_dir/status" 2>/dev/null || true # none yet
+    chmod +a "user:$user allow list,search,readattr,readextattr,readsecurity,file_inherit,directory_inherit" "$upgrade_dir/status"
+  else
+    install -d -o root -g "$gid" -m 0750 "$upgrade_dir/status"
+  fi
+  if [[ -n "$(state_get proxy)" ]]; then
+    put_file "$upgrade_dir/proxy" 0600 <<<"$(state_get proxy)"
+  else
+    rm -f "$upgrade_dir/proxy"
+  fi
+  helper_script >"$helper.sh"
+  bash -n "$helper.sh" || fail "the upgrade helper in this install.sh doesn't parse"
+  put_file "$helper" 0755 <"$helper.sh" # renamed into place: a helper running this install reads on in its old copy
+  rm -f "$helper.sh"
+  if [[ "$macos" == true ]]; then
+    mac_helper_job
+    return
+  fi
+  put_file "$units/anorak-upgrade.service" 0644 <<EOF
+[Unit]
+Description=Anorak upgrade helper
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env -i /bin/bash --noprofile --norc $helper
+TimeoutStartSec=infinity
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  put_file "$units/anorak-upgrade.path" 0644 <<EOF
+[Unit]
+Description=Anorak upgrade requests
+
+[Path]
+DirectoryNotEmpty=$upgrade_dir/requests
+
+[Install]
+WantedBy=paths.target
+EOF
+  path_changed=$changed
+  systemctl daemon-reload
+  systemctl enable -q anorak-upgrade.path anorak-upgrade.service
+  systemctl reset-failed anorak-upgrade.path 2>/dev/null || true
+  if [[ "$path_changed" == true ]]; then systemctl restart anorak-upgrade.path; else systemctl start anorak-upgrade.path; fi
+}
+
+# a running job takes a changed plist at its next load, as booting it out would end an upgrade it runs
+mac_helper_job() {
+  local job=sh.anorak.upgrade changed=false i
+  plist "$daemons/$job.plist" <<EOF && changed=true
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$job</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/bin/env</string><string>-i</string><string>/bin/bash</string><string>--noprofile</string><string>--norc</string><string>$helper</string></array>
+  <key>QueueDirectories</key><array><string>$upgrade_dir/requests</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>AbandonProcessGroup</key><true/>
+  <key>StandardOutPath</key><string>$upgrade_dir/work/helper.log</string>
+  <key>StandardErrorPath</key><string>$upgrade_dir/work/helper.log</string>
+</dict>
+</plist>
+EOF
+  launchctl enable "system/$job"
+  if launchctl print "system/$job" >/dev/null 2>&1; then
+    [[ "$changed" == true ]] || return 0
+    if launchctl print "system/$job" | grep -qE '^[[:space:]]+state = running$'; then return 0; fi
+    launchctl bootout "system/$job" 2>/dev/null || true
+    for ((i = 0; i < 30; i++)); do
+      launchctl print "system/$job" >/dev/null 2>&1 || break
+      sleep 1
+    done
+  fi
+  launchctl bootstrap system "$daemons/$job.plist"
+}
+
+# the account can't reach into its request folder once that is root's, and rm doesn't follow the links it left there
+remove_helper() {
+  local had=false
+  if [[ "$macos" == true ]]; then
+    if [[ -f "$daemons/sh.anorak.upgrade.plist" ]] || launchctl print system/sh.anorak.upgrade >/dev/null 2>&1; then
+      had=true
+      launchctl bootout system/sh.anorak.upgrade 2>/dev/null || true
+      rm -f -- "${daemons:?}/sh.anorak.upgrade.plist"
+    fi
+  elif [[ -f "$units/anorak-upgrade.path" || -f "$units/anorak-upgrade.service" ]]; then
+    had=true
+    systemctl disable -q --now anorak-upgrade.path 2>/dev/null || true
+    systemctl disable -q --now anorak-upgrade.service 2>/dev/null || true
+    rm -f -- "${units:?}/anorak-upgrade.path" "$units/anorak-upgrade.service"
+    systemctl daemon-reload
+    systemctl reset-failed anorak-upgrade.path anorak-upgrade.service 2>/dev/null || true
+  fi
+  if [[ -e "$upgrade_dir" || -L "$upgrade_dir" ]]; then
+    had=true
+    if root_path "$upgrade_dir" d && [[ -n "$(find "$upgrade_dir/requests" -maxdepth 0 -type d 2>/dev/null)" ]]; then
+      chown -h "root:$rootgroup" "$upgrade_dir/requests"
+      chmod 0700 "$upgrade_dir/requests"
+    fi
+    rm -rf -- "${upgrade_dir:?}"
+  fi
+  if [[ -e "$helper" ]]; then
+    had=true
+    rm -f -- "$helper"
+  fi
+  if [[ "$had" == true ]]; then say "removed the upgrade helper"; fi
+}
+
+# the hold says an upgrade may have left Anorak down, which a run that leaves it answering disproves
+clear_hold() {
+  if [[ -f "$upgrade_dir/hold" ]] && root_path "$upgrade_dir" d; then
+    rm -f -- "$upgrade_dir/hold"
+    say "the Upgrade button's upgrades can run again"
+  fi
+}
+
+record_origin() {
+  local origin
+  origin=$(install_origin)
+  save_proxy
+  state_set "source=$origin"
+  put_file "$origin_file" 0644 <<<"$origin" # for the server, which can't read the install state
+  if [[ "$origin" == release && -n "$(helper_script)" ]]; then
+    setup_helper
+  elif [[ "$origin" == release ]]; then
+    say "this copy of install.sh carries no upgrade helper: the install.sh of a release sets it up"
+    [[ -n "$progress_file" ]] || remove_helper # the helper's own run keeps it
+  else
+    remove_helper
+  fi
+  clear_hold
 }
 
 # wsl_notes tells a WSL install where Windows opens Anorak, or that ROOT_URL names an address WSL no longer has, as an
@@ -2698,6 +2921,7 @@ uninstall() {
     case "$(state_get phase)" in uninstalled | purging) ;; *) state_set "phase=uninstalling" ;; esac
   fi
   stop_services
+  remove_helper
   if [[ "$macos" == false && -n "$user" ]]; then park_runners; fi
   if [[ "$purge" == false && -d "$data/data" && -z "$(state_get uninstall_backup)" && -e "$bin" ]]; then
     say "backing up the data, which a reinstall migrates, into $backups/upgrades"
@@ -2801,6 +3025,7 @@ main() {
     as_user admin agents mode multi >/dev/null || fail "saving the instance as multi-user failed"
     memory_note
   fi
+  record_origin
   if [[ "$wsl" == true ]]; then wsl_notes; fi
   if [[ "$macos" == true && "$outcome" == fresh ]]; then mac_notes; fi
 }

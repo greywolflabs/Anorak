@@ -96,7 +96,7 @@ func chatPersonalFailure(_ *user_model.User, server *pipeline.MCPServer, url, re
 	default:
 		first = fmt.Sprintf("Your %s connection (%s) can't be used: %s, so %s.", server.Name, url, reason, fix)
 	}
-	return mcpFailure{Text: first + "\nConnect it in Settings → Agents: " + MCPConnectLink() + ", then ask again.", Connection: true}
+	return mcpFailure{Text: first + "\nConnect it in Settings → AI → Agents: " + MCPConnectLink() + ", then ask again.", Connection: true}
 }
 
 // AgentLeasePersonalMCP lists the tools of the attempt's driver's connections as their servers describe them now,
@@ -134,7 +134,7 @@ func AgentLeasePersonalMCP(ctx context.Context, runner *anorak_model.AgentRunner
 			return nil, r.err
 		}
 		if len(listing.Tools)+len(r.tools) > agent.MaxPersonalMCPTools {
-			listing.Unavailable = append(listing.Unavailable, fmt.Sprintf("%s (%s) is left out: with its %d tools, this task would offer over %d tools of connected services. Switch off \"Use in chat tasks\" for a service you don't need here, in Settings → Agents: %s",
+			listing.Unavailable = append(listing.Unavailable, fmt.Sprintf("%s (%s) is left out: with its %d tools, this task would offer over %d tools of connected services. Switch off \"Use in chat tasks\" for a service you don't need here, in Settings → AI → Agents: %s",
 				slugs[conns[i].ID], conns[i].URL, len(r.tools), agent.MaxPersonalMCPTools, MCPConnectLink()))
 			continue
 		}
@@ -209,9 +209,9 @@ func chatMCPConnection(ctx context.Context, driver *user_model.User, id int64, s
 	}
 	switch {
 	case conn == nil || conn.OwnerID != driver.ID || !conn.Shown():
-		return nil, fmt.Sprintf("This tool belongs to a %s connection you don't have (any more): it may have been disconnected, or the task was taken over. Connect it in Settings → Agents: %s, then ask again.", slug, MCPConnectLink()), nil
+		return nil, fmt.Sprintf("This tool belongs to a %s connection you don't have (any more): it may have been disconnected, or the task was taken over. Connect it in Settings → AI → Agents: %s, then ask again.", slug, MCPConnectLink()), nil
 	case conn.ChatOff:
-		return nil, fmt.Sprintf("You switched off \"Use in chat tasks\" for %s (%s). Switch it on in Settings → Agents: %s, then ask again.", slug, conn.URL, MCPConnectLink()), nil
+		return nil, fmt.Sprintf("You switched off \"Use in chat tasks\" for %s (%s). Switch it on in Settings → AI → Agents: %s, then ask again.", slug, conn.URL, MCPConnectLink()), nil
 	case conn.Status == anorak_model.MCPConnectionBroken:
 		return nil, chatPersonalFailure(driver, chatMCPServer(conn, slug), conn.URL, cmp.Or(conn.BrokenReason, "the service stopped accepting the sign-in"), "").Text, nil
 	}

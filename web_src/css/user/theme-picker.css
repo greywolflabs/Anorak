@@ -1,0 +1,160 @@
+/* Settings → Appearance: the themes as cards; values from docs/anorak/design/settings/themes.html (.pick),
+   neutrals from the theme (the dark theme's are the mockup's) */
+.theme-picker {
+  --theme-picker-accent: var(--color-anorak-accent);
+}
+
+.ui.form > .theme-picker-hint {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 20px;
+  color: var(--color-text-light-2);
+}
+
+/* six to a row as drawn, fewer where a card would get narrower than the mockup's */
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(98px, (100% - 40px) / 6), 1fr));
+  gap: 8px;
+}
+
+.theme-card {
+  display: block;
+  min-width: 0;
+  padding: 6px 6px 7px;
+  border: 1px solid var(--color-secondary);
+  border-radius: 8px;
+  background: var(--color-box-header); /* a step lighter than what's around the cards, as drawn */
+  cursor: pointer;
+}
+
+.theme-card:has(input:checked) {
+  border-color: var(--theme-picker-accent);
+  box-shadow: 0 0 0 1px var(--theme-picker-accent);
+}
+
+.theme-card:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.theme-card input:focus-visible {
+  outline: none; /* the card shows it */
+}
+
+/* without the colors from the theme's file, the plain preview: the page's own greys */
+.theme-card-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  height: 54px;
+  padding: 8px;
+  border: 1px solid var(--theme-preview-line, var(--color-secondary));
+  border-radius: 5px;
+  background: var(--theme-preview-bg, var(--color-body));
+}
+
+.theme-card-preview i {
+  display: block;
+  width: 72%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--theme-preview-text, var(--color-text-light-3));
+}
+
+.theme-card-preview i + i {
+  width: 46%;
+  opacity: 0.55;
+}
+
+.theme-card-preview b {
+  display: block;
+  width: 26px;
+  height: 9px;
+  margin-top: auto;
+  align-self: flex-end;
+  border-radius: 5px;
+  background: var(--theme-preview-accent, var(--color-text-light-3));
+}
+
+.theme-card-preview.split {
+  padding: 0;
+  background: linear-gradient(115deg, var(--theme-preview-bg-light, var(--color-body)) 0 50%, var(--theme-preview-bg, var(--color-body)) 50% 100%) border-box no-repeat; /* border-box: no seam inside the border in Firefox */
+}
+
+.theme-card-preview.split > * {
+  display: none;
+}
+
+.theme-card-name {
+  display: flex;
+  align-items: flex-start; /* a long name wraps, the radio stays on its first line */
+  gap: 6px;
+  margin-top: 7px;
+  font-size: 12.5px;
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.theme-picker input[type="radio"] {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin: 4px 0;
+  border: 1.5px solid var(--color-text-light-3);
+  background: transparent;
+}
+
+.theme-picker input[type="radio"]:checked {
+  border: 4px solid var(--theme-picker-accent);
+  background: var(--color-anorak-accent-contrast);
+}
+
+.theme-card-desc {
+  display: block;
+  min-height: 16px;
+  margin: 1px -3px 0 0; /* the mockup's own lines run a pixel past the card's padding */
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-text-light-3);
+  overflow-wrap: anywhere;
+}
+
+.theme-colorblind {
+  margin-top: 12px;
+  font-size: 12.5px;
+}
+
+/* two to a row, so each kind keeps its column */
+.theme-colorblind-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(250px, (100% - 16px) / 2), 1fr));
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+
+.theme-colorblind-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.theme-colorblind-item .svg {
+  flex: none;
+  margin: 2px 0;
+}
+
+.theme-colorblind-desc {
+  color: var(--color-text-light-2);
+}
+
+.ui.form .theme-picker + .field {
+  margin-top: 12px;
+}
+
+@media (max-width: 767.98px) {
+  .theme-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

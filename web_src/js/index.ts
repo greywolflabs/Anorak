@@ -65,16 +65,22 @@ import {initRepoPipelinesBuilder, initRepoPipelinesVersions} from './features/re
 import {initAdminFleetPage} from './features/admin-fleet.ts';
 import {initProjectFilesPage} from './features/project-files.ts';
 import {initUserSettingsAgents} from './features/user-settings-agents.ts';
+import {initAgentUsagePage} from './features/agents/usage-page.ts';
 import {initAgentHostModelServer} from './features/agent-host-model-server.ts';
+import {initAdminVoiceTyping} from './features/admin-voice-typing.ts';
 import {initAgentHostKeepSessions} from './features/agent-host-keep-sessions.ts';
 import {initRepoSettingsPullReviews} from './features/repo-settings-pull-reviews.ts';
+import {initRepoPublish} from './features/repo-publish.ts';
 import {initAdminACPAgents} from './features/admin-acp-agents.ts';
 import {initSettingsNav} from './features/settings-nav.ts';
+import {initThemePicker} from './features/theme-picker.ts';
 import {initAgentsHome} from './features/agents-home.ts';
 import {initMCPConnectButtons} from './features/mcp-connect.ts';
 import {initAgentsPill} from './features/agents-pill.ts';
 import {initNavbarAI} from './features/navbar-ai.ts';
 import {initJumpBox} from './features/jump-box.ts';
+import {initAdminPanel} from './features/admin-panel.ts';
+import {initAdminUpgrade, initUpgradeLine, initUpgradeProgress} from './features/admin-upgrade.ts';
 import {initKeyList} from './features/key-list.ts';
 import {initNewProject} from './features/agents/new-project.ts';
 import {initRepoAgentsSidebar} from './features/repo-agents-sidebar.ts';
@@ -200,16 +206,24 @@ const initPerformanceTracer = callInitFunctions([
   initProjectFilesPage,
   initRepoAgentTerminal,
   initUserSettingsAgents,
+  initAgentUsagePage,
   initAgentHostModelServer,
   initAgentHostKeepSessions,
   initRepoSettingsPullReviews,
+  initRepoPublish,
   initAdminACPAgents,
+  initAdminVoiceTyping,
   initSettingsNav,
+  initThemePicker,
   initAgentsHome,
   initMCPConnectButtons,
   initAgentsPill,
   initNavbarAI,
   initJumpBox,
+  initAdminPanel,
+  initAdminUpgrade,
+  initUpgradeProgress,
+  initUpgradeLine,
   initKeyList,
   initNewProject,
   initRepoAgentsSidebar,

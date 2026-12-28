@@ -123,7 +123,7 @@ test("the driver sees and uses the task's app as a picture: click, type, path, r
   await expect(page.locator('.agent-upload-page')).toHaveCount(1);
   await expect(page.getByText('No picture could be taken of this page')).toBeHidden();
   await page.locator('.agent-upload-page').first().getByRole('button').click();
-  await box.fill('');
+  await page.locator('.agent-composer-box .cm-content').fill(''); // the code-box editor in the textarea's place
 
   // by keyboard alone: Tab onto the picture, type, Tab goes to the app, Esc twice, Tab moves on
   await panel.getByRole('button', {name: 'More'}).focus();
@@ -203,13 +203,13 @@ test('copied text, pastes, downloads, a file picker and a new window cross the p
   const strip = (text: string) => panel.locator('.agent-preview-strip').filter({hasText: text});
 
   // what the app copies reaches the person's clipboard, and pastes into the reply box
-  const box = page.locator('.agent-composer-input');
+  const box = page.locator('.agent-composer-box .cm-content'); // the code-box editor, which writes the textarea's text
   await go('/copy');
   await picture.click({position: {x: 10, y: 10}});
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('copied from the app');
   await box.click();
   await page.keyboard.press('ControlOrMeta+V');
-  await expect(box).toHaveValue('copied from the app');
+  await expect(page.locator('.agent-composer-input')).toHaveValue('copied from the app');
   await box.fill('');
 
   // a paste into the picture is the person's text, not a key

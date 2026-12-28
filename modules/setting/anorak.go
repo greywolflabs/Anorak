@@ -19,7 +19,7 @@ func init() {
 
 // AnorakAgents holds the agents settings that other modules need. ENABLED and the redaction rules are read by
 // services/anorak.
-var AnorakAgents = anorakAgents{StarterProject: true, AddedRepos: true, PreviewIdle: 2 * time.Hour}
+var AnorakAgents = anorakAgents{StarterProject: true, AddedRepos: true, PullReviews: true, PullReviewFixes: true, PreviewIdle: 2 * time.Hour}
 
 type anorakAgents struct {
 	// SavedWorkStorage keeps the work saved from removed people's workspaces, never in the repo's own object store.
@@ -38,13 +38,20 @@ type anorakAgents struct {
 	// not an app.ini key; tests switch it off to stand for a server without it
 	AddedRepos bool
 	// PullReviews lets repositories review pull requests: not an
-	// app.ini key, off until issue 1476 turns it on; tests switch it
+	// app.ini key; tests switch it off to stand for a server without it
 	PullReviews bool
+	// PullReviewFixes lets people hand a review's suggested change to a coding agent (Fix with an agent,
+	// issue 1477): not an app.ini key; tests switch it off to stand for a
+	// server without it
+	PullReviewFixes bool
 	// PreviewDomain is PREVIEW_DOMAIN: each app port gets a name of its own under it, which offers the Real page beside
 	// the picture.
 	PreviewDomain string
 	// PreviewIdle is PREVIEW_IDLE, how long a task's app nobody looks at keeps running.
 	PreviewIdle time.Duration
+	// GitHostsAllowHTTP is GIT_HOSTS_ALLOW_HTTP: a self-hosted GitLab may have a plain http:// address, whose sign-in
+	// then crosses the network unencrypted (issue 1598, rule 13)
+	GitHostsAllowHTTP bool
 }
 
 // IsPreviewHost reports whether a host name is a preview's under PREVIEW_DOMAIN.
@@ -63,6 +70,7 @@ func loadAnorakAgentsFrom(rootCfg ConfigProvider) (err error) {
 		return fmt.Errorf("[anorak.agents] SAVED_WORK_MAX_OBJECT_SIZE must be positive, found %d", AnorakAgents.SavedWorkMaxObjectSize)
 	}
 	AnorakAgents.StarterProject = sec.Key("STARTER_PROJECT").MustBool(true)
+	AnorakAgents.GitHostsAllowHTTP = sec.Key("GIT_HOSTS_ALLOW_HTTP").MustBool(false)
 	AnorakAgents.TerminalRelayURL = sec.Key("TERMINAL_RELAY_URL").MustString(LocalURL)
 	if sec.HasKey("PREVIEW_PORTS") {
 		log.Warn("[anorak.agents] PREVIEW_PORTS is no longer used: previews are pictures, and PREVIEW_DOMAIN also gives the real page")

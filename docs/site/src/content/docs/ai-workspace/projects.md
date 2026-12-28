@@ -56,7 +56,7 @@ Have code already? The popup's last line leads to **New repository** and **Impor
 Opening a project shows its own page, never code pages: its icon and name, **Project · private**, **New task here**
 (Home with the project picked) and four tabs, **Files**, **Drive**, **Memory** and, for its admins, **Settings**.
 
-![The project Home lab plans opened: its teal icon and name, the label Project · private, the New task here button, the tabs Files, Drive, Memory and Settings, and Files listing a plans folder, drive-report.csv, rack-power.md and README.md under the line Last saved now by "Plan the NAS upgrade"](../../../assets/project-page.png)
+![The project Home lab plans opened: its teal icon and name, the label Project · private, the New task here button, the tabs Files, Drive, Memory and Settings, and Files listing a plans folder, drive-report.csv, rack-power.md and README.md under the line Last saved now by "Plan the NAS upgrade", with the task list on the left](../../../assets/project-page.png)
 
 **Files** lists what is in the project, each with when it last changed, and its top line says who saved last. Click a
 folder to open it in place, or a file to read it: a Markdown file shows formatted, with **Source** for its text and
@@ -71,7 +71,7 @@ its own branch, "The files of *its title*, not in the project yet", with **Back 
 who made it and their message, the files it touched, and when. Click a change to see the files right after it, or a file's
 name to read it then. A file's own **History** lists the changes to that file alone.
 
-![The History of the project Home lab plans: a row where the chat "Plan the NAS upgrade" added 2 files, drive-report.csv and plans/nas-upgrade-plan.md, then two rows by alex, write rack-power.md and Initial commit, each with its files and when](../../../assets/project-history.png)
+![The History of the project Home lab plans: a row where the chat "Plan the NAS upgrade" added 2 files, drive-report.csv and plans/nas-upgrade-plan.md, then two rows by alex, write rack-power.md and Initial commit, each with its files and when, with the task list on the left](../../../assets/project-history.png)
 
 **Compare**, beside a chat's files and on its **Own branch** card, shows what the chat changed beside the project's lines,
 with **Back to the chat**.

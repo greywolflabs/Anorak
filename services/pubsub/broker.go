@@ -44,6 +44,9 @@ type Broker interface {
 // Tests construct a broker explicitly (NewMemoryBroker) instead of relying on this.
 var DefaultBroker Broker = NewMemoryBroker()
 
+// SiteTopic reaches every signed-in page's socket.
+const SiteTopic = "site"
+
 func UserTopic(userID int64) string {
 	return fmt.Sprintf("user-%d", userID)
 }

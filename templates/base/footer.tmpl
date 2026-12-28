@@ -6,6 +6,7 @@
 	<div>
 {{end}}
 
+		{{if false}}<div><div>{{end}}{{if and .PageGlobalData (call .PageGlobalData.GetTaskList)}}</div></div>{{end}}{{/* .agent-list-main and .agent-list-page of repo/agents/list_page_start */}}
 		{{template "custom/body_inner_post" .}}
 	</div>
 	{{template "custom/body_outer_post" .}}

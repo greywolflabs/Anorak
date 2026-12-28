@@ -247,6 +247,11 @@ func TestSystemPrompt(t *testing.T) {
 	l.Mode = agent.PhasePlan
 	assert.NotContains(t, SystemPrompt(&runner.Turn{Lease: l}, "", ""), "anorak:issues", "only where it opens the pull request")
 	l.Mode, l.PullLines = agent.PhaseBuild, ""
+	l.FixesPull = true
+	fix := SystemPrompt(&runner.Turn{Lease: l}, "", "")
+	assert.Contains(t, fix, "Anorak puts its commits on the pull request this task fixes itself, so never open a pull request.")
+	assert.NotContains(t, fix, "tea pulls create", "a fix task's commits land on the pull request it fixes")
+	l.FixesPull = false
 	assert.NotContains(t, plan, "tea pulls create")
 	assert.Contains(t, plan, "call close_task")
 	assert.Contains(t, plan, "suggest_replies")
@@ -405,6 +410,7 @@ func TestReadPullReview(t *testing.T) {
 		return agent.Envelope{Kind: kind, Actor: agent.Actor{Type: actor}, Turn: turn, Data: b}
 	}
 	sonnet := agent.Copy{ID: 1, Name: "Sam's reviewer", AIModel: agent.AIModel{Engine: "claude", Model: "sonnet"}}
+	cody := agent.Copy{ID: 2, Name: "Cody", AIModel: agent.AIModel{Engine: "codex", Model: "gpt-5"}}
 	pull := &agent.PullReview{Number: 7, PullRef: "refs/pull/7/head", Title: "Add b", Author: "sam", Base: "main", Full: true}
 	first := agent.ReviewRange{BaseSHA: "aaa", HeadSHA: "bbb", Pull: pull}
 	reply := agent.ReviewRange{BaseSHA: "aaa", HeadSHA: "bbb", Pull: &agent.PullReview{Number: 7, PullRef: "refs/pull/7/head", Title: "Add b", Author: "sam", Base: "main", Reply: &agent.PullReply{CommentID: 12}}}
@@ -423,11 +429,14 @@ func TestReadPullReview(t *testing.T) {
 		ev(agent.KindTurnStarted, agent.ActorSystem, "t2", agent.TurnStarted{Mode: agent.PhaseReview, Review: &reply}),
 		ev(agent.KindPullReplied, agent.ActorAgent, "t2", agent.PullReplied{Text: "It isn't here."}),
 		ev(agent.KindPullReplyPosted, agent.ActorSystem, "", agent.PullReplyPosted{Turn: "t2", Reason: agent.PullDropClosed}),
-		ev(agent.KindReviewRequested, agent.ActorSystem, "", agent.ReviewRequested{Reviewer: sonnet, ReviewRange: second, RequestIDs: []string{"auto:" + strings.Repeat("c", 40) + ":2"}}),
+		ev(agent.KindReviewRequested, agent.ActorSystem, "", agent.ReviewRequested{Reviewer: cody, ReviewRange: second, RequestIDs: []string{"auto:" + strings.Repeat("c", 40) + ":2"}}),
 		ev(agent.KindTurnStarted, agent.ActorSystem, "t3", agent.TurnStarted{Mode: agent.PhaseReview, Review: &second}),
 		ev(agent.KindReviewCompleted, agent.ActorAgent, "t3", agent.ReviewCompleted{Verdict: agent.VerdictSignOff, Summary: "Other reviewer.", StillOpen: []string{}}),
+		ev(agent.KindReviewSkipped, agent.ActorSystem, "", agent.ReviewSkipped{Reviewer: cody, Reason: agent.ReviewNoVerdict, RequestIDs: []string{"auto:" + strings.Repeat("c", 40) + ":2"}}),
 		ev(agent.KindReviewRequested, agent.ActorSystem, "", agent.ReviewRequested{Reviewer: sonnet, ReviewRange: second, RequestIDs: []string{"auto:" + strings.Repeat("c", 40) + ":2"}}),
 		ev(agent.KindTurnStarted, agent.ActorSystem, "t4", agent.TurnStarted{Mode: agent.PhaseReview, Review: &second}),
+		ev(agent.KindPullReviewPosted, agent.ActorSystem, "", agent.PullReviewPosted{Turn: "t3", Reviewer: 2, ReviewID: 10}),                // posted once t4 had started
+		ev(agent.KindPullReviewPosted, agent.ActorSystem, "", agent.PullReviewPosted{Turn: "t0", Reviewer: 1, ReviewID: 8, Approved: true}), // an earlier round's, as late
 	}
 	h := Read(conv)
 	for _, line := range []string{
@@ -441,6 +450,10 @@ func TestReadPullReview(t *testing.T) {
 		assert.Contains(t, h.Prompt, line, "an earlier round, its answer and its replies")
 	}
 	assert.NotContains(t, h.Prompt, "Other reviewer.", "a reviewer doesn't see its own round's other answers")
+	assert.NotContains(t, h.Prompt, "Cody", "nor their requests or skips")
+	assert.Equal(t, 1, strings.Count(h.Prompt, "[the review was posted on the pull request]"), "nor their postings, which once read as its own review done")
+	assert.NotContains(t, h.Prompt, "An earlier attempt", "a posting written after the turn started isn't its own earlier attempt")
+	assert.NotContains(t, h.Prompt, "approving it", "nor an earlier round's posted late")
 	assert.True(t, strings.HasSuffix(h.Prompt, `Review pull request #7, "Add b", by "sam" into "main", from bbb to ccc: the commits since your last review of it. Read it with read_diff and the files. `+pullData+"\n\n"+
 		"Look for bugs, missing pieces, security problems and missing tests; mention style only when it hides a bug. Put each finding on the line it is about, with end_line for a range of up to 50 lines, and give a suggestion, the exact lines that replace them, only when you are sure of them. Then call submit_review once: sign_off when the pull request is good to merge, or changes_needed."), h.Prompt)
 	assert.Empty(t, h.Grants, "a reviewer runs nothing on the person's say-so")

@@ -136,6 +136,56 @@ body { margin: 0; }
 .pi .gear { color: var(--t2); display: inline-flex; }
 .pfoot { margin: 6px 0 0; padding: 7px 6px 1px; border-top: 1px solid var(--line); font-size: 11px; color: var(--t3); }
 .faded { opacity: .38; }
+
+/* step 3: two or more picked at once */
+.fbtn .more { font-size: 10.5px; font-weight: 600; color: var(--t1); letter-spacing: 0; }
+.main.mid { display: flex; flex-direction: column; justify-content: center; align-items: center; min-height: 470px; padding: 24px 32px 60px; }
+.main.mid > * { width: 100%; max-width: 560px; }
+.fwrap { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 10px; }
+.ask { margin: 0 0 18px; text-align: center; font-size: 26px; line-height: 32px; font-weight: 500; letter-spacing: -.01em; color: var(--text); }
+.rh { position: relative; display: flex; align-items: center; margin: 0 0 6px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.rh b { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.pair .popf { position: relative; left: auto; top: auto; width: auto; margin: 10px; }
+.pi .ck.tap { box-shadow: 0 0 0 2px var(--box), 0 0 0 5px rgba(65, 131, 196, .45); }
+.pi .rt.tap { box-shadow: 0 0 0 5px rgba(65, 131, 196, .25); }
+
+/* step 4: a phone, 360 wide; the task list is a 280px drawer over the dimmed page, as built */
+.phones { display: flex; gap: 20px; align-items: flex-start; width: 1120px; }
+.phone { width: 360px; height: 640px; flex: none; border-radius: 18px; font-size: 13px; }
+.pnav { display: flex; align-items: center; gap: 16px; height: 49px; padding: 0 16px 0 20px; background: var(--nav); border-bottom: 1px solid var(--line); color: var(--t1); }
+.pnav .aib { padding: 4px 8px; }
+.ppage { padding: 14px 8px; }
+.prow { display: flex; align-items: center; justify-content: space-between; }
+.pb { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 6px; background: var(--btn); color: var(--t1); font-size: 12px; }
+.pmid { padding: 150px 0 0; }
+.pmid .ask { font-size: 20px; line-height: 26px; margin: 0 0 14px; }
+.pmid .composer .ph { padding-bottom: 14px; }
+.pmid .crow { flex-wrap: wrap; row-gap: 8px; }
+.pmid .fwrap { margin: 0 8px 10px; row-gap: 10px; }
+.pmid .fchip { max-width: 100%; }
+.fchip .nm { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fchip .x.big { margin: -5px -5px -5px -3px; padding: 5px 7px; border-radius: 5px; outline: 1px dashed rgba(65, 131, 196, .55); outline-offset: -1px; }
+.scrim { position: absolute; inset: 0; z-index: 2; background: rgba(0, 0, 0, .55); }
+.drawer { position: absolute; inset: 0 auto 0 0; z-index: 3; width: 280px; padding: 14px 12px; background: var(--bg); box-shadow: 0 0 24px rgba(0, 0, 0, .6); }
+.drawer .new { padding: 9px 10px; }
+.drawer .find { padding: 4px 0 0 10px; }
+.drawer .fbtn { height: 32px; min-width: 32px; padding: 0 7px; }
+.drawer .else { flex-wrap: wrap; row-gap: 2px; padding: 0 0 0 7px; }
+.drawer .else a { display: inline-flex; align-items: center; height: 32px; padding: 0 8px; }
+.drawer .h { margin-top: 14px; }
+.drawer .t { padding: 6px; }
+.popf.onphone { left: 8px; top: 92px; width: 264px; z-index: 4; }
+.popf.onphone .pi { min-height: 32px; }
+.popf.onphone .pi .gear { margin: -9px -6px -9px 0; padding: 9px; }
+.popf.onphone .pi .ck { top: 17px; }
+.popf.short { overflow: hidden; }
+.kbd { position: absolute; inset: auto 0 0; z-index: 5; height: 236px; padding: 10px 4px 0; background: #2b2d38; display: grid; gap: 9px; align-content: start; }
+.kbd div { display: flex; justify-content: center; gap: 5px; }
+.kbd span { display: grid; place-items: center; width: 30px; height: 40px; border-radius: 5px; background: #464858; color: #e6e6ef; font-size: 15px; }
+.kbd span.w { width: 46px; font-size: 11px; } .kbd span.sp { width: 150px; }
+.ptxt { color: var(--text); }
+.caret { display: inline-block; width: 1px; height: 14px; margin-left: 1px; background: var(--primary); vertical-align: -2px; }
 </style>
 </head>
 <body>
@@ -168,7 +218,7 @@ body { margin: 0; }
 <div class="wrap">
 
 <p class="lead">Today the task list and Home always show every project and repository. This mockup adds a <b>focus</b>: pick one beside <b>Search tasks</b> and only its tasks are left, the way the project list in T3 Code works.</p>
-<p class="lead">Not built yet.</p>
+<p class="lead">Built by the steps of issue 1553.</p>
 
 <!-- 1 -->
 <p class="cap">1 · The button and its list <small>before anything is picked</small></p>
@@ -279,6 +329,268 @@ body { margin: 0; }
   </div>
 </div></div>
 
+<!-- 3 -->
+<p class="cap">3 · Two picked: example-go-app and pipeline-repo <small>a Shift+click on pipeline-repo added it</small></p>
+<div class="scaler" data-w="1010"><div class="an" style="width:1010px">
+  <div class="top">
+    <span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span>
+    <span class="okpill"><span class="dot ok"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks
+        <span class="fbtn on"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="more">+1</span><span class="car">▼</span><span class="n pin">9</span></span></div>
+      <div class="else"><span class="dot"></span>1 needs you elsewhere<a>Show all</a></div>
+
+      <div class="h">Needs you <span class="cnt">2</span></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Pipeline failures visibility</div><div class="me"><span class="sq c-green"></span>pipeline-repo · 6d</div></div></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Go build and deploy template</div><div class="me"><span class="sq c-green"></span>pipeline-repo · 17d</div></div></div>
+      <div class="h">Ready to review</div>
+      <div class="t flat"><span class="dot idle"></span><div class="tx"><div class="ti">Create hello.txt</div><div class="me"><span class="sq c-orange"></span>example-go-app · PR #6 · 12d</div></div></div>
+
+      <div class="h">Repositories <span class="n">11</span></div>
+      <div class="repo"><span class="car">▼</span><span class="rt c-orange"><svg class="i"><use href="#i-box"/></svg></span><span>admin1/<b>example-go-app</b></span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Create hello.txt</div><span class="age">12d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Add a health check endpoint</div><span class="age">14d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Tidy the Makefile</div><span class="age">16d</span></div>
+      <div class="links">All tasks in example-go-app →</div>
+      <div class="repo" style="margin-top:6px"><span class="car">▼</span><span class="rt c-green"><svg class="i"><use href="#i-pipe"/></svg></span><span>admin1/<b>pipeline-repo</b></span><span class="c">2</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Pipeline failures visibility</div><span class="age">6d</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Go build and deploy template</div><span class="age">17d</span></div>
+      <div class="links">All tasks in pipeline-repo →</div>
+      <div class="links top0" style="margin-top:12px">+ New repository &nbsp; Import &nbsp; Git dashboard</div>
+    </div>
+
+    <div class="main mid">
+      <div class="fwrap">
+        <span class="fchip"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span>example-go-app<span class="x">×</span></span>
+        <span class="fchip"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span>pipeline-repo<span class="x">×</span></span>
+        <span class="n pin" style="position:static;align-self:center">12</span>
+      </div>
+      <h1 class="ask">What should we build in pipeline-repo?</h1>
+      <div class="composer">
+        <div class="ph">Ask an agent to do something…  (/ to focus)</div>
+        <div class="crow">
+          <svg class="i"><use href="#i-plus"/></svg>
+          <span class="chip"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span>pipeline-repo <span class="car">▼</span><span class="n pin">13</span></span>
+          <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+          <span class="chip"><span class="eng">x</span>qwen4 <span class="car">▼</span></span>
+          <span class="grow"></span>
+          <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+          <span class="send">Start task <kbd>⏎</kbd></span>
+        </div>
+      </div>
+      <div class="under"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see this repo's code can see this task</div>
+    </div>
+
+    <div class="rail">
+      <div class="rh"><b>Overview</b></div>
+      <div class="h">Agent pull requests</div>
+      <div class="f"><svg class="i"><use href="#i-pull"/></svg><span class="nm">Create hello.txt</span><span class="ag">#6</span></div>
+      <div class="h" style="margin-top:16px">Failing pipelines</div>
+      <div class="f"><span class="x">✕</span><span class="nm">deploy on main</span><span class="ag">2d</span></div>
+      <div class="f"><span class="x">✕</span><span class="nm">example-go-app on main</span><span class="ag">18d</span></div>
+      <div class="h" style="margin-top:16px">Agent hosts</div>
+      <div class="host"><span class="dot ok"></span>Built-in host</div>
+    </div>
+  </div>
+</div></div>
+
+<!-- 4 -->
+<p class="cap">4 · The list with two picked <small>with a mouse or keyboard, and on a touch screen</small></p>
+<div class="scaler" data-w="640"><div class="an" style="width:640px">
+  <div class="pair">
+    <div class="popf">
+      <span class="n pin">10</span>
+      <div class="pfind"><svg class="i"><use href="#i-search"/></svg>Search projects and repositories…</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-all"/></svg></span><span class="nm">All projects and repositories</span></div>
+      <div class="ph2">Projects</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-chat"/></svg></span><span class="nm">General Questions</span></div>
+      <div class="ph2">Repositories</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">admin1/real-cli-check-kept-4febcbaa-off</span><span class="c">1</span></div>
+      <div class="pi"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">admin1/example-go-app</span></div>
+      <div class="pi"><span class="rt sm c-blue"><svg class="i"><use href="#i-beaker"/></svg></span><span class="nm">admin1/deploy-sentinel</span></div>
+      <div class="pi on"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">admin1/pipeline-repo</span><span class="c">2</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pfoot">Click picks one · Shift+click adds another</div>
+    </div>
+    <div class="popf">
+      <span class="n pin">14</span>
+      <div class="pfind"><svg class="i"><use href="#i-search"/></svg>Search projects and repositories…</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-all"/></svg></span><span class="nm">All projects and repositories</span></div>
+      <div class="ph2">Projects</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-chat"/></svg></span><span class="nm">General Questions</span></div>
+      <div class="ph2">Repositories</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">admin1/real-cli-check-kept-4febcbaa-off</span><span class="c">1</span></div>
+      <div class="pi"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">admin1/example-go-app</span></div>
+      <div class="pi"><span class="rt sm c-blue"><svg class="i"><use href="#i-beaker"/></svg></span><span class="nm">admin1/deploy-sentinel</span></div>
+      <div class="pi"><span class="rt sm c-green tap"><svg class="i"><use href="#i-pipe"/></svg></span><span class="ck tap"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">admin1/pipeline-repo</span><span class="c">2</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pfoot">Tap picks one · Tap an icon to add another</div>
+    </div>
+  </div>
+</div></div>
+
+<!-- 5 -->
+<p class="cap">5 · On a phone, 360 wide <small>example-go-app picked: the task list's drawer, Home, and the list opened with a tap</small></p>
+<div class="scaler" data-w="1120"><div class="phones">
+  <div class="phone an">
+    <div class="pnav"><span class="logo">A</span><span class="grow"></span><span class="dot ok"></span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-all"/></svg></div>
+    <div class="ppage"><div class="prow"><span class="pb"><svg class="i"><use href="#i-side"/></svg>Tasks</span><span class="pb">Overview</span></div></div>
+    <div class="scrim"></div>
+    <div class="drawer">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks
+        <span class="fbtn on"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="car">▼</span><span class="n pin">15</span></span></div>
+      <div class="else"><span class="dot"></span>3 need you elsewhere<a>Show all</a><span class="n pin" style="right:-6px">16</span></div>
+      <div class="h">Ready to review</div>
+      <div class="t flat"><span class="dot idle"></span><div class="tx"><div class="ti">Create hello.txt</div><div class="me">PR #6 · 12d</div></div></div>
+      <div class="h">Repositories</div>
+      <div class="repo"><span class="car">▼</span><span class="rt c-orange"><svg class="i"><use href="#i-box"/></svg></span><span>admin1/<b>example-go-app</b></span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Create hello.txt</div><span class="age">12d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Add a health check endpoint</div><span class="age">14d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Tidy the Makefile</div><span class="age">16d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Explain the build script</div><span class="age">19d</span></div>
+      <div class="tabs">
+        <span class="tab"><svg class="i"><use href="#i-code"/></svg>Code</span><span class="tab"><svg class="i"><use href="#i-issue"/></svg>Issues</span><span class="tab"><svg class="i"><use href="#i-pull"/></svg>Pulls</span>
+        <span class="tab"><svg class="i"><use href="#i-pipe"/></svg>Pipelines</span><span class="tab"><svg class="i"><use href="#i-folder"/></svg>Drive</span><span class="tab"><svg class="i"><use href="#i-book"/></svg>Memory</span>
+        <span class="tab"><svg class="i"><use href="#i-term"/></svg>Terminal</span><span class="tab add"><svg class="i"><use href="#i-plus"/></svg></span>
+      </div>
+      <div class="links">All tasks in example-go-app →</div>
+      <div class="links top0" style="margin-top:12px">+ New repository &nbsp; Import &nbsp; Git dashboard</div>
+    </div>
+  </div>
+
+  <div class="phone an">
+    <div class="pnav"><span class="logo">A</span><span class="grow"></span><span class="dot ok"></span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-all"/></svg></div>
+    <div class="ppage">
+      <div class="prow"><span class="pb"><svg class="i"><use href="#i-side"/></svg>Tasks</span><span class="pb">Overview</span></div>
+      <div class="pmid">
+        <div class="fwrap"><span class="fchip"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="nm">example-go-app</span><span class="x big">×</span></span><span class="n pin" style="position:static;align-self:center">17</span></div>
+        <h1 class="ask">What should we build in example-go-app?</h1>
+        <div class="composer">
+          <div class="ph">Ask an agent to do something…</div>
+          <div class="crow">
+            <span class="chip"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span>example-go-app <span class="car">▼</span></span>
+            <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+            <span class="chip"><span class="eng">x</span>qwen4 <span class="car">▼</span></span>
+            <span class="grow"></span>
+            <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+            <span class="send">Start task</span>
+          </div>
+        </div>
+        <div class="under"><svg class="i"><use href="#i-lock"/></svg>Anyone who can see this repo's code can see this task</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="phone an">
+    <div class="pnav"><span class="logo">A</span><span class="grow"></span><span class="dot ok"></span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-all"/></svg></div>
+    <div class="scrim"></div>
+    <div class="drawer">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks
+        <span class="fbtn open on"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="car">▼</span></span></div>
+      <div class="faded">
+        <div class="else"><span class="dot"></span>3 need you elsewhere<a>Show all</a></div>
+        <div class="h">Ready to review</div>
+      </div>
+    </div>
+    <div class="popf onphone">
+      <span class="n pin">18</span>
+      <div class="pfind"><svg class="i"><use href="#i-search"/></svg>Search projects and repositories…</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-all"/></svg></span><span class="nm">All projects and repositories</span></div>
+      <div class="ph2">Projects</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-chat"/></svg></span><span class="nm">General Questions</span></div>
+      <div class="ph2">Repositories</div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">admin1/real-cli-check-kept-4febcbaa-off</span><span class="c">1</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">admin1/real-cli-check-51243658751-1</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pi"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">admin1/example-go-app</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pi"><span class="rt sm c-blue"><svg class="i"><use href="#i-beaker"/></svg></span><span class="nm">admin1/deploy-sentinel</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pi"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span><span class="nm">admin1/pipeline-repo</span><span class="c">2</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">admin1/real-cli-check-48697799331-1</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pfoot">Tap picks one · Tap an icon to add another</div>
+    </div>
+  </div>
+</div></div>
+
+<!-- 6 -->
+<p class="cap">6 · Two picked on a phone, and typing in the list's search box <small>example-go-app and a repository with a long name</small></p>
+<div class="scaler" data-w="1120"><div class="phones">
+  <div class="phone an">
+    <div class="pnav"><span class="logo">A</span><span class="grow"></span><span class="dot ok"></span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">13</span></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-all"/></svg></div>
+    <div class="ppage"><div class="prow"><span class="pb"><svg class="i"><use href="#i-side"/></svg>Tasks</span><span class="pb">Overview</span></div></div>
+    <div class="scrim"></div>
+    <div class="drawer">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks
+        <span class="fbtn on"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="more">+1</span><span class="car">▼</span></span></div>
+      <div class="else"><span class="dot"></span>12 need you elsewhere<a>Show all</a></div>
+      <div class="h">Needs you <span class="cnt">1</span></div>
+      <div class="t flat"><span class="dot"></span><div class="tx"><div class="ti">Summarize calc Go files</div><div class="me"><span class="sq"></span>real-cli-check-kept-4febcbaa-off-for-the-weekly-release-notes · now</div></div></div>
+      <div class="h">Ready to review</div>
+      <div class="t flat"><span class="dot idle"></span><div class="tx"><div class="ti">Create hello.txt</div><div class="me"><span class="sq c-orange"></span>example-go-app · PR #6 · 12d</div></div></div>
+      <div class="h">Repositories</div>
+      <div class="repo"><span class="car">▼</span><span class="rt c-orange"><svg class="i"><use href="#i-box"/></svg></span><span>admin1/<b>example-go-app</b></span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Create hello.txt</div><span class="age">12d</span></div>
+      <div class="t"><span class="dot idle"></span><div class="ti">Add a health check endpoint</div><span class="age">14d</span></div>
+      <div class="links">All tasks in example-go-app →</div>
+      <div class="repo" style="margin-top:6px"><span class="car">▼</span><span class="rt"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">admin1/<b>real-cli-check-kept-4febcbaa-off-for-the-weekly-release-notes</b></span><span class="c">1</span></div>
+      <div class="t"><span class="dot"></span><div class="ti">Summarize calc Go files</div><span class="age">now</span></div>
+      <div class="links">All tasks in real-cli-check-kept-4febcbaa-off-for-the-weekly-release-notes →</div>
+    </div>
+  </div>
+
+  <div class="phone an">
+    <div class="pnav"><span class="logo">A</span><span class="grow"></span><span class="dot ok"></span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">13</span></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-all"/></svg></div>
+    <div class="ppage">
+      <div class="prow"><span class="pb"><svg class="i"><use href="#i-side"/></svg>Tasks</span><span class="pb">Overview</span></div>
+      <div class="pmid" style="padding-top:128px">
+        <div class="fwrap">
+          <span class="fchip"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="nm">example-go-app</span><span class="x big">×</span></span>
+          <span class="fchip"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">real-cli-check-kept-4febcbaa-off-for-the-weekly-release-notes</span><span class="x big">×</span></span>
+        </div>
+        <h1 class="ask">What should we build in real-cli-check-kept-4febcbaa-off-for-the-weekly-release-notes?</h1>
+        <div class="composer">
+          <div class="ph">Ask an agent to do something…</div>
+          <div class="crow">
+            <span class="chip"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span>real-cli-check-kep… <span class="car">▼</span></span>
+            <span class="chip"><svg class="i"><use href="#i-branch"/></svg>main <span class="car">▼</span></span>
+            <span class="chip"><span class="eng">x</span>qwen4 <span class="car">▼</span></span>
+            <span class="grow"></span>
+            <span class="seg"><span class="on">Work</span><span>Plan</span></span>
+            <span class="send">Start task</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="phone an">
+    <div class="pnav"><span class="logo">A</span><span class="grow"></span><span class="dot ok"></span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">13</span></span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-all"/></svg></div>
+    <div class="scrim"></div>
+    <div class="drawer">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks
+        <span class="fbtn open on"><span class="rt sm c-orange"><svg class="i"><use href="#i-box"/></svg></span><span class="more">+1</span><span class="car">▼</span></span></div>
+    </div>
+    <div class="popf onphone short" style="bottom:244px">
+      <div class="pfind"><svg class="i"><use href="#i-search"/></svg><span class="ptxt">re</span><span class="caret"></span></div>
+      <div class="ph2">Repositories</div>
+      <div class="pi on"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="ck"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">admin1/real-cli-check-kept-4febcbaa-off-for-the-weekly-release-notes</span><span class="c">1</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">admin1/real-cli-check-51243658751-1</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pi"><span class="rt sm c-green"><svg class="i"><use href="#i-pipe"/></svg></span><span class="nm">admin1/pipeline-repo</span><span class="c">2</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+      <div class="pi"><span class="rt sm"><svg class="i"><use href="#i-repo"/></svg></span><span class="nm">admin1/real-cli-check-48697799331-1</span><span class="gear"><svg class="i"><use href="#i-gear"/></svg></span></div>
+    </div>
+    <span class="n pin" style="top:auto;right:12px;bottom:250px">19</span>
+    <div class="kbd">
+      <div><span>q</span><span>w</span><span>e</span><span>r</span><span>t</span><span>y</span><span>u</span><span>i</span><span>o</span><span>p</span></div>
+      <div><span>a</span><span>s</span><span>d</span><span>f</span><span>g</span><span>h</span><span>j</span><span>k</span><span>l</span></div>
+      <div><span class="w">⇧</span><span>z</span><span>x</span><span>c</span><span>v</span><span>b</span><span>n</span><span>m</span><span class="w">⌫</span></div>
+      <div><span class="w">123</span><span class="sp"></span><span class="w">Search</span></div>
+    </div>
+  </div>
+</div></div>
+
 <ul class="legend">
   <li><span class="n">1</span><span><b>The button sits beside Search tasks,</b> where T3 Code has it.</span></li>
   <li><span class="n">2</span><span><b>The list is T3 Code's:</b> a search box, "All", then every project and repository with its own icon and colour. The tick marks what is picked. The amber number says how many tasks there need you.</span></li>
@@ -288,13 +600,28 @@ body { margin: 0; }
   <li><span class="n">6</span><span><b>You still see that others need you.</b> One line in the list, and the AI number up top keeps counting everything.</span></li>
   <li><span class="n">7</span><span><b>Home follows the focus too:</b> the inbox, Agent pull requests, Failing pipelines and the counts beside "Home" show only the focused repository. The chip beside "Home" says so, and its × ends the focus.</span></li>
   <li><span class="n">8</span><span><b>New task starts on the focused repository,</b> so you don't pick it each time.</span></li>
+  <li><span class="n">9</span><span><b>With two or more picked, the button wears the first one's icon and "+1"</b> (or "+2", and so on). Its name reads "Focus: example-go-app, pipeline-repo".</span></li>
+  <li><span class="n">10</span><span><b>Shift+click adds a row to the focus, or takes it out when it is in;</b> Shift+Enter does the same from the keyboard. The list stays open, so you can add a third. Every picked row has its tick. A plain click or Enter still picks just that one and closes the list. Taking the last one out ends the focus.</span></li>
+  <li><span class="n">11</span><span><b>The task list holds every focused one:</b> each group open with its latest tasks, as an open group shows today, and the rows above say which repository they belong to. "Need you elsewhere" leaves out all of them.</span></li>
+  <li><span class="n">12</span><span><b>Home has a chip for each.</b> A chip's × takes that one out; on the last chip it ends the focus.</span></li>
+  <li><span class="n">13</span><span><b>New task starts on the one you used last</b> among them: the one whose task you worked on most recently.</span></li>
+  <li><span class="n">14</span><span><b>A touch screen has no Shift,</b> so there a tap on a row's icon adds it or takes it out, and the list's last line says so. A tap on the name still picks just that one.</span></li>
+  <li><span class="n">15</span><span><b>On a phone the button is 32 pixels square,</b> as Anorak's other buttons for a finger, and still beside Search tasks in the task list's drawer.</span></li>
+  <li><span class="n">16</span><span><b>"Need you elsewhere" is never cut.</b> "Show all" has a 32-pixel tap area; when the words don't fit one line, "Show all" goes to a second line.</span></li>
+  <li><span class="n">17</span><span><b>Home's chips sit above the question, as on a computer.</b> A name too long for the line is cut with …, and the × has a 32-pixel tap area.</span></li>
+  <li><span class="n">18</span><span><b>A tap on the button opens the list at the drawer's width,</b> 8 pixels in from each side, without the keyboard, so every row shows. Rows are 32 pixels tall, every row shows its gear (a finger has no hover), and the last line says what a tap does. The list scrolls inside itself when it is long.</span></li>
+  <li><span class="n">19</span><span><b>A tap in its search box brings the keyboard up,</b> and the list then ends just above the keyboard, so no row is under it; it scrolls inside itself.</span></li>
 </ul>
 <p class="cap">Settled with TJ, 2026-12-22</p>
 <ol class="choices">
   <li><b>A focus button beside Search tasks,</b> with a list like T3 Code's: a click leaves only that project's or repository's tasks.</li>
   <li><b>The task list and Home narrow together.</b> The top bar's Issues, Pull Requests and Milestones stay as they are.</li>
 </ol>
-<p class="note">Not drawn: the phone, and two or more picked at once.</p>
+<p class="cap">Decided on autopilot, 2026-12-26 (TJ can change it)</p>
+<ol class="choices" start="3">
+  <li><b>Two or more at once</b> (scenes 3 and 4, notes 9 to 14), as issue 1556 asks.</li>
+  <li><b>The phone</b> (scenes 5 and 6, notes 15 to 19), as issue 1557 asks.</li>
+</ol>
 
 </div>
 <script>

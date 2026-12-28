@@ -1,0 +1,8 @@
+{{$name := Iif .Project .Name .Repo.FullName}}
+<div class="agent-focus-row" role="option" id="agent-focus-{{.Repo.ID}}" data-repo="{{.Repo.ID}}" data-name="{{$name}}" aria-selected="{{.Picked}}">
+	<span class="agent-focus-tile">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}<span class="agent-focus-tick" aria-hidden="true">{{svg "octicon-check" 8}}</span></span>
+	<span class="agent-focus-name gt-ellipsis">{{$name}}</span>
+	{{if .NeedsYou}}<span class="agent-focus-count">{{.NeedsYou}}<span class="tw-sr-only">, {{ctx.Locale.Tr "agents.sidebar.needs_you_count" .NeedsYou}}</span></span>{{end}}
+	{{$setup := ctx.Locale.Tr "agents.sidebar.setup" .Name}}
+	<button type="button" class="agent-focus-gear" tabindex="-1" aria-label="{{$setup}}" data-tooltip-content="{{$setup}}" data-repo="{{.Repo.ID}}" data-setup-url="{{.Repo.Link}}/agents/sidebar/setup">{{svg "octicon-gear" 13}}</button>
+</div>

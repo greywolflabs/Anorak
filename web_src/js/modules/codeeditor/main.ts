@@ -67,7 +67,9 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const filenameUnion = (filenames: string[]) =>
   filenames.length ? new RegExp(`^(${filenames.map(escapeRegex).join('|')})$`) : undefined;
 
-export function buildLanguageDescriptions(cm: CodemirrorModules): LanguageDescription[] {
+type LanguageModules = Pick<CodemirrorModules, 'language' | 'languageData' | 'linguistLanguages'>;
+
+export function buildLanguageDescriptions(cm: LanguageModules): LanguageDescription[] {
   const list: LanguageDescription[] = [
     ...buildBaseLanguages(cm),
     cm.language.LanguageDescription.of({
@@ -111,19 +113,21 @@ export function buildLanguageDescriptions(cm: CodemirrorModules): LanguageDescri
 const customNames = new Set(['Dockerfile', 'Markdown']);
 
 let baseLanguagesCache: LanguageDescription[] | null = null;
-function buildBaseLanguages(cm: CodemirrorModules): LanguageDescription[] {
+function buildBaseLanguages(cm: LanguageModules): LanguageDescription[] {
   if (baseLanguagesCache) return baseLanguagesCache;
-  const loadByName = new Map<string, LanguageDescription['load']>(
-    cm.languageData.languages.map((l: LanguageDescription) => [l.name, l.load.bind(l)]),
-  );
+  const byName = new Map<string, LanguageDescription>(cm.languageData.languages.map((l: LanguageDescription) => [l.name, l]));
   const overrides = cm.linguistLanguages
-    .filter((l) => loadByName.has(l.name))
-    .map((l) => cm.language.LanguageDescription.of({
-      name: l.name,
-      extensions: l.extensions,
-      filename: filenameUnion(l.filenames),
-      load: loadByName.get(l.name)!,
-    }));
+    .filter((l) => byName.has(l.name))
+    .map((l) => {
+      const base = byName.get(l.name)!;
+      return cm.language.LanguageDescription.of({
+        name: l.name,
+        alias: base.alias, // so a fence's ```bash, ```js or ```yml finds its language, as the chat's colouring does
+        extensions: l.extensions,
+        filename: filenameUnion(l.filenames),
+        load: base.load.bind(base),
+      });
+    });
   const overrideNames = new Set(overrides.map((o) => o.name));
   const fallback = cm.languageData.languages.filter(
     (l: LanguageDescription) => !overrideNames.has(l.name) && !customNames.has(l.name),

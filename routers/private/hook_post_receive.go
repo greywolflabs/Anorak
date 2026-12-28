@@ -97,6 +97,8 @@ func HookPostReceive(ctx *gitea_context.PrivateContext) {
 	updates := hookPostReceiveCollectPushUpdates(opts, repo)
 	hookPostReceiveUpdateRepoByOptions(ctx, opts, repo) // push options are only honored while the repo is still empty
 	hookPostReceiveSyncDatabaseBranches(ctx, opts, repo, updates)
+	// before the push returns, so a before-push pipeline's own push is on record before its run can end
+	anorak_service.RecordPublishMoves(ctx, repo.ID, opts.UserID, opts.UserExtDoerData, opts.RefFullNames, opts.OldCommitIDs, opts.NewCommitIDs)
 
 	if opts.PullRequestID != 0 { // the merge landed, and its push hasn't run any trigger yet
 		anorak_service.TurnOnMovedTriggersOnMerge(ctx, repo.ID, opts.PullRequestID, opts.UserID, opts.RefFullNames)

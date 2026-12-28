@@ -44,10 +44,11 @@ const ask = ref<Ask | null>(null);
 const dialog = ref<HTMLDialogElement | null>(null);
 const nameInput = ref<HTMLInputElement | null>(null);
 
-async function open(source: string | null, kind = '') {
+async function open(source: string | null, kind = '', on = '') {
   if (ask.value) return;
   const copy = source !== null;
-  ask.value = {copy, name: copy ? source.replace(/\.ya?ml$/, '-copy.yaml') : '', from: copy ? 'copy' : 'blank', source: source ?? sources.value[0] ?? '', error: '', sending: false, startsOn: startsOn?.choices[0] ?? ''};
+  const starts = startsOn?.choices.includes(on) ? on : startsOn?.choices[0] ?? ''; // Publish's Make one asks for before_publishing
+  ask.value = {copy, name: copy ? source.replace(/\.ya?ml$/, '-copy.yaml') : '', from: copy ? 'copy' : 'blank', source: source ?? sources.value[0] ?? '', error: '', sending: false, startsOn: starts};
   if (kind) pickFrom(kind); // Add nodes' blank node
   await nextTick();
   dialog.value!.showModal();
@@ -297,9 +298,11 @@ onMounted(() => {
   props.page.addEventListener('pb-new-file', (e) => cs.busy.value === 0 && open(null, (e as CustomEvent<string>).detail));
   const url = new URL(window.location.href);
   if (url.searchParams.get('new') === '1') { // another linked repository's + New pipeline on a code repository's tab
+    const on = url.searchParams.get('starts_on') ?? '';
     url.searchParams.delete('new');
+    url.searchParams.delete('starts_on');
     window.history.replaceState(window.history.state, '', url);
-    open(null);
+    open(null, '', on);
   }
   drawNewFiles();
   drawNodeFiles();

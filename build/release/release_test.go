@@ -9,6 +9,7 @@ import (
 	"debug/macho"
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -41,21 +42,40 @@ func TestParseTag(t *testing.T) {
 }
 
 func TestStampInstaller(t *testing.T) {
-	src := "#!/usr/bin/env bash\nrelease_tag=''\n# release_tag='' is written in\n"
-	got, err := StampInstaller([]byte(src), "v0.1.0-rc.1")
+	heredoc := "helper() {\n  cat <<'ANORAK_UPGRADE_HELPER'\nANORAK_UPGRADE_HELPER\n}\n"
+	src := "#!/usr/bin/env bash\nrelease_tag=''\n# release_tag='' is written in\n" + heredoc
+	helper := []byte("#!/usr/bin/env bash\necho helper\n")
+	got, err := StampInstaller([]byte(src), helper, "v0.1.0-rc.1")
 	require.NoError(t, err)
-	assert.Equal(t, "#!/usr/bin/env bash\nrelease_tag='v0.1.0-rc.1'\n# release_tag='' is written in\n", string(got))
-	_, err = StampInstaller([]byte(src), "v0.1.0'; touch x; '")
+	assert.Equal(t, "#!/usr/bin/env bash\nrelease_tag='v0.1.0-rc.1'\n# release_tag='' is written in\n"+
+		"helper() {\n  cat <<'ANORAK_UPGRADE_HELPER'\n#!/usr/bin/env bash\necho helper\nANORAK_UPGRADE_HELPER\n}\n", string(got))
+	_, err = StampInstaller([]byte(src), helper, "v0.1.0'; touch x; '")
 	assert.Error(t, err)
 	for _, bad := range []string{"repo=x\n", "release_tag=''\nrelease_tag=''\n", "release_tag='v1.0.0'\n", " release_tag=''\n"} {
-		_, err := StampInstaller([]byte(bad), "v0.1.0")
+		_, err := StampInstaller([]byte(bad+heredoc), helper, "v0.1.0")
+		assert.Error(t, err, "%q", bad)
+	}
+	for _, bad := range []string{"release_tag=''\n", "release_tag=''\n" + heredoc + heredoc} {
+		_, err := StampInstaller([]byte(bad), helper, "v0.1.0")
+		assert.Error(t, err, "%q", bad)
+	}
+	for _, bad := range []string{"", "echo no newline", "echo\nANORAK_UPGRADE_HELPER\n", "release_tag=''\n"} {
+		_, err := StampInstaller([]byte(src), []byte(bad), "v0.1.0")
 		assert.Error(t, err, "%q", bad)
 	}
 
 	script, err := os.ReadFile("../../tools/install.sh")
 	require.NoError(t, err)
-	_, err = StampInstaller(script, "v0.1.0")
-	assert.NoError(t, err)
+	helper, err = os.ReadFile("../../tools/upgrade-helper.sh")
+	require.NoError(t, err)
+	got, err = StampInstaller(script, helper, "v0.1.0")
+	require.NoError(t, err)
+	// the release's copy prints the helper byte for byte
+	cmd := exec.Command("bash", "-c", `eval "$(sed -n '/^helper_script() {$/,/^ANORAK_UPGRADE_HELPER$/p'; echo '}')"; helper_script`)
+	cmd.Stdin = bytes.NewReader(got)
+	out, err := cmd.Output()
+	require.NoError(t, err)
+	assert.Equal(t, string(helper), string(out))
 }
 
 func TestSums(t *testing.T) {

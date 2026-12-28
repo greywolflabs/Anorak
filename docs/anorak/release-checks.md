@@ -10,6 +10,7 @@ to production ([releases.md](releases.md#promoting-to-production)):
 | Linux multi-user, `amd64` | a person, by hand | a throwaway VM, [below](#multi-user-linux) |
 | Windows (WSL2) | a person, by hand | the Windows 11 test VM, [below](#windows-wsl2) |
 | macOS, Apple silicon | a person, by hand | the macOS test VM, [below](#macos) |
+| The upgrade helper, on all three | a person, by hand | the machines above, [below](#the-upgrade-helper) |
 
 No CI runner runs Windows or macOS, or a multi-user install, so a person runs these lists on the release before it's promoted. The results go
 in a comment on the pull request that readies the release, one line per system with the step numbers that passed and
@@ -115,7 +116,11 @@ on a fresh clone each time. The check runs the release's own darwin-arm64 binary
    repository added (**+ Add repo**) commits in both, **Open pull request** opens both pull requests and **Merge all in
    order** merges them; the repository's Terminal keeps its output after its tab is closed and opened again. Check
    **Kept sessions** is on, as by default, for the built-in host (Site Administration → Agents, the host), then start a Claude task and
-   send it a second message: that one says **Continued its session** under the message box.
+   send it a second message: that one says **Continued its session** under the message box. Turn on **Pull request
+   reviews** for that repository (**Settings → Agents → Host**) with a Claude and a Codex reviewer: a pull request
+   there gets a review from each, a reply to one of their comments gets an answer, and **Apply** on a suggested change
+   commits it. A reviewer whose engine version isn't one the engines' proof passed on can't be ticked: note the
+   version.
 3. **Restart.** Restart the VM and log in to nothing: from the host Mac the address answers, **Site Administration →
    Agents** shows the built-in host online, a Claude task finishes, and the kept-sessions task's next message says
    **Continued its session** (or **New session · after a long pause**, which also means the host kept it).
@@ -133,3 +138,49 @@ on a fresh clone each time. The check runs the release's own darwin-arm64 binary
    finishes.
 7. **After the promotion.** On a fresh clone, `curl -fsSL https://anorak.sh/install | sudo bash` installs the promoted
    release and its address opens.
+
+## The upgrade helper
+
+The helper ([install.md](install.md#the-upgrade-helper)) upgrades only to production's releases, so these checks start
+from production's first release that carries it and need the next one; until then, check only step 1 and step 7 of a
+release that carries it. Run them on the Linux VM single-user and multi-user (as in
+[Multi-user](#multi-user-linux), amd64), on the Windows VM's Ubuntu, and on a fresh clone of the macOS VM, each
+installed with the one-line command (`wget -qO- https://anorak.sh/install | sudo bash`, `curl -fsSL` on the Mac).
+
+1. **Set up.** `sudo cat /etc/anorak/install-source` says `release`; `sudo ls -la /var/lib/anorak-upgrade` shows
+   `requests` the account's 0700, `status` 0750 and `work` 0700, root's. Linux and WSL2:
+   `systemctl status anorak-upgrade.path` is active (waiting) and `anorak-upgrade.service` enabled. macOS:
+   `sudo launchctl print system/sh.anorak.upgrade` finds the job; `ls -le /var/lib/anorak-upgrade/status` shows the
+   ACL entry for the account; `/bin/bash --version` says 3.2, and `/opt/homebrew/bin/flock` and `jq` are there.
+2. **A refused request.** As the account, `touch /var/lib/anorak-upgrade/requests/upgrade-v0.0.1`: within seconds
+   the folder is empty (the removal ran as the account: `runuser -u` on Linux, `sudo -u` on macOS) and
+   `cat /var/lib/anorak-upgrade/status/refused`, as the account, ends `reason=not-newer`. On macOS, another account
+   can't read that file. A request for an older or unpublished tag is refused the same way, and the helper isn't started
+   again and again (`journalctl -u anorak-upgrade.service` on Linux, `work/helper.log` on macOS, show one run).
+3. **An upgrade by a request file**, once the next production release is out: as the account,
+   `touch /var/lib/anorak-upgrade/requests/upgrade-v<next>`. `status/steps` goes `accepted`, `downloaded`,
+   `upgrading`, (`waiting-for-agents` on multi-user), `stopping`, `backed-up`, `switched`, `started`, `finished`;
+   `status/result` says `outcome=upgraded`; `curl -s localhost:3000/api/v1/version` names the new release; the
+   built-in host (single-user) or people's containers (multi-user) run again and a task finishes after the helper
+   ended. `install-source` still says `release`, and the helper script is the new release's.
+4. **By the button**: the same as 3 from **Upgrade** on the admin dashboard, on a machine put back to the earlier
+   release. The question names the release and the agent tasks working (start one first), and on multi-user the
+   10-minute wait. The progress page follows the steps, says "Anorak is restarting" while it's down and ends "You're
+   on …"; another browser signed in as someone else shows "Anorak is upgrading to …" at the top until Anorak stops;
+   a second site admin sees the result once on their next page. Repeat from the admin panel's box, and with 5's
+   drop-in for "went back to …". A `--local-binary` install and a `--token-file` one show the command instead (the
+   second with `--token-file TOKEN_FILE`), with no **Upgrade**.
+5. **Put back by itself.** Linux and WSL2, on the earlier release again: a drop-in that refuses to start any binary
+   but the installed one, `sudo systemctl edit anorak.service` with
+   `[Service]` and `ExecStartPre=/bin/sh -c 'readlink /usr/local/bin/anorak | grep -q anorak-<installed version>-'`,
+   then a request as in 3: `steps` ends `restoring`, `finished`, `result` says `outcome=restored`, and the earlier
+   release answers. Remove the drop-in (`sudo systemctl revert anorak.service`). macOS has no drop-ins: there, run the
+   restore the helper's log names by hand (`sudo bash /var/lib/anorak-upgrade/work/install.sh --restore <snapshot>`),
+   which puts the backup back.
+6. **Cut short.** Restart the machine while `steps` is between `stopping` and `started`: after the boot the helper has
+   run by itself, `result` says `interrupted` and `hold` is there; a new request is refused `held`; the restore the log
+   names puts Anorak back and removes `hold`.
+7. **Proxy and removal.** `sudo bash install.sh --proxy http://<a proxy>:3128` (the release's script) writes
+   `/var/lib/anorak-upgrade/proxy`, root's 0600; while the helper runs, `ps -ef` shows no proxy in curl's arguments.
+   A `--local-binary` install of a build removes the helper (`/var/lib/anorak-upgrade` gone, no unit or job) and
+   `install-source` says `local`. `sudo bash install.sh --uninstall` leaves none of it either.

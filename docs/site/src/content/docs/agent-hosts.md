@@ -17,7 +17,7 @@ Anorak, the same way the server does, and uses that account's own Claude Code, C
 instance's owner. To run agents for other people, see [Using Anorak with a team](/install-and-upgrade/#using-anorak-with-a-team).
 
 Every repository uses the built-in host unless a repository admin picks another host, or none, under the
-repository's **Settings → Agents**.
+repository's **Settings → Agents → Host**.
 
 On a multi-user install, the same list also offers **Each person's own container**: each person's tasks and
 terminals then run in their own agent host on the server, signed in with their own account. Someone
@@ -65,7 +65,7 @@ once its config says so too; until then a task there says **The agent host this 
   with `lsof` on macOS. Showing them as a picture needs the preview browser, which macOS doesn't have yet.
 
 To keep apps off a whole server, a site admin switches Preview off (see [Preview](/install-and-upgrade/#preview)); a
-repository's admins can switch it off for their repository under **Settings → Agents**.
+repository's admins can switch it off for their repository under **Settings → Agents → Host**.
 
 ### The preview browser
 
@@ -567,6 +567,10 @@ your two lists, side by side. An agent can be in either list or both:
   [agent from the ACP list](#agents-from-the-acp-list) can't review: **+ Add** doesn't offer it here, and one already
   in the list shows **Can't review** and is skipped, with the reason in the task, until you take it out.
 
+Your reviewers can also review other people's pull requests: when you turn on
+[pull request reviews](/ai-workspace/pull-request-reviews/) in a repository you admin, the reviewers you tick there
+review every new pull request, on your login.
+
 **+ Add** under a list offers your agents first, then every model of each engine you're signed in to on a host that
 still accepts that sign-in, then each of your [model servers](#model-servers)' models while it answers. A model becomes
 a new agent named after it, marked **New** until you save. The arrows move
@@ -632,7 +636,8 @@ goes back to your Reviewers, with a note on the row until you pick its reviewers
 
 ## A repository's agent host and folders
 
-A repository admin sets these under the repository's **Settings → Agents**:
+A repository admin sets these under the repository's **Settings → Agents → Host** (**Agents** opens in the menu on the
+left, and only repository admins see **Host** there):
 
 - **Agent host**: the host that runs the agents of everyone who can write to this repository, from the instance's
   hosts, the organization's and the repository's own. **None** turns agents off there. Whether each host is online
@@ -650,6 +655,11 @@ A repository admin sets these under the repository's **Settings → Agents**:
 ![Where agents work, in a repository's Agents settings](../../assets/repo-settings-workspace.png)
 
 When a host is offline, the page says so, and agent turns wait in the queue until it's back.
+
+Agent hosts get [pull request reviews](/ai-workspace/pull-request-reviews/) (`ext:pull-reviews`) with their next
+upgrade, on Linux, macOS and Windows (WSL2) alike. Until then a pull request in a repository on an older host shows
+"No review: this repository's agent host needs an update.", and its review requests wait and start once the host is
+upgraded. The host's tasks keep working as before.
 
 ### Tasks that change several repositories
 
@@ -717,7 +727,7 @@ root:
 5. **Register it.** In Anorak, pick where it belongs, which decides which repositories may use it:
    - **Site Administration → Agents**, for any repository on the instance
    - an organization's **Settings → Agent hosts**, for that organization's repositories
-   - a repository's **Settings → Agents**, for that repository only
+   - a repository's **Settings → Agents → Host**, for that repository only
 
    Click **Create registration token**. The page shows the command, `anorak agent-runner register --url … --token …`,
    with a token that works once and for one hour. Run it as the host's account, in the folder the host will run from:
@@ -727,7 +737,7 @@ root:
 
 6. **Run it** with `anorak agent-runner run`, as the host's account, from the same folder. Keep it running as a
    systemd service, as the built-in host's `anorak-agent-host.service` does.
-7. Pick the new host for your repositories under their **Settings → Agents**.
+7. Pick the new host for your repositories under their **Settings → Agents → Host**.
 
 The host shows **Online** once it reports in, and the people its config maps under **People**. The
 [agents spec](https://github.com/greywolflabs/Anorak/blob/main/docs/anorak/agents.md#the-sandbox) describes the
@@ -804,8 +814,8 @@ as with the switch off:
 - with Codex, when the message offers the agent a tool its session wasn't given, such as one a setting changed since:
   Codex keeps the tools a session started with
 - after a long pause, when the session has grown big: the engine keeps what a session has read ready for a while after
-  its last request, Claude Code an hour or five minutes depending on how it caches for the account, Codex at least an
-  hour, so Anorak counts an hour for it. With OpenCode it depends on the model's provider (Anthropic's keep five minutes),
+  its last request, Claude Code an hour or five minutes depending on how it caches for the account, Codex about two
+  hours (measured: still ready after two hours, gone after four), so Anorak counts two hours for it. With OpenCode it depends on the model's provider (Anthropic's keep five minutes),
   so Anorak counts five minutes whatever the model; one session on OpenCode's free default model was still ready after 65
   minutes when measured. Anorak's time is a safe guess: once the engine no longer keeps the session ready, continuing
   means paying to load all of it again, which for a big session costs more than starting new (5 times as much for a session of about 160,000 tokens, measured with Claude Code
@@ -856,7 +866,7 @@ So apart from the engine shortening it, a session's size doesn't end it. Besides
 a session can be continued:
 
 - a session over 45,000 tokens starts new once more time has passed since its last request than Anorak counts the engine
-  keeps it ready (Claude Code an hour or five minutes, Codex an hour, and five minutes counted for OpenCode whatever its model), however often it was continued before that
+  keeps it ready (Claude Code an hour or five minutes, Codex two hours, and five minutes counted for OpenCode whatever its model), however often it was continued before that
 - Claude Code keeps a session 30 days after it last wrote to it, unless its `cleanupPeriodDays` setting on the host
   says otherwise; Codex keeps a thread as long as its file stays in its home folder on the host (`~/.codex/sessions`)
 - the task's folder must still be there: it goes when the task is deleted, or once the task has been completed and
@@ -1004,3 +1014,7 @@ letting other people use one person's login, and about offering Claude Code to o
 - Google's [Antigravity terms](https://antigravity.google/terms) allow running the unmodified Antigravity CLI through
   "a third-party user interface (e.g., via agent client protocol)", and forbid "sharing, pooling, or reselling
   individual entitlements across multiple users".
+
+[Pull request reviews](/ai-workspace/pull-request-reviews/) run on the login of the person they run as, also for other
+people's pull requests: the warning under **Reviews run as** in a repository's settings links here. Check that your
+provider's terms allow that before you turn them on.

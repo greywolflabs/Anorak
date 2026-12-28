@@ -1,0 +1,146 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"><title>Anorak mockup: who uses Anorak</title>
+<style>
+body { margin: 0; }
+.wrap { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--foreground, inherit); font-size: 13px; line-height: 1.5; }
+.lead { margin: 0 0 6px; color: var(--muted-foreground, #6d6e84); }
+.lead b { color: var(--foreground, inherit); }
+.cap { font-size: 14px; font-weight: 600; margin: 22px 0 8px; }
+.cap small { font-weight: 400; color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin-left: 6px; }
+.note { color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin: 8px 0 0; }
+
+.an { --bg: #14151b; --box: #1b1c24; --hover: #23242f; --line: #2a2c3a; --line2: #353748;
+  --text: #e6e6ef; --t1: #c6c7d4; --t2: #9a9bb0; --t3: #888aa0; --purple: #925beb; --purple2: #bd96fa;
+  --psurf: rgba(146, 91, 235, .14); --green: #3fb950;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  box-sizing: border-box; background: var(--bg); color: var(--text); border-radius: 10px; padding: 14px;
+  font: 14px/20px system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif; overflow: hidden; }
+.an * { box-sizing: border-box; }
+.an p { margin: 0; }
+.an svg { flex: none; fill: currentColor; width: 16px; height: 16px; }
+
+.term { background: #0b0c10; border: 1px solid #2a2c3a; border-radius: 10px; padding: 12px 14px; font: 12.5px/19px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #c9d1d9; white-space: pre-wrap; }
+.term .d { color: #7d8590; } .term .g { color: #3fb950; } .term .p { color: #bd96fa; }
+
+.adm { display: grid; grid-template-columns: 180px 1fr; gap: 16px; }
+.side { font-size: 13px; color: var(--t1); display: grid; gap: 2px; align-content: start; }
+.side span { padding: 5px 8px; border-radius: 6px; }
+.side span.on { background: var(--hover); color: var(--text); font-weight: 600; }
+.side .h { color: var(--t3); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding-top: 8px; }
+.card { border: 1px solid var(--line); border-radius: 8px; background: var(--box); margin-bottom: 12px; }
+.card.new { border-color: rgba(146,91,235,.55); }
+.ch { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.ch .t { flex: 1; }
+.ch b { font-size: 15px; }
+.ch small { display: block; color: var(--t2); font-size: 12.5px; }
+.cb { padding: 10px 14px 12px; display: grid; gap: 8px; }
+.fine { color: var(--t2); font-size: 12.5px; }
+.a { color: var(--purple2); }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 7px; font: 600 13px/1 system-ui, sans-serif; white-space: nowrap; }
+.btn.p { background: var(--purple); color: #fff; }
+.btn.g { background: var(--hover); color: var(--t1); border: 1px solid var(--line); }
+.sw { width: 34px; height: 20px; border-radius: 10px; background: var(--line2); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+.sw.on { background: var(--purple); }
+.sw.on::after { left: 17px; }
+.json { margin: 0; padding: 8px 10px; border-radius: 7px; background: #0e0f14; border: 1px solid var(--line); font: 12.5px/18px var(--mono); color: #c9d1d9; white-space: pre; overflow: hidden; }
+.json .k { color: #63b2dd; } .json .s { color: #95b62a; } .json .n { color: #fabd2f; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* TJ's numbers page */
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0 12px; }
+.tile { border: 1px solid var(--line); border-radius: 8px; background: var(--box); padding: 10px 12px; }
+.tile small { display: block; color: var(--t2); font-size: 12px; }
+.tile b { font-size: 22px; line-height: 28px; }
+.tile i { font-style: normal; color: var(--green); font-size: 12px; margin-left: 6px; }
+.bars { display: grid; gap: 6px; padding: 10px 14px 12px; }
+.bars div { display: grid; grid-template-columns: 120px 1fr 40px; gap: 8px; align-items: center; font-size: 13px; color: var(--t1); }
+.bars span.b { height: 10px; border-radius: 3px; background: var(--purple); }
+.bars em { font-style: normal; color: var(--t2); text-align: right; }
+.chart { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding: 10px 14px; }
+.chart span { flex: 1; background: rgba(146,91,235,.7); border-radius: 2px 2px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="lead"><b>Project A: who uses Anorak.</b> Two parts. <b>The daily count</b> is on unless an admin turns it off, and sends only a random server ID, the version and the OS. <b>Usage reports</b> are off until an admin says yes, and send counts only: no names, no code. Both go to a small counter on anorak.sh (a Cloudflare Worker). Drawn in Anorak's dark theme at desktop width.</p>
+
+<p class="cap">1 · The install script says it <small>at the end of every install and upgrade</small></p>
+<div class="term"><span class="g">✓</span> Anorak v0.3.0-beta.5 is running at https://git.example.com
+<span class="d">…</span>
+<span class="p">Usage count:</span> once a day Anorak tells anorak.sh it's running: a random ID for this server, its version and OS.
+Nothing else. Turn it off in Site Administration → Usage, or install with --no-usage-count.</div>
+
+<p class="cap">2 · Asking for usage reports <small>a card at the top of the admin dashboard, shown until an admin answers</small></p>
+<div class="an">
+  <div class="adm">
+    <div class="side"><span class="on">Dashboard</span><span>Self check</span><span>Users</span><span>Repositories</span><span>Agents</span><span>Usage</span></div>
+    <div>
+      <div class="card new">
+        <div class="ch"><div class="t"><b>Help shape Anorak?</b><small>Send a usage report once a week: how many people, repositories and tasks, and which agents. Counts only, no names or code.</small></div><span class="btn g">No thanks</span><span class="btn p">Send reports</span></div>
+        <div class="cb"><p class="fine"><span class="a">See exactly what's sent</span> · change it any time in Site Administration → Usage</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">Either answer hides the card for good. Nothing is sent before “Send reports”.</p>
+
+<p class="cap">3 · Site Administration → Usage <small>a new admin page, also in the cog's panel under Configuration</small></p>
+<div class="an">
+  <div class="adm">
+    <div class="side"><span>Dashboard</span><span>Self check</span><span class="h">Configuration</span><span>Summary</span><span>Settings</span><span class="on">Usage</span></div>
+    <div>
+      <div class="card">
+        <div class="ch"><div class="t"><b>Daily count</b><small>Tells anorak.sh this server is running, once a day. Last sent today 03:12.</small></div><span class="sw on"></span></div>
+        <div class="cb"><pre class="json">{ <span class="k">"id"</span>: <span class="s">"5f2c9a1e-8d40-4b7a-a3f1-0c6e2d9b7a44"</span>,
+  <span class="k">"version"</span>: <span class="s">"0.3.0-beta.5"</span>, <span class="k">"os"</span>: <span class="s">"linux/amd64"</span> }</pre>
+        <p class="fine">That's all of it. The ID is made at random when Anorak is installed and says nothing about you. <span class="a">New ID</span></p></div>
+      </div>
+      <div class="card">
+        <div class="ch"><div class="t"><b>Weekly usage report</b><small>Off. Nothing is sent. Here's what this server would send:</small></div><span class="sw"></span></div>
+        <div class="cb"><pre class="json">{ <span class="k">"id"</span>: <span class="s">"5f2c9a1e-…"</span>, 
+  <span class="k">"people"</span>: <span class="n">12</span>, <span class="k">"repositories"</span>: <span class="n">48</span>, <span class="k">"tasks_this_week"</span>: <span class="n">137</span>,
+  <span class="k">"agents"</span>: [<span class="s">"claude"</span>, <span class="s">"codex"</span>], <span class="k">"install"</span>: <span class="s">"multi-user"</span> }</pre>
+        <p class="fine">Built from this server's numbers right now. Counts only, never names, emails, repository names or code.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">The daily count also brings back the newest version number, which the Upgrade button project uses. With the count off, the version check still works, without the ID.</p>
+
+<p class="cap">4 · Where you read the numbers <small>stats.anorak.sh, behind a Cloudflare sign-in that only lets you in</small></p>
+<div class="an">
+  <p style="font-size:18px;font-weight:600">Anorak usage</p>
+  <div class="tiles">
+    <div class="tile"><small>Servers this week</small><b>143</b><i>+12</i></div>
+    <div class="tile"><small>Servers this month</small><b>201</b></div>
+    <div class="tile"><small>Sending reports</small><b>31</b></div>
+    <div class="tile"><small>Tasks last week (reports)</small><b>4,812</b></div>
+  </div>
+  <div class="two">
+    <div class="card"><div class="ch"><b style="font-size:14px">Servers per day, last 60 days</b></div><div class="chart">
+      <span style="height:30%"></span><span style="height:34%"></span><span style="height:33%"></span><span style="height:38%"></span><span style="height:41%"></span><span style="height:40%"></span><span style="height:46%"></span><span style="height:52%"></span><span style="height:50%"></span><span style="height:55%"></span><span style="height:58%"></span><span style="height:63%"></span><span style="height:61%"></span><span style="height:68%"></span><span style="height:74%"></span><span style="height:72%"></span><span style="height:80%"></span><span style="height:86%"></span><span style="height:91%"></span><span style="height:100%"></span>
+    </div></div>
+    <div class="card"><div class="ch"><b style="font-size:14px">Versions</b></div><div class="bars">
+      <div>0.3.0-beta.5<span class="b" style="width:70%"></span><em>88</em></div>
+      <div>0.3.0-beta.4<span class="b" style="width:34%"></span><em>41</em></div>
+      <div>older<span class="b" style="width:11%"></span><em>14</em></div>
+    </div></div>
+    <div class="card"><div class="ch"><b style="font-size:14px">OS</b></div><div class="bars">
+      <div>Linux<span class="b" style="width:78%"></span><em>112</em></div>
+      <div>Windows (WSL2)<span class="b" style="width:14%"></span><em>20</em></div>
+      <div>macOS<span class="b" style="width:8%"></span><em>11</em></div>
+    </div></div>
+    <div class="card"><div class="ch"><b style="font-size:14px">Agents (reports)</b></div><div class="bars">
+      <div>Claude<span class="b" style="width:90%"></span><em>28</em></div>
+      <div>Codex<span class="b" style="width:61%"></span><em>19</em></div>
+      <div>Gemini<span class="b" style="width:19%"></span><em>6</em></div>
+    </div></div>
+  </div>
+</div>
+<p class="note">Made-up numbers. A server counts as running on a day it checked in. The counter keeps no IP addresses.</p>
+</div>
+</body>
+</html>

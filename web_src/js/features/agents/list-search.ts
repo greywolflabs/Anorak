@@ -56,7 +56,8 @@ export function keptSearch(): KeptSearch | null {
   return opened;
 }
 
-// what searches the page's own task list, null on a page without one
-let list: ((words: string) => void) | null = null;
-export const setListSearch = (search: typeof list) => { list = search };
-export const listSearch = () => list;
+// what searches the page's own task list: null on a page without one, and from a page whose list can't be read
+export type ListSearch = (words: string) => void;
+let list: (() => ListSearch | null | Promise<ListSearch | null>) | null = null;
+export const setListSearch = (find: typeof list) => { list = find };
+export const listSearch = () => list?.() ?? null;

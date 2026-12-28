@@ -1,0 +1,8 @@
+{{/* the task list beside a page that is no AI page (routers/common.TaskListTmpl, issue 1714); the page's own content follows in .agent-list-main, which base/footer closes */}}
+{{with and .PageGlobalData (call .PageGlobalData.GetTaskList)}}
+<div class="agent-list-page" data-shown="{{.Shown}}" data-shown-url="{{AppSubUrl}}/user/agents/sidebar/shown"{{if not .Sidebar}} data-whole-url="{{.WholeURL}}"{{end}}>
+	{{if .Sidebar}}{{template "repo/agents/sidebar" (dict "AgentSidebar" .Sidebar "AgentSidebarSel" 0)}}{{else}}<aside class="agent-sidebar agent-list-shell" aria-label="{{ctx.Locale.Tr "agents.sidebar.label"}}" aria-busy="true"></aside>{{end}}{{/* the shell: this browser had the list hidden, so the page read none; repo-agents-sidebar.ts asks for it once it shows */}}
+	{{template "repo/agents/list_edge" $}}
+	<div class="agent-list-main">
+{{end}}
+{{if false}}{{/* closed by base/footer */}}</div></div>{{end}}

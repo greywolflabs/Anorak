@@ -28,7 +28,7 @@ export default defineConfig({
           items: [
             {
               label: 'AI workspace',
-              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/projects'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/sub-agents'}, {slug: 'ai-workspace/preview'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/repos'}, {slug: 'ai-workspace/sharing'}, {slug: 'ai-workspace/memory'}, {slug: 'ai-workspace/activity'}, {slug: 'ai-workspace/keyboard-shortcuts'}],
+              items: [{slug: 'ai-workspace'}, {slug: 'ai-workspace/projects'}, {slug: 'ai-workspace/changes'}, {slug: 'ai-workspace/pull-request-reviews'}, {slug: 'ai-workspace/sub-agents'}, {slug: 'ai-workspace/preview'}, {slug: 'ai-workspace/linked-issues'}, {slug: 'ai-workspace/issues-and-epics'}, {slug: 'ai-workspace/repos'}, {slug: 'ai-workspace/sharing'}, {slug: 'ai-workspace/memory'}, {slug: 'ai-workspace/activity'}, {slug: 'ai-workspace/usage'}, {slug: 'ai-workspace/voice-typing'}, {slug: 'ai-workspace/keyboard-shortcuts'}],
             },
             {slug: 'agent-permissions'},
             {slug: 'agent-hosts'},
@@ -56,7 +56,7 @@ export default defineConfig({
           label: 'Runners',
           items: [{label: 'Runner templates', items: [{slug: 'runner-templates'}, {slug: 'runner-templates/files'}]}],
         },
-        {label: 'More', items: [{slug: 'phone-app'}, {slug: 'differences'}]},
+        {label: 'More', items: [{slug: 'git-hosts'}, {slug: 'phone-app'}, {slug: 'themes'}, {slug: 'differences'}]},
       ],
       plugins: [starlightLinksValidator()],
     }),

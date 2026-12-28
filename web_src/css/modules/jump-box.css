@@ -1,6 +1,6 @@
 /* The jump box (templates/base/jump_box.tmpl), the top bar's "Jump to…" and the Keyboard shortcuts list
 (templates/base/key_list.tmpl), from docs/anorak/design/agents/command-palette.html (.pal, .pin, .plist, .gh, .row, .pfoot,
-.jump, .kd). Its dark values as given, light ones to match. */
+.jump, .kd). Its colours come from the theme; the mockup's own shades are in the Dark theme's file. */
 :root {
   --jb-box: var(--color-box-body);
   --jb-line: var(--color-secondary);
@@ -11,52 +11,28 @@
   --jb-t2: var(--color-text-light-2);
   --jb-t3: var(--color-text-light-3);
   --jb-hover: var(--color-hover);
-  --jb-purple: #7d48d8;
-  --jb-amber: #9a6700;
-  --jb-blue: #0969da;
-  --jb-red: #cf222e;
-  --jb-mark: rgba(227, 180, 93, .4);
+  --jb-purple: var(--color-anorak-accent-text);
+  --jb-amber: var(--color-anorak-amber-text);
+  --jb-blue: var(--color-info-text);
+  --jb-red: var(--color-anorak-red);
+  --jb-mark: rgba(var(--color-anorak-amber-tint-rgb), .4);
   --jb-kbd: rgba(0, 0, 0, .06);
   --jb-shadow: 0 16px 44px rgba(0, 0, 0, .22);
   --jb-list-shadow: 0 10px 28px rgba(0, 0, 0, .17);
   --jb-backdrop: rgba(8, 8, 10, .32);
 }
-:root[data-theme^="gitea-dark"] {
-  --jb-box: #1b1c24;
-  --jb-line: #2a2c3a;
-  --jb-line2: #353748;
-  --jb-rowline: #262733;
-  --jb-text: #e6e6ef;
-  --jb-t1: #c6c7d4;
-  --jb-t2: #9a9bb0;
-  --jb-t3: #888aa0;
-  --jb-hover: #23242f;
-  --jb-purple: #925beb;
-  --jb-amber: #cc9903;
-  --jb-blue: #62a6dc;
-  --jb-red: #e0736c;
-  --jb-mark: rgba(227, 180, 93, .28);
+:root:where([data-color-scheme="dark"]) {
+  --jb-purple: var(--color-anorak-accent);
+  --jb-mark: rgba(var(--color-anorak-amber-tint-rgb), .28);
   --jb-kbd: rgba(255, 255, 255, .1);
   --jb-shadow: 0 16px 44px rgba(0, 0, 0, .6);
   --jb-list-shadow: 0 10px 28px rgba(0, 0, 0, .45);
   --jb-backdrop: rgba(8, 8, 10, .62);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] {
-    --jb-box: #1b1c24;
-    --jb-line: #2a2c3a;
-    --jb-line2: #353748;
-    --jb-rowline: #262733;
-    --jb-text: #e6e6ef;
-    --jb-t1: #c6c7d4;
-    --jb-t2: #9a9bb0;
-    --jb-t3: #888aa0;
-    --jb-hover: #23242f;
-    --jb-purple: #925beb;
-    --jb-amber: #cc9903;
-    --jb-blue: #62a6dc;
-    --jb-red: #e0736c;
-    --jb-mark: rgba(227, 180, 93, .28);
+  :root:where([data-color-scheme="auto"]) {
+    --jb-purple: var(--color-anorak-accent);
+    --jb-mark: rgba(var(--color-anorak-amber-tint-rgb), .28);
     --jb-kbd: rgba(255, 255, 255, .1);
     --jb-shadow: 0 16px 44px rgba(0, 0, 0, .6);
     --jb-list-shadow: 0 10px 28px rgba(0, 0, 0, .45);

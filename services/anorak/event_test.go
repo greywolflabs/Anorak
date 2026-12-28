@@ -38,8 +38,8 @@ func TestEventRegistry(t *testing.T) {
 			assert.Contains(t, et.ActivityTypes, a)
 		}
 	}
-	assert.Equal(t, []string{"push", "pull_request", "pull_request_review", "create", "delete", "workflow_dispatch", "schedule", "release", "registry_package", "drive", "issues", "issue_comment", "workflow_run", "repository_dispatch"}, names)
-	assert.Equal(t, []string{"push", "pull_request", "pull_request_review", "create", "delete", "workflow_dispatch", "schedule", "release", "registry_package", "drive", "issues", "issue_comment", "workflow_run", "repository_dispatch"}, active)
+	assert.Equal(t, []string{"push", "pull_request", "pull_request_review", "create", "delete", "workflow_dispatch", "schedule", "release", "registry_package", "drive", "issues", "issue_comment", "workflow_run", "before_publishing", "repository_dispatch"}, names)
+	assert.Equal(t, []string{"push", "pull_request", "pull_request_review", "create", "delete", "workflow_dispatch", "schedule", "release", "registry_package", "drive", "issues", "issue_comment", "workflow_run", "before_publishing", "repository_dispatch"}, active)
 	assert.Nil(t, GetEventType("watch"))
 }
 

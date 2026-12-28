@@ -4,6 +4,7 @@
 package repo
 
 import (
+	gocontext "context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
+	anorak_service "gitea.dev/services/anorak"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -387,7 +389,11 @@ func CreatePushMirror(ctx *context.APIContext, mirrorOption *api.CreatePushMirro
 		RemoteAddress: remoteAddress,
 	}
 
-	if err = db.Insert(ctx, pushMirror); err != nil {
+	err = anorak_service.AddPushMirrorChecked(ctx, ctx.Doer, remoteAddress, func(c gocontext.Context) error { return db.Insert(c, pushMirror) })
+	if ae, ok := errors.AsType[*anorak_service.AgentError](err); ok { // a repository Anorak publishes to (rule 5)
+		ctx.APIError(ae.Status, ae.Msg)
+		return
+	} else if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}

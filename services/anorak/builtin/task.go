@@ -281,6 +281,17 @@ func checkScope(ctx context.Context, task *actions_model.ActionTask) error {
 	if !run.IsScopedRun {
 		return errOutOfScope
 	}
+	if run.WorkflowID == anorak_model.BeforePublishingWorkflow { // Anorak's own run of the before-push agent, while its attempt names it
+		if run.RepoID != run.WorkflowRepoID || job.ParentJobID != 0 {
+			return errOutOfScope
+		}
+		if running, err := anorak_model.PublishAttemptRunning(ctx, run.RepoID, run.ID); err != nil {
+			return err
+		} else if !running {
+			return errOutOfScope
+		}
+		return nil
+	}
 	if ok, err := anorak_model.IsPipelineRepo(ctx, run.WorkflowRepoID); err != nil {
 		return err
 	} else if !ok {

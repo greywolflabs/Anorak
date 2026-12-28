@@ -1,0 +1,37 @@
+{{/* what the progress page says once there is something to say (routers/web/admin/upgrade.go UpgradeStatus) */}}
+{{$p := .Progress}}
+{{if .Result}}
+{{template "admin/upgrade_result" .Result}}
+{{else if eq $p.State "refused"}}
+<div class="upgrade-note" role="status">
+	{{svg "octicon-alert" 16 "upgrade-note-icon"}}
+	<div>
+		<b>{{ctx.Locale.Tr "admin.upgrade.refused"}}</b>
+		<span>
+		{{- $r := $p.Refusal}}
+		{{- if eq $r.Reason "not-newest"}}{{ctx.Locale.Tr "admin.upgrade.refused_not_newest" $r.Newest}}
+		{{- else if eq $r.Reason "too-soon"}}{{ctx.Locale.Tr "admin.upgrade.refused_too_soon"}}{{if $r.RetryAfter}} {{ctx.Locale.Tr "admin.upgrade.retry_after" (DateUtils.FullTime $r.RetryAfter)}}{{end}}
+		{{- else if eq $r.Reason "not-newer"}}{{ctx.Locale.Tr "admin.upgrade.refused_not_newer" $p.Ask.Version}}
+		{{- else if eq $r.Reason "held"}}{{ctx.Locale.Tr "admin.upgrade.refused_held"}} <a href="{{AppSubUrl}}/-/admin/update/log">{{ctx.Locale.Tr "admin.upgrade.show_log"}}</a> · <a href="https://docs.anorak.sh/install-and-upgrade/#when-an-upgrade-doesnt-come-back" target="_blank" rel="noopener">{{ctx.Locale.Tr "admin.upgrade.recovery"}}</a>
+		{{- else if eq $r.Reason "check-failed"}}{{ctx.Locale.Tr "admin.upgrade.refused_check_failed"}}
+		{{- else if eq $r.Reason "not-published"}}{{ctx.Locale.Tr "admin.upgrade.refused_not_published" $p.Ask.Version}}
+		{{- else}}{{ctx.Locale.Tr "admin.upgrade.refused_folder"}}{{end}}</span>
+		{{if and (eq $r.Reason "not-newest") (eq $r.Newest $p.Ask.AllowedNewest)}}
+		<p><button type="button" class="update-offer-btn primary" data-upgrade-version="{{$r.Newest}}">{{ctx.Locale.Tr "admin.upgrade.upgrade_to" $r.Newest}}</button></p>
+		{{end}}
+	</div>
+</div>
+{{else if eq $p.State "stuck"}}
+<div class="upgrade-note" role="status">
+	{{svg "octicon-alert" 16 "upgrade-note-icon"}}
+	<div>
+		<b>{{ctx.Locale.Tr "admin.upgrade.stuck"}}</b>
+		<span>{{ctx.Locale.Tr "admin.upgrade.stuck_hint"}} <a href="https://docs.anorak.sh/install-and-upgrade/#the-upgrade-button" target="_blank" rel="noopener">{{ctx.Locale.Tr "admin.update.how_to"}}</a></span>
+		<p><button type="button" class="update-offer-btn link-action" data-url="{{AppSubUrl}}/-/admin/update/withdraw">{{ctx.Locale.Tr "admin.upgrade.withdraw"}}</button></p>
+	</div>
+</div>
+{{else if eq $p.State "withdrawn"}}
+<p class="upgrade-fine">{{ctx.Locale.Tr "admin.upgrade.withdrawn"}} <a href="{{AppSubUrl}}/-/admin">{{ctx.Locale.Tr "admin.upgrade.back"}}</a></p>
+{{else}}
+<p class="upgrade-fine">{{ctx.Locale.Tr "admin.upgrade.none"}} <a href="{{AppSubUrl}}/-/admin">{{ctx.Locale.Tr "admin.upgrade.back"}}</a></p>
+{{end}}

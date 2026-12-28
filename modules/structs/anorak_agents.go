@@ -1194,6 +1194,14 @@ type AgentUpstreamPreview struct {
 	// nothing_to_send
 	Blocker string `json:"blocker,omitempty"`
 	MaySend bool   `json:"may_send"` // the doer may send it: the task's driver or a repository admin
+	// SignIn is how the doer's send signs in to GitHub: repository (the repository's own sign-in, which wins) or account
+	// (the doer's own, from their Git hosts); empty without one. Only for those who may send it.
+	SignIn      string `json:"sign_in,omitempty"`
+	SignInLogin string `json:"sign_in_login,omitempty"` // the GitHub login it signs in as, or the app's slug
+	// SentWith is whose sign-in sent the work last: repository, or account with SentBy the person whose it was
+	SentWith string `json:"sent_with,omitempty"`
+	SentBy   string `json:"sent_by,omitempty"`
+	SentAs   string `json:"sent_as,omitempty"` // the GitHub login it sent as
 }
 
 // AgentRepoPicker is what the repo picker of a composer or a task's Repos card lists

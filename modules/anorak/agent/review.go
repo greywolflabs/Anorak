@@ -443,6 +443,65 @@ func (d *PullReplyPosted) Check() error {
 	return nil
 }
 
+// The reasons of pull.fix_held (docs/anorak/agents.md, "Fix with an agent"): the first five hold the fix, the last two
+// say it failed.
+const (
+	FixMoved      = "moved"
+	FixRewritten  = "rewritten"
+	FixClosed     = "closed"
+	FixNoPush     = "no_push"
+	FixProtected  = "protected"
+	FixNoChange   = "no_change"
+	FixTurnFailed = "turn_failed"
+)
+
+var fixHeldReasons = []string{FixMoved, FixRewritten, FixClosed, FixNoPush, FixProtected, FixNoChange, FixTurnFailed}
+
+// FixFailed reports whether a pull.fix_held reason says the fix failed rather than was held.
+func FixFailed(reason string) bool { return reason == FixNoChange || reason == FixTurnFailed }
+
+// PullFixLanding is the commit a fix task is about to push to its pull request's head branch, recorded before the push,
+// and the commit the task started from.
+type PullFixLanding struct {
+	CommentID int64  `json:"comment_id"`
+	SHA       string `json:"sha"`
+	From      string `json:"from"`
+}
+
+func (d *PullFixLanding) Check() error {
+	if d.CommentID <= 0 || !commitRe.MatchString(d.SHA) || !commitRe.MatchString(d.From) || d.SHA == d.From {
+		return errors.New("a fix's landing names its comment, the commit it pushes and the commit it started from")
+	}
+	return nil
+}
+
+// PullFixLanded is a fix task's commit on its pull request's head branch.
+type PullFixLanded struct {
+	CommentID int64  `json:"comment_id"`
+	SHA       string `json:"sha"`
+}
+
+func (d *PullFixLanded) Check() error {
+	if d.CommentID <= 0 || !commitRe.MatchString(d.SHA) {
+		return errors.New("a landed fix names its comment and its commit")
+	}
+	return nil
+}
+
+// PullFixHeld is why a fix task's work didn't land; Message is branch protection's own sentence for protected.
+type PullFixHeld struct {
+	CommentID int64  `json:"comment_id"`
+	Reason    string `json:"reason"`
+	Message   string `json:"message,omitzero"`
+}
+
+func (d *PullFixHeld) Check() error {
+	if d.CommentID <= 0 || !slices.Contains(fixHeldReasons, d.Reason) || d.Message != "" && d.Reason != FixProtected || len(d.Message) > 500 {
+		return errors.New("a held fix names its comment and why, with branch protection's sentence only when it refused")
+	}
+	return nil
+}
+
 func allOf[T any](s []T, ok func(T) bool) bool {
 	return !slices.ContainsFunc(s, func(v T) bool { return !ok(v) })
 }

@@ -269,6 +269,11 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
   answers every comment, as Actions' `on: issue_comment` does. Only plain comments count: a comment on a line of
   code and a review's summary don't. Comments on closed issues and pull requests run too.
 
+  `/review` is the command of Anorak's [pull request reviewer](/ai-workspace/pull-request-reviews/#ask-for-a-fresh-review),
+  not a pipeline's: it asks for a fresh review where reviews are on. A pipeline whose **Commands** list `/review`
+  still runs as well. A pipeline named `review` posts its own `anorak/review` status, never the reviewer's
+  `anorak-review` check.
+
   A comment on a pull request runs on the pull request's latest commit and posts its `anorak/<name>`
   status there, as a **Pull request** run does, so `/run e2e` tests that pull request's code and shows
   its result in the pull request's checks. **Cancel older runs** cancels its older runs for the same pull
@@ -354,6 +359,23 @@ each is its Actions name in `on:` (see [In the file](#in-the-file)).
   them as `inputs.*`, as on a manual run, and keeps these fields. In a pipeline file it is `on: repository_dispatch:` with `types:` (the
   event types) and `branches:`.
 - **Schedule**, which runs on the default branch's latest commit on a cron (see [scheduled runs](#scheduled-runs))
+
+### Before publishing
+
+Only a pipeline file has it: `on: before_publishing:`, with no filters and no `if:` or `inputs:`. Nothing else starts
+it: Publish does, for each branch and tag about to go to GitHub, when the repository's
+[Before each push](/git-hosts/#before-each-push) picks the pipeline. **New pipeline** offers it as **Before publishing
+to GitHub**, and the Publish dialog's **Make one** opens that dialog with it picked.
+
+It runs on the commit about to go out, with **no commit status**. Nobody starts it, as for a schedule: it never waits
+for approval to start, and its agent, prompt and tool nodes run as the person their `when-no-starter` names. The push
+goes when the run succeeds.
+
+`github.event` has `ref` (such as `refs/heads/main`), `ref_name`, `commit`, `object` (an annotated tag's own object,
+else the commit), `commit_count` (new commits beyond what GitHub has), `host` (`github`), `owner` and `name` (the
+repository on GitHub), `attempt` (this check's id) and `tags`: on the first push of the default branch, the tags
+going with it, each with `name`, `object` and `commit`. A file that declares params gets them as `inputs.*` and keeps
+these fields.
 
 ### Patterns and events copied from the file
 

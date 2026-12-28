@@ -25,6 +25,7 @@ interface Window {
     rootUrl: string,
     assetUrlPrefix: string,
     sharedWorkerUri: string,
+    voiceWorkletUri: string,
     serviceWorker: boolean,
     runModeIsProd: boolean,
     customEmojis: Record<string, string>,

@@ -155,21 +155,30 @@ func registerDeleteOldAuditEvents() {
 	})
 }
 
-func registerUpdateGiteaChecker() {
+func registerUpdateChecker() {
 	type UpdateCheckerConfig struct {
 		BaseConfig
 		HTTPEndpoint string
 	}
 	RegisterTaskFatal("update_checker", &UpdateCheckerConfig{
 		BaseConfig: BaseConfig{
-			Enabled:    false, // it asks Gitea's feed, whose versions aren't Anorak's
-			RunAtStart: false,
-			Schedule:   "@every 168h",
+			Enabled:    true,
+			RunAtStart: true,
+			Schedule:   "@every 1h", // asks once a day (updatechecker.Check), however often the server restarts
 		},
-		HTTPEndpoint: "https://dl.gitea.com/gitea/version.json",
-	}, func(ctx context.Context, _ *user_model.User, config *UpdateCheckerConfig) error {
-		return updatechecker.GiteaUpdateChecker(config.HTTPEndpoint)
+		HTTPEndpoint: updatechecker.Endpoint,
+	}, func(ctx context.Context, doer *user_model.User, config *UpdateCheckerConfig) error {
+		return updatechecker.Check(ctx, config.HTTPEndpoint, doer != nil && doer.ID != -1) // an admin's run asks now
 	})
+}
+
+// UpdateOffer is the newer release site admins are offered, or nil: turning the update check off also hides what it
+// found before.
+func UpdateOffer(ctx context.Context) *updatechecker.Release {
+	if !TaskEnabled("update_checker") {
+		return nil
+	}
+	return updatechecker.NewerRelease(ctx)
 }
 
 func registerDeleteOldSystemNotices() {
@@ -249,7 +258,7 @@ func initExtendedTasks() {
 	registerRemoveRandomAvatars()
 	registerDeleteOldActions()
 	registerDeleteOldAuditEvents()
-	registerUpdateGiteaChecker()
+	registerUpdateChecker()
 	registerDeleteOldSystemNotices()
 	registerGCLFS()
 	registerRebuildIssueIndexer()

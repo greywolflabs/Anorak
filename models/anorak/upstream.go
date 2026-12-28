@@ -45,14 +45,18 @@ type AgentUpstreamSend struct {
 	HeadName   string `xorm:"NOT NULL DEFAULT ''"`
 	HeadBranch string `xorm:"NOT NULL DEFAULT ''"`
 	PushedSHA  string `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`
-	PullNumber int64  `xorm:"NOT NULL DEFAULT 0"`
-	PullURL    string `xorm:"VARCHAR(512) NOT NULL DEFAULT ''"`
+	// whose sign-in sent it last: 0 for the repo's own, else the person's account sign-in; and the login it signed in as
+	SignInUserID int64  `xorm:"NOT NULL DEFAULT 0"`
+	SignInLogin  string `xorm:"NOT NULL DEFAULT ''"`
+	PullNumber   int64  `xorm:"NOT NULL DEFAULT 0"`
+	PullURL      string `xorm:"VARCHAR(512) NOT NULL DEFAULT ''"`
 	// the pull request as GitHub last told it: open, closed or merged, its head's checks, and the reviews' verdicts
 	PullState        string             `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
 	ChecksState      string             `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"` // success, pending, failure, or empty without checks
 	Approvals        int                `xorm:"NOT NULL DEFAULT 0"`
 	ChangesRequested int                `xorm:"NOT NULL DEFAULT 0"`
 	PolledUnix       timeutil.TimeStamp `xorm:"INDEX NOT NULL DEFAULT 0"`
+	PolledSignedIn   bool               `xorm:"NOT NULL DEFAULT false"` // the last read had a sign-in, which a private upstream needs
 	CreatedUnix      timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix      timeutil.TimeStamp `xorm:"updated"`
 }

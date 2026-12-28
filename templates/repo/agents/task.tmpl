@@ -10,6 +10,7 @@
 			data-task-url="{{.RepoLink}}/agents/{{.AgentTask.Index}}"
 			data-repo-id="{{.Repository.ID}}"
 			data-repo-name="{{.Repository.FullName}}"
+			data-languages-url="{{.RepoLink}}/agents/languages"
 			data-attach="{{JsonUtils.EncodeToString .AgentAttach}}"
 			data-saved-url="{{.RepoLink}}/agents/saved"
 			data-pulls-url="{{.RepoLink}}/pulls"
@@ -17,6 +18,7 @@
 			{{if .HasAgentMemory}}data-memory-url="{{AppSubUrl}}/user/settings/memory" data-repo-memory-url="{{.RepoLink}}/agents/memory"{{end}}
 			data-texts="{{JsonUtils.EncodeToString .AgentChatTexts}}"
 			{{if .IsSigned}}data-layout="{{JsonUtils.EncodeToString .AgentLayout}}" data-layout-url="{{AppSubUrl}}/user/agents/layout"{{end}}
+			{{with .AgentVoice}}data-voice-typing="{{JsonUtils.EncodeToString .}}"{{end}}
 			{{with .AgentTaskTerminal}}data-terminal="{{JsonUtils.EncodeToString .}}"{{end}}
 			{{if .ShowAgentWorkspace}}data-where="{{JsonUtils.EncodeToString .AgentWhere}}"{{end}}
 		>

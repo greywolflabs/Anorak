@@ -45,6 +45,7 @@ function mount() {
   rowsURL = `/rows/${Number(rowsURL.slice(6)) + 1}`;
   events.handlers = [];
   document.body.innerHTML = `<aside id="agent-sidebar" data-url="${rowsURL}" data-search-url="/search"><a class="agent-sidebar-new"></a><label class="agent-sidebar-search"><input type="search"></label>
+    <button class="agent-sidebar-focus"><span class="agent-sidebar-focus-none"></span><span class="agent-sidebar-focus-mark"></span><span class="agent-sidebar-focus-more"></span></button><div id="agent-focus"><input><button class="agent-focus-setup"></button><div class="agent-focus-body"></div></div>
     <div class="agent-sidebar-rows">${rowsHTML(server)}</div><div id="agent-setup" hidden></div><div class="agent-sidebar-matches"></div><p class="agent-sidebar-no-match"></p>
     <div class="agent-sidebar-cz" data-url="/user/agents/layout" data-place="%[1]s, %[2]d of %[3]d" data-first="%s is already first" data-last="%s is already last" data-link-keys="Left and right arrow keys move this button" data-reset-header="Back?" data-reset-body="Back." data-reset-done="Back to the automatic order">
       <button type="button" class="agent-sidebar-customize" data-customize="Customize" data-done="Done"><span>Customize</span></button><button type="button" class="agent-sidebar-reset tw-hidden">Reset</button>

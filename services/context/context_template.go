@@ -169,6 +169,7 @@ func (c TemplateContext) WindowConfig() map[string]any {
 		"enableTimeTracking":         setting.Service.EnableTimetracking,
 		"mermaidMaxSourceCharacters": setting.MermaidMaxSourceCharacters,
 		"sharedWorkerUri":            public.AssetURI("web_src/js/user-events.sharedworker.ts"),
+		"voiceWorkletUri":            public.AssetURI("web_src/js/voice-typing.worklet.ts"),
 		"serviceWorker":              setting.UI.ServiceWorker && !public.IsViteDevMode(), // the dev server has no built worker to serve
 		"engines":                    windowEngines(),
 		"signedUserId":               signedUserID, // 0 signed out, -1 unknown; what the browser keeps for one person stays theirs

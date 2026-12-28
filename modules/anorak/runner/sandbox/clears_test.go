@@ -212,6 +212,11 @@ func TestClearRecoveryRequired(t *testing.T) {
 
 	require.NoError(t, u.BindSave(t.Context(), runner.SaveInstruction{Subject: blocked.WorkspaceReport, Reason: agent.SaveCleared, Operation: "op-1"}))
 	bound := entry(t, u, func(e runner.InventoryEntry) bool { return e.Kind == agent.WorkspaceBuild })
+	saves, err := u.Saves()
+	require.NoError(t, err)
+	require.Len(t, saves, 1)
+	assert.False(t, saves[0].Blocked, "the save's steps run despite the recovery")
+	assert.Nil(t, saves[0].Blocker)
 	drained, err := u.DrainSave(t.Context(), bound)
 	require.NoError(t, err)
 	assert.True(t, drained, "a killed launcher holds nothing once no program holds the folder open")
@@ -223,6 +228,10 @@ func TestClearRecoveryRequired(t *testing.T) {
 	receipt := agent.SaveReceipt{Operation: "op-1", SavedID: 9, Checksum: save.Artifact.Checksum}
 	require.NoError(t, u.SaveReceived(t.Context(), bound, receipt))
 	require.NoError(t, u.AuthorizeRemoval(t.Context(), savedRemoval(bound, receipt)))
+	removals, err := u.Removals()
+	require.NoError(t, err)
+	require.Len(t, removals, 1)
+	assert.False(t, removals[0].Blocked, "and its removal's")
 	clears(true)
 	assert.Equal(t, int64(9), statusOf(t, dir, blocked).SavedID)
 
@@ -265,6 +274,51 @@ func TestClearRecoveryRequired(t *testing.T) {
 	st := statusOf(t, dir, blocked)
 	assert.Equal(t, ClearRemoved, st.Phase)
 	assert.Equal(t, int64(10), st.SavedID)
+}
+
+// TestClearRecoveryRequiredRepoDeleted removes a folder left recovery_required unsaved when its repository goes
+// while it is cleared, once nothing holds it open.
+func TestClearRecoveryRequiredRepoDeleted(t *testing.T) {
+	cloneURL, base := gitServer(t)
+	u, _ := spoolSandbox(t)
+	procs := fakeProc(t)
+	ws, _ := prepare(t, u, lease(cloneURL, base, true))
+	key := buildKey(t, agent.WorkspaceBuild, 1)
+	rec, _, err := u.records.load(key)
+	require.NoError(t, err)
+	rec.State, rec.Execs = StateRecoveryRequired, []string{strings.Repeat("0f", 16)}
+	require.NoError(t, u.records.save(rec))
+	blocked := entry(t, u, func(e runner.InventoryEntry) bool { return e.Kind == agent.WorkspaceBuild })
+	dir := filepath.Join(t.TempDir(), ClearDirName)
+	u.TakeClearsFrom(dir)
+	_, err = PublishClear(dir, blocked.Identity())
+	require.NoError(t, err)
+	clears := func() {
+		entries, err := u.Inventory()
+		require.NoError(t, err)
+		_, err = u.Clears(t.Context(), entries, true)
+		require.NoError(t, err)
+	}
+	clears()
+	clears()
+	require.NoError(t, u.BindSave(t.Context(), runner.SaveInstruction{Subject: blocked.WorkspaceReport, Reason: agent.SaveCleared, Operation: "op-1"}))
+	bound := entry(t, u, func(e runner.InventoryEntry) bool { return e.Kind == agent.WorkspaceBuild })
+	require.NoError(t, u.AuthorizeRemoval(t.Context(), runner.RemovalInstruction{Subject: bound, Reason: agent.RemovalRepoDeleted}))
+	removals, err := u.Removals()
+	require.NoError(t, err)
+	require.Len(t, removals, 1)
+	assert.False(t, removals[0].Blocked)
+
+	addProc(t, procs, 4242, "vim", ws.Dir(), false)
+	require.ErrorIs(t, u.FinishRemoval(t.Context(), bound), runner.ErrSaveNotReady, "held open")
+	assert.Equal(t, agent.RemovalRepoDeleted, removalOf(t, u).Reason, "and kept")
+	clears()
+	assert.Equal(t, []FoundProcess{{PID: 4242, Command: "vim", Path: ws.Dir()}}, statusOf(t, dir, blocked).Found, "the status names it")
+	require.NoError(t, os.RemoveAll(filepath.Join(procs, "4242")))
+	require.NoError(t, u.FinishRemoval(t.Context(), bound))
+	assert.NoDirExists(t, ws.Dir())
+	clears()
+	assert.Equal(t, ClearGone, statusOf(t, dir, blocked).Phase)
 }
 
 // TestClearFailedSave replaces a save its blocker stopped: the old operation dropped for good, a higher attempt, and a

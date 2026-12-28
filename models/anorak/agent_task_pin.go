@@ -51,10 +51,14 @@ func AgentTaskPins(ctx context.Context, userID, repoID int64) ([]int64, error) {
 		OrderBy("id DESC").Cols("task_index").Find(&indexes)
 }
 
-// AgentTaskPinsOf are the person's pins in every repo, the latest pinned first, at most limit.
-func AgentTaskPinsOf(ctx context.Context, userID int64, limit int) ([]*AgentTaskPin, error) {
+// AgentTaskPinsOf are the person's pins in every repo, or in repoIDs when given, the latest pinned first, at most limit.
+func AgentTaskPinsOf(ctx context.Context, userID int64, limit int, repoIDs ...int64) ([]*AgentTaskPin, error) {
+	var cond builder.Cond = builder.Eq{"user_id": userID}
+	if len(repoIDs) > 0 {
+		cond = cond.And(builder.In("repo_id", repoIDs))
+	}
 	var pins []*AgentTaskPin
-	return pins, db.GetEngine(ctx).Where("user_id = ?", userID).OrderBy("id DESC").Limit(limit).Find(&pins)
+	return pins, db.GetEngine(ctx).Where(cond).OrderBy("id DESC").Limit(limit).Find(&pins)
 }
 
 // AgentTasksPinned answers which of the tasks, of any repos, the person pinned, by task ID.

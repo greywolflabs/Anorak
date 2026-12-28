@@ -137,6 +137,16 @@
         },
         "description": "AgentEventPage"
       },
+      "AgentFixStarted": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AgentFixStarted"
+            }
+          }
+        },
+        "description": "AgentFixStarted"
+      },
       "AgentIssueLinkList": {
         "content": {
           "application/json": {
@@ -500,6 +510,26 @@
           }
         },
         "description": "AgentUpstreamPreview"
+      },
+      "AgentUsageLimits": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AgentUsageLimits"
+            }
+          }
+        },
+        "description": "AgentUsageLimits"
+      },
+      "AgentUsageTokens": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AgentUsageTokens"
+            }
+          }
+        },
+        "description": "AgentUsageTokens"
       },
       "AnnotatedTag": {
         "content": {
@@ -1250,6 +1280,29 @@
         },
         "description": "GitHookList"
       },
+      "GitHost": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/GitHost"
+            }
+          }
+        },
+        "description": "GitHost"
+      },
+      "GitHostList": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/GitHost"
+              },
+              "type": "array"
+            }
+          }
+        },
+        "description": "GitHostList"
+      },
       "GitTreeResponse": {
         "content": {
           "application/json": {
@@ -1924,6 +1977,49 @@
         },
         "description": "PublicKeyList"
       },
+      "PublishBeforePipelineList": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/PublishBeforePipeline"
+              },
+              "type": "array"
+            }
+          }
+        },
+        "description": "PublishBeforePipelineList"
+      },
+      "PublishOwners": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PublishOwners"
+            }
+          }
+        },
+        "description": "PublishOwners"
+      },
+      "PublishState": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PublishState"
+            }
+          }
+        },
+        "description": "PublishState"
+      },
+      "PublishTarget": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PublishTarget"
+            }
+          }
+        },
+        "description": "PublishTarget"
+      },
       "PullRequest": {
         "content": {
           "application/json": {
@@ -2496,6 +2592,36 @@
           }
         },
         "description": "VariableList"
+      },
+      "VoiceTypingSaved": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/VoiceTypingSaved"
+            }
+          }
+        },
+        "description": "VoiceTypingSaved"
+      },
+      "VoiceTypingSettings": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/VoiceTypingSettings"
+            }
+          }
+        },
+        "description": "VoiceTypingSettings"
+      },
+      "VoiceTypingTestResult": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/VoiceTypingTestResult"
+            }
+          }
+        },
+        "description": "VoiceTypingTestResult"
       },
       "WatchInfo": {
         "content": {
@@ -4155,6 +4281,19 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentFixStarted": {
+        "description": "AgentFixStarted is the task Fix with an agent made for a review's suggested change",
+        "properties": {
+          "task": {
+            "description": "Task is the task's number in the repository",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Task"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentGitBranch": {
         "description": "AgentGitBranch is an agent task's branch",
         "properties": {
@@ -5005,6 +5144,118 @@
           "title": {
             "type": "string",
             "x-go-name": "Title"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentLimitCard": {
+        "description": "AgentLimitCard is an engine's plan limits on one host, or on hosts whose windows all match",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "x-go-name": "Engine"
+          },
+          "hosts": {
+            "description": "Hosts are the hosts it shows: more than one when their windows match, which doesn't say they share an account",
+            "items": {
+              "$ref": "#/components/schemas/AgentLimitHost"
+            },
+            "type": "array",
+            "x-go-name": "Hosts"
+          },
+          "limited": {
+            "description": "Limited is the engine saying at its last check that the plan refuses work now",
+            "type": "boolean",
+            "x-go-name": "Limited"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/AgentLimitWindow"
+            },
+            "type": "array",
+            "x-go-name": "Windows"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentLimitHost": {
+        "description": "AgentLimitHost is an agent host a limit card shows",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentLimitWindow": {
+        "description": "AgentLimitWindow is one limit window, such as a 5-hour or weekly one",
+        "properties": {
+          "checked": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Checked"
+          },
+          "label": {
+            "description": "Label is the engine's own name for a window of one model, empty otherwise",
+            "type": "string",
+            "x-go-name": "Label"
+          },
+          "left_percent": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "LeftPercent"
+          },
+          "limited": {
+            "description": "Limited is the engine saying the window is at its limit, false once it reset",
+            "type": "boolean",
+            "x-go-name": "Limited"
+          },
+          "minutes": {
+            "description": "Minutes is the window's length, 0 when the engine doesn't say",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Minutes"
+          },
+          "name": {
+            "description": "Name is the engine's: five_hour, seven_day, seven_day_opus, codex.primary, codex.secondary, ...",
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "pace": {
+            "description": "Pace compares the use with an even use of the window: on_pace, under_pace or ahead_of_pace, empty when unknown",
+            "type": "string",
+            "x-go-name": "Pace"
+          },
+          "pace_percent": {
+            "description": "PacePercent is how much of the window has passed, null when unknown",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "PacePercent"
+          },
+          "reset_since_check": {
+            "description": "ResetSinceCheck is a window whose reset time passed after its check",
+            "type": "boolean",
+            "x-go-name": "ResetSinceCheck"
+          },
+          "resets_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ResetsAt"
+          },
+          "used_percent": {
+            "description": "UsedPercent and LeftPercent are null once the window reset since its check: a new check says how much is left",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "UsedPercent"
           }
         },
         "type": "object",
@@ -7231,6 +7482,170 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "AgentTokenCounts": {
+        "description": "AgentTokenCounts are token counts as the engines report them",
+        "properties": {
+          "cache_read": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "CacheRead"
+          },
+          "input": {
+            "description": "Input counts cache writes too",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Input"
+          },
+          "output": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Output"
+          },
+          "sub_agents": {
+            "description": "SubAgents are the tokens of sub-agents an engine counts apart from its turns (Codex), one number with no split",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "SubAgents"
+          },
+          "tokens": {
+            "description": "Tokens is all of them",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Tokens"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTokenDay": {
+        "description": "AgentTokenDay is one day's tokens per engine",
+        "properties": {
+          "day": {
+            "description": "Day is the date in the time zone, as 2006-01-02",
+            "type": "string",
+            "x-go-name": "Day"
+          },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTokenDayEngine"
+            },
+            "type": "array",
+            "x-go-name": "Engines"
+          },
+          "tokens": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Tokens"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTokenDayEngine": {
+        "description": "AgentTokenDayEngine is an engine's tokens on a day",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "x-go-name": "Engine"
+          },
+          "tokens": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Tokens"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTokenModel": {
+        "description": "AgentTokenModel is the tokens of an engine's turns on one model",
+        "properties": {
+          "cache_read": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "CacheRead"
+          },
+          "cached_percent": {
+            "description": "CachedPercent is the share of Tokens read from the cache",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "CachedPercent"
+          },
+          "engine": {
+            "type": "string",
+            "x-go-name": "Engine"
+          },
+          "input": {
+            "description": "Input, Output, CacheRead and Tokens are the turns' own; SubAgents are their Codex sub-agents', which may have run on\nanother model",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Input"
+          },
+          "model": {
+            "description": "Model is the one the engine said the turns ran on, empty when it didn't say",
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "output": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Output"
+          },
+          "sub_agents": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "SubAgents"
+          },
+          "tokens": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Tokens"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTokenTask": {
+        "description": "AgentTokenTask is a task's tokens",
+        "properties": {
+          "task": {
+            "$ref": "#/components/schemas/AgentTokenTaskRef"
+          },
+          "tokens": {
+            "description": "Tokens include its sub-agents'",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Tokens"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentTokenTaskRef": {
+        "description": "AgentTokenTaskRef names a task you can see",
+        "properties": {
+          "html_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "HTMLURL"
+          },
+          "index": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Index"
+          },
+          "repository": {
+            "type": "string",
+            "x-go-name": "Repository"
+          },
+          "title": {
+            "type": "string",
+            "x-go-name": "Title"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AgentUpstreamCommit": {
         "description": "AgentUpstreamCommit is one of the task's commits not upstream yet",
         "properties": {
@@ -7313,6 +7728,28 @@
             "type": "string",
             "x-go-name": "PRURL"
           },
+          "sent_as": {
+            "type": "string",
+            "x-go-name": "SentAs"
+          },
+          "sent_by": {
+            "type": "string",
+            "x-go-name": "SentBy"
+          },
+          "sent_with": {
+            "description": "SentWith is whose sign-in sent the work last: repository, or account with SentBy the person whose it was",
+            "type": "string",
+            "x-go-name": "SentWith"
+          },
+          "sign_in": {
+            "description": "SignIn is how the doer's send signs in to GitHub: repository (the repository's own sign-in, which wins) or account\n(the doer's own, from their Git hosts); empty without one. Only for those who may send it.",
+            "type": "string",
+            "x-go-name": "SignIn"
+          },
+          "sign_in_login": {
+            "type": "string",
+            "x-go-name": "SignInLogin"
+          },
           "target": {
             "type": "string",
             "x-go-name": "Target"
@@ -7320,6 +7757,77 @@
           "upstream": {
             "type": "string",
             "x-go-name": "Upstream"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentUsageLimits": {
+        "description": "AgentUsageLimits are your plan limits as the engines said them on the agent hosts you're signed in on",
+        "properties": {
+          "checked": {
+            "description": "Checked is the oldest check of the windows shown, null when there are none",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Checked"
+          },
+          "engines": {
+            "description": "Engines are one card per engine and group of hosts whose windows match, empty when no sign-in reports limits",
+            "items": {
+              "$ref": "#/components/schemas/AgentLimitCard"
+            },
+            "type": "array",
+            "x-go-name": "Engines"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "AgentUsageTokens": {
+        "description": "AgentUsageTokens are the tokens the turns run on your sign-ins used over a range, by the engines' count",
+        "properties": {
+          "days": {
+            "description": "Days are every day of the range, oldest first, each with the tokens per engine",
+            "items": {
+              "$ref": "#/components/schemas/AgentTokenDay"
+            },
+            "type": "array",
+            "x-go-name": "Days"
+          },
+          "from": {
+            "description": "From is the start of the range's first day",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "From"
+          },
+          "models": {
+            "description": "Models are the tokens per engine and model, most first",
+            "items": {
+              "$ref": "#/components/schemas/AgentTokenModel"
+            },
+            "type": "array",
+            "x-go-name": "Models"
+          },
+          "range": {
+            "description": "Range is today, 7d or 30d",
+            "type": "string",
+            "x-go-name": "Range"
+          },
+          "tasks": {
+            "description": "Tasks are the 10 tasks that used the most",
+            "items": {
+              "$ref": "#/components/schemas/AgentTokenTask"
+            },
+            "type": "array",
+            "x-go-name": "Tasks"
+          },
+          "time_zone": {
+            "description": "TimeZone is the IANA time zone the days are counted in",
+            "type": "string",
+            "x-go-name": "TimeZone"
+          },
+          "total": {
+            "$ref": "#/components/schemas/AgentTokenCounts"
           }
         },
         "type": "object",
@@ -12131,6 +12639,39 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "EditVoiceTypingOption": {
+        "properties": {
+          "address": {
+            "description": "http:// or https://, without a user or password; a new address drops the saved key unless key comes along",
+            "type": "string",
+            "x-go-name": "Address"
+          },
+          "enabled": {
+            "type": "boolean",
+            "x-go-name": "Enabled"
+          },
+          "key": {
+            "description": "sent only to the address, stored encrypted, never shown again; empty removes it",
+            "type": "string",
+            "x-go-name": "Key"
+          },
+          "language": {
+            "type": "string",
+            "x-go-name": "Language"
+          },
+          "model": {
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "words": {
+            "type": "string",
+            "x-go-name": "Words"
+          }
+        },
+        "title": "EditVoiceTypingOption changes the voice typing setting. A field left out stays as it is.",
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "Email": {
         "description": "Email an email address belonging to a user",
         "properties": {
@@ -14447,6 +14988,102 @@
             "x-go-name": "Name"
           }
         },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "GitHost": {
+        "description": "GitHost is a Git host on your account, and your sign-in to it",
+        "properties": {
+          "address": {
+            "description": "Address is the host's name and path as people read it: github.com, gitlab.com, git.example.com",
+            "type": "string",
+            "x-go-name": "Address"
+          },
+          "available": {
+            "description": "Available is whether the host can be signed in to: true for every host",
+            "type": "boolean",
+            "x-go-name": "Available"
+          },
+          "base_url": {
+            "description": "BaseURL is a self-hosted GitLab's address, empty for github.com and gitlab.com",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "BaseURL"
+          },
+          "check_error": {
+            "type": "string",
+            "x-go-name": "CheckError"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "CheckedAt"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
+          "host": {
+            "description": "Host is github, gitlab or bitbucket",
+            "type": "string",
+            "x-go-name": "Host"
+          },
+          "kind": {
+            "description": "Kind is classic or fine_grained on GitHub, personal on GitLab, api_token on Bitbucket",
+            "type": "string",
+            "x-go-name": "Kind"
+          },
+          "login": {
+            "type": "string",
+            "x-go-name": "Login"
+          },
+          "missing": {
+            "description": "Missing names what the token can't do. GitHub: push (no code at all), private (only public repositories),\nworkflow (no workflow files), unknown_perms (a fine-grained token, whose account and permissions GitHub doesn't\nshow). GitLab: gitlab_api (no api scope: it can't make projects or list groups), gitlab_write (it can't push),\ngitlab_unknown (GitLab before 15.5 doesn't show a token's scopes). Bitbucket: bitbucket_workspaces (no\nread:workspace scope: workspaces are typed), bitbucket_unknown (always: Bitbucket doesn't show a token's scopes)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Missing"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "signed_in": {
+            "type": "boolean",
+            "x-go-name": "SignedIn"
+          },
+          "token_hint": {
+            "type": "string",
+            "x-go-name": "TokenHint"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "GitHostSignInOption": {
+        "description": "GitHostSignInOption signs you in to a Git host with a personal access token",
+        "properties": {
+          "base_url": {
+            "description": "BaseURL is a self-hosted GitLab's address (https only), empty for github.com and gitlab.com",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "BaseURL"
+          },
+          "host": {
+            "type": "string",
+            "x-go-name": "Host"
+          },
+          "token": {
+            "type": "string",
+            "x-go-name": "Token"
+          }
+        },
+        "required": [
+          "host",
+          "token"
+        ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -18175,6 +18812,760 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "PublishAttempt": {
+        "description": "PublishAttempt is the before-push step's attempt on one branch or tag",
+        "properties": {
+          "attempt": {
+            "description": "names this attempt; Skip this time, Push anyway and Check again send it back",
+            "type": "string",
+            "x-go-name": "Attempt"
+          },
+          "branch": {
+            "type": "string",
+            "x-go-name": "Branch"
+          },
+          "commit": {
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "commit_count": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "CommitCount"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "DecidedAt"
+          },
+          "decided_by": {
+            "type": "string",
+            "x-go-name": "DecidedBy"
+          },
+          "decision": {
+            "description": "skipped or pushed_anyway: an admin let this attempt's commit go, who and when",
+            "type": "string",
+            "x-go-name": "Decision"
+          },
+          "landed": {
+            "type": "string",
+            "x-go-name": "Landed"
+          },
+          "message": {
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "name": {
+            "description": "the branch or tag name",
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "object": {
+            "description": "what the ref pointed at (a commit, or an annotated tag) and the commit that is",
+            "type": "string",
+            "x-go-name": "Object"
+          },
+          "reason": {
+            "description": "why it is held: said_no, run_failed, cant_start, runs_as, actions_off, protected or rewritten; and in plain words, or the agent's reason",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "ref": {
+            "type": "string",
+            "x-go-name": "Ref"
+          },
+          "run_url": {
+            "description": "the run deciding it",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "RunURL"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "StartedAt"
+          },
+          "state": {
+            "description": "starting, running, passed, held or retry",
+            "type": "string",
+            "x-go-name": "State"
+          },
+          "task": {
+            "description": "with Check and add commits, the agent's task, its branch, and the commit it landed on the branch",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Task"
+          },
+          "waiting_to_send": {
+            "description": "approved and not on the host yet: the next push sends it",
+            "type": "boolean",
+            "x-go-name": "WaitingToSend"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishAttemptOption": {
+        "description": "PublishAttemptOption names an attempt for Skip this time, Push anyway or Check again",
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "x-go-name": "Attempt"
+          },
+          "ref": {
+            "type": "string",
+            "x-go-name": "Ref"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishBeforePipeline": {
+        "description": "PublishBeforePipeline is a pipeline that runs before each push",
+        "properties": {
+          "ci_repo": {
+            "description": "its pipeline repository's full name and file",
+            "type": "string",
+            "x-go-name": "CIRepo"
+          },
+          "file": {
+            "type": "string",
+            "x-go-name": "File"
+          },
+          "id": {
+            "description": "its start rule's id, which the option's trigger names",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "name": {
+            "description": "its start rule's name",
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "problem": {
+            "description": "why it can't run now: missing, off or broken; empty when it can",
+            "type": "string",
+            "x-go-name": "Problem"
+          },
+          "url": {
+            "description": "its page in the builder",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishBeforePush": {
+        "description": "PublishBeforePush is what runs before each push of a published repository",
+        "properties": {
+          "effort": {
+            "type": "string",
+            "x-go-name": "Effort"
+          },
+          "engine": {
+            "type": "string",
+            "x-go-name": "Engine"
+          },
+          "kind": {
+            "description": "nothing, agent or pipeline",
+            "type": "string",
+            "x-go-name": "Kind"
+          },
+          "mode": {
+            "description": "check: the agent only answers yes or no; commits: for a branch it may also add commits, which land on it first",
+            "type": "string",
+            "x-go-name": "Mode"
+          },
+          "model": {
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "pipeline": {
+            "$ref": "#/components/schemas/PublishBeforePipeline"
+          },
+          "prompt": {
+            "type": "string",
+            "x-go-name": "Prompt"
+          },
+          "runs_as": {
+            "description": "the admin it runs as, who saved it",
+            "type": "string",
+            "x-go-name": "RunsAs"
+          },
+          "warning": {
+            "description": "with commits: branch protection looks like it will refuse the agent's commits, and where",
+            "type": "string",
+            "x-go-name": "Warning"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishBeforePushOption": {
+        "description": "PublishBeforePushOption sets what runs before each push",
+        "properties": {
+          "effort": {
+            "type": "string",
+            "x-go-name": "Effort"
+          },
+          "engine": {
+            "type": "string",
+            "x-go-name": "Engine"
+          },
+          "kind": {
+            "description": "nothing, agent or pipeline",
+            "type": "string",
+            "x-go-name": "Kind"
+          },
+          "mode": {
+            "description": "check (the default) or commits",
+            "type": "string",
+            "x-go-name": "Mode"
+          },
+          "model": {
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "prompt": {
+            "type": "string",
+            "x-go-name": "Prompt"
+          },
+          "trigger": {
+            "description": "a pipeline's start rule id, for kind pipeline",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Trigger"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishBranch": {
+        "description": "PublishBranch is a branch the host has commits on that Anorak doesn't",
+        "properties": {
+          "commit_count": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "CommitCount"
+          },
+          "commits": {
+            "description": "the host's commits Anorak doesn't have, newest first, at most 30, and how many there are in all",
+            "items": {
+              "$ref": "#/components/schemas/PublishCommit"
+            },
+            "type": "array",
+            "x-go-name": "Commits"
+          },
+          "compare_url": {
+            "description": "the host's page of those commits",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "CompareURL"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Conflicts"
+          },
+          "fetch_failed": {
+            "description": "Anorak couldn't read the host's commits; Bring them in reads them again",
+            "type": "boolean",
+            "x-go-name": "FetchFailed"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "not_merged": {
+            "description": "why the last Bring them in left the branch as it was: conflict, protected or unrelated, in plain words, and the\nfiles that conflict",
+            "type": "string",
+            "x-go-name": "NotMerged"
+          },
+          "not_merged_message": {
+            "type": "string",
+            "x-go-name": "NotMergedMessage"
+          },
+          "ours": {
+            "type": "string",
+            "x-go-name": "Ours"
+          },
+          "theirs": {
+            "type": "string",
+            "x-go-name": "Theirs"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishBringInOption": {
+        "description": "PublishBringInOption brings the host's commits on a branch into Anorak",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "x-go-name": "Branch"
+          },
+          "theirs": {
+            "description": "the host's commit the card showed; empty for the one the publish state shows now",
+            "type": "string",
+            "x-go-name": "Theirs"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishChangeOption": {
+        "description": "PublishChangeOption changes how a published repository keeps up to date",
+        "properties": {
+          "before_push": {
+            "$ref": "#/components/schemas/PublishBeforePushOption"
+          },
+          "sync": {
+            "description": "default, all or manual",
+            "type": "string",
+            "x-go-name": "Sync"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishCommit": {
+        "description": "PublishCommit is one of the host's commits Anorak doesn't have",
+        "properties": {
+          "author": {
+            "type": "string",
+            "x-go-name": "Author"
+          },
+          "sha": {
+            "type": "string",
+            "x-go-name": "SHA"
+          },
+          "summary": {
+            "type": "string",
+            "x-go-name": "Summary"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishFinding": {
+        "description": "PublishFinding is something the public check found: the rule, the file (empty for a commit message), the line and\nthe commit, never the secret itself",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Line"
+          },
+          "path": {
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "rule": {
+            "type": "string",
+            "x-go-name": "Rule"
+          },
+          "rule_name": {
+            "type": "string",
+            "x-go-name": "RuleName"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishHost": {
+        "description": "PublishHost is a host a repository can be published to",
+        "properties": {
+          "address": {
+            "description": "github.com, gitlab.com or the self-hosted GitLab's host",
+            "type": "string",
+            "x-go-name": "Address"
+          },
+          "base_url": {
+            "description": "a self-hosted GitLab's address; empty for github.com and gitlab.com",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "BaseURL"
+          },
+          "host": {
+            "description": "github, gitlab or bitbucket",
+            "type": "string",
+            "x-go-name": "Host"
+          },
+          "login": {
+            "description": "the login of the sign-in it would publish with",
+            "type": "string",
+            "x-go-name": "Login"
+          },
+          "name": {
+            "description": "GitHub, GitLab or Bitbucket",
+            "type": "string",
+            "x-go-name": "Name"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishNotSecretOption": {
+        "description": "PublishNotSecretOption marks one public check finding as not a secret",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "x-go-name": "Commit"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Line"
+          },
+          "path": {
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "rule": {
+            "type": "string",
+            "x-go-name": "Rule"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishOption": {
+        "description": "PublishOption publishes a repository",
+        "properties": {
+          "base_url": {
+            "description": "a self-hosted GitLab's address, as under Settings → Git hosts; empty for github.com and gitlab.com",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "BaseURL"
+          },
+          "before_push": {
+            "$ref": "#/components/schemas/PublishBeforePushOption"
+          },
+          "host": {
+            "description": "github (the default), gitlab or bitbucket",
+            "type": "string",
+            "x-go-name": "Host"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "owner": {
+            "description": "the user, organization or group, and the name; a GitLab group may be a subgroup path",
+            "type": "string",
+            "x-go-name": "Owner"
+          },
+          "private": {
+            "description": "for a new repository on the host; an existing one keeps its own",
+            "type": "boolean",
+            "x-go-name": "Private"
+          },
+          "project": {
+            "description": "a Bitbucket project's key for a new repository; empty for the workspace's default (its oldest project). Other\nhosts and an existing repository take none",
+            "type": "string",
+            "x-go-name": "Project"
+          },
+          "sync": {
+            "description": "default, all or manual",
+            "type": "string",
+            "x-go-name": "Sync"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishOwners": {
+        "description": "PublishOwners is who a repository can be published under on a host with the sign-in Anorak would use",
+        "properties": {
+          "base_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "BaseURL"
+          },
+          "host": {
+            "description": "the host the owners are for: the asked one, else the first",
+            "type": "string",
+            "x-go-name": "Host"
+          },
+          "hosts": {
+            "description": "the hosts the repository can be published to with a sign-in: GitHub, then each GitLab, then Bitbucket",
+            "items": {
+              "$ref": "#/components/schemas/PublishHost"
+            },
+            "type": "array",
+            "x-go-name": "Hosts"
+          },
+          "login": {
+            "type": "string",
+            "x-go-name": "Login"
+          },
+          "owners": {
+            "description": "the login first, then its organizations or the groups it can make projects in; another owner can be typed",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Owners"
+          },
+          "sign_in": {
+            "description": "repository (its own sign-in under Settings → Agents → Upstream), account (yours) or empty when there is none",
+            "type": "string",
+            "x-go-name": "SignIn"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishProject": {
+        "description": "PublishProject is a Bitbucket project a new repository can go in",
+        "properties": {
+          "key": {
+            "type": "string",
+            "x-go-name": "Key"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishPushOption": {
+        "description": "PublishPushOption pushes a published repository now",
+        "properties": {
+          "skip_check": {
+            "description": "push once without the public check, only when the check couldn't run",
+            "type": "boolean",
+            "x-go-name": "SkipCheck"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishState": {
+        "description": "PublishState is where a repository is published on a Git host and how its pushes are going",
+        "properties": {
+          "address": {
+            "type": "string",
+            "x-go-name": "Address"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/PublishAttempt"
+            },
+            "type": "array",
+            "x-go-name": "Attempts"
+          },
+          "base_url": {
+            "description": "a self-hosted GitLab's address; empty for github.com and gitlab.com",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "BaseURL"
+          },
+          "before_push": {
+            "$ref": "#/components/schemas/PublishBeforePush"
+          },
+          "branches": {
+            "description": "branches the host has commits on that Anorak doesn't",
+            "items": {
+              "$ref": "#/components/schemas/PublishBranch"
+            },
+            "type": "array",
+            "x-go-name": "Branches"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/PublishFinding"
+            },
+            "type": "array",
+            "x-go-name": "Findings"
+          },
+          "host": {
+            "description": "github, gitlab or bitbucket",
+            "type": "string",
+            "x-go-name": "Host"
+          },
+          "host_name": {
+            "description": "GitHub, GitLab or Bitbucket, and where: github.com, gitlab.com, the self-hosted GitLab's host or bitbucket.org",
+            "type": "string",
+            "x-go-name": "HostName"
+          },
+          "last_push": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "LastPush"
+          },
+          "message": {
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "more_findings": {
+            "description": "findings past the list",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "MoreFindings"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "next_try": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "NextTry"
+          },
+          "not_sent": {
+            "description": "refs that don't point at a commit, which aren't sent",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "NotSent"
+          },
+          "owner": {
+            "description": "the namespace (user, organization or group) and name on the host",
+            "type": "string",
+            "x-go-name": "Owner"
+          },
+          "private": {
+            "type": "boolean",
+            "x-go-name": "Private"
+          },
+          "publish_again_allowed": {
+            "type": "boolean",
+            "x-go-name": "PublishAgainAllowed"
+          },
+          "published": {
+            "type": "boolean",
+            "x-go-name": "Published"
+          },
+          "publisher": {
+            "description": "the Anorak user who published it",
+            "type": "string",
+            "x-go-name": "Publisher"
+          },
+          "pushes_as": {
+            "description": "the login on the host it pushes as, and whose sign-in that is: repository, or account (PushesFor's)",
+            "type": "string",
+            "x-go-name": "PushesAs"
+          },
+          "pushes_for": {
+            "type": "string",
+            "x-go-name": "PushesFor"
+          },
+          "pushes_with": {
+            "type": "string",
+            "x-go-name": "PushesWith"
+          },
+          "reason": {
+            "description": "why it is paused or retrying: diverged, no_admin, sign_in, token_refused, host_gone, secrets, check_failed,\nlfs_missing, lfs_refused, push_refused, not_allowed, not_publishable, unreachable",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "skip_check_pending": {
+            "type": "boolean",
+            "x-go-name": "SkipCheckPending"
+          },
+          "skipped_changes": {
+            "description": "changes too big for the public check to read",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "SkippedChanges"
+          },
+          "skipped_check_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "SkippedCheckAt"
+          },
+          "skipped_check_by": {
+            "description": "an admin let one push go without the public check: who, when, and whether it is still to come",
+            "type": "string",
+            "x-go-name": "SkippedCheckBy"
+          },
+          "state": {
+            "description": "queued, pushing, published, retrying, paused, or stopping while a push ends after Stop publishing",
+            "type": "string",
+            "x-go-name": "State"
+          },
+          "sync": {
+            "description": "default (the default branch and tags), all (all branches and tags) or manual (only Push now)",
+            "type": "string",
+            "x-go-name": "Sync"
+          },
+          "tags_not_moved": {
+            "description": "tags the host has at another commit, which are never moved",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "TagsNotMoved"
+          },
+          "take_over_allowed": {
+            "description": "another admin can take pushing over with their own sign-in (Use my sign-in)",
+            "type": "boolean",
+            "x-go-name": "TakeOverAllowed"
+          },
+          "url": {
+            "description": "the repository's page on the host",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PublishTarget": {
+        "description": "PublishTarget is whether a repository can be published to a place on a host",
+        "properties": {
+          "message": {
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "ok": {
+            "type": "boolean",
+            "x-go-name": "OK"
+          },
+          "projects": {
+            "description": "for a new Bitbucket repository: the workspace's projects it can go in, and whether Bitbucket wouldn't let the\nsign-in read them (a project's key can still be given)",
+            "items": {
+              "$ref": "#/components/schemas/PublishProject"
+            },
+            "type": "array",
+            "x-go-name": "Projects"
+          },
+          "projects_unread": {
+            "type": "boolean",
+            "x-go-name": "ProjectsUnread"
+          },
+          "push_unknown": {
+            "description": "the host didn't say whether the sign-in may push to the existing repository: the first push tells",
+            "type": "boolean",
+            "x-go-name": "PushUnknown"
+          },
+          "reason": {
+            "description": "when refused: a code and the reason in plain words",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "status": {
+            "description": "new, existing_empty, existing_contained, or refused",
+            "type": "string",
+            "x-go-name": "Status"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "PullRequest": {
         "description": "PullRequest represents a pull request",
         "properties": {
@@ -20947,6 +22338,122 @@
         ],
         "type": "string"
       },
+      "VoiceTypingSaved": {
+        "description": "VoiceTypingSaved is the voice typing setting after a change, and what the speech server answered to a short\nsilent clip",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/VoiceTypingTestResult"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/VoiceTypingSettings"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "VoiceTypingSettings": {
+        "description": "VoiceTypingSettings is the instance's voice typing setting: the speech server people's voice goes to. The key is\nnever part of it.",
+        "properties": {
+          "address": {
+            "description": "the speech server's address, http:// or https://",
+            "type": "string",
+            "x-go-name": "Address"
+          },
+          "enabled": {
+            "description": "whether people get a mic in the prompt boxes",
+            "type": "boolean",
+            "x-go-name": "Enabled"
+          },
+          "found_model": {
+            "description": "the model Anorak picked for an OpenAI-style server when model is empty",
+            "type": "string",
+            "x-go-name": "FoundModel"
+          },
+          "key_last_four": {
+            "description": "the key's last four characters, empty for a key under eight",
+            "type": "string",
+            "x-go-name": "KeyLastFour"
+          },
+          "key_set": {
+            "description": "whether a key is saved or set in app.ini",
+            "type": "boolean",
+            "x-go-name": "KeySet"
+          },
+          "kind": {
+            "description": "the kind of server that answered at this address last: openai or whispercpp, empty before one did",
+            "type": "string",
+            "x-go-name": "Kind"
+          },
+          "language": {
+            "description": "a Whisper language code such as en, auto to detect it from the sound, or empty for each person's browser language",
+            "type": "string",
+            "x-go-name": "Language"
+          },
+          "model": {
+            "description": "the model OpenAI-style servers are asked for, empty to pick one the server lists",
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "set_in_ini": {
+            "description": "the fields app.ini's [anorak.voice_typing] sets, which only app.ini can change",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "SetInINI"
+          },
+          "words": {
+            "description": "words it should know, comma separated",
+            "type": "string",
+            "x-go-name": "Words"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "VoiceTypingTestResult": {
+        "description": "VoiceTypingTestResult is what a speech server heard in a test clip",
+        "properties": {
+          "kind": {
+            "description": "openai or whispercpp",
+            "type": "string",
+            "x-go-name": "Kind"
+          },
+          "message": {
+            "description": "the failure in plain words",
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "model": {
+            "description": "the model asked for, OpenAI-style servers only",
+            "type": "string",
+            "x-go-name": "Model"
+          },
+          "ok": {
+            "description": "whether the speech server answered",
+            "type": "boolean",
+            "x-go-name": "OK"
+          },
+          "reason": {
+            "description": "why the call failed: no_answer, key_wrong, not_speech_server, redirect or server_error",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "text": {
+            "description": "what it heard",
+            "type": "string",
+            "x-go-name": "Text"
+          },
+          "took_ms": {
+            "description": "how long the call took",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "TookMS"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "WatchInfo": {
         "description": "WatchInfo represents an API watch status of one repository",
         "properties": {
@@ -22441,6 +23948,101 @@
           }
         },
         "summary": "List what a retiring agent host holds or held that isn't saved or removed yet",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/agents/voice-typing": {
+      "get": {
+        "description": "The speech server people's voice goes to when they talk instead of typing in a prompt box, as Site Administration › Agents › Voice typing shows it. The key is never part of the answer.",
+        "operationId": "adminGetVoiceTyping",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/VoiceTypingSettings"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          }
+        },
+        "summary": "Get the voice typing setting",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "description": "Saves the fields given, then, with an address set, sends the speech server a short silent clip to find which kind it is (OpenAI-style or whisper.cpp); check says what it answered. A server that doesn't answer still lets the setting save. A field app.ini sets can't be changed here.",
+        "operationId": "adminEditVoiceTyping",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditVoiceTypingOption"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/VoiceTypingSaved"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Change the voice typing setting",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/agents/voice-typing/test": {
+      "post": {
+        "description": "Sends the clip, uploaded as multipart form data, or without one a short public-domain English sample bundled with Anorak, to the saved speech server, and answers what it heard. A server that fails answers ok false with the reason, not an error.",
+        "operationId": "adminTestVoiceTyping",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "description": "a WAV clip of 16 kHz mono 16-bit sound, at most 2 MiB",
+                    "format": "binary",
+                    "type": "string",
+                    "x-formData-name": "file"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/VoiceTypingTestResult"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "413": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Test the saved speech server with a clip",
         "tags": [
           "admin"
         ]
@@ -32877,7 +34479,7 @@
         ]
       },
       "put": {
-        "description": "Reviews run only as you, and only that person picks the reviewers and whether Looks good counts as their approval. Naming yourself as run_as takes reviews over, with the reviewers and approval the same request names, as does switching on someone else's. Switching off is open to every repository admin; an agent's token only switches off.",
+        "description": "Reviews run only as you, and only that person picks the reviewers and whether Looks good counts as their approval. Naming yourself as run_as takes reviews over, with the reviewers and approval the same request names, as does switching on someone else's. Switching off is open to every repository admin; an agent's token only switches off. It refuses with 403 not_eligible (agents can't run here), not_yours (another person's reviewers or approval) and refused (an agent's token doing more than switching off); 409 stale (reviews moved to someone else meanwhile); 422 invalid (another person as run_as, a reviewer not in your Reviewers list or on an engine that can't review pull requests, more than 8 or one twice, no reviewer that can run, or you can't run agents here).",
         "operationId": "repoSetAgentPullReviews",
         "parameters": [
           {
@@ -32918,6 +34520,9 @@
           },
           "404": {
             "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
           },
           "422": {
             "$ref": "#/components/responses/AgentError"
@@ -35834,6 +37439,63 @@
           }
         },
         "summary": "Send a task's work upstream",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/agents/tasks/{index}/upstream/fetch": {
+      "post": {
+        "description": "For the task's driver or a repository admin, signed in to GitHub with the repository's sign-in or else their own from their Git hosts; a private upstream that Anorak can't fetch by itself gets its base branch this way. Up to 10 minutes. 502 fetch_failed when the fetch fails; 409 fetching while another runs.",
+        "operationId": "repoAgentFetchTaskUpstream",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the task",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentUpstreamPreview"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "502": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Fetch the upstream's branches with your sign-in, and get the task's send preview again",
         "tags": [
           "repository"
         ]
@@ -50036,6 +51698,834 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/publish": {
+      "delete": {
+        "description": "Anorak stops pushing; the repository on the host stays as it is.",
+        "operationId": "repoDeletePublish",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Stop publishing the repository",
+        "tags": [
+          "repository"
+        ]
+      },
+      "get": {
+        "description": "For repository admins. Published is false when it isn't published.",
+        "operationId": "repoGetPublish",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Get where the repository is published and how its pushes are going",
+        "tags": [
+          "repository"
+        ]
+      },
+      "patch": {
+        "operationId": "repoChangePublish",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishChangeOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Change how the published repository keeps up to date",
+        "tags": [
+          "repository"
+        ]
+      },
+      "post": {
+        "description": "Makes the repository on the host when it is new and queues the first push, which runs in the background. Also Publish again, after a pause that needs a new sign-in or place.",
+        "operationId": "repoCreatePublish",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Publish the repository to GitHub, GitLab or Bitbucket",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/attempts/check-again": {
+      "post": {
+        "description": "A new attempt on the held commit, also when only Push now pushes. 409 stale when the attempt changed meanwhile, not_held when it isn't held.",
+        "operationId": "repoCheckPublishAttemptAgain",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishAttemptOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Have the agent check a held commit again",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/attempts/push-anyway": {
+      "post": {
+        "description": "For that attempt and its commit only; the next commit gets its own attempt. 409 stale when the attempt changed meanwhile, not_held when it isn't held.",
+        "operationId": "repoPushPublishAttemptAnyway",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishAttemptOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Push a held commit anyway",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/attempts/skip": {
+      "post": {
+        "description": "For that attempt (ref and attempt, from the publish state's attempts) and its commit only. Its run is cancelled. 409 stale when the attempt changed meanwhile, not_running when it isn't running.",
+        "operationId": "repoSkipPublishAttempt",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishAttemptOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Let the commit the agent is checking go without its answer",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/before-push": {
+      "put": {
+        "description": "Nothing, one agent (an engine and model of the repository's agent host, and a prompt) that reads each commit about to go out and answers yes or no, or a pipeline (kind pipeline, trigger one of the ids before-push/pipelines lists). An agent runs as you, so you must be signed in to the engine on the agent host; a pipeline's nodes run as their when-no-starter person. Actions must be on in the repository. The same choice again changes nothing; a new one stops running attempts and drops held ones.",
+        "operationId": "repoSetPublishBeforePush",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishBeforePushOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Set what runs before each push",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/before-push/pipelines": {
+      "get": {
+        "description": "The repository's pipelines whose file starts on before_publishing. One that can't run now says why in problem.",
+        "operationId": "repoListPublishBeforePipelines",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishBeforePipelineList"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "List the pipelines that can run before each push",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/before-push/take-over": {
+      "post": {
+        "description": "The choice stays as it is; from now on it runs as you, with your engine sign-in. For when the person it ran as can't any more (an attempt held with runs_as).",
+        "operationId": "repoTakeOverPublishBeforePush",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Have the agent before each push run as you",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/bring-in": {
+      "post": {
+        "description": "For a branch the publish state lists while it is paused because the host has commits Anorak doesn't. Merges the host's commit (theirs, or the one the state shows) into Anorak's branch as you, through Anorak's own push path; then pushing carries on. When it can't merge cleanly, or branch protection doesn't let you push, nothing changes and the branch's not_merged says why.",
+        "operationId": "repoBringInPublish",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishBringInOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Bring the host's commits on a branch into Anorak",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/not-secret": {
+      "post": {
+        "description": "It holds for that rule, file, line and commit only. Push now afterwards.",
+        "operationId": "repoMarkPublishNotSecret",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishNotSecretOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "Mark one public check finding as not a secret",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/owners": {
+      "get": {
+        "description": "The hosts you can publish with (GitHub with the repository's own sign-in or yours, each GitLab and Bitbucket you are signed in to), and for one of them the sign-in Anorak would publish with, its login and its organizations, the groups it can make projects in, or its Bitbucket workspaces. Another owner can be given; the host decides when the repository is made.",
+        "operationId": "repoGetPublishOwners",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "github, gitlab or bitbucket; the first host when empty",
+            "in": "query",
+            "name": "host",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "a self-hosted GitLab's address, as under Settings → Git hosts",
+            "in": "query",
+            "name": "base_url",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishOwners"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          }
+        },
+        "summary": "List where the repository can be published, and who under",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/push": {
+      "post": {
+        "description": "Ends a pause a push can end. skip_check pushes once without the public check, only when the check couldn't run.",
+        "operationId": "repoPushPublish",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishPushOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Push the published repository now",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/take-over": {
+      "post": {
+        "description": "When pushing paused because the sign-in that pushed stopped working or its owner can't publish any more (take_over_allowed). The repository's own sign-in still pushes first when it has one; else your account sign-in, checked with the host now. You become the publisher.",
+        "operationId": "repoTakeOverPublish",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishState"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Push with your own sign-in from now on",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/publish/target": {
+      "get": {
+        "description": "A new repository, or an existing one that is empty or already has this repository's history, and that no other Anorak repository or push mirror writes to. For a new Bitbucket repository it also lists the workspace's projects it can go in (projects_unread when Bitbucket wouldn't let the sign-in read them).",
+        "operationId": "repoCheckPublishTarget",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the user, organization, group or Bitbucket workspace on the host",
+            "in": "query",
+            "name": "host_owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the repository's name on the host",
+            "in": "query",
+            "name": "host_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "github (the default), gitlab or bitbucket",
+            "in": "query",
+            "name": "host",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "a self-hosted GitLab's address, as under Settings → Git hosts",
+            "in": "query",
+            "name": "base_url",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PublishTarget"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Check whether the repository can be published to a place on GitHub, a GitLab or Bitbucket",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/pulls": {
       "get": {
         "operationId": "repoListPullRequests",
@@ -50222,7 +52712,7 @@
     },
     "/repos/{owner}/{repo}/pulls/comments/{id}/apply": {
       "post": {
-        "description": "Commits the comment's suggested lines to the pull request's head branch as you, once (a retry with the same Idempotency-Key answers the same). You need to be able to push to that branch; branch protection and signing rules hold as in the web editor. Lines that changed since the review are refused, never guessed.",
+        "description": "Commits the comment's suggested lines to the pull request's head branch as you, once (a retry with the same Idempotency-Key answers the same). You need to be able to push to that branch; branch protection and signing rules hold as in the web editor. Lines that changed since the review are refused, never guessed. It refuses with 403 forbidden (you can't push to the head branch); 409 closed, applied (with its sha), applying, stale (the lines or their context changed, or the head branch is gone), moved (new commits arrived) and protected (branch protection or signing refused the push); 422 no_suggestion.",
         "operationId": "repoApplyPullSuggestion",
         "parameters": [
           {
@@ -50280,6 +52770,71 @@
           }
         },
         "summary": "Apply the suggested change of an agent's review comment",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/comments/{id}/fix": {
+      "post": {
+        "description": "Starts a task on your login and your coding agent with the finding and its suggested change, on a branch of its own from the pull request's head. When its work ends, the server pushes its commits to the pull request's head branch as you, only as a fast-forward of the head it started from (a retry with the same Idempotency-Key answers the same task). Nothing is pushed when the pull request moved on, the task's branch no longer builds on that head, or the push is refused; the comment's suggested change box and the task say why, and asking again starts a new task. You need to be able to run agents here and push to that branch, and the pull request must be open and from this repository. It refuses with 403 forbidden; 409 not_connected (with connect_url), closed, fork, no_branch (an AGit pull request), fixing (with its task), applying, applied and fixed (with their sha); 422 no_suggestion.",
+        "operationId": "repoFixPullSuggestion",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the review comment",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/AgentFixStarted"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "404": {
+            "$ref": "#/components/responses/notFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Fix the suggested change of an agent's review comment with your coding agent",
         "tags": [
           "repository"
         ]
@@ -50667,7 +53222,7 @@
     },
     "/repos/{owner}/{repo}/pulls/{index}/agent-review": {
       "post": {
-        "description": "review asks for a review of the whole pull request (Review again); yes lets one from a fork, or from someone who can't write here, be reviewed until it is closed. Both name the head you looked at (409 moved when new commits arrived) and need an Idempotency-Key, bound to the action and the head. A request the review can't start yet waits and answers 202 with the state that holds it.",
+        "description": "review asks for a review of the whole pull request (Review again); yes lets one from a fork, or from someone who can't write here, be reviewed until it is closed. Both name the head you looked at (409 moved when new commits arrived) and need an Idempotency-Key, bound to the action and the head. A request the review can't start yet waits and answers 202 with the state that holds it. It refuses with 403 forbidden (yes without write access, review by someone who may not ask); 409 moved, state (not waiting for a yes, waiting for one, closed, or reviews off here) and idempotency_key_reused; 422 invalid (action or head malformed).",
         "operationId": "repoAskAgentPullReview",
         "parameters": [
           {
@@ -57164,6 +59719,68 @@
         ]
       }
     },
+    "/user/agents/usage/limits": {
+      "get": {
+        "description": "Only engines that report limits (Claude and Codex signed in on a plan) have cards. Hosts whose windows all match share a card. A window whose reset time passed since its check has no percentages until the next check.",
+        "operationId": "userGetAgentUsageLimits",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentUsageLimits"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Get your plan limits, as each engine last said them on the agent hosts you're signed in on",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/agents/usage/tokens": {
+      "get": {
+        "description": "Counted per finished turn as the engine reports it, for the person whose sign-in ran it. A turn whose engine reported nothing counts as zero. Codex sub-agents count apart from their turns, as Codex does; Claude's are in their turns' counts.",
+        "operationId": "userGetAgentUsageTokens",
+        "parameters": [
+          {
+            "description": "today, 7d (today and the 6 days before) or 30d; 7d when left out",
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "enum": [
+                "today",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "the IANA time zone to count days in, such as Europe/Berlin; UTC when left out",
+            "in": "query",
+            "name": "tz",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AgentUsageTokens"
+          },
+          "403": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/validationError"
+          }
+        },
+        "summary": "Get the tokens the turns run on your sign-ins used, by day, engine, model and task",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/user/applications/oauth2": {
       "get": {
         "operationId": "userGetOauth2Application",
@@ -58486,6 +61103,141 @@
           }
         },
         "summary": "Follow a user",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/git-hosts": {
+      "get": {
+        "description": "GitHub, GitLab (gitlab.com), each self-hosted GitLab you are signed in to (base_url), then Bitbucket. A sign-in shows its kind, login and the token's last four characters, never the token. Send upstream and Publish use it when a repository has no sign-in of its own.",
+        "operationId": "userListGitHosts",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/GitHostList"
+          }
+        },
+        "summary": "List the Git hosts and your sign-ins to them",
+        "tags": [
+          "user"
+        ]
+      },
+      "post": {
+        "description": "Anorak checks the token with the host before keeping it, encrypted, and replaces any sign-in to the host before it. What the token can't do is listed in missing rather than refused. github, gitlab or bitbucket (an Atlassian API token with scopes). A self-hosted GitLab is named by base_url (https only), which must pass the server's [migrations] allow and block lists, else 422 not_allowed. An agent's own token can't sign in.",
+        "operationId": "userSignInGitHost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHostSignInOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/GitHost"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "502": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Sign in to a Git host with a personal access token",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/git-hosts/{host}": {
+      "delete": {
+        "operationId": "userSignOutGitHost",
+        "parameters": [
+          {
+            "description": "github, gitlab or bitbucket",
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "a self-hosted GitLab's address, as listed; empty for github.com and gitlab.com",
+            "in": "query",
+            "name": "base_url",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Forget your sign-in to a Git host",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/git-hosts/{host}/check": {
+      "post": {
+        "description": "The host refusing the token answers 422 token_refused and is kept as check_error; a host that doesn't answer answers 502, and its rate limit 503 rate_limited, changing nothing. A sign-in replaced while it was checked answers 409 changed.",
+        "operationId": "userCheckGitHost",
+        "parameters": [
+          {
+            "description": "github, gitlab or bitbucket",
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "a self-hosted GitLab's address, as listed; empty for github.com and gitlab.com",
+            "in": "query",
+            "name": "base_url",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/GitHost"
+          },
+          "404": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "409": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "422": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "502": {
+            "$ref": "#/components/responses/AgentError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AgentError"
+          }
+        },
+        "summary": "Check your sign-in to a Git host again",
         "tags": [
           "user"
         ]

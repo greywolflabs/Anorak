@@ -25,16 +25,22 @@ account that runs agents ([Using Anorak with a team](/install-and-upgrade/#using
 ## 2. Home
 
 After you sign in, Anorak opens **Home**: the [AI workspace](/ai-workspace/) with no task open. On the left is
-[the task list](/ai-workspace/#the-task-list) every AI page shows, with your [projects](/ai-workspace/projects/) and all your repositories; **New task** at its
+[the task list](/ai-workspace/#the-task-list), which stays beside nearly every page you open, with your [projects](/ai-workspace/projects/) and all your repositories; **New task** at its
 top is Home's own prompt box. Click a repository's icon there to give it a colour and an icon, for you alone, so a
 list that mixes repositories is easy to scan ([Set up a repository](/ai-workspace/#set-up-a-repository)). The task list
 is the one list of your tasks: **Needs you**, **Ready to review** and **Running** at its top, and each repository's
 tasks under it. Hover a task for why it waits and the agent's last line; right-click it to stop it or ask its agent to
-fix failing checks ([The task list](/ai-workspace/#the-task-list)).
+fix failing checks. Point at a repository for its **New task** button, which starts a task in it
+([The task list](/ai-workspace/#the-task-list)).
 
 The middle of Home is just a question, "What should we build in webapp?", and the prompt box under it, in the middle
 of the page the way other AI chat apps start. The question names the project or repository picked in the box and
 follows it when you pick another; with nothing to start in, it asks "What should we build?".
+
+With a [focus](/ai-workspace/#focus-on-a-project-or-repository) on a project or repository, a chip above the question
+names it, the prompt box starts on it, and Overview shows only its pull requests and failing pipelines; the chip's
+**×** shows everything again. With several in the focus, each has its chip, and a chip's **×** takes just that one
+out.
 
 The prompt box [starts a task](/ai-workspace/#start-a-task) without leaving Home: type what the agent
 should do, pick the project or repository, the branch, the agent and **Work** or **Plan**, and press **Start task** or `Enter`.
@@ -44,7 +50,7 @@ says [where the chat works](/ai-workspace/projects/#where-a-chat-works). Under t
 open issue, pull request or failing run, or a question about it. **+** attaches files when the picked repository's
 agent host takes them; pick another repository and they go with the task there, or the box asks you to remove them
 when its host takes none. The box starts on the repository of your latest task, or on the repository you were in when
-you clicked **AI** in the top bar, else on the first it lists, and lists the same repositories as the task list, without empty ones. If the repository can't run a task for you yet, for
+you clicked the **Ai** mark in the top bar, else on the first it lists, and lists the same repositories as the task list, without empty ones. If the repository can't run a task for you yet, for
 example because it has no agent host or you aren't signed in to an engine there, the box says why under it, with a link
 to fix it when you can.
 
@@ -99,8 +105,8 @@ host is online but nothing is connected. Hover it for each host, or click it to 
 hosts you may sign in on, and catches up within about two minutes when a host stops answering. In a narrow window its
 words can be cut short; hovering it still tells you each host's state.
 
-Also on every page, **AI** in the top bar is the way back to Home. It's the first button after the logo, and the
-number on it is how many tasks need you across all your repositories, the same number as **Needs you** in the task
+Also on every page, the **Ai** mark at the left of the top bar is the way back to Home: the Anorak logo's A followed
+by an i. The number beside it is how many tasks need you across all your repositories, the same number as **Needs you** in the task
 list. It changes by itself when a task starts or stops needing you. Clicked from inside a repository where you can
 run agents, it opens Home with that repository already picked in the prompt box and its group open in the task list.
 
@@ -166,7 +172,7 @@ workflow files, its **Pipelines** tab offers to have an agent move them into pip
 [Move them to Anorak pipelines](/pipelines/workflows/#move-them-to-anorak-pipelines)). Nothing moves until you click it.
 
 A repository opens on its code. Its tasks live on Home, in [the task list](/ai-workspace/#the-task-list) with your
-tasks of every repository: **AI** in the top bar, clicked inside a repository, opens Home with that repository picked
+tasks of every repository: the **Ai** mark in the top bar, clicked inside a repository, opens Home with that repository picked
 and its group open in the list. A task's page leaves out the repository's header: the purple box with the repository's
 name, under the task's title, opens its code and tabs.
 
@@ -175,7 +181,7 @@ name, under the task's title, opens its code and tabs.
 Your first question needs nothing set up: on Home, **General questions** is picked in the prompt box while you have
 nothing else, so type the question and press `Enter`. For a repository:
 
-1. In the repository, click **AI** in the top bar: Home opens with the repository picked in its prompt box.
+1. In the repository, click the **Ai** mark in the top bar: Home opens with the repository picked in its prompt box.
    For a project, pick it in the box; one you just made is picked already.
 2. Describe what you want, in your own words.
 3. Pick **Work** to have the agent change the code, or **Plan** to have it read the code, answer and suggest a plan
@@ -219,6 +225,14 @@ picks how many and clicks Deploy: see [Add runners](/runner-templates/#add-runne
 from Anorak's address, so that address has to work from inside a container: `localhost` doesn't. Otherwise, set one up as
 Gitea's
 [runner docs](https://docs.gitea.com/28/usage/actions/runner/) describe.
+
+## Site administration
+
+Site administrators get a cogwheel at the top, next to the bell. It lists every page of **Site Administration**, in
+the groups of its side menu, under three boxes that show how the site is doing: the self check, Actions jobs waiting
+for a runner, and system notices. It also counts people, organizations and runners online, and **Open admin
+dashboard** opens the full page. On a phone the list slides up from the bottom. The menu under your avatar still has
+**Site Administration** too.
 
 ## People you invite
 

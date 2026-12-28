@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
@@ -41,6 +43,8 @@ func (a *DummyTransferAdapter) Upload(ctx context.Context, l *Link, p Pointer, r
 func (a *DummyTransferAdapter) Verify(ctx context.Context, l *Link, p Pointer) error {
 	return nil
 }
+
+var testPointer = Pointer{Oid: "fb8f7d8435968c4f82a726a92395be4d16f2f63116caf36c8ad35c60831ab041", Size: 6}
 
 func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 	var batchResponse *BatchResponse
@@ -156,6 +160,11 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 		return nil
 	}
 
+	for _, o := range batchResponse.Objects {
+		if o.Pointer == (Pointer{}) {
+			o.Pointer = testPointer
+		}
+	}
 	payload := new(bytes.Buffer)
 	json.NewEncoder(payload).Encode(batchResponse)
 
@@ -163,7 +172,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 }
 
 func TestHTTPClientDownload(t *testing.T) {
-	p := Pointer{Oid: "fb8f7d8435968c4f82a726a92395be4d16f2f63116caf36c8ad35c60831ab041", Size: 6}
+	p := testPointer
 
 	hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
 		assert.Equal(t, "POST", req.Method)
@@ -272,7 +281,7 @@ func TestHTTPClientDownload(t *testing.T) {
 }
 
 func TestHTTPClientUpload(t *testing.T) {
-	p := Pointer{Oid: "fb8f7d8435968c4f82a726a92395be4d16f2f63116caf36c8ad35c60831ab041", Size: 6}
+	p := testPointer
 
 	hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
 		assert.Equal(t, "POST", req.Method)
@@ -368,4 +377,51 @@ func TestHTTPClientUpload(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHTTPClientLogsNoHostText(t *testing.T) {
+	const token = "glpat-tok"
+	p := testPointer
+	answer := func(code int, body string) *http.Response {
+		return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
+	}
+	batch := func(href string) string {
+		b, _ := json.Marshal(BatchResponse{Transfer: "basic", Objects: []*ObjectResponse{{Pointer: p, Actions: map[string]*Link{"upload": {Href: href}}}}})
+		return string(b)
+	}
+	hrefs := map[string]string{ // the upload addresses the host names, each with the token in it
+		"/refused":   "https://lfs.example/up/" + token + "?t=" + token,
+		"/malformed": "http://[" + token,
+		"/gone":      "https://gone.example/" + token,
+	}
+	hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
+		switch {
+		case req.URL.Host == "bad-json.example":
+			return answer(http.StatusOK, `{"`+token+`"`)
+		case req.URL.Path == "/swapped/info/lfs/objects/batch": // another stored object, named by the token
+			b, _ := json.Marshal(BatchResponse{Transfer: "basic", Objects: []*ObjectResponse{{Pointer: Pointer{Oid: token, Size: 6}, Error: &ObjectError{Code: 404, Message: token}}}})
+			return answer(http.StatusOK, string(b))
+		case strings.HasSuffix(req.URL.Path, "/objects/batch"):
+			return answer(http.StatusOK, batch(hrefs[strings.TrimSuffix(req.URL.Path, "/info/lfs/objects/batch")]))
+		case req.URL.Host == "gone.example":
+			return nil
+		}
+		return answer(http.StatusInternalServerError, `{"message":"`+token+`"}`)
+	})}
+
+	defer test.MockVariableValue(&setting.LFSClient.BatchOperationConcurrency, 8)()
+	lc, cleanup := test.NewLogCheckerAt(log.DEFAULT, log.TRACE)
+	defer cleanup()
+	lc.Filter(token, "createRequest").StopMark("lfs log check end")
+	for _, endpoint := range []string{"https://lfs.example/refused/info/lfs", "https://lfs.example/malformed/info/lfs", "https://lfs.example/gone/info/lfs", "https://bad-json.example/info/lfs", "https://lfs.example/swapped/info/lfs"} {
+		client := &HTTPClient{client: hc, endpoint: endpoint, transfers: map[string]TransferAdapter{"basic": &BasicTransferAdapter{hc}}}
+		assert.Error(t, client.Upload(t.Context(), []Pointer{p}, func(asked Pointer, _ error) (io.ReadCloser, error) {
+			assert.Equal(t, p, asked)
+			return io.NopCloser(strings.NewReader("dummy")), nil
+		}), endpoint)
+	}
+	log.Info("lfs log check end")
+	filtered, stopped := lc.Check(time.Second)
+	assert.True(t, stopped)
+	assert.Equal(t, []bool{false, true}, filtered) // traces reach the checker, the token never does
 }

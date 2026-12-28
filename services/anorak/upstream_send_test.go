@@ -74,6 +74,12 @@ func TestSendUpstream(t *testing.T) {
 	}
 	var pulls []*pull
 	var created []map[string]any
+	var pullAuth, readAuth []string // how the pull requests were opened, and read
+	last := func(auths *[]string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		return (*auths)[len(*auths)-1]
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -98,6 +104,7 @@ func TestSendUpstream(t *testing.T) {
 			var in map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&in)
 			created = append(created, in)
+			pullAuth = append(pullAuth, r.Header.Get("Authorization"))
 			head, _ := in["head"].(string)
 			n := int64(7 + len(pulls))
 			p := &pull{Number: n, HTMLURL: fmt.Sprintf("https://github.com/acme/app/pull/%d", n), State: "open", head: head}
@@ -113,6 +120,7 @@ func TestSendUpstream(t *testing.T) {
 		case strings.HasPrefix(r.URL.Path, "/repos/acme/app/pulls/"):
 			for _, p := range pulls {
 				if r.URL.Path == fmt.Sprintf("/repos/acme/app/pulls/%d", p.Number) {
+					readAuth = append(readAuth, r.Header.Get("Authorization"))
 					_ = json.NewEncoder(w).Encode(p)
 					return
 				}
@@ -137,7 +145,7 @@ func TestSendUpstream(t *testing.T) {
 	assert.Equal(t, "no_sign_in", preview.Blocker)
 	assert.False(t, preview.MaySend)
 	require.NoError(t, SetRepoUpstreamAuth(f.ctx, repo, UpstreamAuth{Token: "github_pat_direct12"}))
-	require.NoError(t, FetchRepoUpstream(f.ctx, repo, time.Minute))
+	require.NoError(t, FetchRepoUpstream(f.ctx, nil, repo, time.Minute))
 
 	preview, err = PreviewUpstreamSend(f.ctx, f.user, f.perm, repo, task)
 	require.NoError(t, err)
@@ -220,7 +228,7 @@ func TestSendUpstream(t *testing.T) {
 	require.NoError(t, err)
 	late := *row // a refresh that read the old pull request while the send opened the new one
 	late.PullNumber, late.PolledUnix = 7, 0
-	require.NoError(t, refreshUpstreamPull(f.ctx, repo, &late))
+	require.NoError(t, refreshUpstreamPull(f.ctx, repo, &late, ""))
 	row, _, err = anorak_model.GetAgentUpstreamSend(f.ctx, repo.ID, index)
 	require.NoError(t, err)
 	assert.NotEqual(t, "merged", row.PullState, "never written onto the new pull request")
@@ -228,7 +236,7 @@ func TestSendUpstream(t *testing.T) {
 
 	outdated := *sent // previewed before the branch moved, sent after another send of the newer head
 	outdated.HeadSHA = second
-	assertAgentErr(t, sendUpstreamLocked(f.ctx, f.user, repo, f.task(index), &outdated), "stale")
+	assertAgentErr(t, sendUpstreamLocked(f.ctx, f.user, f.perm, repo, f.task(index), &outdated), "stale")
 	assert.Equal(t, third, git(upstream, "rev-parse", "refs/heads/"+preview.HeadBranch), "never pushed back")
 
 	other := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
@@ -257,6 +265,63 @@ func TestSendUpstream(t *testing.T) {
 	assert.Equal(t, first, git(filepath.Join(dir, "tj", "app.git"), "rev-parse", "refs/heads/"+preview.HeadBranch), "pushed to the fork")
 	require.Len(t, created, 3)
 	assert.Equal(t, "tj:"+preview.HeadBranch, created[2]["head"], "the pull request opens upstream from the fork")
+	assert.Equal(t, "repository", preview.SignIn)
+
+	// without the repo's sign-in, the account sign-in of the person sending (rule 17)
+	require.NoError(t, RemoveRepoUpstreamAuth(f.ctx, repo))
+	preview, err = PreviewUpstreamSend(f.ctx, f.user, f.perm, repo, f.task(forked))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"no_sign_in", "repository"}, []string{preview.Blocker, preview.SentWith})
+	const account = "ghp_account1"
+	require.NoError(t, SetGitHostSignIn(f.ctx, f.user, GitHostGitHub, "", account))
+	preview, err = PreviewUpstreamSend(f.ctx, f.user, f.perm, repo, f.task(forked))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"", "account", "tj"}, []string{preview.Blocker, preview.SignIn, preview.SignInLogin})
+	assert.Equal(t, "tj/app", preview.Target, "a send again goes where the first send went")
+	readerView, err = PreviewUpstreamSend(f.ctx, other, otherPerm, repo, f.task(forked))
+	require.NoError(t, err)
+	assert.Empty(t, readerView.SignIn+readerView.SignInLogin, "a reader doesn't see whose sign-in would send")
+	_, err = FetchTaskUpstream(f.ctx, other, otherPerm, repo, forked)
+	assertAgentErr(t, err, "forbidden")
+	preview, err = FetchTaskUpstream(f.ctx, f.user, f.perm, repo, forked)
+	require.NoError(t, err, "fetched with the sender's sign-in")
+	assert.Equal(t, "account", preview.SignIn)
+
+	viaAccount := f.must(0, AgentCommand{Op: OpCreate, Title: "Via account", BaseBranch: "master", Engine: "claude", Model: "opus", Text: "build", Mode: agent.PhaseBuild}).Index
+	accountTask := f.task(viaAccount)
+	defer setBranch(t, f, accountTask.Branch, "")
+	setBranch(t, f, accountTask.Branch, first)
+	preview, err = PreviewUpstreamSend(f.ctx, f.user, f.perm, repo, accountTask)
+	require.NoError(t, err)
+	assert.Equal(t, "acme/app", preview.Target, "an account sign-in has no fork")
+	sent, err = SendUpstream(f.ctx, f.user, f.perm, repo, viaAccount, first)
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer "+account, last(&pullAuth), "opened with the sender's own sign-in")
+	assert.Equal(t, []string{"account", f.user.Name, "tj"}, []string{sent.SentWith, sent.SentBy, sent.SentAs})
+	row, _, err = anorak_model.GetAgentUpstreamSend(f.ctx, repo.ID, viaAccount)
+	require.NoError(t, err)
+	assert.Equal(t, f.user.ID, row.SignInUserID)
+
+	age()
+	require.NoError(t, syncUpstreamPulls(f.ctx))
+	assert.Empty(t, last(&readAuth), "the background never reads with a person's sign-in")
+	age()
+	readerView, err = PreviewUpstreamSend(f.ctx, other, otherPerm, repo, f.task(viaAccount))
+	require.NoError(t, err)
+	assert.Empty(t, last(&readAuth), "nor a reader's page")
+	assert.Equal(t, []string{"account", f.user.Name}, []string{readerView.SentWith, readerView.SentBy}, "everyone sees whose sign-in sent it")
+	_, err = PreviewUpstreamSend(f.ctx, f.user, f.perm, repo, f.task(viaAccount))
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer "+account, last(&readAuth), "the page of someone who may send reads with their own, at once after an anonymous read")
+	reads := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(readAuth)
+	}
+	before := reads()
+	_, err = PreviewUpstreamSend(f.ctx, f.user, f.perm, repo, f.task(viaAccount))
+	require.NoError(t, err)
+	assert.Equal(t, before, reads(), "and then waits its turn")
 
 	setBranch(t, f, forkTask.Branch, "")
 	f.must(forked, AgentCommand{Op: OpClose})

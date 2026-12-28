@@ -202,6 +202,47 @@ func PostProcessDescriptionHTML(ctx *RenderContext, content template.HTML) templ
 	}, content)
 }
 
+// PostProcessPlainTextLinks links web addresses, issue references and mentions in the text of rawHTML, each keeping its
+// text as written, and changes nothing else: unlike postProcess it runs no emoji, heading or footnote processing.
+func PostProcessPlainTextLinks(ctx *RenderContext, rawHTML string) (string, error) {
+	if !ctx.usedByRender && ctx.RenderHelper != nil {
+		defer ctx.RenderHelper.CleanUp()
+	}
+	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
+	nodes, err := html.ParseFragment(strings.NewReader(rawHTML), body)
+	if err != nil {
+		return "", err
+	}
+	for _, n := range nodes {
+		body.AppendChild(n)
+	}
+	procs := []processor{linkProcessor, mentionProcessor, issueIndexPatternProcessor}
+	var walk func(*html.Node)
+	walk = func(parent *html.Node) {
+		for n := parent.FirstChild; n != nil; n = n.NextSibling {
+			switch {
+			case n.Type == html.TextNode:
+				for _, proc := range procs {
+					proc(ctx, n) // a link it makes comes next in this loop
+				}
+			case n.Type != html.ElementNode || n.Data == "code" || n.Data == "pre":
+			case n.Data == "a":
+				processNodeA(ctx, n)
+			default:
+				walk(n)
+			}
+		}
+	}
+	walk(body)
+	var out strings.Builder
+	for n := body.FirstChild; n != nil; n = n.NextSibling {
+		if err := html.Render(&out, n); err != nil {
+			return "", err
+		}
+	}
+	return out.String(), nil
+}
+
 // PostProcessEmoji for when we want to just process emoji and shortcodes
 // in various places it isn't already run through the normal Markdown processor
 func PostProcessEmoji(ctx *RenderContext, content template.HTML) template.HTML {

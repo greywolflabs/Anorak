@@ -5,6 +5,7 @@ import AgentRepoPicker from './AgentRepoPicker.vue';
 import AgentRepoNotes from './AgentRepoNotes.vue';
 import {format, maxAddedRepos, pickRepos, reposFieldValue, type PickedRepo, type RepoPick} from '../features/agents/added-repos.ts';
 import {readIssuesField} from '../features/agents/composer-issues.ts';
+import type {PromptSurface} from '../features/agents/prompt-surface.ts';
 
 // The composer's added repos (docs/anorak/agents.md, "Adding repos in the pages"): a chip per repo after the home
 // repo's, + Add repo and its picker, and the lines under the box. The picks live in the form's repos field, which its
@@ -12,7 +13,7 @@ import {readIssuesField} from '../features/agents/composer-issues.ts';
 // names shown are those the create takes.
 const emit = defineEmits<{change: [value: string]}>();
 const props = defineProps<{
-  textarea: HTMLTextAreaElement, issuesField: HTMLInputElement, chipSlot: HTMLElement, notesSlot: HTMLElement,
+  surface: PromptSurface, issuesField: HTMLInputElement, chipSlot: HTMLElement, notesSlot: HTMLElement,
   texts: Record<string, string>, repoId: number, repoName: string, busy: boolean,
 }>();
 
@@ -34,7 +35,7 @@ async function refresh() {
   const n = ++asks;
   try {
     const answer = await pickRepos(window.config.appSubUrl, {
-      home: props.repoId, picked: picked.value, text: props.textarea.value, issues: issues().map((i) => i.id),
+      home: props.repoId, picked: picked.value, text: props.surface.value(), issues: issues().map((i) => i.id),
     });
     if (n !== asks) return;
     nameDefault.value = answer.name_default;
@@ -54,7 +55,7 @@ function add(pick: RepoPick) {
   if (props.busy || full.value || picked.value.some((p) => p.pick.id === pick.id)) return;
   save([...picked.value, {pick, name: ''}]);
   refresh(); // its generic name with the others' and the title as they are now
-  props.textarea.focus();
+  props.surface.focus();
 }
 function remove(id: number) {
   if (!props.busy) save(picked.value.filter((p) => p.pick.id !== id));
@@ -67,19 +68,19 @@ function onRefused(e: Event) { // a name changed since it was shown: show the ne
   if ((e as CustomEvent<string>).detail === 'name_changed') refresh();
 }
 
-const form = () => props.textarea.form!;
+const form = () => props.surface.field.form!;
 watch(() => props.repoId, () => { // another home, other rules
   picking.value = false;
   save([]);
 });
 onMounted(() => {
-  props.textarea.addEventListener('input', refreshSoon);
+  props.surface.field.addEventListener('input', refreshSoon);
   props.issuesField.addEventListener('change', refreshSoon);
   form().addEventListener('agent-task-refused', onRefused);
 });
 onBeforeUnmount(() => {
   clearTimeout(timer);
-  props.textarea.removeEventListener('input', refreshSoon);
+  props.surface.field.removeEventListener('input', refreshSoon);
   props.issuesField.removeEventListener('change', refreshSoon);
   form().removeEventListener('agent-task-refused', onRefused);
 });
@@ -109,7 +110,7 @@ function onPopKey(e: KeyboardEvent) {
         </button>
         <AgentRepoPicker
           v-if="picking" class="agent-repo-pop" :home="repoId" :home-name="repoName" :picked="picked"
-          :text="textarea.value" :issues="issues().map((i) => i.id)" :texts="texts" @pick="add" @close="picking = false"
+          :text="surface.value()" :issues="issues().map((i) => i.id)" :texts="texts" @pick="add" @close="picking = false"
           @focusout="(e: FocusEvent) => !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node) && (picking = false)"
         />
       </span>

@@ -1,0 +1,421 @@
+/* A newer release for site admins: the cog's dot, the admin panel's box (templates/base/admin_panel.tmpl) and the
+admin dashboard's card (templates/admin/update_offer.tmpl), the Upgrade button's question, progress and result
+(templates/admin/upgrade*.tmpl) and the line on every page, from docs/anorak/design/admin/upgrade-button.html. Its
+colours come from the theme; the mockup's own shades are in the Dark theme's file. */
+:root {
+  --uo-purple2: var(--color-anorak-accent-text);
+  --uo-surface: rgba(var(--color-anorak-accent-tint-rgb), .08);
+  --uo-border: rgba(var(--color-anorak-accent-tint-rgb), .45);
+  --uo-card-border: rgba(var(--color-anorak-accent-tint-rgb), .55);
+  --uo-code-bg: var(--color-code-bg);
+  --uo-code-text: var(--color-text);
+  --uo-green: var(--color-success-text);
+  --uo-red: var(--color-anorak-red);
+  --uo-good: rgba(var(--color-anorak-green-tint-rgb), .08);
+  --uo-good-border: rgba(var(--color-anorak-green-tint-rgb), .45);
+  --uo-bad: rgba(var(--color-anorak-red-tint-rgb), .06);
+  --uo-bad-border: rgba(var(--color-anorak-red-tint-rgb), .45);
+  --uo-warn: rgba(var(--color-anorak-amber-tint-rgb), .1);
+  --uo-warn-text: var(--color-anorak-amber-text);
+  --uo-line-border: rgba(var(--color-anorak-accent-tint-rgb), .35);
+}
+:root:where([data-color-scheme="dark"]) {
+  --uo-surface: rgba(var(--color-anorak-accent-tint-rgb), .14);
+  --uo-good-border: rgba(var(--color-anorak-green-tint-rgb), .5);
+  --uo-bad: rgba(var(--color-anorak-red-tint-rgb), .08);
+  --uo-bad-border: rgba(var(--color-anorak-red-tint-rgb), .5);
+  --uo-warn: rgba(var(--color-anorak-amber-tint-rgb), .12);
+  --uo-line-border: rgba(var(--color-anorak-accent-tint-rgb), .4);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where([data-color-scheme="auto"]) {
+    --uo-surface: rgba(var(--color-anorak-accent-tint-rgb), .14);
+    --uo-good-border: rgba(var(--color-anorak-green-tint-rgb), .5);
+    --uo-bad: rgba(var(--color-anorak-red-tint-rgb), .08);
+    --uo-bad-border: rgba(var(--color-anorak-red-tint-rgb), .5);
+    --uo-warn: rgba(var(--color-anorak-amber-tint-rgb), .12);
+    --uo-line-border: rgba(var(--color-anorak-accent-tint-rgb), .4);
+  }
+}
+
+#navbar .navbar-admin {
+  position: relative;
+}
+.navbar-admin-dot {
+  position: absolute;
+  top: calc(50% - 11px); /* on the gear's top right corner */
+  left: calc(50% + 3px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--jb-purple);
+  box-shadow: 0 0 0 2px var(--color-nav-bg);
+}
+
+.update-offer-icon {
+  color: var(--uo-purple2);
+}
+.update-offer-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--jb-line);
+  border-radius: 7px;
+  background: var(--uo-code-bg);
+  color: var(--uo-code-text);
+  font: 12.5px/18px var(--fonts-monospace);
+}
+.update-offer-cmd .update-offer-line { /* beats .admin code's wrapping */
+  min-width: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+.update-offer-copy {
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--jb-t2);
+  cursor: pointer;
+}
+.update-offer-copy:hover {
+  color: var(--jb-text);
+}
+
+.admin-panel-release {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 8px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--uo-border);
+  border-radius: 8px;
+  background: var(--uo-surface);
+  column-span: all;
+}
+.admin-panel-release.tw-hidden {
+  display: none;
+}
+.admin-panel-release-text {
+  flex: 1;
+  min-width: 0;
+}
+.admin-panel-release-text b {
+  display: block;
+  font-weight: var(--font-weight-bold);
+}
+.admin-panel-release small {
+  color: var(--jb-t2);
+  font-size: 12px;
+}
+.admin-panel-release a,
+.update-offer-fine a {
+  color: var(--uo-purple2);
+}
+.admin-panel-release .update-offer-cmd {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.update-offer-card {
+  margin-bottom: 12px;
+  border: 1px solid var(--uo-card-border);
+  border-radius: 8px;
+  background: var(--jb-box);
+  color: var(--jb-text);
+}
+.update-offer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--jb-line);
+}
+.update-offer-title {
+  flex: 1;
+  min-width: 0;
+}
+.update-offer-title b {
+  font-size: 15px;
+  font-weight: var(--font-weight-bold);
+}
+.update-offer-title small {
+  display: block;
+  color: var(--jb-t2);
+  font-size: 12.5px;
+}
+.update-offer-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--jb-line);
+  border-radius: 7px;
+  background: var(--jb-hover);
+  color: var(--jb-t1);
+  font-size: 13px;
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.update-offer-btn:hover {
+  color: var(--jb-text);
+}
+.update-offer-body {
+  padding: 10px 14px 12px;
+}
+.update-offer-body p {
+  margin: 0;
+}
+.update-offer-body ul {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  color: var(--jb-t1);
+}
+.update-offer-body li {
+  margin: 2px 0;
+}
+.update-offer-fine {
+  color: var(--jb-t2);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.update-offer-btn.primary {
+  border-color: var(--jb-purple);
+  background: var(--jb-purple);
+  color: var(--color-anorak-accent-contrast);
+}
+.update-offer-btn.primary:hover {
+  color: var(--color-anorak-accent-contrast);
+  filter: brightness(1.08);
+}
+.update-offer-btn:disabled {
+  opacity: .6;
+  cursor: default;
+}
+.admin-panel-release-cmd {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.admin-panel-release-cmd .update-offer-cmd {
+  margin: 0;
+}
+.admin-panel-release-cmd .update-offer-fine {
+  margin: 6px 0 0;
+}
+
+/* frame 3: the are-you-sure question */
+.admin-upgrade {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  padding: 0;
+  border: 1px solid var(--jb-line2);
+  border-radius: 10px;
+  background: var(--jb-box);
+  color: var(--jb-text);
+  box-shadow: var(--jb-shadow);
+  font-size: 14px;
+  line-height: 20px;
+}
+.admin-upgrade::backdrop {
+  background: var(--jb-backdrop);
+}
+.admin-upgrade h2 {
+  margin: 0;
+  padding: 14px 16px 6px;
+  font-size: 16px;
+  font-weight: var(--font-weight-bold);
+}
+.admin-upgrade-body {
+  display: grid;
+  gap: 10px;
+  padding: 0 16px 12px;
+  color: var(--jb-t1);
+}
+.admin-upgrade-body p {
+  margin: 0;
+}
+.admin-upgrade-warn {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--uo-warn);
+  color: var(--uo-warn-text);
+  font-size: 13px;
+}
+.admin-upgrade-warn svg {
+  flex: none;
+  margin-top: 2px;
+}
+.admin-upgrade-fine,
+.upgrade-fine {
+  color: var(--jb-t2);
+  font-size: 12.5px;
+}
+.admin-upgrade-error {
+  color: var(--uo-red);
+  font-size: 13px;
+}
+.admin-upgrade-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--jb-line);
+}
+
+/* frame 4: the progress page */
+.admin-upgrade-progress {
+  width: 460px;
+  max-width: calc(100vw - 32px);
+  margin: 24px auto;
+  color: var(--jb-text);
+}
+.admin-upgrade-progress h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: var(--font-weight-bold);
+}
+.admin-upgrade-progress .upgrade-fine {
+  margin: 0;
+}
+.admin-upgrade-away,
+.admin-upgrade-gone {
+  margin-top: 8px !important;
+}
+.admin-upgrade-message:not(:empty) {
+  margin-top: 12px;
+}
+.admin-upgrade-steps {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-upgrade-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--jb-t2);
+}
+.admin-upgrade-steps i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--jb-line2);
+}
+.admin-upgrade-steps li.done {
+  color: var(--jb-text);
+}
+.admin-upgrade-steps li.done i {
+  background: var(--uo-green);
+}
+.admin-upgrade-steps li.now {
+  color: var(--jb-text);
+  font-weight: var(--font-weight-semibold);
+}
+.admin-upgrade-steps li.now i {
+  background: var(--jb-purple);
+  box-shadow: 0 0 0 4px var(--uo-surface);
+}
+
+/* frame 5: how it ends; also the refusal and stuck notes */
+.upgrade-result,
+.upgrade-note {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--uo-bad-border);
+  border-radius: 8px;
+  background: var(--uo-bad);
+  color: var(--jb-text);
+}
+.upgrade-result.good {
+  border-color: var(--uo-good-border);
+  background: var(--uo-good);
+}
+.upgrade-note {
+  border-color: var(--uo-border);
+  background: var(--uo-surface);
+}
+.upgrade-result-icon {
+  flex: none;
+  color: var(--uo-red);
+}
+.upgrade-result.good .upgrade-result-icon {
+  color: var(--uo-green);
+}
+.upgrade-note-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--uo-purple2);
+}
+.upgrade-result-text,
+.upgrade-note > div {
+  min-width: 0;
+}
+.upgrade-result b,
+.upgrade-note b {
+  display: block;
+  font-weight: var(--font-weight-bold);
+}
+.upgrade-result span,
+.upgrade-note span {
+  color: var(--jb-t1);
+  font-size: 13px;
+}
+.upgrade-result a,
+.upgrade-note a {
+  color: var(--uo-purple2);
+}
+.upgrade-note p {
+  margin: 8px 0 0;
+}
+.upgrade-results {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.upgrade-log {
+  max-height: 60vh;
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--jb-line);
+  border-radius: 7px;
+  background: var(--uo-code-bg);
+  color: var(--uo-code-text);
+  font: 12.5px/18px var(--fonts-monospace);
+  white-space: pre-wrap;
+  overflow: auto;
+}
+
+/* frame 4: the thin line at the top of every page while it upgrades */
+.upgrade-line {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--uo-line-border);
+  background: var(--uo-surface);
+  color: var(--color-text);
+  font-size: 13px;
+  text-align: center;
+}
+.upgrade-line a {
+  color: var(--uo-purple2);
+}

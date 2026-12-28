@@ -425,7 +425,7 @@
 							<label>{{ctx.Locale.Tr "repo.settings.tracker_issue_style"}}</label>
 							<p class="help">{{ctx.Locale.Tr "repo.settings.tracker_issue_style_desc"}}</p>
 						</div>
-						<div class="flex-text-block flex-wrap tw-gap-4 tw-mb-2">
+						<div class="flex-text-block tw-flex-wrap tw-gap-4 tw-mb-2">
 							<div>
 								<div class="ui radio checkbox">
 								{{$externalTracker := (.Repository.MustGetUnit ctx ctx.Consts.RepoUnitTypeExternalTracker)}}

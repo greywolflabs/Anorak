@@ -35,8 +35,8 @@ func TestSidebarRows(t *testing.T) {
 		Reason: "agents.sidebar.tag_plan", Selected: true, Rename: true, Close: true, Archive: true,
 	}, b.row(task(1, 3, agent.StatusPlanReady, 2*time.Hour)), "the doer's own task names its repo without the owner")
 	assert.Equal(t, SidebarRow{
-		Index: 3, RepoID: 2, Link: "/team/site", Where: "team/site", Title: "t", Dot: "blue", Age: "agents.sidebar.age_now",
-	}, b.row(task(2, 3, agent.StatusRunning, 0)), "another repo's task of the same index isn't the page's; no actions where the doer can't run agents")
+		Index: 3, RepoID: 2, Link: "/team/site", Where: "team/site", Title: "t", Dot: "blue", Age: "agents.sidebar.age_now", Stop: true,
+	}, b.row(task(2, 3, agent.StatusRunning, 0)), "another repo's task of the same index isn't the page's; where the doer can't run agents its driver may still stop it, nothing else")
 
 	b.where = false
 	ended := task(1, 4, agent.StatusDone, 3*24*time.Hour)
@@ -58,12 +58,13 @@ func TestSidebarRepoList(t *testing.T) {
 	}
 	got, cut := sidebarRepoList(listed, &anorak_service.HomeRepo{Repo: page}, needsYou, open)
 	assert.False(t, cut)
-	ids, counts := []int64{}, []int{}
+	ids, counts, focus := []int64{}, []int{}, []bool{}
 	for _, r := range got {
-		ids, counts = append(ids, r.Repo.ID), append(counts, r.NeedsYou)
+		ids, counts, focus = append(ids, r.Repo.ID), append(counts, r.NeedsYou), append(focus, r.CanFocus)
 	}
 	assert.Equal(t, []int64{3, 2, 5, 1, 4, 9}, ids, "needs you, then running, then the latest change")
 	assert.Equal(t, []int{2, 0, 0, 0, 0, 0}, counts)
+	assert.Equal(t, []bool{true, true, true, true, true, false}, focus, "the page's is listed for the page alone")
 }
 
 func TestSidebarLinkChoice(t *testing.T) {

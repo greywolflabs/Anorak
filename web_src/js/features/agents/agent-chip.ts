@@ -4,6 +4,7 @@ import {showErrorToast} from '../../modules/toast.ts';
 import {htmlEscape} from '../../utils/html.ts';
 import {engineLetter, engineName, fill, modelLabel, tileClass} from './agent-profiles.ts';
 import type {EngineChoices} from './model-choices.ts';
+import {modelRef, type EngineModels} from './usage.ts';
 
 // the agent chip of the composers that start a task (templates/shared/anorak/agent_menu.tmpl), from what
 // routers/web/shared/anorak/task_form.go's StartAnswer gives
@@ -54,9 +55,16 @@ export function agentMenuHTML(agents: ChipAgent[], engines: ChipEngine[], texts:
   }).join('');
 }
 
+// an agent on the engine's sign-in, so on the person's plan and its limits, not on a model server
+const onPlan = (a: ChipAgent, engines: ChipEngine[]) => !a.model_server && pickable(a, engines);
+
+// planAgent is the first agent of an engine on its sign-in: what "Use <engine>" under a prompt box picks
+export const planAgent = <A extends ChipAgent>(agents: A[], engines: ChipEngine[], engine: string): A | undefined =>
+  agents.find((a) => a.engine === engine && onPlan(a, engines));
+
 // A chip whose hidden input holds the picked agent's ID, which the create sends as `agent`; busy says a send is on its
-// way, which keeps the "Default for" tick as it is.
-export function initAgentChip(chip: HTMLElement, texts: Record<string, string>, busy: () => boolean = () => false) {
+// way, which keeps the "Default for" tick as it is. onPick hears of every change of the picked agent.
+export function initAgentChip(chip: HTMLElement, texts: Record<string, string>, busy: () => boolean = () => false, onPick: () => void = () => {}) {
   const input = chip.querySelector<HTMLInputElement>('input[name=agent]')!;
   const end = chip.querySelector<HTMLElement>('.agent-menu-end')!;
   const tick = chip.querySelector<HTMLElement>('.agent-menu-default')!;
@@ -65,6 +73,7 @@ export function initAgentChip(chip: HTMLElement, texts: Record<string, string>, 
   const plan = chip.closest('form')?.querySelector<HTMLButtonElement>('[data-mode=plan]');
   let repo: ChipRepo | null = null;
   let listed: ChipAgent[] = [];
+  let listedEngines: ChipEngine[] = [];
   // Plan is greyed out for an engine without a planning mode Anorak checked, such as an agent from the ACP list
   const showPlan = () => {
     if (!plan) return;
@@ -89,6 +98,7 @@ export function initAgentChip(chip: HTMLElement, texts: Record<string, string>, 
     text.innerHTML = chip.querySelector(`.menu .item[data-value="${CSS.escape(id)}"]`)!.innerHTML; // a custom action leaves the text to us
     showTick();
     showPlan();
+    onPick();
   };
   const toggleDefault = async () => {
     if (!repo || !input.value || ticking || busy()) return;
@@ -129,6 +139,7 @@ export function initAgentChip(chip: HTMLElement, texts: Record<string, string>, 
       const before = input.value;
       repo = start;
       listed = agents;
+      listedEngines = engines;
       for (const old of chip.querySelectorAll('.agent-menu-head, .menu .item:not(.agent-menu-foot, .agent-menu-default)')) old.remove();
       end.insertAdjacentHTML('beforebegin', agentMenuHTML(agents, engines, texts));
       end.classList.toggle('tw-hidden', !agentGroups(agents, engines).length); // only Manage agents… is left
@@ -140,8 +151,30 @@ export function initAgentChip(chip: HTMLElement, texts: Record<string, string>, 
         $chip.dropdown('clear', true);
         text.textContent = texts.agent;
         showTick();
+        onPick();
       }
       return input.value !== before;
+    },
+    picked: (): ChipAgent | undefined => listed.find((a) => String(a.id) === input.value),
+    // the engines the chip can switch to on the person's sign-in, in the menu's order
+    planEngines: (): string[] => agentGroups(listed, listedEngines).filter((g) => g.agents.some((a) => onPlan(a, listedEngines))).map((g) => g.engine.name),
+    // the models the usage line counts a model's own limit for: the picked agent's, and each other engine's first agent
+    // on its sign-in, which picking that engine selects
+    lineModels: (): EngineModels => {
+      const models: EngineModels = new Map();
+      const ref = (a: ChipAgent) => modelRef(listedEngines.find((e) => e.name === a.engine), a.model);
+      for (const e of listedEngines) {
+        const a = planAgent(listed, listedEngines, e.name);
+        if (a) models.set(e.name, ref(a));
+      }
+      const picked = listed.find((a) => String(a.id) === input.value);
+      if (picked && !picked.model_server) models.set(picked.engine, ref(picked));
+      return models;
+    },
+    // picks the engine's first agent on its sign-in, as a click on it in the menu does
+    pickEngine(engine: string) {
+      const a = planAgent(listed, listedEngines, engine);
+      if (a && !busy()) select(String(a.id), false);
     },
   };
 }

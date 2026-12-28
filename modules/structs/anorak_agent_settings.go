@@ -168,6 +168,12 @@ type AgentSuggestionApplied struct {
 	AppliedAt time.Time `json:"applied_at"`
 }
 
+// AgentFixStarted is the task Fix with an agent made for a review's suggested change
+type AgentFixStarted struct {
+	// Task is the task's number in the repository
+	Task int64 `json:"task"`
+}
+
 // AgentPullReviewer is one of the run_as person's agents that reviews pull requests
 type AgentPullReviewer struct {
 	ID     int64  `json:"id"`

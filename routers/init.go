@@ -57,6 +57,7 @@ import (
 	"gitea.dev/services/repository/archiver"
 	"gitea.dev/services/task"
 	"gitea.dev/services/uinotification"
+	upgrade_service "gitea.dev/services/upgrade"
 	"gitea.dev/services/webhook"
 	webpush_service "gitea.dev/services/webpush"
 	websocket_service "gitea.dev/services/websocket"
@@ -174,6 +175,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInitCtx(ctx, actions_service.Init)
 
 	mustInitCtx(ctx, anorak_service.Init)
+	mustInitCtx(ctx, upgrade_service.Init)
 
 	mustInit(repo_service.InitLicenseClassifier)
 

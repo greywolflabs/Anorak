@@ -1,6 +1,10 @@
 gitea-theme-meta-info {
   --theme-display-name: "Light";
   --theme-color-scheme: "light";
+  --theme-preview-bg: "#ffffff";
+  --theme-preview-line: "#d0d7de";
+  --theme-preview-text: "#30363b";
+  --theme-preview-accent: "#925beb";
 }
 
 :root {
@@ -332,4 +336,128 @@ gitea-theme-meta-info {
   --color-model-server-text: #2b5c8b;
   accent-color: var(--color-accent);
   color-scheme: light;
+}
+
+/* Light's own shades for Anorak's pages, as their mockups draw them. Only the built-in themes get them: a theme under any
+   other name takes these colours from its own variables (docs/anorak/themes.md) */
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) {
+  --jb-amber: #9a6700;
+  --jb-mark: rgba(227, 180, 93, .4);
+  --uo-surface: rgba(125, 72, 216, .08);
+  --uo-border: rgba(125, 72, 216, .45);
+  --uo-card-border: rgba(125, 72, 216, .55);
+  --uo-good: rgba(26, 127, 55, .08);
+  --uo-good-border: rgba(26, 127, 55, .45);
+  --uo-bad: rgba(207, 34, 46, .06);
+  --uo-bad-border: rgba(207, 34, 46, .45);
+  --uo-warn: rgba(154, 103, 0, .1);
+  --uo-warn-text: #7d4e00;
+  --uo-line-border: rgba(125, 72, 216, .35);
+  --mr-amber: #9a6700;
+  --mr-ambertx: #7d5a00;
+  --mr-amberline: rgba(154, 103, 0, .4);
+  --mr-amberbg: rgba(227, 180, 93, .12);
+  --mr-stopline: rgba(207, 34, 46, .45);
+  --mr-stopbg: rgba(207, 34, 46, .06);
+  --fl-bsurf: rgba(91, 141, 239, 0.14);
+  --fl-bline: rgba(91, 141, 239, 0.5);
+  --pb-ok-word: light-dark(#1a7f37, #9be3a6);
+  --pb-bad-word: light-dark(#cf222e, #f4a19c);
+  --pb-toast-bg: light-dark(#eaf7ed, #15241a);
+  --pb-toast-text: light-dark(#1a7f37, #cfeed5);
+  --pb-wsurf-start: rgba(154, 155, 176, 0.12);
+  --pb-bline: rgba(91, 141, 239, 0.45);
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .admin-fleet {
+  --fl-green: #3fb950;
+  --fl-go-bg: #238636;
+  --fl-go-line: #2ea043;
+  --fl-amber: #d29922;
+  --fl-red: #f85149;
+  --fl-blue: #5b8def;
+  --fl-pend: #3a3c4c;
+  --fl-prob-text: #f4a19c;
+  --fl-gate-text: #e6c06b;
+  --fl-log-text: #cfd0dc;
+  --fl-diff-a-text: #9be3a6;
+  --fl-rt-bg: #17181f;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .admin-fleet .pb-store-clone {
+  --pb-line: #3a3c4c;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .home {
+  --home-purple-fill: #7c44dc;
+  --home-purple-text: light-dark(#6d35c6, #b594f7);
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.agent-usage-btn, .agent-usage, .agent-usage-page, .agent-usage-line) {
+  --au-fill: #8a8ca0;
+  --au-amber: #c98a17;
+  --au-amber-text: #8f6000;
+  --au-red: #cc4848;
+  --au-plain: #8a8ca0;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-sidebar {
+  --agent-setup-tick: #8a5cf0;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.agent-voice, .agent-voice-meter) {
+  --voice-red: #f85149;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-voice-line.agent-voice-trouble {
+  --voice-trouble: #e5a19c;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-git {
+  --agent-files-changed-bar: #3fb950;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agents-home {
+  --inbox-red: #e0453c;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agents-pill {
+  --pill-bad: #e0453c;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-task {
+  --agent-preview-live: #3fb950;
+  --agent-preview-bad: #f85149;
+  --agent-preview-view: #eceef2;
+  --agent-preview-check: #e1e4ea;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.agent-side, .agent-sidebar) {
+  --agent-side-acc: #8a5cf0;
+  --agent-side-acc2: #b79cf7;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.page-content.docs, .docs-upload-panel) {
+  --docs-mark-bg: rgba(227, 180, 93, 0.35);
+  --docs-spark: var(--color-purple);
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.pipeline-builder, .pipelines-subnav, .pipelines-linkline, .pipelines-move, .pipelines-list, .pipelines-runs, .pipelines-empty, .pipelines-versions, .pipelines-restore, .agent-draft-card, .agent-fleet-card, .pipelines-versions-page .pb-restore-waiting, .action-run-pipeline-graph) {
+  --pb-green: #3fb950;
+  --pb-amber: #d29922;
+  --pb-teal: #2fb5a5;
+  --pb-tsurf: rgba(47, 181, 165, 0.14);
+  --pb-blue: #5b8def;
+  --pb-red: #f85149;
+  --pb-pend: #3a3c4c;
+  --pb-st-text: #0b0b10;
+  --pb-on-amber: #1a1202;
+  --pb-on-green: #08130a;
+  --pb-go-bg: #238636;
+  --pb-go-line: #2ea043;
+  --pb-bsurf: rgba(91, 141, 239, 0.14);
+  --pb-wsurf: rgba(154, 155, 176, 0.14);
+  --pb-dash: #7a5bb5;
+  --pb-purple-hover: #a06df0;
+  --pb-purple-btn: #8250df;
+  --pb-purple-btn-hover: #6d35c6;
+  --pb-live-ring: rgba(189, 150, 250, 0.25);
+  --pb-ok-text: #8fdc9b;
+  --pb-fail-text: #ffa198;
+  --pb-new-text: #a9c4ff;
+  --pb-amber-text: #e3b341;
+  --pb-amber-bold: #f0c661;
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) .agent-perms {
+  --perm-no-bg: rgba(204, 72, 72, .16);
+}
+:root:is([data-theme="gitea-light"], [data-theme="gitea-light-protanopia-deuteranopia"], [data-theme="gitea-light-tritanopia"], [data-theme="gitea-auto"], [data-theme="gitea-auto-protanopia-deuteranopia"], [data-theme="gitea-auto-tritanopia"]) :is(.agent-profiles, .agent-eng, .agent-menu, .agent-used, .agent-sub, .agent-sub-view) {
+  --ap-eng-bg: #6c6f85;
+  --ap-eng-line: #8a8ca0;
 }

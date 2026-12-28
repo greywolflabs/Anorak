@@ -69,6 +69,8 @@ type AgentTask struct {
 	NodeRunID        int64               `xorm:"INDEX NOT NULL DEFAULT 0"`                // a pipeline's agent node: the Actions run it belongs to
 	PullID           int64               `xorm:"INDEX NOT NULL DEFAULT 0"`                // a pull request's reviews: the pull request
 	PullRound        *PullRound          `xorm:"JSON TEXT"`                               // their latest round
+	FixCommentID     int64               `xorm:"INDEX NOT NULL DEFAULT 0"`                // Fix with an agent: the review comment whose suggested change it makes
+	PublishAttempt   string              `xorm:"VARCHAR(32) INDEX NOT NULL DEFAULT ''"`   // Before each push: the attempt it checks and may add commits to
 	Unlisted         bool                `xorm:"NOT NULL DEFAULT false"`                  // a node task kept out of task lists: its run links to it
 	TitleLocked      bool                `xorm:"NOT NULL DEFAULT false"`                  // a person renamed the task, so nothing renames it automatically
 	PullLinesSeq     int64               `xorm:"NOT NULL DEFAULT 0"`                      // the latest event that changes its pull requests' issue lines
@@ -160,6 +162,7 @@ type AgentTurn struct {
 	Disputes     int                    `xorm:"NOT NULL DEFAULT 0"`              // the findings a fix turn disputed
 	Node         *agent.NodeTurn        `xorm:"JSON TEXT"`                       // a node turn's tools, outputs and commit
 	Outputs      map[string]json.Value  `xorm:"JSON TEXT"`                       // a node turn's answer
+	Publish      *agent.PublishAnswer   `xorm:"JSON TEXT"`                       // a Before each push task's answer_push
 	StartedUnix  int64                  `xorm:"INDEX NOT NULL DEFAULT 0"`        // its turn.started's time, 0 for turns from before it was kept
 	EndedUnix    int64                  `xorm:"INDEX NOT NULL DEFAULT 0"`        // when it finished, failed or was stopped, 0 while it runs
 	Waits        []TurnWait             `xorm:"JSON TEXT"`                       // the approval cards and questions it waited on
@@ -468,6 +471,19 @@ func GetAgentTasksByIDs(ctx context.Context, repoID int64, ids []int64) (map[int
 	return found, db.GetEngine(ctx).Where(builder.Eq{"repo_id": repoID}).In("id", ids).Find(&found)
 }
 
+// AgentTaskTitles maps the titles of the repo's tasks indexes, leaving out those it has none with.
+func AgentTaskTitles(ctx context.Context, repoID int64, indexes []int64) (map[int64]string, error) {
+	var tasks []*AgentTask
+	if err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": repoID}).In("`index`", indexes).Cols("`index`", "title").Find(&tasks); err != nil {
+		return nil, err
+	}
+	titles := make(map[int64]string, len(tasks))
+	for _, t := range tasks {
+		titles[t.Index] = t.Title
+	}
+	return titles, nil
+}
+
 // AgentTasksOnBranches are the repo's tasks whose branch is one of branches.
 func AgentTasksOnBranches(ctx context.Context, repoID int64, branches []string) ([]*AgentTask, error) {
 	var found []*AgentTask
@@ -561,6 +577,12 @@ func DeleteAgentRowsByRepo(ctx context.Context, repoID int64) error {
 		return err
 	}
 	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(new(AgentUpstreamSend)); err != nil {
+		return err
+	}
+	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(new(Publish)); err != nil {
+		return err
+	}
+	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(new(PublishException)); err != nil {
 		return err
 	}
 	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(new(AgentJournalStore)); err != nil {

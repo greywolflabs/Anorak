@@ -1,0 +1,9 @@
+{{/* "Anorak is upgrading to …" at the top of every page while an upgrade is under way (rule 8): drawn here, and kept
+up to date on signed-in pages by web_src/js/features/admin-upgrade.ts from /-/ws */}}
+{{$version := ""}}{{with .PageGlobalData}}{{$version = call .GetUpgrading}}{{end}}
+{{if or $version .IsSigned}}
+<div class="upgrade-line{{if not $version}} tw-hidden{{end}}" role="status"{{if .IsSigned}} data-live{{end}}>
+	<span class="upgrade-line-text" data-format="{{ctx.Locale.Tr "admin.upgrade.line" "%s"}}">{{if $version}}{{ctx.Locale.Tr "admin.upgrade.line" $version}}{{end}}</span>
+	{{if and .IsAdmin (not .PageIsAdminUpgrade)}}<a href="{{AppSubUrl}}/-/admin/update">{{ctx.Locale.Tr "admin.upgrade.line_progress"}}</a>{{end}}
+</div>
+{{end}}

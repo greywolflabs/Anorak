@@ -22,6 +22,9 @@ func TestPullReviewChecked(t *testing.T) {
 	}
 	assert.False(t, PullReviewChecked(EngineClaude, "0.167.2"))
 	assert.False(t, PullReviewChecked("nope", "0.167.2"))
+	for v, want := range map[string]bool{"2.1.323": true, "2.1.324": true, "2.2.0": false, "2.1.324-beta.1": false} {
+		assert.Equal(t, want, PullReviewChecked(EngineClaude, v), v)
+	}
 }
 
 func TestEngines(t *testing.T) {
@@ -33,9 +36,12 @@ func TestEngines(t *testing.T) {
 		assert.Len(t, e.Letter, 1, e.Name)
 		assert.NotNil(t, e.SignArgs(EngineLogin), e.Name)
 		assert.True(t, e.Signs(EngineLogout), e.Name)
-		assert.Empty(t, e.PullReviewVersions, "%s: no engine reviews pull requests before its proof (#1462)", e.Name)
-		assert.False(t, ReviewsPulls(e.Name), e.Name)
+		proven := e.Name == EngineClaude || e.Name == EngineCodex
+		assert.Equal(t, proven, ReviewsPulls(e.Name), "%s: only Claude Code and Codex have the proof", e.Name)
 		assert.False(t, PullReviewChecked(e.Name, "1.0.0"), e.Name)
+		for _, v := range e.PullReviewVersions {
+			assert.Regexp(t, `^([0-9]+\.)+$|^[0-9]+\.[0-9]+\.[0-9]+$`, v, "%s: a prefix ending in a dot, or a whole version", e.Name)
+		}
 		for _, h := range e.Homes {
 			assert.True(t, h.Env != "" && !strings.HasPrefix(h.Dir, "/"), e.Name)
 		}

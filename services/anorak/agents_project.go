@@ -62,6 +62,12 @@ func applyEventState(task *anorak_model.AgentTask, e *agent.Envelope) error {
 		if d.Origin != nil && d.Origin.Pull != nil { // a pull request's reviews are reached from the pull request only
 			task.PullID, task.Unlisted = d.Origin.Pull.ID, true
 		}
+		if d.Origin != nil && d.Origin.Fix != nil {
+			task.FixCommentID = d.Origin.Fix.CommentID
+		}
+		if d.Origin != nil && d.Origin.Publish != nil {
+			task.PublishAttempt = d.Origin.Publish.Attempt
+		}
 		if d.WorkspaceMode == agent.WorkspaceSameFiles && (d.Branch != "" || d.BranchSHA != "" || len(d.Reviewers) > 0 || d.Reviews) {
 			return fmt.Errorf("%w: %s of a same-files chat names no branch and no reviewers", agent.ErrDamaged, e.Kind)
 		}
@@ -599,7 +605,7 @@ var projectedTaskCols = append([]string{
 	"title", "base_branch", "branch", "branch_sha", "phase", "status", "creator_id", "driver_id", "engine", "model", "effort", "agent", "workspace_mode",
 	"latest_revision", "approved_revision", "head_seq", "head_commit", "generation", "turn_id", "pending_approval", "pending_options",
 	"last_checkpoint", "pr_index", "archived", "reviewers", "reviews", "review_head", "reviewed_head", "review_stalled", "mcp_allowed",
-	"auto_title", "title_locked", "node_run_id", "pull_id", "pull_round", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits", "sub_agents_running", "autopilot", "app", "added", "saved", "unsaved", "turn_saves",
+	"auto_title", "title_locked", "node_run_id", "pull_id", "pull_round", "fix_comment_id", "publish_attempt", "unlisted", "pull_lines_seq", "permissions", "file_changed", "turn_edits", "sub_agents_running", "autopilot", "app", "added", "saved", "unsaved", "turn_saves",
 	"merge_run", "merge_state", "merge_by", "merge_order", "merge_pins", "merge_stopped_at", "merge_reason", "merge_home_sha",
 }, inboxCols...)
 
@@ -618,6 +624,11 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 	}
 	if task.PullID != 0 {
 		if err := projectPullRows(ctx, task, e); err != nil {
+			return err
+		}
+	}
+	if task.FixCommentID != 0 {
+		if err := projectFixRow(ctx, task, e); err != nil {
 			return err
 		}
 	}
@@ -702,6 +713,14 @@ func projectEventRows(ctx context.Context, repo *repo_model.Repository, task *an
 	case agent.KindTurnCompleted:
 		var d agent.TurnCompleted
 		_ = json.Unmarshal(e.Data, &d)
+		if err := recordTurnUsage(ctx, task, e.Turn, e.Time, &d); err != nil {
+			return err
+		}
+		if d.Publish != nil && task.PublishAttempt != "" { // only a Before each push task's answer counts
+			if _, err := db.GetEngine(ctx).Where("task_id = ? AND turn_id = ?", task.ID, e.Turn).Cols("publish").Update(&anorak_model.AgentTurn{Publish: d.Publish}); err != nil {
+				return err
+			}
+		}
 		if d.HeldTitle != "" {
 			if err := keepHeldTitle(ctx, task.ID, d.HeldTitle); err != nil {
 				return err

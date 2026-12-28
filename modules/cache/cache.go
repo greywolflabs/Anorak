@@ -48,7 +48,7 @@ const (
 	SlowCacheThreshold = 30 * time.Millisecond
 )
 
-// Test performs delete, put and get operations on a predefined key
+// Test performs put, get and delete operations on a key of its own
 // returns
 func Test() (time.Duration, error) {
 	if defaultCache == nil {
@@ -56,21 +56,22 @@ func Test() (time.Duration, error) {
 	}
 
 	testData := hex.EncodeToString(make([]byte, 500))
+	key := testCacheKey + "." + util.CryptoRandomString(16) // its own key: two checks at once don't delete each other's
 
 	start := time.Now()
 
-	if err := defaultCache.Delete(testCacheKey); err != nil {
-		return 0, fmt.Errorf("expect cache to delete data based on key if exist but got: %w", err)
-	}
-	if err := defaultCache.Put(testCacheKey, testData, 10); err != nil {
+	if err := defaultCache.Put(key, testData, 10); err != nil {
 		return 0, fmt.Errorf("expect cache to store data but got: %w", err)
 	}
-	testVal, hit := defaultCache.Get(testCacheKey)
+	testVal, hit := defaultCache.Get(key)
 	if !hit {
 		return 0, errors.New("expect cache hit but got none")
 	}
 	if testVal != testData {
 		return 0, errors.New("expect cache to return same value as stored but got other")
+	}
+	if err := defaultCache.Delete(key); err != nil {
+		return 0, fmt.Errorf("expect cache to delete data based on key if exist but got: %w", err)
 	}
 
 	return time.Since(start), nil

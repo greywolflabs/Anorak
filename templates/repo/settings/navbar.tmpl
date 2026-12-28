@@ -25,6 +25,11 @@
 			<a class="{{if .PageIsSettingsTags}}active {{end}}item" href="{{.RepoLink}}/settings/tags">
 				{{ctx.Locale.Tr "repo.settings.tags"}}
 			</a>
+			{{if not .AnorakProject}}
+			<a class="{{if .PageIsSettingsPublish}}active {{end}}item" href="{{.RepoLink}}/settings/publish">
+				{{ctx.Locale.Tr "repo.settings.publish"}}
+			</a>
+			{{end}}
 			{{if .SignedUser.CanEditGitHook}}
 				<a class="{{if .PageIsSettingsGitHooks}}active {{end}}item" href="{{.RepoLink}}/settings/hooks/git">
 					{{ctx.Locale.Tr "repo.settings.githooks"}}

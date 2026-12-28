@@ -43,8 +43,8 @@ export type SubAgentCall = {
 };
 
 export type ChatItem =
-  {type: 'user', key: string, time: string, userId: number, text: string, mode: string, attachments: AttachmentRef[]} |
-  {type: 'comment', key: string, time: string, userId: number, text: string} |
+  {type: 'user', key: string, time: string, id: string, userId: number, text: string, mode: string, attachments: AttachmentRef[]} |
+  {type: 'comment', key: string, time: string, id: string, userId: number, text: string} |
   {type: 'agent', key: string, time: string, id: string, text: string, agent?: TurnAgent, reviewer?: TurnAgent} |
   {type: 'thinking', key: string, time: string, text: string} |
   {type: 'tool', key: string, time: string, end: string, callId: string, tool: string, title: string, input: string, status: string, output: string, omitted: number, memory?: MemoryCard,
@@ -68,7 +68,7 @@ export type AppItem = Extract<ChatItem, {type: 'app'}>;
 
 // the kinds of docs/anorak/agents.md that show as a line of their own; bookkeeping and context.loaded (#85) show none
 const systemKinds = new Set(['turn.failed', 'lease.lost', 'workspace.saved', 'task.stopped', 'task.resumed', 'task.takeover', 'task.closed', 'task.reopened', 'pr.opened', 'task.settings', 'memory.reviewed', 'review.requested', 'review.skipped', 'review.fixes', 'review.disputed', 'review.stalled', 'upstream.sent', 'ci_pull.merged', 'history.summarized',
-  'repo.added', 'repo.removed', 'merge.ordered', 'repo_pr.opened', 'repo_pr.merged', 'merge_all.started', 'merge_all.stopped', 'merge_all.finished']);
+  'repo.added', 'repo.removed', 'merge.ordered', 'repo_pr.opened', 'repo_pr.merged', 'merge_all.started', 'merge_all.stopped', 'merge_all.finished', 'pull.fix_landed', 'pull.fix_held', 'publish.ended']);
 // what ends every attempt's live text: the lease ended, or a new attempt began
 const endsAllDeltas = new Set(['turn.failed', 'lease.lost', 'task.stopped', 'task.takeover', 'task.closed', 'attempt.started']);
 
@@ -218,7 +218,7 @@ export class ChatModel {
           break;
         }
         case 'task.created':
-          items.push({type: 'user', key, time: e.time, userId, text: d.text ?? '', mode: d.mode ?? 'plan', attachments: d.attachments ?? []});
+          items.push({type: 'user', key, time: e.time, id: e.id ?? '', userId, text: d.text ?? '', mode: d.mode ?? 'plan', attachments: d.attachments ?? []});
           if (d.allow_all) items.push({type: 'system', key: `${key}a`, time: e.time, kind: 'allow_all', userId, data: d});
           for (const l of d.issues ?? []) linked.set(l.issue_id, Boolean(l.closes));
           break;
@@ -248,10 +248,10 @@ export class ChatModel {
           items.push({type: 'system', key, time: e.time, kind: e.kind, userId, data: d});
           break;
         case 'message.user':
-          items.push({type: 'user', key, time: e.time, userId, text: d.text ?? '', mode: d.mode ?? '', attachments: d.attachments ?? []});
+          items.push({type: 'user', key, time: e.time, id: e.id ?? '', userId, text: d.text ?? '', mode: d.mode ?? '', attachments: d.attachments ?? []});
           break;
         case 'comment':
-          items.push({type: 'comment', key, time: e.time, userId, text: d.text ?? ''});
+          items.push({type: 'comment', key, time: e.time, id: e.id ?? '', userId, text: d.text ?? ''});
           break;
         case 'message.agent':
           items.push({type: 'agent', key, time: e.time, id: e.id ?? '', text: d.text ?? '', agent: agents.get(e.turn ?? ''), reviewer: reviewers.get(e.turn ?? '')});

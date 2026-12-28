@@ -931,6 +931,15 @@ func (st *runnerBatchState) validate(ctx context.Context, in *RunnerEvent) (json
 			d.Title = "" // only the task's own turns rename it, never refusing the turn over it
 		}
 		d.HeldTitle = "" // the server's own field
+		if d.Publish != nil {
+			offered, err := leasePublishAnswer(ctx, st.repo, st.task, st.turn) // as its lease offered answer_push
+			if err != nil {
+				return nil, err
+			}
+			if !offered || d.Publish.Check() != nil {
+				d.Publish = nil // only a Before each push task's Work turn answers, never refusing the turn over it
+			}
+		}
 		if d.Title != "" {
 			hold, err := mayHoldAgentTitle(ctx, st.runnerID, st.task)
 			if err != nil {

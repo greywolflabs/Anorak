@@ -1,0 +1,149 @@
+{{$branch := .Repository.DefaultBranch}}
+<div class="ui small modal" id="repo-publish-modal" data-url="{{.RepoLink}}/settings/publish" data-me="{{.SignedUser.Name}}"
+	data-texts="{{JsonUtils.EncodeToString (dict
+		"dialog_title" (ctx.Locale.Tr "repo.publish.dialog_title" .Repository.Name)
+		"change_title" (ctx.Locale.Tr "repo.publish.change_title" .Repository.Name)
+		"publish" (ctx.Locale.Tr "repo.publish.publish")
+		"save" (ctx.Locale.Tr "repo.publish.save")
+		"signed_in_account" (ctx.Locale.Tr "repo.publish.signed_in_account")
+		"signed_in_repository" (ctx.Locale.Tr "repo.publish.signed_in_repository")
+		"signed_in_app" (ctx.Locale.Tr "repo.publish.signed_in_app")
+		"target_checking" (ctx.Locale.Tr "repo.publish.target_checking")
+		"target_new" (ctx.Locale.Tr "repo.publish.target_new")
+		"target_existing_empty" (ctx.Locale.Tr "repo.publish.target_existing_empty")
+		"target_existing_contained" (ctx.Locale.Tr "repo.publish.target_existing_contained")
+		"owner" (ctx.Locale.Tr "repo.publish.owner")
+		"owner_gitlab" (ctx.Locale.Tr "repo.publish.owner_gitlab")
+		"owner_bitbucket" (ctx.Locale.Tr "repo.publish.owner_bitbucket")
+		"project_hint" (ctx.Locale.Tr "repo.publish.project_hint")
+		"project_unread" (ctx.Locale.Tr "repo.publish.project_unread")
+		"target_push_unknown" (ctx.Locale.Tr "repo.publish.target_push_unknown")
+		"target_new_gitlab" (ctx.Locale.Tr "repo.publish.target_new_gitlab")
+		"target_existing_empty_gitlab" (ctx.Locale.Tr "repo.publish.target_existing_empty_gitlab")
+		"target_existing_contained_gitlab" (ctx.Locale.Tr "repo.publish.target_existing_contained_gitlab")
+		"before_runs_as" (ctx.Locale.Tr "repo.publish.before_runs_as")
+		"before_runs_as_kept" (ctx.Locale.Tr "repo.publish.before_runs_as_kept")
+		"before_default_model" (ctx.Locale.Tr "repo.publish.before_default_model")
+		"before_sign_in_first" (ctx.Locale.Tr "repo.publish.before_sign_in_first")
+		"before_no_engines" (ctx.Locale.Tr "repo.publish.before_no_engines")
+		"before_no_pipelines" (ctx.Locale.Tr "repo.publish.before_no_pipelines")
+		"before_pipeline_cant_run" (ctx.Locale.Tr "repo.publish.before_pipeline_cant_run")
+	)}}">
+	<div class="header repo-publish-title">{{ctx.Locale.Tr "repo.publish.dialog_title" .Repository.Name}}</div>
+	<form class="ui form content" autocomplete="off">
+		<div class="repo-publish-loading ui active centered inline loader"></div>
+		<div class="repo-publish-sign-in tw-hidden">
+			<p>{{ctx.Locale.Tr "repo.publish.sign_in_needed"}}</p>
+			<div class="flex-text-block tw-flex-wrap">
+				<a class="ui small primary button" href="{{AppSubUrl}}/user/settings/git-hosts" target="_blank" rel="noopener noreferrer">{{svg "octicon-sign-in" 14}} {{ctx.Locale.Tr "repo.publish.sign_in"}} {{svg "octicon-link-external" 14}}</a>
+				<button type="button" class="ui small basic button repo-publish-recheck">{{ctx.Locale.Tr "repo.publish.check_again"}}</button>
+			</div>
+		</div>
+		<div class="repo-publish-error ui negative message tw-hidden"></div>
+		<div class="repo-publish-form tw-hidden">
+			<div class="repo-publish-where">
+				<div class="field">
+					<label>{{ctx.Locale.Tr "repo.publish.where"}}</label>
+					<div class="flex-text-block tw-flex-wrap">
+						<div class="native-select"><select class="repo-publish-host tw-w-auto" aria-label="{{ctx.Locale.Tr "repo.publish.host"}}"></select></div>
+						<input class="repo-publish-owner tw-w-auto" name="owner" list="repo-publish-owners" required aria-label="{{ctx.Locale.Tr "repo.publish.owner"}}" placeholder="{{ctx.Locale.Tr "repo.publish.owner"}}" size="16">
+						<datalist id="repo-publish-owners"></datalist>
+						<span>/</span>
+						<input class="repo-publish-name tw-w-auto" name="name" required aria-label="{{ctx.Locale.Tr "repo.publish.name"}}" placeholder="{{ctx.Locale.Tr "repo.publish.name"}}" value="{{.Repository.Name}}" size="20">
+					</div>
+					<div class="repo-publish-target help tw-block"></div>
+					<div class="repo-publish-signed-in help tw-block"></div>
+				</div>
+				<div class="field repo-publish-project-field tw-hidden">
+					<label for="repo-publish-project">{{ctx.Locale.Tr "repo.publish.project"}}</label>
+					<input id="repo-publish-project" class="repo-publish-project" list="repo-publish-projects" placeholder="{{ctx.Locale.Tr "repo.publish.project_default"}}" size="24">
+					<datalist id="repo-publish-projects"></datalist>
+					<div class="repo-publish-project-help help tw-block"></div>
+				</div>
+				<div class="grouped fields">
+					<label>{{ctx.Locale.Tr "repo.publish.visibility"}}</label>
+					<div class="field"><div class="ui radio checkbox">
+						<input type="radio" name="private" value="true" id="repo-publish-private" {{if .Repository.IsPrivate}}checked{{end}}>
+						<label for="repo-publish-private">{{ctx.Locale.Tr "repo.publish.private"}}</label>
+					</div></div>
+					<div class="field"><div class="ui radio checkbox">
+						<input type="radio" name="private" value="false" id="repo-publish-public" {{if not .Repository.IsPrivate}}checked{{end}}>
+						<label for="repo-publish-public">{{ctx.Locale.Tr "repo.publish.public"}}<div class="help tw-block">{{ctx.Locale.Tr "repo.publish.public_hint"}}</div></label>
+					</div></div>
+					<div class="help">{{ctx.Locale.Tr "repo.publish.existing_keeps"}}</div>
+				</div>
+			</div>
+			<div class="grouped fields">
+				<label>{{ctx.Locale.Tr "repo.publish.sync"}}</label>
+				<div class="field"><div class="ui radio checkbox">
+					<input type="radio" name="sync" value="default" id="repo-publish-sync-default" checked>
+					<label for="repo-publish-sync-default">{{ctx.Locale.Tr "repo.publish.sync_default" $branch}}<div class="help tw-block">{{ctx.Locale.Tr "repo.publish.sync_default_hint"}}</div></label>
+				</div></div>
+				<div class="field"><div class="ui radio checkbox">
+					<input type="radio" name="sync" value="all" id="repo-publish-sync-all">
+					<label for="repo-publish-sync-all">{{ctx.Locale.Tr "repo.publish.sync_all"}}</label>
+				</div></div>
+				<div class="field"><div class="ui radio checkbox">
+					<input type="radio" name="sync" value="manual" id="repo-publish-sync-manual">
+					<label for="repo-publish-sync-manual">{{ctx.Locale.Tr "repo.publish.sync_manual"}}</label>
+				</div></div>
+			</div>
+			<div class="grouped fields">
+				<label>{{ctx.Locale.Tr "repo.publish.before"}}</label>
+				<div class="field"><div class="ui radio checkbox">
+					<input type="radio" name="before_kind" value="nothing" id="repo-publish-before-nothing" checked>
+					<label for="repo-publish-before-nothing">{{ctx.Locale.Tr "repo.publish.before_nothing"}}<div class="help tw-block">{{ctx.Locale.Tr "repo.publish.before_nothing_hint"}}</div></label>
+				</div></div>
+				<div class="field"><div class="ui radio checkbox">
+					<input type="radio" name="before_kind" value="agent" id="repo-publish-before-agent">
+					<label for="repo-publish-before-agent">{{ctx.Locale.Tr "repo.publish.before_agent"}}<div class="help tw-block">{{ctx.Locale.Tr "repo.publish.before_agent_hint"}}</div></label>
+				</div></div>
+				<div class="repo-publish-agent tw-hidden tw-ml-6">
+					<div class="field">
+						<label for="repo-publish-model">{{ctx.Locale.Tr "repo.publish.before_model"}}</label>
+						<select id="repo-publish-model" class="repo-publish-model"></select>
+						<div class="repo-publish-engines-error help tw-block tw-text-red tw-hidden"></div>
+					</div>
+					<div class="field">
+						<label for="repo-publish-prompt">{{ctx.Locale.Tr "repo.publish.before_prompt"}}</label>
+						<textarea id="repo-publish-prompt" class="repo-publish-prompt" name="before_prompt" rows="3" maxlength="8000" placeholder="{{ctx.Locale.Tr "repo.publish.before_prompt_placeholder"}}"></textarea>
+					</div>
+					<div class="grouped fields">
+						<label>{{ctx.Locale.Tr "repo.publish.before_mode"}}</label>
+						<div class="field"><div class="ui radio checkbox">
+							<input type="radio" name="before_mode" value="check" id="repo-publish-mode-check" checked>
+							<label for="repo-publish-mode-check">{{ctx.Locale.Tr "repo.publish.before_mode_check"}}</label>
+						</div></div>
+						<div class="field"><div class="ui radio checkbox">
+							<input type="radio" name="before_mode" value="commits" id="repo-publish-mode-commits">
+							<label for="repo-publish-mode-commits">{{ctx.Locale.Tr "repo.publish.before_mode_commits"}}<div class="help tw-block">{{ctx.Locale.Tr "repo.publish.before_mode_commits_hint"}}</div></label>
+						</div></div>
+						<div class="repo-publish-commits-warning help tw-block tw-hidden"></div>
+					</div>
+					<div class="help tw-block repo-publish-runs-as"></div>
+					<div class="help tw-block">{{ctx.Locale.Tr "repo.publish.before_trust"}}</div>
+				</div>
+				<div class="field"><div class="ui radio checkbox">
+					<input type="radio" name="before_kind" value="pipeline" id="repo-publish-before-pipeline">
+					<label for="repo-publish-before-pipeline">{{ctx.Locale.Tr "repo.publish.before_pipeline"}}<div class="help tw-block">{{ctx.Locale.Tr "repo.publish.before_pipeline_hint"}}</div></label>
+				</div></div>
+				<div class="repo-publish-pipeline tw-hidden tw-ml-6">
+					<div class="field">
+						<label for="repo-publish-pipelines">{{ctx.Locale.Tr "repo.publish.before_pipeline_pick"}}</label>
+						<div class="flex-text-block">
+							<select id="repo-publish-pipelines" class="repo-publish-pipelines tw-flex-1"></select>
+							<a class="ui small basic button" href="{{.RepoLink}}/pipelines?new=1&starts_on=before_publishing" target="_blank" rel="noopener">{{ctx.Locale.Tr "repo.publish.before_make_one"}} {{svg "octicon-link-external" 14}}</a>
+						</div>
+						<div class="repo-publish-pipelines-error help tw-block tw-hidden"></div>
+					</div>
+					<div class="help tw-block">{{ctx.Locale.Tr "repo.publish.before_pipeline_runs_as"}}</div>
+				</div>
+			</div>
+			<p class="help repo-publish-where">{{ctx.Locale.Tr "repo.publish.never_overwrites"}}</p>
+		</div>
+	</form>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="button" class="ui primary button repo-publish-submit" disabled>{{ctx.Locale.Tr "repo.publish.publish"}}</button>
+	</div>
+</div>

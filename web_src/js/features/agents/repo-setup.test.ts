@@ -13,8 +13,8 @@ function setup() {
   const sidebar = document.querySelector<HTMLElement>('#agent-sidebar')!;
   const rows = sidebar.querySelector<HTMLElement>('.agent-sidebar-rows')!;
   const refresh = vi.fn(async () => {});
-  const morphed = initRepoSetup(sidebar, rows, refresh);
-  return {rows, popup: sidebar.querySelector<HTMLElement>('#agent-setup')!, refresh, morphed};
+  const {morphed, openUnder} = initRepoSetup(sidebar, rows, refresh);
+  return {rows, popup: sidebar.querySelector<HTMLElement>('#agent-setup')!, refresh, morphed, openUnder, sidebar};
 }
 
 async function openPopup(rows: HTMLElement) {
@@ -103,4 +103,19 @@ test('a closed repo\'s tile opens its popup, and a picked colour saves and tells
   expect(marked).toHaveBeenCalledOnce();
   expect(marked.mock.calls[0][0].detail).toEqual({repo: '1', color: 'blue', icon: ''});
   window.removeEventListener('agent-repo-mark', marked);
+});
+
+test('opened from outside the rows it sits under the given button through refreshes, and Esc goes back to it', async () => {
+  const {popup, morphed, openUnder, sidebar} = setup();
+  sidebar.insertAdjacentHTML('afterbegin', '<button class="agent-sidebar-focus" aria-expanded="false"></button><span class="gear" data-repo="1" data-setup-url="/o/r/agents/sidebar/setup"></span>');
+  const under = sidebar.querySelector<HTMLElement>('.agent-sidebar-focus')!;
+  vi.mocked(GET).mockResolvedValueOnce(new Response(popupHTML(true)));
+  openUnder(sidebar.querySelector<HTMLElement>('.gear')!, under);
+  await vi.waitFor(() => expect(popup.hidden).toBe(false));
+  expect(under.getAttribute('aria-expanded')).toBe('false'); // it says what it opens itself
+  morphed();
+  expect(popup.hidden).toBe(false);
+  popup.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+  expect(popup.hidden).toBe(true);
+  expect(document.activeElement).toBe(under);
 });

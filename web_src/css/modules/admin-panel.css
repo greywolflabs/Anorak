@@ -1,0 +1,179 @@
+/* The navbar's admin panel (templates/base/admin_panel.tmpl), from the #1702 mockup: a dropdown under the cog, a
+bottom sheet on a phone. Colours are the jump box's (jump-box.css). */
+.admin-panel {
+  position: fixed;
+  inset: 52px 12px auto auto;
+  width: 520px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 64px);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--jb-line2);
+  border-radius: 10px;
+  background: var(--jb-box);
+  color: var(--jb-text);
+  box-shadow: var(--jb-shadow);
+  overflow: hidden;
+}
+.admin-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+.admin-panel::backdrop {
+  background: transparent; /* reads as a dropdown; a click on it closes the panel (admin-panel.ts) */
+}
+.admin-panel-grab {
+  display: none;
+}
+.admin-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 8px 16px;
+  color: var(--jb-purple);
+}
+.admin-panel-head h2 {
+  flex: 1;
+  margin: 0;
+  color: var(--jb-text);
+  font-size: 15px;
+}
+.admin-panel-close {
+  display: inline-flex;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--jb-t2);
+  cursor: pointer;
+}
+.admin-panel-close:hover {
+  background: var(--jb-hover);
+  color: var(--jb-text);
+}
+.admin-panel-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  columns: 2;
+  column-gap: 8px;
+}
+.admin-panel-status {
+  display: flex;
+  gap: 8px;
+  padding: 0 8px 8px;
+  column-span: all;
+}
+.admin-panel-status a {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--jb-hover);
+  color: var(--jb-t2);
+  font-size: 12px;
+}
+.admin-panel-status b {
+  display: block;
+  color: var(--jb-text);
+  font-size: 14px;
+}
+.admin-panel-status b[data-state="ok"] {
+  color: var(--color-green);
+}
+.admin-panel-status b[data-state="problem"] {
+  color: var(--jb-red);
+}
+.admin-panel-failed {
+  margin: 0 8px 8px;
+  color: var(--jb-amber);
+  font-size: 12px;
+  column-span: all;
+}
+.admin-panel-group {
+  break-inside: avoid;
+  padding-bottom: 6px;
+}
+.admin-panel-group h3 {
+  margin: 0;
+  padding: 8px 8px 2px;
+  color: var(--jb-t3);
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.admin-panel-group a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--jb-text);
+}
+.admin-panel-group a:hover,
+.admin-panel-status a:hover {
+  background: var(--jb-hover);
+  color: var(--jb-text);
+}
+.admin-panel-count {
+  margin-left: auto;
+  color: var(--jb-t2);
+  font-size: 12px;
+}
+.admin-panel-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--jb-t3);
+}
+.admin-panel-count + .admin-panel-chevron {
+  margin-left: 0;
+}
+.admin-panel-open {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 16px 14px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--jb-purple);
+  color: var(--color-anorak-accent-contrast);
+  font-weight: var(--font-weight-semibold);
+}
+.admin-panel-open:hover {
+  color: var(--color-anorak-accent-contrast);
+  filter: brightness(1.1);
+}
+
+@media (max-width: 767.98px) {
+  .admin-panel {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 85vh;
+    border-width: 1px 0 0;
+    border-radius: 18px 18px 0 0;
+  }
+  .admin-panel::backdrop {
+    background: var(--jb-backdrop);
+  }
+  .admin-panel-grab {
+    display: block;
+    flex: none;
+    width: 38px;
+    height: 4px;
+    margin: 8px auto 0;
+    border-radius: 2px;
+    background: var(--jb-line2);
+  }
+  .admin-panel-body {
+    columns: 1;
+  }
+  .admin-panel-group a {
+    padding: 9px 8px; /* a thumb's height */
+  }
+}

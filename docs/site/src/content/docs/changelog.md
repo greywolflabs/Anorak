@@ -31,34 +31,19 @@ Org settings for which engines, models and MCP servers agents may use, org API k
 team and org, taking over another person's task, and work stopping by itself when someone loses access to a
 repository.
 
-### Reviews of every pull request
+### Who uses Anorak
 
-Switch on **Review pull requests** in a repository's settings and an AI reviewer reads every new pull request, also
-the ones people open: a summary with a verdict, comments on the exact lines, and suggested changes that one click
-applies. New commits get a review of only what changed, the reviewer answers replies, `/review` in a comment asks
-for a fresh look, and its check can be required before merging. Reviews run on one person's AI login, picked per
-repository. Later, **Fix with an agent** hands a comment to a coding agent that pushes the fix.
+Once a day each server tells anorak.sh it is running: a random ID for the server, its version and its OS, nothing
+else, and one switch turns it off. Admins can also choose to send a weekly report of counts only, such as how many
+people, repositories and tasks, and which agents, never names or code. A new **Usage** admin page shows exactly what
+each sends.
 
-### Focus on one project or repository
+### Voice typing without a speech server
 
-Pick a project or repository beside the task list's search box and Anorak shows only its work: the task list and
-the agents' pull requests and failing pipelines on Home narrow to it, and a new task starts there. One line still says
-when tasks elsewhere need you, and **All** brings everything back.
-
-### Publish to GitHub, GitLab or Bitbucket
-
-Press **Publish** in a repository and Anorak makes the repository on GitHub, GitLab (gitlab.com or your own) or
-Bitbucket, pushes your code and keeps it up to date as your work merges. Sign in to each host once in your account
-settings. Anorak never overwrites work on the host: when someone merges there, pushing pauses until you bring their
-commits in. Pushes to a public repository are checked for keys and passwords first. You can also have an agent,
-with the model and prompt you pick, or one of your pipelines run before each push: to check it, or to add release
-notes to it.
-
-### Voice typing
-
-A mic button in every prompt box: click it, talk, and the words show up in the box as you speak, ready to check and
-send. An admin points Anorak at a speech server once, such as a Whisper server you already run, and your voice goes
-only there. Nothing is recorded or kept.
+Site admins pick what writes the words out from one menu: a speech model that Anorak downloads and runs on its own
+server, the speech server you already run, or a cloud service (OpenAI, Grok or OpenRouter) with your key. With a model
+on Anorak's own server there is nothing else to set up and no voice leaves the server, and the models made for live
+talk write as you speak, with hardly any wait after you stop.
 
 ### After the beta
 
@@ -72,6 +57,80 @@ only there. Nothing is recorded or kept.
 
 Only the releases published here are listed: a version missing between two of them was a test build, and its
 changes are in the next newer release, the one above it.
+
+### 0.3.0-beta.5
+
+2026-12-28
+
+- **More themes.** Three more looks to pick under **Settings → Appearance**, beside Light, Dark and Auto:
+  **Terminal** (black with green typewriter letters), **Mono** (black and white, with colour only where it means
+  something) and **Ember** (warm grey with orange). The themes show as cards with a small preview of each. Anorak's
+  own pages, the logo in the top bar and a phone browser's own bar take the colours of the theme you pick. A site
+  admin can set the default theme or limit the list, and a theme file of your own gets a card too
+  ([Themes](/themes/)).
+- **Code boxes in the prompt boxes.** Type three backticks or press **&lt;/&gt;** in Home's prompt box, a
+  repository's AI page box or a task's reply box, and a code box opens right where you type: coloured as you write,
+  with its language picked from a list that starts with your repository's own languages. Enter makes a new line inside
+  the box instead of sending, and long lines scroll sideways. Paste several lines and one click puts them in a box,
+  which is also how code gets into a box on a phone. After sending, the code in your own messages shows in a box with
+  a copy button, the way the agent's code does, and links can be clicked; everything else shows exactly as you typed
+  it ([Code boxes](/ai-workspace/#code-boxes)).
+- **Upgrade from the admin pages.** Anorak checks once a day for a new release, and site admins see it on the admin
+  cog, the admin panel and the admin dashboard, with what's new. **Upgrade** asks once (saying how many agent tasks it
+  stops), then the server upgrades itself: it downloads and checks the release, backs up, switches and starts again,
+  and goes back to the version before by itself if the new one doesn't start. A page follows each step through the
+  restart, everyone else sees "Anorak is upgrading" at the top of their pages, and every admin sees how it ended. A
+  server the button can't upgrade shows the one command to run instead ([New releases](/install-and-upgrade/#new-releases)).
+- **Talk instead of typing.** Click the mic in Home's prompt box or a task's reply box, or press Ctrl+Shift+Space, and
+  talk: the words show up in the box as you speak, the last few grey while they may still change, ready to check and
+  send. Esc, Enter or the red button stops it, and nothing is sent by itself; in a task it works while the agent works
+  too. An admin points Anorak at a speech server once, such as a Whisper server you already run, and tries it with a
+  sample or their own voice; your voice goes only there, and nothing is recorded or kept ([Voice
+  typing](/ai-workspace/voice-typing/)).
+- **Publish to GitHub, GitLab or Bitbucket.** Press **Publish** in a repository and Anorak makes the repository on
+  GitHub, GitLab (gitlab.com or your own) or Bitbucket, pushes your code and keeps it up to date: every push to the
+  default branch and tags, every branch, or only when you press **Push now**. Sign in to each host once under
+  **Settings → AI → Git hosts**. Anorak never overwrites work on the host: when someone merged there, pushing pauses
+  until you bring their commits in with one click, and another admin can take over with their own sign-in. Pushes
+  to a public repository are checked for keys and passwords first. Before each push, an agent with the model and
+  prompt you pick can check what goes out, or check it and add commits such as release notes, which land here and on
+  the host together; or one of your pipelines runs first ([Git hosts](/git-hosts/)).
+- **Reviews of every pull request.** Switch on **Review pull requests** in a repository's settings and your Claude
+  Code or Codex reviewers read every new pull request there, also the ones people open: a summary with a verdict,
+  comments on the exact lines, and suggested changes that **Apply** commits in one click or **Fix with an agent** hands
+  to your own coding agent, which pushes the fix when the pull request hasn't moved. New commits get a review of only
+  what changed, the reviewer answers replies, `/review` asks for a fresh look, a fork's pull request waits for a
+  writer's yes, **Looks good** can count as an approval, pipelines can review too, and the `anorak-review` check can
+  be required before merging. Reviews run on the AI login of the person who turns them on
+  ([Pull request reviews](/ai-workspace/pull-request-reviews/)).
+- **Focus on one project or repository.** Pick a project or repository with the funnel beside the task list's search
+  box and Anorak shows only its work: the task list and the agents' pull requests and failing pipelines on Home narrow
+  to it, and a new task starts there. Shift+click, or a tap on a row's icon on a touch screen, adds another, and Home
+  shows a chip for each. One line still says when tasks elsewhere need you, and **Show all** brings everything back.
+  It works on a phone too, in the task list's drawer
+  ([Focus on a project or repository](/ai-workspace/#focus-on-a-project-or-repository)).
+- **See what is left of your AI plans.** A usage button at the bottom of the task list shows a small bar per engine
+  of what is left of its tightest limit, turning amber when a plan runs low and red with the wait when it is used up.
+  A click opens **Limits**, every window the engines report (such as Claude's weekly limit, its weekly limit for Fable
+  or Codex's 5-hour session) with when it resets and a pace mark, and **Tokens**, what your tasks used today, over 7 or 30 days, by day, engine,
+  model and task. **All usage** opens the whole picture in settings. When the engine picked in a prompt box has less
+  than 10% left, a line under the box says so, with when it is back, and offers another engine you're signed in to;
+  a limit of one model, such as Fable's, counts only when that model is picked ([Usage](/ai-workspace/usage/)).
+- The task list is beside the other pages too, in a window about 1100 pixels wide or more: a repository's code,
+  issues, pull requests, pipelines, Drive and settings, a profile and Explore. Each project and repository in it has a
+  **New task** button, and a hidden list leaves a **Tasks** tab on the page's left edge
+  ([The task list](/ai-workspace/#the-task-list)).
+- The **Ai** mark, the logo's A followed by an i, takes the logo's place in the top bar for everyone with the AI
+  button, and opens Home ([AI pages](/ai-workspace/#ai-pages)).
+- Site administrators get a cogwheel beside the bell that lists every admin page, with the self check, jobs waiting
+  for a runner and system notices ([Site administration](/getting-started/#site-administration)).
+- Home's prompt box is wider, so a repository, a branch and an agent fit on one row with **Start task**.
+- Codex agents continue a long task's session for up to two hours after its latest request, up from one, before
+  starting a new one
+  ([A task's next message continues its agent's session](/agent-hosts/#a-tasks-next-message-continues-its-agents-session)).
+- A touch on a task's Preview picture on an iPhone no longer closes it.
+- `anorak agent-runner clear --wait` no longer waits forever on a folder its host couldn't recover after being stopped
+  mid-turn ([Clear a blocked folder](/agent-hosts/#clear-a-blocked-folder)).
 
 ### 0.3.0-beta.4
 

@@ -246,7 +246,7 @@ own. There, your browser's `localhost` is your own computer, so these work on th
 
 Preview is on by default, at three levels:
 
-- **A repository**: its admins untick **Show drivers their tasks' apps** under **Settings → Agents → Previews**; the
+- **A repository**: its admins untick **Show drivers their tasks' apps** under **Settings → Agents → Host → Previews**; the
   tab then says **Preview is switched off for this repository.**
 - **The whole server**: a site admin unticks **Previews: show drivers their tasks' apps** under **Site Administration →
   Agents**, or sets `PREVIEWS = false` in `[anorak.agents]` of `app.ini`, which decides over the box. Tasks then have

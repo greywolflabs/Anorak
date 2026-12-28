@@ -1,30 +1,14 @@
 /* Settings → Agents: What agents may do; values from docs/anorak/design/agent-permissions/mockup.html (frame 1),
    neutrals from the theme (the dark theme's are the mockup's) */
 .agent-perms {
-  --perm-do-bg: rgba(63, 185, 80, .16);
-  --perm-do: #2f8a3f;
-  --perm-ask-bg: rgba(146, 91, 235, .14);
-  --perm-ask: #7d48d8;
-  --perm-no-bg: rgba(204, 72, 72, .16);
-  --perm-no: #b42318;
-  --perm-risky-bg: rgba(210, 153, 34, .18);
-  --perm-risky: #9a6c10;
-}
-:root[data-theme^="gitea-dark"] .agent-perms {
-  --perm-do: #7fd18b;
-  --perm-ask: #bd96fa;
-  --perm-no: #e07070;
-  --perm-risky-bg: #493b24;
-  --perm-risky: #e3b45d;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .agent-perms {
-    --perm-do: #7fd18b;
-    --perm-ask: #bd96fa;
-    --perm-no: #e07070;
-    --perm-risky-bg: #493b24;
-    --perm-risky: #e3b45d;
-  }
+  --perm-do-bg: rgba(var(--color-anorak-green-tint-rgb), .16);
+  --perm-do: var(--color-anorak-green-text);
+  --perm-ask-bg: rgba(var(--color-anorak-accent-tint-rgb), .14);
+  --perm-ask: var(--color-anorak-accent-text);
+  --perm-no-bg: rgba(var(--color-anorak-red-tint-rgb), .16);
+  --perm-no: var(--color-anorak-red-text);
+  --perm-risky-bg: rgba(var(--color-anorak-amber-tint-rgb), .18);
+  --perm-risky: var(--color-anorak-amber-text);
 }
 
 .agent-perms-rows {

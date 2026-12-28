@@ -27,7 +27,6 @@ import (
 // pullReviewsOn switches reviews on for the fixture's repo as user 2, with one Claude reviewer on a host that reviews pull
 // requests, for any pull request whatever its age.
 func pullReviewsOn(t *testing.T, f *agentsFixture) *anorak_model.AgentProfile {
-	t.Cleanup(test.MockVariableValue(&setting.AnorakAgents.PullReviews, true))
 	t.Cleanup(agent.MockPullReviewVersions("claude", []string{"2."}))
 	p := f.agentProfile(f.user.ID, "Reviewer", "claude", "claude-sonnet-5-5", "", "")
 	require.NoError(t, writeAgentLists(f.ctx, f.user.ID, &AgentLists{Reviewers: []int64{p.ID}}))
@@ -65,9 +64,9 @@ func TestPullReviewGate(t *testing.T) {
 	opened := anorak_model.PullReviewOpened
 	assert.Equal(t, anorak_model.PullReviewGo, gate(pull(), nil, opened))
 
-	setting.AnorakAgents.PullReviews = false
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false)
 	assert.Equal(t, anorak_model.PullReviewOff, gate(pull(), nil, opened), "the feature off")
-	setting.AnorakAgents.PullReviews = true
+	switchedOff()
 	setRepoReviews(t, f, map[string]any{"pull_reviews": false})
 	assert.Equal(t, anorak_model.PullReviewOff, gate(pull(), nil, opened), "the repository's reviews off")
 	setRepoReviews(t, f, map[string]any{"pull_reviews": true})

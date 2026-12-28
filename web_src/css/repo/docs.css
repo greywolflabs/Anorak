@@ -13,49 +13,21 @@
   --docs-fail-bg: var(--color-error-bg);
   --docs-fail-line: var(--color-error-border);
   --docs-mark: inherit;
-  --docs-mark-bg: rgba(227, 180, 93, 0.35);
-  --docs-spark: var(--color-purple);
+  --docs-mark-bg: rgba(var(--color-anorak-amber-tint-rgb), .35);
+  --docs-spark: var(--color-anorak-accent-text);
   --docs-sandbox-bg: var(--color-box-header);
   --docs-page-bg: #fff; /* a page that sets no background reads as it would in a browser tab */
 }
 
-:root[data-theme^="gitea-dark"] .page-content.docs,
-:root[data-theme^="gitea-dark"] .docs-upload-panel {
-  --docs-folder: #79b8ff;
-  --docs-latest: #7fd18b;
-  --docs-latest-bg: rgba(63, 185, 80, 0.12);
-  --docs-latest-line: rgba(63, 185, 80, 0.35);
-  --docs-warn: #e3c97a;
-  --docs-warn-bg: #2b2617;
-  --docs-warn-line: #6b5a22;
-  --docs-fail: #e07070;
-  --docs-fail-text: #eaa;
-  --docs-fail-bg: #2a1a1c;
-  --docs-fail-line: #6b2f2f;
-  --docs-mark: #f3dfb0;
-  --docs-mark-bg: rgba(227, 180, 93, 0.28);
-  --docs-spark: #bd96fa;
-  --docs-sandbox-bg: #191a22;
+:root:where([data-color-scheme="dark"]) .page-content.docs,
+:root:where([data-color-scheme="dark"]) .docs-upload-panel {
+  --docs-mark-bg: rgba(var(--color-anorak-amber-tint-rgb), .28);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .page-content.docs,
-  :root[data-theme^="gitea-auto"] .docs-upload-panel {
-    --docs-folder: #79b8ff;
-    --docs-latest: #7fd18b;
-    --docs-latest-bg: rgba(63, 185, 80, 0.12);
-    --docs-latest-line: rgba(63, 185, 80, 0.35);
-    --docs-warn: #e3c97a;
-    --docs-warn-bg: #2b2617;
-    --docs-warn-line: #6b5a22;
-    --docs-fail: #e07070;
-    --docs-fail-text: #eaa;
-    --docs-fail-bg: #2a1a1c;
-    --docs-fail-line: #6b2f2f;
-    --docs-mark: #f3dfb0;
-    --docs-mark-bg: rgba(227, 180, 93, 0.28);
-    --docs-spark: #bd96fa;
-    --docs-sandbox-bg: #191a22;
+  :root:where([data-color-scheme="auto"]) .page-content.docs,
+  :root:where([data-color-scheme="auto"]) .docs-upload-panel {
+    --docs-mark-bg: rgba(var(--color-anorak-amber-tint-rgb), .28);
   }
 }
 
@@ -1746,18 +1718,6 @@
 .docs-storage-modal {
   --docs-radio-line: var(--color-secondary-dark-4);
   --docs-input-line: var(--color-secondary-dark-2);
-}
-
-:root[data-theme^="gitea-dark"] .docs-storage-modal {
-  --docs-radio-line: #4a4c60;
-  --docs-input-line: #33354a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] .docs-storage-modal {
-    --docs-radio-line: #4a4c60;
-    --docs-input-line: #33354a;
-  }
 }
 
 .docs-where {

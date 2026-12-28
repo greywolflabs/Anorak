@@ -1,17 +1,19 @@
-<div class="agent-sidebar-repo-group" data-repo="{{.Repo.ID}}" data-name="{{.Name}}">
+<div class="agent-sidebar-repo-group" data-repo="{{.Repo.ID}}" data-name="{{.Name}}"{{if .CanFocus}} data-can-focus{{end}}>
 	{{$setup := ctx.Locale.Tr "agents.sidebar.setup" .Name}}
-	<div class="agent-sidebar-repo-line">{{/* a click outside the tile, the chevron's too, opens or closes the group */}}
+	<div class="agent-sidebar-repo-line" data-row-menu>{{/* a click outside the tile and the New task link, the chevron's too, opens or closes the group */}}
 		{{if not .Project}}{{template "repo/agents/sidebar_grip" (dict "ID" (print "repo-" .Repo.ID) "Name" .Name)}}{{end}}
 		<span class="agent-sidebar-chev" aria-hidden="true">{{if .Open}}▼{{else}}▶{{end}}</span>
 		<button type="button" class="agent-sidebar-repo-tile" aria-label="{{$setup}}" data-tooltip-content="{{$setup}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="agent-setup" data-repo="{{.Repo.ID}}" data-setup-url="{{.Repo.Link}}/agents/sidebar/setup">{{template "shared/anorak/repo_tile" (dict "Mark" .Mark)}}</button>
-		<button type="button" class="agent-sidebar-repo" aria-expanded="{{.Open}}"{{if .Forced}} data-forced{{end}} data-open-url="{{.Repo.Link}}/agents/sidebar/open"{{if .Project}} title="{{.Repo.FullName}}"{{end}}>
+		<button type="button" class="agent-sidebar-repo" aria-expanded="{{.Open}}"{{if or .Unread .NeedsYou}} aria-describedby="{{if .Unread}}agent-repo-unread-{{.Repo.ID}}{{end}}{{if and .Unread .NeedsYou}} {{end}}{{if .NeedsYou}}agent-repo-needs-{{.Repo.ID}}{{end}}"{{end}}{{if .Forced}} data-forced{{end}} data-open-url="{{.Repo.Link}}/agents/sidebar/open"{{if .Project}} title="{{.Repo.FullName}}"{{end}}>
 			<span class="agent-sidebar-repo-name gt-ellipsis">{{if not .Project}}<span class="agent-sidebar-owner">{{.Repo.OwnerName}}/</span>{{end}}{{.Name}}</span>
-			{{if .Unread}}<span class="agent-unread-dot" data-tooltip-content="{{ctx.Locale.Tr "agents.sidebar.repo_unread"}}"><span class="tw-sr-only">{{ctx.Locale.Tr "agents.sidebar.repo_unread"}}</span></span>{{end}}
-			{{if .NeedsYou}}<span class="agent-sidebar-count" data-tooltip-content="{{ctx.Locale.Tr "agents.sidebar.needs_you_count" .NeedsYou}}">{{.NeedsYou}}</span>{{end}}
 		</button>
+		{{if .NewLink}}{{$new := ctx.Locale.Tr "agents.sidebar.new_in" .Name}}<a class="agent-sidebar-repo-new" href="{{.NewLink}}" aria-label="{{$new}}" data-tooltip-content="{{$new}}" draggable="false">{{svg "octicon-compose" 13}}</a>{{end}}{{/* before the dot and the number, which stay put when it shows */}}
+		{{if .Unread}}<span class="agent-unread-dot" data-tooltip-content="{{ctx.Locale.Tr "agents.sidebar.repo_unread"}}" id="agent-repo-unread-{{.Repo.ID}}"><span class="tw-sr-only">{{ctx.Locale.Tr "agents.sidebar.repo_unread"}}</span></span>{{end}}
+		{{if .NeedsYou}}{{$needs := ctx.Locale.Tr "agents.sidebar.needs_you_count" .NeedsYou}}<span class="agent-sidebar-count" aria-hidden="true" data-tooltip-content="{{$needs}}">{{.NeedsYou}}</span><span class="tw-sr-only" id="agent-repo-needs-{{.Repo.ID}}">{{$needs}}</span>{{end}}
 	</div>
 	{{if .Open}}
 	{{if .Tasks}}<div class="agent-sidebar-sub">{{range .Tasks}}{{template "repo/agents/sidebar_row" .}}{{end}}</div>{{end}}
+	{{if .NoTasks}}<p class="agent-sidebar-no-tasks">{{ctx.Locale.Tr "agents.focus.no_tasks" .Name}}</p>{{end}}
 	<div class="agent-sidebar-links">{{/* in the person's order; list-layout.ts moves them, each by itself */}}
 		{{range .Links}}<a href="{{.Link}}"{{if .Active}} class="active" aria-current="page"{{end}} id="agent-move-link-{{$.Repo.ID}}-{{.Key}}" data-link="{{.Key}}" draggable="false" aria-describedby="agent-sidebar-link-keys">{{svg .Icon 12}}{{ctx.Locale.Tr .Text}}</a>{{end}}
 		<button type="button" class="agent-sidebar-setup" aria-label="{{$setup}}" data-tooltip-content="{{$setup}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="agent-setup" data-repo="{{.Repo.ID}}" data-setup-url="{{.Repo.Link}}/agents/sidebar/setup">{{svg "octicon-plus" 12}}</button>

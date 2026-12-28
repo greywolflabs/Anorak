@@ -29,6 +29,13 @@ export function clampSideWidth(px: number, room: number, def: number): number {
 // the AI workspace's task list takes at most half the workspace
 export const agentsSidebarRoom = (workspaceWidth: number) => workspaceWidth / 2;
 
+// beside a page that is no AI page the list shows from a window this wide and leaves the page pageMin, as agents.css;
+// the pipeline builder has two sides of its own to keep
+const besideList = {from: 1100, pageMin: 784};
+const besideBuilder = {from: 1400, pageMin: 1084};
+export const besidePage = (page: Element) => (page.querySelector('.pb-ws') ? besideBuilder : besideList);
+export const besideListRoom = (pageWidth: number, pageMin: number) => Math.min(agentsSidebarRoom(pageWidth), pageWidth - pageMin - sideHandle);
+
 // pipelinesFree is the room both sides share beside the graph and their shown handles
 export const pipelinesFree = (workspaceWidth: number, listShown: boolean, sideShown: boolean) => workspaceWidth - pipelinesMainMin - (listShown ? sideHandle : 0) - (sideShown ? sideHandle : 0);
 // the right side gets the room the list leaves, so a narrower window or a wider list squeezes it first

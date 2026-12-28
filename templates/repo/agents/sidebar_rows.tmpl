@@ -1,6 +1,7 @@
 {{with .AgentSidebar}}
 {{$s := .}}
-<div class="agent-sidebar-sections{{if .OwnLayout}} mine{{end}}">{{/* in the person's order; list-layout.ts moves them */}}
+{{if .Elsewhere}}<div class="agent-sidebar-elsewhere"><span class="agent-sidebar-elsewhere-text"><span class="agent-dot agent-dot-yellow" aria-hidden="true"></span>{{ctx.Locale.TrN .Elsewhere "agents.focus.elsewhere_1" "agents.focus.elsewhere_n" .Elsewhere}}</span><button type="button" data-focus-all>{{ctx.Locale.Tr "agents.focus.show_all"}}</button></div>{{end}}
+<div class="agent-sidebar-sections{{if .OwnLayout}} mine{{end}}"{{if .Focus}} data-focus="{{.FocusIDs}}" data-elsewhere="{{.Elsewhere}}"{{with .FocusName}} data-focus-name="{{.}}"{{end}}{{end}}>{{/* in the person's order; list-layout.ts moves them */}}
 	{{range .Sections}}
 	{{$name := ctx.Locale.Tr .Title}}
 	<div class="agent-sidebar-section{{if eq .ID "projects"}} agent-sidebar-projects{{else if ne .ID "repos"}} agent-sidebar-group{{end}}{{if .Empty}} ghost{{end}}{{if .Folded}} folded{{end}}" data-section="{{.ID}}" data-name="{{$name}}">

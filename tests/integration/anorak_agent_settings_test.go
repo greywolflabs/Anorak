@@ -122,9 +122,11 @@ func TestAnorakPullReviewSettingsSection(t *testing.T) {
 		return out
 	}
 
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false) // a server without the feature
 	assert.NotContains(t, user2.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String(), "Pull request reviews")
 	user2.MakeRequest(t, NewRequestWithValues(t, "POST", page+"/pull-reviews", map[string]string{"enabled": "on"}), http.StatusNotFound)
-	defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
+	switchedOff()
+	defer agent.MockPullReviewVersions("codex", nil)() // an engine that can't review pull requests yet
 	defer agent.MockPullReviewVersions("claude", []string{"2.5."})()
 	c2, x2 := reviewers(user2)
 

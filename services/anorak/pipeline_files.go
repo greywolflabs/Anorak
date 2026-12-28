@@ -127,6 +127,7 @@ var StartsOnChoices = []struct{ Key, On string }{
 	{"schedule", "on:\n  schedule:\n    - cron: '0 2 * * *'\n"},
 	{"issue", "on:\n  issues:\n    types: [opened]\n"},
 	{"manual", "on:\n  workflow_dispatch:\n"},
+	{"before_publishing", "on:\n  before_publishing:\n"},
 	{"none", ""},
 }
 

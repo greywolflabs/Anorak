@@ -58,7 +58,7 @@ func TestFetchRepoUpstream(t *testing.T) {
 		}
 	}()
 
-	require.NoError(t, FetchRepoUpstream(f.ctx, repo, time.Minute))
+	require.NoError(t, FetchRepoUpstream(f.ctx, nil, repo, time.Minute))
 	assert.Equal(t, ahead, git(local, "rev-parse", agent.UpstreamRefPrefix+"heads/master"))
 	assert.Equal(t, master, git(local, "rev-parse", "refs/heads/master"), "the repo's own branch stays")
 	assert.Equal(t, git(upstream, "rev-parse", "refs/heads/branch2"), git(local, "rev-parse", agent.UpstreamRefPrefix+"heads/branch2"))
@@ -103,7 +103,7 @@ func TestFetchRepoUpstream(t *testing.T) {
 	dropBranch(task.Branch)
 
 	t.Cleanup(test.MockVariableValue(&upstreamGit, "file://"+filepath.Join(dir, "missing")+"/"))
-	require.Error(t, FetchRepoUpstream(f.ctx, repo, time.Minute))
+	require.Error(t, FetchRepoUpstream(f.ctx, nil, repo, time.Minute))
 	row, _, err = anorak_model.GetAgentUpstream(f.ctx, repo.ID)
 	require.NoError(t, err)
 	assert.Contains(t, row.FetchError, "git fetch")

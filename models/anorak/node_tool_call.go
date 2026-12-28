@@ -128,6 +128,19 @@ func FindNodeToolCallCause(ctx context.Context, repoID, actorID int64, ref, oldS
 	return c, nil
 }
 
+// FindDoneNodeToolCall returns the finished write that moved ref from oldSHA to sha as the person, nil when no tool
+// node's did: a reservation, a refused write or one still going never counts.
+func FindDoneNodeToolCall(ctx context.Context, repoID, actorID int64, ref, oldSHA, sha string) (*NodeToolCall, error) {
+	c := &NodeToolCall{}
+	has, err := db.GetEngine(ctx).
+		Where(builder.Eq{"repo_id": repoID, "actor_id": actorID, "ref": ref, "old_sha": oldSHA, "sha": sha, "done": true, "failed": false}.And(builder.Gt{"run_id": 0})).
+		Desc("id").Get(c)
+	if err != nil || !has {
+		return nil, err
+	}
+	return c, nil
+}
+
 // FindNodeToolCallByWritten returns the write that made the pull request issueID, nil when no tool node's did.
 func FindNodeToolCallByWritten(ctx context.Context, repoID int64, tool string, writtenID int64) (*NodeToolCall, error) {
 	c := &NodeToolCall{}

@@ -20,6 +20,7 @@ import (
 	anorak_model "gitea.dev/models/anorak"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/proxy"
 	"gitea.dev/modules/secret"
@@ -39,6 +40,9 @@ var githubAPI = "https://api.github.com"
 var (
 	ownerNameRe   = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$`)
 	errNoUpstream = agentErr(http.StatusConflict, "no_upstream", "this repository wasn't imported from GitHub")
+	// errGitHubUnauthorized is GitHub answering 401: the token itself is refused, not rate limited or out of reach
+	errGitHubUnauthorized = agentErr(http.StatusUnprocessableEntity, "token_refused", "GitHub refused the token")
+	errGitHubNotFound     = agentErr(http.StatusNotFound, "not_found", "GitHub can't find it, or the sign-in can't see it")
 )
 
 // RepoUpstream is a repo's upstream as its settings show it.
@@ -199,6 +203,39 @@ func upstreamToken(ctx context.Context, row *anorak_model.AgentUpstream) (string
 	return minted.Token, err
 }
 
+// upstreamSigner is the sign-in an action uses with GitHub (rule 17): the repo's own, or a person's account sign-in.
+type upstreamSigner struct {
+	row    *anorak_model.AgentUpstream
+	token  string // an account sign-in's; the repo's own comes from Token
+	userID int64  // the person whose account sign-in it is; 0 for the repo's own, or none
+	login  string // whom it signs in as, or the app's slug
+	repo   bool   // the repo's own
+}
+
+// upstreamSignIn is how an action signs in to GitHub for the repo: the repo's own sign-in, which wins, else the
+// account sign-in of doer, the person pressing it, never anyone else's; Anorak acting by itself passes no doer.
+func upstreamSignIn(ctx context.Context, row *anorak_model.AgentUpstream, doer *user_model.User) (*upstreamSigner, error) {
+	if row.Kind != "" {
+		return &upstreamSigner{row: row, login: row.TokenLogin, repo: true}, nil
+	}
+	token, login, err := accountGitHubSignIn(ctx, doer)
+	if err != nil || token == "" {
+		return &upstreamSigner{}, err
+	}
+	return &upstreamSigner{token: token, userID: doer.ID, login: login}, nil
+}
+
+// signedIn reports whether there is a sign-in at all.
+func (s *upstreamSigner) signedIn() bool { return s.repo || s.token != "" }
+
+// Token is the token git and the API sign in with: an app's is made anew each time; empty signs in as nobody.
+func (s *upstreamSigner) Token(ctx context.Context) (string, error) {
+	if s.repo {
+		return upstreamToken(ctx, s.row)
+	}
+	return s.token, nil
+}
+
 // How Anorak signs in to an upstream.
 const (
 	upstreamFineGrained = "fine_grained"
@@ -350,7 +387,8 @@ func appJWT(appID int64, key string) (string, error) {
 // githubClient calls GitHub's API with an upstream token: at most 1 MiB an answer, within 30 seconds, never following a
 // redirect elsewhere.
 type githubClient struct {
-	token string
+	token      string
+	notFoundOK bool // a GET GitHub can't find answers errGitHubNotFound, not a refusal of the token
 }
 
 var githubHTTP = &http.Client{
@@ -389,7 +427,7 @@ func (c *githubClient) send(ctx context.Context, method, path string, in, v any)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	resp, err := githubHTTP.Do(req)
 	if err != nil {
-		return nil, agentErr(http.StatusBadGateway, "upstream_unreachable", "GitHub didn't answer: %v", redactToken(err.Error(), c.token))
+		return nil, agentErr(http.StatusBadGateway, "upstream_unreachable", "GitHub didn't answer: %v", redactUpstream(err.Error(), c.token))
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
@@ -398,15 +436,19 @@ func (c *githubClient) send(ctx context.Context, method, path string, in, v any)
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
-		return nil, agentErr(http.StatusUnprocessableEntity, "token_refused", "GitHub refused the token")
+		return nil, errGitHubUnauthorized
+	case resp.StatusCode == http.StatusNotFound && method == http.MethodGet && c.notFoundOK:
+		return nil, errGitHubNotFound
 	case resp.StatusCode == http.StatusNotFound && method == http.MethodGet:
 		return nil, agentErr(http.StatusUnprocessableEntity, "token_refused", "the token can't read %s on GitHub", strings.SplitN(path, "?", 2)[0])
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, agentErr(http.StatusUnprocessableEntity, "token_refused", "the sign-in may not write %s on GitHub: give it Pull requests read and write", strings.SplitN(path, "?", 2)[0])
-	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
-		return nil, agentErr(http.StatusUnprocessableEntity, "token_refused", "GitHub refused the token (%d): check its repository access, single sign-on authorization or rate limit", resp.StatusCode)
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""):
+		return nil, agentErr(http.StatusServiceUnavailable, "rate_limited", "GitHub's rate limit is reached: try again in a few minutes")
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, agentErr(http.StatusUnprocessableEntity, "token_refused", "GitHub refused the token (403): check its repository access and single sign-on authorization")
 	case resp.StatusCode == http.StatusUnprocessableEntity:
-		return nil, agentErr(http.StatusConflict, "upstream_refused", "GitHub refused it: %s", githubMessage(body))
+		return nil, agentErr(http.StatusConflict, "upstream_refused", "GitHub refused it: %s", redactUpstream(githubMessage(body), c.token))
 	case resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated:
 		return nil, agentErr(http.StatusBadGateway, "upstream_failed", "GitHub answered %d", resp.StatusCode)
 	}

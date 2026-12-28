@@ -39,6 +39,7 @@ type session struct {
 	modelServer   bool // the turn runs on a model server
 	now           func() time.Time
 	downSince     time.Time       // the loop's: when Codex began failing to reach the model server, with no progress since
+	limitsUpdated map[string]bool // the loop's: windows an account/rateLimits/updated named, newer than the session's first read
 	oneShot       int             // a one-shot call's answer limit: only final answers count, and asking for any tool or approval spoils it
 	oneShotAnswer strings.Builder // a one-shot call's final answers, under mu
 	oneShotLong   bool            // they went past its limit, under mu
@@ -327,6 +328,10 @@ func (s *session) handle(n *Notification) {
 		ThreadID string `json:"threadId"`
 	}
 	if s.exit != nil || json.Unmarshal(n.Params, &about) != nil {
+		return
+	}
+	if n.Method == NotifyRateLimits {
+		s.rateLimitsUpdated(n)
 		return
 	}
 	if about.ThreadID == "" || about.ThreadID != s.thread() {

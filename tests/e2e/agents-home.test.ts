@@ -60,9 +60,15 @@ test('the prompt box says why a repo can\'t start a task yet, and sends nothing'
   await expect(page.getByLabel('What an agent should do')).toBeFocused(); // New task is the prompt box right there
   expect(new URL(page.url()).pathname).toBe('/');
 
-  await page.setViewportSize({width: 390, height: 844}); // a phone: the AI button is in the top bar's one row, with the ☰ menu closed
+  await page.setViewportSize({width: 390, height: 844}); // a phone: the Ai mark is in the top bar's one row, with the ☰ menu closed
   const boxes: Array<{x: number, y: number, width: number, height: number}> = [];
-  for (const part of ['#navbar-logo', '.navbar-mobile-right > .agents-pill-item', '.navbar-mobile-right > .navbar-ai', '.navbar-mobile-right > [href="/notifications"]', '#navbar-expand-toggle']) {
+  await expect(page.getByRole('link', {name: /^AI(,|$)/})).toHaveAttribute('id', 'navbar-logo');
+  const accent = page.locator('#navbar-logo .navbar-ai-accent'); // the mark's A and the i's dot take the theme's colour
+  await expect(accent.first()).toHaveCSS('fill', 'rgb(146, 91, 235)');
+  await page.evaluate(() => document.documentElement.style.setProperty('--color-anorak-accent', 'rgb(1, 2, 3)'));
+  await expect(accent.first()).toHaveCSS('fill', 'rgb(1, 2, 3)');
+  await expect(accent.last()).toHaveCSS('fill', 'rgb(1, 2, 3)');
+  for (const part of ['#navbar-logo', '.navbar-mobile-right > .agents-pill-item', '.navbar-mobile-right > [href="/notifications"]', '#navbar-expand-toggle']) {
     const el = page.locator(`#navbar ${part}`);
     await expect(el).toBeVisible();
     boxes.push((await el.boundingBox())!);

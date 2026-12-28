@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,9 +25,10 @@ import (
 // HTTPClient is used to communicate with the LFS server
 // https://github.com/git-lfs/git-lfs/blob/main/docs/api/batch.md
 type HTTPClient struct {
-	client    *http.Client
-	endpoint  string
-	transfers map[string]TransferAdapter
+	client       *http.Client
+	endpoint     string
+	transfers    map[string]TransferAdapter
+	batchHeaders map[string]string // sent with batch requests only, never to the transfer addresses a batch answers with
 }
 
 // BatchSize returns the preferred size of batchs to process
@@ -55,6 +57,25 @@ func newHTTPClient(endpoint *url.URL, httpTransport *http.Transport) *HTTPClient
 	}
 
 	return client
+}
+
+// NewHTTPClientWithHeaders is a client whose batch requests carry headers, such as a token that must not go in the
+// address; a redirect to another scheme or host, a subdomain included, drops them.
+func NewHTTPClientWithHeaders(endpoint *url.URL, httpTransport *http.Transport, headers map[string]string) *HTTPClient {
+	c := newHTTPClient(endpoint, httpTransport)
+	c.batchHeaders = headers
+	c.client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+			for k := range headers {
+				req.Header.Del(k)
+			}
+		}
+		return nil
+	}
+	return c
 }
 
 func (c *HTTPClient) transferNames() []string {
@@ -87,7 +108,9 @@ func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects [
 		return nil, err
 	}
 
-	req, err := createRequest(ctx, http.MethodPost, url, map[string]string{"Content-Type": MediaType}, payload)
+	headers := map[string]string{"Content-Type": MediaType}
+	maps.Copy(headers, c.batchHeaders)
+	req, err := createRequest(ctx, http.MethodPost, url, headers, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +124,7 @@ func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects [
 	var response BatchResponse
 	err = json.NewDecoder(res.Body).Decode(&response)
 	if err != nil {
-		log.Error("Error decoding json: %v", err)
+		log.Error("Error decoding the LFS batch answer") // the decoder's error quotes the host's text
 		return nil, err
 	}
 
@@ -138,6 +161,16 @@ func (c *HTTPClient) performOperation(ctx context.Context, ref string, objects [
 		return err
 	}
 
+	asked := make(map[Pointer]bool, len(objects))
+	for _, p := range objects {
+		asked[p] = true
+	}
+	for _, object := range result.Objects {
+		if !asked[object.Pointer] { // else the server picks which stored object is sent to it, and its text reaches the logs
+			return errors.New("the LFS server answered for an object it wasn't asked about")
+		}
+	}
+
 	transferAdapter, ok := c.transfers[result.Transfer]
 	if !ok {
 		return fmt.Errorf("TransferAdapter not found: %s", result.Transfer)
@@ -162,7 +195,7 @@ func (c *HTTPClient) performOperation(ctx context.Context, ref string, objects [
 func performSingleOperation(ctx context.Context, object *ObjectResponse, dc DownloadCallback, uc UploadCallback, transferAdapter TransferAdapter) error {
 	// the response from a lfs batch api request for this specific object id contained an error
 	if object.Error != nil {
-		log.Trace("Error on object %v: %v", object.Pointer, object.Error)
+		log.Trace("Error on object %v: code %d", object.Pointer, object.Error.Code) // the host's message stays out of the log
 
 		// this was an 'upload' request inside the batch request
 		if uc != nil {
@@ -214,7 +247,7 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 			link, ok = object.Links["download"]
 		}
 		if !ok {
-			log.Debug("%+v", object)
+			log.Debug("No download action for %v", object.Pointer)
 			return errors.New("missing action 'download'")
 		}
 
@@ -232,10 +265,10 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 
 // createRequest creates a new request, and sets the headers.
 func createRequest(ctx context.Context, method, url string, headers map[string]string, body io.Reader) (*http.Request, error) {
-	log.Trace("createRequest: %s", url)
+	log.Trace("createRequest: %s", method) // the address can come from the host's answer, with anything in it
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
-		log.Error("Error creating request: %v", err)
+		log.Error("Error creating an LFS request: the address doesn't parse")
 		return nil, err
 	}
 
@@ -252,7 +285,7 @@ func createRequest(ctx context.Context, method, url string, headers map[string]s
 // If the status code is in the 2xx range, the response is returned, and it will contain a non-nil Body.
 // Otherwise, it will return an error, and the Body will be nil or closed.
 func performRequest(ctx context.Context, client *http.Client, req *http.Request) (*http.Response, error) {
-	log.Trace("performRequest: %s", req.URL)
+	log.Trace("performRequest: %s", req.Method)
 	res, err := client.Do(req)
 	if err != nil {
 		select {
@@ -260,7 +293,7 @@ func performRequest(ctx context.Context, client *http.Client, req *http.Request)
 			return res, ctx.Err()
 		default:
 		}
-		log.Error("Error while processing request: %v", err)
+		log.Error("Error while processing an LFS request") // the address and the error carry what the host put in it
 		return res, err
 	}
 
@@ -279,10 +312,10 @@ func handleErrorResponse(resp *http.Response) error {
 		if err == io.EOF {
 			return io.ErrUnexpectedEOF
 		}
-		log.Error("Error decoding json: %v", err)
+		log.Error("Error decoding the LFS error answer")
 		return err
 	}
 
-	log.Trace("ErrorResponse(%v): %v", resp.Status, er)
+	log.Trace("ErrorResponse(%v)", resp.Status)
 	return errors.New(er.Message)
 }

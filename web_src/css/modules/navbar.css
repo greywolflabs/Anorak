@@ -42,28 +42,18 @@
   padding-right: 5px;
 }
 
-/* the AI button (templates/base/head_navbar_ai.tmpl), in the purple and amber of Home's inbox */
+/* the Ai mark (templates/base/head_navbar_ai.tmpl), its count in the amber of Home's inbox */
+#navbar .navbar-ai,
+.agent-list-tab { /* the hidden task list's tab carries the same count */
+  --navbar-ai-count-bg: rgba(var(--color-anorak-amber-tint-rgb), .18);
+  --navbar-ai-count: var(--color-anorak-amber-text);
+}
 #navbar .navbar-ai {
-  --navbar-ai-icon: #7d48d8;
-  --navbar-ai-count-bg: rgba(210, 153, 34, .18);
-  --navbar-ai-count: #9a6c10;
   gap: 5px;
-  font-weight: var(--font-weight-semibold);
 }
-:root[data-theme^="gitea-dark"] #navbar .navbar-ai {
-  --navbar-ai-icon: #bd96fa;
-  --navbar-ai-count-bg: #493b24;
-  --navbar-ai-count: #edc77c;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-theme^="gitea-auto"] #navbar .navbar-ai {
-    --navbar-ai-icon: #bd96fa;
-    --navbar-ai-count-bg: #493b24;
-    --navbar-ai-count: #edc77c;
-  }
-}
-#navbar .navbar-ai .svg {
-  color: var(--navbar-ai-icon);
+.navbar-logo-mark, /* also on the error page, outside #navbar */
+.navbar-ai-accent {
+  fill: var(--color-anorak-accent);
 }
 .navbar-ai-live {
   display: contents;
@@ -139,18 +129,8 @@
     display: flex;
     width: auto;
   }
-  #navbar .navbar-mobile-right > .navbar-ai { /* a button of its own beside the bell, lit or not */
-    min-width: 0;
-    min-height: 30px;
-    margin: 0 4px;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: var(--color-active);
-  }
-  #navbar .navbar-mobile-right > .navbar-ai::before { /* a finger-sized target, the look unchanged */
-    content: "";
-    position: absolute;
-    inset: -4px 0;
+  #navbar #navbar-logo.navbar-ai {
+    padding: 3px 8px;
   }
   /* show items if the navbar is open */
   #navbar.navbar-menu-open {

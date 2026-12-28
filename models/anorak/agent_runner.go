@@ -199,6 +199,13 @@ func ReplaceAgentHostUsers(ctx context.Context, host *AgentRunner, users []agent
 		if _, err := db.GetEngine(ctx).Where("host_id = ?", host.ID).Delete(new(AgentHostUser)); err != nil {
 			return err
 		}
+		kept := make([]int64, 0, len(rows))
+		for _, r := range rows {
+			kept = append(kept, r.UserID)
+		}
+		if _, err := db.GetEngine(ctx).Where(builder.Eq{"runner_id": host.ID}.And(builder.NotIn("owner_id", kept))).Delete(new(AgentPlanLimit)); err != nil {
+			return err // the people it no longer maps
+		}
 		if len(rows) > 0 {
 			return db.Insert(ctx, rows)
 		}
@@ -503,7 +510,7 @@ func GetAgentHostWorkspace(ctx context.Context, hostID, repoID, userID int64) (*
 }
 
 // DeleteAgentHosts deletes the hosts matching cond with what belongs to them: the people they map, their engine
-// connections, the evidence of their workspaces, their terminal control claims, and the repos' assignments to them. Their attempts keep their host's ID for attribution.
+// connections and plan limits, the evidence of their workspaces, their terminal control claims, and the repos' assignments to them. Their attempts keep their host's ID for attribution.
 func DeleteAgentHosts(ctx context.Context, cond builder.Cond) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		var ids []int64
@@ -526,7 +533,7 @@ func DeleteAgentHosts(ctx context.Context, cond builder.Cond) error {
 		for _, d := range []struct {
 			bean any
 			col  string
-		}{{new(AgentHostRetirement), "host_id"}, {new(AgentHostUser), "host_id"}, {new(AgentConnection), "runner_id"}, {new(ModelServer), "runner_id"}, {new(ModelServerCheck), "runner_id"}, {new(ModelServerOff), "runner_id"}, {new(AgentHostWorkspace), "host_id"}, {new(AgentTerminalControl), "host_id"}, {new(AgentRunner), "id"}} {
+		}{{new(AgentHostRetirement), "host_id"}, {new(AgentHostUser), "host_id"}, {new(AgentConnection), "runner_id"}, {new(AgentPlanLimit), "runner_id"}, {new(ModelServer), "runner_id"}, {new(ModelServerCheck), "runner_id"}, {new(ModelServerOff), "runner_id"}, {new(AgentHostWorkspace), "host_id"}, {new(AgentTerminalControl), "host_id"}, {new(AgentRunner), "id"}} {
 			if _, err := db.GetEngine(ctx).In(d.col, ids).Delete(d.bean); err != nil {
 				return err
 			}

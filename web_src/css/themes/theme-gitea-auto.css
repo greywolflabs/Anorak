@@ -4,4 +4,10 @@
 gitea-theme-meta-info {
   --theme-display-name: "Auto";
   --theme-color-scheme: "auto";
+  --theme-description: "as your device";
+  --theme-preview-bg: "#14151b";
+  --theme-preview-bg-light: "#ffffff";
+  --theme-preview-line: "#353748";
+  --theme-preview-text: "#e6e6ef";
+  --theme-preview-accent: "#925beb";
 }

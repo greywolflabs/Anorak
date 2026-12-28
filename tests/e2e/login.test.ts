@@ -5,7 +5,18 @@ import {apiCreateUser, loginUser, logout, randomString, signInWithPassword} from
 
 test('homepage', async ({page}) => {
   await page.goto('/');
-  await expect(page.getByRole('img', {name: 'Logo'})).toHaveAttribute('src', '/assets/img/logo.svg');
+  const logo = page.locator('#navbar-logo');
+  for (const [theme, scheme] of [['gitea-light', 'light'], ['gitea-dark', 'dark'], ['gitea-auto', 'auto']]) {
+    await page.evaluate(async (name) => {
+      await fetch(`/-/web-theme/apply?theme=${name}`, {method: 'POST'});
+    }, theme);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-color-scheme', scheme);
+    await expect(logo).toHaveAccessibleName('Home');
+    await expect(logo.locator('.navbar-logo-mark path')).toHaveCSS('fill', 'rgb(146, 91, 235)');
+  }
+  await page.evaluate(() => document.documentElement.style.setProperty('--color-anorak-accent', 'rgb(1, 2, 3)'));
+  await expect(logo.locator('.navbar-logo-mark path')).toHaveCSS('fill', 'rgb(1, 2, 3)'); // a theme with another colour: the logo takes it
 });
 
 test('login form and logout', async ({page}) => {

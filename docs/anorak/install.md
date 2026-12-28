@@ -41,7 +41,9 @@ or a release's `install.sh` and `SHA256SUMS` downloaded, the script checked with
 same release as the script, so it catches a broken download, not a compromised one. The script's steps all run from
 one function called on its last line, so a piped script is read whole before anything runs, and a cut-off download
 runs nothing; it never runs under plain `sh`. A private repository's releases, such as this repository's, download
-with `--token-file FILE`, a file holding a token that can read it.
+with `--token-file FILE`, a file holding a token that can read it; the upgrade command site admins see for a new
+release (templates/admin/update_offer_command.tmpl) is production's, and on such an install (`install-source` says
+`token`) it ends with `--token-file TOKEN_FILE` for them to fill in.
 The script downloads the release's binary for this machine, its `release.json` and `SHA256SUMS`, and accepts the
 binary only when `SHA256SUMS` lists it and `release.json` exactly once each with matching digests and `release.json`
 describes it for that version (docs/anorak/releases.md). `--local-binary FILE --release-json FILE --checksums FILE`
@@ -468,7 +470,9 @@ all of `/var/lib/anorak`) and the binary into `/var/backups/anorak/upgrades`, ke
 backup that fails changes nothing and starts the old version again (on a multi-user install, people's containers too). Then it switches the binary, migrates and starts
 it, and checks the service runs that binary and answers healthy with its database as the new version. The previous
 binary stays. `--result-file FILE` writes what the run did: `outcome=` `fresh`, `unchanged`, `upgraded`, `switched`, `reinstalled`,
-`restored`, `failed-before-change` or `failed-after-change`, and `snapshot=` the backup it took.
+`restored`, `failed-before-change` or `failed-after-change`, and `snapshot=` the backup it took. `--progress-file FILE`
+is the upgrade helper's: the script, as root, adds a `<unix time> <step>` line to that file at each of an upgrade's
+milestones ([The upgrade helper](#the-upgrade-helper)), and a write that fails never stops the run.
 
 When the migration or the health check fails, Anorak stays stopped and the script names the backup to put back. It
 never starts the old binary on a database the new one may have migrated. `--restore FILE` puts a backup back: it first
@@ -520,6 +524,151 @@ options checked out, so a run that would fail leaves the old install running; a 
 same folder (`/var/backups/anorak/legacy-reset` names it), moving the settings, which mark the install as from before,
 last. A first install that stops halfway carries on, as the same account, when the script runs again.
 
+### The upgrade helper
+
+`tools/upgrade-helper.sh` lets the server ask for an upgrade without being root (the Upgrade button,
+issue 1748). It runs as root, only when asked, and does one thing: upgrade
+to production's newest published release with that release's own `install.sh`.
+
+**Where the install came from.** Every run of the install script that ends with Anorak answering records it as
+`source=` in the install state, and for the server, which can't read that, in `/etc/anorak/install-source` (root's,
+0644, one word):
+
+- `release`: downloaded without `--token-file` from production's repository (`repo=` in the script is
+  `greywolflabs/Anorak`, as promote writes it into a release);
+- `token`: downloaded with `--token-file`, or from another repository, such as this one's releases;
+- `local`: `--local-binary`, as the test node's deploys.
+
+An install from before keeps no source, read as unknown, until its next run. A `--restore` brings back the backup's own
+`/etc/anorak`, which records the source of the binary it puts back (none, for a backup from before).
+
+**Who sets it up.** The release build writes the helper into the release's `install.sh`
+(`release.StampInstaller`, into the empty heredoc of `helper_script`), so the repository's copy of the script carries
+none. A run whose source is `release` and whose script carries the helper sets it up, as below; any other run removes
+whatever it finds of it, and `--uninstall` removes it all, with its folder, keeping only the proxy in the install
+state. A `--restore` leaves it as it is, and so does the helper's own run of a release's script that carries no helper
+(`--progress-file` given). A run that fails leaves it as it was.
+
+Its folder is `/var/lib/anorak-upgrade`, root's, outside `/var/lib/anorak`, which the account owns. Each root path is
+checked to be no link, of its type and root's, writable by no one else, before the script uses it:
+
+| Path | Owner | What it holds |
+| --- | --- | --- |
+| `requests/` | the account, writable by no one else | the server's requests: an empty file named `upgrade-v<version>`, the version the admin was shown |
+| `status/` | root, readable by the account (Linux: the account's group, 0750; macOS: `wheel`, 0750, and an ACL entry that lets the account alone list and read it, as every account's group there is `staff`) | `steps`, `result`, `refused` and `log`, below |
+| `work/` | root only | the last upgrade's `install.sh`, `SHA256SUMS`, the release list for a minute, and the install script's output (its last 16 MiB) |
+| `proxy` | root only, `0600` | optional: one line, the proxy for GitHub (`http://`, `https://` or `socks5://`), from the install state's `proxy=` |
+| `hold` | root | there after an upgrade that may have left Anorak down: nothing runs until root removes it |
+| `last-start`, `lock` | root | when the last upgrade started; one run at a time |
+
+The script itself is `/usr/local/lib/anorak/anorak-upgrade-helper` (root's, 0755), written to a temporary file and
+renamed over the old one, so a helper running the install script that writes it reads on in its old copy.
+
+**What starts it**, on every system with an empty environment and no startup files
+(`/usr/bin/env -i /bin/bash --noprofile --norc <script>`), whenever `requests/` isn't empty and once at every boot,
+which finds an upgrade a restart cut short:
+
+- **Linux and WSL2:** `anorak-upgrade.path` (`DirectoryNotEmpty=` the request folder, `WantedBy=paths.target`) starts
+  `anorak-upgrade.service`, a `Type=oneshot` with no time limit, `StartLimitIntervalSec=0`, `KillMode=process` (what
+  the install script started stays when the helper ends, as with a run by hand) and `WantedBy=multi-user.target`, the
+  boot run. The script writes both, enables them, and starts the path unit (restarts it when its file changed). It
+  never stops or restarts the service, which runs the install script during an upgrade; the service's changes apply
+  from its next start.
+- **macOS:** the launchd job `sh.anorak.upgrade` in `/Library/LaunchDaemons`, with `QueueDirectories` the request
+  folder, `RunAtLoad` (the boot run) and `AbandonProcessGroup`, its output in `work/helper.log`, which the helper
+  empties past 1 MiB. A changed plist is loaded again unless the job runs, and then at its next load.
+
+Both start the helper again while the folder isn't empty, so a request that arrives as a run ends is never lost. A run
+leaves entries there only when the folder is unsafe, a removal failed or another run holds the lock; it then waits 10
+seconds before it ends, so it starts again at most every 10 seconds, the pace of launchd's own throttle.
+
+**A run.** Started directly, it starts itself again with an empty environment, `bash --noprofile --norc`, and its own
+`PATH`; it never takes a proxy, `PATH` or curl setting from whoever started it, nor from the account or `app.ini`. It
+checks its folders and `/etc/anorak/install.state` are root's and writable by no one else (else it stops, saying
+why), and that `requests/` is a folder, not a link, of the account the install state names. A run that finds another
+running leaves the requests to it, and that one looks at the folder again once its upgrade ends. It removes every entry
+of `requests/`, at most 64 a run, as the account: a file, link or pipe by unlinking its name, a folder with what is
+in it. Only a plain file (one link) whose name is `upgrade-v` and a release tag counts; it is never opened.
+
+**Refusals**, each a line added to `status/refused` (the last 20 kept), `at=<unix time> reason=<reason>
+version=<asked> newest=<newest release> retry_after=<unix time>`:
+
+| Reason | When |
+| --- | --- |
+| `not-a-request` | an entry that isn't a plain file named for a release tag (its name isn't written) |
+| `request-folder-unsafe` | `requests/` is a link, someone else's or writable by others; nothing in it is touched |
+| `not-removed` | the request couldn't be removed, so it isn't acted on |
+| `held` | `hold` is there |
+| `not-newer` | the version isn't newer than the installed one |
+| `too-soon` | an upgrade started less than 10 minutes ago (`retry_after`); refusals don't count, so asking again after `not-newest` works at once |
+| `check-failed` | GitHub's release list didn't load |
+| `not-published` | no published release has that tag |
+| `not-newest` | it isn't production's newest release any more: `newest` names it, to be asked again |
+
+**The newest release** is what `latest` in `tools/promote.sh` picks: of the published releases (every page of
+GitHub's list, at most 2,000, else the check fails), the highest stable one or, before there is one, the highest
+pre-release. A refusal may use the list read in the last minute, so repeated requests don't read it again; an upgrade
+starts only on a list read for it.
+
+**An upgrade.** It downloads that release's `install.sh` (at most 2 MiB) and `SHA256SUMS` from the repository its own
+copy names (production's in a release, as for `install.sh`), checks the script against `SHA256SUMS` and that it
+installs that tag, and runs it with `--non-interactive --allow-restart --result-file`, which keeps the install's mode
+and account from its state, and `--progress-file status/steps` when the script takes that option. When it ends
+`failed-after-change`, the helper runs the same script with `--restore <snapshot>` at once. Steps go to
+`status/steps`, one line each, `<unix time> <step>`: the helper's `accepted`, `downloaded`, `upgrading`, then the
+install script's own, `waiting-for-agents` (multi-user, while it drains people's turns), `stopping`, `backed-up`,
+`switched` (the new binary in place and the database migrated) and `started` (answering as the new version), then
+`restoring` when it puts the backup back, and `finished`; the log is published at each of the helper's steps.
+`status/result`:
+
+- `id=`: the start's unix time, which is also the time on `steps`' first line
+- `version=`, `from=`: the version asked for, and the one installed before
+- `outcome=`: `running`, `upgraded`, `failed-before-change`, `restored`, `restore-failed`, `interrupted` or `unknown`
+- `reason=`: why it failed, `download`, `checksum`, `install` or `helper`
+- `snapshot=`: the backup the upgrade took
+- `error=`, `restore_error=`: the install script's last line, of the upgrade and of the restore
+- `started=`, `finished=`: unix times
+
+`status/log` is the last 64 KiB of the helper's lines and the install script's output.
+
+**When it may have left Anorak down** (`restore-failed`, `interrupted`, the machine having stopped mid-upgrade, or
+`unknown`, the install script ending without a result), it writes `hold` and keeps `work/`. The log ends with what to
+run:
+
+```
+sudo bash /var/lib/anorak-upgrade/work/install.sh --restore <snapshot>
+```
+
+Any run of the install script that ends with Anorak answering healthy, that `--restore` or an install or upgrade,
+removes `hold`, as it shows Anorak runs again. Without a snapshot, see what the log says.
+
+**The server's side** (`services/upgrade`, the Upgrade button, rules 4 and 6 to 10 of
+issue 1748). The button shows only when `install-source` says `release`
+and the helper's folder is as the script leaves it: `/var/lib/anorak-upgrade` root's and `requests/` the server's
+account's, neither a link nor writable by anyone else; elsewhere the box and card show the command to copy. A site
+admin's **Upgrade now** (the admin pages' sign-in, admin and cross-origin checks) first saves the ask in the app state,
+with the version, the time and the status folder's baseline (the result's `id`, `refused`'s last line), then creates
+`requests/upgrade-v<version>` through a handle on the checked folder (`os.OpenRoot`), never following a link. The
+version must be the offer shown, or the `newest` the helper named when it refused this ask as `not-newest`. Only the
+baseline tells this ask's result (a greater `id`, the same version) and refusal (a later line naming its version or
+none) from older ones, so the restarted server picks up where the old one was. **Withdraw** removes that one request
+after a minute without `accepted`; it counts only when that removal wins, as the helper acts only on a request its own
+removal took. Every ended result the server reads is kept 7 days in the app state, and each site admin sees each once
+(`admin.upgrade_seen`). A watcher reads `status/` every 2 seconds while an ask is under way and keeps "Anorak is
+upgrading" on every page, sent to open pages over `/-/ws` (topic `site`), from the ask until `stopping`. Files are read
+without following links, at most 64 KiB (the log 128 KiB), and shown only as text.
+
+**What a forged request can do**, from anything running as the account: ask for the upgrade an admin would do anyway,
+to production's newest release, at most once in 10 minutes, which still interrupts work while Anorak restarts.
+
+**A restricted network:** GitHub's API (`api.github.com`) and its release downloads must be reachable from the
+server, through the proxy in `proxy` when there is one, which the install script gets too. The helper hands it to
+curl in its environment, which only root reads, never in its arguments. The install script saves it from
+`--proxy URL` (`--no-proxy` for none); a later run without either keeps the one saved, or with none saved takes
+`https_proxy`, `HTTPS_PROXY`, `all_proxy` or `ALL_PROXY` from its own environment. A password in `--proxy URL` shows
+in the process list while the script runs, as any argument does. The script's own downloads use its environment's
+proxy, as before.
+
 ## Uninstalling
 
 `--uninstall` removes Anorak on Linux, WSL2 and macOS, keeping its data unless `--purge` (or a yes at the prompt that
@@ -531,7 +680,7 @@ with `ANORAK_SUPERVISED` in its environment or running one of Anorak's binaries)
 containers and moves their Quadlet files, matched by the exact names `services/anorak/runners` gives them, to
 `~/.local/share/anorak/runners/.uninstalled` (the server's `Reconcile` drops a runner whose unit file is missing),
 backs up the data as an upgrade does, noting it as `last_good_backup` and `uninstall_backup`, and removes the
-services, the binary, its link, `$libdir`, the lock folder and `tea` when it's the very file the script downloads and
+services, the upgrade helper with `/var/lib/anorak-upgrade`, the binary, its link, `$libdir`, the lock folder and `tea` when it's the very file the script downloads and
 wasn't there before the first install (`tea=theirs`). Kept data ends at `phase=uninstalled`.
 
 The next install run on an `uninstalling` or `uninstalled` state reinstalls: it first stops Anorak and backs the data
@@ -583,6 +732,8 @@ so only the install's lock moves, to `/var/run/anorak`, the same folder as `/run
 | the terminal socket | `~/.anorak/run/terminal/tmux.sock` | the same | the account, in a 0700 folder |
 | backups | `/var/backups/anorak`: `upgrades`, `failed`, `nightly` | the same | root, 0711; `upgrades` and `failed` root's, `nightly` the account's, 0700 |
 | the install's lock | `/run/anorak/install.lock` | `/var/run/anorak/install.lock` | root |
+| where the install came from | `/etc/anorak/install-source` | the same | root, 0644 |
+| the upgrade helper (a production release's install only) | `/var/lib/anorak-upgrade` ([The upgrade helper](#the-upgrade-helper)), `/usr/local/lib/anorak/anorak-upgrade-helper`, `anorak-upgrade.path` and `.service` | the same folder and script, the launchd job `sh.anorak.upgrade` | root, 0755; `requests/` the account's, 0700 |
 | services | systemd units in `/etc/systemd/system` | launchd jobs `sh.anorak.server`, `sh.anorak.agent-host` and `sh.anorak.dump` in `/Library/LaunchDaemons`, and the dump's script `/usr/local/lib/anorak/anorak-dump` | root |
 
 Root's files are group `root` on Linux and `wheel` on macOS, which has no `root` group; the sandbox checks only that
@@ -708,7 +859,7 @@ the agent's pipeline pull request (merged by the check), its triggers added turn
 workflows, the triggers turning on at that merge, and its report naming the secret and runner label that didn't carry over;
 it makes and deletes two more private repos. `personal-mcp`, also run only when named, proves a `sign-in: person` MCP
 server with an OAuth MCP server the check starts on
-`127.0.0.1`, its certificate signed by the node's CA: the admin connects it in Settings → Agents through its sign-in
+`127.0.0.1`, its certificate signed by the node's CA: the admin connects it in Settings → AI → Agents through its sign-in
 page, a tool node and an agent node (Claude Code) run by hand call it, and the server must see the admin's own token on
 each call; once disconnected, the tool node must fail with *hasn't connected* and the admin's Home list it under
 **Needs your connection** (dismissed after). It makes and deletes a linked pipeline repo, and runs on Linux only, as

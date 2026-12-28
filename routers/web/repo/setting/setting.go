@@ -5,6 +5,7 @@
 package setting
 
 import (
+	gocontext "context"
 	"errors"
 	"html/template"
 	"net/http"
@@ -592,7 +593,12 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 		Interval:      interval,
 		RemoteAddress: remoteAddress,
 	}
-	if err := db.Insert(ctx, m); err != nil {
+	err = anorak_service.AddPushMirrorChecked(ctx, ctx.Doer, remoteAddress, func(c gocontext.Context) error { return db.Insert(c, m) })
+	if ae, ok := errors.AsType[*anorak_service.AgentError](err); ok { // a repository Anorak publishes to (rule 5)
+		ctx.Data["Err_PushMirrorAddress"] = true
+		ctx.RenderWithErrDeprecated(ae.Msg, tplSettingsOptions, &form)
+		return
+	} else if err != nil {
 		ctx.ServerError("InsertPushMirror", err)
 		return
 	}

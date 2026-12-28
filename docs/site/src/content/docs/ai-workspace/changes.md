@@ -240,6 +240,9 @@ Your agents**. A new task starts with the first 8 as its reviewers, with reviews
 when your [repository default](/agent-hosts/#repository-defaults) has some. Each reviews with its own
 instructions, so two reviewers on the same model can look for different things.
 
+Reviews of whole pull requests, people's too, are a separate feature that a repository admin turns on for a
+repository: see [Pull request reviews](/ai-workspace/pull-request-reviews/).
+
 On a task, the reviewers button by the box opens the list of your reviewers, by name, each with its model and effort
 in grey. It reads **No reviews** while reviews are off, and **Reviewers: N** while N review. Ticking the first
 reviewer turns reviews on; **Review after each Work turn** turns them off or back on. After each Work turn that
@@ -292,19 +295,43 @@ engine, or when the agent host can't run fix turns. A bar above the box then off
 
 A repository imported from GitHub can send a task's work back there as a pull request:
 
-1. A repository admin signs Anorak in to GitHub under the repository's **Settings → Agents → Upstream**, with a
-   fine-grained or classic personal access token, or a GitHub App's ID and private key, and optionally a fork to
-   push to instead (**Your fork (optional)**). Anorak checks the sign-in with GitHub before saving it. **Fetch now**
-   fetches upstream's branches.
-2. A task's branch starts from upstream's base branch when that's ahead of the repository's own.
-3. The **Upstream** card in the Git column shows where the work goes and the commits not upstream yet. **Send
-   upstream** pushes them to a branch on GitHub and opens a pull request there; **Send again** updates it.
+1. Sign in to GitHub once, under your **Settings → AI → Git hosts** (see [Git hosts](/git-hosts/)). A repository admin
+   can instead set the repository's own sign-in under its **Settings → Agents → Host → Upstream**: a fine-grained or classic
+   personal access token, or a GitHub App's ID and private key, and optionally a fork to push to instead (**Your fork
+   (optional)**). Anorak checks a sign-in with GitHub before saving it. The repository's own sign-in wins; without one,
+   Anorak uses the sign-in of the person pressing **Send upstream**, **Send again** or **Fetch now**, never another
+   person's.
+2. A task's branch starts from upstream's base branch when that's ahead of the repository's own. Anorak fetches
+   upstream's branches by itself with the repository's own sign-in, or with none, which is enough for a public
+   upstream. For a private one without a repository sign-in, the card shows **Fetch upstream**, which fetches with
+   your sign-in; a repository admin can also press **Fetch now** in the repository's settings.
+3. The **Upstream** card in the Git column shows where the work goes, whose sign-in sends it ("Sends with your GitHub
+   sign-in") and the commits not upstream yet. **Send upstream** pushes them to a branch on GitHub and opens a pull
+   request there; **Send again** updates it, on the repository it went to the first time, also when the sign-in
+   changed since. Without any sign-in, the card links to Git hosts.
 
-The card then shows the pull request's state, checks and reviews from GitHub, and a merged pull request asks to
-complete the task.
+The card then shows the pull request's state, checks and reviews from GitHub, whose sign-in sent it last, and a merged
+pull request asks to complete the task. Without a repository sign-in, Anorak reads a private repository's pull request
+only when someone who may send the task opens it, with their own sign-in; in the background it reads with none.
 
-Repository admins can also set up the sign-in, remove it and fetch now through the REST API, under
-`/api/v1/repos/<owner>/<repo>/agents/upstream`; reading it never shows the token or key.
+Repository admins can also set up the repository's sign-in, remove it and fetch now through the REST API, under
+`/api/v1/repos/<owner>/<repo>/agents/upstream`; reading it never shows the token or key. A task's
+`/api/v1/repos/<owner>/<repo>/agents/tasks/<index>/upstream/fetch` fetches with your sign-in.
+
+## Before each push tasks
+
+When a published repository's [Before each push](/git-hosts/#check-and-add-commits) is one agent that may add
+commits, each push of a branch to the Git host first gets a task, named after the branch and the host, for example
+"Before publishing main to GitHub". It is an ordinary task of the admin the agent runs as, with its own branch made at
+the commit about to go out, so it shows in their task list, and its chat, changes and Git column work as for any task.
+**Watch it** and **See its task** on **Settings → Publish** open it.
+
+- The agent commits what the push should carry, pushes it to the task's branch, and ends with its yes or no, which
+  the chat shows with what happened: landed on the branch, said no, the branch moved, or held by protection.
+- Its branch is never published itself, also when all branches are.
+- When publishing no longer waits for it (**Skip this time**, a new choice, **Stop publishing** or its 60 minutes
+  ran out), the task is stopped with that reason. Its branch stays, as any task's.
+- A message to it in its chat starts no new check: **Check again** on the card does.
 
 ## Saved work
 

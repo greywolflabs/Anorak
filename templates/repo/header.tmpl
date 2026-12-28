@@ -79,6 +79,11 @@
 						<a class="ui compact small primary button" href="{{AppSubUrl}}/?repo={{PathEscapeSegments .FullName}}">{{svg "octicon-plus" 14}} {{ctx.Locale.Tr "agents.project.new_task_here"}}</a>
 						{{end}}
 					{{else}}
+					{{if $.AnorakPublish}}
+						{{template "repo/header/published" $}}
+					{{else if $.MayPublish}}
+						<button type="button" class="ui compact small basic button" data-global-init="initRepoPublishOpen">{{svg "octicon-upload" 16}} {{ctx.Locale.Tr "repo.publish.button"}}</button>
+					{{end}}
 					{{if $.EnableFeed}}
 					{{/* An extra div-element is not necessary here, as this button does not secretly contain two buttons. */}}
 					<a class="ui compact small basic button" href="{{$.RepoLink}}.rss" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
@@ -111,6 +116,7 @@
 	</div>
 	{{end}}
 	{{if .IsSigned}}{{template "repo/watch_options_modal"}}{{end}}
+	{{if or .MayPublish (and .AnorakPublish .Permission.IsAdmin)}}{{template "repo/header/publish_modal" .}}{{end}}
 
 	<div class="ui container">
 		<overflow-menu class="ui secondary pointing menu{{if .AnorakProject}} project-tabs{{end}}">

@@ -86,6 +86,9 @@ func (n *Notifier) PushCommits(ctx context.Context, pusher *user_model.User, rep
 func pushCommits(ctx context.Context, pusher *user_model.User, repo *repo_model.Repository, opts *repository.PushUpdateOptions, commits *repository.PushCommits, mirrored bool) {
 	log.Info("%s event=PushCommits repo=%s ref=%s old_sha=%s new_sha=%s pusher=%s commits=%d",
 		logPrefix, repo.FullName(), opts.RefFullName.String(), opts.OldCommitID, opts.NewCommitID, pusherName(pusher), commits.Len)
+	if !mirrored {
+		queuePublishRef(ctx, repo, opts.RefFullName, opts.NewCommitID)
+	}
 	if opts.RefFullName.IsBranch() {
 		if err := publishGitHint(ctx, repo, opts.RefFullName.BranchName()); err != nil {
 			log.Error("%s publishGitHint(%s): %v", logPrefix, repo.FullName(), err)
@@ -135,6 +138,7 @@ func isRealCommitID(sha string) bool {
 // CreateRef runs create triggers for a pushed branch or tag, a renamed branch's new name or a release's new tag.
 func (n *Notifier) CreateRef(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, refFullName git.RefName, refID string) {
 	log.Info("%s event=CreateRef repo=%s ref=%s new_sha=%s pusher=%s", logPrefix, repo.FullName(), refFullName.String(), refID, pusherName(doer))
+	queuePublishRef(ctx, repo, refFullName, refID)
 	matchCreateRef(ctx, doer, repo, refFullName, refID)
 }
 
@@ -510,6 +514,10 @@ func (n *Notifier) PackageDelete(ctx context.Context, doer *user_model.User, pd 
 
 func (n *Notifier) WorkflowRunStatusUpdate(ctx context.Context, _ *repo_model.Repository, _ *user_model.User, run *actions_model.ActionRun) {
 	if !run.Status.IsDone() {
+		return
+	}
+	if run.WorkflowID == anorak_model.BeforePublishingWorkflow {
+		beforeRunEnded(ctx, run)
 		return
 	}
 	f, err := anorak_model.GetRunFileByActionRun(ctx, run.ID)

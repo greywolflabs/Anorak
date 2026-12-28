@@ -115,7 +115,8 @@ window.customElements.define('overflow-menu', class extends HTMLElement {
     itemFlexSpace?.style.setProperty('display', 'none', 'important');
     itemOverFlowMenuButton?.style.setProperty('display', 'none', 'important');
     this.overflowItems = [];
-    const menuRight = this.offsetLeft + this.offsetWidth;
+    const beside = this.closest<HTMLElement>('.agent-list-main'); // the page beside the task list: counted from it, the bar folds as on that page alone
+    const menuRight = this.offsetLeft + this.offsetWidth - (beside?.offsetParent === this.offsetParent ? beside.offsetLeft : 0);
     const menuItems = Array.from(this.menuItemsEl.querySelectorAll<HTMLElement>('.item, .item-flex-space'));
     // items marked data-overflow-keep stay in the bar, so the items before them leave room for them
     const kept = (item: HTMLElement) => !phone.matches && item.hasAttribute('data-overflow-keep');

@@ -177,6 +177,17 @@ check() {
     fi
   fi
   call -o /dev/null "$url/api/v1/repos/$admin_user/deploy-sentinel/contents/README.md" || { echo "the sentinel repo is gone"; return 1; }
+  # a --local-binary install says so, and gets no upgrade helper (docs/anorak/install.md, The upgrade helper)
+  local source p
+  source=$(cat /etc/anorak/install-source 2>/dev/null) || source=''
+  echo "install source: ${source:-none} (install.state: $(sed -n 's/^source=//p' /etc/anorak/install.state | tail -n 1))"
+  [[ "$source" == local ]] || { echo "the install doesn't record that it came from a local binary"; return 1; }
+  for p in /var/lib/anorak-upgrade /usr/local/lib/anorak/anorak-upgrade-helper /etc/systemd/system/anorak-upgrade.path /etc/systemd/system/anorak-upgrade.service; do
+    if [[ -e "$p" || -L "$p" ]]; then
+      echo "a --local-binary install has the upgrade helper's $p"
+      return 1
+    fi
+  done
 }
 
 if ! check; then

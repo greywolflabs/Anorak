@@ -55,7 +55,7 @@ access edits it under the repository's **Settings → Agents → Memories**. Tha
 write access who aren't admins open, so their settings menu shows only it. It has the same editor, gauge,
 **Changes**, **Undo** and **Restore the note to here** as your own notes, and each change names the person who made it.
 
-![The repository's Settings → Agents → Memories page, its menu showing Agents open with Host and Memories: Repository memory (MEMORY.md) with its gauge, the note in a text box, Save, and Changes naming alex](../../../assets/repo-memory-settings.png)
+![The repository's Settings → Agents → Memories page, its menu showing Agents open with Host and Memories: Repository memory (MEMORY.md) with its gauge, the note in a text box, Save, and Changes naming alex, with the task list on the left](../../../assets/repo-memory-settings.png)
 
 Anyone who can read the code reads it and its **Changes** on the repository's **Memory** page, tagged **Shared**, above
 your own note for the repository, tagged **Only you**. People with write access open the settings page from there with

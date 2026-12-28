@@ -605,7 +605,7 @@ func FetchAgentRepoUpstream(ctx *context.APIContext) {
 	//     "$ref": "#/responses/AgentError"
 	//   "502":
 	//     "$ref": "#/responses/AgentError"
-	err := anorak_service.FetchRepoUpstream(gocontext.WithoutCancel(ctx), ctx.Repo.Repository, 10*time.Minute)
+	err := anorak_service.FetchRepoUpstream(gocontext.WithoutCancel(ctx), ctx.Doer, ctx.Repo.Repository, 10*time.Minute)
 	if _, refused := errors.AsType[*anorak_service.AgentError](err); refused {
 		writeAgentError(ctx, err)
 		return
@@ -614,6 +614,13 @@ func FetchAgentRepoUpstream(ctx *context.APIContext) {
 		return
 	}
 	writeAgentRepoUpstream(ctx)
+}
+
+// PullReviewFixesOn answers 404 while Fix with an agent is switched off.
+func PullReviewFixesOn(ctx *context.APIContext) {
+	if !setting.AnorakAgents.PullReviews || !setting.AnorakAgents.PullReviewFixes {
+		ctx.APIErrorNotFound()
+	}
 }
 
 // PullReviewsOn answers 404 while pull request reviews are switched off.
@@ -678,7 +685,10 @@ func SetAgentRepoPullReviews(ctx *context.APIContext) {
 	// description: Reviews run only as you, and only that person picks the reviewers and whether Looks good counts as
 	//   their approval. Naming yourself as run_as takes reviews over, with the reviewers and approval the same request
 	//   names, as does switching on someone else's. Switching off is open to every repository admin; an agent's token
-	//   only switches off.
+	//   only switches off. It refuses with 403 not_eligible (agents can't run here), not_yours (another person's reviewers or
+	//   approval) and refused (an agent's token doing more than switching off); 409 stale (reviews moved to someone else
+	//   meanwhile); 422 invalid (another person as run_as, a reviewer not in your Reviewers list or on an engine that
+	//   can't review pull requests, more than 8 or one twice, no reviewer that can run, or you can't run agents here).
 	// consumes:
 	// - application/json
 	// produces:
@@ -705,6 +715,8 @@ func SetAgentRepoPullReviews(ctx *context.APIContext) {
 	//     "$ref": "#/responses/AgentError"
 	//   "404":
 	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
 	//   "422":
 	//     "$ref": "#/responses/AgentError"
 	opt, ok := decodeAgentBody[api.AgentRepoPullReviewsOption](ctx)
@@ -744,7 +756,9 @@ func AskAgentPullReview(ctx *context.APIContext) {
 	// description: review asks for a review of the whole pull request (Review again); yes lets one from a fork, or from
 	//   someone who can't write here, be reviewed until it is closed. Both name the head you looked at (409 moved when
 	//   new commits arrived) and need an Idempotency-Key, bound to the action and the head. A request the review can't
-	//   start yet waits and answers 202 with the state that holds it.
+	//   start yet waits and answers 202 with the state that holds it. It refuses with 403 forbidden (yes without write access,
+	//   review by someone who may not ask); 409 moved, state (not waiting for a yes, waiting for one, closed, or reviews
+	//   off here) and idempotency_key_reused; 422 invalid (action or head malformed).
 	// consumes:
 	// - application/json
 	// produces:
@@ -813,6 +827,9 @@ func ApplyPullSuggestion(ctx *context.APIContext) {
 	// description: Commits the comment's suggested lines to the pull request's head branch as you, once (a retry with
 	//   the same Idempotency-Key answers the same). You need to be able to push to that branch; branch protection and
 	//   signing rules hold as in the web editor. Lines that changed since the review are refused, never guessed.
+	//   It refuses with 403 forbidden (you can't push to the head branch); 409 closed, applied (with its sha), applying,
+	//   stale (the lines or their context changed, or the head branch is gone), moved (new commits arrived) and
+	//   protected (branch protection or signing refused the push); 422 no_suggestion.
 	// produces:
 	// - application/json
 	// parameters:
@@ -853,4 +870,60 @@ func ApplyPullSuggestion(ctx *context.APIContext) {
 		return
 	}
 	ctx.JSON(http.StatusOK, api.AgentSuggestionApplied{SHA: answer.SHA, By: answer.By, AppliedAt: answer.AppliedAt})
+}
+
+// FixPullSuggestion hands the suggested change of an agent's review comment to a coding agent of yours
+func FixPullSuggestion(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/pulls/comments/{id}/fix repository repoFixPullSuggestion
+	// ---
+	// summary: Fix the suggested change of an agent's review comment with your coding agent
+	// description: Starts a task on your login and your coding agent with the finding and its suggested change, on a
+	//   branch of its own from the pull request's head. When its work ends, the server pushes its commits to the pull
+	//   request's head branch as you, only as a fast-forward of the head it started from (a retry with the same
+	//   Idempotency-Key answers the same task). Nothing is pushed when the pull request moved on, the task's branch
+	//   no longer builds on that head, or the push is refused; the comment's suggested change box and the task say
+	//   why, and asking again starts a new task. You need to be able to run agents here and push to that branch, and
+	//   the pull request must be open and from this repository. It refuses with 403 forbidden; 409 not_connected
+	//   (with connect_url), closed, fork, no_branch (an AGit pull request), fixing (with its task), applying, applied
+	//   and fixed (with their sha); 422 no_suggestion.
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: id
+	//   in: path
+	//   description: id of the review comment
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: Idempotency-Key
+	//   in: header
+	//   type: string
+	//   required: true
+	// responses:
+	//   "201":
+	//     "$ref": "#/responses/AgentFixStarted"
+	//   "403":
+	//     "$ref": "#/responses/AgentError"
+	//   "404":
+	//     "$ref": "#/responses/notFound"
+	//   "409":
+	//     "$ref": "#/responses/AgentError"
+	//   "422":
+	//     "$ref": "#/responses/AgentError"
+	answer, err := anorak_service.FixSuggestion(ctx, ctx.Doer, ctx.Repo.Repository, ctx.PathParamInt64("id"), ctx.Req.Header.Get("Idempotency-Key"))
+	if err != nil {
+		writeAgentError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusCreated, api.AgentFixStarted{Task: answer.Task})
 }

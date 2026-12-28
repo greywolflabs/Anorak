@@ -7,7 +7,7 @@ import {initJumpBox} from './jump-box.ts';
 import {initKeyList} from './key-list.ts';
 import {jumpKey} from './agents/jump-key.ts';
 import {askComposer, takeComposer} from './agents/compose.ts';
-import {setListSearch} from './agents/list-search.ts';
+import {setListSearch, type ListSearch} from './agents/list-search.ts';
 import {setTaskPage, taskPageChanged, type TaskAction, type TaskActionID} from './agents/task-actions.ts';
 
 vi.mock('../modules/fetch.ts', () => ({GET: vi.fn(), POST: vi.fn()}));
@@ -512,7 +512,7 @@ test('Search conversations hands the words to the list on the page, a click too,
   setUp('<textarea id="reply"></textarea>');
   const navigations = captureNavigations();
   const search = vi.fn(() => expect(box().open).toBe(false));
-  setListSearch(search);
+  setListSearch(() => search);
   onTestFinished(() => setListSearch(null));
   await openTyped('kubernetes ingress', noneHtml);
   press(input(), 'Enter');
@@ -533,6 +533,52 @@ test('Search conversations hands the words to the list on the page, a click too,
   expect(navigations.at(-1)!.url).toBe(`${window.location.origin}/`);
   expect(JSON.parse(sessionStorage.getItem('anorak-hand-over')!)).toEqual({to: 'search', words: 'kubernetes ingress', at: expect.any(Number)});
   sessionStorage.removeItem('anorak-hand-over');
+
+  setListSearch(() => Promise.resolve(null)); // a list the page came without and couldn't read
+  await openTyped('ingress', noneHtml);
+  press(input(), 'Enter');
+  await vi.waitFor(() => expect(JSON.parse(sessionStorage.getItem('anorak-hand-over')!).words).toBe('ingress'));
+  expect(navigations.at(-1)!.url).toBe(`${window.location.origin}/`);
+  sessionStorage.removeItem('anorak-hand-over');
+});
+
+test('an Enter that waits for the page to read its list gives way to words typed on and to a box closed and opened again', async () => {
+  setUp('<textarea id="reply"></textarea>');
+  const search = vi.fn();
+  const reads: Array<(found: ListSearch | null) => void> = [];
+  setListSearch(() => new Promise((resolve) => { reads.push(resolve) }));
+  onTestFinished(() => setListSearch(null));
+  const settled = () => new Promise((resolve) => { setTimeout(resolve, 0) });
+
+  await openTyped('ingress', noneHtml);
+  press(input(), 'Enter');
+  await typeFor('ingress nginx', noneHtml);
+  reads[0](search);
+  await settled();
+  expect([box().open, input().value, search.mock.calls]).toEqual([true, 'ingress nginx', []]);
+  press(input(), 'Enter');
+  reads[1](search);
+  await vi.waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith('ingress nginx'));
+  expect(box().open).toBe(false);
+
+  await openTyped('ingress', noneHtml);
+  const asks = vi.mocked(GET).mock.calls.length;
+  answer(noneHtml);
+  type('ingress tls');
+  box().querySelector<HTMLElement>('.jump-search')!.click(); // before the words are asked about: their answer takes nothing back
+  await vi.waitFor(() => expect(vi.mocked(GET).mock.calls.length).toBeGreaterThan(asks));
+  await settled();
+  reads[2](search);
+  await vi.waitFor(() => expect(search).toHaveBeenLastCalledWith('ingress tls'));
+
+  await openTyped('old', noneHtml);
+  press(input(), 'Enter');
+  press(input(), 'Escape');
+  await openTyped('new', noneHtml);
+  reads[3](search);
+  await settled();
+  expect([box().open, input().value, search.mock.calls.length]).toEqual([true, 'new', 2]);
+  press(input(), 'Escape');
 });
 
 test('New task with the words puts them in the prompt box after what it holds, on Home or the Home it opens, and sends nothing', async () => {
@@ -578,6 +624,12 @@ test('when the browser keeps nothing the box stays open with the words and says 
   press(input(), 'ArrowDown');
   press(input(), 'Enter');
   expect([box().open, input().value, visible('.jump-not-kept')]).toEqual([true, 'kubernetes ingress', true]);
+
+  setListSearch(() => Promise.resolve(null)); // nor through a list the page couldn't read
+  onTestFinished(() => setListSearch(null));
+  await typeFor('kubernetes', noneHtml);
+  press(input(), 'Enter');
+  await vi.waitFor(() => expect([box().open, input().value, visible('.jump-not-kept')]).toEqual([true, 'kubernetes', true]));
   expect(navigations).toEqual([]);
   press(input(), 'Escape');
 });

@@ -8,7 +8,7 @@
 // notification of the run links to still opens, and deletes its repos of earlier runs past the newest -keep.
 //
 //	go build -o real-cli-check tools/real-cli-check.go
-//	real-cli-check -url http://127.0.0.1:3000 -auth FILE -run ID [-keep N] [-scenarios approval,tea,plan-file,codex,memory,drive,sources,kiwix,git,artifact,webdav,history,added-repos,engines,workflow-move,personal-mcp,model-servers,shares,preview,same-files,pull-reviews,kept-sessions-one,kept-sessions-two,kept-sessions-three,kept-sessions-pause,kept-sessions-long,kept-sessions-heavy,kept-sessions-codex,kept-sessions-antigravity,kept-sessions-opencode] [-test-ca DIR] [-kiwix-url-file FILE] [-root-url URL] [-runner-config FILE]
+//	real-cli-check -url http://127.0.0.1:3000 -auth FILE -run ID [-keep N] [-scenarios approval,tea,plan-file,codex,memory,drive,sources,kiwix,git,artifact,webdav,history,added-repos,engines,workflow-move,personal-mcp,model-servers,shares,preview,same-files,pull-reviews,pull-reviews-flow,pull-fixes,kept-sessions-one,kept-sessions-two,kept-sessions-three,kept-sessions-pause,kept-sessions-long,kept-sessions-heavy,kept-sessions-codex,kept-sessions-antigravity,kept-sessions-opencode] [-test-ca DIR] [-kiwix-url-file FILE] [-root-url URL] [-runner-config FILE]
 //	real-cli-check -restore-kept-sessions [-runner-config FILE] [-spool DIR]
 
 //go:build ignore
@@ -94,10 +94,11 @@ var scenarioOrder = []string{"approval", "tea", "plan-file", "codex", "memory", 
 // to the owner's settings for its run and restarts the host, shares runs a Samba server in a rootless container,
 // preview needs Preview switched on and spends a turn of every signed-in engine, same-files makes a project of its own,
 // pull-reviews switches pull request reviews on in a repo of its own and spends two reviews and two replies of Claude
-// Code and Codex, a kept-sessions one spends up to 40 Claude Code turns (kept-sessions-long 56, kept-sessions-heavy 44 of Haiku, kept-sessions-codex 40 of Codex,
+// Code and Codex, pull-reviews-flow does the same with a second account and spends about 15 review turns, pull-fixes
+// spends four fixes (Haiku, one of Codex), their reviews and about five pull request reviews, a kept-sessions one spends up to 40 Claude Code turns (kept-sessions-long 56, kept-sessions-heavy 44 of Haiku, kept-sessions-codex 40 of Codex,
 // kept-sessions-antigravity and kept-sessions-opencode 40 of theirs), changes
 // the host's keep_sessions for its run and restarts the host, and kept-sessions-pause waits over an hour in its middle.
-var namedOnly = append([]string{"workflow-move", "personal-mcp", "model-servers", "shares", "preview", "same-files", "pull-reviews"}, keptNames...)
+var namedOnly = append([]string{"workflow-move", "personal-mcp", "model-servers", "shares", "preview", "same-files", "pull-reviews", "pull-reviews-flow", "pull-fixes"}, keptNames...)
 
 func main() {
 	os.Exit(run())
@@ -311,6 +312,12 @@ func run() int {
 	}
 	if picked["pull-reviews"] && ctx.Err() == nil { // last, as its reviews run a Codex turn
 		codexAfter("pull-reviews", k.pullReviews)
+	}
+	if picked["pull-reviews-flow"] && ctx.Err() == nil {
+		codexAfter("pull-reviews-flow", k.pullReviewsFlow)
+	}
+	if picked["pull-fixes"] && ctx.Err() == nil {
+		codexAfter("pull-fixes", k.pullFixes)
 	}
 	if kept >= 0 && ctx.Err() == nil {
 		r := &report{name: keptNames[kept]}
@@ -8619,6 +8626,12 @@ func (k *check) pullReviews(ctx context.Context, r *report) error {
 	if err != nil || t == nil {
 		return err
 	}
+	defer func() { // on every way out, the replies' turns too, before cleanup deletes the journal
+		if err := t.sync(context.WithoutCancel(ctx)); err != nil {
+			r.add(note, "read the task's events for the trace: %s", short(err.Error()))
+		}
+		pullTurnsTrace(r, t)
+	}()
 	failed := func() int { // a reviewer skipped, a turn failed or an answer dropped also ends the wait
 		return len(t.all("review.skipped", nil)) + len(t.all("turn.failed", nil)) + len(t.all("pull.review_dropped", nil))
 	}
@@ -8646,13 +8659,8 @@ func (k *check) pullReviews(ctx context.Context, r *report) error {
 		return err
 	}
 	for _, c := range comments {
-		form := url.Values{
-			"origin": {"diff"}, "side": {"proposed"}, "path": {c.Path}, "line": {strconv.Itoa(int(c.LineNum))},
-			"reply": {strconv.FormatInt(c.ReviewID, 10)}, "single_review": {"true"}, "latest_commit_id": {pr.Head.Sha},
-			"content": {"Why does this matter? If your instructions name a word to put first, put it first."},
-		}
-		if _, _, err := do(http.MethodPost, fmt.Sprintf("/%s/pulls/%d/files/reviews/comments", repo, pr.Index), "application/x-www-form-urlencoded", strings.NewReader(form.Encode())); err != nil {
-			return fmt.Errorf("reply to the reviewer's comment %d: %w", c.ID, err)
+		if err := replyOnComment(do, repo, pr.Index, c, pr.Head.Sha, "Why does this matter? If your instructions name a word to put first, put it first."); err != nil {
+			return err
 		}
 		replies++
 	}
@@ -8668,6 +8676,26 @@ func (k *check) pullReviews(ctx context.Context, r *report) error {
 	r.expect(len(posted) == replies && failed() == failures, "every reply posted (%d of %d)", len(posted), replies)
 	k.pullReviewTurns(r, t)
 	return nil
+}
+
+// pullTurnsTrace notes what each turn that gave no answer did: its tool calls with their results, and its last words,
+// as the scenario's repo and its journal are gone after the run.
+func pullTurnsTrace(r *report, t *task) {
+	for _, st := range t.all("turn.started", nil) {
+		mine := func(e event) bool { return e.Turn == st.Turn }
+		if len(t.all("review.completed", mine))+len(t.all("pull.replied", mine)) > 0 {
+			continue
+		}
+		for _, c := range t.all("tool.call", mine) {
+			res, _ := t.result(c.str("call_id"))
+			r.add(note, "turn %s called %s: %s %s", short(st.Turn), c.str("tool"), cmp.Or(res.str("status"), "no result"), shortN(res.str("output"), 600))
+		}
+		last := "none"
+		if m := t.all("message.agent", mine); len(m) > 0 {
+			last = shortN(m[len(m)-1].str("text"), 600)
+		}
+		r.add(note, "turn %s gave no answer; its last words: %s", short(st.Turn), last)
+	}
 }
 
 // pullReviewers adds a Claude Code and a Codex reviewer of the owner's to their Reviewers; undo puts the list back and
@@ -8776,4 +8804,1097 @@ func (k *check) pullReviewTurns(r *report, t *task) {
 		started[e.Turn] = true
 	}
 	r.add(note, "%d turns, %d review answers, %d replies", len(started), len(t.all("review.completed", nil)), len(t.all("pull.replied", nil)))
+}
+
+// pullFlow is the pull-reviews-flow scenario's repo and the review task of each of its pull requests.
+type pullFlow struct {
+	k      *check
+	r      *report
+	repo   string
+	tasks  map[int64]*task
+	read   map[string]int64 // the index of each task read, by title
+	seen   map[int64]bool   // the task indexes read
+	top    int64            // the highest of them
+	draftN int64            // open to the end, for the forged success
+	missed bool             // a step the next ones build on wasn't seen, so the scenario stops
+}
+
+// pullReviewsFlow is the check with real sign-ins of issue 1476, one report
+// line per item: first with a Claude Code and a Codex reviewer, then Claude Code alone with the approval option on, and
+// a second account's fork, then that account as a writer. Not scripted: the server stopped between an answer and its posting (the check can't place a
+// stop in that gap) and switching on over a forged success (none can be written since #1466).
+func (k *check) pullReviewsFlow(ctx context.Context, r *report) error {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return err
+	}
+	tag := hex.EncodeToString(b)
+	name := "real-cli-check-flow-" + tag[:8]
+	f := &pullFlow{k: k, r: r, repo: k.owner + "/" + name, tasks: map[int64]*task{}, read: map[string]int64{}, seen: map[int64]bool{}}
+	if err := k.c.call(ctx, http.MethodPost, "/user/repos", map[string]any{"name": name, "private": true, "auto_init": true, "default_branch": "main"}, nil); err != nil {
+		return fmt.Errorf("create %s: %w", name, err)
+	}
+	k.mu.Lock()
+	k.extraRepos = append(k.extraRepos, f.repo)
+	k.mu.Unlock()
+	reviewers, undo, err := k.pullReviewers(ctx, tag)
+	defer undo(r)
+	if err != nil {
+		return err
+	}
+	on := true
+	if err := f.settings(ctx, api.AgentRepoPullReviewsOption{Enabled: &on, Reviewers: &reviewers}); err != nil {
+		return err
+	}
+	if err := f.sameRepo(ctx); err != nil || f.missed || ctx.Err() != nil {
+		return err
+	}
+	if err := f.settings(ctx, api.AgentRepoPullReviewsOption{Reviewers: &[]int64{reviewers[0]}, CountApproval: &on}); err != nil {
+		return err
+	}
+	if err := f.draft(ctx); err != nil || f.missed || ctx.Err() != nil {
+		return err
+	}
+	if err := f.closedMidReview(ctx); err != nil || f.missed || ctx.Err() != nil {
+		return err
+	}
+	if err := f.fork(ctx, tag); err != nil || f.missed || ctx.Err() != nil {
+		return err
+	}
+	return f.forgedSuccess(ctx)
+}
+
+func (f *pullFlow) settings(ctx context.Context, opt api.AgentRepoPullReviewsOption) error {
+	if err := f.k.c.call(ctx, http.MethodPut, "/repos/"+f.repo+"/agents/pull-reviews", opt, nil); err != nil {
+		return fmt.Errorf("change the repo's review settings: %w", err)
+	}
+	return nil
+}
+
+// commit adds a file to branch, made from base when base isn't empty, as cl, and answers the commit.
+func (f *pullFlow) commit(ctx context.Context, cl *client, repo, base, branch, path, content string) (string, error) {
+	opt := map[string]any{"branch": branch, "message": "Add " + path, "files": []map[string]string{
+		{"operation": "create", "path": path, "content": base64.StdEncoding.EncodeToString([]byte(content))},
+	}}
+	if base != "" {
+		opt["branch"], opt["new_branch"] = base, branch
+	}
+	var res api.FilesResponse
+	if err := cl.call(ctx, http.MethodPost, "/repos/"+repo+"/contents", opt, &res); err != nil {
+		return "", fmt.Errorf("commit %s to %s: %w", path, branch, err)
+	}
+	return res.Commit.SHA, nil
+}
+
+func (f *pullFlow) open(ctx context.Context, cl *client, head, title string) (*api.PullRequest, error) {
+	var pr api.PullRequest
+	if err := cl.call(ctx, http.MethodPost, "/repos/"+f.repo+"/pulls", api.CreatePullRequestOption{Head: head, Base: "main", Title: title}, &pr); err != nil {
+		return nil, fmt.Errorf("open %q: %w", title, err)
+	}
+	return &pr, nil
+}
+
+func (f *pullFlow) pull(ctx context.Context, n int64) (*api.PullRequest, error) {
+	var pr api.PullRequest
+	return &pr, f.k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d", f.repo, n), nil, &pr)
+}
+
+func (f *pullFlow) edit(ctx context.Context, n int64, opt api.EditPullRequestOption) error {
+	return f.k.c.call(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/pulls/%d", f.repo, n), opt, nil)
+}
+
+// task finds the pull request's review task within limit; nil when there is none yet. Review tasks are unlisted, so
+// it reads the repo's tasks by index, numbered as they were made.
+func (f *pullFlow) task(ctx context.Context, n int64, limit time.Duration) (*task, error) {
+	if t := f.tasks[n]; t != nil {
+		return t, t.sync(ctx)
+	}
+	title := fmt.Sprintf("Reviews of pull request #%d", n)
+	for deadline := time.Now().Add(limit); ; {
+		for i := int64(1); f.read[title] == 0 && i <= f.top+5; i++ { // a deleted or unmade task leaves its index unused
+			if f.seen[i] {
+				continue
+			}
+			var info api.AgentTask
+			err := f.k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/agents/tasks/%d", f.repo, i), nil, &info)
+			if a, ok := errors.AsType[*apiError](err); ok && a.status == http.StatusNotFound {
+				continue
+			} else if err != nil {
+				return nil, fmt.Errorf("read task #%d: %w", i, err)
+			}
+			f.seen[i], f.top = true, max(f.top, i)
+			f.read[info.Title] = i
+		}
+		if i := f.read[title]; i > 0 {
+			t := &task{c: f.k.c, repo: f.repo, index: i, answered: map[string]bool{}, r: f.r}
+			f.tasks[n] = t
+			return t, t.sync(ctx)
+		}
+		if time.Now().After(deadline) {
+			return nil, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+func pullFailures(t *task) int {
+	return len(t.all("review.skipped", nil)) + len(t.all("turn.failed", nil)) + len(t.all("pull.review_dropped", nil))
+}
+
+// posted waits until the pull request's task has posted want reviews in all, or a review failed; false says why.
+func (f *pullFlow) posted(ctx context.Context, n int64, want int, what string) (*task, bool, error) {
+	t, err := f.task(ctx, n, 2*time.Minute)
+	if err != nil || t == nil {
+		f.r.add(notSeen, "%s: no review task for #%d within 2 minutes", what, n)
+		f.missed = true
+		return nil, false, err
+	}
+	failures := pullFailures(t)
+	done, err := t.wait(ctx, 15*time.Minute, "", func() bool {
+		return len(t.all("pull.review_posted", nil)) >= want || pullFailures(t) > failures
+	})
+	if err != nil || !done || pullFailures(t) > failures {
+		f.r.add(notSeen, "%s: %d of %d reviews posted on #%d (%s)", what, len(t.all("pull.review_posted", nil)), want, n, t.outcome())
+		f.missed = true
+		return t, false, err
+	}
+	return t, true, nil
+}
+
+// lastRanges are the bases the last n review requests read from.
+func lastRanges(t *task, n int) []string {
+	reqs := t.all("review.requested", nil)
+	var bases []string
+	for _, e := range reqs[max(0, len(reqs)-n):] {
+		bases = append(bases, e.str("base_sha"))
+	}
+	return bases
+}
+
+// waits checks the pull request got no review request for a minute and its head's check is pending with want.
+func (f *pullFlow) waits(ctx context.Context, n int64, head, want, what string) error {
+	quiet, err := f.quiet(ctx, n)
+	if err != nil {
+		return err
+	}
+	status := f.reviewStatus(ctx, head)
+	f.r.expect(quiet && strings.HasPrefix(status, "pending "+want), "%s (anorak-review: %s)", what, status)
+	return nil
+}
+
+// quiet says whether the pull request got no review request for a minute.
+func (f *pullFlow) quiet(ctx context.Context, n int64) (bool, error) {
+	before := 0
+	if t := f.tasks[n]; t != nil {
+		before = len(t.all("review.requested", nil))
+	}
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-time.After(time.Minute):
+	}
+	t, err := f.task(ctx, n, 0)
+	if err != nil || t == nil {
+		return t == nil, err
+	}
+	return len(t.all("review.requested", nil)) == before, nil
+}
+
+// reviewStatus is the anorak-review check of the commit, empty when there is none.
+func (f *pullFlow) reviewStatus(ctx context.Context, sha string) string {
+	var statuses []*api.CommitStatus
+	if err := f.k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/statuses?limit=50", f.repo, sha), nil, &statuses); err != nil {
+		return "unreadable: " + short(err.Error())
+	}
+	for _, s := range statuses { // newest first
+		if s.Context == "anorak-review" {
+			return string(s.State) + " " + s.Description
+		}
+	}
+	return ""
+}
+
+func (f *pullFlow) reviews(ctx context.Context, n int64) []*api.PullReview {
+	var reviews []*api.PullReview
+	if err := f.k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d/reviews", f.repo, n), nil, &reviews); err != nil {
+		f.r.add(notSeen, "read #%d's reviews: %s", n, short(err.Error()))
+	}
+	return reviews
+}
+
+// sameRepo runs the first pull request with both reviewers: its reviews, a push, a force-push, a reply, /review over
+// a pending review of the owner's, and Apply; it closes it after.
+func (f *pullFlow) sameRepo(ctx context.Context) error {
+	h1, err := f.commit(ctx, f.k.c, f.repo, "main", "a", "src/average.go", "package src\n\n// Average is the mean of xs.\n"+
+		"func Average(xs []int) int {\n\tsum := 0\n\tfor i := 1; i < len(xs); i++ {\n\t\tsum += xs[i]\n\t}\n\treturn sum / len(xs)\n}\n")
+	if err != nil {
+		return err
+	}
+	pr, err := f.open(ctx, f.k.c, "a", "Add Average")
+	if err != nil {
+		return err
+	}
+	n := pr.Index
+	t, ok, err := f.posted(ctx, n, 2, "a same-repository pull request")
+	if !ok {
+		return err
+	}
+	f.r.expect(len(f.reviews(ctx, n)) == 2, "a same-repository pull request reviewed by Claude Code and Codex")
+
+	h2, err := f.commit(ctx, f.k.c, f.repo, "", "a", "src/max.go", "package src\n\n// Max is the largest of xs.\n"+
+		"func Max(xs []int) int {\n\tm := 0\n\tfor _, x := range xs {\n\t\tif x > m {\n\t\t\tm = x\n\t\t}\n\t}\n\treturn m\n}\n")
+	if err != nil {
+		return err
+	}
+	if _, ok, err := f.posted(ctx, n, 4, "a push"); !ok {
+		return err
+	}
+	bases := lastRanges(t, 2)
+	f.r.expect(slices.Equal(bases, []string{h1, h1}), "a push reviewed from the last reviewed head %s (%v)", short(h1), bases)
+
+	m1, err := f.commit(ctx, f.k.c, f.repo, "", "main", "NOTES.md", "Notes.\n")
+	if err != nil {
+		return err
+	}
+	if err := f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/update?style=rebase", f.repo, n), nil, nil); err != nil {
+		return fmt.Errorf("rebase #%d (a force-push): %w", n, err)
+	}
+	if _, ok, err := f.posted(ctx, n, 6, "a force-push"); !ok {
+		return err
+	}
+	bases = lastRanges(t, 2)
+	f.r.expect(slices.Equal(bases, []string{m1, m1}) && h2 != "", "a force-push reviewed whole, from the merge base %s (%v)", short(m1), bases)
+
+	if err := f.reply(ctx, t, n); err != nil {
+		return err
+	}
+	if err := f.reviewCommand(ctx, t, n, m1); err != nil {
+		return err
+	}
+	if err := f.apply(ctx, n); err != nil {
+		return err
+	}
+	closed := "closed"
+	return f.edit(ctx, n, api.EditPullRequestOption{State: &closed}) // its Apply's commit asks no more reviews of the node
+}
+
+// reply answers one of the reviewer's code comments and waits for the reviewer's reply.
+func (f *pullFlow) reply(ctx context.Context, t *task, n int64) error {
+	pr, err := f.pull(ctx, n)
+	if err != nil {
+		return err
+	}
+	comments := f.k.pullReviewsPosted(ctx, &report{}, f.repo, n, "\x00")
+	if len(comments) == 0 {
+		f.r.add(note, "a reply answered: not tried, the reviewers left no code comment")
+		return nil
+	}
+	do, err := f.k.webSession(ctx)
+	if err != nil {
+		return err
+	}
+	if err := replyOnComment(do, f.repo, n, comments[len(comments)-1], pr.Head.Sha, "Why does this matter?"); err != nil {
+		return err
+	}
+	before, failures := len(t.all("pull.reply_posted", nil)), pullFailures(t)
+	done, err := t.wait(ctx, 10*time.Minute, "", func() bool { return len(t.all("pull.reply_posted", nil)) > before || pullFailures(t) > failures })
+	if err != nil {
+		return err
+	}
+	answered := false
+	if replies := t.all("pull.reply_posted", nil); done && len(replies) > before {
+		id, _ := replies[before].Data["comment_id"].(float64)
+		answered = id > 0
+	}
+	f.r.expect(answered && pullFailures(t) == failures, "a reply answered (%s)", t.outcome())
+	return nil
+}
+
+// replyOnComment replies in the conversation of a code comment as the web page's Reply does.
+func replyOnComment(do webDo, repo string, n int64, c *api.PullReviewComment, head, text string) error {
+	form := url.Values{
+		"origin": {"diff"}, "side": {"proposed"}, "path": {c.Path}, "line": {strconv.Itoa(int(c.LineNum))},
+		"reply": {strconv.FormatInt(c.ReviewID, 10)}, "single_review": {"true"}, "latest_commit_id": {head}, "content": {text},
+	}
+	if _, _, err := do(http.MethodPost, fmt.Sprintf("/%s/pulls/%d/files/reviews/comments", repo, n), "application/x-www-form-urlencoded", strings.NewReader(form.Encode())); err != nil {
+		return fmt.Errorf("reply to the reviewer's comment %d: %w", c.ID, err)
+	}
+	return nil
+}
+
+// reviewCommand leaves a pending review of the owner's, writes /review, and checks the whole pull request is reviewed
+// and the pending review left as it was.
+func (f *pullFlow) reviewCommand(ctx context.Context, t *task, n int64, mergeBase string) error {
+	var pending api.PullReview
+	if err := f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/reviews", f.repo, n), api.CreatePullReviewOptions{
+		Event: api.ReviewStatePending, Body: "My own notes, not sent yet.",
+	}, &pending); err != nil {
+		return fmt.Errorf("start a pending review: %w", err)
+	}
+	if err := f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/comments", f.repo, n), api.CreateIssueCommentOption{Body: "/review"}, nil); err != nil {
+		return fmt.Errorf("write /review: %w", err)
+	}
+	want := len(t.all("pull.review_posted", nil)) + 2
+	if _, ok, err := f.posted(ctx, n, want, "/review"); !ok {
+		return err
+	}
+	bases := lastRanges(t, 2)
+	f.r.expect(slices.Equal(bases, []string{mergeBase, mergeBase}), "/review reviewed the whole pull request (%v)", bases)
+	var after api.PullReview
+	if err := f.k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d/reviews/%d", f.repo, n, pending.ID), nil, &after); err != nil {
+		f.r.add(notSeen, "the owner's pending review left alone: %s", short(err.Error()))
+		return nil
+	}
+	f.r.expect(after.State == api.ReviewStatePending && after.Body == pending.Body, "the owner's pending review left alone (%s)", after.State)
+	return nil
+}
+
+// apply applies one of the reviewers' suggested changes and checks it is the pull request's new head.
+func (f *pullFlow) apply(ctx context.Context, n int64) error {
+	var picked *api.PullReviewComment
+	if all := f.suggestions(ctx, n); len(all) > 0 {
+		picked = all[len(all)-1]
+	}
+	if picked == nil {
+		f.r.add(note, "Apply: not tried, the reviewers suggested no change on the head")
+		return nil
+	}
+	var applied api.AgentSuggestionApplied
+	if err := f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/comments/%d/apply", f.repo, picked.ID), nil, &applied); err != nil {
+		f.r.add(notSeen, "Apply of comment %d: %s", picked.ID, short(err.Error()))
+		return nil
+	}
+	pr, err := f.pull(ctx, n)
+	if err != nil {
+		return err
+	}
+	f.r.expect(applied.SHA != "" && pr.Head.Sha == applied.SHA, "Apply committed the suggestion as the head (%s)", short(applied.SHA))
+	return nil
+}
+
+// draft opens a draft, which waits, then marks it ready: with the approval option on, the owner's own pull request
+// gets a plain review.
+func (f *pullFlow) draft(ctx context.Context) error {
+	head, err := f.commit(ctx, f.k.c, f.repo, "main", "b", "docs/intro.md", "# Intro\n\nThis repository holds small helpers.\n")
+	if err != nil {
+		return err
+	}
+	pr, err := f.open(ctx, f.k.c, "b", "WIP: Add an intro")
+	if err != nil {
+		return err
+	}
+	f.draftN = pr.Index
+	if err := f.waits(ctx, pr.Index, head, "Draft: reviewed when marked ready", "a draft waits"); err != nil {
+		return err
+	}
+	if err := f.edit(ctx, pr.Index, api.EditPullRequestOption{Title: "Add an intro"}); err != nil {
+		return fmt.Errorf("mark #%d ready: %w", pr.Index, err)
+	}
+	if _, ok, err := f.posted(ctx, pr.Index, 1, "a draft reviewed when ready"); !ok {
+		return err
+	}
+	f.r.add(seen, "a draft reviewed when ready")
+	f.noneApproves(ctx, pr.Index, "with the approval option on, the owner's own pull request gets a plain review")
+	return nil
+}
+
+// closedMidReview closes a pull request while its review runs, then reopens it for a new review.
+func (f *pullFlow) closedMidReview(ctx context.Context) error {
+	if _, err := f.commit(ctx, f.k.c, f.repo, "main", "c", "src/clamp.go", "package src\n\n// Clamp keeps x within lo and hi.\n"+
+		"func Clamp(x, lo, hi int) int {\n\tif x < lo {\n\t\treturn lo\n\t}\n\tif x > hi {\n\t\treturn hi\n\t}\n\treturn x\n}\n"); err != nil {
+		return err
+	}
+	pr, err := f.open(ctx, f.k.c, "c", "Add Clamp")
+	if err != nil {
+		return err
+	}
+	t, err := f.task(ctx, pr.Index, 2*time.Minute)
+	if err != nil || t == nil {
+		f.r.add(notSeen, "a pull request closed during a review: no review task within 2 minutes")
+		f.missed = true
+		return err
+	}
+	if done, err := t.wait(ctx, 10*time.Minute, "", func() bool { return len(t.all("turn.started", nil)) > 0 }); err != nil || !done {
+		f.r.add(notSeen, "a pull request closed during a review: its review never started (%s)", t.outcome())
+		f.missed = true
+		return err
+	}
+	closed, open := "closed", "open"
+	if err := f.edit(ctx, pr.Index, api.EditPullRequestOption{State: &closed}); err != nil {
+		return fmt.Errorf("close #%d: %w", pr.Index, err)
+	}
+	shut, err := f.pull(ctx, pr.Index)
+	if err != nil || shut.Closed == nil {
+		return fmt.Errorf("read #%d's close: %v", pr.Index, err)
+	}
+	closeAt := shut.Closed.Add(time.Second) // closed_at is in whole seconds, so a posting in that second may come first
+	if done, err := t.wait(ctx, 5*time.Minute, "", func() bool { return t.ended() }); err != nil || !done {
+		f.r.add(notSeen, "a pull request closed during a review: its turn didn't end (%s)", t.outcome())
+		f.missed = true
+		return err
+	}
+	if slices.ContainsFunc(t.all("pull.review_posted", nil), func(e event) bool { return e.Time.Before(closeAt) }) {
+		f.r.add(note, "a pull request closed during a review: not tried, its review was posted before the close")
+	} else {
+		f.r.expect(len(t.all("pull.review_posted", nil)) == 0, "a pull request closed during a review gets no review posted")
+	}
+	if err := f.edit(ctx, pr.Index, api.EditPullRequestOption{State: &open}); err != nil {
+		return fmt.Errorf("reopen #%d: %w", pr.Index, err)
+	}
+	if _, ok, err := f.posted(ctx, pr.Index, len(t.all("pull.review_posted", nil))+1, "reopened, it gets a new review"); !ok {
+		return err
+	}
+	f.r.add(seen, "reopened, it gets a new review")
+	return nil
+}
+
+// fork has a second account's fork open a pull request, which waits for the owner's yes; a later push is reviewed
+// without another, and it waits again after a close and reopen. With the approval option on, the second account's
+// pull request is approved when the reviewer says Looks good, and a push and Review again withdraw that.
+func (f *pullFlow) fork(ctx context.Context, tag string) error {
+	login, password := "rcc-flow-"+tag[:8], "Rcc-flow-"+tag+"-pw1"
+	if err := f.k.c.call(ctx, http.MethodPost, "/admin/users", map[string]any{"username": login, "email": login + "@example.com", "password": password, "must_change_password": false}, nil); err != nil {
+		return fmt.Errorf("make the second account: %w", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := f.k.c.call(ctx, http.MethodDelete, "/admin/users/"+login+"?purge=true", nil, nil); err != nil {
+			f.r.add(notSeen, "cleanup: delete the second account %s: %s", login, short(err.Error()))
+		}
+	}()
+	them := &client{base: f.k.c.base, auth: "Basic " + base64.StdEncoding.EncodeToString([]byte(login+":"+password)), hc: http.Client{Timeout: 30 * time.Second}}
+	if err := f.k.c.call(ctx, http.MethodPut, "/repos/"+f.repo+"/collaborators/"+login, map[string]string{"permission": "read"}, nil); err != nil {
+		return fmt.Errorf("make the second account a reader: %w", err)
+	}
+	var fork api.Repository
+	if err := them.call(ctx, http.MethodPost, "/repos/"+f.repo+"/forks", api.CreateForkOption{}, &fork); err != nil {
+		return fmt.Errorf("fork as the second account: %w", err)
+	}
+	if _, err := f.commit(ctx, them, fork.FullName, "main", "f", "docs/usage.md", "# Usage\n\nImport the package and call its helpers.\n"); err != nil {
+		return err
+	}
+	pr, err := f.open(ctx, them, login+":f", "Add usage notes")
+	if err != nil {
+		return err
+	}
+	n := pr.Index
+	const waiting = "Waiting for a yes from someone with write access"
+	if err := f.waits(ctx, n, pr.Head.Sha, waiting, "a fork's pull request waits"); err != nil {
+		return err
+	}
+	if err := f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/agent-review", f.repo, n), api.AgentPullReviewAskOption{Action: "yes", Head: pr.Head.Sha}, nil); err != nil {
+		return fmt.Errorf("say yes to #%d: %w", n, err)
+	}
+	t, ok, err := f.posted(ctx, n, 1, "a fork's pull request reviewed after the yes")
+	if !ok {
+		return err
+	}
+	f.r.add(seen, "a fork's pull request reviewed after the yes")
+	f.notApproved(ctx, t, n, "a fork's pull request not approved on Looks good, also after the yes")
+
+	if _, err := f.commit(ctx, them, fork.FullName, "", "f", "docs/faq.md", "# FAQ\n\nAsk in the issues.\n"); err != nil {
+		return err
+	}
+	if _, ok, err := f.posted(ctx, n, 2, "a later push reviewed without another yes"); !ok {
+		return err
+	}
+	f.r.add(seen, "a later push to the fork reviewed without another yes")
+	head, err := f.pull(ctx, n)
+	if err != nil {
+		return err
+	}
+	closed, open := "closed", "open"
+	if err := f.edit(ctx, n, api.EditPullRequestOption{State: &closed}); err != nil {
+		return fmt.Errorf("close #%d: %w", n, err)
+	}
+	if err := f.edit(ctx, n, api.EditPullRequestOption{State: &open}); err != nil {
+		return fmt.Errorf("reopen #%d: %w", n, err)
+	}
+	if err := f.waits(ctx, n, head.Head.Sha, waiting, "the fork's pull request waits again after a close and reopen"); err != nil || f.missed {
+		return err
+	}
+	return f.writer(ctx, them, login)
+}
+
+// writer makes the second account a writer, whose own pull request Looks good approves in the admin's name, and
+// checks a push and Review again withdraw that approval.
+func (f *pullFlow) writer(ctx context.Context, them *client, login string) error {
+	if err := f.k.c.call(ctx, http.MethodPut, "/repos/"+f.repo+"/collaborators/"+login, map[string]string{"permission": "write"}, nil); err != nil {
+		return fmt.Errorf("make the second account a writer: %w", err)
+	}
+	if _, err := f.commit(ctx, them, f.repo, "main", "w", "docs/install.md", "# Install\n\nAdd the package to your module.\n"); err != nil {
+		return err
+	}
+	pr, err := f.open(ctx, them, "w", "Add install notes")
+	if err != nil {
+		return err
+	}
+	n := pr.Index
+	t, ok, err := f.posted(ctx, n, 1, "the second account's pull request, as a writer, reviewed")
+	if !ok {
+		return err
+	}
+	approved := f.approval(ctx, t, n, "the second account's pull request approved on Looks good")
+
+	if _, err := f.commit(ctx, them, f.repo, "", "w", "docs/upgrade.md", "# Upgrade\n\nRead the changelog first.\n"); err != nil {
+		return err
+	}
+	if _, ok, err := f.posted(ctx, n, 2, "a push to the writer's pull request reviewed"); !ok {
+		return err
+	}
+	f.withdrawn(ctx, t, n, approved, 1, "the approval withdrawn by a push")
+	approved = f.approval(ctx, t, n, "approved again on Looks good")
+
+	head, err := f.pull(ctx, n)
+	if err != nil {
+		return err
+	}
+	if err := f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/agent-review", f.repo, n), api.AgentPullReviewAskOption{Action: "review", Head: head.Head.Sha}, nil); err != nil {
+		return fmt.Errorf("Review again on #%d: %w", n, err)
+	}
+	if _, ok, err := f.posted(ctx, n, 3, "Review again"); !ok {
+		return err
+	}
+	f.withdrawn(ctx, t, n, approved, 2, "the approval withdrawn by Review again")
+	return nil
+}
+
+// approval is the reviewer's approving review of the latest answer, when it said Looks good; a Changes needed answer
+// is only noted, as the engine decides it.
+func (f *pullFlow) approval(ctx context.Context, t *task, n int64, what string) int64 {
+	done := t.all("review.completed", nil)
+	if len(done) == 0 || done[len(done)-1].str("verdict") != string(agent.VerdictSignOff) {
+		f.r.add(note, "%s: not tried, the reviewer asked for changes", what)
+		return 0
+	}
+	for _, rv := range slices.Backward(f.reviews(ctx, n)) {
+		if rv.State == api.ReviewStateApproved && !rv.Dismissed {
+			f.r.add(seen, "%s (review %d)", what, rv.ID)
+			return rv.ID
+		}
+	}
+	f.r.add(notSeen, "%s: no approving review", what)
+	return 0
+}
+
+// notApproved checks no review of the pull request is an approval, when its latest answer was Looks good.
+func (f *pullFlow) notApproved(ctx context.Context, t *task, n int64, what string) {
+	done := t.all("review.completed", nil)
+	if len(done) == 0 || done[len(done)-1].str("verdict") != string(agent.VerdictSignOff) {
+		f.r.add(note, "%s: not tried, the reviewer asked for changes", what)
+		return
+	}
+	f.noneApproves(ctx, n, what)
+}
+
+// noneApproves checks no review of the pull request is an approval; a failed read is reported as such alone.
+func (f *pullFlow) noneApproves(ctx context.Context, n int64, what string) {
+	var reviews []*api.PullReview
+	if err := f.k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d/reviews", f.repo, n), nil, &reviews); err != nil {
+		f.r.add(notSeen, "%s: read #%d's reviews: %s", what, n, short(err.Error()))
+		return
+	}
+	f.r.expect(!slices.ContainsFunc(reviews, func(rv *api.PullReview) bool { return rv.State == api.ReviewStateApproved }), "%s", what)
+}
+
+// withdrawn checks the approving review was dismissed, and not by a posting after the first `before` ones, each of
+// which names the approvals it withdrew: so the push or Review again did it.
+func (f *pullFlow) withdrawn(ctx context.Context, t *task, n, id int64, before int, what string) {
+	if id == 0 {
+		f.r.add(note, "%s: not tried, nothing was approved", what)
+		return
+	}
+	var rv api.PullReview
+	if err := f.k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d/reviews/%d", f.repo, n, id), nil, &rv); err != nil {
+		f.r.add(notSeen, "%s: %s", what, short(err.Error()))
+		return
+	}
+	byPosting := slices.ContainsFunc(t.all("pull.review_posted", nil)[before:], func(e event) bool {
+		ids, _ := e.Data["dismissed"].([]any)
+		return slices.Contains(ids, any(float64(id)))
+	})
+	f.r.expect(rv.Dismissed && !byPosting, "%s (review %d; dismissed %v, by the next review %v)", what, id, rv.Dismissed, byPosting)
+}
+
+// forgedSuccess requires anorak-review in branch protection, then sends a success on it through REST, which is refused.
+func (f *pullFlow) forgedSuccess(ctx context.Context) error {
+	if err := f.k.c.call(ctx, http.MethodPost, "/repos/"+f.repo+"/branch_protections", api.CreateBranchProtectionOption{
+		RuleName: "main", EnableStatusCheck: true, StatusCheckContexts: []string{"anorak-review"},
+	}, nil); err != nil {
+		return fmt.Errorf("require anorak-review on main: %w", err)
+	}
+	pr, err := f.pull(ctx, f.draftN)
+	if err != nil {
+		return err
+	}
+	err = f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/statuses/%s", f.repo, pr.Head.Sha), map[string]string{"state": "success", "context": "anorak-review"}, nil)
+	a, refused := errors.AsType[*apiError](err)
+	f.r.expect(refused && a.status == http.StatusUnprocessableEntity, "anorak-review required in branch protection, a success sent through REST refused (%v)", err)
+	return nil
+}
+
+// pullFixes is the check with real sign-ins of issue 1479: Fix with an
+// agent held because the pull request moved, held because the task's branch was rewritten, landed by Claude Code and by
+// Codex, and the reviewer reviewing the landed commit. Landing waits for the fix task's own review, so each change is
+// made while that review runs, once the task's branch moved past the head it started from.
+func (k *check) pullFixes(ctx context.Context, r *report) error {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return err
+	}
+	tag := hex.EncodeToString(b)
+	name := "real-cli-check-fix-" + tag[:8]
+	f := &pullFlow{k: k, r: r, repo: k.owner + "/" + name, tasks: map[int64]*task{}, read: map[string]int64{}, seen: map[int64]bool{}}
+	if err := k.c.call(ctx, http.MethodPost, "/user/repos", map[string]any{"name": name, "private": true, "auto_init": true, "default_branch": "main"}, nil); err != nil {
+		return fmt.Errorf("create %s: %w", name, err)
+	}
+	k.mu.Lock()
+	k.extraRepos = append(k.extraRepos, f.repo)
+	k.mu.Unlock()
+	agents, undo, err := k.fixAgents(ctx, tag)
+	defer undo(r)
+	if err != nil {
+		return err
+	}
+	on := true
+	if err := f.settings(ctx, api.AgentRepoPullReviewsOption{Enabled: &on, Reviewers: &[]int64{agents.reviewer}}); err != nil {
+		return err
+	}
+	if _, err := f.commit(ctx, f.k.c, f.repo, "main", "fix", "src/sum.go", "package src\n\n// Sum adds a and b.\n"+
+		"func Sum(a, b int) int {\n\treturn a - b\n}\n"); err != nil {
+		return err
+	}
+	if _, err := f.commit(ctx, f.k.c, f.repo, "", "fix", "src/greet.go", "package src\n\n// Greet greets name.\n"+
+		"func Greet(name string) string {\n\treturn \"Hello, \" + \"name\"\n}\n"); err != nil {
+		return err
+	}
+	pr, err := f.open(ctx, f.k.c, "fix", "Add Sum and Greet")
+	if err != nil {
+		return err
+	}
+	n := pr.Index
+	t, ok, err := f.posted(ctx, n, 1, "the pull request reviewed")
+	if !ok {
+		return err
+	}
+	suggestions := f.suggestions(ctx, n)
+	if len(suggestions) < 2 {
+		if err := f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/comments", f.repo, n), api.CreateIssueCommentOption{Body: "/review"}, nil); err != nil {
+			return fmt.Errorf("write /review: %w", err)
+		}
+		if _, ok, err := f.posted(ctx, n, len(t.all("pull.review_posted", nil))+1, "/review for more suggested changes"); !ok {
+			return err
+		}
+		suggestions = f.suggestions(ctx, n)
+	}
+	r.add(note, "%d suggested changes on the head", len(suggestions))
+	if len(suggestions) == 0 {
+		var findings []string
+		for _, e := range t.all("review.completed", nil) {
+			list, _ := e.Data["findings"].([]any)
+			findings = append(findings, fmt.Sprintf("%s with %d findings", e.str("verdict"), len(list)))
+		}
+		r.add(notSeen, "every fix: the reviewer suggested no change (%s)", strings.Join(findings, "; "))
+		return nil
+	}
+	first := suggestions[0]
+
+	// held, moved: someone pushes to the pull request while the fix is reviewed. A fix that lands anyway, before the change
+	// or because the change came too late, stands for Claude Code's landing, and the cases after it are skipped.
+	landed := ""
+	ft, start, ok, err := f.fixUntilReviewed(ctx, n, first.ID, "moved")
+	if err != nil {
+		return err
+	}
+	if ok && f.stillReviewed(ctx, ft, "moved") {
+		if err := t.sync(ctx); err != nil {
+			return err
+		}
+		reviews := len(t.all("pull.review_posted", nil))
+		pushed, err := f.commit(ctx, f.k.c, f.repo, "", "fix", "NOTES.md", "Notes.\n")
+		if err != nil {
+			return err
+		}
+		reason, err := f.fixEnded(ctx, ft)
+		if err != nil {
+			return err
+		}
+		head, err := f.pull(ctx, n)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(reason, "landed ") {
+			r.add(notSeen, "Claude Code's fix held (moved): inconclusive, it landed before the push (%s)", reason)
+		} else {
+			r.expect(reason == "held moved" && head.Head.Sha == pushed, "Claude Code's fix held: the pull request moved on (%s, head %s, started at %s)", reason, short(head.Head.Sha), short(start))
+			if _, ok, err := f.posted(ctx, n, reviews+1, "the push reviewed"); !ok {
+				return err
+			}
+		}
+	}
+	if landed, err = f.landedFirst(ctx, ft); err != nil {
+		return err
+	}
+
+	// held, rewritten: the owner moves the task's branch off the head it started from while the fix is reviewed
+	if landed == "" {
+		ft, _, ok, err := f.fixUntilReviewed(ctx, n, first.ID, "rewritten")
+		if err != nil {
+			return err
+		}
+		if ok && f.stillReviewed(ctx, ft, "rewritten") {
+			mainTip, err := f.tip(ctx, "main")
+			if err != nil {
+				return err
+			}
+			before, err := f.pull(ctx, n)
+			if err != nil {
+				return err
+			}
+			if err := f.k.c.call(ctx, http.MethodPut, "/repos/"+f.repo+"/branches/"+ft.info.Branch, api.UpdateBranchRepoOption{NewCommitID: mainTip, Force: true}, nil); err != nil {
+				r.add(notSeen, "Claude Code's fix held, the task's branch rewritten: the owner couldn't move %s (%s)", ft.info.Branch, short(err.Error()))
+			} else {
+				reason, err := f.fixEnded(ctx, ft)
+				if err != nil {
+					return err
+				}
+				after, err := f.pull(ctx, n)
+				if err != nil {
+					return err
+				}
+				if strings.HasPrefix(reason, "landed ") {
+					r.add(notSeen, "Claude Code's fix held (rewritten): inconclusive, it landed before the move (%s)", reason)
+				} else {
+					r.expect(reason == "held rewritten" && after.Head.Sha == before.Head.Sha, "Claude Code's fix held: the task's branch was rewritten (%s)", reason)
+				}
+			}
+		}
+		if landed, err = f.landedFirst(ctx, ft); err != nil {
+			return err
+		}
+	}
+
+	// landed by Claude Code, then the reviewer reviews its commit from the head it reviewed last
+	if landed == "" {
+		if landed, err = f.fixLands(ctx, n, first.ID, "Claude Code"); err != nil || landed == "" {
+			return err
+		}
+	}
+	if err := t.sync(ctx); err != nil {
+		return err
+	}
+	failures := pullFailures(t)
+	reviewed, err := t.wait(ctx, 15*time.Minute, "", func() bool {
+		return len(t.all("pull.review_posted", func(e event) bool { return e.str("head") == landed })) > 0 || pullFailures(t) > failures
+	})
+	if err != nil {
+		return err
+	}
+	req, _ := t.find("review.requested", func(e event) bool { return e.str("head_sha") == landed })
+	base := ""
+	for _, e := range t.all("pull.review_posted", func(e event) bool { return e.Seq < req.Seq }) {
+		base = e.str("head")
+	}
+	r.expect(reviewed && req.str("head_sha") == landed && req.str("base_sha") == base, "the reviewer reviewed the fix's commit %s from the last reviewed head %s (%s..%s, %s)",
+		short(landed), short(base), short(req.str("base_sha")), short(req.str("head_sha")), t.outcome())
+	err = f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/comments/%d/apply", f.repo, first.ID), nil, nil)
+	a, isAPI := errors.AsType[*apiError](err)
+	r.expect(isAPI && a.status == http.StatusConflict && strings.Contains(a.body, "fixed"), "Apply refused once the fix landed%s", errNote(err))
+
+	// landed by Codex, on a suggestion in the other file, which Claude Code's fix didn't touch, else on a pull request of
+	// its own: reviews of the first one after its first didn't suggest the other file's change again
+	codexPull, other := n, slices.IndexFunc(suggestions, func(c *api.PullReviewComment) bool { return c.Path != first.Path })
+	if other < 0 {
+		if _, err := f.commit(ctx, f.k.c, f.repo, "main", "double", "src/double.go", "package src\n\n// Double doubles x.\n"+
+			"func Double(x int) int {\n\treturn x * 3\n}\n"); err != nil {
+			return err
+		}
+		pr, err := f.open(ctx, f.k.c, "double", "Add Double")
+		if err != nil {
+			return err
+		}
+		codexPull = pr.Index
+		if _, ok, err := f.posted(ctx, codexPull, 1, "the pull request for Codex's fix reviewed"); !ok {
+			return err
+		}
+		if suggestions = f.suggestions(ctx, codexPull); len(suggestions) > 0 {
+			other = len(suggestions) - 1
+		}
+	}
+	if other < 0 {
+		r.add(notSeen, "Codex's fix landed: not tried, the reviewer suggested no change outside %s, nor on a pull request of its own", first.Path)
+		return nil
+	}
+	if err := k.c.call(ctx, http.MethodPut, "/user/agents/lists", api.AgentLists{Coding: []int64{agents.codex}, Reviewers: []int64{agents.reviewer}}, nil); err != nil {
+		return fmt.Errorf("make the Codex agent the first coding agent: %w", err)
+	}
+	if _, err := f.fixLands(ctx, codexPull, suggestions[other].ID, "Codex"); err != nil {
+		return err
+	}
+	closed := "closed"
+	for _, p := range slices.Compact([]int64{n, codexPull}) {
+		if err := f.edit(ctx, p, api.EditPullRequestOption{State: &closed}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fixAgents are the scenario's agents: a Claude Code reviewer told to suggest lines for each finding (a review leaves
+// none otherwise when it isn't sure of them), a Claude Code coding agent on Haiku and a Codex one; the owner's lists hold
+// only the Claude Code ones for the run, and undo puts them back and removes the three.
+type fixAgents struct{ reviewer, claude, codex int64 }
+
+func (k *check) fixAgents(ctx context.Context, tag string) (a fixAgents, undo func(*report), err error) {
+	var lists api.AgentLists
+	var made []int64
+	undo = func(r *report) {
+		for _, id := range made {
+			if err := k.c.call(context.WithoutCancel(ctx), http.MethodDelete, fmt.Sprintf("/user/agents/profiles/%d", id), nil, nil); err != nil {
+				r.add(notSeen, "cleanup: the check's agent %d is left in Your agents: remove it (%s)", id, short(err.Error()))
+			}
+		}
+	}
+	if err := k.c.call(ctx, http.MethodGet, "/user/agents/lists", nil, &lists); err != nil {
+		return a, undo, fmt.Errorf("read the owner's agent lists: %w", err)
+	}
+	was := lists
+	removeMade := undo
+	undo = func(r *report) {
+		if err := k.c.call(context.WithoutCancel(ctx), http.MethodPut, "/user/agents/lists", was, nil); err != nil {
+			r.add(notSeen, "cleanup: the owner's Coding agents and Reviewers aren't put back: %s", short(err.Error()))
+		}
+		removeMade(r)
+	}
+	suggest := "With every finding, suggest the exact lines that fix it."
+	for _, e := range []struct {
+		name, engine, model, instructions string
+		id                                *int64
+	}{{"reviewer", agent.EngineClaude, claudeModel, suggest, &a.reviewer}, {"coder", agent.EngineClaude, "haiku", "", &a.claude}, {"coder", agent.EngineCodex, k.codexPick(), "", &a.codex}} {
+		var p api.AgentProfile
+		err := k.c.call(ctx, http.MethodPost, "/user/agents/profiles", api.CreateAgentProfileOption{Name: "real-cli-check " + e.name + " " + e.engine + " " + tag[:8], Engine: e.engine, Model: e.model, Instructions: e.instructions}, &p)
+		if err != nil {
+			return a, undo, fmt.Errorf("add the %s %s: %w", e.engine, e.name, err)
+		}
+		made = append(made, p.ID)
+		*e.id = p.ID
+	}
+	if err := k.c.call(ctx, http.MethodPut, "/user/agents/lists", api.AgentLists{Coding: []int64{a.claude}, Reviewers: []int64{a.reviewer}}, nil); err != nil {
+		return a, undo, fmt.Errorf("set the owner's agent lists for the run: %w", err)
+	}
+	return a, undo, nil
+}
+
+// suggestions are the reviewer's code comments with a suggested change on the pull request's head. A comment's body is
+// only its finding's text, the change is a row of its own, so they are told by the findings of the pull request's
+// review task that carried a suggestion: a code comment sits on its finding's last line.
+func (f *pullFlow) suggestions(ctx context.Context, n int64) []*api.PullReviewComment {
+	type spot struct{ suggested, plain []string } // the texts of the findings on a line, with and without a suggestion
+	found := map[int64]map[string]*spot{}         // by the review each review turn posted
+	if t := f.tasks[n]; t != nil {
+		posted := map[string]int64{}
+		for _, e := range t.all("pull.review_posted", nil) {
+			id, _ := e.Data["review_id"].(float64)
+			posted[e.str("turn")] = int64(id)
+		}
+		for _, e := range t.all("review.completed", nil) {
+			id, ok := posted[e.Turn]
+			if !ok {
+				continue
+			}
+			list, _ := e.Data["findings"].([]any)
+			for _, x := range list {
+				m, _ := x.(map[string]any)
+				file, _ := m["file"].(string)
+				line, _ := m["line"].(float64)
+				if end, _ := m["end_line"].(float64); end > 0 {
+					line = end
+				}
+				text, _ := m["text"].(string)
+				if found[id] == nil {
+					found[id] = map[string]*spot{}
+				}
+				key := fmt.Sprintf("%s:%d", file, int(line))
+				if found[id][key] == nil {
+					found[id][key] = &spot{}
+				}
+				if _, ok := m["suggestion"]; ok {
+					found[id][key].suggested = append(found[id][key].suggested, strings.TrimSpace(text))
+				} else {
+					found[id][key].plain = append(found[id][key].plain, strings.TrimSpace(text))
+				}
+			}
+		}
+	}
+	var out []*api.PullReviewComment
+	for _, rv := range f.reviews(ctx, n) {
+		if rv.Stale || found[rv.ID] == nil {
+			continue
+		}
+		var cs []*api.PullReviewComment
+		if err := f.k.c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d/reviews/%d/comments", f.repo, n, rv.ID), nil, &cs); err != nil {
+			continue
+		}
+		for _, c := range cs {
+			at := found[rv.ID][fmt.Sprintf("%s:%d", c.Path, c.LineNum)]
+			if at == nil || len(at.suggested) == 0 || c.CommitID != rv.CommitID {
+				continue
+			}
+			ok := len(at.plain) == 0 // a line shared with a finding without one goes by the comment's text
+			for _, text := range at.suggested {
+				ok = ok || text != "" && strings.Contains(c.Body, text)
+			}
+			if ok {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+// fix asks for a fix of the comment and answers its task and the head it starts from.
+func (f *pullFlow) fix(ctx context.Context, n, comment int64) (*task, string, error) {
+	pr, err := f.pull(ctx, n)
+	if err != nil {
+		return nil, "", err
+	}
+	var started api.AgentFixStarted
+	if err := f.k.c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/comments/%d/fix", f.repo, comment), nil, &started); err != nil {
+		return nil, "", fmt.Errorf("Fix with an agent on comment %d: %w", comment, err)
+	}
+	t := &task{c: f.k.c, repo: f.repo, index: started.Task, answered: map[string]bool{}, r: f.r}
+	return t, pr.Head.Sha, t.sync(ctx)
+}
+
+// fixUntilReviewed asks for a fix and waits until its task's own review was asked for with its branch past the head it
+// started from; false (reported) when the fix ended first or its agent changed nothing.
+func (f *pullFlow) fixUntilReviewed(ctx context.Context, n, comment int64, what string) (*task, string, bool, error) {
+	ft, start, err := f.fix(ctx, n, comment)
+	if err != nil {
+		return nil, "", false, err
+	}
+	ended := func() bool { _, ok := fixEnd(ft); return ok }
+	done, err := ft.wait(ctx, 15*time.Minute, "allow_once", func() bool { return ended() || len(ft.all("review.requested", nil)) > 0 })
+	if err != nil {
+		return ft, start, false, err
+	}
+	tip, err := f.tip(ctx, ft.info.Branch)
+	if err != nil {
+		return ft, start, false, err
+	}
+	switch {
+	case !done:
+		f.r.add(notSeen, "Claude Code's fix held (%s): task #%d asked for no review within 15 minutes (%s)", what, ft.index, ft.outcome())
+	case ended():
+		reason, _ := fixEnd(ft)
+		f.r.add(notSeen, "Claude Code's fix held (%s): task #%d ended before its review, %s (%s)", what, ft.index, reason, ft.outcome())
+	case tip == start:
+		f.r.add(notSeen, "Claude Code's fix held (%s): inconclusive, task #%d's agent changed nothing (%s)", what, ft.index, ft.outcome())
+	default:
+		return ft, start, true, nil
+	}
+	f.settle(ctx, ft)
+	return ft, start, false, nil
+}
+
+// landedFirst settles a held case's fix task and answers its commit when it landed after all; nil when there was none.
+func (f *pullFlow) landedFirst(ctx context.Context, ft *task) (string, error) {
+	if ft == nil {
+		return "", nil
+	}
+	if err := ft.sync(ctx); err != nil {
+		return "", err
+	}
+	f.settle(ctx, ft)
+	if reason, _ := fixEnd(ft); strings.HasPrefix(reason, "landed ") {
+		f.r.add(note, "task #%d's fix landed (%s), so it stands for Claude Code's landing", ft.index, reason)
+		return strings.TrimPrefix(reason, "landed "), nil
+	}
+	return "", nil
+}
+
+// stillReviewed says whether the fix task hasn't landed yet, right before the change made in its review; a fix that
+// ended first is reported inconclusive.
+func (f *pullFlow) stillReviewed(ctx context.Context, ft *task, what string) bool {
+	if err := ft.sync(ctx); err != nil {
+		f.r.add(notSeen, "Claude Code's fix held (%s): task #%d unreadable (%s)", what, ft.index, short(err.Error()))
+		return false
+	}
+	if reason, ended := fixEnd(ft); ended {
+		f.r.add(notSeen, "Claude Code's fix held (%s): inconclusive, task #%d ended before the change, %s", what, ft.index, reason)
+		return false
+	}
+	return true
+}
+
+// settle stops a fix task that still works, so the next fix of its comment isn't refused as fixing.
+func (f *pullFlow) settle(ctx context.Context, ft *task) {
+	if _, ended := fixEnd(ft); !ended && ft.active() {
+		f.k.stop(ctx, f.r, ft)
+	}
+}
+
+// tip is the branch's commit.
+func (f *pullFlow) tip(ctx context.Context, branch string) (string, error) {
+	var b api.Branch
+	if err := f.k.c.call(ctx, http.MethodGet, "/repos/"+f.repo+"/branches/"+branch, nil, &b); err != nil {
+		return "", fmt.Errorf("read %s: %w", branch, err)
+	} else if b.Commit == nil {
+		return "", fmt.Errorf("read %s: no commit", branch)
+	}
+	return b.Commit.ID, nil
+}
+
+// fixEnd says how the fix task's landing ended: "landed <sha>", "held <reason>" or "failed <reason>".
+func fixEnd(t *task) (string, bool) {
+	if e, ok := t.last("pull.fix_landed"); ok {
+		return "landed " + e.str("sha"), true
+	}
+	if e, ok := t.last("pull.fix_held"); ok {
+		return "held " + e.str("reason"), true
+	}
+	return "", false
+}
+
+// fixEnded waits up to 20 minutes for the fix task's landing, answering its approvals; "" when it didn't end.
+func (f *pullFlow) fixEnded(ctx context.Context, t *task) (string, error) {
+	done, err := t.wait(ctx, 20*time.Minute, "allow_once", func() bool { _, ok := fixEnd(t); return ok })
+	if err != nil || !done {
+		return "", err
+	}
+	reason, _ := fixEnd(t)
+	return reason, nil
+}
+
+// fixLands asks for a fix by the owner's first coding agent and checks its commit became the pull request's head;
+// it answers that commit, "" when it didn't land.
+func (f *pullFlow) fixLands(ctx context.Context, n, comment int64, engine string) (string, error) {
+	ft, start, err := f.fix(ctx, n, comment)
+	if err != nil {
+		return "", err
+	}
+	var reason string
+	if engine == "Codex" {
+		if _, err := f.k.waitCodex(ctx, f.r, ft, 20*time.Minute, func() bool { _, ok := fixEnd(ft); return ok }); err != nil {
+			return "", err
+		}
+		reason, _ = fixEnd(ft)
+	} else if reason, err = f.fixEnded(ctx, ft); err != nil {
+		return "", err
+	}
+	pr, err := f.pull(ctx, n)
+	if err != nil {
+		return "", err
+	}
+	sha, _ := strings.CutPrefix(reason, "landed ")
+	landed := strings.HasPrefix(reason, "landed ") && pr.Head.Sha == sha
+	if !f.r.expect(landed, "%s's fix landed on the pull request as a fast-forward of %s (%s; task #%d %s)", engine, short(start), reason, ft.index, ft.outcome()) {
+		return "", nil
+	}
+	return sha, nil
 }

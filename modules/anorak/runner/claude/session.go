@@ -288,6 +288,10 @@ func (s *session) handle(m *Message) {
 		s.user(m)
 	case TypeResult:
 		s.result(m)
+	case TypeRateLimit:
+		if l := limits(m); l != nil {
+			s.send(runner.Output{Limits: l})
+		}
 	}
 }
 

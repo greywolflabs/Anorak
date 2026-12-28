@@ -573,7 +573,7 @@ func RepoAgentUpstreamPost(ctx *context.Context) {
 func RepoAgentUpstreamFetchPost(ctx *context.Context) {
 	link := ctx.Repo.RepoLink + "/settings/agents"
 	// to its end even when the browser goes, so what it fetched is recorded
-	if err := anorak_service.FetchRepoUpstream(gocontext.WithoutCancel(ctx), ctx.Repo.Repository, 10*time.Minute); isAgentErr(err) {
+	if err := anorak_service.FetchRepoUpstream(gocontext.WithoutCancel(ctx), ctx.Doer, ctx.Repo.Repository, 10*time.Minute); isAgentErr(err) {
 		agentErr, _ := errors.AsType[*anorak_service.AgentError](err)
 		ctx.Flash.Error(ctx.Tr("agents.upstream.fetch_failed", agentErr.Msg))
 	} else if err != nil {

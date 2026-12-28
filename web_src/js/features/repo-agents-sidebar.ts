@@ -1,28 +1,100 @@
 import {liveFragment, taskListedEvent} from './agents/live-fragment.ts';
 import {GET, POST} from '../modules/fetch.ts';
 import {initTaskActions, renameTexts} from './agents/task-rename.ts';
-import {initTaskMenu} from './agents/task-menu.ts';
+import {initTaskMenu, type TaskMenuItem} from './agents/task-menu.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {onPinned, tellPinned} from './agents/task-actions.ts';
-import {agentsSidebar, agentsSidebarRoom} from './side-width.ts';
+import {agentsSidebar, agentsSidebarRoom, besideListRoom, besidePage} from './side-width.ts';
+import {localUserSettings} from '../modules/user-settings.ts';
 import {initDrawer, initSideResize} from './side-resize.ts';
 import {touchScreen} from './agents/enter-sends.ts';
 import {focusComposer} from './agents/compose.ts';
 import {initListLayout} from './agents/list-layout.ts';
 import {takeHandOver} from './agents/hand-over.ts';
-import {forgetSearch, keepFor, keepHere, keptSearch, refineHere, setListSearch} from './agents/list-search.ts';
+import {forgetSearch, keepFor, keepHere, keptSearch, refineHere, setListSearch, type ListSearch} from './agents/list-search.ts';
 import {projectMadeEvent} from './agents/new-project.ts';
 import {initRepoSetup, markTile, repoMarkEvent, type RepoMark} from './agents/repo-setup.ts';
+import {focusEvent, initFocusButton, setFocus} from './agents/focus.ts';
+import {initUsageButton} from './agents/usage-button.ts';
+import {usageStore} from './agents/usage-store.ts';
 
 const wideScreen = matchMedia('(min-width: 768px)'); // narrower, the list is a drawer, as in agents.css
 
 // The AI workspace's sidebar (templates/repo/agents/sidebar.tmpl), the doer's tasks and repos: its rows follow the
 // tasks live, rename in place and delete from their menu, a repo opens to its parts and tasks, the search box filters
 // the rows by title and asks for the doer's other matches and the tasks where the words were said, a repo's "+" sets up
-// its links, a drag or Customize puts its sections, pinned tasks, repos and their links in the doer's order, its handle resizes or hides it, and on narrow screens it opens as a drawer.
+// its links, a drag or Customize puts its sections, pinned tasks, repos and their links in the doer's order, a repo's row
+// starts a task in it and its menu focuses on it or sets up its links, its handle resizes or hides it, hidden it leaves a
+// tab on the page's edge, and on narrow screens it opens as a drawer. Beside a page that is no AI page
+// (templates/repo/agents/list_page_start.tmpl) it shows in a window wide enough alone, and is read once it does.
 export function initRepoAgentsSidebar() {
+  const page = document.querySelector<HTMLElement>('.agent-list-page');
+  if (page) {
+    initListPage(page);
+    return;
+  }
   const sidebar = document.querySelector<HTMLElement>('#agent-sidebar');
-  if (!sidebar) return;
+  const list = sidebar && initList(sidebar);
+  if (list) setListSearch(() => list.search);
+}
+
+type List = {search: ListSearch};
+
+function initListPage(page: HTMLElement) {
+  const tab = page.querySelector<HTMLButtonElement>('.agent-list-tab')!;
+  const roomy = matchMedia(`(min-width: ${besidePage(page).from}px)`); // narrower, the AI pages alone have the list, as in agents.css
+  const shows = () => roomy.matches && !page.classList.contains('sidebar-collapsed');
+  let told = page.getAttribute('data-shown') === 'true';
+  const tell = async () => { // the session only says whether the next page comes with the list in it
+    const shown = shows();
+    if (shown === told) return;
+    told = shown;
+    try {
+      await POST(page.getAttribute('data-shown-url')!, {data: new URLSearchParams({shown: String(shown)})});
+    } catch {} // the next page asks for the list itself, or reads one nobody sees
+  };
+  const read = async (): Promise<List | null> => {
+    const shell = page.querySelector('.agent-list-shell'); // in place of a list the page came without
+    if (shell) {
+      try {
+        const resp = await GET(page.getAttribute('data-whole-url')!);
+        if (!resp.ok || resp.redirected) throw new Error(resp.statusText);
+        shell.outerHTML = await resp.text();
+      } catch {
+        page.classList.add('sidebar-collapsed'); // the tab asks again
+        return null;
+      }
+    }
+    return initList(page.querySelector<HTMLElement>('#agent-sidebar')!, tell);
+  };
+  let started: Promise<List | null> | undefined;
+  const start = async () => {
+    started ??= read();
+    const list = await started;
+    if (!list) started = undefined;
+    return list;
+  };
+  const open = async () => {
+    localUserSettings.setBoolean(agentsSidebar.collapsedKey, false);
+    page.classList.remove('sidebar-collapsed');
+    tell();
+    return await start();
+  };
+  tab.addEventListener('click', async () => {
+    if (started) return; // the list's own click from here on
+    if (await open()) page.querySelector<HTMLInputElement>('.agent-sidebar-search input')!.focus();
+  });
+  const search = async () => (await open())?.search ?? null; // the jump box's: none from a list that can't be read, as on a page without one
+  const fit = () => {
+    setListSearch(roomy.matches ? search : null);
+    if (shows()) start();
+    tell();
+  };
+  roomy.addEventListener('change', fit);
+  fit();
+}
+
+function initList(sidebar: HTMLElement, shownChanged?: () => void): List | null {
   const rows = sidebar.querySelector<HTMLElement>('.agent-sidebar-rows')!;
   const matches = sidebar.querySelector<HTMLElement>('.agent-sidebar-matches')!;
   const search = sidebar.querySelector<HTMLInputElement>('.agent-sidebar-search input')!;
@@ -199,12 +271,20 @@ export function initRepoAgentsSidebar() {
     if (focusComposer()) e.preventDefault();
   });
   let setupMorphed = () => {};
+  let focusMorphed = () => {};
   const refresh = liveFragment(rows, () => sidebar.getAttribute('data-url')!, ['agent-tasks'], (focused) => { // a refresh drops the filter's classes
     filter();
     setupMorphed();
+    focusMorphed();
     layout?.morphed(focused);
+    usageStore().refresh(); // the usage button's numbers come along with the list's
   });
-  setupMorphed = initRepoSetup(sidebar, rows, refresh);
+  initUsageButton(sidebar);
+  const setup = initRepoSetup(sidebar, rows, refresh);
+  setupMorphed = setup.morphed;
+  const focusButton = sidebar.querySelector<HTMLElement>('.agent-sidebar-focus')!;
+  focusMorphed = initFocusButton(sidebar, rows, setup.openUnder);
+  window.addEventListener(focusEvent, () => refresh(true));
   layout = initListLayout(sidebar, rows, refresh);
   layout.search(Boolean(search.value.trim())); // a search kept from the page before
   window.addEventListener(repoMarkEvent, (e) => { // the box naming the page's repo, outside every refresh, takes a new colour or icon
@@ -225,6 +305,10 @@ export function initRepoAgentsSidebar() {
   };
   rows.addEventListener('click', async (e) => {
     const target = e.target as Element;
+    if (target.closest('[data-focus-all]')) { // "Show all" of the elsewhere line
+      if (await setFocus({all: 'true'}, focusButton.getAttribute('data-failed')!)) focusButton.focus();
+      return;
+    }
     const head = target.closest<HTMLElement>('.agent-sidebar-section > .agent-sidebar-head');
     if (head && !sidebar.classList.contains('searching') && !(e.detail === 0 && target.closest('.agent-sidebar-grip'))) { // while searching every section shows its results
       const fold = head.querySelector<HTMLButtonElement>('.agent-sidebar-fold')!;
@@ -239,7 +323,7 @@ export function initRepoAgentsSidebar() {
       return;
     }
     const line = target.closest<HTMLElement>('.agent-sidebar-repo-line');
-    if (line && !target.closest('.agent-sidebar-repo-tile') && !(e.detail === 0 && target.closest('.agent-sidebar-grip'))) { // the tile opens the popup instead, and Enter on the dots does nothing
+    if (line && !target.closest('.agent-sidebar-repo-tile, .agent-sidebar-repo-new') && !(e.detail === 0 && target.closest('.agent-sidebar-grip'))) { // the tile opens the popup and the link Home instead, and Enter on the dots does nothing
       const repo = line.querySelector<HTMLButtonElement>('button.agent-sidebar-repo')!;
       const open = repo.getAttribute('aria-expanded') !== 'true';
       repo.setAttribute('aria-expanded', String(open));
@@ -277,28 +361,42 @@ export function initRepoAgentsSidebar() {
     refresh(true);
   };
   initTaskMenu(sidebar, '.agent-sidebar-update', (row) => [{label: sidebar.getAttribute('data-not-now')!, icon: 'octicon-x', run: () => { notNow(row) }}]);
+  initTaskMenu(sidebar, '.agent-sidebar-repo-line', (line) => { // issue 1714
+    const group = line.parentElement!;
+    const repo = group.getAttribute('data-repo')!;
+    const focus = (rows.querySelector('.agent-sidebar-sections')!.getAttribute('data-focus') ?? '').split(',').filter(Boolean);
+    const failed = focusButton.getAttribute('data-failed')!;
+    const named = (key: string) => sidebar.getAttribute(key)!.replace('%s', () => group.getAttribute('data-name')!);
+    const items: TaskMenuItem[] = [];
+    if (focus.includes(repo)) {
+      const only = focus.length === 1;
+      items.push({label: named(only ? 'data-focus-end' : 'data-focus-take-out'), run: () => { setFocus(only ? {all: 'true'} : {remove: repo}, failed) }});
+    } else if (group.hasAttribute('data-can-focus')) {
+      items.push({label: sidebar.getAttribute('data-focus-this')!, run: () => { setFocus({repo}, failed) }});
+    }
+    items.push({label: sidebar.getAttribute('data-setup-buttons')!, run: () => line.querySelector<HTMLElement>('.agent-sidebar-repo-tile')!.click()});
+    return items;
+  }, {skip: '.agent-sidebar-repo-new', focusOf: (line) => line.querySelector<HTMLElement>('button.agent-sidebar-repo')!});
 
-  const toggle = document.querySelector<HTMLButtonElement>('.agent-sidebar-toggle');
-  const workspace = sidebar.closest<HTMLElement>('.agent-workspace');
-  const handle = workspace?.querySelector<HTMLElement>('.agent-sidebar-resize');
-  if (!toggle || !workspace || !handle) return;
-  const size = initSideResize({ // agentsSidebar's keys are also read before the first paint in workspace_start.tmpl
-    ...agentsSidebar, workspace, handle, toggle, side: 'left', cssVar: '--agent-sidebar-width', collapsedClass: 'sidebar-collapsed',
-    resizingClass: 'sidebar-resizing', room: () => agentsSidebarRoom(workspace.clientWidth),
+  const workspace = sidebar.parentElement!; // the AI pages' workspace, or the page the list is beside
+  const toggle = workspace.querySelector<HTMLButtonElement>('.agent-sidebar-toggle'); // the AI pages' drawer on a narrow screen
+  const handle = workspace.querySelector<HTMLElement>(':scope > .agent-sidebar-resize');
+  const tab = workspace.querySelector<HTMLButtonElement>('.agent-list-tab'); // on a wide screen, all that shows of a hidden list
+  if (!handle || !tab) return null;
+  const size = initSideResize({ // agentsSidebar's keys are also read before the first paint in list_edge.tmpl
+    ...agentsSidebar, workspace, handle, toggle: tab, side: 'left', cssVar: '--agent-sidebar-width', collapsedClass: 'sidebar-collapsed',
+    resizingClass: 'sidebar-resizing', room: () => (toggle ? agentsSidebarRoom(workspace.clientWidth) : besideListRoom(workspace.clientWidth, besidePage(workspace).pageMin)), changed: shownChanged,
   });
   new ResizeObserver(size.apply).observe(workspace);
-  const drawer = initDrawer(sidebar, toggle, () => (touchScreen ? null : search)); // on a phone the keyboard would cover the list
-  toggle.addEventListener('click', () => { // on a wide screen it only shows while the list is hidden
-    if (wideScreen.matches) {
-      size.setCollapsed(false);
-      search.focus();
-    } else {
-      drawer.setOpen(!drawer.isOpen());
-    }
+  const drawer = toggle && initDrawer(sidebar, toggle, () => (touchScreen ? null : search)); // on a phone the keyboard would cover the list
+  toggle?.addEventListener('click', () => drawer!.setOpen(!drawer!.isOpen())); // shows on a narrow screen alone
+  tab.addEventListener('click', () => {
+    size.setCollapsed(false);
+    search.focus();
   });
   const openSearch = () => {
     if (wideScreen.matches) size.setCollapsed(false);
-    else drawer.setOpen(true);
+    else drawer?.setOpen(true);
     if (wideScreen.matches || !touchScreen) search.focus(); // the drawer may have been open already
   };
   const takeSearch = (words: string) => { // the jump box's Search conversations, in place of what was kept
@@ -310,13 +408,13 @@ export function initRepoAgentsSidebar() {
   };
   const handed = takeHandOver('search'); // from a page without the list
   if (handed) takeSearch(handed);
-  setListSearch(takeSearch);
-  wideScreen.addEventListener('change', () => drawer.setOpen(false)); // a drawer left open would come back with the narrow screen
+  wideScreen.addEventListener('change', () => drawer?.setOpen(false)); // a drawer left open would come back with the narrow screen
   sidebar.querySelector('.agent-sidebar-collapse')!.addEventListener('click', () => {
     if (wideScreen.matches) {
       size.setCollapsed(true);
       return;
     }
-    drawer.close();
+    drawer?.close();
   });
+  return {search: takeSearch};
 }

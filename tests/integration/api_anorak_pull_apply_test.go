@@ -142,8 +142,9 @@ func testAPIAnorakPullApply(t *testing.T, _ *url.URL) {
 	p := load(2) // index 3 of user2/repo1, head branch2
 
 	s := suggest(p, "README.md", 5, 5, "And a better change")
-	apply(p, "user2", "k0", s, http.StatusNotFound) // switched off
-	defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false) // a server without the feature
+	apply(p, "user2", "k0", s, http.StatusNotFound)
+	switchedOff()
 
 	{ // AppliedOnceAsThePersonWhoAsks
 		refused(p, "user5", "k1", s, http.StatusForbidden, "forbidden")

@@ -37,18 +37,33 @@ const (
 	InstallerName = "install.sh"
 )
 
-var installerTag = regexp.MustCompile(`(?m)^release_tag=''$`)
+var (
+	installerTag = regexp.MustCompile(`(?m)^release_tag=''$`)
+	// the heredoc the upgrade helper goes in, empty in the repository's copy
+	installerHelper = regexp.MustCompile(`(?m)^  cat <<'` + helperEnd + `'\n` + helperEnd + `$`)
+)
+
+const helperEnd = "ANORAK_UPGRADE_HELPER"
 
 // StampInstaller writes tag into the install script src, in place of its one line setting an empty release_tag, so the
-// release's copy installs that release only.
-func StampInstaller(src []byte, tag string) ([]byte, error) {
+// release's copy installs that release only, and the upgrade helper (tools/upgrade-helper.sh) into its empty heredoc,
+// so the release's copy sets that helper up.
+func StampInstaller(src, helper []byte, tag string) ([]byte, error) {
 	if _, _, err := ParseTag(tag); err != nil { // the tag goes into shell source that runs as root
 		return nil, err
 	}
 	if n := len(installerTag.FindAllIndex(src, -1)); n != 1 {
 		return nil, fmt.Errorf("the install script has %d release_tag='' lines, not one", n)
 	}
-	return installerTag.ReplaceAllLiteral(src, []byte("release_tag='"+tag+"'")), nil
+	if n := len(installerHelper.FindAllIndex(src, -1)); n != 1 {
+		return nil, fmt.Errorf("the install script has %d empty upgrade helper heredocs, not one", n)
+	}
+	lines := strings.Split(string(helper), "\n")
+	if len(helper) == 0 || !bytes.HasSuffix(helper, []byte("\n")) || slices.Contains(lines, helperEnd) || installerTag.Match(helper) {
+		return nil, errors.New("the upgrade helper must end with a newline and hold no " + helperEnd + " or release_tag='' line")
+	}
+	stamped := installerTag.ReplaceAllLiteral(src, []byte("release_tag='"+tag+"'"))
+	return installerHelper.ReplaceAllLiteral(stamped, []byte("  cat <<'"+helperEnd+"'\n"+string(helper)+helperEnd)), nil
 }
 
 // A Target is a platform Anorak publishes a binary for, with the CPU level the binary needs, so it runs on any CPU of

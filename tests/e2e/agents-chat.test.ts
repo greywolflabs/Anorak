@@ -1,5 +1,5 @@
-import {test, expect} from '@playwright/test';
-import {apiCreateFiles, apiUserHeaders, baseUrl, loginUser} from './utils.ts';
+import {test, expect, type APIRequestContext, type Page} from '@playwright/test';
+import {apiAddCollaborator, apiCreateFiles, apiCreateUser, apiUserHeaders, baseUrl, loginUser, randomString} from './utils.ts';
 import {canRunAgentHost as canRun, requireAgentHost, startAgentHost, stopAgentHost, terminalShows, timeoutFactor, type AgentHost} from './agents-host.ts';
 
 // A task from Home's box to the chat against a real agent host (./agents-host.ts), whose engine answers a planning
@@ -43,7 +43,7 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(modes.getByRole('button', {name: 'Work'})).toHaveAttribute('aria-pressed', 'true'); // new tasks start in Work
     await page.getByRole('button', {name: /^Ask How is .+ put together\?$/}).click(); // a suggestion fills the composer in, and doesn't send
     await expect(modes.getByRole('button', {name: 'Plan'})).toHaveAttribute('aria-pressed', 'true'); // it asks a question, so it plans
-    await expect(page.getByLabel('What an agent should do')).toHaveValue(/^How is .+ put together\? /);
+    await expect(page.locator('#agents-home-text')).toHaveValue(/^How is .+ put together\? /);
     await expect(page.getByRole('group', {name: 'Suggestions'})).toBeHidden();
     await page.getByLabel('What an agent should do').fill('Add dark mode\nAdd a dark mode toggle and remember the choice.'); // named after its first line
     await page.getByRole('button', {name: 'Start task'}).click();
@@ -356,11 +356,11 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await expect(stoppedLines).toHaveCount(2);
     await expect(stopSend).toBeHidden();
 
-    // the repo opens on Code; the top bar's AI button opens Home's box on it, which starts a task in Work with Enter,
+    // the repo opens on Code; the top bar's Ai mark opens Home's box on it, which starts a task in Work with Enter,
     // named after its instruction
     await page.goto(`/${host!.username}/${host!.repo}`);
     await expect(page.locator('#repo-files-table')).toBeVisible();
-    await page.locator('.navbar-ai.not-mobile').click();
+    await page.locator('#navbar .navbar-ai').click();
     await page.waitForURL(/\/\?repo=[^&]+$/);
     const ask = page.getByLabel('What an agent should do');
     await ask.fill('Add a dark mode toggle.\nKeep the default.');
@@ -378,6 +378,250 @@ test('a task started from Home\'s box plans, builds and takes replies, live', as
     await field.press('Enter');
     await expect(head.locator('h2')).toHaveText('Dark mode toggle');
     await expect(row).toHaveAttribute('data-title', 'Dark mode toggle');
+  } finally {
+    await page.close();
+  }
+});
+
+test("a person's code and links show drawn in the chat, live for everyone watching, the rest as typed", async ({page, browser, request}) => {
+  test.skip(!canRun, 'needs tmux and the agent host of tests/e2e/terminalhost, which `make test-e2e` builds on Linux'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+  test.setTimeout(90000 * timeoutFactor);
+  const {username: owner, repo} = host!;
+  const reader = `chat-reader-${randomString(8)}`;
+  await apiCreateUser(request, reader);
+  await apiAddCollaborator(request, owner, repo, reader, {headers: apiUserHeaders(owner)});
+  await loginUser(page, owner);
+  await page.goto('/user/settings/agents'); // a task needs its engine signed in on the host
+  const claude = page.locator('.agent-engine[data-engine="claude"]');
+  await claude.getByRole('button', {name: 'Connect Claude on e2e'}).click();
+  await expect.poll(terminalShows(page.locator('.xterm-rows'), 'Paste code here'), {timeout: 30000 * timeoutFactor}).toBe(true);
+  await page.getByLabel('Terminal input').focus();
+  await page.keyboard.type('e2e-code\n');
+  await expect(claude.getByText('Connected', {exact: true})).toBeVisible({timeout: 20000 * timeoutFactor});
+  const created = await request.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/agents/tasks`, {
+    headers: {...apiUserHeaders(owner), 'Idempotency-Key': randomString(10)},
+    data: {title: 'Back off', base_branch: 'main', engine: 'claude', mode: 'plan', text: 'Fix **this** in `zebrafish`:\n```go\nfunc retry() {}\n```\nKeep __init__.py as it is.'},
+  });
+  expect(created.status()).toBe(201);
+  const url = `/${owner}/${repo}/agents/${(await created.json()).index}`;
+  const readerPage = await (await browser.newContext()).newPage();
+  try {
+    await page.goto(url);
+    const first = page.locator('.agent-chat .agent-msg-human').first().locator('.agent-bubble');
+    await expect(first.locator('.code-block-container code')).toContainText('func retry() {}');
+    await expect(first.locator('.code-copy')).toHaveCount(1); // the agent's copy button
+    await expect(first.locator('p').first()).toHaveText('Fix **this** in zebrafish:'); // only the code is drawn
+    await expect(first.locator('p code')).toHaveText('zebrafish');
+    await expect(first.locator('p').last()).toHaveText('Keep __init__.py as it is.');
+
+    // find in chat marks a word inside the drawn message, and still does after another message arrives drawn
+    await page.goto(`${url}?find=zebrafish`);
+    await expect(page.getByRole('search', {name: 'Find in this task'})).toContainText('match 1 of 1');
+    const marks = () => page.evaluate(() => {
+      if (!('highlights' in CSS)) return ['zebrafish']; // a browser without custom highlights marks nothing
+      return Array.from(CSS.highlights.get('agent-find') ?? [], (r) => ((r as Range).startContainer.isConnected ? (r as Range).toString() : 'gone'));
+    });
+    await expect.poll(marks).toEqual(['zebrafish']);
+
+    // a reader's comment shows drawn on their own page and on the driver's open page, without a reload
+    await loginUser(readerPage, reader);
+    await readerPage.goto(url);
+    await expect(readerPage.getByRole('button', {name: 'Code box'})).toBeVisible(); // a comment takes code boxes too
+    await readerPage.locator('.agent-composer-box .cm-content').click();
+    await readerPage.keyboard.type('Try this:');
+    await readerPage.keyboard.press('Shift+Enter');
+    await readerPage.keyboard.type('```');
+    await readerPage.keyboard.press('Enter');
+    await readerPage.keyboard.type('sleep(2)');
+    await readerPage.keyboard.press('ArrowDown');
+    await readerPage.keyboard.type('see https://example.com/backoff');
+    await expect(readerPage.locator('.agent-composer-input')).toHaveValue('Try this:\n```\nsleep(2)\n```\nsee https://example.com/backoff');
+    await readerPage.keyboard.press('Enter'); // comments
+    for (const p of [readerPage, page]) {
+      const comment = p.locator('.agent-chat .agent-msg-comment .agent-bubble');
+      await expect(comment.locator('.code-block-container code')).toContainText('sleep(2)', {timeout: 20000 * timeoutFactor});
+      await expect(comment.getByRole('link', {name: 'https://example.com/backoff'})).toHaveAttribute('href', 'https://example.com/backoff');
+    }
+    await expect.poll(marks).toEqual(['zebrafish']);
+
+    // without the drawn form, as when it can't be drawn, the message shows as typed
+    await page.route(/\/events\?after=/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({response, json: {...await response.json(), html: {}}});
+    });
+    await page.goto(url);
+    await expect(first).toContainText('```go');
+    await expect(page.locator('.agent-chat .code-block-container')).toHaveCount(0);
+  } finally {
+    await readerPage.context().close();
+    await page.close();
+  }
+});
+
+// the reply box's code boxes (code-box.html frame 3): its keys, the suggested replies, the queued message and the draft
+const editorChunk = /\/js\/prompt-editor\.[^/]*\.js$/;
+
+async function connectClaude(page: Page) {
+  await loginUser(page, host!.username);
+  await page.goto('/user/settings/agents'); // a task needs its engine signed in on the host
+  const claude = page.locator('.agent-engine[data-engine="claude"]');
+  await claude.getByRole('button', {name: 'Connect Claude on e2e'}).click();
+  await expect.poll(terminalShows(page.locator('.xterm-rows'), 'Paste code here'), {timeout: 30000 * timeoutFactor}).toBe(true);
+  await page.getByLabel('Terminal input').focus();
+  await page.keyboard.type('e2e-code\n');
+  await expect(claude.getByText('Connected', {exact: true})).toBeVisible({timeout: 20000 * timeoutFactor});
+}
+
+async function createTask(request: APIRequestContext, mode: 'plan' | 'build', text: string) {
+  const {username: owner, repo} = host!;
+  const created = await request.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/agents/tasks`, {
+    headers: {...apiUserHeaders(owner), 'Idempotency-Key': randomString(10)},
+    data: {title: text.slice(0, 30), base_branch: 'main', engine: 'claude', mode, text},
+  });
+  expect(created.status()).toBe(201);
+  return `/${owner}/${repo}/agents/${(await created.json()).index}`;
+}
+
+test('the reply box: Enter sends outside a code box and not inside, Ctrl+Enter sends from inside, number keys pick a reply, the draft stays, pasted lines box in one click', async ({page, request}) => {
+  test.skip(!canRun, 'needs tmux and the agent host of tests/e2e/terminalhost, which `make test-e2e` builds on Linux'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+  test.setTimeout(120000 * timeoutFactor);
+  await connectClaude(page);
+  const url = await createTask(request, 'plan', 'Can you suggest how the retry should wait?');
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => release = resolve);
+  await page.route(editorChunk, async (route) => {
+    await held; // the editor arrives late
+    await route.continue();
+  });
+  try {
+    await page.goto(url);
+    const chat = page.locator('.agent-chat');
+    const head = page.locator('.agent-task-head');
+    const text = page.locator('#agent-reply-text'); // the field the editor writes, which is what's sent
+    const box = page.locator('.agent-composer-box .cm-content');
+    const replies = page.getByRole('group', {name: 'Suggested replies'});
+    await expect(replies).toContainText('Use a growing wait', {timeout: 30000 * timeoutFactor});
+    await expect(head.getByText('Your turn')).toBeVisible();
+
+    await page.getByLabel('Reply to Anorak').fill('Draft'); // the plain box, before the editor
+    await expect(replies).toBeHidden();
+    release();
+    await expect(box).toBeFocused(); // swapped, with the focus and the text
+    await expect(text).toHaveValue('Draft');
+    await expect(page.getByRole('button', {name: 'Code box'})).toBeVisible();
+    await page.reload();
+    await expect(box).toContainText('Draft'); // the draft is kept
+    await box.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('1'); // with text in the box a number is typed
+    await expect(text).toHaveValue('Draft1');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.press('Backspace');
+    await expect(replies).toBeVisible();
+    await page.keyboard.press('1'); // the box empty: the first reply is sent
+    const sent = chat.locator('.agent-msg-human');
+    await expect(sent.last()).toContainText('Use a growing wait');
+    await expect(head.getByText('Plan ready')).toBeVisible({timeout: 30000 * timeoutFactor});
+
+    await box.click();
+    await page.keyboard.type('Wait like this:');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('```go');
+    await page.keyboard.press('Enter'); // opens a box
+    await page.keyboard.type('for {');
+    await page.keyboard.press('Enter'); // a new line inside it, nothing sent
+    await page.keyboard.type('wait()');
+    const count = await sent.count();
+    await expect(text).toHaveValue('Wait like this:\n```go\nfor {\nwait()\n```\n');
+    await expect(sent).toHaveCount(count);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.type('Capped at a minute?'); // a question, so the fake host answers rather than plans again
+    await page.keyboard.press('Enter'); // outside the box Enter sends
+    await expect(sent.last().locator('.code-block-container code')).toContainText('wait()');
+    await expect(text).toHaveValue('');
+    const answers = chat.getByText('In local storage, under the theme key.');
+    await expect(answers).toHaveCount(2, {timeout: 30000 * timeoutFactor});
+
+    await page.keyboard.type('```');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('sleep(2)');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.type('Better?');
+    await page.keyboard.press('ArrowUp'); // back inside the box
+    await page.keyboard.press('ControlOrMeta+Enter'); // sends from inside a box
+    await expect(sent.last().locator('.code-block-container code')).toContainText('sleep(2)');
+    await expect(answers).toHaveCount(3, {timeout: 30000 * timeoutFactor});
+
+    // pasting several lines offers one click to box them (frame 3, mark 9); a pasted file doesn't
+    const offer = page.locator('.agent-code-offer');
+    await page.keyboard.type('Use this: ');
+    await box.evaluate((el) => { // a pasted file is attached or left out, never offered
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File(['a\nb\n'], 'notes.txt', {type: 'text/plain'}));
+      el.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles: true, cancelable: true}));
+    });
+    await expect(offer).toBeHidden();
+    await expect(text).toHaveValue('Use this: ');
+    await page.evaluate(() => { // lines to copy, for a real paste
+      const copy = document.createElement('textarea');
+      copy.id = 'e2e-copy';
+      copy.value = 'retry(3)\nwait(2)\n';
+      document.body.append(copy);
+    });
+    await page.locator('#e2e-copy').focus();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.press('ControlOrMeta+C');
+    await page.locator('#e2e-copy').evaluate((el) => el.remove());
+    await box.focus();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press('ControlOrMeta+V');
+    await expect(offer).toContainText('Pasted 2 lines');
+    await expect(text).toHaveValue('Use this: retry(3)\nwait(2)\n');
+    await offer.getByRole('button', {name: 'Make it a code box'}).click();
+    await expect(offer).toBeHidden();
+    await expect(text).toHaveValue('Use this: \n```\nretry(3)\nwait(2)\n```\n');
+    await page.keyboard.type('Fine?'); // the cursor is under the box
+    await page.keyboard.press('Enter');
+    await expect(sent.last().locator('.code-block-container code')).toContainText('wait(2)');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the reply box while the agent works: Enter queues, the queued message\'s Edit brings its code box back, Ctrl+Enter in a box sends now', async ({page, request}) => {
+  test.skip(!canRun, 'needs tmux and the agent host of tests/e2e/terminalhost, which `make test-e2e` builds on Linux'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+  test.setTimeout(120000 * timeoutFactor);
+  await connectClaude(page);
+  const url = await createTask(request, 'build', 'Add a font size switch.'); // a turn that runs until it's stopped
+  try {
+    await page.goto(url);
+    const chat = page.locator('.agent-chat');
+    const composer = page.locator('.agent-composer');
+    const text = page.locator('#agent-reply-text');
+    const box = composer.locator('.cm-content');
+    await expect(chat.getByText('Switching the font sizes')).toBeVisible({timeout: 30000 * timeoutFactor});
+    await box.click();
+    await page.keyboard.type('```');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('a := 1');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.type('after');
+    await page.keyboard.press('Enter'); // waits for the turn
+    const queued = composer.getByRole('group', {name: 'Queued'});
+    await expect(queued).toContainText('a := 1');
+    await expect(text).toHaveValue('');
+    await queued.getByRole('button', {name: 'Edit'}).click();
+    await expect(queued).toBeHidden();
+    await expect(text).toHaveValue('```\na := 1\n```\nafter');
+    const line = composer.locator('.cm-line.agent-code-line');
+    await expect(line).toHaveText('a := 1'); // drawn as a box again
+    await expect(box).toBeFocused();
+    await line.click();
+    await page.keyboard.press('ControlOrMeta+Enter'); // from inside the box: stops the turn and sends now
+    await expect(chat.getByText('Switching to rem units')).toBeVisible({timeout: 30000 * timeoutFactor});
+    await expect(chat.locator('.agent-msg-human').last().locator('.code-block-container code')).toContainText('a := 1');
+    await composer.getByRole('button', {name: 'Stop', exact: true}).click(); // the host stops cleanly with no turn running
+    await expect(page.locator('.agent-task-head .agent-task-status')).toHaveText('Stopped', {timeout: 30000 * timeoutFactor});
   } finally {
     await page.close();
   }

@@ -34,10 +34,11 @@ const (
 // eventExprFields are the github context's fields a condition or a setting reads: what is known before a run exists.
 var eventExprFields = []string{"event", "event_name", "ref", "ref_name", "sha", "actor", "repository"}
 
-// TakesFilter reports whether an event config of this type may have filter. A schedule and ▶ Run now have no event to read.
+// TakesFilter reports whether an event config of this type may have filter. A schedule and ▶ Run now have no event to
+// read, and Before publishing starts without matching.
 func (et *EventType) TakesFilter(filter EventFilter) bool {
 	if filter == FilterIf || filter == FilterInputs {
-		return et.Name != "schedule" && et.Name != dispatchEvent
+		return et.Name != "schedule" && et.Name != dispatchEvent && et.Name != BeforePublishingEvent
 	}
 	return slices.Contains(et.Filters, filter)
 }

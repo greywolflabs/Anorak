@@ -663,6 +663,23 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		return
 	}
 	ctx.Data["AnorakProject"] = ctx.Repo.Project
+	if ctx.Repo.Project == nil { // the header's Publish / On GitHub or GitLab button
+		publish, published, err := anorak_model.GetPublish(ctx, repo.ID)
+		if err != nil {
+			ctx.ServerError("GetPublish", err)
+			return
+		}
+		if published {
+			ctx.Data["AnorakPublish"] = publish
+			if publish.State == "published" || publish.State == "queued" { // else publishing itself has more to say
+				if ctx.Data["AnorakPublishShown"], err = anorak_model.PublishAttemptsShown(ctx, repo.ID); err != nil {
+					ctx.ServerError("PublishAttemptsShown", err)
+					return
+				}
+			}
+		}
+		ctx.Data["MayPublish"] = !published && ctx.Repo.Permission.IsAdmin() && !repo.IsArchived && !repo.IsMirror
+	}
 	if isCI {
 		if ctx.Data["AnorakCIUsedBy"], err = readableCILinkUsers(ctx, repo.ID); err != nil {
 			ctx.ServerError("readableCILinkUsers", err)

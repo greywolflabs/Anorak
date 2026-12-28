@@ -43,6 +43,7 @@ export function initJumpDialog(box: HTMLDialogElement): JumpDialog {
   let moved = false; // picked by hand since the last key typed
   let due = false; // the words typed have no answer yet
   let entered: ((row: HTMLElement) => void) | null = null; // Enter pressed while it was due: opens the answer's first row
+  let wished = 0; // the latest search that waits for the page's list: words typed on, a closed box or a later one take it back
 
   const rows = () => [...list.querySelectorAll<HTMLElement>('.jump-row:not(.tw-hidden)')];
   const words = () => input.value.trim();
@@ -151,6 +152,7 @@ export function initJumpDialog(box: HTMLDialogElement): JumpDialog {
     if (!box.open) return;
     clearTimeout(timer);
     asked++; // an answer on its way is for a box that's gone
+    wished++;
     due = false;
     entered = null;
     const to = back;
@@ -185,7 +187,7 @@ export function initJumpDialog(box: HTMLDialogElement): JumpDialog {
     close();
     window.location.assign(href);
   };
-  const takeWords = (row: HTMLElement) => { // the words go to the task list's search or Home's prompt box, else they stay here
+  const takeWords = async (row: HTMLElement) => { // the words go to the task list's search or Home's prompt box, else they stay here
     const text = words();
     if (row === startRow) {
       if (startHere(text)) return;
@@ -193,7 +195,10 @@ export function initJumpDialog(box: HTMLDialogElement): JumpDialog {
       else notKept.classList.remove('tw-hidden');
       return;
     }
-    const search = listSearch();
+    const found = listSearch();
+    const wish = ++wished;
+    const search = found instanceof Promise ? await found : found; // a page that came without its list reads it first
+    if (wish !== wished) return;
     if (search) {
       back = null;
       close();
@@ -265,6 +270,7 @@ export function initJumpDialog(box: HTMLDialogElement): JumpDialog {
   input.addEventListener('input', () => {
     clearTimeout(timer);
     asked++; // an answer on its way is for words no longer there
+    wished++;
     moved = false;
     due = true;
     entered = null;

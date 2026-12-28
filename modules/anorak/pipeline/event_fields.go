@@ -133,6 +133,10 @@ var eventFieldsOf = map[string][]EventField{
 		textField("run_result", "github.event.trigger_run.result", ""),
 		fillField("run_commit", "github.event.trigger_run.commit", ""),
 	},
+	"before_publishing": {
+		fillField("ref", "github.event.ref_name", ""),
+		fillField("sha", "github.event.commit", ""),
+	},
 	"repository_dispatch": {
 		textField("call_type", "github.event.action", ""),
 	},

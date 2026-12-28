@@ -442,6 +442,7 @@ type clearView struct {
 	save    *SaveBinding
 	removal *Removal
 	blocker *agent.Blocker
+	state   RecordState
 }
 
 // entryRecord is one entry's record as the clear and save steps change it, loaded with its scope's lock held: its
@@ -514,7 +515,7 @@ func (u *UnixUser) viewClear(id agent.InventoryIdentity) (clearView, bool, error
 	if err != nil || !has {
 		return clearView{}, false, err
 	}
-	return clearView{*r.clear, *r.save, *r.removal, *r.blocker}, true, nil
+	return clearView{*r.clear, *r.save, *r.removal, *r.blocker, r.state}, true, nil
 }
 
 // carryClear moves one live request on and says where it stands, answering the entry to ask the server about.
@@ -548,6 +549,11 @@ func (u *UnixUser) carryClear(ctx context.Context, req *ClearRequest, byKey map[
 	switch {
 	case v.removal != nil && v.removal.Reason == agent.RemovalRepoDeleted:
 		st.Phase, st.Detail = ClearSaving, "its repository was deleted: the host removes it without a save, as for any of its folders"
+		if v.state == StateRecoveryRequired { // removed only once nothing holds it open
+			if found, busy, err := u.quiet(ctx, e); err == nil && busy != "" {
+				st.Detail, st.Found = st.Detail+"; "+busy, found
+			}
+		}
 		return e, false
 	case v.save != nil && v.blocker != nil && slices.Contains(clearable, v.blocker.Code):
 		if err := u.endClear(id, req.Request); err != nil {

@@ -174,6 +174,7 @@ function reducedSourcemapPlugin(): Plugin {
     'js/external-render-frontend.',
     'js/external-render-helper.',
     'js/user-events.sharedworker.',
+    'js/voice-typing.worklet.',
     'js/serviceworker.',
     'js/preview-helper.',
   ];
@@ -263,6 +264,7 @@ export default defineConfig(commonViteOpts({
         swagger: join(import.meta.dirname, 'web_src/js/swagger.ts'),
         'external-render-frontend': join(import.meta.dirname, 'web_src/js/external-render-frontend.ts'),
         'user-events.sharedworker': join(import.meta.dirname, 'web_src/js/user-events.sharedworker.ts'),
+        'voice-typing.worklet': join(import.meta.dirname, 'web_src/js/voice-typing.worklet.ts'),
         devtest: join(import.meta.dirname, 'web_src/css/devtest.css'),
         ...themes,
       },

@@ -8,6 +8,8 @@ import {autosize, createElementFromHTML, toggleElem} from '../utils/dom.ts';
 import {newIdempotencyKey} from './agents/idempotency.ts';
 import {sendsOnEnter} from './agents/enter-sends.ts';
 import {takeComposer} from './agents/compose.ts';
+import {promptSurface, upgradePrompt, type PromptSurface} from './agents/prompt-surface.ts';
+import {languageSource} from './agents/language-source.ts';
 import {pastedFiles, removeAttachment, uploadAttachment} from './agents/uploads.ts';
 import {createIssues} from './agents/composer-issues.ts';
 
@@ -62,6 +64,7 @@ export function initRepoAgentTaskNew() {
 // data-blocked sends nothing, and one sending is aria-busy
 function initTaskForm(form: HTMLFormElement) {
   const sendOnEnter = form.querySelector<HTMLTextAreaElement>('textarea[data-enter-sends]');
+  const surface = sendOnEnter ? promptSurface(sendOnEnter) : null;
   if (sendOnEnter) {
     autosize(sendOnEnter);
     sendOnEnter.setSelectionRange(sendOnEnter.value.length, sendOnEnter.value.length); // typing goes after a prefill
@@ -107,16 +110,14 @@ function initTaskForm(form: HTMLFormElement) {
   // a suggestion starts the instruction, to plan, and leaves sending it to the doer; they make way once one is typed.
   // Home's box swaps them per repo (agents-home-composer.ts)
   const suggestions = form.querySelector<HTMLElement>('.agent-start-suggestions');
-  if (suggestions && sendOnEnter) {
-    sendOnEnter.addEventListener('input', () => toggleElem(suggestions, !sendOnEnter.value.trim() && suggestions.querySelector('[data-prompt]') !== null));
+  if (suggestions && surface) {
+    surface.field.addEventListener('input', () => toggleElem(suggestions, !surface.value().trim() && suggestions.querySelector('[data-prompt]') !== null));
     suggestions.addEventListener('click', (e) => {
       const chip = (e.target as Element).closest<HTMLElement>('[data-prompt]');
       if (!chip || sending) return;
-      sendOnEnter.value = chip.getAttribute('data-prompt')!;
-      sendOnEnter.dispatchEvent(new Event('input', {bubbles: true})); // it grows to fit, and the send gets a new key
+      surface.setValue(chip.getAttribute('data-prompt')!); // as typed: it grows to fit, and the send gets a new key
       form.querySelector<HTMLButtonElement>('.agent-task-new-mode [data-mode=plan]')!.click();
-      sendOnEnter.focus();
-      sendOnEnter.setSelectionRange(sendOnEnter.value.length, sendOnEnter.value.length);
+      surface.focus();
     });
   }
 
@@ -135,13 +136,26 @@ function initTaskForm(form: HTMLFormElement) {
     toggleElem(errorBox, true);
   };
 
-  const uploads = composerUploads(form, texts, showText, () => sending);
-  composerIssues(form, texts);
-  composerRepos(form, texts);
+  const uploads = composerUploads(form, texts, showText, () => sending, surface);
+  if (surface) {
+    composerIssues(form, texts, surface);
+    composerRepos(form, texts, surface);
+    const codeButton = form.querySelector<HTMLButtonElement>('.agent-code');
+    if (codeButton) {
+      upgradePrompt(surface, {button: codeButton, onSend: () => form.requestSubmit(), languages: languageSource(form)});
+      surface.field.addEventListener('input', () => surface.invalid(false));
+    }
+  }
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (sending || form.hasAttribute('data-blocked')) return; // pressing Enter again while the first one is on its way
+    if (surface?.editor() && !surface.value()) { // the hidden field's own check, which the browser can't show
+      surface.invalid(true);
+      showText(JSON.parse(form.querySelector('.agent-code')!.getAttribute('data-texts')!).empty);
+      surface.focus();
+      return;
+    }
     const manage = form.querySelector<HTMLAnchorElement>('.agent-menu-foot');
     if (manage && !form.querySelector<HTMLInputElement>('input[name=agent]')!.value) { // the server would pick one the chip can't
       const link = document.createElement('a');
@@ -208,7 +222,7 @@ function initTaskForm(form: HTMLFormElement) {
 
 // the composer's linked issues, for the repo the form names (Home's box names the one picked) and locked while a send is
 // on its way
-function composerIssues(form: HTMLFormElement, texts: Record<string, string>) {
+function composerIssues(form: HTMLFormElement, texts: Record<string, string>, surface: PromptSurface) {
   const field = form.querySelector<HTMLInputElement>('input[name=issues]');
   const mount = form.querySelector<HTMLElement>('.agent-composer-issues');
   if (!field || !mount) return;
@@ -222,7 +236,7 @@ function composerIssues(form: HTMLFormElement, texts: Record<string, string>) {
   new MutationObserver(sync).observe(form, {attributes: true, attributeFilter: ['data-repo-id', 'data-repo', 'aria-busy']});
   createApp({
     render: () => h(AgentComposerIssues, {
-      field, texts, textarea: form.querySelector<HTMLTextAreaElement>('textarea[name=text]')!,
+      field, texts, surface,
       buttonSlot: form.querySelector<HTMLElement>('.agent-composer-issue-slot')!, ...state,
       onChange: (value: string) => {
         field.value = value;
@@ -233,7 +247,7 @@ function composerIssues(form: HTMLFormElement, texts: Record<string, string>) {
 }
 
 // the repos the task changes besides the form's, for the repo the form names, and locked while a send is on its way
-function composerRepos(form: HTMLFormElement, texts: Record<string, string>) {
+function composerRepos(form: HTMLFormElement, texts: Record<string, string>, surface: PromptSurface) {
   const field = form.querySelector<HTMLInputElement>('input[name=repos]');
   const chipSlot = form.querySelector<HTMLElement>('.agent-composer-repo-slot');
   const notesSlot = form.querySelector<HTMLElement>('.agent-repo-notes');
@@ -251,7 +265,7 @@ function composerRepos(form: HTMLFormElement, texts: Record<string, string>) {
   form.append(mount);
   createApp({
     render: () => h(AgentComposerRepos, {
-      texts, textarea: form.querySelector<HTMLTextAreaElement>('textarea[name=text]')!, issuesField: form.querySelector<HTMLInputElement>('input[name=issues]')!,
+      texts, surface, issuesField: form.querySelector<HTMLInputElement>('input[name=issues]')!,
       chipSlot, notesSlot, ...state,
       onChange: (value: string) => {
         field.value = value;
@@ -264,7 +278,7 @@ function composerRepos(form: HTMLFormElement, texts: Record<string, string>) {
 // the composer's attachments, uploaded as they're added to the attachments route the form names, their UUIDs in one
 // field that the leave prompt and a send's key follow. Home's box names the picked repo's route, or none while that
 // repo's host can't take files: the files follow it, uploaded again to the new one.
-function composerUploads(form: HTMLFormElement, texts: Record<string, string>, showText: (text: string) => void, sending: () => boolean) {
+function composerUploads(form: HTMLFormElement, texts: Record<string, string>, showText: (text: string) => void, sending: () => boolean, surface: PromptSurface | null) {
   const field = form.querySelector<HTMLInputElement>('input[name=attachments]');
   const chips = form.querySelector<HTMLElement>('.agent-uploads');
   const attachUrl = () => form.getAttribute('data-attach-url') ?? '';
@@ -347,22 +361,25 @@ function composerUploads(form: HTMLFormElement, texts: Record<string, string>, s
       add(Array.from(input.files ?? []));
       input.value = '';
     });
-    form.querySelector<HTMLTextAreaElement>('textarea[name=text]')!.addEventListener('paste', (e) => {
+    const composer = form.querySelector<HTMLElement>('.agent-composer')!;
+    composer.addEventListener('paste', (e) => { // in the capture phase, before the code-box editor pastes the clipboard's text too
+      if (!surface?.element().contains(e.target as Node)) return;
       const files = pastedFiles(e);
       if (!files.length || sending() || !attachUrl()) return;
       e.preventDefault();
+      e.stopPropagation();
       add(files);
-    });
-    const composer = form.querySelector<HTMLElement>('.agent-composer')!;
+    }, {capture: true});
     const carriesFiles = (e: DragEvent) => Boolean(attachUrl() && e.dataTransfer?.types.includes('Files')); // text dropped in stays text
     composer.addEventListener('dragover', (e) => {
       if (carriesFiles(e)) e.preventDefault();
     });
-    composer.addEventListener('drop', (e) => {
+    composer.addEventListener('drop', (e) => { // in the capture phase, before the editor inserts the file's contents
       if (!carriesFiles(e)) return;
       e.preventDefault();
+      e.stopPropagation();
       add(Array.from(e.dataTransfer!.files));
-    });
+    }, {capture: true});
     let target = attachUrl();
     new MutationObserver(() => {
       if (attachUrl() === target) return;

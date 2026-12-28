@@ -19,11 +19,13 @@ export async function initRepoAgentTask() {
       memoryUrl: el.getAttribute('data-memory-url') ?? '',
       repoMemoryUrl: el.getAttribute('data-repo-memory-url') ?? '',
       repoName: el.getAttribute('data-repo-name')!,
+      languagesUrl: el.getAttribute('data-languages-url')!,
       texts: JSON.parse(el.getAttribute('data-texts')!),
       where: el.hasAttribute('data-where') ? JSON.parse(el.getAttribute('data-where')!) : null,
       terminal: el.hasAttribute('data-terminal') ? JSON.parse(el.getAttribute('data-terminal')!) : null,
       layout: el.hasAttribute('data-layout') ? JSON.parse(el.getAttribute('data-layout')!) : null,
       layoutUrl: el.getAttribute('data-layout-url') ?? '',
+      voice: el.hasAttribute('data-voice-typing') ? JSON.parse(el.getAttribute('data-voice-typing')!) : null,
     }).mount(el);
   } catch (err) {
     console.error('AgentTask failed to load', err); // the page keeps its server-rendered head and first instruction

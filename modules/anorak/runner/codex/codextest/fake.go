@@ -60,6 +60,10 @@ type Fake struct {
 	Sandbox string
 	// RefuseResume, when set, is the error thread/resume answers, as for a thread Codex no longer has.
 	RefuseResume *codex.RPCError
+	// RateLimits answer account/rateLimits/read; without them it answers as Codex does for a sign-in that isn't on a
+	// plan. HoldRateLimits never answers it.
+	RateLimits     map[string]any
+	HoldRateLimits bool
 
 	mu      sync.Mutex
 	turnN   int            // the turns so far, whose IDs go on across the fake's processes as a thread's do
@@ -316,6 +320,14 @@ func (s *server) request(id json.Value, method string, raw json.Value) error {
 			data = append(data, map[string]any{"name": ft.Name, "stage": ft.Stage, "enabled": on, "defaultEnabled": ft.Enabled})
 		}
 		return s.answer(id, map[string]any{"data": data, "nextCursor": nil})
+	case codex.MethodRateLimitsRead:
+		switch {
+		case f.HoldRateLimits:
+			return nil
+		case f.RateLimits == nil:
+			return s.write(map[string]any{"id": id, "error": map[string]any{"code": -32600, "message": "chatgpt authentication required to read rate limits"}})
+		}
+		return s.answer(id, f.RateLimits)
 	case codex.MethodSkillsList:
 		if f.Skills == nil {
 			break
@@ -574,6 +586,11 @@ func (t *Turn) End(kind, message string) {
 func (t *Turn) Notify(method string, params map[string]any) {
 	params["threadId"] = t.thread
 	params["turnId"] = t.id
+	_ = t.s.write(map[string]any{"method": method, "params": params})
+}
+
+// NotifyAccount writes a notification about the account, which names no thread.
+func (t *Turn) NotifyAccount(method string, params map[string]any) {
 	_ = t.s.write(map[string]any{"method": method, "params": params})
 }
 

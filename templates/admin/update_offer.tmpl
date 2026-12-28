@@ -1,0 +1,27 @@
+{{/* the admin dashboard's card for a newer release (routers/web/admin/update_offer.go): Upgrade where the helper can
+upgrade this server, the install script's command to copy everywhere else (rule 4) */}}
+{{with .UpdateOffer}}
+<div id="admin-update" class="update-offer-card">
+	<div class="update-offer-head">
+		{{svg "anorak-upgrade" 20 "update-offer-icon"}}
+		<div class="update-offer-title">
+			<b>{{ctx.Locale.Tr "admin.update.title" .Version}}</b>
+			<small>{{ctx.Locale.Tr "admin.update.running" .Running}}{{if not .Released.IsZero}} · {{ctx.Locale.Tr "admin.update.released" (DateUtils.AbsoluteShort .Released)}}{{end}}</small>
+		</div>
+		<button type="button" class="update-offer-btn link-action" data-url="{{AppSubUrl}}/-/admin/update/later?version={{.Version}}" data-fetch-sync="$closest(#admin-update)">{{ctx.Locale.Tr "admin.update.later"}}</button>
+		{{if eq .How "button"}}<button type="button" class="update-offer-btn primary" data-upgrade-version="{{.Version}}">{{ctx.Locale.Tr "admin.upgrade.upgrade"}}</button>{{end}}
+	</div>
+	<div class="update-offer-body">
+		{{if .Highlights}}
+		<p>{{ctx.Locale.Tr "admin.update.whats_new"}}</p>
+		<ul>{{range .Highlights}}<li>{{.}}</li>{{end}}</ul>
+		{{end}}
+		{{if eq .How "button"}}
+		<p class="update-offer-fine">{{ctx.Locale.Tr "admin.upgrade.card_fine"}} <a href="{{.Notes}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "admin.update.all_changes"}}</a></p>
+		{{else}}
+		{{template "admin/update_offer_command" (dict "Token" (eq .How "token"))}}
+		<p class="update-offer-fine">{{ctx.Locale.Tr "admin.update.run_it"}} <a href="https://docs.anorak.sh/install-and-upgrade/#upgrade" target="_blank" rel="noopener">{{ctx.Locale.Tr "admin.update.how_to"}}</a> · <a href="{{.Notes}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "admin.update.all_changes"}}</a></p>
+		{{end}}
+	</div>
+</div>
+{{end}}

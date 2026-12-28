@@ -1,0 +1,108 @@
+{{template "user/settings/layout_head" (dict "ctxData" . "pageClass" "user settings git-hosts")}}
+	<div class="user-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "agents.git_hosts.title"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "agents.git_hosts.desc"}}</p>
+			<div class="flex-divided-list items-with-main">
+				{{range $i, $h := .GitHosts}}
+				{{$q := Iif .BaseURL (print "?base_url=" (QueryEscape .BaseURL)) ""}}
+				<div class="item tw-flex-wrap" id="git-host-{{.Host}}{{if .BaseURL}}-{{$i}}{{end}}">
+					<div class="item-leading">{{if eq .Host "github"}}{{svg "octicon-mark-github" 24}}{{else if eq .Host "gitlab"}}{{svg "gitea-gitlab" 24}}{{else}}{{svg "gitea-bitbucket" 24}}{{end}}</div>
+					<div class="item-main">
+						<div class="item-title">{{.Name}}{{if ne .Host "github"}} <span class="text grey tw-font-normal">{{.Address}}</span>{{end}}</div>
+						<div class="item-body tw-break-anywhere">
+							{{if .SignedIn}}
+							{{.Login}} · {{ctx.Locale.Tr (print "agents.git_hosts.kind_" .Kind)}} <span class="tw-font-mono">····{{.TokenHint}}</span>
+							· {{ctx.Locale.Tr "agents.git_hosts.checked" (DateUtils.TimeSince .CheckedAt)}}
+							{{else}}{{ctx.Locale.Tr "agents.git_hosts.not_signed_in"}}{{end}}
+						</div>
+						{{if .SignedIn}}
+						{{if eq .Kind "classic"}}<div class="item-body">{{ctx.Locale.Tr "agents.git_hosts.reach_classic"}}</div>{{end}}
+						{{if .CheckError}}<div class="item-body tw-text-red">{{ctx.Locale.Tr "agents.git_hosts.check_error" .CheckError}}</div>{{end}}
+						{{if and .ExpiresAt (lt .ExpiresAt $.GitHostExpiresBy)}}<div class="item-body tw-text-yellow">{{ctx.Locale.Tr "agents.git_hosts.expires" (DateUtils.TimeSince .ExpiresAt)}}</div>{{end}}
+						{{range .Missing}}<div class="item-body tw-text-yellow">{{ctx.Locale.Tr (print "agents.git_hosts.missing_" .)}}</div>{{end}}
+						{{end}}
+					</div>
+					<div class="item-trailing">
+						{{if .SignedIn}}
+						<form class="form-fetch-action" method="post" action="{{$.GitHostsLink}}/{{.Host}}/check{{$q}}">
+							<button type="submit" class="ui tiny basic button">{{ctx.Locale.Tr "agents.git_hosts.check"}}</button>
+						</form>
+						<button type="button" class="ui tiny red basic button link-action" data-url="{{$.GitHostsLink}}/{{.Host}}/delete{{$q}}"
+							data-modal-confirm="{{ctx.Locale.Tr "agents.git_hosts.remove_confirm" .Name}}">{{ctx.Locale.Tr "remove"}}</button>
+						{{end}}
+					</div>
+					{{if eq .Host "gitlab"}}
+					<details class="git-host-sign-in tw-w-full" {{if not .SignedIn}}open{{end}}>
+						<summary>{{ctx.Locale.Tr (Iif .SignedIn "agents.git_hosts.replace" "agents.git_hosts.sign_in")}}</summary>
+						<form class="ui form form-fetch-action tw-mt-2" method="post" action="{{$.GitHostsLink}}/{{.Host}}">
+							<input type="hidden" name="base_url" value="{{.BaseURL}}">
+							<p>{{ctx.Locale.Tr "agents.git_hosts.step_make_gitlab"}}</p>
+							<div class="flex-text-block tw-flex-wrap tw-mb-2">
+								<a class="ui small primary button" href="{{.TokenLink}}" target="_blank" rel="noopener noreferrer">{{ctx.Locale.Tr "agents.git_hosts.open_gitlab"}} {{svg "octicon-link-external" 14}}</a>
+							</div>
+							<div class="field">
+								<label for="git-host-token-{{.Host}}-{{$i}}">{{ctx.Locale.Tr "agents.git_hosts.step_paste"}}</label>
+								<div class="flex-text-block tw-flex-wrap">
+									<input id="git-host-token-{{.Host}}-{{$i}}" class="tw-flex-1" name="token" type="password" autocomplete="new-password" required placeholder="glpat-…">
+									<button type="submit" class="ui primary button">{{ctx.Locale.Tr "agents.git_hosts.check_and_save"}}</button>
+								</div>
+								<p class="help">{{ctx.Locale.Tr "agents.git_hosts.never_shown_gitlab"}}</p>
+							</div>
+						</form>
+					</details>
+					{{end}}
+					{{if eq .Host "bitbucket"}}
+					<details class="git-host-sign-in tw-w-full" {{if not .SignedIn}}open{{end}}>
+						<summary>{{ctx.Locale.Tr (Iif .SignedIn "agents.git_hosts.replace" "agents.git_hosts.sign_in")}}</summary>
+						<form class="ui form form-fetch-action tw-mt-2" method="post" action="{{$.GitHostsLink}}/{{.Host}}">
+							<p>{{ctx.Locale.Tr "agents.git_hosts.step_make_bitbucket"}}</p>
+							<div class="flex-text-block tw-flex-wrap tw-mb-2">
+								<a class="ui small primary button" href="{{.TokenLink}}" target="_blank" rel="noopener noreferrer">{{ctx.Locale.Tr "agents.git_hosts.open_bitbucket"}} {{svg "octicon-link-external" 14}}</a>
+							</div>
+							<div class="field">
+								<label for="git-host-token-{{.Host}}">{{ctx.Locale.Tr "agents.git_hosts.step_paste"}}</label>
+								<div class="flex-text-block tw-flex-wrap">
+									<input id="git-host-token-{{.Host}}" class="tw-flex-1" name="token" type="password" autocomplete="new-password" required placeholder="ATATT…">
+									<button type="submit" class="ui primary button">{{ctx.Locale.Tr "agents.git_hosts.check_and_save"}}</button>
+								</div>
+								<p class="help">{{ctx.Locale.Tr "agents.git_hosts.never_shown_bitbucket"}}</p>
+							</div>
+						</form>
+					</details>
+					{{end}}
+					{{if eq .Host "github"}}
+					<details class="git-host-sign-in tw-w-full" {{if not .SignedIn}}open{{end}}>
+						<summary>{{ctx.Locale.Tr (Iif .SignedIn "agents.git_hosts.replace" "agents.git_hosts.sign_in")}}</summary>
+						<form class="ui form form-fetch-action tw-mt-2" method="post" action="{{$.GitHostsLink}}/{{.Host}}">
+							<p>{{ctx.Locale.Tr "agents.git_hosts.step_make"}}</p>
+							<div class="flex-text-block tw-flex-wrap tw-mb-2">
+								<a class="ui small primary button" href="{{$.GitHubClassicURL}}" target="_blank" rel="noopener noreferrer">{{ctx.Locale.Tr "agents.git_hosts.make_classic"}} {{svg "octicon-link-external" 14}}</a>
+								<a class="ui small basic button" href="{{$.GitHubFineGrainedURL}}" target="_blank" rel="noopener noreferrer">{{ctx.Locale.Tr "agents.git_hosts.make_fine_grained"}} {{svg "octicon-link-external" 14}}</a>
+							</div>
+							<p class="help">{{ctx.Locale.Tr "agents.git_hosts.make_help"}}</p>
+							<div class="field">
+								<label for="git-host-token-{{.Host}}">{{ctx.Locale.Tr "agents.git_hosts.step_paste"}}</label>
+								<div class="flex-text-block tw-flex-wrap">
+									<input id="git-host-token-{{.Host}}" class="tw-flex-1" name="token" type="password" autocomplete="new-password" required placeholder="ghp_… / github_pat_…">
+									<button type="submit" class="ui primary button">{{ctx.Locale.Tr "agents.git_hosts.check_and_save"}}</button>
+								</div>
+								<p class="help">{{ctx.Locale.Tr "agents.git_hosts.never_shown"}}</p>
+							</div>
+						</form>
+					</details>
+					{{end}}
+				</div>
+				{{end}}
+			</div>
+			<form class="ui form tw-mt-4" method="get" action="{{$.GitHostsLink}}" id="git-host-add-gitlab">
+				<label for="git-host-gitlab-address">{{svg "octicon-plus" 14}} {{ctx.Locale.Tr "agents.git_hosts.add_gitlab"}}</label>
+				<div class="flex-text-block tw-flex-wrap tw-mt-2">
+					<input id="git-host-gitlab-address" class="tw-flex-1" name="gitlab" type="url" required placeholder="https://git.example.com" value="{{.GitLabAddValue}}">
+					<button type="submit" class="ui basic button">{{ctx.Locale.Tr "agents.git_hosts.add"}}</button>
+				</div>
+				{{if .GitLabAddError}}<p class="help tw-text-red">{{.GitLabAddError}}</p>{{else}}<p class="help">{{ctx.Locale.Tr "agents.git_hosts.add_gitlab_help"}}</p>{{end}}
+			</form>
+		</div>
+	</div>
+{{template "user/settings/layout_footer" .}}

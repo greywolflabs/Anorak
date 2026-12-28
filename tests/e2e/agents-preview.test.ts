@@ -122,13 +122,14 @@ test("the driver sees the task's app in Preview, live, and stops it; someone els
 
   // Ask about this page: a picture and where the page is go to the reply box, and nothing is sent
   const box = page.locator('.agent-composer-input');
+  const editor = page.locator('.agent-composer-box .cm-content'); // the code-box editor in the textarea's place
   const ask = panel.getByRole('button', {name: 'Ask about this page'});
   const chips = page.locator('.agent-upload-page');
   const noPicture = page.getByText('No picture could be taken of this page');
   await ask.click();
   await expect(box).toHaveValue(/^On `\/notes\.txt` \(port \d+, computer width, \d+ px\): $/);
   await expect(noPicture).toBeVisible();
-  await box.fill('');
+  await editor.fill('');
   await field.fill('/strict');
   await field.press('Enter');
   await expect(app.getByRole('heading', {name: 'Strict'})).toBeVisible();
@@ -137,7 +138,7 @@ test("the driver sees the task's app in Preview, live, and stops it; someone els
   await expect(box).toHaveValue(/^On `\/strict` /);
   await expect(noPicture).toBeVisible();
   await expect(chips).toHaveCount(0);
-  await box.fill('Look at this');
+  await editor.fill('Look at this');
   await panel.getByRole('button', {name: 'Phone width'}).click();
   await field.fill('/settings');
   await field.press('Enter');
@@ -147,7 +148,7 @@ test("the driver sees the task's app in Preview, live, and stops it; someone els
   await expect(box).toHaveValue(/^Look at this\nOn `\/settings` \(port \d+, phone width\): $/);
   await expect(chips).toHaveText('Preview · /settings · phone width.png');
   await expect(noPicture).toBeHidden();
-  await expect(box).toBeFocused();
+  await expect(editor).toBeFocused();
   await app.locator('body').evaluate(() => window.addEventListener('message', (e) => {
     if (e.data.anorakPreview === 'picture') location.assign('/settings?moved=1'); // the app leaves while its picture is drawn
   }));
@@ -164,7 +165,7 @@ test("the driver sees the task's app in Preview, live, and stops it; someone els
   await expect(box).toHaveValue(typed);
   await expect(chat.locator('.agent-msg-human')).toHaveCount(messages);
   while (await chips.count()) await chips.first().getByRole('button').click();
-  await box.fill('');
+  await editor.fill('');
   await panel.getByRole('button', {name: 'Computer width'}).click();
   await field.fill('/');
   await field.press('Enter');
@@ -325,7 +326,7 @@ test('on a phone the driver opens the app full screen from a folded line, and As
   await expect(dialog).toBeHidden();
   await expect(box).toHaveValue(/^On `\/settings` \(port \d+, phone width\): $/);
   await expect(page.locator('.agent-upload-page')).toHaveText('Preview · /settings · phone width.png');
-  await expect(box).toBeFocused();
+  await expect(page.locator('.agent-composer-box .cm-content')).toBeFocused();
   expect(await noSideways()).toBe(true);
 
   // someone else on a phone: the line says who can open it, and opening it asks no pass

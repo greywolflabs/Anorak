@@ -185,6 +185,11 @@ func planningTurn(s *runnertest.Session) {
 		return
 	}
 	if asked(s.Turn.Conversation) {
+		if strings.Contains(lastText(s.Turn.Conversation, agent.KindMessageUser, agent.KindTaskCreated), "suggest") { // replies the reply box offers by number
+			call := "call-" + uuid.NewString()
+			s.Event(agent.KindToolCall, agent.ToolCall{CallID: call, Tool: "suggest_replies", Title: "Suggested replies", Input: json.Value(`{"replies":["Use a growing wait","Keep it as it is"]}`)})
+			s.Event(agent.KindToolResult, agent.ToolResult{CallID: call, Status: agent.ToolOK})
+		}
 		s.Event(agent.KindMessageAgent, agent.MessageAgent{Text: "In local storage, under the theme key."})
 		s.Event(agent.KindTurnCompleted, agent.TurnCompleted{})
 		return

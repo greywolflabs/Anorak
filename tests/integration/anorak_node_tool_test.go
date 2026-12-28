@@ -402,7 +402,6 @@ func TestAnorakNodeTool(t *testing.T) {
 
 		// last: its trigger runs on every later push to main
 		t.Run("PullRequestReviews", func(t *testing.T) {
-			defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
 			t.Cleanup(func() {
 				require.NoError(t, db.TruncateBeans(ctx, &anorak_model.AgentMadeComment{}, &anorak_model.PullSuggestion{}))
 			})
@@ -519,6 +518,7 @@ func TestAnorakNodeTool(t *testing.T) {
 		})
 
 		t.Run("PullRequestReviewsOff", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, false)()
 			failsWith(t, startWith("pipelines/reply.yaml", user2.ID, `{"comment":1}`), "reply", `"reply_to_review_comment" isn't an Anorak tool`)
 		})
 

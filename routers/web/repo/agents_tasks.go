@@ -676,12 +676,31 @@ func AgentTaskSendUpstream(ctx *context.Context) {
 	ctx.JSON(http.StatusOK, result)
 }
 
+// AgentTaskFetchUpstream fetches the upstream's branches with the sign-in of someone who may send the task, and answers
+// its preview again.
+func AgentTaskFetchUpstream(ctx *context.Context) {
+	index, ok := agentWebIndex(ctx)
+	if !ok {
+		return
+	}
+	result, err := anorak_service.FetchTaskUpstream(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, index)
+	if err != nil {
+		agentWebFailed(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, result)
+}
+
 // agentMarkdownKinds are the events whose text is markdown, which the page shows rendered: what the agent wrote, and a
-// plan, also one the driver edited. People's messages and comments, and tool input and output, show as plain text.
+// plan, also one the driver edited. Tool input and output show as plain text.
 var agentMarkdownKinds = []agent.Kind{agent.KindMessageAgent, agent.KindPlanRevised}
 
-// The most markdown one event, and one page, has rendered; the page shows the rest as plain text. Events never change,
-// but a render depends on who reads it (mentions follow their visibility), so the bound is these, not a shared cache.
+// agentPersonKinds are a person's own messages, whose code and links the page shows drawn and the rest as typed.
+var agentPersonKinds = []agent.Kind{agent.KindTaskCreated, agent.KindMessageUser, agent.KindComment}
+
+// The most text one event, and one page, has rendered, the agent's and people's each on their own count; the page shows
+// the rest as plain text. Events never change, but a render depends on who reads it (mentions follow their visibility),
+// so the bound is these, not a shared cache.
 const (
 	agentRenderEventMax = 64 * 1024
 	agentRenderPageMax  = 512 * 1024
@@ -725,9 +744,8 @@ func AgentTaskEvents(ctx *context.Context) {
 		Users  map[int64]agentUser       `json:"users"`
 		Issues map[int64]agentEventIssue `json:"issues"`
 		Repos  map[int64]agentEventRepo  `json:"repos"`
-	}{Events: make([]json.Value, 0, len(events)), Next: next, HTML: map[string]string{}, Issues: issues, Repos: repos}
+	}{Events: make([]json.Value, 0, len(events)), Next: next, Issues: issues, Repos: repos}
 	var people []int64
-	rendered := 0
 	for _, e := range events {
 		b, err := json.Marshal(e)
 		if err != nil {
@@ -750,25 +768,39 @@ func AgentTaskEvents(ctx *context.Context) {
 				people = append(people, d.FromUserID, d.ToUserID)
 			}
 		}
-		if !slices.Contains(agentMarkdownKinds, e.Kind) {
-			continue
-		}
-		var d struct {
-			Text string `json:"text"`
-		}
-		if json.Unmarshal(e.Data, &d) != nil || d.Text == "" || len(d.Text) > agentRenderEventMax || rendered+len(d.Text) > agentRenderPageMax {
-			continue
-		}
-		rendered += len(d.Text)
-		if h, ok := renderAgentText(ctx, e.Seq, d.Text); ok {
-			page.HTML[e.ID] = h
-		}
 	}
+	page.HTML = agentEventHTML(ctx, events)
 	if page.Users, err = agentUsers(ctx, people); err != nil {
 		agentInternalError(ctx, err)
 		return
 	}
 	ctx.JSON(http.StatusOK, page)
+}
+
+// agentEventHTML draws the page's agent text and people's text, by event ID, each within its own bounds.
+func agentEventHTML(ctx *context.Context, events []agent.Envelope) map[string]string {
+	out := map[string]string{}
+	agentRendered, personRendered := 0, 0
+	for _, e := range events {
+		counted, render := &agentRendered, renderAgentText
+		switch {
+		case slices.Contains(agentPersonKinds, e.Kind):
+			counted, render = &personRendered, renderPersonText
+		case !slices.Contains(agentMarkdownKinds, e.Kind):
+			continue
+		}
+		var d struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(e.Data, &d) != nil || d.Text == "" || len(d.Text) > agentRenderEventMax || *counted+len(d.Text) > agentRenderPageMax {
+			continue
+		}
+		*counted += len(d.Text)
+		if h, ok := render(ctx, e.Seq, d.Text); ok {
+			out[e.ID] = h
+		}
+	}
+	return out
 }
 
 // agentEventIssue is an issue a link event or a context item of the page names, which the viewer reads.

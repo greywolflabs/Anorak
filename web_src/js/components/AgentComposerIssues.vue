@@ -3,6 +3,7 @@ import {computed, nextTick, onBeforeUnmount, onMounted, shallowRef, triggerRef, 
 import SvgIcon from './SvgIcon.vue';
 import {GET} from '../modules/fetch.ts';
 import {issueIcon, issueSearchUrl, maxIssueLinks} from '../features/agents/task-issues.ts';
+import type {PromptSurface} from '../features/agents/prompt-surface.ts';
 import {
   composerRef, foundComposerIssues, fromApiIssue, issueInfoUrl, issueRefs, issuesFieldValue, readIssuesField, refKey,
   type ComposerIssue,
@@ -13,7 +14,7 @@ import {
 // which its owner writes on change.
 const emit = defineEmits<{change: [value: string]}>();
 const props = defineProps<{
-  field: HTMLInputElement, textarea: HTMLTextAreaElement, buttonSlot: HTMLElement, texts: Record<string, string>,
+  field: HTMLInputElement, surface: PromptSurface, buttonSlot: HTMLElement, texts: Record<string, string>,
   repoId: number, repoName: string, busy: boolean,
 }>();
 
@@ -87,13 +88,13 @@ function closePicker() {
 function pick(issue: ComposerIssue) {
   add(issue);
   closePicker();
-  props.textarea.focus();
+  props.surface.focus();
 }
 function onKey(e: KeyboardEvent) {
   const n = results.value.length;
   if (e.key === 'Escape') {
     closePicker();
-    props.textarea.focus();
+    props.surface.focus();
   } else if (e.key === 'ArrowDown' && n) active.value = (active.value + 1) % n;
   else if (e.key === 'ArrowUp' && n) active.value = (active.value + n - 1) % n;
   else if (e.key === 'Enter') { // never the form's submit
@@ -138,7 +139,7 @@ async function resolve(ref: {key: string, repo: string, number: number}) {
 }
 function readRefs() {
   clearTimeout(reading);
-  named.value = issueRefs(props.textarea.value, props.repoName).slice(0, maxIssueLinks);
+  named.value = issueRefs(props.surface.value(), props.repoName).slice(0, maxIssueLinks);
   for (const ref of named.value) {
     if (!asked.has(ref.key) && !pickedKeys.value.has(ref.key) && !dismissed.value.has(ref.key)) resolve(ref);
   }
@@ -153,11 +154,11 @@ function dismiss(issue: ComposerIssue) {
 watch(() => props.repoName, readRefs);
 
 onMounted(() => {
-  props.textarea.addEventListener('input', onTyped);
-  if (props.textarea.value) readRefs();
+  props.surface.field.addEventListener('input', onTyped);
+  if (props.surface.value()) readRefs();
 });
 onBeforeUnmount(() => {
-  props.textarea.removeEventListener('input', onTyped);
+  props.surface.field.removeEventListener('input', onTyped);
   clearTimeout(timer);
   clearTimeout(reading);
 });

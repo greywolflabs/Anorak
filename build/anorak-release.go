@@ -30,6 +30,7 @@ func main() {
 	verify := flag.String("verify", "", "check this release directory against its SHA256SUMS and release.json instead")
 	describe := flag.Bool("describe", false, "print the tag's version and whether it is a pre-release, as version= and prerelease= lines")
 	installer := flag.String("installer", "tools/install.sh", "the install script the release carries, stamped with the tag")
+	helper := flag.String("helper", "tools/upgrade-helper.sh", "the upgrade helper the install script carries")
 	image := flag.String("agent-host-image", "", "the agent host image tools/release-agent-host.sh built for the release, moved into it")
 	flag.Parse()
 	var err error
@@ -42,7 +43,7 @@ func main() {
 			fmt.Printf("version=%s\nprerelease=%t\n", version, prerelease)
 		}
 	} else {
-		err = build(*tag, *out, *installer, *image)
+		err = build(*tag, *out, *installer, *helper, *image)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "anorak-release:", err)
@@ -50,7 +51,7 @@ func main() {
 	}
 }
 
-func build(tag, out, installer, image string) error {
+func build(tag, out, installer, helper, image string) error {
 	version, prerelease, err := release.ParseTag(tag)
 	if err != nil {
 		return err
@@ -68,7 +69,11 @@ func build(tag, out, installer, image string) error {
 	if err != nil {
 		return err
 	}
-	stamped, err := release.StampInstaller(src, tag)
+	helperSrc, err := os.ReadFile(helper)
+	if err != nil {
+		return err
+	}
+	stamped, err := release.StampInstaller(src, helperSrc, tag)
 	if err != nil {
 		return err
 	}

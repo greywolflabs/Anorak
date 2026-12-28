@@ -37,6 +37,8 @@ export default defineConfig({
         launchOptions: {
           firefoxUserPrefs: {
             'dom.events.testing.asyncClipboard': true, // disable paste prompt
+            'media.autoplay.default': 0, // voice typing's audio starts without a real microphone's permission
+            'media.autoplay.block-webaudio': false,
           },
         },
       },

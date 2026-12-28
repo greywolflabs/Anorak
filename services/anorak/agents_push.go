@@ -245,6 +245,8 @@ func agentWriteAnswer(ctx context.Context, task *anorak_model.AgentTask, mode ag
 		return nil, errAgentMemory
 	case !write:
 		return nil, nil //nolint:nilnil // a read meets no group
+	case task.FixCommentID != 0 && req.Method == http.MethodPost && slices.ContainsFunc(readings, func(r reading) bool { return routePathMatches("/repos/{o}/{r}/pulls", r.segs, "") }):
+		return nil, errFixOpensNoPull
 	}
 	fleet, gone, err := FleetRepo(ctx)
 	if err != nil {
@@ -349,6 +351,8 @@ func agentMemoryPath(path string) bool {
 	}
 	return false
 }
+
+var errFixOpensNoPull = agentErr(http.StatusForbidden, "refused", "a fix task opens no pull request: Anorak puts its commits on the pull request it fixes")
 
 var errAgentFleetWrite = agentErr(http.StatusForbidden, "refused", "an agent changes the fleet only in its task's draft, with draft_runner_template, and never merges, approves or applies it")
 

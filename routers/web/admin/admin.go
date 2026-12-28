@@ -21,7 +21,6 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/updatechecker"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
@@ -136,14 +135,11 @@ func prepareStartupProblemsAlert(ctx *context.Context) {
 func Dashboard(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("admin.dashboard")
 	ctx.Data["PageIsAdminDashboard"] = true
-	if cron.TaskEnabled("update_checker") { // a version a check saved before it was turned off is Gitea's, not Anorak's
-		ctx.Data["NeedUpdate"] = updatechecker.GetNeedUpdate(ctx)
-		ctx.Data["RemoteVersion"] = updatechecker.GetRemoteVersion(ctx)
-	}
 	updateSystemStatus()
 	ctx.Data["SysStatus"] = sysStatus
 	ctx.Data["SSH"] = setting.SSH
 	prepareStartupProblemsAlert(ctx)
+	prepareUpdateOffer(ctx)
 	ctx.HTML(http.StatusOK, tplDashboard)
 }
 

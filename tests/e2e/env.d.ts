@@ -5,5 +5,6 @@ declare namespace NodeJS {
     GITEA_TEST_E2E_EMAIL: string;
     GITEA_TEST_E2E_PASSWORD: string;
     GITEA_TEST_E2E_URL: string;
+    GITEA_WORK_DIR: string;
   }
 }

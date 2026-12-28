@@ -60,8 +60,8 @@ type AgentHome struct {
 
 // AgentsHome reads the doer's home from the task projection, never the journals. A repo shows when the doer may run
 // its agents, which needs Code write; it reads only repos the doer can see, and pull requests only where the doer
-// reads them.
-func AgentsHome(ctx context.Context, doer *user_model.User) (*AgentHome, error) {
+// reads them. With a focus (FocusOf), Overview's pull requests and failing runs are read from the focused repos alone.
+func AgentsHome(ctx context.Context, doer *user_model.User, focus []*HomeRepo) (*AgentHome, error) {
 	listed, err := AgentRepos(ctx, doer)
 	if err != nil {
 		return nil, err
@@ -82,9 +82,16 @@ func AgentsHome(ctx context.Context, doer *user_model.User) (*AgentHome, error) 
 			repos = append(repos, r)
 		}
 	}
-	pullRepos := map[int64]bool{}
+	pullsFrom, failingFrom := all, repos
+	if len(focus) > 0 { // read for the focus before their caps, its repos also past the listed ones
+		pullsFrom, failingFrom = focus, focus
+	}
 	byID := make(map[int64]*repo_model.Repository, len(all))
 	for _, r := range all {
+		byID[r.Repo.ID] = r.Repo
+	}
+	pullRepos := map[int64]bool{}
+	for _, r := range pullsFrom {
 		byID[r.Repo.ID] = r.Repo
 		if r.Perm.CanRead(unit_model.TypePullRequests) {
 			pullRepos[r.Repo.ID] = true
@@ -114,7 +121,7 @@ func AgentsHome(ctx context.Context, doer *user_model.User) (*AgentHome, error) 
 	home.Repos, cut = SortHomeRepos(code, updated)
 	home.More = home.More || cut
 	home.Projects, _ = SortHomeRepos(projects, updated)
-	home.Failing = homeFailingRuns(ctx, doer, repos)
+	home.Failing = homeFailingRuns(ctx, doer, failingFrom)
 	if home.Approvals, err = homeApprovalList(ctx, doer); err != nil {
 		log.Error("%s agents home: approvals: %v", logPrefix, err) // the rest of Home still shows
 	}
@@ -273,6 +280,37 @@ func homeRepoOf(ctx context.Context, doer *user_model.User, repo *repo_model.Rep
 		return nil, err
 	}
 	return &HomeRepo{Repo: repo, Perm: perm, Admin: perm.IsAdmin(), ReadsActions: perm.CanRead(unit_model.TypeActions), ReadsCode: perm.CanRead(unit_model.TypeCode)}, nil
+}
+
+// HomeReposOf are the repos with these IDs as Home lists them, in that order, leaving out those gone and those whose
+// agents the doer may no longer run.
+func HomeReposOf(ctx context.Context, doer *user_model.User, ids []int64) ([]*HomeRepo, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	found, err := repo_model.GetRepositoriesMapByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	projects, err := anorak_model.ProjectsOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*HomeRepo, 0, len(ids))
+	for _, id := range ids {
+		if found[id] == nil {
+			continue
+		}
+		r, err := homeRepoOf(ctx, doer, found[id])
+		if err != nil {
+			return nil, err
+		}
+		if r != nil {
+			r.Project = projects[id] != nil
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 // HomeRepoLink is Home with the repo picked in its prompt box, for the doer to add its other ?query to.

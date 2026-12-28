@@ -1,0 +1,493 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"><title>Anorak mockup: token usage</title>
+<style>
+body { margin: 0; }
+.wrap { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--foreground, inherit); font-size: 13px; line-height: 1.5; max-width: 1180px; padding: 4px 2px 20px; }
+.lead { margin: 0 0 6px; color: var(--muted-foreground, #6d6e84); }
+.lead b, .note b { color: var(--foreground, inherit); font-weight: 600; }
+.cap { font-size: 14px; font-weight: 600; margin: 24px 0 8px; }
+.cap small { font-weight: 400; color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin-left: 6px; }
+.note { color: var(--muted-foreground, #6d6e84); font-size: 12.5px; margin: 8px 0 0; }
+.scaler { width: 100%; overflow: hidden; }
+.legend { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; line-height: 1.5; display: grid; gap: 6px; }
+.legend li { display: flex; gap: 8px; align-items: baseline; }
+.legend b { font-weight: 600; }
+.choices { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.n { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: #ff5fa2; color: #14151b; font: 700 10px/1 system-ui, -apple-system, "Segoe UI", sans-serif; position: relative; top: -1px; letter-spacing: 0; }
+.n.pin { position: absolute; top: -8px; right: -8px; z-index: 9; }
+
+/* Anorak's dark theme, as the other mockups in docs/anorak/design/agents */
+.an {
+  --bg: #14151b; --box: #1b1c24; --hl: #22232d; --nav: #101117; --line: #2a2c3a; --line2: #353748;
+  --text: #e6e6ef; --t1: #c6c7d4; --t2: #9a9bb0; --t3: #888aa0; --deco: #6d6e84;
+  --primary: #4183c4; --ai: #925beb; --ai2: #bd96fa;
+  --green: #87ab63; --yellow: #cc9903; --red: #cc4848; --btn: #252630;
+  --amber: #e3b45d; --amberbg: #493b24; --ambertx: #edc77c;
+  --claude: #d97757; --codex: #8fa3b8;
+  box-sizing: border-box; position: relative; background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: var(--radius, 10px);
+  overflow: hidden; font-size: 12.5px; line-height: 20px;
+}
+.an * { box-sizing: border-box; }
+.an svg.i { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.grow { flex: 1; }
+
+.top { display: flex; align-items: center; gap: 15px; height: 40px; padding: 0 14px; background: var(--nav); border-bottom: 1px solid var(--line); }
+.logo { font: 800 19px/1 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ai); letter-spacing: -1px; }
+.aib { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 6px; background: var(--btn); font-weight: 600; line-height: 1.2; }
+.aib svg.i { color: var(--ai2); }
+.top a { color: var(--text); font-weight: 500; }
+.okpill { display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border: 1px solid var(--line2); border-radius: 99px; color: var(--t1); font-size: 11.5px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--yellow); }
+.dot.ok { background: var(--green); } .dot.idle { background: var(--deco); }
+.ava { width: 22px; height: 22px; border-radius: 4px; display: block; flex: none; background: linear-gradient(135deg, #5a5d75, #2c2e3d); }
+.cnt { padding: 0 6px; border-radius: 99px; background: var(--amberbg); color: var(--ambertx); font-size: 10px; font-weight: 600; line-height: 16px; }
+
+.body { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 640px; }
+.side { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 10px 10px; border-right: 1px solid var(--line); min-width: 0; }
+.newrow { display: flex; gap: 8px; align-items: center; color: var(--t2); }
+.new { flex: 1; display: flex; align-items: center; gap: 7px; padding: 4px 9px; background: var(--btn); border-radius: 7px; font-weight: 600; color: var(--text); }
+.find { display: flex; align-items: center; gap: 7px; padding: 4px 2px 2px 9px; color: var(--t2); }
+.h { display: flex; align-items: center; gap: 6px; margin: 10px 0 3px 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); }
+.t { display: flex; gap: 8px; align-items: center; padding: 2px 4px; border-radius: 6px; }
+.t .tx { flex: 1; min-width: 0; }
+.t .ti { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t .me { font-size: 10px; line-height: 14px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.repo { display: flex; align-items: center; gap: 5px; padding: 2px 4px; color: var(--t2); white-space: nowrap; }
+.repo b { color: var(--text); font-weight: 500; }
+.repo .car { font-size: 8px; color: var(--deco); }
+.rt { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 17px; height: 17px; border-radius: 4px; background: rgba(154, 155, 176, .24); color: var(--t2); }
+.an .rt svg.i { width: 11px; height: 11px; }
+.sq { display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: #6bbf59; margin-right: 4px; }
+.sq.o { background: #e8894a; }
+.faded { opacity: .38; }
+
+/* the footer row: usage on the left, Customize on the right */
+.foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ubtn { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 2px 7px; margin-left: -3px; border-radius: 6px; color: var(--t1); font-size: 11.5px; }
+.ubtn.open { background: var(--btn); box-shadow: 0 0 0 1px var(--line2); }
+.ubtn .m { display: inline-flex; align-items: center; gap: 4px; }
+.mini { display: inline-block; width: 22px; height: 4px; border-radius: 2px; background: var(--line2); overflow: hidden; }
+.mini i { display: block; height: 100%; background: var(--t2); }
+.mini.low i { background: var(--amber); }
+.mini.out i { background: var(--red); }
+.ubtn .lbl { color: var(--t3); }
+.ubtn.low { color: var(--ambertx); }
+.ubtn.out { color: #e48b8b; }
+.cz { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; color: var(--t3); font-size: 11.5px; }
+.eg { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 13px; height: 13px; border-radius: 3px; color: #fff; font: 700 8.5px/1 system-ui, sans-serif; }
+.eg.cl { background: var(--claude); } .eg.cx { background: #3d4b5c; } .eg.gm { background: #4a6fd1; } .eg.lo { background: #5d5f73; }
+
+/* the popup */
+.pop { position: absolute; left: 8px; bottom: 44px; width: 316px; z-index: 8; padding: 10px 12px 10px; background: var(--box); border: 1px solid var(--line2); border-radius: 11px; box-shadow: 0 12px 32px rgba(0, 0, 0, .6); }
+.pop.flat { position: relative; left: auto; bottom: auto; }
+.phd { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.phd b { font-size: 13.5px; font-weight: 600; }
+.phd .x { margin-left: auto; color: var(--t3); font-size: 15px; }
+.seg { display: flex; border: 1px solid var(--line2); border-radius: 999px; overflow: hidden; font-size: 11.5px; margin-bottom: 10px; }
+.seg span { flex: 1; text-align: center; padding: 1px 0; color: var(--t2); }
+.seg span.on { background: var(--line2); color: var(--text); font-weight: 600; }
+.seg.sm { display: inline-flex; margin: 0; }
+.seg span.n { flex: none; padding: 0; color: #14151b; }
+.seg.sm span { flex: none; padding: 0 9px; }
+.card { position: relative; padding: 8px 10px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); margin-bottom: 8px; }
+.card:last-of-type { margin-bottom: 0; }
+.ch { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; font-weight: 600; }
+.ch .who { margin-left: auto; font-size: 10.5px; font-weight: 400; color: var(--t3); }
+.w { margin-top: 6px; }
+.wl { display: flex; align-items: baseline; gap: 6px; font-size: 12px; }
+.wl .pct { margin-left: auto; font-weight: 600; }
+.wl .pct.low { color: var(--ambertx); } .wl .pct.out { color: #e48b8b; }
+.bar { position: relative; height: 6px; margin: 4px 0 3px; border-radius: 3px; background: repeating-linear-gradient(135deg, #2a2c3a 0 3px, #22232d 3px 6px); }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: #b7b8c8; }
+.bar.cl i { background: var(--claude); }
+.bar.low i { background: var(--amber); }
+.bar .pace { position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 1.5px var(--bg); }
+.ws { display: flex; font-size: 10.5px; line-height: 16px; color: var(--t3); }
+.ws .p { margin-left: auto; }
+.ws .p.ahead { color: var(--ambertx); }
+.nolim { font-size: 11px; color: var(--t3); margin-top: 3px; }
+.pfoot { display: flex; align-items: center; gap: 6px; margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--t3); }
+.pfoot a { margin-left: auto; color: var(--ai2); }
+
+/* tokens tab */
+.tot { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 6px; }
+.tot b { font-size: 20px; font-weight: 700; letter-spacing: -.3px; }
+.tot span { color: var(--t3); font-size: 11px; }
+.chart { display: flex; align-items: flex-end; gap: 7px; height: 74px; padding: 0 2px; border-bottom: 1px solid var(--line2); }
+.col { flex: 1; display: flex; flex-direction: column-reverse; gap: 1px; height: 100%; }
+.col i { display: block; border-radius: 2px; }
+.col .a { background: var(--claude); opacity: .85; }
+.col .b { background: var(--codex); opacity: .85; }
+.col.today .a, .col.today .b { opacity: 1; }
+.days { display: flex; gap: 7px; padding: 2px 2px 0; font-size: 9.5px; color: var(--t3); }
+.days span { flex: 1; text-align: center; }
+.keyl { display: flex; gap: 12px; margin: 6px 0 4px; font-size: 10.5px; color: var(--t2); }
+.keyl span { display: inline-flex; align-items: center; gap: 5px; }
+.keyl i { width: 8px; height: 8px; border-radius: 2px; }
+.ph2 { font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--t3); margin: 9px 0 2px; }
+.row { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.row .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t1); }
+.row .v { font-variant-numeric: tabular-nums; color: var(--text); }
+.row .s { width: 92px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 10.5px; color: var(--t3); font-variant-numeric: tabular-nums; }
+
+/* main area */
+.main { padding: 14px 18px; min-width: 0; }
+.ask { margin: 92px auto 0; max-width: 520px; text-align: center; }
+.ask h2 { margin: 0 0 14px; font-size: 20px; font-weight: 600; }
+.composer { text-align: left; border: 1px solid var(--line2); border-radius: 14px; background: var(--box); padding: 10px 12px 9px; }
+.composer .ph { color: var(--t3); padding: 2px 2px 22px; }
+.crow { display: flex; align-items: center; gap: 6px; color: var(--t1); }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; font-size: 11.5px; white-space: nowrap; color: var(--text); }
+.send { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 7px; background: var(--ai); color: #fff; font-weight: 600; font-size: 12px; }
+.warnline { position: relative; display: flex; align-items: center; gap: 6px; margin: 7px 2px 0; font-size: 11px; color: var(--ambertx); }
+.warnline a { color: var(--ai2); margin-left: 4px; }
+
+/* footer state strips */
+.strips { display: grid; grid-template-columns: repeat(4, 260px); gap: 12px; }
+.strip { position: relative; padding: 0 10px 10px; }
+.strip .foot { margin-top: 0; }
+.strip .st { font-size: 11px; color: var(--t3); padding: 8px 2px 6px; line-height: 16px; }
+
+/* phone */
+.phone { position: relative; width: 340px; height: 640px; border-radius: 26px; border: 1px solid var(--line2); }
+.phone .dim { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); }
+.phone .sheet { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 14px 18px; background: var(--box); border-top: 1px solid var(--line2); border-radius: 18px 18px 0 0; }
+.phone .grab { width: 38px; height: 4px; border-radius: 2px; background: var(--line2); margin: 0 auto 10px; }
+.phone .ptop { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+
+/* the All usage page in user settings (scene 6), as the settings pages at a 1280px window: 240px menu, 16px gap */
+.set { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; padding: 16px 32px 8px; font-size: 14px; }
+.snav { align-self: start; border: 1px solid var(--line2); border-radius: 4px; background: var(--box); padding: 4px 0; }
+.snav > span, .snav .sub span { display: block; padding: 7px 14px; }
+.snav .grp { padding: 7px 14px 3px; }
+.snav .sub span { padding: 5px 14px 5px 26px; }
+.snav .on { background: rgba(243, 243, 244, .14); font-weight: 600; }
+.shd { display: flex; align-items: center; gap: 8px; padding: 11px 14px; background: var(--hl); border: 1px solid var(--line); border-radius: 4px 4px 0 0; font-weight: 500; }
+.shd small { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 400; color: var(--t3); }
+.sseg { padding: 14px; margin-bottom: 16px; background: var(--box); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 4px 4px; font-size: 12.5px; line-height: 20px; }
+.sseg > p { margin: 0 0 10px; color: var(--t2); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; align-items: start; }
+.cards .card { margin: 0; }
+.chart.big { height: 150px; gap: 4px; }
+.col .g { background: #4a6fd1; opacity: .85; }
+.days.big { gap: 4px; }
+.days.big span { white-space: nowrap; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 28px; }
+.two .row { line-height: 24px; }
+.two .row .s { width: 130px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.5 13.8a1.6 1.6 0 0 0 3 0"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 1.5l1.6 4.9L14.5 8l-4.9 1.6L8 14.5l-1.6-4.9L1.5 8l4.9-1.6z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-repo" viewBox="0 0 16 16"><path d="M4 2.5h8.5v11H4a1.5 1.5 0 0 1 0-3h8.5M4 2.5A1.5 1.5 0 0 0 2.5 4v8"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H7.5l-3 2.5v-2.5h-2z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6"/><circle cx="10" cy="4.5" r="1.8"/><circle cx="6" cy="11.5" r="1.8"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 16 16"><path d="M2.5 11.5a5.5 5.5 0 1 1 11 0"/><path d="M8 11.5l2.6-3.4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5l6 10.5H2zM8 6.5v3M8 11.3v.2"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></symbol>
+</svg>
+
+<div class="wrap">
+
+<p class="lead">Anorak shows no usage today. This mockup adds a <b>usage button</b> in the bottom-left corner of the AI page's task list. A click opens a popup with what is <b>left on each engine's plan</b> (Limits) and the <b>tokens Anorak's tasks used</b> (Tokens), like the usage screen in T3 Code.</p>
+<p class="lead">Not built yet. Copied from the AI page's Home at 1010px, dark theme, task list at its default 260px.</p>
+
+<!-- 1 -->
+<p class="cap">1 · The button and its popup <small>Limits, the tab it opens on</small></p>
+<div class="scaler"><div class="an" style="width:1010px">
+  <div class="top">
+    <span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI <span class="cnt">3</span></span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span>
+    <span class="okpill"><span class="dot ok"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="body">
+    <div class="side">
+      <div class="newrow"><div class="new"><svg class="i"><use href="#i-plus"/></svg>New task</div><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="find"><svg class="i"><use href="#i-search"/></svg>Search tasks</div>
+      <div class="faded">
+        <div class="h">Needs you <span class="cnt">3</span></div>
+        <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Summarize calc Go files</div><div class="me"><span class="sq"></span>example-go-app · now</div></div></div>
+        <div class="t"><span class="dot"></span><div class="tx"><div class="ti">Pipeline failures visibility</div><div class="me"><span class="sq o"></span>pipeline-repo · 6d</div></div></div>
+        <div class="h">Repositories</div>
+        <div class="repo"><span class="car">▶</span><span class="rt"><svg class="i"><use href="#i-repo"/></svg></span><span>admin1/<b>example-go-app</b></span></div>
+        <div class="repo"><span class="car">▶</span><span class="rt"><svg class="i"><use href="#i-repo"/></svg></span><span>admin1/<b>pipeline-repo</b></span></div>
+      </div>
+
+      <div class="pop">
+        <span class="n pin">2</span>
+        <div class="phd"><svg class="i"><use href="#i-gauge"/></svg><b>Usage</b><span class="x">×</span></div>
+        <div class="seg"><span class="on">Limits</span><span>Tokens <span class="n" style="margin-left:3px">3</span></span></div>
+
+        <div class="card">
+          <div class="ch"><span class="eg cl">C</span>Claude<span class="who">Max · on 2 hosts</span><span class="n pin">4</span></div>
+          <div class="w">
+            <div class="wl">Weekly<span class="pct">39% left</span></div>
+            <div class="bar cl"><i style="width:39%"></i><span class="pace" style="left:25%"></span></div>
+            <div class="ws"><span>↻ resets in 1d 19h</span><span class="p">Under pace</span></div>
+          </div>
+          <div class="w">
+            <div class="wl">Weekly · Fable<span class="pct">58% left</span></div>
+            <div class="bar cl"><i style="width:58%"></i><span class="pace" style="left:25%"></span></div>
+            <div class="ws"><span>↻ resets in 1d 19h</span><span class="p">Under pace</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="ch"><span class="eg cx">X</span>Codex<span class="who">Pro</span></div>
+          <div class="w" style="position:relative">
+            <div class="wl">5-hour session<span class="pct">95% left</span></div>
+            <div class="bar"><i style="width:95%"></i><span class="pace" style="left:29%"></span></div>
+            <div class="ws"><span>↻ resets in 1h 26m</span><span class="p">Under pace <span class="n" style="margin-left:2px">5</span></span></div>
+          </div>
+          <div class="w">
+            <div class="wl">Weekly<span class="pct">98% left</span></div>
+            <div class="bar"><i style="width:98%"></i><span class="pace" style="left:93%"></span></div>
+            <div class="ws"><span>↻ resets in 6d 14h</span><span class="p">On pace</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="ch"><span class="eg gm">G</span>Gemini CLI<span class="who">API key</span><span class="n pin">6</span></div>
+          <div class="nolim">No plan limits reported. 212k tokens this week.</div>
+        </div>
+
+        <div class="pfoot"><svg class="i" style="width:11px;height:11px"><use href="#i-refresh"/></svg>Checked 2 min ago<a>All usage</a><span class="n" style="margin-left:4px">7</span></div>
+      </div>
+
+      <div class="foot">
+        <span class="ubtn open"><span class="m"><span class="eg cl">C</span><span class="mini"><i style="width:39%"></i></span></span><span class="m"><span class="eg cx">X</span><span class="mini"><i style="width:95%"></i></span></span><span class="n pin">1</span></span>
+        <span class="cz"><svg class="i"><use href="#i-sliders"/></svg>Customize</span>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="ask">
+        <h2>What should we work on?</h2>
+        <div class="composer">
+          <div class="ph">Ask anything, or describe a task…</div>
+          <div class="crow"><span class="chip">admin1/example-go-app</span><span class="chip"><span class="eg cl">C</span>Claude · Opus 5.5</span><span class="grow"></span><span class="send">Send</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">1</span><span><b>Usage button</b>, bottom-left of the task list, beside Customize. One small bar per engine you are signed in to, showing what is left of its tightest limit. Click opens the popup; Esc or a click outside closes it.</span></li>
+  <li><span class="n">2</span><span><b>Popup</b> opens upward from the button, over the task list, 316px wide.</span></li>
+  <li><span class="n">3</span><span><b>Limits | Tokens</b>. Limits is the plan's own limits; Tokens is what Anorak's tasks used (scene 2).</span></li>
+  <li><span class="n">4</span><span><b>One card per sign-in</b>, not per machine. Two agent hosts signed in to the same Claude account show once ("on 2 hosts").</span></li>
+  <li><span class="n">5</span><span><b>Pace mark</b>: where you would be if you used the window evenly. Bar left of the mark = under pace (fine), right of it = ahead of pace.</span></li>
+  <li><span class="n">6</span><span><b>Engines without plan limits</b> (an API key, OpenCode, a model server) show their token count instead of a bar.</span></li>
+  <li><span class="n">7</span><span><b>All usage</b> opens a full page in user settings with the same cards and a 30-day history.</span></li>
+</ul>
+
+<!-- 2 -->
+<p class="cap">2 · The Tokens tab <small>what Anorak's own tasks used</small></p>
+<div class="scaler"><div class="an" style="width:360px;padding:14px 18px;background:var(--box)">
+  <div class="pop flat" style="padding:0;border:0;box-shadow:none;width:100%">
+    <div class="phd"><svg class="i"><use href="#i-gauge"/></svg><b>Usage</b><span class="x">×</span></div>
+    <div class="seg"><span>Limits</span><span class="on">Tokens</span></div>
+    <div style="display:flex;align-items:center;position:relative"><div class="tot"><b>4.8M</b><span>tokens · last 7 days</span></div><span class="grow"></span><span class="seg sm"><span>Today</span><span class="on">7d</span><span>30d</span></span><span class="n pin" style="right:-10px">8</span></div>
+    <div class="chart">
+      <div class="col"><i class="a" style="height:22%"></i><i class="b" style="height:10%"></i></div>
+      <div class="col"><i class="a" style="height:40%"></i><i class="b" style="height:18%"></i></div>
+      <div class="col"><i class="a" style="height:15%"></i><i class="b" style="height:6%"></i></div>
+      <div class="col"><i class="a" style="height:55%"></i><i class="b" style="height:25%"></i></div>
+      <div class="col"><i class="a" style="height:30%"></i><i class="b" style="height:12%"></i></div>
+      <div class="col"><i class="a" style="height:62%"></i><i class="b" style="height:20%"></i></div>
+      <div class="col today"><i class="a" style="height:34%"></i><i class="b" style="height:14%"></i></div>
+    </div>
+    <div class="days"><span>Sat</span><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Today</span></div>
+    <div class="keyl"><span><i style="background:var(--claude)"></i>Claude 3.4M</span><span><i style="background:var(--codex)"></i>Codex 1.2M</span><span><i style="background:#4a6fd1"></i>Gemini 0.2M</span></div>
+
+    <div class="ph2" style="position:relative">By engine <span class="n" style="margin-left:4px">9</span></div>
+    <div class="row"><span class="eg cl">C</span><span class="nm">Claude · Opus 5.5</span><span class="v">3.1M</span><span class="s">88% cached</span></div>
+    <div class="row"><span class="eg cl">C</span><span class="nm">Claude · Haiku 5.5</span><span class="v">0.3M</span><span class="s">sub-agents</span></div>
+    <div class="row"><span class="eg cx">X</span><span class="nm">Codex · gpt-6.1-terra</span><span class="v">1.2M</span><span class="s">71% cached</span></div>
+    <div class="row"><span class="eg gm">G</span><span class="nm">Gemini CLI</span><span class="v">0.2M</span><span class="s"></span></div>
+
+    <div class="ph2" style="position:relative">Top tasks <span class="n" style="margin-left:4px">10</span></div>
+    <div class="row"><span class="dot idle"></span><span class="nm">Pipeline failures visibility</span><span class="v">1.4M</span><span class="s">pipeline-repo</span></div>
+    <div class="row"><span class="dot idle"></span><span class="nm">Summarize calc Go files</span><span class="v">0.9M</span><span class="s">example-go-app</span></div>
+    <div class="row"><span class="dot idle"></span><span class="nm">Go build and deploy template</span><span class="v">0.6M</span><span class="s">pipeline-repo</span></div>
+    <div class="pfoot"><span>Counted by Anorak from each turn</span><a>All usage</a></div>
+  </div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">8</span><span><b>Today / 7d / 30d</b>; bars are one per day, one colour per engine.</span></li>
+  <li><span class="n">9</span><span><b>By engine and model</b>, with how much came from the cache (cached tokens cost far less of a plan).</span></li>
+  <li><span class="n">10</span><span><b>Top tasks</b>; a click opens the task.</span></li>
+</ul>
+
+<!-- 3 -->
+<p class="cap">3 · The button when a limit runs low <small>calm until it matters</small></p>
+<div class="scaler"><div class="strips" style="width:1076px">
+  <div class="an strip"><div class="st">Plenty left (grey)</div>
+    <div class="foot"><span class="ubtn"><span class="m"><span class="eg cl">C</span><span class="mini"><i style="width:39%"></i></span></span><span class="m"><span class="eg cx">X</span><span class="mini"><i style="width:95%"></i></span></span></span><span class="cz"><svg class="i"><use href="#i-sliders"/></svg>Customize</span></div></div>
+  <div class="an strip"><div class="st">Under 20% left (amber, words appear)</div>
+    <div class="foot"><span class="ubtn low"><span class="m"><span class="eg cl">C</span><span class="mini low"><i style="width:12%"></i></span></span>Claude 12% left</span><span class="cz"><svg class="i"><use href="#i-sliders"/></svg></span></div></div>
+  <div class="an strip"><div class="st">Limit reached (red, with the wait)</div>
+    <div class="foot"><span class="ubtn out"><span class="m"><span class="eg cl">C</span><span class="mini out"><i style="width:2%"></i></span></span>Claude back in 2h 10m</span><span class="cz"><svg class="i"><use href="#i-sliders"/></svg></span></div></div>
+  <div class="an strip"><div class="st">Not signed in to any plan</div>
+    <div class="foot"><span class="ubtn"><svg class="i"><use href="#i-gauge"/></svg><span class="lbl">Usage</span></span><span class="cz"><svg class="i"><use href="#i-sliders"/></svg>Customize</span></div></div>
+</div></div>
+<p class="note">When space is short, Customize folds to its icon so the warning keeps its words.</p>
+
+<!-- 4 -->
+<p class="cap">4 · Before you send <small>only when the picked engine is low</small></p>
+<div class="scaler"><div class="an" style="width:560px;padding:16px">
+  <div class="composer">
+    <div class="ph">Refactor the build script and add tests</div>
+    <div class="crow"><span class="chip">admin1/example-go-app</span><span class="chip"><span class="eg cl">C</span>Claude · Opus 5.5</span><span class="grow"></span><span class="send">Send</span></div>
+  </div>
+  <div class="warnline"><svg class="i"><use href="#i-warn"/></svg>Claude has 8% of this week left, back to full in 1d 19h.<a>Use Codex</a><span class="n pin" style="right:auto;left:-10px">11</span></div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">11</span><span><b>One line under the box</b> when the engine you picked is under 10%. Sending still works; "Use Codex" swaps the engine for this message.</span></li>
+</ul>
+
+<!-- 5 -->
+<p class="cap">5 · On a phone <small>the button sits at the bottom of the task list; the popup becomes a sheet</small></p>
+<div class="scaler"><div class="an phone">
+  <div class="ptop"><svg class="i"><use href="#i-menu"/></svg><b>AI</b><span class="grow"></span><span class="ava"></span></div>
+  <div style="padding:8px 12px" class="faded"><div class="t"><span class="dot"></span><div class="tx"><div class="ti">Summarize calc Go files</div><div class="me">example-go-app · now</div></div></div><div class="t"><span class="dot"></span><div class="tx"><div class="ti">Pipeline failures visibility</div><div class="me">pipeline-repo · 6d</div></div></div><div class="t"><span class="dot idle"></span><div class="tx"><div class="ti">Create hello.txt</div><div class="me">example-go-app · 12d</div></div></div></div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="phd"><svg class="i"><use href="#i-gauge"/></svg><b>Usage</b><span class="x">×</span></div>
+    <div class="seg"><span class="on">Limits</span><span>Tokens</span></div>
+    <div class="card">
+      <div class="ch"><span class="eg cl">C</span>Claude<span class="who">Max</span></div>
+      <div class="w"><div class="wl">Weekly<span class="pct">39% left</span></div><div class="bar cl"><i style="width:39%"></i><span class="pace" style="left:25%"></span></div><div class="ws"><span>↻ resets in 1d 19h</span><span class="p">Under pace</span></div></div>
+      <div class="w"><div class="wl">Weekly · Fable<span class="pct">58% left</span></div><div class="bar cl"><i style="width:58%"></i><span class="pace" style="left:25%"></span></div><div class="ws"><span>↻ resets in 1d 19h</span><span class="p">Under pace</span></div></div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="eg cx">X</span>Codex<span class="who">Pro</span></div>
+      <div class="w"><div class="wl">5-hour session<span class="pct">95% left</span></div><div class="bar"><i style="width:95%"></i><span class="pace" style="left:29%"></span></div><div class="ws"><span>↻ resets in 1h 26m</span><span class="p">Under pace</span></div></div>
+      <div class="w"><div class="wl">Weekly<span class="pct">98% left</span></div><div class="bar"><i style="width:98%"></i><span class="pace" style="left:93%"></span></div><div class="ws"><span>↻ resets in 6d 14h</span><span class="p">On pace</span></div></div>
+    </div>
+  </div>
+</div></div>
+
+<!-- 6 -->
+<p class="cap">6 · The All usage page <small>user settings, beside Agents (marker 7 opens it)</small></p>
+<div class="scaler"><div class="an" style="width:1216px">
+  <div class="top">
+    <span class="logo">A</span><span class="aib"><svg class="i"><use href="#i-spark"/></svg>AI</span><a>Issues</a><a>Pull Requests</a><a>Milestones</a><a>Explore</a><span class="grow"></span>
+    <span class="okpill"><span class="dot ok"></span>Agents ok</span><svg class="i"><use href="#i-bell"/></svg><svg class="i"><use href="#i-plus"/></svg><span class="ava"></span>
+  </div>
+  <div class="set">
+    <div class="snav">
+      <span>Profile</span><span>Account</span><span>Appearance</span><span>Security</span><span>Blocked users</span><span>Applications</span>
+      <div class="grp">AI</div>
+      <div class="sub"><span>Agents</span><span class="on">Usage</span><span>Git hosts</span><span>Memory</span><span>Docs</span></div>
+      <span>SSH / GPG keys</span><span>Webhooks</span><span>Organizations</span><span>Repositories</span>
+    </div>
+    <div>
+      <div class="shd" style="position:relative">Limits<small><svg class="i" style="width:11px;height:11px"><use href="#i-refresh"/></svg>Checked 2 min ago</small><span class="n pin">12</span></div>
+      <div class="sseg">
+        <p>What is left of each AI plan you are signed in to, as the engines report it on your agent hosts.</p>
+        <div class="cards">
+          <div class="card">
+            <div class="ch"><span class="eg cl">C</span>Claude<span class="who">on 2 hosts</span></div>
+            <div class="w"><div class="wl">Weekly<span class="pct">39% left</span></div><div class="bar cl"><i style="width:39%"></i><span class="pace" style="left:25%"></span></div><div class="ws"><span>↻ resets in 1d 19h</span><span class="p">Under pace</span></div></div>
+            <div class="w"><div class="wl">Weekly · Fable<span class="pct">58% left</span></div><div class="bar cl"><i style="width:58%"></i><span class="pace" style="left:25%"></span></div><div class="ws"><span>↻ resets in 1d 19h</span><span class="p">Under pace</span></div></div>
+          </div>
+          <div class="card">
+            <div class="ch"><span class="eg cx">X</span>Codex<span class="who">mybox</span></div>
+            <div class="w"><div class="wl">5-hour session<span class="pct">95% left</span></div><div class="bar"><i style="width:95%"></i><span class="pace" style="left:29%"></span></div><div class="ws"><span>↻ resets in 1h 26m</span><span class="p">Under pace</span></div></div>
+            <div class="w"><div class="wl">Weekly<span class="pct">98% left</span></div><div class="bar"><i style="width:98%"></i><span class="pace" style="left:93%"></span></div><div class="ws"><span>↻ resets in 6d 14h</span><span class="p">On pace</span></div></div>
+          </div>
+          <div class="card">
+            <div class="ch"><span class="eg gm">G</span>Gemini CLI</div>
+            <div class="nolim">No plan limits reported. 212k tokens in 7 days.</div>
+          </div>
+        </div>
+      </div>
+      <div class="shd" style="position:relative">Tokens<small>Counted by Anorak from each turn</small><span class="n pin">13</span></div>
+      <div class="sseg">
+        <div style="display:flex;align-items:center"><div class="tot"><b>18.6M</b><span>tokens · 30 days</span></div><span class="grow"></span><span class="seg sm"><span>Today</span><span>7d</span><span class="on">30d</span></span></div>
+        <div class="chart big">
+          <div class="col"><i class="a" style="height:38%"></i><i class="b" style="height:18%"></i></div>
+          <div class="col"><i class="a" style="height:46%"></i><i class="b" style="height:18%"></i></div>
+          <div class="col"><i class="a" style="height:8%"></i><i class="b" style="height:3%"></i></div>
+          <div class="col"><i class="a" style="height:8%"></i><i class="b" style="height:2%"></i></div>
+          <div class="col"></div>
+          <div class="col"><i class="a" style="height:8%"></i><i class="b" style="height:2%"></i></div>
+          <div class="col"></div>
+          <div class="col"><i class="a" style="height:46%"></i><i class="b" style="height:14%"></i></div>
+          <div class="col"><i class="a" style="height:22%"></i><i class="b" style="height:4%"></i></div>
+          <div class="col"><i class="a" style="height:46%"></i><i class="b" style="height:10%"></i></div>
+          <div class="col"><i class="a" style="height:70%"></i><i class="b" style="height:16%"></i></div>
+          <div class="col"><i class="a" style="height:22%"></i><i class="b" style="height:8%"></i></div>
+          <div class="col"><i class="a" style="height:8%"></i><i class="b" style="height:3%"></i></div>
+          <div class="col"><i class="a" style="height:8%"></i><i class="b" style="height:3%"></i></div>
+          <div class="col"></div>
+          <div class="col"><i class="a" style="height:22%"></i><i class="b" style="height:4%"></i></div>
+          <div class="col"><i class="a" style="height:14%"></i><i class="b" style="height:4%"></i></div>
+          <div class="col"><i class="a" style="height:14%"></i><i class="b" style="height:5%"></i></div>
+          <div class="col"><i class="a" style="height:70%"></i><i class="b" style="height:20%"></i></div>
+          <div class="col"><i class="a" style="height:8%"></i><i class="b" style="height:2%"></i></div>
+          <div class="col"><i class="a" style="height:8%"></i><i class="b" style="height:2%"></i></div>
+          <div class="col"><i class="a" style="height:22%"></i><i class="b" style="height:6%"></i></div>
+          <div class="col"><i class="a" style="height:62%"></i><i class="b" style="height:25%"></i><i class="g" style="height:4%"></i></div>
+          <div class="col"><i class="a" style="height:70%"></i><i class="b" style="height:15%"></i></div>
+          <div class="col"><i class="a" style="height:22%"></i><i class="b" style="height:7%"></i></div>
+          <div class="col"><i class="a" style="height:62%"></i><i class="b" style="height:20%"></i></div>
+          <div class="col"><i class="a" style="height:38%"></i><i class="b" style="height:12%"></i></div>
+          <div class="col"><i class="a" style="height:55%"></i><i class="b" style="height:16%"></i><i class="g" style="height:4%"></i></div>
+          <div class="col"><i class="a" style="height:22%"></i><i class="b" style="height:9%"></i></div>
+          <div class="col today"><i class="a" style="height:22%"></i><i class="b" style="height:4%"></i></div>
+        </div>
+        <div class="days big"><span></span><span>Nov 29</span><span></span><span></span><span></span><span></span><span></span><span></span><span>Dec 6</span><span></span><span></span><span></span><span></span><span></span><span></span><span>Dec 13</span><span></span><span></span><span></span><span></span><span></span><span></span><span>Dec 20</span><span></span><span></span><span></span><span></span><span></span><span></span><span>Today</span></div>
+        <div class="keyl"><span><i style="background:var(--claude)"></i>Claude 13.1M</span><span><i style="background:var(--codex)"></i>Codex 5.1M</span><span><i style="background:#4a6fd1"></i>Gemini CLI 400k</span></div>
+        <div class="two">
+          <div>
+            <div class="ph2">By engine</div>
+            <div class="row"><span class="eg cl">C</span><span class="nm">Claude · Opus 5.5</span><span class="v">12.2M</span><span class="s">88% cached</span></div>
+            <div class="row"><span class="eg cl">C</span><span class="nm">Claude · Haiku 5.5</span><span class="v">900k</span><span class="s">81% cached</span></div>
+            <div class="row"><span class="eg cx">X</span><span class="nm">Codex · gpt-6.1-terra</span><span class="v">4.6M</span><span class="s">71% cached</span></div>
+            <div class="row"><span class="eg cx">X</span><span class="nm">Codex · gpt-6.1-terra</span><span class="v">500k</span><span class="s">sub-agents</span></div>
+            <div class="row"><span class="eg gm">G</span><span class="nm">Gemini CLI</span><span class="v">400k</span><span class="s"></span></div>
+          </div>
+          <div style="position:relative">
+            <div class="ph2">Top tasks <span class="n" style="margin-left:4px">14</span></div>
+            <div class="row"><span class="dot idle"></span><span class="nm">Pipeline failures visibility</span><span class="v">3.4M</span><span class="s">pipeline-repo</span></div>
+            <div class="row"><span class="dot idle"></span><span class="nm">Summarize calc Go files</span><span class="v">2.1M</span><span class="s">example-go-app</span></div>
+            <div class="row"><span class="dot idle"></span><span class="nm">Go build and deploy template</span><span class="v">1.6M</span><span class="s">pipeline-repo</span></div>
+            <div class="row"><span class="dot idle"></span><span class="nm">Add a health check endpoint</span><span class="v">1.1M</span><span class="s">example-go-app</span></div>
+            <div class="row"><span class="dot idle"></span><span class="nm" style="color:var(--t3)">A deleted or hidden task</span><span class="v">800k</span><span class="s"></span></div>
+            <div class="row"><span class="dot idle"></span><span class="nm">Create hello.txt</span><span class="v">600k</span><span class="s">example-go-app</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div>
+<ul class="legend">
+  <li><span class="n">12</span><span><b>Limits</b>: the popup's cards side by side, as many as fit across.</span></li>
+  <li><span class="n">13</span><span><b>Tokens</b> at full width: the popup's Tokens tab, opening on <b>30d</b>, with taller bars, a date every 7 days, and By engine beside Top tasks.</span></li>
+  <li><span class="n">14</span><span><b>Top tasks</b>: all 10 here (the popup shows 3). A task that was deleted, or that you can no longer see, counts but has no name or link.</span></li>
+</ul>
+
+<p class="cap">Settled with TJ on 2026-12-26 <small>1a, 2a, 3a</small></p>
+<ol class="choices">
+  <li><b>Tabs:</b> (a) Limits + Tokens, as drawn; (b) add a Cost tab now, priced only for engines on an API key. <i>Recommended: (a); subscriptions have no per-token price, Cost can come with teams (issue 90).</i></li>
+  <li><b>Warning before send (scene 4):</b> (a) keep it; (b) only the amber button, nothing under the box. <i>Recommended: (a); it is one line and shows only when low.</i></li>
+  <li><b>Whose usage:</b> (a) the sign-ins on your own agent hosts only; (b) every user on the server, for admins. <i>Recommended: (a); per-person and team totals belong to issue 90 in Project 5 Teams.</i></li>
+</ol>
+
+</div>
+<script>
+function fit() { document.querySelectorAll(".scaler").forEach(sc => { const el = sc.firstElementChild; el.style.zoom = 1; const w = el.offsetWidth, cw = sc.clientWidth; if (w > cw) el.style.zoom = cw / w; }); }
+fit(); addEventListener("resize", fit);
+</script>
+</body>
+</html>

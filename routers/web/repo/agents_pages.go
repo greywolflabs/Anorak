@@ -62,6 +62,12 @@ func agentsNav(ctx *context.Context) bool {
 	if !showAgentWorkspace(ctx) {
 		return true
 	}
+	if ctx.Req.Method == http.MethodGet { // opening a page for a repo outside the focus ends it; its refreshes never do
+		if err := shared_anorak.FocusOnOpen(ctx, ctx.Repo.Repository.ID); err != nil {
+			ctx.ServerError("FocusOnOpen", err)
+			return false
+		}
+	}
 	sel, _ := ctx.Data["AgentSidebarSel"].(int64)
 	sidebar, err := shared_anorak.LoadSidebar(ctx, sel, agentSidebarAt(ctx), nil)
 	if err != nil {
@@ -409,6 +415,9 @@ func AgentTaskPage(ctx *context.Context) {
 	for _, name := range []string{"to_plan", "to_work", "on_plan", "on_work", "delete"} { // the jump box's rows, less the words above
 		texts["jump_"+name] = ctx.Locale.TrString("agents.jump." + name)
 	}
+	for _, name := range []string{"button", "plain_text", "hint_new_line", "hint_leaves", "remove", "language", "languages", "search", "in_repo", "common", "rest", "none", "pasted", "offer_box", "offer_dismiss"} {
+		texts["code_box_"+name] = ctx.Locale.TrString("agents.code_box." + name)
+	}
 	texts["saved_work"] = ctx.Locale.TrString("agents.saved.title")
 	texts["about_path"] = ctx.Locale.TrString("agents.workspace.about_path")
 	shared_anorak.AddRepoTexts(ctx, texts)
@@ -447,6 +456,9 @@ func AgentTaskPage(ctx *context.Context) {
 	ctx.Data["AgentAttach"] = map[string]any{ // attachments as the issues', when the instance has them
 		"enabled": setting.Attachment.Enabled, "accept": setting.Attachment.AllowedTypes, "max_files": setting.Attachment.MaxFiles,
 	}
+	if ctx.IsSigned {
+		ctx.Data["AgentVoice"] = agentVoice(ctx)
+	}
 	if ctx.IsSigned && task.NodeRunID == 0 {
 		canRun, err := anorak_service.CanRunAgents(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository)
 		if err != nil {
@@ -463,6 +475,30 @@ func AgentTaskPage(ctx *context.Context) {
 	if agentsNav(ctx) {
 		ctx.HTML(http.StatusOK, tplAgentTask)
 	}
+}
+
+// agentVoice is what the reply box's mic needs when an admin turned voice typing on, else nil.
+func agentVoice(ctx *context.Context) map[string]any {
+	setup, err := anorak_service.GetVoiceTypingSetup(ctx)
+	if err != nil {
+		log.Error("GetVoiceTypingSetup: %v", err) // the task works without the mic
+		return nil
+	}
+	if !setup.On() {
+		return nil
+	}
+	texts := map[string]string{
+		"blocked": ctx.Locale.TrString("agents.voice_typing.mic_blocked"), "stop": ctx.Locale.TrString("agents.voice_typing.mic_stop"),
+		"check": ctx.Locale.TrString("agents.voice_typing.check_setting"),
+	}
+	for _, name := range []string{"mic", "listening_foot", "esc_stops", "listening_short", "stopped", "no_mic", "lost", "admins_only"} {
+		texts[name] = ctx.Locale.TrString("agents.voice_typing." + name)
+	}
+	voice := map[string]any{"texts": texts}
+	if ctx.Doer.IsAdmin {
+		voice["admin_url"] = setting.AppSubURL + "/-/admin/agents#voice-typing"
+	}
+	return voice
 }
 
 // agentEpicTexts are the texts of the task page's epic card, each under agents.epic.<name>.
@@ -526,9 +562,9 @@ var agentChatTexts = []string{
 	"review_skipped_no_verdict", "review_title", "review_sign_off", "review_changes_needed", "review_severity_high", "review_severity_medium",
 	"review_severity_low", "reviewer_label", "reviewers", "reviewers_count", "reviewers_off", "reviewers_none", "reviews_switch", "reviewers_hint",
 	"review_fixes", "review_disputed", "review_stalled", "review_stalled_line", "history_summarized", "history_summarized_one", "history_summarized_any", "history_summarized_folds", "review_stalled_rounds", "review_stalled_disputed", "review_stalled_no_change",
-	"review_stalled_host_unsupported", "review_stalled_not_connected", "review_send_again", "review_dismiss", "review_findings_message",
+	"review_stalled_host_unsupported", "review_stalled_not_connected", "fix_landed", "fix_held_moved", "fix_held_rewritten", "fix_held_closed", "fix_held_no_push", "fix_held_protected", "fix_held_no_change", "fix_held_turn_failed", "publish_ended_landed", "publish_ended_passed", "publish_ended_said_no", "publish_ended_moved", "publish_ended_rewritten", "publish_ended_protected", "publish_ended_no_answer", "publish_ended_failed", "publish_ended_changed", "publish_ended_runs_as", "review_send_again", "review_dismiss", "review_findings_message",
 	"git_upstream", "git_upstream_to", "git_upstream_checks", "git_upstream_commits", "git_upstream_send", "git_upstream_send_again", "git_upstream_blocker_closed",
-	"git_upstream_blocker_no_sign_in", "git_upstream_blocker_no_branch", "git_upstream_blocker_same_files", "git_upstream_blocker_no_upstream_base", "git_upstream_blocker_nothing_to_send",
+	"git_upstream_blocker_no_sign_in", "git_upstream_blocker_no_branch", "git_upstream_blocker_same_files", "git_upstream_blocker_no_upstream_base", "git_upstream_blocker_nothing_to_send", "git_upstream_git_hosts", "git_upstream_fetch", "git_upstream_sign_in_repository", "git_upstream_sign_in_account", "git_upstream_sent_repository", "git_upstream_sent_account",
 	"upstream_confirm_header", "upstream_confirm_body", "upstream_sent", "upstream_open", "err_upstream", "err_upstream_push", "task_stopped", "task_resumed", "task_takeover", "task_closed", "task_reopened", "task_renamed", "task_merged", "task_closed_agent", "task_archived", "pr_opened", "ci_pull_merged", "git_ci_repo", "git_ci_pull_none", "git_ci_open_draft", "draft_card_tag_change", "draft_card_in", "draft_card_tag_draft", "draft_card_tag_live", "draft_card_open_live", "draft_card_node", "draft_card_nodes", "draft_card_file", "draft_card_files", "draft_card_more", "draft_card_starts_on", "draft_card_runs_as", "draft_card_starter", "draft_card_starter_or", "draft_card_open", "draft_card_try", "draft_card_promote", "draft_card_promoting", "draft_card_failed", "draft_card_waiting", "draft_card_waiting_for", "draft_card_promoted", "draft_card_promoted_version", "draft_card_none", "draft_card_older", "fleet_card_title", "fleet_card_change", "fleet_card_changes", "fleet_card_tag_new", "fleet_card_tag_removed", "fleet_card_try", "fleet_card_open_live", "fleet_card_failed", "fleet_card_changed", "fleet_card_behind", "fleet_card_older", "fleet_card_promoted", "fleet_card_promoted_version", "fleet_card_promoters", "fleet_card_promoters_more", "fleet_card_promoters_none", "fleet_pull_merged",
 	"extension", "preview_started_line", "preview_ports_line", "preview_port", "preview_ports", "preview_stopped_line", "preview_reason_driver", "preview_reason_agent", "preview_reason_completed", "preview_reason_archived", "preview_reason_idle", "preview_reason_takeover", "preview_reason_folder_moved", "preview_reason_folder_removed", "preview_reason_access_revoked", "preview_reason_host_gone", "preview_reason_switched_off", "preview_reason_host_stopped", "preview_reason_terminal_moved", "preview_reason_exited", "preview_crashed_line", "preview_crashed_lost",
 	"preview_tabs", "preview_tab_details", "preview_tab_preview", "preview_running", "preview_line_running", "preview_line_no_port", "preview_line_crashed", "preview_line_stopped", "preview_line_only", "preview_line_none", "preview_line_off", "preview_chat", "preview_chat_title", "preview_off_title", "preview_off_repo", "preview_off_host", "preview_only_title", "preview_only_text", "preview_only_hint", "preview_none_title", "preview_none_text", "preview_no_port_title", "preview_no_port_text", "preview_ask_start", "preview_ask_start_text", "preview_terminal_start", "preview_artifacts_hint", "preview_artifacts_link", "preview_artifacts_where", "preview_port_label", "preview_port_option", "preview_path_label", "preview_reload", "preview_width", "preview_phone", "preview_computer", "preview_new_tab", "preview_more", "preview_stop", "preview_stopping", "preview_stop_terminal", "preview_copy_address", "preview_error", "preview_error_not_allowed", "preview_error_no_app", "preview_error_app_not_answering", "preview_error_host_unreachable", "preview_error_busy", "preview_error_ended", "preview_error_not_set_up", "preview_try_again", "preview_frame_title", "preview_live_from", "preview_live_picture", "preview_opening_title", "preview_opening_text", "preview_cant_show_title", "preview_cant_show_upgrade", "preview_cant_show_machine", "preview_cant_show_libraries", "preview_cant_show_unsupported", "preview_cant_show_failed", "preview_real_page", "preview_view", "preview_picture", "preview_real", "preview_show_real", "preview_show_picture", "preview_leave_hint", "preview_leave", "preview_downloaded", "preview_save", "preview_new_window", "preview_show_window", "preview_chooser", "preview_choose_file", "preview_upload_error", "preview_upload_too_big", "preview_upload_no_chooser", "preview_upload_full", "preview_keyboard", "preview_picture_label", "preview_picture_label_path", "preview_back", "preview_forward", "preview_wrong_address", "preview_signed_out", "preview_error_replaced", "preview_from_terminal", "preview_ask_page", "preview_ask_page_text_phone", "preview_ask_page_text_computer", "preview_ask_page_file_phone", "preview_ask_page_file_computer", "preview_ask_page_no_picture",
@@ -536,7 +572,7 @@ var agentChatTexts = []string{
 	"app_card_running", "app_card_stopped", "app_card_crashed", "app_card_by_agent", "app_card_by_terminal", "app_card_open", "app_card_only",
 	"queued", "working", "connection_error",
 	"stopped_driver", "stopped_admin", "stopped_archived", "stopped_transferred", "stopped_recovered",
-	"stopped_driver_deleted", "stopped_access_revoked", "stopped_host_retired", "stopped_pipeline", "conversation", "earlier_turns", "find_label", "find_count", "find_none", "find_prev", "find_next", "find_close",
+	"stopped_driver_deleted", "stopped_access_revoked", "stopped_host_retired", "stopped_pipeline", "stopped_publish", "conversation", "earlier_turns", "find_label", "find_count", "find_none", "find_prev", "find_next", "find_close",
 	"voided_lease_lost", "voided_failed", "voided_stopped", "voided_takeover", "voided_closed", "voided_given_up",
 	"take_over", "stop", "resume", "close", "archive", "reopen", "close_header", "close_body", "close_merged", "close_merged_dismiss", "suggested_replies", "takeover_header", "takeover_body",
 	"approve", "edit", "save", "cancel", "answer_allow_once", "answer_allow_task", "answer_allow_all", "answer_allow_all_title", "answer_deny", "approval_edit_name", "approval_edit_name_title", "approval_edit_name_text",

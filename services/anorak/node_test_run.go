@@ -583,6 +583,10 @@ func approvedBy(ctx context.Context, run *actions_model.ActionRun, doer *user_mo
 // holdNodeTestApproval keeps a node test's run held until its row is in, and then lets only its tester start it, so it
 // never runs unpinned or as anyone else.
 func holdNodeTestApproval(ctx context.Context, run *actions_model.ActionRun, doer *user_model.User) (bool, error) {
+	if run.WorkflowID == anorak_model.BeforePublishingWorkflow { // only as its attempt's person, once the attempt names it
+		running, err := anorak_model.PublishAttemptRunning(ctx, run.RepoID, run.ID)
+		return !running || doer.ID != run.TriggerUserID, err
+	}
 	if !run.IsScopedRun {
 		return false, nil
 	}

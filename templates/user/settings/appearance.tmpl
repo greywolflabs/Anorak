@@ -7,27 +7,41 @@
 		</h4>
 		<div class="ui attached segment">
 			<form class="ui form" action="{{.Link}}/theme" method="post">
-				<div class="field">
-					{{ctx.Locale.Tr "settings.theme_desc"}}
-					<a class="muted" target="_blank" href="https://github.com/go-gitea/gitea/blob/main/web_src/css/themes/" data-tooltip-content="{{ctx.Locale.Tr "settings.theme_colorblindness_prompt"}}">
-						{{svg "octicon-question"}} {{ctx.Locale.Tr "settings.theme_colorblindness_help"}}
-					</a>
-				</div>
-				<div class="field">
-					<label>{{ctx.Locale.Tr "settings.ui"}}</label>
-					<div class="ui selection dropdown">
-						<input type="hidden" name="theme" value="{{$.SignedUser.Theme}}">
-						<div class="text"></div> {{svg "octicon-triangle-down" 14 "dropdown icon"}}
-						<div class="menu flex-items-menu">
-							{{range $theme := .AllThemes}}
-								{{$extraIconName := $theme.GetExtraIconName}}
-								<div class="item" data-value="{{$theme.InternalName}}">
-									{{$theme.DisplayName}} {{svg $extraIconName}}
-									<div class="description">{{$theme.GetDescription}}</div>
-								</div>
-							{{end}}
-						</div>
+				<p class="theme-picker-hint" id="theme-picker-hint">{{ctx.Locale.Tr "settings.theme_desc"}}</p>
+				{{$current := ctx.CurrentWebTheme.InternalName}}
+				<div class="theme-picker" role="radiogroup" aria-label="{{ctx.Locale.Tr "settings.manage_themes"}}" aria-describedby="theme-picker-hint" data-global-init="initThemePicker">
+					<div class="theme-cards">
+						{{range $theme := .ThemeCards}}
+							<label class="theme-card">
+								{{with $theme.Preview}}
+									<span class="theme-card-preview{{if .BgLight}} split{{end}}" aria-hidden="true" style="--theme-preview-bg: {{.Bg}}; --theme-preview-line: {{.Line}}; --theme-preview-text: {{.Text}}; --theme-preview-accent: {{.Accent}};{{if .BgLight}} --theme-preview-bg-light: {{.BgLight}};{{end}}"><i></i><i></i><b></b></span>
+								{{else}}
+									<span class="theme-card-preview" aria-hidden="true"><i></i><i></i><b></b></span>
+								{{end}}
+								<span class="theme-card-name">
+									<input type="radio" name="theme" value="{{$theme.InternalName}}" data-theme-name="{{$theme.DisplayName}}"{{if eq $theme.InternalName $current}} checked{{end}}>
+									{{$theme.DisplayName}}
+								</span>
+								<span class="theme-card-desc">{{$theme.GetDescription}}</span>
+							</label>
+						{{end}}
 					</div>
+					{{if .ColorblindThemes}}
+						<div class="theme-colorblind">
+							<a class="muted" target="_blank" href="https://github.com/go-gitea/gitea/blob/main/web_src/css/themes/" data-tooltip-content="{{ctx.Locale.Tr "settings.theme_colorblindness_prompt"}}">
+								{{svg "octicon-question"}} {{ctx.Locale.Tr "settings.theme_colorblindness_help"}}
+							</a>
+							<div class="theme-colorblind-list">
+								{{range $theme := .ColorblindThemes}}
+									<label class="theme-colorblind-item">
+										<input type="radio" name="theme" value="{{$theme.InternalName}}" data-theme-name="{{$theme.DisplayName}}"{{if eq $theme.InternalName $current}} checked{{end}}>
+										{{$theme.DisplayName}} {{svg $theme.GetExtraIconName}}
+										<span class="theme-colorblind-desc">{{$theme.GetDescription}}</span>
+									</label>
+								{{end}}
+							</div>
+						</div>
+					{{end}}
 				</div>
 				<div class="field">
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.update_theme"}}</button>

@@ -32,13 +32,15 @@ type agentRoute struct {
 	words    []routeWords // what each of its routes does, for the ask_permission card
 }
 
+var errPublishWrite = agentErr(http.StatusForbidden, "refused", "agents can only read a repository's publish state: a person publishes it, pushes it, changes or stops it")
+
 var errDriveStorageWrite = agentErr(http.StatusForbidden, "refused", "agents never change where a Drive's files live or the login of its share")
 
 // errLinkByTool keeps linking on link_pipeline_repo's card, which asks even under Do it: a link runs the pipeline
 // repository's pipelines with this repository's secrets.
 var errLinkByTool = agentErr(http.StatusForbidden, "refused", "link or unlink a pipeline repository with the link_pipeline_repo tool, which asks the driver on a card")
 
-var errNeverList = agentErr(http.StatusForbidden, "refused", "agents never change their driver's sign-in: access tokens, OAuth2 applications, SSH and GPG keys, email addresses and the account itself")
+var errNeverList = agentErr(http.StatusForbidden, "refused", "agents never change their driver's sign-in: access tokens, OAuth2 applications, SSH and GPG keys, email addresses, Git host sign-ins and the account itself")
 
 var agentRoutes = []agentRoute{
 	{methods: []string{"POST"}, paths: []string{"/markdown...", "/markup", "/repos/{o}/{r}/markdown...", "/repos/{o}/{r}/markup", "/repos/{o}/{r}/file-contents", "/repos/{o}/{r}/releases/generate-notes"}, group: routeRead},
@@ -55,7 +57,9 @@ var agentRoutes = []agentRoute{
 		ws("PUT", "/repos/{o}/{r}/agents/pull-reviews", "Change the pull request reviews of {o}/{r}", agent.UndoYes),
 	}},
 	{paths: []string{"/user/agents...", "/orgs/{org}/agents...", "/repos/{o}/{r}/agents...", "/admin/agents..."}, group: routeRefused, err: errAgentsWrite},
-	{paths: []string{"/user/emails...", "/user/keys...", "/user/gpg_keys...", "/user/gpg_key_verify", "/user/applications...", "/users/{username}/tokens...", "/token", "/admin/users/{driver}..."}, group: routeRefused, err: errNeverList},
+	{methods: []string{"POST"}, paths: []string{"/repos/{o}/{r}/pulls/comments/{id}/fix"}, group: routeRefused, err: errAgentsWrite}, // it starts a task
+	{paths: []string{"/user/emails...", "/user/git-hosts...", "/user/keys...", "/user/gpg_keys...", "/user/gpg_key_verify", "/user/applications...", "/users/{username}/tokens...", "/token", "/admin/users/{driver}..."}, group: routeRefused, err: errNeverList},
+	{paths: []string{"/repos/{o}/{r}/publish..."}, group: routeRefused, err: errPublishWrite},
 	{paths: []string{"/admin/actions/fleet..."}, group: routeRefused, err: errAgentFleetWrite}, // the fleet repository's own rule is agentFleetWriteRefused
 	{paths: []string{"/repos/{o}/{r}/drive/storage...", "/user/drive/storage..."}, group: routeRefused, err: errDriveStorageWrite},
 	{paths: []string{"/admin..."}, group: agent.GroupSiteAdmin, words: []routeWords{

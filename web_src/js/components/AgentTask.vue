@@ -13,6 +13,7 @@ import AgentTaskArtifactCard from './AgentTaskArtifactCard.vue';
 import AgentTaskAppCard from './AgentTaskAppCard.vue';
 import AgentTaskPreview from './AgentTaskPreview.vue';
 import AgentTaskQueued from './AgentTaskQueued.vue';
+import AgentVoiceMic from './AgentVoiceMic.vue';
 import AgentTaskMemoryCard from './AgentTaskMemoryCard.vue';
 import AgentTaskSteps from './AgentTaskSteps.vue';
 import AgentTaskAskedBy from './AgentTaskAskedBy.vue';
@@ -49,7 +50,10 @@ import {latestTurnAI, percent, tokens, type LiveContext, type TurnAI} from '../f
 import {localUserSettings} from '../modules/user-settings.ts';
 import {modelOptions} from '../features/agents/model-choices.ts';
 import {engineName, modelLabel} from '../features/agents/agent-profiles.ts';
-import {pickable} from '../features/agents/agent-chip.ts';
+import {pickable, planAgent} from '../features/agents/agent-chip.ts';
+import {usageStore, type UsageState} from '../features/agents/usage-store.ts';
+import {usageTexts} from '../features/agents/usage-button.ts';
+import {fill as fillUsage, lineSaid, lineText, lineUntil, replyLine} from '../features/agents/usage.ts';
 import {sendsOnEnter, touchScreen} from '../features/agents/enter-sends.ts';
 import {repoMarkEvent, type RepoMark} from '../features/agents/repo-setup.ts';
 import {pastedFiles, removeAttachment, uploadAttachment} from '../features/agents/uploads.ts';
@@ -66,7 +70,13 @@ import {withLine} from '../features/agents/task-files.ts';
 import {shownName, takesPng, type PageQuestion} from '../features/agents/preview-messages.ts';
 import {agentInFolder, clampDrawerHeight, dragHeight, drawerDefault, drawerHeightKey, drawerMin, driverBuildTurns, maxDrawerHeight, terminalOffer, terminalPlace, terminalShortcut, turnModeAt, type TaskTerminal} from '../features/agents/task-terminal.ts';
 import {scrollerOf, viewBottom} from '../features/agents/scroller.ts';
+import {voiceTyping, type VoiceBox, type VoiceBoxTexts, type VoiceState} from '../features/agents/voice-prompt.ts';
+import {voiceTypingPossible} from '../modules/voice-typing.ts';
+import {useReplyBox} from '../features/agents/reply-box.ts';
+import {languageSourceFor} from '../features/agents/language-source.ts';
 import {htmlEscape} from '../utils/html.ts';
+
+type VoiceReplyTexts = Omit<VoiceBoxTexts, 'listening'> & {mic: string, stop: string, listening_foot: string, esc_stops: string, check: string, admins_only: string};
 
 const props = defineProps<{
   stateUrl: string,
@@ -81,12 +91,14 @@ const props = defineProps<{
   memoryUrl: string, // the viewer's own Memory pages, empty without memory
   repoMemoryUrl: string,
   repoName: string, // owner/name, which a memory card's reach line names
+  languagesUrl: string, // the repo's languages, for the code box's language menu
   state: TaskState,
   texts: Record<string, string>,
   where: {id: number, name: string, link: string, tooltip?: string, color: string, icon: string, fallback: string} | null, // the repo's box, in the workspace only
   terminal: TaskTerminal | null, // for a doer who may run the repo's agents
   layout: TaskLayout | null, // the viewer's order of the side cards, null for an anonymous reader
   layoutUrl: string,
+  voice: {admin_url?: string, texts: VoiceReplyTexts} | null, // voice typing, when an admin turned it on
 }>();
 
 // a link naming a sub-agent and a file opens the sub-agent: they share a place, and Files reads the address as it mounts
@@ -488,6 +500,12 @@ function systemText(item: Extract<ChatItem, {type: 'system'}>): string {
       if (d.from_turn > 0) line = d.from_turn === d.to_turn ? format(props.texts.history_summarized_one, d.from_turn, d.model ?? '') : format(props.texts.history_summarized, d.from_turn, d.to_turn, d.model ?? '');
       return d.folds ? format(props.texts.history_summarized_folds, line) : line;
     }
+    case 'pull.fix_landed':
+      return format(props.texts.fix_landed, (d.sha ?? '').slice(0, 10));
+    case 'pull.fix_held':
+      return d.reason === 'protected' && d.message ? format(props.texts.fix_held_protected, clip(d.message)) : props.texts[`fix_held_${d.reason}`] ?? '';
+    case 'publish.ended':
+      return format(props.texts[`publish_ended_${d.outcome}`] ?? '', d.branch ?? '', (d.sha ?? '').slice(0, 10), clip(d.message ?? ''));
     case 'review.stalled': // the card by the composer says why
       return props.texts.review_stalled_line;
     case 'x.project.added': {
@@ -659,7 +677,7 @@ function escapeFind(e: KeyboardEvent) { // Esc anywhere but where it means somet
 document.addEventListener('keydown', escapeFind);
 onBeforeUnmount(() => document.removeEventListener('keydown', escapeFind));
 let marking = 0;
-watch([findKeys, shownRows], async () => { // marks the words in the shown rows holding them; browsers without custom highlights mark nothing
+watch([findKeys, shownRows, () => Object.keys(html).length], async () => { // marks the words in the shown rows holding them, again when a row is drawn; browsers without custom highlights mark nothing
   const run = ++marking, keys = findKeys.value;
   if (!findOpen.value || !CSS.highlights) return;
   await nextTick();
@@ -729,7 +747,7 @@ const busy = shallowRef(''); // the action on its way, one at a time
 // the notes on lines of Changes, which write in the reply box too: the caret stays where it was in it
 const replyText = computed({get: () => draft.value, set: (text) => {
   const box = composerInput.value;
-  if (box && box === document.activeElement) {
+  if (box && box === document.activeElement) { // the editor maps its caret through the change itself
     const [start, end] = [box.selectionStart, box.selectionEnd].map((at) => (text.startsWith(box.value.slice(0, at)) ? at : Math.max(0, text.length - (box.value.length - at))));
     nextTick(() => box.setSelectionRange(start, end));
   }
@@ -744,8 +762,8 @@ const errorTexts: Record<string, string> = {
   not_eligible: 'err_not_eligible', not_connected: 'err_not_connected', no_server: 'err_no_server', too_large: 'err_too_large', takeover_running: 'err_takeover_running',
   already_approved: 'err_stale', queue_moved: 'err_queue_moved', no_base: 'err_no_base', no_host: 'err_no_host', no_own_host: 'err_no_own_host', not_mapped: 'err_not_mapped', damaged: 'damaged',
   too_many: 'err_issue_too_many', invalid: 'err_issue_invalid', invalid_attachment: 'err_attachment', effort_unsupported: 'err_effort_unsupported',
-  push_failed: 'err_upstream_push', upstream_refused: 'err_upstream', token_refused: 'err_upstream', upstream_failed: 'err_upstream',
-  upstream_unreachable: 'err_upstream', closed: 'git_upstream_blocker_closed', no_sign_in: 'git_upstream_blocker_no_sign_in',
+  push_failed: 'err_upstream_push', upstream_refused: 'err_upstream', token_refused: 'err_upstream', rate_limited: 'err_upstream', upstream_failed: 'err_upstream',
+  upstream_unreachable: 'err_upstream', fetch_failed: 'err_upstream', fetching: 'err_upstream', closed: 'git_upstream_blocker_closed', no_sign_in: 'git_upstream_blocker_no_sign_in',
   no_branch: 'git_upstream_blocker_no_branch', same_files: 'git_upstream_blocker_same_files', no_upstream_base: 'git_upstream_blocker_no_upstream_base',
   nothing_to_send: 'git_upstream_blocker_nothing_to_send', not_ready: 'git_blocker_no_checkpoint', nothing_ahead: 'git_blocker_nothing_ahead',
   unknown: 'git_blocker_unknown', upstream: 'git_blocker_upstream', pull_exists: 'git_blocker_pull_exists',
@@ -816,14 +834,20 @@ function onFilesChosen(e: Event) {
   input.value = '';
 }
 
+// files dropped on the box or pasted in it are attached, before the editor could insert a file's text (capture phase)
 function onComposerDrop(e: DragEvent) {
-  if (props.attach.enabled && may.value.drive && composerOpen.value) addFiles(Array.from(e.dataTransfer?.files ?? []));
+  const files = Array.from(e.dataTransfer?.files ?? []);
+  if (!files.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (props.attach.enabled && may.value.drive && composerOpen.value) addFiles(files);
 }
 
 function onComposerPaste(e: ClipboardEvent) {
   const files = pastedFiles(e);
-  if (!files.length || !props.attach.enabled || !may.value.drive || !composerOpen.value) return;
+  if (!files.length || !props.attach.enabled || !may.value.drive || !composerOpen.value || !replyBox.value?.element().contains(e.target as Node)) return;
   e.preventDefault();
+  e.stopPropagation();
   addFiles(files);
 }
 
@@ -849,7 +873,7 @@ const sendTitle = computed(() => {
   return interrupts.value ? props.texts[touchScreen ? 'queue' : 'queue_title'] : props.texts.send;
 });
 const canSend = computed(() => composerOpen.value && !uploading.value && Boolean(draft.value.trim() || uploaded.value.length));
-const showsStop = computed(() => interrupts.value && may.value.manage && !draft.value.trim() && !uploads.length); // the send button stops the turn while there's nothing to send
+const showsStop = computed(() => interrupts.value && may.value.manage && !draft.value.trim() && !uploads.length && !voiceState.value); // the send button stops the turn while there's nothing to send
 
 function send(now = false) {
   if (!canSend.value) return;
@@ -869,6 +893,7 @@ function send(now = false) {
 // sending while files upload sends once they're up
 const sendAfterUploads = shallowRef<'' | 'send' | 'send_now'>('');
 function requestSend(now = false) {
+  if (voiceHolds()) return;
   if (uploading.value && composerOpen.value) sendAfterUploads.value = now ? 'send_now' : 'send';
   else send(now);
 }
@@ -887,10 +912,11 @@ function editQueued() {
     draft.value = takenBack(q.text, draft.value);
     mode.value = q.mode;
     uploads.unshift(...(q.attachments ?? []).map((f) => ({key: ++uploadKeys, name: f.name, uuid: f.id, state: 'done' as const})));
-    nextTick(() => composerInput.value?.focus());
+    nextTick(() => replyBox.value?.focus());
   });
 }
 function comment() {
+  if (voiceHolds()) return;
   const text = draft.value;
   if (text.trim()) act('comment', '/comments', {text: text.trim()}, () => { draft.value = afterSend(draft.value, text) });
 }
@@ -909,12 +935,12 @@ const saveEdit = () => {
   act('edit', '/plan', {revision_id: editing.value, text: planDraft.value.trim(), ...(changed ? {steps} : {})}, () => { editing.value = '' });
 };
 const answer = (requestId: string, decision: string) => act(`answer_${decision}`, `/approvals/${encodeURIComponent(requestId)}`, {decision}, () => {
-  nextTick(() => composerInput.value?.focus()); // the card goes, and focus with it
+  nextTick(() => replyBox.value?.focus()); // the card goes, and focus with it
 });
 // an add_repo card's public name is changed by denying the card and telling the agent the name, which it asks with again
 const editName = (requestId: string, name: string) => act('answer_deny', `/approvals/${encodeURIComponent(requestId)}`, {decision: 'deny'}, () => {
   draft.value = withLine(draft.value, format(props.texts.approval_edit_name_text, name)); // never drops what the driver was writing
-  nextTick(() => composerInput.value?.focus());
+  nextTick(() => replyBox.value?.focus());
 });
 const stop = () => act('stop', '/stop', {});
 const openPull = () => act('pull', '/pull', {});
@@ -975,10 +1001,10 @@ function sendNotes(paths: string[]) { // the notes on Changes go into the box, f
 }
 function focusReplyEnd() {
   nextTick(() => {
-    const box = composerInput.value;
+    const box = replyBox.value;
     if (!box) return;
     box.focus();
-    box.setSelectionRange(box.value.length, box.value.length); // the cursor after the words, to go on writing
+    box.select(box.value().length); // the cursor after the words, to go on writing
   });
 }
 
@@ -989,6 +1015,11 @@ async function sendUpstream() {
   const body = format(props.texts.upstream_confirm_body, upstreamCount(u), u.target ?? u.upstream, u.head_branch, u.upstream);
   if (!await confirmModal({header: props.texts.upstream_confirm_header, content: body})) return;
   await act('upstream', '/upstream', {head_sha: u.head_sha});
+  await readUpstream();
+}
+// a private upstream Anorak can't fetch by itself: fetched with the reader's own sign-in
+async function fetchUpstream() {
+  await act('upstream_fetch', '/upstream/fetch', {});
   await readUpstream();
 }
 
@@ -1155,17 +1186,106 @@ function onRenameKey(e: KeyboardEvent) {
 }
 
 function onComposerKey(e: KeyboardEvent) {
-  if (!sendsOnEnter(e)) return;
+  if (voiceBox?.key(e) || !sendsOnEnter(e)) return; // Enter while listening only stops it
   e.preventDefault();
+  sendFromKey(e);
+}
+function sendFromKey(e: KeyboardEvent) { // Enter, or Ctrl/⌘+Enter: while the agent works that's "send now"
   const now = interrupts.value && (e.ctrlKey || e.metaKey);
   if (!may.value.drive) comment();
   else if (now && queued.value && !draft.value.trim() && !uploads.length) sendQueued();
   else requestSend(now);
 }
+function onBoxKey(e: KeyboardEvent) { // voice typing's keys win over the editor's own Enter, as the textarea's keydown did
+  if (replyBox.value?.editor() && replyBox.value.element().contains(e.target as Node)) voiceBox?.key(e);
+}
 
 const composerInput = useTemplateRef<HTMLTextAreaElement>('composerInput');
+const codeButton = useTemplateRef<HTMLButtonElement>('codeButton');
+const replyBox = useReplyBox({draft, field: composerInput, button: codeButton, host: composer, onSend: sendFromKey, languages: languageSourceFor(() => props.languagesUrl)});
+const codeTexts = computed(() => JSON.stringify(Object.fromEntries(['plain_text', 'hint_new_line', 'hint_leaves', 'remove', 'language', 'languages', 'search', 'in_repo', 'common', 'rest', 'none', 'pasted', 'offer_box', 'offer_dismiss']
+  .map((name) => [name, props.texts[`code_box_${name}`]]))));
+
+// voice typing in the reply box, as in Home's (agents/voice-prompt.ts), which also works while a turn runs
+const voiceShown = Boolean(props.voice) && voiceTypingPossible();
+const voiceState = shallowRef<VoiceState>(null);
+const voiceLine = shallowRef<{message: string, trouble: boolean, admin: boolean} | null>(null);
+const voiceSaid = shallowRef('');
+const voiceLevels = shallowRef<number[]>([]);
+const voiceTime = shallowRef('0:00');
+let voiceBox: VoiceBox | null = null;
+watch(composerInput, (text) => { // the box comes and goes with the right to write in it
+  voiceBox?.close();
+  voiceBox = text && voiceShown ? voiceTyping({
+    text, box: text.parentElement!, use: 'reply', texts: {...props.voice!.texts, listening: ''}, canStart: () => !busy.value.startsWith('send') && !text.disabled, current: () => draft.value,
+    view: {
+      look(state) {
+        voiceState.value = state;
+        if (state === 'listening') sendAfterUploads.value = ''; // still writing
+      },
+      line: (message, trouble, admin) => voiceLine.value = message ? {message, trouble, admin} : null,
+      said: (words) => voiceSaid.value = words,
+      levels: (levels) => voiceLevels.value = levels,
+      time: (words) => voiceTime.value = words,
+    },
+  }) : null;
+}, {flush: 'post'});
+const voiceHolds = () => { // send while listening stops it and sends nothing; while the last words come back, it waits for them
+  if (!voiceBox?.active()) return false;
+  voiceBox.stop();
+  return true;
+};
+const voiceToggle = () => voiceBox!.toggle(); // the mic shows only once the box has its engine
+const voiceKey = (e: KeyboardEvent) => voiceBox!.key(e);
+const leaveVoice = () => voiceBox?.leave();
+window.addEventListener('pagehide', leaveVoice);
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', leaveVoice);
+  voiceBox?.close();
+});
+function onComposerInput() {
+  fitComposer();
+  voiceBox?.typed();
+}
+watch(composerOpen, (open) => open || voiceBox?.stop());
+
+// the line under the box when the task's engine is low or at a limit (docs/anorak/design/agents/token-usage.html frame 4),
+// from the page's usage store, which the task list beside it refreshes
+const usageWords = document.querySelector('#agent-usage-texts') ? usageTexts() : null;
+const usage = shallowRef<UsageState | null>(null);
+const usageNow = shallowRef(Date.now());
+const usageLine = computed(() => {
+  const line = usageWords && replyLine(usage.value?.limits ?? null, {engine: task.value.engine, model: task.value.model, status: task.value.status, agent: task.value.agent},
+    Boolean(may.value.drive), pickEngines.value, (engine) => planAgent(codingAgents.value, state.value.engines ?? [], engine)?.model ?? '', usageNow.value);
+  return line ? {...line, text: lineText(line, engineName(line.engine), usageWords!)} : null;
+});
+function useEngine(engine: string) {
+  if (busy.value) return; // as the picker, which is disabled meanwhile
+  const a = planAgent(codingAgents.value, state.value.engines ?? [], engine);
+  pickModel(a ? `agent:${a.id}` : `${engine}:`); // the person's agent on it, else the engine's default model, as in the picker
+  replyBox.value!.focus(); // the line goes with its button, so the focus goes back to the message
+}
+const usageSaid = shallowRef(''); // a screen reader hears the line once it shows or says something else, not each minute
+watch(() => lineSaid(usageLine.value), () => usageSaid.value = usageLine.value?.text ?? '');
+let usageOff: (() => void) | undefined;
+let usageAgain: ReturnType<typeof setTimeout> | undefined;
+watch(usageLine, (line) => { // the wait counts down, and the line goes at the reset, even when the store's read then fails
+  clearTimeout(usageAgain);
+  if (line) usageAgain = setTimeout(() => usageNow.value = Date.now(), lineUntil(line));
+});
+onMounted(() => {
+  if (usageWords) usageOff = usageStore().subscribe((s) => {
+    usage.value = s;
+    usageNow.value = Date.now();
+  });
+});
+onBeforeUnmount(() => {
+  usageOff?.();
+  clearTimeout(usageAgain);
+});
+
 const pickedSeq = shallowRef(0); // the suggestions a reply was sent from, hidden until a later turn suggests some
-const showSuggestions = computed(() => may.value.drive && waitsOnDriver.value && suggestions.value.length > 0 && !draft.value && pickedSeq.value !== suggestionsSeq.value);
+const showSuggestions = computed(() => may.value.drive && waitsOnDriver.value && suggestions.value.length > 0 && !draft.value && pickedSeq.value !== suggestionsSeq.value && !voiceState.value);
 function useSuggestion(reply: string) {
   if (busy.value || sendAfterUploads.value || pickedSeq.value === suggestionsSeq.value) return;
   pickedSeq.value = suggestionsSeq.value;
@@ -1174,18 +1294,21 @@ function useSuggestion(reply: string) {
 }
 function onSuggestionKey(e: KeyboardEvent) {
   if (!showSuggestions.value || reviewersMenu.value?.open || composer.value!.querySelector('.ui.dropdown.active') || document.querySelector('.ui.dimmer.active')) return;
-  const i = suggestionKey(e, composerInput.value, suggestions.value.length);
+  const i = suggestionKey(e, replyBox.value?.element() ?? null, suggestions.value.length);
   if (i < 0) return;
   e.preventDefault();
   useSuggestion(suggestions.value[i]);
 }
 function fitComposer() {
   const el = composerInput.value;
-  if (!el) return;
+  if (!el || replyBox.value?.editor()) return; // the editor grows by itself, to agents.css's limit
   el.style.height = 'auto';
   el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.5)}px`;
 }
-watch(draft, () => nextTick(fitComposer), {immediate: true}); // a kept draft fits too
+watch(draft, () => nextTick(() => {
+  fitComposer();
+  if (touchScreen && composer.value) liftComposer(); // a growing box keeps Send above the keyboard
+}), {immediate: true}); // a kept draft fits too
 
 // the side panel's width, dragged or keyed on its handle and kept per browser; expanded, it takes a share of the page
 const widthSetting = 'agents-side-width';
@@ -1639,11 +1762,19 @@ function liftComposer() {
   const viewport = window.visualViewport!;
   const box = composer.value!;
   const covered = window.innerHeight - viewport.offsetTop - viewport.height;
-  box.style.bottom = box.contains(document.activeElement) && viewport.scale === 1 && covered > 0 ? `${covered}px` : '';
+  const lift = box.contains(document.activeElement) && viewport.scale === 1 && covered > 0 ? `${covered}px` : '';
+  box.style.bottom = lift;
+  const sticky = getComputedStyle(box).position === 'sticky'; // beside the task list the page doesn't scroll
+  // room to scroll it up by, the keyboard's height: on a short chat a sticky box can't rise past its column's top
+  taskBody.value!.style.paddingBottom = lift && sticky ? `${window.innerHeight - viewport.height}px` : '';
+  const under = lift && sticky ? box.getBoundingClientRect().bottom - viewport.offsetTop - viewport.height : 0;
+  if (under > 1) window.scrollBy(0, under);
 }
 
 function dropComposer(e: FocusEvent) { // the keyboard closes with the focus, sometimes before the viewport says so
-  if (!composer.value!.contains(e.relatedTarget as Node | null)) composer.value!.style.removeProperty('bottom');
+  if (composer.value!.contains(e.relatedTarget as Node | null)) return;
+  composer.value!.style.removeProperty('bottom');
+  taskBody.value!.style.removeProperty('padding-bottom');
 }
 
 onMounted(() => {
@@ -1781,10 +1912,10 @@ onBeforeUnmount(() => {
             <div v-if="subMissing" class="agent-sub-missing" role="status">{{ texts.agents_not_in_task }}</div>
             <AgentTaskGit
               v-show="!subBeside" ref="gitPanel" :git="git" :failed="gitFailed" :texts="texts" :task-url="taskUrl" :upstream="upstream"
-              :sending="busy === 'upstream'" :opening="busy === 'pull'" :expanded="expanded" :file-room="fileHasRoom(bodyWidth)"
+              :sending="busy === 'upstream'" :fetching="busy === 'upstream_fetch'" :opening="busy === 'pull'" :expanded="expanded" :file-room="fileHasRoom(bodyWidth)"
               :home-id="repoId" :home-name="repoName" :task-index="task.index" :drives="may.drive" :busy="busy" :working="working"
               :layout="layout" :layout-url="layoutUrl" :has="sideHas" :active="!onPreview && !subBeside"
-              @send="sendUpstream" @open-pull="openPull" @add="addToProject" @merge-clash="mergeClash" @leave-clash="addFailure = null" @expand="toggleExpanded" @stale="gitFeed.poke()" @file-open="onFileOpen" @file-close="onFileClose"
+              @send="sendUpstream" @fetch-upstream="fetchUpstream" @open-pull="openPull" @add="addToProject" @merge-clash="mergeClash" @leave-clash="addFailure = null" @expand="toggleExpanded" @stale="gitFeed.poke()" @file-open="onFileOpen" @file-close="onFileClose"
               @order="setMergeOrder" @merge-all="mergeAllRepos" @add-repo="addRepo" @remove-repo="removeRepo" @restore-repo="restoreRepo" @ask-fix="askFix"
               :notes="lineNotes" :driver="userName(task.driver_id)" :add-failure="addFailure" @send-notes="sendNotes"
             >
@@ -1892,7 +2023,9 @@ onBeforeUnmount(() => {
                     <relative-time class="tw-text-text-light" :datetime="item.time" prefix=""/>
                     <button v-if="item.text" type="button" class="btn interact-bg agent-copy" :aria-label="texts.copy_message" :title="texts.copy_message" @click="copyMessage($event, item.text)"><SvgIcon name="octicon-copy" :size="13"/></button>
                   </div>
-                  <div v-if="item.text" class="agent-bubble tw-whitespace-pre-wrap">{{ item.text }}</div>
+                  <!-- eslint-disable-next-line vue/no-v-html -- code and links drawn by the server, the rest escaped, see agents_person_text.go -->
+                  <div v-if="item.text && html[item.id]" class="agent-bubble agent-bubble-markup markup" v-html="html[item.id]"/>
+                  <div v-else-if="item.text" class="agent-bubble tw-whitespace-pre-wrap">{{ item.text }}</div>
                   <div v-if="item.type === 'user' && item.attachments.length" class="agent-attachments" :aria-label="texts.attachments">
                     <a v-for="a in item.attachments" :key="a.id" class="agent-attachment" :href="attachmentUrl(a.id)" target="_blank" rel="noopener">
                       <img v-if="isImage(a.name)" :src="attachmentUrl(a.id)" :alt="a.name" loading="lazy">
@@ -2064,7 +2197,7 @@ onBeforeUnmount(() => {
           <div ref="chatEnd" class="agent-chat-end"/>
         </div>
       </div>
-      <div ref="composer" class="agent-composer" @focusin="liftComposer" @focusout="dropComposer">
+      <div ref="composer" class="agent-composer" :data-voice="voiceState || undefined" :aria-busy="['send', 'send_now', 'comment'].includes(busy) || undefined" @focusin="liftComposer" @focusout="dropComposer">
         <button
           v-if="jump.shown" type="button" class="agent-jump-latest" :aria-label="jump.dot ? texts.jump_latest_new : texts.jump_latest"
           :title="jump.dot ? texts.jump_latest_new : texts.jump_latest" @click="jumpToLatest"
@@ -2092,7 +2225,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <AgentTaskQueued v-if="queued && may.drive" :message="queued" :in-loop="inLoop" :busy="busy" :texts="texts" @now="sendQueued" @edit="editQueued" @remove="removeQueued"/>
-        <div v-if="may.drive || may.comment" class="agent-composer-box" @dragover.prevent @drop.prevent="onComposerDrop">
+        <div v-if="may.drive || may.comment" class="agent-composer-box" @dragover.prevent @drop.capture="onComposerDrop" @drop.prevent @paste.capture="onComposerPaste" @keydown.capture="onBoxKey">
           <div v-if="notice" class="agent-composer-notice flex-text-block" role="alert">
             <span class="tw-flex-1">{{ notice }}</span>
             <button class="ui mini basic icon button" type="button" :aria-label="texts.dismiss" @click="notice = ''"><SvgIcon name="octicon-x"/></button>
@@ -2105,10 +2238,11 @@ onBeforeUnmount(() => {
               <button class="agent-upload-remove" type="button" :aria-label="format(texts.attach_remove, u.name)" :disabled="busy.startsWith('send')" @click="removeUpload(u)"><SvgIcon name="octicon-x" :size="12"/></button>
             </span>
           </div>
+          <label for="agent-reply-text" class="tw-sr-only">{{ composerPlaceholder }}</label>
           <textarea
-            ref="composerInput" v-model="draft" rows="1" class="agent-composer-input"
-            :placeholder="composerPlaceholder" :aria-label="composerPlaceholder"
-            :disabled="may.drive && !composerOpen" @keydown="onComposerKey" @input="fitComposer" @paste="onComposerPaste"
+            id="agent-reply-text" ref="composerInput" v-model="draft" rows="1" class="agent-composer-input"
+            :placeholder="composerPlaceholder"
+            :disabled="may.drive && !composerOpen" @keydown="onComposerKey" @input="onComposerInput"
           />
           <div v-if="may.drive && composerNote" class="agent-composer-note">{{ composerNote }}</div>
           <div class="agent-composer-controls">
@@ -2117,6 +2251,12 @@ onBeforeUnmount(() => {
                 <button class="agent-composer-icon" type="button" :aria-label="texts.attach" :title="texts.attach" :disabled="!composerOpen" @click="fileInput?.click()"><SvgIcon name="octicon-paperclip"/></button>
                 <input ref="fileInput" type="file" multiple hidden :accept="attach.accept" @change="onFilesChosen">
               </template>
+              <button
+                ref="codeButton" class="agent-composer-icon agent-code tw-hidden" type="button" aria-pressed="false" :aria-label="texts.code_box_button"
+                :data-tooltip-content="`${texts.code_box_button} (\`\`\`)`" :data-texts="codeTexts" :disabled="!composerOpen"
+              >
+                <SvgIcon name="octicon-code"/>
+              </button>
               <div class="agent-seg" role="group" :aria-label="texts.mode">
                 <button type="button" :class="{active: sendMode === 'build'}" :aria-pressed="sendMode === 'build'" @click="mode = 'build'">{{ texts.mode_build }}</button>
                 <button type="button" :class="{active: sendMode === 'plan'}" :aria-pressed="sendMode === 'plan'" :aria-disabled="!plans" :title="plans ? '' : format(texts.mode_no_plan, engineName(task.engine))" @click="plans && (mode = 'plan')">{{ texts.mode_plan }}</button>
@@ -2145,21 +2285,51 @@ onBeforeUnmount(() => {
                 </details>
               </template>
               <span class="agent-composer-ends">
+                <AgentVoiceMic
+                  v-if="voiceShown" :state="voiceState" :levels="voiceLevels" :time="voiceTime" :texts="voice!.texts" :disabled="!voiceState && (!composerOpen || busy.startsWith('send'))"
+                  @toggle="voiceToggle" @key="voiceKey"
+                />
                 <button v-if="showsStop" class="agent-send" type="button" :class="{loading: busy === 'stop'}" :disabled="Boolean(busy)" :aria-label="texts.stop" :title="texts.stop" @click="stop"><SvgIcon name="octicon-square-fill"/></button>
                 <template v-else>
-                  <button v-if="interrupts" class="agent-stop-send" type="button" :title="isMac ? texts.stop_send_title_mac : texts.stop_send_title" :disabled="Boolean(busy) || !canSend && !uploading" @click="requestSend(true)"><SvgIcon name="octicon-square-fill" :size="12"/> {{ texts.stop_send }}</button>
-                  <button class="agent-send" type="button" :class="{loading: busy === 'send' || sendAfterUploads}" :disabled="!canSend && !uploading" :aria-label="sendTitle" :title="sendTitle" @click="requestSend()"><SvgIcon name="octicon-arrow-up"/></button>
+                  <button v-if="interrupts" class="agent-stop-send" type="button" :title="isMac ? texts.stop_send_title_mac : texts.stop_send_title" :disabled="Boolean(busy) || !voiceState && !canSend && !uploading" @click="requestSend(true)"><SvgIcon name="octicon-square-fill" :size="12"/> {{ texts.stop_send }}</button>
+                  <button class="agent-send" type="button" :class="{loading: busy === 'send' || sendAfterUploads}" :disabled="!voiceState && !canSend && !uploading" :aria-label="sendTitle" :title="sendTitle" @click="requestSend()"><SvgIcon name="octicon-arrow-up"/></button>
                 </template>
               </span>
             </template>
             <template v-else>
+              <button
+                ref="codeButton" class="agent-composer-icon agent-code tw-hidden" type="button" aria-pressed="false" :aria-label="texts.code_box_button"
+                :data-tooltip-content="`${texts.code_box_button} (\`\`\`)`" :data-texts="codeTexts"
+              >
+                <SvgIcon name="octicon-code"/>
+              </button>
               <span class="tw-flex-1 tw-text-text-light tw-text-12">{{ texts.comment_hint }}</span>
-              <button class="ui small button" type="button" :class="{loading: busy === 'comment'}" :disabled="!draft.trim()" @click="comment">{{ texts.comment }}</button>
+              <AgentVoiceMic
+                v-if="voiceShown" :state="voiceState" :levels="voiceLevels" :time="voiceTime" :texts="voice!.texts" :disabled="!voiceState && busy === 'comment'"
+                @toggle="voiceToggle" @key="voiceKey"
+              />
+              <button class="ui small button" type="button" :class="{loading: busy === 'comment'}" :disabled="!voiceState && !draft.trim()" @click="comment">{{ texts.comment }}</button>
             </template>
           </div>
         </div>
+        <div v-if="voiceLine" class="agent-voice-line" :class="{'agent-voice-trouble': voiceLine.trouble}">
+          <SvgIcon v-if="voiceLine.trouble" name="octicon-alert" :size="14" class="agent-voice-alert"/>
+          <span>{{ voiceLine.message }}<template v-if="voiceLine.admin && voice!.admin_url"> <a :href="voice!.admin_url">{{ voice!.texts.check }}</a> {{ voice!.texts.admins_only }}</template></span>
+        </div>
+        <span v-if="voiceShown" class="tw-sr-only" role="status">{{ voiceSaid }}</span>
+        <div v-if="usageLine" class="agent-usage-line">
+          <svg class="agent-usage-line-icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 10.5H2zM8 6.5v3M8 11.3v.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="agent-usage-line-text">{{ usageLine.text }}</span>
+          <button
+            v-if="usageLine.swap" type="button" class="agent-usage-line-use" :aria-disabled="Boolean(busy)"
+            :title="busy ? usageWords!.line_use_busy : fillUsage(usageWords!.line_use_title, engineName(usageLine.swap))" @click="useEngine(usageLine.swap)"
+          >
+            {{ fillUsage(usageWords!.line_use, engineName(usageLine.swap)) }}
+          </button>
+        </div>
+        <span v-if="usageWords" class="tw-sr-only" role="status">{{ usageSaid }}</span>
         <p class="agent-composer-foot tw-text-text-light">
-          <SvgIcon name="octicon-lock" :size="12"/> {{ task.project ? texts[task.seen_by === 'only_you' ? 'project_chat_seen_only_you' : 'project_chat_seen_others'] : texts.visibility }}<template v-if="(may.drive || may.comment) && !touchScreen"> · {{ sendHint }}</template>
+          <SvgIcon name="octicon-lock" :size="12"/> {{ task.project ? texts[task.seen_by === 'only_you' ? 'project_chat_seen_only_you' : 'project_chat_seen_others'] : texts.visibility }}<template v-if="voiceState === 'listening'"> · {{ voice!.texts.listening_foot }}<template v-if="!touchScreen"> · {{ voice!.texts.esc_stops }}</template></template><template v-else-if="(may.drive || may.comment) && !touchScreen"> · {{ sendHint }}</template>
           <template v-if="meter || session">
             · <span class="tw-inline-block"><!-- the figure and the line wrap as one --><span v-if="meter" class="agent-meter" :title="meterTitle">{{ meter }}</span><template v-if="meter && session"> · </template><span v-if="session" :title="session.title">{{ session.line }}</span></span>
           </template>
@@ -2927,6 +3097,7 @@ onBeforeUnmount(() => {
 }
 
 .agent-composer-box {
+  position: relative; /* voice typing's mirror sits on the textarea */
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2935,6 +3106,11 @@ onBeforeUnmount(() => {
   border-radius: 16px;
   background: var(--color-box-body);
   box-shadow: 0 4px 16px var(--color-shadow);
+}
+
+.agent-composer-input.agent-voice-hidden-text { /* voice typing's mirror shows the text meanwhile, the live words grey */
+  color: transparent;
+  caret-color: var(--color-text);
 }
 
 .agent-composer-box:focus-within {

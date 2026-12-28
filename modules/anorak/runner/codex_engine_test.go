@@ -1063,7 +1063,7 @@ func TestCodexKeptSession(t *testing.T) {
 	r = run(true, "Look again")
 	assert.Equal(t, []string{"thread/start"}, r.methods, "a thread of unknown age starts new")
 	recorded("state")
-	edit(func(st map[string]any) { st["at"], st["context"] = time.Now().Add(-time.Hour), 1_000_000 })
+	edit(func(st map[string]any) { st["at"], st["context"] = time.Now().Add(-3*time.Hour), 1_000_000 })
 	r = run(true, "After lunch")
 	assert.Equal(t, []string{"thread/start"}, r.methods, "a big thread whose cache ran out starts new")
 	assert.Contains(t, r.log, `session="new, not continued" why=pause`+"\n")

@@ -1,0 +1,20 @@
+{{template "repo/settings/layout_head" (dict "pageClass" "repository settings publish")}}
+	<div class="repo-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.publish"}}</h4>
+		<div class="ui attached segment">
+			{{if .PublishState.Published}}
+			<div class="repo-publish-card" data-global-init="initRepoPublishCard" data-url="{{.RepoLink}}/settings/publish"
+				data-state="{{JsonUtils.EncodeToString .PublishState}}" data-texts="{{JsonUtils.EncodeToString .PublishTexts}}"
+				data-me="{{.SignedUser.Name}}" data-default-branch="{{.Repository.DefaultBranch}}"></div>
+			{{else if .MayPublish}}
+			<div class="flex-text-block tw-flex-wrap">
+				<span class="tw-flex-1">{{ctx.Locale.Tr "repo.publish.not_published"}}</span>
+				<button type="button" class="ui small primary button" data-global-init="initRepoPublishOpen">{{svg "octicon-upload" 16}} {{ctx.Locale.Tr "repo.publish.button"}}</button>
+			</div>
+			{{else}}
+			<p>{{ctx.Locale.Tr "repo.publish.not_published"}}</p>
+			{{end}}
+		</div>
+		<p class="help tw-mt-2">{{ctx.Locale.Tr "repo.publish.check_note"}}</p>
+	</div>
+{{template "repo/settings/layout_footer" .}}

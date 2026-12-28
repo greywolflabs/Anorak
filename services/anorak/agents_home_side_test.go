@@ -14,7 +14,10 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/anorak/agent"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
@@ -179,4 +182,74 @@ func TestFailingPipelines(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, runs, 1)
 	assert.Equal(t, "lint", runs[0].Name)
+}
+
+// TestHomeFocusBeforeCaps: with a focus, Overview's pull requests and failing runs are read for it before their caps,
+// so busier repos never crowd a focused one out, and a focus's failing runs are kept apart from the whole list's
+//.
+func TestHomeFocusBeforeCaps(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	defer test.MockVariableValue(&homePullsRead, 1)()
+	defer test.MockVariableValue(&homeFailing, 1)()
+	defer test.MockVariableValue(&setting.Actions.Enabled, true)()
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+	repo2.DefaultBranch = "master"
+	now := timeutil.TimeStampNow()
+	for _, task := range []*anorak_model.AgentTask{
+		{RepoID: 1, Index: 9, Title: "Focused pull", PRIndex: 3, Branch: "branch2", StatusSince: now - 60},
+		{RepoID: 2, Index: 9, Title: "Busier pull", PRIndex: 1, Branch: "other", StatusSince: now},
+	} {
+		task.OwnerID, task.DriverID, task.Status, task.Phase, task.WorkspaceMode = 2, 2, agent.StatusIdle, agent.PhaseBuild, agent.WorkspaceWorktree
+		require.NoError(t, db.Insert(ctx, task))
+	}
+	repos := map[int64]*repo_model.Repository{1: repo1, 2: repo2}
+	pulls, err := homePulls(ctx, doer, repos, map[int64]bool{1: true, 2: true})
+	require.NoError(t, err)
+	assert.Empty(t, pulls, "the newer task elsewhere fills the one read")
+	pulls, err = homePulls(ctx, doer, repos, map[int64]bool{1: true})
+	require.NoError(t, err)
+	require.Len(t, pulls, 1, "read for the focus")
+	assert.Equal(t, "Focused pull", pulls[0].Task.Title)
+
+	require.NoError(t, db.TruncateBeans(ctx, new(actions_model.ActionRun)))
+	for _, r := range []*repo_model.Repository{repo1, repo2} {
+		require.NoError(t, db.Insert(ctx, &actions_model.ActionRun{RepoID: r.ID, OwnerID: r.OwnerID, Index: 1, WorkflowID: "lint.yml", Ref: "refs/heads/master", Status: actions_model.StatusFailure}))
+		_, err := db.GetEngine(ctx).Table("action_run").Where("repo_id = ?", r.ID).Update(map[string]any{"created": now - timeutil.TimeStamp(3-r.ID)}) // repo2's the newer
+		require.NoError(t, err)
+	}
+	home := func(r *repo_model.Repository) *HomeRepo { return &HomeRepo{Repo: r, ReadsActions: true} }
+	all := homeFailingRuns(ctx, doer, []*HomeRepo{home(repo1), home(repo2)})
+	require.Len(t, all, 1)
+	assert.Equal(t, repo2.Name, all[0].Repo, "the newer failure")
+	focused := homeFailingRuns(ctx, doer, []*HomeRepo{home(repo1)})
+	require.Len(t, focused, 1, "not the whole list's kept answer")
+	assert.Equal(t, repo1.Name, focused[0].Repo)
+}
+
+// TestPublishTaskHost: a Before each push task's Work turn waits for a host that offers answer_push.
+func TestPublishTaskHost(t *testing.T) {
+	f := newAgentsFixture(t)
+	task, err := GetAgentTask(f.ctx, f.repo, f.create())
+	require.NoError(t, err)
+	turn, has, err := anorak_model.GetAgentTurn(f.ctx, task.TurnID)
+	require.NoError(t, err)
+	require.True(t, has)
+	turn.Mode = agent.PhaseBuild
+	runner := fixtureRunner(t, f)
+	_, reason, err := placement(f.ctx, runner, f.repo, task, turn)
+	require.NoError(t, err)
+	assert.Empty(t, reason)
+	task.PublishAttempt = "k1"
+	_, reason, err = placement(f.ctx, runner, f.repo, task, turn)
+	require.NoError(t, err)
+	assert.Equal(t, PausedHostCantRun, reason, "an older host")
+	runner.Capabilities.Extensions = append(runner.Capabilities.Extensions, agent.ExtensionPublishAnswer)
+	_, err = db.GetEngine(f.ctx).ID(runner.ID).Cols("capabilities").Update(runner)
+	require.NoError(t, err)
+	_, reason, err = placement(f.ctx, runner, f.repo, task, turn)
+	require.NoError(t, err)
+	assert.Empty(t, reason)
 }

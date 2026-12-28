@@ -12,6 +12,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/services/context"
 	"gitea.dev/services/pubsub"
+	upgrade_service "gitea.dev/services/upgrade"
 	websocket_service "gitea.dev/services/websocket"
 
 	gitea_ws "github.com/coder/websocket"
@@ -46,6 +47,8 @@ func Serve(ctx *context.Context) {
 
 	ch, cancel := pubsub.DefaultBroker.Subscribe(pubsub.UserTopic(ctx.Doer.ID)) // before the snapshot, so no change falls between them
 	defer cancel()
+	site, cancelSite := pubsub.DefaultBroker.Subscribe(pubsub.SiteTopic)
+	defer cancelSite()
 
 	conn, err := gitea_ws.Accept(ctx.Resp, ctx.Req, nil)
 	if err != nil {
@@ -81,7 +84,11 @@ func Serve(ctx *context.Context) {
 	for len(ch) > 0 {
 		backlog = append(backlog, <-ch)
 	}
-	for _, brokerPayload := range append(backlog, websocket_service.UserData(wsCtx, ctx.Doer)...) {
+	for len(site) > 0 {
+		<-site // the snapshot's line is newer
+	}
+	snapshot := append(websocket_service.UserData(wsCtx, ctx.Doer), websocket_service.UpgradingEvent(upgrade_service.Upgrading()))
+	for _, brokerPayload := range append(backlog, snapshot...) {
 		if err := send(brokerPayload); err != nil {
 			return
 		}
@@ -102,6 +109,13 @@ func Serve(ctx *context.Context) {
 				return
 			}
 		case brokerPayload, ok := <-ch:
+			if !ok {
+				return
+			}
+			if err := send(brokerPayload); err != nil {
+				return
+			}
+		case brokerPayload, ok := <-site:
 			if !ok {
 				return
 			}

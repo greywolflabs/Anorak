@@ -48,7 +48,7 @@ func (u *UnixUser) Saves() ([]runner.BoundSave, error) {
 	}
 	for _, r := range recs {
 		if r.Save != nil {
-			add(recordEntry(r), r.Save, r.Removal != nil)
+			add(stepEntry(r), r.Save, r.Removal != nil)
 		}
 	}
 	for _, m := range mirrors {
@@ -73,6 +73,16 @@ func (u *UnixUser) Saves() ([]runner.BoundSave, error) {
 		}
 	}
 	return saves, nil
+}
+
+// stepEntry is a record's entry for its save's and removal's steps: a folder left for the admin holds them back,
+// unless the admin's clear saves it as it stands and removes it, or removes it unsaved for its deleted repository.
+func stepEntry(r *Record) runner.InventoryEntry {
+	e := recordEntry(r)
+	if r.State == StateRecoveryRequired && clearing(r.Clear) {
+		e.Blocked, e.Blocker = false, r.Blocker
+	}
+	return e
 }
 
 // draining reports whether a record's save is the entry's, still draining, and no removal is under way.

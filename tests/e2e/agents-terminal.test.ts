@@ -152,7 +152,7 @@ test("a task's Terminal button opens a drawer in the task's folder, and hiding i
     await button.click();
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     const drawer = page.getByRole('region', {name: 'Terminal'});
-    await expect(drawer.getByRole('status')).toHaveText("Connected · this task's folder", {timeout: 30000 * timeoutFactor});
+    await expect(drawer.getByRole('status')).toHaveText("Connected. This task's folder", {timeout: 30000 * timeoutFactor});
     const agentHere = drawer.locator('.agent-task-terminal-working'); // its turn waits on the approval, still in the folder
     const said = drawer.locator('[aria-live="polite"].tw-sr-only');
     const working = 'Anorak is working in this folder right now. Looking around and running tests is fine. Changing files or switching branches here can get in its way.';
@@ -165,16 +165,16 @@ test("a task's Terminal button opens a drawer in the task's folder, and hiding i
     await page.keyboard.press('Shift+Escape'); // out of the terminal, which keeps Tab
     await expect(drawer.getByRole('button', {name: 'Reconnect'})).toBeFocused();
 
-    const composer = page.locator('.agent-composer textarea');
+    const composer = page.locator('.agent-composer-box .cm-content'); // the code-box editor in the textarea's place
     await composer.fill('still here');
-    await expect(composer).toHaveValue('still here'); // the message box works with the drawer open
+    await expect(page.locator('.agent-composer-input')).toHaveValue('still here'); // the message box works with the drawer open
 
     await drawer.getByRole('button', {name: 'Hide the terminal'}).click();
     await expect(drawer).toBeHidden();
     await expect(button).toBeFocused();
     await expect.poll(() => open, {message: 'hiding closes the connection'}).toBe(0);
     await button.click();
-    await expect(drawer.getByRole('status')).toHaveText("Connected · this task's folder", {timeout: 30000 * timeoutFactor});
+    await expect(drawer.getByRole('status')).toHaveText("Connected. This task's folder", {timeout: 30000 * timeoutFactor});
     await page.keyboard.type(`printf 'Q%s\\n' $$\n`);
     await expect.poll(shows(`Q${pid}`), {message: 'the same shell after hiding and opening again'}).toBe(true);
 
@@ -190,14 +190,14 @@ test("a task's Terminal button opens a drawer in the task's folder, and hiding i
     await expect(button).toBeFocused();
     await page.evaluate(() => (document.activeElement as HTMLElement).blur()); // from the page, the keyboard in nothing
     await page.keyboard.press('Control+Backquote');
-    await expect(drawer.getByRole('status')).toHaveText("Connected · this task's folder", {timeout: 30000 * timeoutFactor});
+    await expect(drawer.getByRole('status')).toHaveText("Connected. This task's folder", {timeout: 30000 * timeoutFactor});
     await expect(input).toBeFocused();
     await page.keyboard.press('Control+Backquote');
     await expect(drawer).toBeHidden();
     await expect(button).toBeFocused();
     await composer.focus();
     await page.keyboard.press('Control+Backquote');
-    await expect(drawer.getByRole('status')).toHaveText("Connected · this task's folder", {timeout: 30000 * timeoutFactor});
+    await expect(drawer.getByRole('status')).toHaveText("Connected. This task's folder", {timeout: 30000 * timeoutFactor});
     await expect(input).toBeFocused();
     const before = await sttyRows();
     const edge = page.getByRole('separator', {name: 'Resize the terminal'});
@@ -215,9 +215,9 @@ test("a task's Terminal button opens a drawer in the task's folder, and hiding i
     await expect(composer).toBeFocused(); // back where the keyboard was before Ctrl+` opened it
 
     await page.keyboard.press('Control+Backquote');
-    await expect(drawer.getByRole('status')).toHaveText("Connected · this task's folder", {timeout: 30000 * timeoutFactor});
+    await expect(drawer.getByRole('status')).toHaveText("Connected. This task's folder", {timeout: 30000 * timeoutFactor});
     await page.reload(); // the drawer the person opened in this tab comes back, at the height they dragged it to
-    await expect(drawer.getByRole('status')).toHaveText("Connected · this task's folder", {timeout: 30000 * timeoutFactor});
+    await expect(drawer.getByRole('status')).toHaveText("Connected. This task's folder", {timeout: 30000 * timeoutFactor});
     await expect(edge).toHaveAttribute('aria-valuenow', '210');
     await expect(input).not.toBeFocused(); // a reload doesn't put the keyboard in it
     await edge.focus();
@@ -251,7 +251,8 @@ test("a task's Terminal button opens a drawer in the task's folder, and hiding i
     await expect(link).toBeFocused(); // the keyboard was in the terminal
     await expect(link).toHaveAttribute('href', `/${username}/${repo}/agents/shell?task=${index}`);
     await link.click();
-    await expect(page.locator('.agent-terminal-bar [role="status"]')).toHaveText("Connected · this task's folder", {timeout: 30000 * timeoutFactor});
+    await expect(page.locator('.agent-terminal-bar [role="status"]')).toHaveText("Connected. This task's folder", {timeout: 30000 * timeoutFactor});
+    expect((await page.locator('.agent-terminal-bar').boundingBox())!.height).toBeLessThan(50); // one line: "Connected" is for screen readers only
     await expect(page.locator('.agent-task-terminal-working')).toHaveText(working); // the turn still waits in the folder
     await expect(page.getByRole('button', {name: 'Reconnect'})).toBeVisible(); // its icon
     await page.keyboard.type(`printf 'R%s\\n' $$\n`);

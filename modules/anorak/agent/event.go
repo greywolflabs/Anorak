@@ -93,6 +93,9 @@ const (
 	KindPullReplyRequested Kind = "pull.reply_requested"
 	KindPullReplied        Kind = "pull.replied"
 	KindPullReplyPosted    Kind = "pull.reply_posted"
+	KindPullFixLanding     Kind = "pull.fix_landing"
+	KindPullFixLanded      Kind = "pull.fix_landed"
+	KindPullFixHeld        Kind = "pull.fix_held"
 
 	KindDeltaMessage    Kind = "delta.message"
 	KindDeltaThinking   Kind = "delta.thinking"
@@ -171,6 +174,11 @@ var kinds = map[Kind]kindInfo{
 	KindPullReplyRequested: {},
 	KindPullReplied:        {runner: true},
 	KindPullReplyPosted:    {},
+	KindPullFixLanding:     {},
+	KindPullFixLanded:      {},
+	KindPullFixHeld:        {},
+	KindPublishLanding:     {},
+	KindPublishEnded:       {},
 	KindDeltaMessage:       {live: true, runner: true},
 	KindDeltaThinking:      {live: true, runner: true},
 	KindDeltaToolOutput:    {live: true, runner: true},
@@ -832,11 +840,12 @@ type ContextLoaded struct {
 }
 
 type TurnCompleted struct {
-	PlanRevision string        `json:"plan_revision,omitzero"`
-	Claims       *RunnerClaims `json:"claims,omitzero"`
-	Close        bool          `json:"close,omitzero"`    // the agent asked to close the task, which the server does after the turn
-	Title        string        `json:"title,omitzero"`    // the agent's short title for a task named from its instruction, see ShortTitle
-	Headline     string        `json:"headline,omitzero"` // the agent's one line on where the task stands, see ShortHeadline
+	PlanRevision string         `json:"plan_revision,omitzero"`
+	Claims       *RunnerClaims  `json:"claims,omitzero"`
+	Close        bool           `json:"close,omitzero"`    // the agent asked to close the task, which the server does after the turn
+	Title        string         `json:"title,omitzero"`    // the agent's short title for a task named from its instruction, see ShortTitle
+	Headline     string         `json:"headline,omitzero"` // the agent's one line on where the task stands, see ShortHeadline
+	Publish      *PublishAnswer `json:"publish,omitzero"`  // a Before each push task's answer_push
 	// HeldTitle is the agent's title the server kept on the task's title job instead of renaming the task, set by the
 	// server only; an older server ignores it, and the task keeps its name
 	HeldTitle string `json:"held_title,omitzero"`

@@ -237,4 +237,5 @@ var (
 	SystemAnorakPersonHostCreate        = define("system:anorak:personhost:create", "Made agent host {agent_host} on this server for person {person_id}.")
 	SystemAnorakPersonContainerStart    = define("system:anorak:personcontainer:start", "Started the agent host container of person {person_id} with new credentials, in slot {slot}.")
 	SystemAnorakPersonContainerRemove   = define("system:anorak:personcontainer:remove", "Removed the agent host container of person {person_id} (volume too: {volume}).")
+	SystemAnorakUpgradeAsk              = define("system:anorak:upgrade:ask", "Asked the upgrade helper to upgrade Anorak to {version}.")
 )

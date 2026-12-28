@@ -13,8 +13,6 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/globallock"
-	"gitea.dev/modules/setting"
-	"gitea.dev/modules/test"
 	pull_service "gitea.dev/services/pull"
 	"gitea.dev/tests"
 
@@ -26,7 +24,6 @@ import (
 // reaches the real notifier with its marker, which passes it over without waiting for that lock and records nothing.
 func TestAnorakPullReviewReplyNotifier(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
-	defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
 	ctx := t.Context()
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 	require.NoError(t, pr.LoadIssue(ctx))

@@ -15,10 +15,10 @@ rules and pull request lines.
 
 ## Create issues for tasks
 
-A repository admin turns this on or off under the repository's **Settings → Agents → Issues**, with **Create issues for
+A repository admin turns this on or off under the repository's **Settings → Agents → Host → Issues**, with **Create issues for
 tasks**. It's on by default.
 
-![Settings → Agents → Issues with Create issues for tasks switched on](../../../assets/repo-settings-auto-issues.png)
+![Settings → Agents → Host: Agent host, Pull request reviews, Where agents work, then Issues with Create issues for tasks switched on, and Previews, with the task list on the left](../../../assets/repo-settings-auto-issues.png)
 
 Turned off, tasks make no issue of their own and no epics. Epics already made keep their board, checklist and auto
 pilot, and the agent can still [create an issue](#issues-the-agent-creates) when someone asks it to. A repository whose
@@ -114,7 +114,7 @@ The epic issue's sidebar has an **Epic** section: how many steps are done ("1 of
 **In progress** or **To do**, the board, [auto pilot](#auto-pilot) and the buttons you may use. A step's
 sidebar says "Step 2 of #1".
 
-![An epic issue with its checklist, the Made by agent badge and the Epic section in the sidebar](../../../assets/epic-issue.png)
+![An epic issue with its checklist, the Made by agent badge and the Epic section in the sidebar, with the task list on the left](../../../assets/epic-issue.png)
 
 The section can carry a note:
 

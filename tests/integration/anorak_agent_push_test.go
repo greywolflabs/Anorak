@@ -102,6 +102,9 @@ func TestAnorakAgentPushToken(t *testing.T) {
 		resp = MakeRequest(t, NewRequestWithJSON(t, "PUT", "/api/v1/user/agents/permissions", map[string]string{"delete": "do"}).
 			AddTokenAuth(anorak_model.AgentPushToken(planAttempt)), http.StatusForbidden)
 		assert.Contains(t, resp.Body.String(), "only reads agents", "nor what agents may do")
+		resp = MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/user/git-hosts", map[string]string{"host": "github", "token": "ghp_x"}).
+			AddTokenAuth(anorak_model.AgentPushToken(planAttempt)), http.StatusForbidden)
+		assert.Contains(t, resp.Body.String(), "Git host sign-ins", "nor their driver's Git host sign-ins")
 
 		task, _, err := anorak_model.GetAgentTask(ctx, repo.ID, index)
 		require.NoError(t, err)

@@ -181,6 +181,8 @@ func pipelineEventCards(events []*anorak_model.EventConfig) []*pipelineEventCard
 			card.Selected, card.Config = true, events[i]
 		} else if et.Name == "workflow_dispatch" {
 			continue // ▶ Run now runs every pipeline: Run by hand is no longer offered, and a use that has it keeps it
+		} else if et.Name == anorak_service.BeforePublishingEvent {
+			continue // only a pipeline file has it: Publish starts it
 		}
 		cards = append(cards, card)
 	}

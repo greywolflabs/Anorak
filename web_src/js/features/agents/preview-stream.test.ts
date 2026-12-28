@@ -1,5 +1,5 @@
 import {
-  EscTwice, PictureConnection, cleanFileName, decodePictureFrame, fileSize, heldButton, keyAction, maxPictureClip, pasteText, pictureClose, pictureMods,
+  EscTwice, PictureConnection, TouchPoints, cleanFileName, decodePictureFrame, fileSize, heldButton, keyAction, maxPictureClip, pasteText, pictureClose, pictureMods,
   pictureView, readPictureMessage, ticketRefused, validFileName, wheelPixels, type PictureConnectionOptions, type PictureSocket, type PictureState, type TicketAnswer,
 } from './preview-stream.ts';
 
@@ -128,6 +128,22 @@ test('pictureView, modifiers, buttons and wheel', () => {
   expect(heldButton(5)).toBe('left');
   expect(wheelPixels({deltaX: 0, deltaY: 3, deltaMode: 1}, 600)).toEqual([0, 48]);
   expect(wheelPixels({deltaX: 0, deltaY: 1, deltaMode: 2}, 600)).toEqual([0, 600]);
+});
+
+test('TouchPoints gives fingers small ids of their own, whatever their pointerIds', () => {
+  const t = new TouchPoints();
+  t.set(-1680123456, 10, 20); // Safari on iPhone
+  t.set(2147483000, 30, 40);
+  t.set(-1680123456, 11, 21);
+  expect(t.points()).toEqual([{x: 11, y: 21, id: 0}, {x: 30, y: 40, id: 1}]);
+  expect(t.delete(-1680123456)).toBe(true);
+  expect(t.has(-1680123456)).toBe(false);
+  t.set(-5, 50, 60); // takes the lifted finger's id
+  expect(t.points()).toEqual([{x: 30, y: 40, id: 1}, {x: 50, y: 60, id: 0}]);
+  for (const finger of [1, 2, 3]) expect(t.set(finger, 0, 0)).toBe(true);
+  expect(t.set(4, 0, 0)).toBe(false); // a sixth
+  expect(t.has(4)).toBe(false);
+  expect(t.points()).toHaveLength(5);
 });
 
 test('keyAction and EscTwice', () => {

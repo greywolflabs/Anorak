@@ -191,12 +191,27 @@ type NodeTurn struct {
 }
 
 // NodeOrigin is the pipeline run and job a node task runs for, or, with only Pull, the pull request whose reviews a
-// task holds.
+// task holds, or, with only Fix, the suggested change Fix with an agent hands to the task, or, with only Publish, the
+// attempt Before each push checks with the task.
 type NodeOrigin struct {
-	RunID    int64       `json:"run_id,omitzero"`
-	JobID    int64       `json:"job_id,omitzero"`
-	Unlisted bool        `json:"unlisted,omitzero"` // kept out of the repo's task lists: a prompt node's task without chat: true
-	Pull     *PullOrigin `json:"pull,omitzero"`
+	RunID    int64          `json:"run_id,omitzero"`
+	JobID    int64          `json:"job_id,omitzero"`
+	Unlisted bool           `json:"unlisted,omitzero"` // kept out of the repo's task lists: a prompt node's task without chat: true
+	Pull     *PullOrigin    `json:"pull,omitzero"`
+	Fix      *FixOrigin     `json:"fix,omitzero"`
+	Publish  *PublishOrigin `json:"publish,omitzero"`
+}
+
+// PublishOrigin is the branch and the attempt of Before each push a task checks and may add commits to.
+type PublishOrigin struct {
+	Ref     string `json:"ref"`
+	Attempt string `json:"attempt"`
+}
+
+// FixOrigin is the review comment whose suggested change a fix task makes, and its pull request.
+type FixOrigin struct {
+	PullID    int64 `json:"pull_id"`
+	CommentID int64 `json:"comment_id"`
 }
 
 // PullOrigin is the pull request a task holds the reviews of, by its ID and its number.
@@ -205,12 +220,16 @@ type PullOrigin struct {
 	Index int64 `json:"index"`
 }
 
-// Check reports whether a pull request's origin names it and nothing of a node's; a node's is taken as it is.
+// Check reports whether a pull request's or a fix's origin names it and nothing else; a node's is taken as it is.
 func (o *NodeOrigin) Check() error {
-	if o.Pull == nil || o.Pull.ID > 0 && o.Pull.Index > 0 && *o == (NodeOrigin{Pull: o.Pull}) {
+	switch {
+	case o.Pull == nil && o.Fix == nil && o.Publish == nil,
+		o.Pull != nil && o.Pull.ID > 0 && o.Pull.Index > 0 && *o == (NodeOrigin{Pull: o.Pull}),
+		o.Fix != nil && o.Fix.PullID > 0 && o.Fix.CommentID > 0 && *o == (NodeOrigin{Fix: o.Fix}),
+		o.Publish != nil && strings.HasPrefix(o.Publish.Ref, "refs/heads/") && o.Publish.Attempt != "" && len(o.Publish.Attempt) <= 32 && *o == (NodeOrigin{Publish: o.Publish}):
 		return nil
 	}
-	return errors.New("an origin is a pipeline run and job, or a pull request, never both")
+	return errors.New("an origin is a pipeline run and job, a pull request, a fix or a publish attempt, only one")
 }
 
 // Check reports whether the node turn has the contract's form.

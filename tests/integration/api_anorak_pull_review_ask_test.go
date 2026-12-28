@@ -51,8 +51,9 @@ func TestAPIAnorakPullReviewAsk(t *testing.T) {
 	DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/3").AddTokenAuth(token2), http.StatusOK), &pull)
 	head := pull.Head.Sha
 
-	ask(token2, "k0", "review", head, http.StatusNotFound) // switched off
-	defer test.MockVariableValue(&setting.AnorakAgents.PullReviews, true)()
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false) // a server without the feature
+	ask(token2, "k0", "review", head, http.StatusNotFound)
+	switchedOff()
 	defer agent.MockPullReviewVersions("claude", []string{"2.5."})()
 	var p api.AgentProfile
 	DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/user/agents/profiles", api.CreateAgentProfileOption{Name: "PR", Engine: "claude"}).AddTokenAuth(token2), http.StatusCreated), &p)

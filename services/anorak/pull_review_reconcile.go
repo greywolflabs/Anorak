@@ -23,6 +23,7 @@ const (
 	pullPassBudget   = 200
 	pullShareFlagged = 80
 	pullShareClaims  = 20 // of the flagged share, for Apply's claimed suggestions
+	pullShareFixes   = 20 // of the flagged share, for fixes still working
 	pullShareMissing = 20
 	pullShareSweep   = 20
 )
@@ -42,14 +43,15 @@ func reconcilePullReviews(ctx context.Context) {
 	}
 	now := timeutil.TimeStampNow()
 	claims := settleClaimedSuggestions(ctx, pullShareClaims) // before any pull request's lock: never taken under one
-	flagged, err := anorak_model.FlaggedPullReviews(ctx, now, pullShareFlagged-claims)
+	fixes := settleWorkingFixes(ctx, pullShareFixes)
+	flagged, err := anorak_model.FlaggedPullReviews(ctx, now, pullShareFlagged-claims-fixes)
 	if err != nil {
 		log.Error("%s pull reviews with work flagged: %v", logPrefix, err)
 	}
 	for _, id := range flagged {
 		healPullReview(ctx, id)
 	}
-	used := claims + len(flagged) + missingPullReviews(ctx, pullShareMissing) + sweepOwedReviewStatuses(ctx, pullShareSweep)
+	used := claims + fixes + len(flagged) + missingPullReviews(ctx, pullShareMissing) + sweepOwedReviewStatuses(ctx, pullShareSweep)
 	cursorPullReviews(ctx, now, pullPassBudget-used, flagged)
 }
 

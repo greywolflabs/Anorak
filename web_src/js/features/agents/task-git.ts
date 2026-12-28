@@ -268,4 +268,9 @@ export type UpstreamPreview = {
   pr_changes_requested?: number,
   blocker?: string,
   may_send: boolean,
+  sign_in?: 'repository' | 'account', // how the reader's send signs in, only for those who may send
+  sign_in_login?: string,
+  sent_with?: 'repository' | 'account', // whose sign-in sent it last
+  sent_by?: string,
+  sent_as?: string,
 };

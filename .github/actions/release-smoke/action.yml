@@ -21,6 +21,9 @@ runs:
         script=$DIR/install.sh
         bash -n "$script"
         [[ "$(grep -cxF "release_tag='v$VERSION'" "$script")" == 1 ]] || { echo "::error::install.sh isn't stamped v$VERSION once"; exit 1; }
+        # it carries the upgrade helper, which it sets up for a production release (docs/anorak/install.md)
+        eval "$(sed -n '/^helper_script() {$/,/^ANORAK_UPGRADE_HELPER$/p' "$script"; echo '}')"
+        grep -q 'anorak upgrade helper' <(helper_script) && helper_script | bash -n || { echo "::error::install.sh doesn't carry the upgrade helper"; exit 1; }
         # it installs its own release only, and says so before it asks for root
         if out=$(bash "$script" --version v9.9.9 2>&1); then echo "::error::install.sh took another release's version"; exit 1; fi
         [[ "$out" == *"installs v$VERSION only"* ]] || { echo "::error::install.sh refused v9.9.9 for another reason: $out"; exit 1; }

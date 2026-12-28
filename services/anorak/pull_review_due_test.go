@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,12 +62,12 @@ func TestPullReviewEvents(t *testing.T) {
 	h0, err := pullHead(p.ctx, p.repo, p.pr)
 	require.NoError(t, err)
 
-	setting.AnorakAgents.PullReviews = false
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false)
 	p.due(opened)
 	_, has, err := anorak_model.GetPullReview(p.ctx, p.pr.ID)
 	require.NoError(t, err)
 	assert.False(t, has, "nothing while the switch is off")
-	setting.AnorakAgents.PullReviews = true
+	switchedOff()
 
 	p.due(opened)
 	p.due(opened)

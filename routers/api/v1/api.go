@@ -1335,6 +1335,12 @@ func Routes() *web.Router {
 
 			m.Group("/drive", func() { driveRoutes(m) }, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), rejectPublicOnly(), repo.PersonalDriveAPI)
 
+			m.Group("/git-hosts", func() {
+				m.Combo("").Get(user.ListGitHosts).Post(user.SignInGitHost)
+				m.Delete("/{host}", user.SignOutGitHost)
+				m.Post("/{host}/check", user.CheckGitHost)
+			}, rejectPublicOnly())
+
 			m.Group("/agents", func() {
 				m.Combo("/profiles").Get(user.ListAgentProfiles).Post(user.CreateAgentProfile)
 				m.Group("/profiles/{id}", func() {
@@ -1352,6 +1358,8 @@ func Routes() *web.Router {
 				})
 				m.Post("/projects", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), user.CreateAgentProject)
 				m.Get("/repos", user.ListAgentRepoDefaults)
+				m.Get("/usage/limits", user.GetAgentUsageLimits)
+				m.Get("/usage/tokens", user.GetAgentUsageTokens)
 				m.Combo("/repos/{owner}/{repo}").Put(user.SetAgentRepoDefault).Delete(user.DeleteAgentRepoDefault)
 			}, rejectPublicOnly(), shared.AgentsOn, user.MayConnectAgents)
 
@@ -1459,6 +1467,21 @@ func Routes() *web.Router {
 				m.Combo("/forks").Get(repo.ListForks).
 					Post(reqToken(), reqRepoReader(unit.TypeCode), bind(api.CreateForkOption{}), repo.CreateFork)
 				m.Post("/merge-upstream", reqToken(), mustNotBeArchived, reqRepoWriter(unit.TypeCode), bind(api.MergeUpstreamRequest{}), repo.MergeUpstream)
+				m.Group("/publish", func() {
+					m.Combo("").Get(repo.GetPublish).Post(repo.CreatePublish).Patch(repo.ChangePublish).Delete(repo.DeletePublish)
+					m.Get("/owners", repo.GetPublishOwners)
+					m.Get("/target", repo.CheckPublishTarget)
+					m.Post("/push", repo.PushPublish)
+					m.Post("/not-secret", repo.MarkPublishNotSecret)
+					m.Post("/bring-in", mustNotBeArchived, repo.BringInPublish)
+					m.Post("/take-over", repo.TakeOverPublish)
+					m.Put("/before-push", repo.SetPublishBeforePush)
+					m.Get("/before-push/pipelines", repo.ListPublishBeforePipelines)
+					m.Post("/before-push/take-over", repo.TakeOverPublishBeforePush)
+					m.Post("/attempts/skip", repo.SkipPublishAttempt)
+					m.Post("/attempts/push-anyway", repo.PushPublishAttemptAnyway)
+					m.Post("/attempts/check-again", repo.CheckPublishAttemptAgain)
+				}, reqToken(), reqAdmin())
 				m.Group("/agents", func() {
 					m.Combo("/host").Get(repo.GetAgentRepoHost).Put(repo.SetAgentRepoHost)
 					m.Combo("/workspace").Get(repo.GetAgentRepoWorkspace).Put(repo.SetAgentRepoWorkspace)
@@ -1517,6 +1540,7 @@ func Routes() *web.Router {
 						m.Get("/git/diff", repo.GetAgentTaskDiff)
 						m.Get("/git/diff/file", repo.GetAgentTaskDiffFile)
 						m.Combo("/upstream").Get(repo.GetAgentTaskUpstream).Post(reqToken(), repo.SendAgentTaskUpstream)
+						m.Post("/upstream/fetch", reqToken(), repo.FetchAgentTaskUpstream)
 						m.Get("/attachments/{uuid}", repo.GetAgentTaskAttachment)
 						m.Group("", func() {
 							m.Post("/messages", repo.SendAgentMessage)
@@ -1751,6 +1775,7 @@ func Routes() *web.Router {
 					m.Post("/comments/{id}/resolve", reqToken(), mustNotBeArchived, repo.ResolvePullReviewComment)
 					m.Post("/comments/{id}/unresolve", reqToken(), mustNotBeArchived, repo.UnresolvePullReviewComment)
 					m.Post("/comments/{id}/apply", repo.PullReviewsOn, shared.AgentsOn, reqToken(), mustNotBeArchived, repo.ApplyPullSuggestion) // 404 first while switched off
+					m.Post("/comments/{id}/fix", repo.PullReviewFixesOn, shared.AgentsOn, reqToken(), mustNotBeArchived, repo.FixPullSuggestion)
 					m.Group("/{index}", func() {
 						m.Combo("").Get(repo.GetPullRequest).
 							Patch(reqToken(), bind(api.EditPullRequestOption{}), repo.EditPullRequest)
@@ -2192,6 +2217,10 @@ func Routes() *web.Router {
 				m.Delete("/registration-tokens/{token_id}", admin.DeleteAgentHostToken)
 				m.Put("/{host_id}/keep-sessions", admin.SetAgentHostKeepSessions)
 			}, shared.AgentsOn)
+			m.Group("/agents/voice-typing", func() { // set up also while agents are off
+				m.Combo("").Get(admin.GetVoiceTyping).Patch(bind(api.EditVoiceTypingOption{}), admin.EditVoiceTyping)
+				m.Post("/test", admin.TestVoiceTyping)
+			})
 			m.Group("/agents/containers", func() { // also while agents are off: a deleted person's container still goes
 				m.Get("", admin.ListPersonContainers)
 				m.Combo("/{user_id}").Post(admin.EnsurePersonContainer).Delete(admin.RemovePersonContainer)

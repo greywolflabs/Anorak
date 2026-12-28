@@ -153,9 +153,9 @@ func TestPullReviewPost(t *testing.T) {
 	h2 := p.commitFile(h1, "post.txt", strings.Replace(postLines, "three", "3", 1))
 	p.push(h2)
 	p.start("comment:3", false, anorak_model.PullReviewCommand)
-	setting.AnorakAgents.PullReviews = false
+	switchedOff := test.MockVariableValue(&setting.AnorakAgents.PullReviews, false)
 	turn2, _ := p.answer(&agent.ReviewCompleted{Verdict: agent.VerdictSignOff, Summary: "Fine.", Findings: []agent.ReviewFinding{{Severity: "low", File: "post.txt", Line: 3, Text: "Still loud."}}, StillOpen: []string{}})
-	setting.AnorakAgents.PullReviews = true
+	switchedOff()
 	h3 := p.commitFile(h2, "post.txt", strings.Replace(postLines, "three", "drei", 1))
 	p.push(h3)
 	require.NoError(t, settlePullReview(p.ctx, p.pr.ID))
@@ -170,9 +170,9 @@ func TestPullReviewPost(t *testing.T) {
 
 	// a posting that committed before a crash: only journaled
 	p.start("comment:4", false, anorak_model.PullReviewCommand)
-	setting.AnorakAgents.PullReviews = false
+	switchedOff = test.MockVariableValue(&setting.AnorakAgents.PullReviews, false)
 	turn4, _ := p.answer(pullFine)
-	setting.AnorakAgents.PullReviews = true
+	switchedOff()
 	task := p.pullTask()
 	turnRow, _, err := anorak_model.GetAgentTurn(p.ctx, turn4)
 	require.NoError(t, err)
@@ -184,9 +184,9 @@ func TestPullReviewPost(t *testing.T) {
 
 	// a close between the answer and its posting
 	p.start("comment:5", false, anorak_model.PullReviewCommand)
-	setting.AnorakAgents.PullReviews = false
+	switchedOff = test.MockVariableValue(&setting.AnorakAgents.PullReviews, false)
 	turn5, _ := p.answer(pullFine)
-	setting.AnorakAgents.PullReviews = true
+	switchedOff()
 	require.NoError(t, issues_model.UpdateIssueCols(p.ctx, &issues_model.Issue{ID: p.pr.IssueID, IsClosed: true}, "is_closed"))
 	p.pr.Issue = nil
 	require.NoError(t, settlePullReview(p.ctx, p.pr.ID))

@@ -39,6 +39,7 @@ type agentsSocketOptions struct {
 	ownReads   bool
 	sameOrigin bool
 	repoless   bool // a socket of the doer's own, such as signing in to an engine, whose may gets no repo
+	anyAgents  bool // open whether agents are on or not, as voice typing, which has its own switch
 }
 
 // agentsSocket is what the agents' sockets share: the session alone authenticates one, a logout or the session's end
@@ -59,6 +60,7 @@ type agentsSocket struct {
 	cancelUserEvents func()
 	sessionLifetime  *time.Timer
 	shutdown         <-chan struct{}
+	anyAgents        bool
 }
 
 // originHost is a URL's host as a browser's Origin names it: lower case, without its scheme's default port
@@ -132,7 +134,7 @@ func openAgentsSocket(ctx *context.Context, may agentsSocketMay, opts agentsSock
 	if err := ctx.Session.Release(); err != nil {
 		return refuse(gitea_ws.StatusTryAgainLater, "try again")
 	}
-	if !anorak_service.AgentsOn(ctx) {
+	if !opts.anyAgents && !anorak_service.AgentsOn(ctx) {
 		return refuse(closeAgentsNotFound, "not found")
 	}
 	var repo *repo_model.Repository
@@ -158,6 +160,7 @@ func openAgentsSocket(ctx *context.Context, may agentsSocketMay, opts agentsSock
 		userEvents: userEvents, cancelUserEvents: cancelUserEvents,
 		sessionLifetime: time.NewTimer(time.Duration(setting.SessionConfig.Maxlifetime) * time.Second),
 		shutdown:        graceful.GetManager().ShutdownContext().Done(),
+		anyAgents:       opts.anyAgents,
 	}
 	readCtx, cancelRead := gocontext.WithCancel(ctx.Req.Context()) // cancelling it drops the connection, even mid-close
 	s.cancelRead = cancelRead
@@ -202,7 +205,7 @@ func (s *agentsSocket) guard() {
 				checkCtx, cancel := gocontext.WithTimeout(s.ctx, AgentsLiveCheckTimeout)
 				result := make(chan agentsSocketVerdict, 1)
 				go func() {
-					code, reason := agentsSocketCheck(checkCtx, s.repoID, s.userID, s.sessionID, s.may)
+					code, reason := agentsSocketCheck(checkCtx, s.repoID, s.userID, s.sessionID, s.anyAgents, s.may)
 					result <- agentsSocketVerdict{code, reason}
 				}()
 				var verdict agentsSocketVerdict
@@ -302,7 +305,7 @@ type agentsSocketVerdict struct {
 // agentsSocketCheck re-checks a socket from its stores: the session and the account, which close it as signed out,
 // then the feature, the repo and the doer's permission on it. It answers the close code and reason, or 0 while all
 // hold. An error closes it too, asking the client to reconnect, which signs in again.
-func agentsSocketCheck(ctx gocontext.Context, repoID, userID int64, sessionID string, may agentsSocketMay) (gitea_ws.StatusCode, string) {
+func agentsSocketCheck(ctx gocontext.Context, repoID, userID int64, sessionID string, anyAgents bool, may agentsSocketMay) (gitea_ws.StatusCode, string) {
 	exists, err := AgentsLiveSessionExists(sessionID)
 	if err != nil {
 		return closeAgentsResync, "resync"
@@ -317,11 +320,14 @@ func agentsSocketCheck(ctx gocontext.Context, repoID, userID int64, sessionID st
 	if err != nil {
 		return closeAgentsResync, "resync"
 	}
-	if on, err := anorak_model.AgentsOnErr(ctx); err != nil {
-		return closeAgentsResync, "resync"
-	} else if !on {
-		return closeAgentsNotFound, "not found"
+	if !anyAgents {
+		if on, err := anorak_model.AgentsOnErr(ctx); err != nil {
+			return closeAgentsResync, "resync"
+		} else if !on {
+			return closeAgentsNotFound, "not found"
+		}
 	}
+
 	if repoID == 0 {
 		return may(ctx, user, nil, access_model.Permission{})
 	}

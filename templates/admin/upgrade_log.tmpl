@@ -1,0 +1,9 @@
+{{template "admin/layout_head" (dict "pageClass" "admin upgrade-log-page")}}
+	<div class="admin-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "admin.upgrade.log_title"}}</h4>
+		<div class="ui attached segment">
+			{{with .Result}}{{template "admin/upgrade_result" .}}{{if .Error}}<p class="upgrade-fine">{{ctx.Locale.Tr "admin.upgrade.error_line"}} <code>{{.Error}}</code></p>{{end}}{{if .RestoreError}}<p class="upgrade-fine">{{ctx.Locale.Tr "admin.upgrade.restore_error_line"}} <code>{{.RestoreError}}</code></p>{{end}}{{end}}
+			{{if .Log}}<pre class="upgrade-log">{{.Log}}</pre>{{else}}<p>{{ctx.Locale.Tr "admin.upgrade.no_log"}}</p>{{end}}
+		</div>
+	</div>
+{{template "admin/layout_footer" .}}

@@ -7,12 +7,9 @@ import (
 	"net/http"
 	"testing"
 
-	"gitea.dev/models/unittest"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/system"
 	"gitea.dev/modules/test"
-	"gitea.dev/modules/updatechecker"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
@@ -45,16 +42,4 @@ func TestSelfCheckPost(t *testing.T) {
 	assert.Equal(t, []string{
 		ctx.Locale.TrString("admin.self_check.location_origin_mismatch", "http://frontend/sub/", "http://host/sub/"),
 	}, data.Problems)
-}
-
-func TestDashboardShowsNoSavedVersionWhileTheCheckerIsOff(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	defer test.MockVariableValue(&system.AppState, system.StateStore(&system.DBStore{}))()
-	defer test.MockVariableValue(&setting.AppVer, "0.1.0")()
-	require.NoError(t, updatechecker.UpdateRemoteVersion(t.Context(), "1.99.0")) // what a check saved before
-	require.True(t, updatechecker.GetNeedUpdate(t.Context()))
-	ctx, _ := contexttest.MockContext(t, "-/admin")
-	Dashboard(ctx)
-	assert.Nil(t, ctx.Data["NeedUpdate"])
-	assert.Nil(t, ctx.Data["RemoteVersion"])
 }

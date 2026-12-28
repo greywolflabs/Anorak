@@ -222,7 +222,7 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 			return nil, err
 		}
 		cfg := runnerConfig(runner)
-		cfg.ConnectionNotes, cfg.CloseTerminals = true, closures
+		cfg.ConnectionNotes, cfg.PlanLimits, cfg.CloseTerminals = true, true, closures
 		cfg.StopApps, err = appStops(ctx, runner, req.Apps, req.AppsAll)
 		return &cfg, err
 	}
@@ -286,7 +286,10 @@ func RunnerHeartbeat(ctx context.Context, runner *anorak_model.AgentRunner, req 
 	if err := recordConnections(ctx, runner, req.Connections); err != nil {
 		return nil, err
 	}
-	cfg.Remove, cfg.Save, cfg.Clears, cfg.ConnectionNotes = remove, save, intake, true
+	if err := recordLimits(ctx, runner, req.Limits); err != nil { // after the sign-ins they need
+		return nil, err
+	}
+	cfg.Remove, cfg.Save, cfg.Clears, cfg.ConnectionNotes, cfg.PlanLimits = remove, save, intake, true, true
 	if !runner.Active() {
 		cfg.Retirement = runner.RetirementID
 	}
@@ -333,9 +336,56 @@ func recordConnections(ctx context.Context, runner *anorak_model.AgentRunner, re
 		if err != nil {
 			return err
 		}
+		noPlan := !r.Connected && r.Result != agent.CheckFailed || r.Connected && r.Login != agent.LoginSubscription
+		if noPlan || changed && r.Connected { // a new sign-in starts afresh: the host sends what it read after it
+			if err := anorak_model.DeleteAgentPlanLimits(ctx, r.Person, runner.ID, r.Engine); err != nil {
+				return err
+			}
+		}
 		if changed {
 			ForgetAgentsPill(r.Person)
 			websocket_service.PublishAgentConnections(r.Person)
+		}
+	}
+	return nil
+}
+
+// recordLimits keeps an active host's reports of its people's plan limits, for the people it maps who are signed in on a
+// plan there as the server has it. A report the server can't take is left out, and the rest of the heartbeat goes on.
+func recordLimits(ctx context.Context, runner *anorak_model.AgentRunner, reports []agent.LimitReport) error {
+	if !runner.Active() || len(reports) == 0 {
+		return nil
+	}
+	if len(reports) > agent.MaxLimitReports {
+		log.Warn("agent host %d reported more than %d plan limits, none taken", runner.ID, agent.MaxLimitReports)
+		return nil
+	}
+	now := timeutil.TimeStampNow()
+	for _, r := range reports {
+		if err := agent.ValidateLimitReport(r); err != nil {
+			log.Warn("agent host %d reported plan limits the server doesn't take: %v", runner.ID, err)
+			continue
+		}
+		if !slices.ContainsFunc(runner.Capabilities.Engines, func(e agent.EngineInfo) bool { return e.Name == r.Engine }) {
+			continue
+		}
+		// with the host, its mapping and the sign-in they need, whose removal deletes them
+		err := db.WithTx(ctx, func(ctx context.Context) error {
+			if on, err := db.Exist[anorak_model.AgentRunner](ctx, builder.Eq{"id": runner.ID}); err != nil || !on {
+				return err
+			}
+			if listed, err := hostLists(ctx, runner, r.Person); err != nil || !listed {
+				return err
+			}
+			if on, err := db.Exist[anorak_model.AgentConnection](ctx, builder.Eq{
+				"owner_id": r.Person, "runner_id": runner.ID, "engine": r.Engine, "model_server_id": 0, "status": anorak_model.ConnectionConnected, "login": agent.LoginSubscription,
+			}); err != nil || !on {
+				return err
+			}
+			return anorak_model.SetAgentPlanLimits(ctx, r.Person, runner.ID, r, now)
+		})
+		if err != nil {
+			return err
 		}
 	}
 	return nil

@@ -1,0 +1,513 @@
+gitea-theme-meta-info {
+  --theme-display-name: "Terminal";
+  --theme-color-scheme: "dark";
+  --theme-browser-color: "#000000";
+  --theme-preview-bg: "#030303";
+  --theme-preview-line: "#25521c";
+  --theme-preview-text: "#88dc6c";
+  --theme-preview-accent: "#88dc6c";
+  --theme-description: "black and green";
+}
+
+:root {
+  /* the mockup's values: docs/anorak/design/settings/themes.html */
+  --fonts-override: var(--fonts-monospace);
+  --fonts-theme: var(--fonts-monospace); /* the few places with a font of their own; a language's --fonts-override must not reach those in other themes */
+  --fonts-default-override-ja: var(--fonts-monospace), system-ui-ja;
+  --fonts-default-override-zh-cn: var(--fonts-monospace), system-ui-zh-cn;
+  --fonts-default-override-zh-tw: var(--fonts-monospace), system-ui-zh-tw;
+  --fonts-default-override-zh-hk: var(--fonts-monospace), system-ui-zh-hk;
+  --fonts-default-override-ko: var(--fonts-monospace), system-ui-ko;
+  --is-dark-theme: true;
+  --color-primary: #a9eb93;
+  --color-primary-contrast: #000000;
+  --color-primary-dark-1: #b2ed9e;
+  --color-primary-dark-2: #baefa9;
+  --color-primary-dark-3: #c3f1b3;
+  --color-primary-dark-4: #cbf3be;
+  --color-primary-dark-5: #ddf7d4;
+  --color-primary-dark-6: #eefbe9;
+  --color-primary-dark-7: #fafef9;
+  --color-primary-light-1: #9dda88;
+  --color-primary-light-2: #91c97e;
+  --color-primary-light-3: #85b873;
+  --color-primary-light-4: #78a769;
+  --color-primary-light-5: #6c955e;
+  --color-primary-light-6: #243120;
+  --color-primary-light-7: #0d110c;
+  --color-primary-alpha-10: #88dc6c0c;
+  --color-primary-alpha-20: #88dc6c18;
+  --color-primary-alpha-30: #88dc6c24;
+  --color-primary-alpha-40: #88dc6c30;
+  --color-primary-alpha-50: #88dc6c3c;
+  --color-primary-alpha-60: #88dc6c47;
+  --color-primary-alpha-70: #88dc6c53;
+  --color-primary-alpha-80: #88dc6c5f;
+  --color-primary-alpha-90: #88dc6c6b;
+  --color-primary-hover: var(--color-primary-light-1);
+  --color-primary-active: var(--color-primary-light-2);
+  --color-secondary: #183512;
+  --color-secondary-dark-1: #25521c;
+  --color-secondary-dark-2: #27551e;
+  --color-secondary-dark-3: #306125;
+  --color-secondary-dark-4: #386c2b;
+  --color-secondary-dark-5: #407732;
+  --color-secondary-dark-6: #498439;
+  --color-secondary-dark-7: #518f3f;
+  --color-secondary-dark-8: #599b46;
+  --color-secondary-dark-9: #61a64d;
+  --color-secondary-dark-10: #69b153;
+  --color-secondary-dark-11: #71bc5a;
+  --color-secondary-dark-12: #7ac961;
+  --color-secondary-dark-13: #82d467;
+  --color-secondary-light-1: #0e1f0b;
+  --color-secondary-light-2: #070b06;
+  --color-secondary-light-3: #050704;
+  --color-secondary-light-4: #030303;
+  --color-secondary-alpha-10: #18351219;
+  --color-secondary-alpha-20: #18351233;
+  --color-secondary-alpha-30: #1835124b;
+  --color-secondary-alpha-40: #18351266;
+  --color-secondary-alpha-50: #18351280;
+  --color-secondary-alpha-60: #18351299;
+  --color-secondary-alpha-70: #183512b3;
+  --color-secondary-alpha-80: #183512cc;
+  --color-secondary-alpha-90: #183512e1;
+  --color-secondary-button: var(--color-secondary-dark-4);
+  --color-secondary-hover: var(--color-secondary-dark-3);
+  --color-secondary-active: var(--color-secondary-dark-2);
+  /* console colors - used for actions console and console files */
+  --color-console-fg: #88dc6c;
+  --color-console-fg-subtle: #78c45f;
+  --color-console-bg: #050805;
+  --color-console-hover-bg: #183512;
+  --color-console-active-bg: #25521c;
+  --color-console-link: #68aa52;
+  /* named colors */
+  --color-red: #f26a61;
+  --color-orange: #f99d59;
+  --color-yellow: #f0bd3c;
+  --color-olive: #aec253;
+  --color-green: #88dc6c;
+  --color-teal: #1dd0c8;
+  --color-blue: #79bcff;
+  --color-violet: #b2aafd;
+  --color-purple: #d49bf6;
+  --color-pink: #f98fbf;
+  --color-brown: #bb9576;
+  --color-black: #000000;
+  --color-red-light: #fe7f75;
+  --color-orange-light: #feb37f;
+  --color-yellow-light: #ffce5b;
+  --color-olive-light: #bed264;
+  --color-green-light: #98ed7c;
+  --color-teal-light: #3de1d8;
+  --color-blue-light: #9bcbfd;
+  --color-violet-light: #c2bdfd;
+  --color-purple-light: #e0affe;
+  --color-pink-light: #fea8cd;
+  --color-brown-light: #cba485;
+  --color-black-light: #25521c;
+  --color-red-dark-1: #e45d55;
+  --color-orange-dark-1: #eb904c;
+  --color-yellow-dark-1: #e3b029;
+  --color-olive-dark-1: #a2b545;
+  --color-green-dark-1: #7bcf5f;
+  --color-teal-dark-1: #08c2bb;
+  --color-blue-dark-1: #6daff1;
+  --color-violet-dark-1: #a69def;
+  --color-purple-dark-1: #c78ee8;
+  --color-pink-dark-1: #eb82b2;
+  --color-brown-dark-1: #ae896a;
+  --color-black-dark-1: #183512;
+  --color-red-dark-2: #d65049;
+  --color-orange-dark-2: #de843f;
+  --color-yellow-dark-2: #d5a30e;
+  --color-olive-dark-2: #95a837;
+  --color-green-dark-2: #6fc252;
+  --color-teal-dark-2: #10b4ad;
+  --color-blue-dark-2: #60a2e4;
+  --color-violet-dark-2: #9991e2;
+  --color-purple-dark-2: #ba82db;
+  --color-pink-dark-2: #dd76a6;
+  --color-brown-dark-2: #a27d5f;
+  --color-black-dark-2: #0e1f0b;
+  /* ansi colors used for actions console and console files */
+  --color-ansi-black: #25521c;
+  --color-ansi-red: #f26a61;
+  --color-ansi-green: #88dc6c;
+  --color-ansi-yellow: #f0bd3c;
+  --color-ansi-blue: #79bcff;
+  --color-ansi-magenta: #f98fbf;
+  --color-ansi-cyan: #1dd0c8;
+  --color-ansi-white: var(--color-console-fg-subtle);
+  --color-ansi-bright-black: #5a9347;
+  --color-ansi-bright-red: #fe7f75;
+  --color-ansi-bright-green: #98ed7c;
+  --color-ansi-bright-yellow: #ffce5b;
+  --color-ansi-bright-blue: #9bcbfd;
+  --color-ansi-bright-magenta: #fea8cd;
+  --color-ansi-bright-cyan: #3de1d8;
+  --color-ansi-bright-white: var(--color-console-fg);
+  /* 16-color series */
+  --color-series-16-0: #ff90a2;
+  --color-series-16-1: #15b186;
+  --color-series-16-2: #e296e7;
+  --color-series-16-3: #88a437;
+  --color-series-16-4: #a8aefe;
+  --color-series-16-5: #c68a0e;
+  --color-series-16-6: #54c3fd;
+  --color-series-16-7: #df745e;
+  --color-series-16-8: #1dd0c8;
+  --color-series-16-9: #d371a7;
+  --color-series-16-10: #7acd7d;
+  --color-series-16-11: #a880dd;
+  --color-series-16-12: #cbb83f;
+  --color-series-16-13: #5e98eb;
+  --color-series-16-14: #f99d59;
+  --color-series-16-15: #18a9c0;
+  /* other colors */
+  --color-grey: #4d833c;
+  --color-grey-light: #5a9347;
+  --color-gold: #f0bd3c;
+  --color-white: #000000;  /* the words on a filled colour, as Gitea uses it: the fills are light here */
+  --color-diff-added-fg: #88dc6c;
+  --color-diff-added-linenum-bg: #1c3a16;
+  --color-diff-added-row-bg: #10280c;
+  --color-diff-added-row-border: #284c1f;
+  --color-diff-added-word-bg: #23451b;
+  --color-diff-moved-row-bg: #372c10;
+  --color-diff-moved-row-border: #917325;
+  --color-diff-removed-fg: #f26a61;
+  --color-diff-removed-linenum-bg: #401918;
+  --color-diff-removed-row-bg: #2c1010;
+  --color-diff-removed-row-border: #582422;
+  --color-diff-removed-word-bg: #4c1e1d;
+  --color-diff-inactive: #0e1f0b;
+  --color-error-border: #632c29;
+  --color-error-bg: #22100f;
+  --color-error-bg-active: #3c1c1a;
+  --color-error-bg-hover: #2e1614;
+  --color-error-text: #f26a61;
+  --color-success-border: #385a2d;
+  --color-success-bg: #141f11;
+  --color-success-text: #88dc6c;
+  --color-warning-border: #624d1a;
+  --color-warning-bg: #221b0a;
+  --color-warning-text: #f0bd3c;
+  --color-info-border: #325028;
+  --color-info-bg: #121c0f;
+  --color-info-text: #78c45f;
+  --color-priority-border: #467038;
+  --color-priority-bg: #162112;
+  --color-priority-text: #a9eb93;
+  --color-red-badge: #f26a61;
+  --color-red-badge-bg: #f26a611a;
+  --color-red-badge-hover-bg: #f26a614d;
+  --color-green-badge: #88dc6c;
+  --color-green-badge-bg: #88dc6c1a;
+  --color-green-badge-hover-bg: #88dc6c4d;
+  --color-yellow-badge: #f0bd3c;
+  --color-yellow-badge-bg: #f0bd3c1a;
+  --color-yellow-badge-hover-bg: #f0bd3c4d;
+  --color-orange-badge: #f99d59;
+  --color-orange-badge-bg: #f99d591a;
+  --color-orange-badge-hover-bg: #f99d594d;
+  --color-git: #f05133;
+  --color-logo: #88dc6c;
+  /* a repository's colour, picked per person, 3:1 on the page and on its tile */
+  --color-repo-grey: #68aa52;
+  --color-repo-blue: #79bcff;
+  --color-repo-teal: #1dd0c8;
+  --color-repo-green: #88dc6c;
+  --color-repo-yellow: #f0bd3c;
+  --color-repo-orange: #f99d59;
+  --color-repo-pink: #f98fbf;
+  --color-repo-purple: #d49bf6;
+  /* target-based colors */
+  --color-body: #030303;
+  --color-box-header: #0e1f0b;
+  --color-box-body: #070b06;
+  --color-box-body-highlight: #0e1f0b;
+  --color-text-dark: #a9eb93;
+  --color-text: #88dc6c;
+  --color-text-light: #78c45f;
+  --color-text-light-1: #68aa52;
+  --color-text-light-2: #68aa52;
+  --color-text-light-3: #5a9347;
+  --color-footer: var(--color-nav-bg);
+  --color-timeline: #25521c;
+  --color-input-text: var(--color-text-dark);
+  --color-input-background: #070b06;
+  --color-input-toggle-background: #5a9347;
+  --color-input-border: var(--color-secondary-dark-1);
+  --color-light: #00000028;
+  --color-light-border: #88dc6c29;
+  --color-hover: #88dc6c12;
+  --color-hover-opaque: #0c120a;
+  --color-active: #88dc6c1a;
+  --color-menu: #070b06;
+  --color-card: #070b06;
+  --color-markup-table-row: #88dc6c0f;
+  --color-markup-code-block: #88dc6c12;
+  --color-markup-code-inline: #88dc6c29;
+  --color-button: #0e1f0b;
+  --color-button-border: var(--color-secondary-dark-1);
+  --color-button-hover: var(--color-secondary);
+  --color-button-active: var(--color-secondary-dark-1);
+  --color-code-bg: #050805;
+  --color-shadow: #00000058;
+  --color-shadow-opaque: #000000;
+  --color-secondary-bg: #0e1f0b;
+  --color-expand-button: #183512;
+  --color-placeholder-text: var(--color-text-light-3);
+  --color-editor-line-highlight: var(--color-secondary-alpha-40);
+  --color-editor-selection: var(--color-primary-alpha-50);
+  --color-project-column-bg: var(--color-secondary-light-2);
+  --color-caret: #88dc6c;
+  --color-reaction-bg: #88dc6c12;
+  --color-reaction-hover-bg: var(--color-primary-alpha-20);
+  --color-reaction-active-bg: var(--color-primary-alpha-30);
+  --color-tooltip-text: #a9eb93;
+  --color-tooltip-bg: #0e1f0b;
+  --color-nav-bg: #000000;
+  --color-nav-hover-bg: var(--color-secondary-light-1);
+  --color-nav-text: var(--color-text);
+  --color-secondary-nav-bg: #000000;
+  --color-label-text: var(--color-text);
+  --color-label-bg: #5a93474b;
+  --color-label-hover-bg: #5a934796;
+  --color-label-active-bg: #5a934796;
+  --color-accent: var(--color-primary-light-1);
+  --color-small-accent: var(--color-primary-alpha-30);
+  --color-highlight-fg: #7a6020;
+  --color-highlight-bg: #29210c;
+  --color-overlay-backdrop: #000000c0;
+  --color-danger: var(--color-red);
+  --color-transparency-grid-light: #183512;
+  --color-transparency-grid-dark: #0e1f0b;
+  --color-workflow-edge-hover: #5a9347;
+  --color-syntax-keyword: #a9eb93;
+  --color-syntax-bool: #76dcdc;
+  --color-syntax-control: #a9eb93;
+  --color-syntax-name: #88dc6c;
+  --color-syntax-type: #88dc6c;
+  --color-syntax-number: #76dcdc;
+  --color-syntax-operator: #a9eb93;
+  --color-syntax-regexp: #e3dc72;
+  --color-syntax-string: #e3dc72;
+  --color-syntax-comment: #7bb668;
+  --color-syntax-invalid: #f26a61;
+  --color-syntax-link: var(--color-primary);
+  --color-syntax-tag: #a9eb93;
+  --color-syntax-attribute: #88dc6c;
+  --color-syntax-property: #88dc6c;
+  --color-syntax-variable: #88dc6c;
+  --color-syntax-string-special: #e3dc72;
+  --color-syntax-escape: #76dcdc;
+  --color-syntax-entity: #88dc6c;
+  --color-syntax-preproc: #a9eb93;
+  --color-syntax-preproc-file: #e3dc72;
+  --color-syntax-decorator: #a9eb93;
+  --color-syntax-namespace: #88dc6c;
+  --color-syntax-name-pseudo: #88dc6c;
+  --color-syntax-comment-special: #7bb668;
+  --color-syntax-text: #88dc6c;
+  --color-syntax-text-alt: #78c45f;
+  --color-syntax-punctuation: #88dc6c;
+  --color-syntax-whitespace: #7bb668;
+  --color-syntax-diff-fg: #a9eb93;
+  --color-syntax-deleted-bg: #4c1e1d;
+  --color-syntax-inserted-bg: #23451b;
+  --color-syntax-emph: #88dc6c;
+  --color-syntax-strong: #a9eb93;
+  --color-syntax-heading: #a9eb93;
+  --color-syntax-subheading: #e3dc72;
+  --color-syntax-output: #7bb668;
+  --color-syntax-prompt: #a9eb93;
+  --color-syntax-traceback: #f26a61;
+  --color-syntax-matching-bracket-bg: #88dc6c48;
+  --color-syntax-nonmatching-bracket-bg: #f26a6148;
+  /* agent activity: docs/anorak/design/activity/agent-activity.html */
+  --color-agent-plan: #79bcff;
+  --color-agent-build: #1dd0c8;
+  --color-agent-review: #f0bd3c;
+  --color-agent-fix: #d49bf6;
+  --color-agent-node: #f98fbf;
+  --color-agent-byagent: #88dc6c;
+  --color-agent-bypeople: #407232;
+  --color-agent-busy: #88dc6c;
+  --color-agent-track: #88dc6c0d;
+  --color-agent-ghost: #88dc6c1d;
+  --color-agent-tip-border: #25521c;
+  --color-agent-tip-shadow: #0009;
+  /* model servers: docs/anorak/design/agents/model-servers.html */
+  --color-model-server-bg: #162112;
+  --color-model-server-text: #a9eb93;
+  accent-color: var(--color-accent);
+  color-scheme: dark;
+  /* Anorak's own colours; the built-in themes get theirs from modules/theme-defaults.css */
+  --color-anorak-accent: #88dc6c;
+  --color-anorak-accent-tint-rgb: 136, 220, 108;
+  --color-anorak-accent-text: #a9eb93;
+  --color-anorak-accent-light: #a9eb93;
+  --color-anorak-accent-contrast: #000000;
+  --color-anorak-amber: #f0bd3c;
+  --color-anorak-amber-tint-rgb: 240, 189, 60;
+  --color-anorak-amber-text: #f0bd3c;
+  --color-anorak-green: #88dc6c;
+  --color-anorak-green-tint-rgb: 136, 220, 108;
+  --color-anorak-green-text: #88dc6c;
+  --color-anorak-green-contrast: #000000;
+  --color-anorak-red: #f26a61;
+  --color-anorak-red-tint-rgb: 242, 106, 97;
+  --color-anorak-red-text: #f26a61;
+  --eng-fg: #ffffff; /* an engine's tile keeps its own colour and its white letter */
+  --color-primary-button-hover: #95e27c; /* the filled button is the theme's colour; --color-primary is its lighter step, readable as words */
+  --color-primary-button-active: #a2e88b;
+}
+
+/* invert emojis that are hard to read otherwise */
+.emoji[data-alias="heavy_check_mark"],
+.emoji[data-alias="currency_exchange"],
+.emoji[data-alias="top"],
+.emoji[data-alias="end"],
+.emoji[data-alias="on"],
+.emoji[data-alias="soon"],
+.emoji[data-alias="heavy_dollar_sign"],
+.emoji[data-alias="copyright"],
+.emoji[data-alias="registered"],
+.emoji[data-alias="tm"],
+.emoji[data-alias="heavy_multiplication_x"],
+.emoji[data-alias="heavy_plus_sign"],
+.emoji[data-alias="heavy_minus_sign"],
+.emoji[data-alias="heavy_division_sign"],
+.emoji[data-alias="curly_loop"],
+.emoji[data-alias="loop"],
+.emoji[data-alias="wavy_dash"],
+.emoji[data-alias="feet"],
+.emoji[data-alias="musical_note"],
+.emoji[data-alias="notes"] {
+  filter: invert(100%) hue-rotate(180deg);
+}
+
+.ui.primary.button:not(.basic),
+.ui.primary.buttons .button:not(.basic) {
+  background: var(--color-anorak-accent);
+}
+
+.ui.primary.button:not(.basic):hover,
+.ui.primary.buttons .button:not(.basic):hover {
+  background: var(--color-primary-button-hover);
+}
+
+.ui.primary.button:not(.basic):active,
+.ui.primary.buttons .button:not(.basic):active {
+  background: var(--color-primary-button-active);
+}
+
+/* "white" is the dark words on a fill here; these sit on a dark surface */
+a.ui.ui.ui.grey.label:hover {
+  color: var(--color-label-text);
+}
+
+.ui.modal > .close {
+  color: var(--color-text-dark);
+}
+
+:root .agents-home {
+  --inbox-alert-strong: var(--color-text-dark);
+}
+
+:root .pb-tog.off::after,
+:root .agent-mcp-switch.off::after {
+  background: var(--color-text-light);
+}
+
+/* the old editor paints its selection in a fill meant for dark words; the words under it are light */
+:root .EasyMDEContainer .CodeMirror-selected,
+:root .EasyMDEContainer .CodeMirror-line::selection,
+:root .EasyMDEContainer .CodeMirror-line > span::selection,
+:root .EasyMDEContainer .CodeMirror-line > span > span::selection {
+  background: var(--color-editor-selection);
+}
+
+/* fills and lines that follow --color-primary elsewhere: the theme's colour, as the filled button */
+.agent-send {
+  background: var(--color-anorak-accent);
+}
+
+.agent-send:hover {
+  background: var(--color-primary-button-hover);
+}
+
+:root .agent-task .agent-composer-box:focus-within,
+:root .agent-task .agent-composer-box:has(.agent-code-lang[aria-expanded="true"]) {
+  border-color: var(--color-anorak-accent);
+}
+
+/* the picked row, as the mockup draws it */
+.agent-sidebar-item.active {
+  background: var(--color-primary-alpha-30);
+  color: var(--color-text-dark);
+}
+
+/* on Anorak's own pages purple is the product's colour and blue an agent at work: the theme's colour here */
+.agent-task-status,
+.agent-where,
+.agent-ask-button,
+.agent-found,
+.agent-find,
+.agent-permission,
+.agent-epic-step-done,
+.agent-files-row,
+.agent-sidebar-hit,
+.agent-sidebar-more,
+.agent-prompt-where-check,
+.agents-home-new-project,
+.new-project-alt,
+.project-line {
+  --color-purple: var(--color-anorak-accent);
+  --color-purple-light: var(--color-anorak-accent-text);
+}
+
+.agent-issue-chip-closes,
+.agent-permission-title,
+.docs-bin-agent { /* as words */
+  --color-purple: var(--color-anorak-accent-text);
+}
+
+.agent-used-pulse,
+.agent-eng,
+.agent-files-dot {
+  --color-blue: var(--color-anorak-accent);
+}
+
+/* the list's marks also differ by shape, as the mockup's: a ring works, a cross failed, a dot waits */
+.agent-dot-blue {
+  border: 2px solid rgba(var(--color-anorak-accent-tint-rgb), .5);
+  border-top-color: var(--color-anorak-accent);
+  background: none;
+  box-sizing: border-box;
+}
+
+.agent-dot-red {
+  border-radius: 0;
+  clip-path: polygon(22% 0, 50% 28%, 78% 0, 100% 22%, 72% 50%, 100% 78%, 78% 100%, 50% 72%, 22% 100%, 0 78%, 28% 50%, 0 22%);
+}
+
+.agent-sub-pill {
+  --color-blue: var(--color-anorak-accent-text);
+}
+
+.agent-task-status.blue,
+.agent-sidebar-hit-status-blue { /* "Your turn" waits for you */
+  --color-blue: var(--color-anorak-amber-text);
+}
+
+/* colour alone can't tell a link from the words around it here; a row of links is told apart by its place */
+a:not([class], .agent-sidebar-links *, .docs-switch *),
+.markup a:not(.anchor) {
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
+}

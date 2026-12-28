@@ -58,3 +58,29 @@
   gap: 4px 12px;
   margin-bottom: 12px;
 }
+
+/* Test with my voice: the red stop button while it records, with the microphone's level */
+#voice-typing-test-voice[aria-pressed="true"] {
+  background: var(--color-red);
+  color: var(--color-white);
+}
+
+.voice-typing-level {
+  display: inline-block;
+  width: 28px;
+  height: 4px;
+  margin-left: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, currentcolor 30%, transparent);
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.voice-typing-level > span {
+  display: block;
+  height: 100%;
+  background: currentcolor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.1s linear;
+}

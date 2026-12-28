@@ -1,0 +1,32 @@
+{{/* the upgrade's progress (frame 4): web_src/js/features/admin-upgrade.ts follows the helper's steps through the
+restart, and shows how it ended (frame 5) */}}
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content admin-upgrade-page">
+	{{with .Progress}}
+	<div class="admin-upgrade-progress" data-url="{{AppSubUrl}}/-/admin/update/status" data-state="{{.State}}">
+		{{if .Ask}}
+		<div class="admin-upgrade-intro">
+			<h2>{{ctx.Locale.Tr "admin.upgrade.upgrading" .Ask.Version}}</h2>
+			<p class="upgrade-fine">{{ctx.Locale.Tr "admin.upgrade.away_hint"}}</p>
+		</div>
+		<p class="admin-upgrade-away upgrade-fine tw-hidden" role="status">{{ctx.Locale.Tr "admin.upgrade.restarting"}}</p>
+		<p class="admin-upgrade-gone upgrade-fine tw-hidden" role="alert">{{ctx.Locale.Tr "admin.upgrade.gone"}} <a href="https://docs.anorak.sh/install-and-upgrade/#when-an-upgrade-doesnt-come-back" target="_blank" rel="noopener">{{ctx.Locale.Tr "admin.upgrade.recovery"}}</a></p>
+		<div class="admin-upgrade-message" aria-live="polite"></div>
+		<ul class="admin-upgrade-steps">
+			<li data-done="downloaded"><i></i><span data-now="{{ctx.Locale.Tr "admin.upgrade.step_download_now"}}" data-past="{{ctx.Locale.Tr "admin.upgrade.step_download"}}">{{ctx.Locale.Tr "admin.upgrade.step_download_now"}}</span></li>
+			{{if $.Multi}}
+			<li data-from="waiting-for-agents" data-done="stopping"><i></i><span data-now="{{ctx.Locale.Tr "admin.upgrade.step_drain_now"}}" data-past="{{ctx.Locale.Tr "admin.upgrade.step_drain"}}">{{ctx.Locale.Tr "admin.upgrade.step_drain_now"}}</span></li>
+			{{end}}
+			<li data-from="stopping" data-done="stopped"><i></i><span data-now="{{ctx.Locale.Tr "admin.upgrade.step_stop_now"}}" data-past="{{ctx.Locale.Tr "admin.upgrade.step_stop"}}">{{ctx.Locale.Tr "admin.upgrade.step_stop_now"}}</span></li>
+			<li data-from="stopping" data-done="backed-up"><i></i><span data-now="{{ctx.Locale.Tr "admin.upgrade.step_backup_now"}}" data-past="{{ctx.Locale.Tr "admin.upgrade.step_backup"}}">{{ctx.Locale.Tr "admin.upgrade.step_backup_now"}}</span></li>
+			<li data-done="switched"><i></i><span data-now="{{ctx.Locale.Tr "admin.upgrade.step_switch_now"}}" data-past="{{ctx.Locale.Tr "admin.upgrade.step_switch"}}">{{ctx.Locale.Tr "admin.upgrade.step_switch_now"}}</span></li>
+			<li data-done="started"><i></i><span data-now="{{ctx.Locale.Tr "admin.upgrade.step_start_now" .Ask.Version}}" data-past="{{ctx.Locale.Tr "admin.upgrade.step_start" .Ask.Version}}">{{ctx.Locale.Tr "admin.upgrade.step_start_now" .Ask.Version}}</span></li>
+			<li class="tw-hidden" data-from="restoring" data-done="finished" data-only-from><i></i><span data-now="{{ctx.Locale.Tr "admin.upgrade.step_restore_now"}}" data-past="{{ctx.Locale.Tr "admin.upgrade.step_restore"}}">{{ctx.Locale.Tr "admin.upgrade.step_restore_now"}}</span></li>
+		</ul>
+		{{else}}
+		<div class="admin-upgrade-message"><p class="upgrade-fine">{{ctx.Locale.Tr "admin.upgrade.none"}} <a href="{{AppSubUrl}}/-/admin">{{ctx.Locale.Tr "admin.upgrade.back"}}</a></p></div>
+		{{end}}
+	</div>
+	{{end}}
+</div>
+{{template "base/footer" .}}

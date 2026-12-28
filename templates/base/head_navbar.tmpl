@@ -1,13 +1,18 @@
 <nav id="navbar" aria-label="{{ctx.Locale.Tr "aria.navbar"}}">
 	<div class="navbar-left">
-		<!-- the logo -->
-		<a class="item" id="navbar-logo" href="{{AppSubUrl}}/" aria-label="{{if .IsSigned}}{{ctx.Locale.Tr "dashboard"}}{{else}}{{ctx.Locale.Tr "home_title"}}{{end}}">
-			<img width="30" height="30" src="{{AssetUrlPrefix}}/img/logo.svg" alt="{{ctx.Locale.Tr "logo"}}" aria-hidden="true">
-		</a>
+		<!-- the logo, or the Ai mark that is also the AI button -->
+		{{$ai := and .IsSigned (not .MustChangePassword) .PageGlobalData (call .PageGlobalData.GetAINav)}}
+		{{if $ai}}
+			{{template "base/head_navbar_ai" dict "AI" $ai}}
+		{{else}}
+			<a class="item" id="navbar-logo" href="{{AppSubUrl}}/" aria-label="{{if .IsSigned}}{{ctx.Locale.Tr "dashboard"}}{{else}}{{ctx.Locale.Tr "home_title"}}{{end}}">
+				<svg class="navbar-logo-mark" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><path d="M4 56 26 8h14L18 56zm39-39 18 39H47l-5-11H24l5.5-12h7L35 30z"/></svg>
+			</a>
+		{{end}}
 
 		<!-- mobile right menu, it must be here because in mobile view, each item is a flex column, the first item is a full row column -->
 		<div class="ui secondary menu navbar-mobile-right only-mobile">
-			{{template "base/head_navbar_icons" dict "PageGlobalData" .PageGlobalData "AI" true}}
+			{{template "base/head_navbar_icons" dict "PageGlobalData" .PageGlobalData}}
 			<button type="button" class="item ui icon mini button tw-m-0" id="navbar-expand-toggle" aria-label="{{ctx.Locale.Tr "home.nav_menu"}}">{{svg "octicon-three-bars"}}</button>
 		</div>
 
@@ -15,8 +20,6 @@
 		{{if and .IsSigned .MustChangePassword}}
 			{{/* No links */}}
 		{{else if .IsSigned}}
-			{{$ai := and .PageGlobalData (call .PageGlobalData.GetAINav)}}
-			{{if $ai}}{{template "base/head_navbar_ai" dict "AI" $ai "ItemExtraClass" "not-mobile"}}{{end}}
 			{{if not ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled}}
 				<a class="item{{if .PageIsIssues}} active{{end}}" href="{{AppSubUrl}}/issues">{{ctx.Locale.Tr "issues"}}</a>
 			{{end}}
@@ -64,7 +67,7 @@
 				</div><!-- end content avatar menu -->
 			</div><!-- end dropdown avatar menu -->
 		{{else if .IsSigned}}
-			{{if and .PageGlobalData (call .PageGlobalData.GetAINav)}}
+			{{if $ai}}
 				<button type="button" class="item navbar-jump not-mobile" aria-haspopup="dialog" aria-controls="jump-box" aria-label="{{ctx.Locale.Tr "agents.jump.button"}}" data-tooltip-label="{{ctx.Locale.Tr "agents.jump.tooltip"}}">{{svg "octicon-search" 13}}<span class="navbar-jump-text">{{ctx.Locale.Tr "agents.jump.button"}}</span><kbd hidden></kbd></button>
 			{{end}}
 			{{template "base/head_navbar_icons" dict "ItemExtraClass" "not-mobile" "PageGlobalData" .PageGlobalData}}
@@ -188,6 +191,7 @@
 		</div>
 	</div>
 </nav>
-{{if and .IsSigned (not .MustChangePassword)}}{{with and .PageGlobalData (call .PageGlobalData.GetAINav)}}{{template "base/jump_box" .}}{{template "base/key_list"}}{{end}}{{if and .PageGlobalData (call .PageGlobalData.CanMakeProjects)}}{{template "base/new_project_box"}}{{end}}{{end}}
+{{if and .IsSigned (not .MustChangePassword)}}{{with and .PageGlobalData (call .PageGlobalData.GetAINav)}}{{template "base/jump_box" .}}{{template "base/key_list"}}{{end}}{{if .IsAdmin}}{{template "base/admin_panel" .}}{{end}}{{if and .PageGlobalData (call .PageGlobalData.CanMakeProjects)}}{{template "base/new_project_box"}}{{end}}{{end}}
 {{template "base/head_impersonate_banner"}}
 {{template "base/head_banner"}}
+{{template "base/head_upgrade_results" .}}

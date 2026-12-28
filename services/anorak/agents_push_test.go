@@ -5,6 +5,7 @@ package anorak
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -91,6 +92,14 @@ func TestAgentsWrite(t *testing.T) {
 		segs, _ := apiPathSegments(path, true)
 		r := matchAgentRoute(http.MethodPost, segs, "alex", func() bool { return false })
 		assert.Equal(t, refused, r != nil && r.err == errAgentsWrite, path)
+	}
+}
+
+func TestFixTaskOpensNoPull(t *testing.T) {
+	fix := &anorak_model.AgentTask{FixCommentID: 5}
+	for _, path := range []string{"/api/v1/repos/alex/webapp/pulls", "/api/v1/repos/Alex/WebApp/Pulls/", "/api/v1/repos/alex/other/pulls"} {
+		_, err := agentWriteAnswer(t.Context(), fix, agent.PhaseBuild, &user_model.User{Name: "alex"}, httptest.NewRequest(http.MethodPost, path, nil))
+		assert.ErrorIs(t, err, errFixOpensNoPull, path)
 	}
 }
 

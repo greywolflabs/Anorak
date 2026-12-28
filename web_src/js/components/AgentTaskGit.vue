@@ -18,14 +18,15 @@ import {
 // The task page's side column: where the agent's work stands in git, as the task's git route answers it, and sending it
 // upstream for a repo imported from GitHub. Its cards are units of the column's order beside the page's other cards,
 // which come in as slots named by their ids.
+const {appSubUrl} = window.config;
 const props = defineProps<{
   layout: TaskLayout | null, layoutUrl: string, has: Partial<Record<SideCard, boolean>>, active: boolean,
   git: TaskGit | null, failed: boolean, texts: Record<string, string>, taskUrl: string,
-  upstream?: UpstreamPreview | null, sending?: boolean, opening?: boolean, expanded?: boolean, fileRoom?: boolean,
+  upstream?: UpstreamPreview | null, sending?: boolean, fetching?: boolean, opening?: boolean, expanded?: boolean, fileRoom?: boolean,
   homeId: number, homeName: string, taskIndex: number, drives: boolean, busy: string, working: boolean, notes: LineNotes | null, driver: string, addFailure: AddFailure | null,
 }>();
 const emit = defineEmits<{
-  'send': [], 'open-pull': [], 'add': [keep?: ClashSide], 'merge-clash': [], 'leave-clash': [], 'expand': [], 'order': [ids: number[]], 'merge-all': [],
+  'send': [], 'fetch-upstream': [], 'open-pull': [], 'add': [keep?: ClashSide], 'merge-clash': [], 'leave-clash': [], 'expand': [], 'order': [ids: number[]], 'merge-all': [],
   'add-repo': [body: {repo: string, name?: string, expect?: string}], 'remove-repo': [repo: string], 'restore-repo': [repo: string], 'ask-fix': [text: string], 'send-notes': [paths: string[]],
   'stale': [], 'file-open': [], 'file-close': [],
 }>();
@@ -561,6 +562,8 @@ defineExpose({leave, showFile});
               </div>
             </template>
             <div v-if="upstream.target" class="agent-git-meta">{{ format(texts.git_upstream_to, upstream.target, upstream.head_branch) }}</div>
+            <div v-if="upstream.sign_in" class="agent-git-meta">{{ format(texts[`git_upstream_sign_in_${upstream.sign_in}`], upstream.sign_in_login!) }}</div>
+            <div v-if="upstream.sent_with" class="agent-git-meta">{{ format(texts[`git_upstream_sent_${upstream.sent_with}`], upstream.sent_by ?? '', upstream.sent_as ?? '') }}</div>
             <template v-if="upstream.commits.length">
               <div class="agent-git-meta">{{ format(texts.git_upstream_commits, `${upstream.commits.length}${upstream.more ? '+' : ''}`) }}</div>
               <ol class="agent-git-commits">
@@ -577,7 +580,16 @@ defineExpose({leave, showFile});
             >
               {{ upstream.pr_number ? texts.git_upstream_send_again : texts.git_upstream_send }}
             </button>
-            <div v-else-if="upstream.blocker" class="agent-git-blocker" role="status">{{ texts[`git_upstream_blocker_${upstream.blocker}`] ?? upstream.blocker }}</div>
+            <template v-else-if="upstream.blocker">
+              <div class="agent-git-blocker" role="status">{{ texts[`git_upstream_blocker_${upstream.blocker}`] ?? upstream.blocker }}</div>
+              <a v-if="upstream.blocker === 'no_sign_in'" class="ui small basic button tw-mt-2" :href="`${appSubUrl}/user/settings/git-hosts`">{{ texts.git_upstream_git_hosts }}</a>
+              <button
+                v-else-if="upstream.blocker === 'no_upstream_base' && upstream.sign_in" class="ui small basic button tw-mt-2" type="button"
+                :class="{loading: fetching}" :disabled="fetching" :aria-busy="fetching" @click="emit('fetch-upstream')"
+              >
+                {{ texts.git_upstream_fetch }}
+              </button>
+            </template>
           </section>
         </template>
       </template>

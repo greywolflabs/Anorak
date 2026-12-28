@@ -39,6 +39,13 @@ func (s *probeSandbox) StartReview(_ context.Context, person int64, _ io.Writer,
 	return s.start()
 }
 
+func (s *probeSandbox) StartProbe(ctx context.Context, person int64, stderr io.Writer, engine string, args ...string) (*runner.Process, error) {
+	if slices.Contains(args, "/usage") { // the limits' ask, not a model listing
+		return nil, errors.New("no limits here")
+	}
+	return s.StartReview(ctx, person, stderr, engine, args...)
+}
+
 func (s *probeSandbox) Probes() []int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()

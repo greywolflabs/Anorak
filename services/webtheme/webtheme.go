@@ -42,6 +42,9 @@ type ThemeMetaInfo struct {
 	DisplayName    string
 	ColorblindType string
 	ColorScheme    string
+	BrowserColor   string // the theme's own top bar colour, a plain hex colour or empty
+	Description    string
+	Preview        *ThemePreview // nil: the picker draws the plain preview
 }
 
 // The --color-nav-bg of theme-gitea-light.css and theme-gitea-dark.css, which the other bundled themes inherit
@@ -56,8 +59,11 @@ type BrowserColor struct {
 	Media string
 }
 
-// BrowserColors match the browser's UI to the top bar: by the theme's color scheme, or both schemes for auto and unknown
+// BrowserColors match the browser's UI to the top bar: the theme's own color, else by its color scheme, or both schemes for auto and unknown
 func (info *ThemeMetaInfo) BrowserColors() []BrowserColor {
+	if info.BrowserColor != "" {
+		return []BrowserColor{{Color: info.BrowserColor}}
+	}
 	switch info.ColorScheme {
 	case "light":
 		return []BrowserColor{{Color: NavColorLight}}
@@ -81,7 +87,7 @@ func (info *ThemeMetaInfo) GetDescription() string {
 	if info.ColorblindType == "blue-yellow" {
 		return "Blue-yellow colorblind friendly"
 	}
-	return ""
+	return info.Description
 }
 
 func (info *ThemeMetaInfo) GetExtraIconName() string {
@@ -106,17 +112,18 @@ func parseThemeMetaInfoToMap(cssContent string) map[string]string {
 		metaInfoContent = metaInfoContent[pos:]
 	}
 
+	reSpace := `(?:\s|/\*(?s:.*?)\*/)*` // comments too, as an admin's theme file may carry them
 	reMetaInfoItem := `
 (
-\s*(--[-\w]+)
+` + reSpace + `(--[-\w]+)
 \s*:
 \s*(
 ("(\\"|[^"])*")
 |('(\\'|[^'])*')
-|([^'";]+)
+|([^'";{}]+)
 )
 \s*;?
-\s*
+` + reSpace + `
 )
 `
 	reMetaInfoItem = strings.ReplaceAll(reMetaInfoItem, "\n", "")
@@ -137,6 +144,8 @@ func parseThemeMetaInfoToMap(cssContent string) map[string]string {
 		} else if after, ok := strings.CutPrefix(v, `'`); ok {
 			v = strings.TrimSuffix(after, `'`)
 			v = strings.ReplaceAll(v, `\'`, `'`)
+		} else {
+			v = strings.TrimSpace(v)
 		}
 		m[item[2]] = v
 	}
@@ -169,9 +178,16 @@ func parseThemeMetaInfo(fileName, cssContent string) *ThemeMetaInfo {
 	if m == nil {
 		return themeInfo
 	}
-	themeInfo.DisplayName = m["--theme-display-name"]
+	if name := m["--theme-display-name"]; name != "" {
+		themeInfo.DisplayName = name
+	}
 	themeInfo.ColorblindType = m["--theme-colorblind-type"]
 	themeInfo.ColorScheme = m["--theme-color-scheme"]
+	if color := m["--theme-browser-color"]; plainHexColor.MatchString(color) {
+		themeInfo.BrowserColor = color
+	}
+	themeInfo.Description = m["--theme-description"]
+	themeInfo.Preview = parseThemePreview(m)
 	return themeInfo
 }
 

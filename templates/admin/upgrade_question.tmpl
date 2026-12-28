@@ -1,0 +1,16 @@
+{{/* the are-you-sure question (frame 3, rule 7), drawn into #admin-upgrade each time Upgrade opens it */}}
+<h2 id="admin-upgrade-title">{{ctx.Locale.Tr "admin.upgrade.question" .Version}}</h2>
+<div class="admin-upgrade-body">
+	<p>{{ctx.Locale.Tr "admin.upgrade.stops"}}</p>
+	{{if or (ne .Turns 0) .Multi}}
+	<div class="admin-upgrade-warn">{{svg "octicon-alert-fill"}}<span>
+		{{- if gt .Turns 0}}{{ctx.Locale.TrN .Turns "admin.upgrade.turns_1" "admin.upgrade.turns_n" .Turns}}{{else if lt .Turns 0}}{{ctx.Locale.Tr "admin.upgrade.turns_unknown"}}{{end}}
+		{{- if .Multi}}{{if ne .Turns 0}} {{end}}{{ctx.Locale.Tr "admin.upgrade.drain" .DrainMinutes}}{{end}}</span></div>
+	{{end}}
+	<p class="admin-upgrade-fine">{{ctx.Locale.Tr "admin.upgrade.how_it_works"}}</p>
+	<p class="admin-upgrade-error tw-hidden" role="alert"></p>
+</div>
+<div class="admin-upgrade-foot">
+	<button type="button" class="update-offer-btn admin-upgrade-cancel">{{ctx.Locale.Tr "cancel"}}</button>
+	<button type="button" class="update-offer-btn primary admin-upgrade-confirm" data-version="{{.Version}}">{{ctx.Locale.Tr "admin.upgrade.upgrade_now"}}</button>
+</div>

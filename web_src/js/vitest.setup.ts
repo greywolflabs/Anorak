@@ -6,6 +6,7 @@ window.config = {
   appSubUrl: '',
   assetUrlPrefix: '/assets',
   sharedWorkerUri: '',
+  voiceWorkletUri: '',
   serviceWorker: false,
   runModeIsProd: true,
   customEmojis: {},

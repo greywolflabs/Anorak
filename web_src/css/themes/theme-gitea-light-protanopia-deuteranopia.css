@@ -4,6 +4,10 @@ gitea-theme-meta-info {
   --theme-display-name: "Light";
   --theme-colorblind-type: "red-green";
   --theme-color-scheme: "light";
+  --theme-preview-bg: "#ffffff";
+  --theme-preview-line: "#d0d7de";
+  --theme-preview-text: "#30363b";
+  --theme-preview-accent: "#925beb";
 }
 
 /* red/green colorblind-friendly colors */

@@ -5,6 +5,7 @@ package cache
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,6 +46,15 @@ func TestTest(t *testing.T) {
 	// mem cache should take from 300ns up to 1ms on modern hardware ...
 	assert.Positive(t, elapsed)
 	assert.Less(t, elapsed, SlowCacheThreshold)
+
+	var wg sync.WaitGroup
+	for range 8 { // the admin panel and Self Check can run it at once
+		wg.Go(func() {
+			_, err := Test()
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
 }
 
 func TestGetCache(t *testing.T) {

@@ -15,6 +15,7 @@ const (
 	TypeUser          = "user"
 	TypeStreamEvent   = "stream_event"
 	TypeResult        = "result"
+	TypeRateLimit     = "rate_limit_event"
 	SubtypeInit       = "init"
 	SubtypeTaskStart  = "task_started"
 	SubtypeTaskNotify = "task_notification"
@@ -257,6 +258,31 @@ func (m *Message) StreamEvent() (*StreamEvent, error) {
 }
 
 func (m *Message) Result() (*Result, error) { return decode[Result](m, TypeResult, "") }
+
+func (m *Message) RateLimit() (*RateLimitEvent, error) {
+	return decode[RateLimitEvent](m, TypeRateLimit, "")
+}
+
+// RateLimitEvent is the plan's limits as Claude Code read them from the answers it got: once a turn's first answer
+// came, and again when a window's rounded percentage, reset time or status moves. A sign-in with an API key gets none.
+type RateLimitEvent struct {
+	Info struct {
+		// Status, ResetsAt, RateLimitType and Utilization are of the window limiting now.
+		Status        string   `json:"status"` // allowed, allowed_warning or rejected
+		ResetsAt      int64    `json:"resetsAt"`
+		RateLimitType string   `json:"rateLimitType"`
+		Utilization   *float64 `json:"utilization"`
+		// UnifiedWindows are all the account's windows by name, such as five_hour and seven_day. Claude Code marks them
+		// internal, so a report without them falls back on the window limiting now.
+		UnifiedWindows map[string]RateLimitWindow `json:"unifiedWindows"`
+	} `json:"rate_limit_info"`
+}
+
+type RateLimitWindow struct {
+	Utilization *float64 `json:"utilization"` // a fraction, past 1 when usage ran past the cap
+	ResetsAt    int64    `json:"resetsAt"`
+	Status      string   `json:"status"`
+}
 
 func (m *Message) TaskStarted() (*TaskStarted, error) {
 	return decode[TaskStarted](m, TypeSystem, SubtypeTaskStart)

@@ -69,6 +69,9 @@ type EventType struct {
 	Active               bool     // matching is implemented
 }
 
+// BeforePublishingEvent starts a pipeline that checks a push to GitHub before it goes.
+const BeforePublishingEvent = "before_publishing"
+
 var eventTypes = []*EventType{
 	{
 		Name:        "push",
@@ -189,6 +192,12 @@ var eventTypes = []*EventType{
 		DisplayName: "repo.settings.pipelines_event_workflow_run",
 		Description: "repo.settings.pipelines_event_workflow_run_desc",
 		Filters:     []EventFilter{FilterTriggers, FilterResults},
+		Active:      true,
+	},
+	{
+		Name:        BeforePublishingEvent, // only Publish starts it, for every ref it is about to send
+		DisplayName: "repo.settings.pipelines_event_before_publishing",
+		Description: "repo.settings.pipelines_event_before_publishing_desc",
 		Active:      true,
 	},
 	{

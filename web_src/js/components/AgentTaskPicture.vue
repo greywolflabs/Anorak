@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import {onBeforeUnmount, shallowRef, useTemplateRef, watch} from 'vue';
-import {EscTwice, frameScale, heldButton, keyAction, pasteText, pictureButton, pictureMods, wheelPixels} from '../features/agents/preview-stream.ts';
+import {EscTwice, TouchPoints, frameScale, heldButton, keyAction, pasteText, pictureButton, pictureMods, wheelPixels} from '../features/agents/preview-stream.ts';
 
 // the live picture of a task's app (docs/anorak/agents.md, "The panel (step 4)"): the frames drawn on a canvas the size
 // of the view, and the driver's pointer, touch and keys sent to the preview browser while the picture has the keyboard.
@@ -129,13 +129,10 @@ function onBeforeInput(e: InputEvent) {
 }
 
 // the pointer: a mouse or pen as the pointer, fingers as touch points, moves at most once a frame
-const touches = new Map<number, [number, number]>();
+const touches = new TouchPoints();
 const pressed = new Set<string>(); // mouse buttons the page holds down
 let moveFrame = 0;
 let pendingMove: PointerEvent | null = null;
-function touchPoints() {
-  return Array.from(touches, ([id, [x, y]]) => ({x, y, id: id % 1000})).slice(0, 5);
-}
 function onPointerDown(e: PointerEvent) {
   emit('gesture');
   if (e.pointerType === 'touch') emit('touched'); // a tap doesn't open the phone's keyboard: its Keyboard button does
@@ -147,8 +144,7 @@ function onPointerDown(e: PointerEvent) {
   e.preventDefault(); // keeps the focus on the field
   const [x, y] = at(e);
   if (e.pointerType === 'touch') {
-    touches.set(e.pointerId, [x, y]);
-    props.send({t: 'touch', a: 'start', points: touchPoints()});
+    if (touches.set(e.pointerId, x, y)) props.send({t: 'touch', a: 'start', points: touches.points()});
     return;
   }
   if (pictureButton(e.button) !== 'none') pressed.add(pictureButton(e.button));
@@ -162,8 +158,8 @@ function flushMove() {
   const [x, y] = at(e);
   if (e.pointerType === 'touch') {
     if (!touches.has(e.pointerId)) return;
-    touches.set(e.pointerId, [x, y]);
-    props.send({t: 'touch', a: 'move', points: touchPoints()});
+    touches.set(e.pointerId, x, y);
+    props.send({t: 'touch', a: 'move', points: touches.points()});
     return;
   }
   const held = heldButton(e.buttons);
@@ -178,7 +174,7 @@ function onPointerUp(e: PointerEvent, cancelled = false) {
   const [x, y] = at(e);
   if (e.pointerType === 'touch') {
     if (!touches.delete(e.pointerId)) return;
-    props.send({t: 'touch', a: cancelled ? 'cancel' : 'end', points: touchPoints()});
+    props.send({t: 'touch', a: cancelled ? 'cancel' : 'end', points: touches.points()});
     return;
   }
   if (cancelled) { // let go of every button, or the page keeps them held
@@ -221,7 +217,7 @@ onBeforeUnmount(() => {
   position: relative;
   flex: none;
   overflow: hidden;
-  background: var(--color-white); /* the app's own page, until its first frame */
+  background: rgb(255, 255, 255); /* the app's own page, until its first frame */
 }
 
 .agent-picture.holds {

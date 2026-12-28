@@ -88,7 +88,7 @@ func TestAnorakHome(t *testing.T) {
 	assert.Contains(t, page(user2, "/user/dashboard"), "Agents ok", "the navbar pill, on any page")
 	assert.Contains(t, list, `agent-sidebar-count-pill">2</span>`, "the list's Needs you: the question and the failure")
 	assert.NotContains(t, list, `href="/user2/repo2/agents/2"`, "a task that asks nothing leaves the top of the list")
-	assert.Contains(t, list, `data-tooltip-content="2 need you">2</span>`, "repo2's count")
+	assert.Contains(t, list, `data-tooltip-content="2 need you">2</span><span class="tw-sr-only" id="agent-repo-needs-2">2 need you</span>`, "repo2's count, and what its name's button says of it")
 	assert.Contains(t, list, `data-title="Fix the login form" data-tooltip-content="your turn · Asks: lock after five tries?"`, "a waiting row's hover text: what it waits for, then the agent's headline")
 	assert.Contains(t, list, `data-title="Broken turn" data-tooltip-content="failed · Not the failure"`)
 	assert.Contains(t, list, `data-delete-url="/user2/repo2/agents/1/delete"`, "an idle task deletes from its menu")
@@ -126,16 +126,19 @@ func TestAnorakHome(t *testing.T) {
 	assert.Contains(t, page(user2, "/user/agents/sidebar"), `data-unpin-url="/user2/repo2/agents/2/unpin"`, "a pin heads the list")
 	MakeRequest(t, NewRequest(t, "GET", "/user/agents/sidebar"), http.StatusSeeOther) // signed out
 
-	// the navbar's AI button: for whom Home is, with the sidebar's count, naming the page's repo where they may run agents
+	// the navbar's Ai mark, in the logo's place: for whom Home is, with the sidebar's count, naming the page's repo where they may run agents
 	const aiCount = `class="navbar-ai-count" data-count="2" aria-hidden="true">2</span><span class="tw-sr-only">, 2 tasks need you</span>`
 	assert.NotContains(t, startPage, "navbar-ai", "signed out")
-	assert.Contains(t, body, `<a class="item navbar-ai active not-mobile" href="/" aria-current="page">`, "lit on Home")
+	assert.Contains(t, startPage, `<a class="item" id="navbar-logo" href="/"`, "the plain logo")
+	assert.Contains(t, body, `<a class="item navbar-ai active" id="navbar-logo" href="/" aria-current="page">`, "lit on Home")
+	assert.Contains(t, body, `</svg><span class="tw-sr-only">AI</span>`, "named AI")
 	assert.Contains(t, body, aiCount, "the sidebar's and the title's 2")
+	assert.Contains(t, body, `<span class="agent-list-tab-count"><span `+aiCount, "the hidden task list's tab carries it too")
 	board := page(user2, "/user/dashboard")
-	assert.Contains(t, board, `<a class="item navbar-ai not-mobile" href="/">`, "on every page")
-	assert.Contains(t, board, `<a class="item navbar-ai " href="/">`, "and beside the bell on a phone")
+	assert.Contains(t, board, `<a class="item navbar-ai" id="navbar-logo" href="/">`, "on every page")
+	assert.Equal(t, 1, strings.Count(board, "navbar-ai\""), "no logo or phone button besides")
 	assert.Contains(t, board, aiCount)
-	assert.Contains(t, page(user2, "/user2/repo2/issues"), `<a class="item navbar-ai not-mobile" href="/?repo=user2/repo2">`, "from a repo's page it names the repo")
+	assert.Contains(t, page(user2, "/user2/repo2/issues"), `<a class="item navbar-ai" id="navbar-logo" href="/?repo=user2/repo2">`, "from a repo's page it names the repo")
 	assert.Contains(t, page(user2, "/user/agents/needs-you"), aiCount, "the count the pages ask for again")
 	repoPage := page(user2, "/user2/repo1/agents/all") // a repo's workspace page lists and counts every repo
 	assert.Contains(t, repoPage, `agent-sidebar-count-pill">2</span>`)
@@ -272,7 +275,7 @@ func TestAnorakHome(t *testing.T) {
 	assert.Contains(t, body, home)
 	assert.NotContains(t, body, "Add dark mode", "user4 reads repo1 but can't write to it")
 	assert.NotContains(t, page(user4, "/user/agents/sidebar/search?q=dark"), "Add dark mode", "nor finds it")
-	assert.Contains(t, page(user4, "/user2/repo1/issues"), `<a class="item navbar-ai not-mobile" href="/">`, "the AI button names no repo they can't run agents in")
+	assert.Contains(t, page(user4, "/user2/repo1/issues"), `<a class="item navbar-ai" id="navbar-logo" href="/">`, "the Ai mark names no repo they can't run agents in")
 	assert.NotContains(t, page(user4, "/?repo=user2/repo1"), "data-forced", "nor does Home pick it")
 	mustChange := &user_model.User{ID: 4, MustChangePassword: true}
 	require.NoError(t, user_model.UpdateUserCols(ctx, mustChange, "must_change_password"))
@@ -301,7 +304,7 @@ func TestAnorakHome(t *testing.T) {
 
 	require.NoError(t, anorak_model.SetAgentInstance(ctx, 0, 1, anorak_model.AgentPolicyOwner))
 	assert.Contains(t, page(user2, "/"), dashboard, "the policy leaves user2 out")
-	assert.NotContains(t, page(user2, "/user/dashboard"), "navbar-ai", "and shows them no AI button")
+	assert.NotContains(t, page(user2, "/user/dashboard"), "navbar-ai", "and shows them the plain logo")
 	user2.MakeRequest(t, NewRequest(t, "GET", "/user/agents/needs-you"), http.StatusNotFound)
 	user2.MakeRequest(t, NewRequest(t, "GET", "/user/agents/home"), http.StatusNotFound)
 	user2.MakeRequest(t, NewRequest(t, "GET", "/user/agents/sidebar"), http.StatusNotFound)

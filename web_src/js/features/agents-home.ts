@@ -3,9 +3,16 @@ import {initHomeComposer, type StartRepo} from './agents-home-composer.ts';
 import {repoMarkEvent} from './agents/repo-setup.ts';
 import {projectMadeEvent} from './agents/new-project.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
+import {focusEvent, setFocus} from './agents/focus.ts';
+import {promptSurface} from './agents/prompt-surface.ts';
 
 export const overviewKey = 'agents-home-overview'; // also read before the first paint in agents_home.tmpl
 const wideScreen = window.matchMedia('(min-width: 768px)'); // narrower, Overview is a full screen nobody wants on arrival
+
+const focusPrompt = () => {
+  const field = document.querySelector<HTMLTextAreaElement>('#agents-home-text');
+  if (field) promptSurface(field).focus();
+};
 
 // composeKey is whether a key press asks for the prompt box: / outside text fields and the workspace sidebar
 export function composeKey(e: Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'altKey' | 'metaKey' | 'isComposing' | 'defaultPrevented'>): boolean {
@@ -48,7 +55,19 @@ export function initAgentsHome() {
   };
   remembered();
   wideScreen.addEventListener('change', remembered);
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
+    const end = (e.target as Element).closest<HTMLElement>('[data-focus-remove]'); // a focus chip's ×: that one out
+    if (end) {
+      const chip = end.closest('.agents-home-focus-chip')!;
+      const next = (chip.nextElementSibling ?? chip.previousElementSibling)?.querySelector('[data-focus-remove]')?.id;
+      const done = await setFocus({remove: end.getAttribute('data-focus-remove')!}, end.closest('.agents-home-focus')!.getAttribute('data-failed')!);
+      if (done && (document.activeElement === end || document.activeElement === document.body)) { // unless moved meanwhile
+        const chipLeft = next ? document.querySelector<HTMLElement>(`#${CSS.escape(next)}`) : null; // by id: a refresh may have redrawn the chips
+        if (chipLeft) chipLeft.focus();
+        else focusPrompt();
+      }
+      return;
+    }
     const toggle = (e.target as Element).closest('[data-overview-toggle]');
     if (toggle) setOpen(!isOpen(), e.detail === 0); // a key press moves the focus along, a click leaves it
   });
@@ -59,10 +78,16 @@ export function initAgentsHome() {
     }
   });
 
+  const focusStart = () => el.querySelector('.agents-home-grid')?.getAttribute('data-focus-start') ?? '';
+  let started = focusStart();
   const refresh = liveFragment(el, el.getAttribute('data-url')!, ['agent-tasks', 'agent-connections', 'agent-activity'], () => {
     composer?.reconcile();
     showOpen();
+    const start = focusStart();
+    if (start !== started && start) composer?.follow(Number(start)); // a new focus: the box moves to it unless already used
+    started = start;
   });
+  window.addEventListener(focusEvent, () => refresh(true));
   window.addEventListener(repoMarkEvent, () => refresh(true)); // a colour or icon picked in the sidebar's popup, live updates or not
   window.addEventListener(projectMadeEvent, (e) => {
     if (!composer) return;
@@ -72,10 +97,10 @@ export function initAgentsHome() {
   });
 
   document.addEventListener('keydown', (e) => {
-    const textarea = el.querySelector<HTMLTextAreaElement>('#agents-home-text');
-    if (composeKey(e) && textarea?.offsetParent && !document.querySelector('.ui.modal.visible')) {
+    const field = el.querySelector<HTMLTextAreaElement>('#agents-home-text');
+    if (composeKey(e) && field && promptSurface(field).visible() && !document.querySelector('.ui.modal.visible')) {
       e.preventDefault();
-      textarea.focus();
+      promptSurface(field).focus();
     }
   });
 }

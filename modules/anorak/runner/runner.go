@@ -63,6 +63,7 @@ type Runner struct {
 	clears   bool // the server's last answer said it takes clears
 	// connectionNotes is the server's last answer saying it takes connection reports with a result
 	connectionNotes bool
+	planLimits      bool // the server's last answer said it takes plan limit reports
 	// retiring is the host's retirement, once the server said so: it takes no new work and finishes what it holds.
 	// retiringKept is whether the spool keeps it yet; until then every heartbeat tries again.
 	retiring     string
@@ -70,6 +71,7 @@ type Runner struct {
 	retirement   *retirement                        // its inventory, once the sandbox keeps one; the heartbeat's goroutine only
 	retired      chan struct{}                      // closed once the server deleted the host
 	connections  map[connKey]agent.ConnectionReport // the people's engine sign-ins as last checked
+	limits       map[connKey]*limitState            // the plan limits of the sign-ins on a plan
 	models       map[string]*engineModels           // what each engine's program listed, by its name
 	problems     map[string]string                  // engines' problems the last check of them found: agent.EngineMissing, agent.EngineNeedsSetup or agent.EngineBadCPU
 	signingIn    map[connKey]bool                   // sign-in terminals open
@@ -78,6 +80,7 @@ type Runner struct {
 	beatNow      chan struct{}                      // has a value while a heartbeat should go at once
 	// connectionsNext is the sign-in the next heartbeat's page starts at, or after
 	connectionsNext connKey
+	limitsNext      connKey // the sign-in the next heartbeat's limits start at
 	retiredOnce     sync.Once
 	wg              sync.WaitGroup
 	reviewSlot      chan struct{} // held by the one background memory review that runs
@@ -89,7 +92,7 @@ type Runner struct {
 // New makes a runner. Its log, written to logOut, is sanitized like everything else it sends.
 func New(cfg *Config, engines []Engine, logOut io.Writer) *Runner {
 	r := &Runner{
-		cfg: cfg, client: NewClient(cfg.URL, cfg.UUID, cfg.Token), base: map[string]Engine{}, redact: newRedactor(), connections: map[connKey]agent.ConnectionReport{}, models: map[string]*engineModels{}, problems: map[string]string{},
+		cfg: cfg, client: NewClient(cfg.URL, cfg.UUID, cfg.Token), base: map[string]Engine{}, redact: newRedactor(), connections: map[connKey]agent.ConnectionReport{}, limits: map[connKey]*limitState{}, models: map[string]*engineModels{}, problems: map[string]string{},
 		signingIn: map[connKey]bool{}, rechecks: map[connKey]bool{}, recheckNow: make(chan struct{}, 1), beatNow: make(chan struct{}, 1),
 		spool: &spool{dir: cfg.SpoolDir}, attempts: map[string]*attempt{}, retired: make(chan struct{}), reviewSlot: make(chan struct{}, 1), titleSlot: make(chan struct{}, 1), mcpSlot: make(chan struct{}, 1), modelCheckSlots: make(chan struct{}, agent.MaxModelChecks),
 	}
@@ -184,7 +187,7 @@ func (r *Runner) capabilities() agent.Capabilities {
 	if r.modelChecks() {
 		c.Extensions = append(c.Extensions, agent.ExtensionModelServers)
 	}
-	c.Extensions = append(c.Extensions, agent.ExtensionReviewTurns, agent.ExtensionReviewFixes, agent.ExtensionFirstTurnAttachments, agent.ExtensionNodeTurns, agent.ExtensionNodeMCPTools, agent.ExtensionNodeToolSet, agent.ExtensionAgentInstructions, agent.ExtensionSharedMemory)
+	c.Extensions = append(c.Extensions, agent.ExtensionReviewTurns, agent.ExtensionReviewFixes, agent.ExtensionFirstTurnAttachments, agent.ExtensionNodeTurns, agent.ExtensionNodeMCPTools, agent.ExtensionNodeToolSet, agent.ExtensionAgentInstructions, agent.ExtensionSharedMemory, agent.ExtensionPublishAnswer)
 	if r.sandbox != nil { // the added repos' folders are the sandbox's, and it keeps the sessions
 		c.Extensions = append(c.Extensions, agent.ExtensionAddedRepos, agent.ExtensionKeepSessions)
 	}
@@ -224,7 +227,7 @@ func (r *Runner) checkConnectionsEvery(ctx context.Context) {
 	defer tick.Stop()
 	var lists sync.WaitGroup
 	defer lists.Wait()
-	listing := make(chan struct{}, 1)
+	listing, asking := make(chan struct{}, 1), make(chan struct{}, 1)
 	listModels := func(fullRound bool) { // apart from the checks, which a slow program would hold up, and one at a time
 		select {
 		case listing <- struct{}{}:
@@ -238,8 +241,20 @@ func (r *Runner) checkConnectionsEvery(ctx context.Context) {
 			}
 		})
 	}
+	askLimits := func() { // as listModels, apart from the checks and one round at a time
+		select {
+		case asking <- struct{}{}:
+		default:
+			return
+		}
+		lists.Go(func() {
+			defer func() { <-asking }()
+			r.askLimits(ctx)
+		})
+	}
 	r.checkConnections(ctx)
 	listModels(true)
+	askLimits()
 	for {
 		select {
 		case <-ctx.Done():
@@ -247,9 +262,11 @@ func (r *Runner) checkConnectionsEvery(ctx context.Context) {
 		case <-tick.C:
 			r.checkConnections(ctx)
 			listModels(true)
+			askLimits()
 		case <-r.recheckNow:
 			r.recheckConnections(ctx)
 			listModels(false)
+			askLimits()
 		}
 	}
 }
@@ -308,6 +325,7 @@ func (r *Runner) checkConnections(ctx context.Context) {
 	}
 	r.mu.Lock()
 	maps.DeleteFunc(r.connections, func(k connKey, _ agent.ConnectionReport) bool { return !live[k] })
+	r.dropLimitsLocked(func(k connKey) bool { return live[k] })
 	r.mu.Unlock()
 	slots := make(chan struct{}, connectionChecksAtOnce)
 	var wg sync.WaitGroup
@@ -354,6 +372,11 @@ func (r *Runner) checkConnection(ctx context.Context, es EngineSandbox, checker 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	defer func() { // a sign-out or a sign-in that isn't on a plan has no limits
+		if !r.signedInLocked(k) {
+			delete(r.limits, k)
+		}
+	}()
 	switch { // the host's, whoever's check found it
 	case errors.Is(err, ErrProgramMissing):
 		r.problems[k.engine] = agent.EngineMissing
@@ -623,6 +646,15 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 	r.mu.Lock()
 	connections := r.connectionPageLocked() // once, so a report sent again in format 2 carries the same page
 	r.mu.Unlock()
+	var limits []agent.LimitReport
+	limitsPaged := !r.planLimits // an older server refuses them
+	// last, in the room left; once, so a report sent again in format 2 carries the same page
+	addLimits := func(req *agent.HeartbeatRequest) {
+		if !limitsPaged {
+			limits, limitsPaged = r.limitPageLocked(time.Now(), heartbeatRoom(req, agent.MaxLimitBytes)), true
+		}
+		req.Limits = limits
+	}
 	titleRoom, mcpRoom, checkRoom := r.titleRoom(), r.mcpRoom(), r.modelCheckRoom()
 	report := func(format int) *agent.HeartbeatRequest {
 		req := &agent.HeartbeatRequest{Version: Version, Capabilities: &caps, Blocked: len(needsAdmin), TitleRoom: titleRoom, MCPRoom: mcpRoom, ModelCheckRoom: checkRoom, ACPAgents: r.acpDigest(), ACPCheckRoom: r.acpCheckRoom()}
@@ -640,12 +672,14 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 			if r.sandbox != nil && !inventoryErr {
 				req.Blockers = r.blockerReport(needsAdmin, heartbeatRoom(req, agent.MaxBlockerReportBytes))
 			}
+			addLimits(req)
 			return req
 		}
 		for _, p := range people {
 			req.Users = append(req.Users, agent.HostUser{ID: p.ID, OSUser: p.OSUser}) // format 2 names no UIDs
 		}
 		req.Workspaces = r.reportLocked(unbound(all, inventory, inventoryErr))
+		addLimits(req)
 		return req
 	}
 	format := agent.ReportFormat2
@@ -666,7 +700,7 @@ func (r *Runner) heartbeat(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r.protocol, r.clears, r.connectionNotes = cfg.Protocol, cfg.Clears, cfg.ConnectionNotes
+	r.protocol, r.clears, r.connectionNotes, r.planLimits = cfg.Protocol, cfg.Clears, cfg.ConnectionNotes, cfg.PlanLimits
 	// the answer's word is taken as one, so no save step starts from a listing a removal it brings overlapped
 	done := r.saves.fence()
 	defer done()
